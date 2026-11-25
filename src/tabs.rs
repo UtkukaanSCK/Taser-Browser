@@ -35,6 +35,16 @@ pub struct Tab {
     /// navigated since: the only kind the new tab page is written into, as
     /// running a script in a page counts as a user gesture there.
     pub new_tab_page: bool,
+    /// Pinned: kept at the left of the strip, narrow, not closed by the
+    /// user until unpinned. Only `Tabs` sets it, so pinned tabs always come
+    /// first (see `set_pinned`).
+    pinned: bool,
+}
+
+impl Tab {
+    pub fn pinned(&self) -> bool {
+        self.pinned
+    }
 }
 
 #[derive(Debug, Default)]
@@ -130,6 +140,7 @@ impl Tabs {
             user_nav: None,
             page_url: String::new(),
             new_tab_page: false,
+            pinned: false,
         };
         let at = match placement {
             Placement::End => self.tabs.len(),
@@ -143,6 +154,9 @@ impl Tabs {
                 None => self.tabs.len(),
             },
         };
+        // A new tab is never pinned: it goes after the pinned ones (a
+        // pinned tab's popups, a tab reopened where a pinned one now is).
+        let at = at.max(self.pinned_count());
         self.tabs.insert(at, tab);
         if self.active.is_none() {
             self.active = Some(id);
@@ -173,15 +187,46 @@ impl Tabs {
 
     /// Moves tab `id` to strip position `to` (the others close up around it).
     /// False, and nothing changes, for an unknown tab, a position past the
-    /// end, or the position it already has. A moved tab forgets its opener:
-    /// the user placed it, so later popups no longer line up after it.
+    /// end, the position it already has, or one in the other group (pinned
+    /// tabs stay among the pinned ones, the others after them). A moved tab
+    /// forgets its opener: the user placed it, so later popups no longer
+    /// line up after it.
     pub fn move_to(&mut self, id: TabId, to: usize) -> bool {
         let Some(from) = self.index_of(id) else { return false };
-        if to >= self.tabs.len() || to == from {
+        if to >= self.tabs.len() || to == from || !self.group(from).contains(&to) {
             return false;
         }
         let mut tab = self.tabs.remove(from);
         tab.opener = None;
+        self.tabs.insert(to, tab);
+        true
+    }
+
+    /// How many tabs are pinned: they are the first ones in the strip.
+    pub fn pinned_count(&self) -> usize {
+        self.tabs.iter().take_while(|t| t.pinned).count()
+    }
+
+    /// The strip positions of the group the tab at `i` belongs to: the
+    /// pinned tabs or the others.
+    pub fn group(&self, i: usize) -> std::ops::Range<usize> {
+        let pinned = self.pinned_count();
+        if i < pinned { 0..pinned } else { pinned..self.tabs.len() }
+    }
+
+    /// Pins or unpins tab `id`. A tab being pinned goes to the end of the
+    /// pinned tabs; one being unpinned to the start of the others, so it
+    /// stays next to where it was. Like a move, it forgets its opener. True
+    /// if it changed.
+    pub fn set_pinned(&mut self, id: TabId, on: bool) -> bool {
+        let Some(from) = self.index_of(id) else { return false };
+        if self.tabs[from].pinned == on {
+            return false;
+        }
+        let mut tab = self.tabs.remove(from);
+        tab.pinned = on;
+        tab.opener = None;
+        let to = self.pinned_count();
         self.tabs.insert(to, tab);
         true
     }
@@ -258,6 +303,8 @@ impl Tabs {
             s.push_str(bool_str(t.muted));
             s.push_str(",\"zoom\":");
             s.push_str(&t.zoom.to_string());
+            s.push_str(",\"pinned\":");
+            s.push_str(bool_str(t.pinned));
             if icons && t.icon_dirty {
                 s.push_str(",\"icon\":");
                 match &t.favicon {
@@ -435,7 +482,7 @@ mod tests {
         let u = |hex: &str| format!("{}u{hex}", '\\');
         let title = format!(r#"He said \"hi\" \\ {}/script>{}{}"#, u("003c"), u("2028"), u("0001"));
         let expected = format!(
-            r#"{{"active":1,"tabs":[{{"id":1,"url":"","title":"{title}","loading":true,"back":true,"fwd":false,"audio":false,"muted":false,"zoom":100}}]}}"#
+            r#"{{"active":1,"tabs":[{{"id":1,"url":"","title":"{title}","loading":true,"back":true,"fwd":false,"audio":false,"muted":false,"zoom":100,"pinned":false}}]}}"#
         );
         let json = t.to_json();
         assert_eq!(json, expected);
@@ -500,5 +547,70 @@ mod tests {
         t.resend_icons();
         let j = t.render_json();
         assert_eq!(j.matches(r#""icon":"#).count(), 2, "UI reload resends every tab's icon: {j}");
+    }
+
+    fn pinned(t: &Tabs) -> Vec<TabId> {
+        t.ids().filter(|&id| t.get(id).unwrap().pinned()).collect()
+    }
+
+    #[test]
+    fn pinning_moves_a_tab_to_the_end_of_the_pinned_ones() {
+        let mut t = Tabs::new();
+        let a = t.add("a", Placement::End);
+        let b = t.add("b", Placement::End);
+        let c = t.add("c", Placement::End);
+        let d = t.add("d", Placement::After(c));
+        t.activate(c);
+        assert_eq!(t.pinned_count(), 0);
+        assert!(t.set_pinned(c, true));
+        assert_eq!((order(&t), pinned(&t)), (vec![c, a, b, d], vec![c]));
+        assert_eq!(t.get(c).unwrap().opener, None);
+        assert_eq!(t.get(d).unwrap().opener, Some(c), "its popups keep their opener");
+        assert!(t.set_pinned(b, true));
+        assert_eq!((order(&t), pinned(&t)), (vec![c, b, a, d], vec![c, b]), "after the pinned ones");
+        assert!(!t.set_pinned(b, true), "already pinned");
+        assert!(!t.set_pinned(999, true), "unknown tab");
+        assert_eq!(t.active(), Some(c), "pinning never changes the active tab");
+        // Unpinning: to the start of the others, next to where it was.
+        assert!(t.set_pinned(c, false));
+        assert_eq!((order(&t), pinned(&t)), (vec![b, c, a, d], vec![b]));
+        assert!(!t.set_pinned(a, false), "not pinned");
+        assert_eq!((t.pinned_count(), t.group(0), t.group(1), t.group(3)), (1, 0..1, 1..4, 1..4));
+    }
+
+    #[test]
+    fn moves_stay_inside_their_group() {
+        let mut t = Tabs::new();
+        let [a, b, c, d, e] = ["a", "b", "c", "d", "e"].map(|u| t.add(u, Placement::End));
+        t.set_pinned(a, true);
+        t.set_pinned(b, true);
+        assert_eq!(order(&t), vec![a, b, c, d, e]);
+        assert!(!t.move_to(b, 2), "a pinned tab does not leave the pinned ones");
+        assert!(!t.move_to(c, 1), "nor does another tab join them");
+        assert!(!t.move_to(e, 0));
+        assert!(t.move_to(b, 0));
+        assert!(t.move_to(c, 4));
+        assert_eq!(order(&t), vec![b, a, d, e, c]);
+        assert_eq!(pinned(&t), vec![b, a]);
+    }
+
+    #[test]
+    fn new_tabs_go_after_the_pinned_ones() {
+        let mut t = Tabs::new();
+        let a = t.add("a", Placement::End);
+        let b = t.add("b", Placement::End);
+        t.set_pinned(a, true);
+        t.set_pinned(b, true);
+        let x = t.add("x", Placement::At(0));
+        assert_eq!(order(&t), vec![a, b, x], "a reopened tab never lands among them");
+        // A pinned tab's popups line up right after the pinned ones.
+        let p1 = t.add("p1", Placement::After(a));
+        let p2 = t.add("p2", Placement::After(a));
+        assert_eq!(order(&t), vec![a, b, p1, p2, x]);
+        assert_eq!(pinned(&t), vec![a, b], "and are not pinned");
+        assert!(t.to_json().contains(r#""id":1,"url":"a","title":"","loading":false,"back":false,"fwd":false,"audio":false,"muted":false,"zoom":100,"pinned":true}"#));
+        // Closing a pinned tab (the app's own closes) keeps the order.
+        assert!(t.close(a));
+        assert_eq!((order(&t), t.pinned_count()), (vec![b, p1, p2, x], 1));
     }
 }

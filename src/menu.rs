@@ -15,13 +15,15 @@ use wry::Rect;
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 324.0;
+const MENU_H: f64 = 356.0;
 /// Gap to the window's edges and the strip.
 const EDGE: f64 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
     NewTab,
+    /// Pins the active tab, or unpins it.
+    PinTab,
     Find,
     ZoomOut,
     ZoomIn,
@@ -35,8 +37,9 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 11] = [
+    const ALL: [(&'static str, Item); 12] = [
         ("new-tab", Item::NewTab),
+        ("pin-tab", Item::PinTab),
         ("find", Item::Find),
         ("zoom-out", Item::ZoomOut),
         ("zoom-in", Item::ZoomIn),
@@ -117,7 +120,8 @@ fn toggle_from(app: &mut App, strip: bool) {
         page_tools::leave_fullscreen(app);
     }
     let bounds = menu_rect(overlay::win_size(app));
-    overlay::show(app, Mode::Menu, format!("xbm.show({})", active_zoom(app)), bounds);
+    let pinned = app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| t.pinned());
+    overlay::show(app, Mode::Menu, format!("xbm.show({},{pinned})", active_zoom(app)), bounds);
 }
 
 /// The active tab's zoom in whole percent.
@@ -148,6 +152,12 @@ pub fn pick(app: &mut App, item: Item) {
     }
     match item {
         Item::NewTab => app.on_shortcut(Shortcut::NewTab),
+        Item::PinTab => {
+            if let Some(id) = app.tabs.active() {
+                crate::strip::on_command(app, crate::strip::StripCmd::TogglePin(id));
+            }
+            app.focus_after_switch();
+        }
         Item::Find => {
             // The find bar is the page's: it needs the keyboard there.
             if let Some(v) = app.active_view() {
@@ -212,7 +222,7 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0))), (928.0, 78.0, 264.0, 324.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0))), (928.0, 78.0, 264.0, 356.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0))), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0))), (8.0, 78.0, 184.0, 154.0));

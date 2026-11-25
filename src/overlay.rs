@@ -149,6 +149,8 @@ pub enum Mode {
     ExtActions,
     /// The site information panel under the connection mark (see `site_info`).
     SiteInfo,
+    /// The context menu of a tab in the strip (see `strip`).
+    TabMenu,
 }
 
 impl Mode {
@@ -167,6 +169,7 @@ impl Mode {
                 | Mode::Extensions
                 | Mode::ExtActions
                 | Mode::SiteInfo
+                | Mode::TabMenu
         )
     }
 }
@@ -196,6 +199,8 @@ pub struct Overlay {
     pub first_show: Option<Duration>,
     /// The webview was kept up and focused for the next page (`hand_over`).
     handed: bool,
+    /// The tab whose context menu is up (`Mode::TabMenu`).
+    pub menu_tab: Option<crate::tabs::TabId>,
     /// Result of the last ClearBrowsingData.
     #[cfg(feature = "selftest")]
     pub cleared: Option<bool>,
@@ -679,6 +684,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 close(app);
             }
         }
+        OverlayCmd::Esc if app.overlay.mode == Mode::TabMenu => crate::strip::leave_menu(app),
         OverlayCmd::Esc => {
             close(app);
             app.focus_after_switch();
@@ -751,7 +757,8 @@ pub fn refresh(app: &mut App) {
         | Mode::Store
         | Mode::Extensions
         | Mode::ExtActions
-        | Mode::SiteInfo => {}
+        | Mode::SiteInfo
+        | Mode::TabMenu => {}
     }
 }
 
@@ -791,6 +798,7 @@ mod tests {
             Mode::Extensions,
             Mode::ExtActions,
             Mode::SiteInfo,
+            Mode::TabMenu,
         ] {
             assert!(m.owns_keyboard());
         }

@@ -1,7 +1,9 @@
 "use strict";
 // The tab list: one element per tab, kept in state order, with a roving
 // tabindex keyboard model. Tabs that do not fit scroll sideways (wheel,
-// arrows, dragging); a tab can be dragged to a new place. Loaded after core.js.
+// arrows, dragging); a tab can be dragged to a new place within its group
+// (pinned tabs first, then the others). Right click, Shift+F10 or the Menu
+// key ask Rust for the tab's context menu. Loaded after core.js.
 (() => {
   const { $, send } = ui;
 
@@ -29,6 +31,10 @@
   const soundNote = (t) =>
     t.audio ? (t.muted ? " (ses çalıyor, sesi kapalı)" : " (ses çalıyor)") : t.muted ? " (sesi kapalı)" : "";
 
+  // A pinned tab shows only its icon: the name says it is pinned.
+  const pinNote = (t) => (t.pinned ? " (Sabitlendi)" : "");
+  const pinned = (el) => el.hasAttribute("data-pinned");
+
   function tabNode(id) {
     const el = tpl.cloneNode(true);
     el.dataset.id = id;
@@ -45,7 +51,17 @@
     });
     el.addEventListener("keydown", (e) => tabKey(e, el, id));
     el.addEventListener("auxclick", (e) => {
-      if (e.button === 1) send("close:" + id);
+      // A pinned tab is unpinned before it can be closed (Rust refuses too).
+      if (e.button === 1 && !pinned(el)) send("close:" + id);
+    });
+    // Right click: the tab's menu at the pointer (or at the tab's left edge
+    // when the event has no pointer inside the tab). Shift+F10 and the Menu
+    // key are handled in tabKey.
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const x = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom ? e.clientX : r.left;
+      openMenu(id, x);
     });
     node.close.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -75,6 +91,10 @@
 
   // Tab keyboard model: roving tabindex (the selected tab is the tab stop),
   // arrows/Home/End move focus, Enter/Space activate, Delete closes.
+  function openMenu(id, x) {
+    send(`tab-menu:${id}:${Math.max(0, Math.round(x))}`);
+  }
+
   function tabKey(e, el, id) {
     if (e.target !== el || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
     const tabs = [...tabsEl.children];
@@ -98,10 +118,18 @@
         e.preventDefault();
         if (!e.repeat) send("activate:" + id);
         return;
+      case "F10":
+        if (!e.shiftKey) return;
+      // falls through: Shift+F10 is the Menu key
+      case "ContextMenu":
+        e.preventDefault();
+        if (!e.repeat) openMenu(id, el.getBoundingClientRect().left);
+        return;
       case "Delete": {
         e.preventDefault();
         // A held key auto-repeats on the neighbour focused below: one press, one close.
-        if (e.repeat) return;
+        // A pinned tab is unpinned first.
+        if (e.repeat || pinned(el)) return;
         // Closing an inactive tab leaves focus on its neighbour. Closing the active
         // tab makes Rust move focus on to the new page (or the address field of a
         // blank tab) once the state arrives. Closing the last tab quits the app.
@@ -116,6 +144,11 @@
     e.preventDefault();
     focusTab(to);
   }
+
+  ui.focusTab = (id) => {
+    const n = nodes.get(id);
+    if (n) focusTab(n.el);
+  };
 
   // Scrolls the list just enough to show `el` whole, with the active tab's
   // feet (6px each side) in view too.
@@ -194,16 +227,17 @@
       drag.el.setAttribute("data-dragging", "");
       tabsEl.setPointerCapture(e.pointerId);
     }
-    // Swap with a neighbour once the pointer passes its middle. Tabs all
-    // have the same width, so the middles (by DOM position) are measured
-    // once per scroll position, not after every move.
+    // Swap with a neighbour once the pointer passes its middle. Tabs of a
+    // group all have the same width and a tab never leaves its group, so
+    // the middles (by DOM position) are measured once per scroll position,
+    // not after every move.
     if (!drag.mids || drag.mids.scroll !== tabsEl.scrollLeft) drag.mids = middles();
-    const { at } = drag.mids;
+    const { at, lo, hi } = drag.mids;
     const focused = document.activeElement;
     let i = [...tabsEl.children].indexOf(drag.el);
     const from = i;
-    while (i > 0 && e.clientX < at[i - 1]) i--;
-    while (i < at.length - 1 && e.clientX > at[i + 1]) i++;
+    while (i > lo && e.clientX < at[i - 1]) i--;
+    while (i < hi && e.clientX > at[i + 1]) i++;
     if (i !== from) {
       const kids = tabsEl.children;
       tabsEl.insertBefore(drag.el, i < from ? kids[i] : kids[i].nextSibling);
@@ -215,14 +249,20 @@
     if (e.clientX < r.left + 16) tabsEl.scrollLeft -= 8;
     else if (e.clientX > r.right - 16) tabsEl.scrollLeft += 8;
   });
-  // Middle of the tab at each strip position, in client coordinates.
+  // Middle of the tab at each strip position, in client coordinates, and
+  // the positions the dragged tab may take: those of its group.
   function middles() {
+    const kids = [...tabsEl.children];
+    const pins = kids.filter(pinned).length;
+    const own = pinned(drag.el);
     return {
       scroll: tabsEl.scrollLeft,
-      at: [...tabsEl.children].map((el) => {
+      at: kids.map((el) => {
         const b = el.getBoundingClientRect();
         return b.left + b.width / 2;
       }),
+      lo: own ? 0 : pins,
+      hi: own ? pins - 1 : kids.length - 1,
     };
   }
   // Ends the drag. `drop`: the user let go, so the new place goes to Rust;
@@ -286,7 +326,11 @@
       if (n.title.textContent !== text) n.title.textContent = text;
       // The title is the accessible name; the buttons' own labels stay out of
       // it. The sound state is part of it: narrow tabs show no sound button.
-      const name = text + soundNote(t);
+      // So is being pinned: a pinned tab shows its icon only.
+      const name = text + pinNote(t) + soundNote(t);
+      n.el.toggleAttribute("data-pinned", !!t.pinned);
+      if (t.pinned) n.el.setAttribute("aria-roledescription", "sabitlenmiş sekme");
+      else n.el.removeAttribute("aria-roledescription");
       n.el.title = name;
       n.el.setAttribute("aria-label", name);
       n.el.setAttribute("aria-selected", t.id === state.active ? "true" : "false");
