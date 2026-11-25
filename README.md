@@ -52,7 +52,7 @@ microphone, notifications…) and one button to delete that site's data.
 <td valign="top">
 
 ### 💾 Picks up where you left off
-Tabs, zoom and the window's place come back after a restart or a crash.
+Tabs (pinned ones too), zoom and the window's place come back after a restart or a crash.
 Saves are atomic, with a `.bak` copy kept. One instance per profile.
 </td>
 <td valign="top">
@@ -143,12 +143,23 @@ cargo run --release -- example.com   # optional start URL
 | Alt+F / Alt+E | main menu (also the strip's ⋮ button) |
 
 In the tab strip, with a tab focused: ←/→/Home/End move focus, Enter or Space
-selects it, Delete closes it. In the address bar's suggestion list: ↑/↓
+selects it, Delete closes it, Shift+F10 or the Menu key opens its context menu.
+In the address bar's suggestion list: ↑/↓
 choose, Enter opens, Esc closes and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
 Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
 always types its character.
+
+**Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
+key on a focused tab) has "Sekmeyi sabitle" (or "Sekmenin sabitlemesini
+kaldır") and "Sekmeyi kapat"; the main menu's "Sekmeyi sabitle" does the same
+for the active tab. There is no shortcut for it. Pinned tabs sit first in the
+strip, narrow, showing the page icon only; the title is the tooltip and the
+accessible name, which ends in "(Sabitlendi)". A pinned tab has no close button
+and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
+first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it inside its
+group, pinned or not, and new tabs open after the pinned ones.
 
 ## Checks
 
@@ -263,7 +274,7 @@ the tab's URL, not from the page) and the way out. Known trade-offs:
 
 ## Session, window and single instance
 
-The open tabs (order, active tab, titles, zoom) and the window's size,
+The open tabs (order, active tab, titles, zoom, pinned) and the window's size,
 position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
 not kept either. Only the active tab loads at start; the others show their
@@ -339,7 +350,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom) and the active one, at most 500 tabs | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs | ~1.5 s after a change and at exit |
 | `window.json` | normal rect (physical px), maximized | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
@@ -359,7 +370,7 @@ download cannot land where Windows runs it at sign-in.
 
 ## Menu, downloads and settings
 
-The strip's ⋮ button, Alt+F or Alt+E opens the main menu: new tab, find, zoom
+The strip's ⋮ button, Alt+F or Alt+E opens the main menu: new tab, pin or unpin the active tab, find, zoom
 (−, +, reset), print, history, bookmarks, downloads, settings and "Uzantılar"
 (see "Extensions"). Each item calls what its own shortcut calls. Downloads use
 WebView2's own flyout (progress, pause/cancel, "open file", "open folder");
@@ -645,7 +656,7 @@ light and dark) are drawn the same way by `docs/media/make_media.py`.
 | `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
 | `src/commands.rs` | closed IPC command and shortcut sets |
-| `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute |
+| `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu |
 | `src/page_tools.rs` | page zoom (keys, indicator) and fullscreen (F11, the page's own) |
 | `src/native/mod.rs` | WebView2 features wry does not expose (keys, crashes, window) |
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, popups |

@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 698;
+const EXPECTED_CHECKS: u32 = 720;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -429,7 +429,14 @@ const DELAYS: &[u64] = &[
     2000, // 340 check it is gone; delete the site's data
     1500, // 341 check it was deleted; close the panel; reload the page
     900,  // 342 check the page's data is gone
-    900,  // 343 close the new tab page's tab; last tab close quits
+    900,  // 343 pin a tab: refused closes and moves, session; middle-click and Delete
+    900,  // 344 check them and the strip's look; open a tab's context menu
+    900,  // 345 check the menu; pin from it
+    900,  // 346 check it pinned and gave focus back; Shift+F10 on the pinned tab
+    900,  // 347 check it offers unpin only; Esc
+    900,  // 348 check focus is back; unpin from the main menu
+    900,  // 349 check it unpinned; unpin the last pinned tab, session
+    900,  // 350 close the new tab page's tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -723,6 +730,47 @@ fn min_track_width(app: &App) -> f64 {
     }
     f64::from(mmi.ptMinTrackSize.x) / app.window.scale_factor()
 }
+
+/// Sends `cmd` as the strip would; it has to parse (`UiCommand::parse`).
+fn send_ui(app: &mut App, cmd: &str) {
+    match UiCommand::parse(cmd) {
+        Some(c) => app.handle(UserEvent::Ui(c)),
+        None => check("ui-command-parses", false, cmd),
+    }
+}
+
+fn tab_order(app: &App) -> Vec<TabId> {
+    app.tabs.ids().collect()
+}
+
+fn is_pinned(app: &App, id: TabId) -> bool {
+    app.tabs.get(id).is_some_and(|t| t.pinned())
+}
+
+/// Saves the session now and returns its tabs as written on disk.
+fn saved_tabs(app: &mut App) -> Vec<serde_json::Value> {
+    crate::session::save(app);
+    crate::store::flush(Duration::from_secs(2));
+    let path = app.persist.paths().map(|(s, _)| s).unwrap_or_default();
+    let file = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    file.and_then(|f| f["tabs"].as_array().cloned()).unwrap_or_default()
+}
+
+/// A right-click on a strip tab, as the page sees it.
+fn tab_context_menu(app: &App, id: TabId) {
+    ui_js(
+        app,
+        &format!(
+            "(() => {{ const t = document.querySelector('[data-id=\"{id}\"]'), r = t.getBoundingClientRect(); \
+             t.dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 }})); }})()"
+        ),
+    );
+}
+
+/// The tab context menu as the overlay shows it.
+const TAB_MENU_JS: &str = "(() => { const p = document.getElementById('t-pin'); \
+  return `shown=${!document.getElementById('tab-menu').hidden};pin=${p.textContent};\
+  close=${!document.getElementById('t-close').hidden};focus=${document.activeElement === p}`; })()";
 
 /// Closes every tab but the first.
 fn close_extra_tabs(app: &mut App) {
@@ -3768,7 +3816,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_js(app, &key_js("ArrowDown"));
         }
         186 => {
-            overlay_active(app, "menu-arrow-down-moves-on", "find");
+            overlay_active(app, "menu-arrow-down-moves-on", "pin-tab");
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
@@ -5879,6 +5927,176 @@ pub fn step(app: &mut App, n: u32) {
             });
         }
         343 => {
+            // Pinned tabs. Two tabs are left: `a` and the active `b` (the loopback
+            // page of the site steps, so it is saved in the session).
+            crate::overlay::close(app);
+            let ids: Vec<TabId> = app.tabs.ids().collect();
+            let (Some(&a), Some(&b)) = (ids.first(), ids.get(1)) else {
+                return check("pin-moves-the-tab-first", false, app.tabs.to_json());
+            };
+            remember("pin-a", a as i64);
+            remember("pin-b", b as i64);
+            send_ui(app, &format!("activate:{b}"));
+            send_ui(app, &format!("pin:{b}"));
+            check(
+                "pin-moves-the-tab-first",
+                tab_order(app) == [b, a] && is_pinned(app, b) && !is_pinned(app, a) && app.tabs.active() == Some(b),
+                app.tabs.to_json(),
+            );
+            press(app, vk::W, CTRL);
+            check("ctrl-w-leaves-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            send_ui(app, &format!("close:{b}"));
+            check("close-command-leaves-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            send_ui(app, &format!("move:{a}:0"));
+            send_ui(app, &format!("move:{b}:1"));
+            check("moves-never-mix-pinned-and-unpinned", tab_order(app) == [b, a], app.tabs.to_json());
+            send_ui(app, &format!("activate:{a}"));
+            press(app, vk::PRIOR, CTRL_SHIFT);
+            check(
+                "ctrl-shift-pgup-stops-at-the-pinned-tabs",
+                tab_order(app) == [b, a] && app.tabs.active() == Some(a),
+                app.tabs.to_json(),
+            );
+            // The strip's own closes: middle-click and Delete send nothing for it.
+            ui_js(
+                app,
+                &format!(
+                    "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'); \
+                     t.dispatchEvent(new MouseEvent('auxclick', {{ button: 1, bubbles: true }})); t.focus(); \
+                     t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Delete', bubbles: true, cancelable: true }})); }})()"
+                ),
+            );
+            let saved = saved_tabs(app);
+            let url = app.tabs.get(b).map(|t| t.url.clone()).unwrap_or_default();
+            check(
+                "session-saves-the-pinned-flag",
+                saved.first().is_some_and(|t| t["pinned"] == true && t["url"] == url.as_str())
+                    && saved.iter().filter(|t| t.get("pinned").is_some()).count() == 1,
+                format!("{saved:?}"),
+            );
+        }
+        344 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check("middle-click-and-delete-leave-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            ui_eval(
+                app,
+                "pinned-tab-is-first-and-marked",
+                &format!(
+                    "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'), u = document.querySelector('[data-id=\"{a}\"]'); \
+                     const shown = (el) => getComputedStyle(el).display !== 'none'; const name = t.getAttribute('aria-label'); \
+                     return `pinned=${{t.hasAttribute('data-pinned')}};other=${{u.hasAttribute('data-pinned')}};\
+                     first=${{document.querySelector('#tablist [role=tab]') === t}};says=${{name.endsWith(' (Sabitlendi)')}};\
+                     other_says=${{u.getAttribute('aria-label').includes('Sabitlendi')}};tip=${{t.title === name}};\
+                     w=${{t.getBoundingClientRect().width}};close=${{shown(t.querySelector('.close'))}};\
+                     title=${{shown(t.querySelector('.title'))}};fav=${{shown(t.querySelector('.fav'))}}`; }})()"
+                ),
+                |r| {
+                    check(
+                        "pinned-tab-is-first-and-marked",
+                        field(&r, "pinned") == "true" && field(&r, "other") == "false" && field(&r, "first") == "true",
+                        &r,
+                    );
+                    check(
+                        "pinned-tab-name-says-sabitlendi",
+                        field(&r, "says") == "true" && field(&r, "other_says") == "false" && field(&r, "tip") == "true",
+                        &r,
+                    );
+                    check(
+                        "pinned-tab-is-narrow-icon-only",
+                        num(&r, "w") < 60.0 && field(&r, "close") == "false" && field(&r, "title") == "false" && field(&r, "fav") == "true",
+                        &r,
+                    );
+                },
+            );
+            tab_context_menu(app, a);
+        }
+        345 => {
+            let a = recall("pin-a") as TabId;
+            check(
+                "tab-context-menu-opens",
+                app.overlay.mode == Mode::TabMenu && app.overlay.menu_tab == Some(a),
+                format!("{:?} {:?}", app.overlay.mode, app.overlay.menu_tab),
+            );
+            overlay_eval(app, "tab-context-menu-offers-pin-and-close", TAB_MENU_JS, |r| {
+                check(
+                    "tab-context-menu-offers-pin-and-close",
+                    field(&r, "shown") == "true" && field(&r, "pin") == "Sekmeyi sabitle" && field(&r, "close") == "true" && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            overlay_click(app, "#t-pin");
+        }
+        346 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check(
+                "tab-context-menu-pin-pins-and-closes",
+                tab_order(app) == [b, a] && is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app),
+                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+            );
+            let want = a.to_string();
+            ui_eval(app, "tab-context-menu-gives-focus-back-to-the-tab", "String(document.activeElement.dataset.id)", move |r| {
+                check("tab-context-menu-gives-focus-back-to-the-tab", r == want, format!("{r}, want {want}"));
+            });
+            // The keyboard way, on the pinned tab: Shift+F10 on the focused tab.
+            ui_js(
+                app,
+                &format!(
+                    "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'); t.focus();                      t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'F10', shiftKey: true, bubbles: true, cancelable: true }})); }})()"
+                ),
+            );
+        }
+        347 => {
+            let b = recall("pin-b") as TabId;
+            check(
+                "shift-f10-opens-the-menu-of-a-pinned-tab",
+                app.overlay.mode == Mode::TabMenu && app.overlay.menu_tab == Some(b),
+                format!("{:?} {:?}", app.overlay.mode, app.overlay.menu_tab),
+            );
+            overlay_eval(app, "tab-context-menu-of-a-pinned-tab-offers-unpin-only", TAB_MENU_JS, |r| {
+                check(
+                    "tab-context-menu-of-a-pinned-tab-offers-unpin-only",
+                    field(&r, "pin") == "Sekmenin sabitlemesini kaldır" && field(&r, "close") == "false" && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            overlay_js(app, &key_js("Escape"));
+        }
+        348 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check(
+                "tab-context-menu-esc-closes-it",
+                overlay_closed(app) && app.overlay.menu_tab.is_none() && is_pinned(app, a) && is_pinned(app, b),
+                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+            );
+            let want = b.to_string();
+            ui_eval(app, "tab-context-menu-esc-gives-focus-back", "String(document.activeElement.dataset.id)", move |r| {
+                check("tab-context-menu-esc-gives-focus-back", r == want, format!("{r}, want {want}"));
+            });
+            // The main menu's item works on the active tab (`a`, pinned now).
+            app.handle(UserEvent::Shortcut(Shortcut::Menu));
+            overlay_eval(app, "menu-pin-item-says-unpin", "document.getElementById('m-pin').textContent", |r| {
+                check("menu-pin-item-says-unpin", r == "Sekmenin sabitlemesini kaldır", &r);
+            });
+            overlay_click(app, "[data-item=pin-tab]");
+        }
+        349 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check(
+                "menu-pin-item-unpins-the-active-tab",
+                tab_order(app) == [b, a] && !is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app),
+                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+            );
+            // Leave a plain strip for the last step, which closes the tabs.
+            send_ui(app, &format!("pin:{b}"));
+            check("unpinning-restores-a-plain-strip", app.tabs.pinned_count() == 0 && app.tabs.len() == 2, app.tabs.to_json());
+            let saved = saved_tabs(app);
+            check(
+                "session-drops-the-pinned-flag-when-unpinned",
+                !saved.is_empty() && saved.iter().all(|t| t.get("pinned").is_none()),
+                format!("{saved:?}"),
+            );
+        }
+        350 => {
             crate::overlay::close(app);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));

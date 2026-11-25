@@ -95,7 +95,7 @@ impl UiCommand {
             ("resize", Some("nw")) => Self::ResizeTop(TopEdge::Left),
             ("resize", Some("ne")) => Self::ResizeTop(TopEdge::Right),
             ("focus-content", None) => Self::FocusContent,
-            ("move" | "mute", Some(a)) => Self::Strip(StripCmd::parse(name, a)?),
+            ("move" | "mute" | "pin" | "tab-menu" | "tab-close", Some(a)) => Self::Strip(StripCmd::parse(name, a)?),
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
@@ -236,6 +236,9 @@ mod tests {
         assert_eq!(UiCommand::parse("home"), Some(UiCommand::Home));
         assert_eq!(UiCommand::parse("move:4:2"), Some(UiCommand::Strip(StripCmd::Move { id: 4, to: 2 })));
         assert_eq!(UiCommand::parse("mute:4"), Some(UiCommand::Strip(StripCmd::ToggleMute(4))));
+        assert_eq!(UiCommand::parse("pin:4"), Some(UiCommand::Strip(StripCmd::TogglePin(4))));
+        assert_eq!(UiCommand::parse("tab-menu:4:120"), Some(UiCommand::Strip(StripCmd::Menu { id: 4, x: 120 })));
+        assert_eq!(UiCommand::parse("tab-close:4"), Some(UiCommand::Strip(StripCmd::Close(4))));
         assert_eq!(UiCommand::parse("zoom-reset:4"), Some(UiCommand::Page(PageCmd::ZoomReset(4))));
         assert_eq!(
             UiCommand::parse("suggest:12:300:exa:mple"),
@@ -276,6 +279,8 @@ mod tests {
             "ov-data-cleared", "menu-toggle:1", "menu-pick", "menu-pick:", "menu-pick:Find", "menu-pick:exit",
             "st-engine", "st-engine:yahoo", "st-startup:x", "st-autofill:2", "st-strip:2", "st-gpc", "st-folder", "st-theme:dark",
             "home:1", "Home", "st-home",
+            "pin", "pin:", "pin:x", "pin:-1", "pin:1:2", "tab-menu", "tab-menu:4", "tab-menu:4:", "tab-menu:4:-1",
+            "tab-menu:4:65536", "tab-menu:4:1:2", "tab-close", "tab-close:", "tab-close:x", "tab-close:1:2",
             "ext-actions", "ext-actions:x", "ext-remove", "ext-remove:abc", "ext-popup:", "ext-timeout:1",
         ] {
             assert_eq!(UiCommand::parse(bad), None, "{bad:?}");
