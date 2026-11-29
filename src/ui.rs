@@ -172,9 +172,8 @@ fn ui_builder<'a>(
             .with_browser_accelerator_keys(false)
             .with_default_context_menus(cfg!(debug_assertions))
             .with_profile_name(UI_PROFILE);
-        // Light or dark as the settings say, before the first paint (the
-        // strip tells the profile; the overlay, built later, finds it set).
-        match crate::settings::theme_for_new_view(crate::settings::SchemeProfile::Ui) {
+        // Light or dark as chosen in the settings, before the first paint.
+        match crate::settings::ui_build_theme() {
             Some(theme) => builder.with_theme(theme),
             None => builder,
         }

@@ -209,6 +209,9 @@ impl App {
             crate::timing::mark(&format!("profile-busy-retries-{tries}"));
         }
         let ui = ui?;
+        // The UI profile may keep an older appearance (the builder sets only
+        // a chosen one); the overlay shares the profile.
+        crate::settings::give_appearance(&ui);
         #[cfg(windows)]
         {
             native::attach_accelerators(&ui, &proxy)?;
@@ -333,14 +336,7 @@ impl App {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             // Reusing the UI's environment skips creating a new one per tab.
-            // The appearance is the profile's: the first tab (and the first
-            // after a change made with no tab open) tells it, before its
-            // first page loads.
-            let builder = builder.with_environment(self.environment.clone());
-            match crate::settings::theme_for_new_view(crate::settings::SchemeProfile::Content) {
-                Some(theme) => builder.with_theme(theme),
-                None => builder,
-            }
+            builder.with_environment(self.environment.clone())
         };
         #[cfg(not(windows))]
         let builder = {
@@ -372,6 +368,9 @@ impl App {
             #[cfg(windows)]
             {
                 native::harden_content(view)?;
+                // The appearance is the profile's; given (only if it differs)
+                // before the first page loads.
+                crate::settings::give_appearance(view);
                 native::attach_content_events(view, id, &self.proxy)?;
                 native::attach_accelerators(view, &self.proxy)?;
                 native::attach_downloads(view, &self.proxy)?;
