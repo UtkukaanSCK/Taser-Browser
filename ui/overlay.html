@@ -74,11 +74,12 @@
   </footer>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 324): 32px rows,
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 356): 32px rows,
      a 36px zoom row, two separators. The zoom row is one stop for ↑/↓: ←/→ zoom,
      Enter resets; the − and + buttons are for the mouse. -->
 <section id="menu" role="menu" aria-label="Ana menü" class="h-full overflow-y-auto py-1" hidden>
   <button type="button" role="menuitem" data-item="new-tab" data-stop class="mi">Yeni sekme<kbd>Ctrl+T</kbd></button>
+  <button id="m-pin" type="button" role="menuitem" data-item="pin-tab" data-stop class="mi">Sekmeyi sabitle</button>
   <button type="button" role="menuitem" data-item="find" data-stop class="mi">Sayfada bul<kbd>Ctrl+F</kbd></button>
   <div role="group" aria-label="Yakınlaştırma" class="my-1 flex h-9 items-center gap-1 border-y border-line px-3">
     <span class="mr-auto">Yakınlaştırma</span>
@@ -92,6 +93,13 @@
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">İndirilenler<kbd>Ctrl+J</kbd></button>
   <button type="button" role="menuitem" data-item="settings" data-stop class="mi">Ayarlar</button>
   <button type="button" role="menuitem" data-item="extensions" data-stop class="mi">Uzantılar</button>
+</section>
+
+<!-- A tab's context menu (menu.js, src/strip.rs). Sized in strip.rs: 232px
+     wide, 32px rows; a pinned tab has no close item (it is unpinned first). -->
+<section id="tab-menu" role="menu" aria-label="Sekme" class="h-full overflow-y-auto py-1" hidden>
+  <button id="t-pin" type="button" role="menuitem" class="mi">Sekmeyi sabitle</button>
+  <button id="t-close" type="button" role="menuitem" class="mi">Sekmeyi kapat<kbd>Ctrl+W</kbd></button>
 </section>
 
 <!-- Settings (settings.js, src/settings.rs). -->

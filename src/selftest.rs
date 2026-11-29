@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 730;
+const EXPECTED_CHECKS: u32 = 752;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -429,20 +429,27 @@ const DELAYS: &[u64] = &[
     2000, // 340 check it is gone; delete the site's data
     1500, // 341 check it was deleted; close the panel; reload the page
     900,  // 342 check the page's data is gone
-    1500, // 343 bookmark import: a known bookmark, the file, the list's button
-    1500, // 344 check the import; export
-    900,  // 345 check the export and its note
-    900,  // 346 stray results and closed-list clicks do nothing
-    1500, // 347 clear at quit: store data on the loopback page; open the settings
-    900,  // 348 check the switch is off; turn it on
-    900,  // 349 check it and the marker; leave the cache out
-    900,  // 350 check the marker follows; the cache back in
-    900,  // 351 check it; clear as a quit does; reload the page
-    1500, // 352 check the page's data is gone; store it again
-    900,  // 353 check it is stored; start as after a crash
-    1500, // 354 check the start cleared it; reload the page
-    1500, // 355 check the page's data is gone
-    900,  // 356 close the new tab page's tab; last tab close quits
+    900,  // 343 pin a tab: refused closes and moves, session; middle-click and Delete
+    900,  // 344 check them and the strip's look; open a tab's context menu
+    900,  // 345 check the menu; pin from it
+    900,  // 346 check it pinned and gave focus back; Shift+F10 on the pinned tab
+    900,  // 347 check it offers unpin only; Esc
+    900,  // 348 check focus is back; unpin from the main menu
+    900,  // 349 check it unpinned; unpin the last pinned tab, session
+    1500, // 350 bookmark import: a known bookmark, the file, the list's button
+    1500, // 351 check the import; export
+    900,  // 352 check the export and its note
+    900,  // 353 stray results and closed-list clicks do nothing
+    1500, // 354 clear at quit: store data on the loopback page; open the settings
+    900,  // 355 check the switch is off; turn it on
+    900,  // 356 check it and the marker; leave the cache out
+    900,  // 357 check the marker follows; the cache back in
+    900,  // 358 check it; clear as a quit does; reload the page
+    1500, // 359 check the page's data is gone; store it again
+    900,  // 360 check it is stored; start as after a crash
+    1500, // 361 check the start cleared it; reload the page
+    1500, // 362 check the page's data is gone
+    900,  // 363 close the new tab page's tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -692,7 +699,7 @@ fn bm_note_js() -> &'static str {
     "`list=${!document.getElementById('bm-list').hidden};note=${document.getElementById('bm-note').textContent}`"
 }
 
-/// Step 343: the list's "İçe aktar…" with the file preset (no dialog).
+/// Step 350: the list's "İçe aktar…" with the file preset (no dialog).
 fn bm_import_start(app: &mut App) {
     crate::overlay::close(app);
     app.bookmarks.add(BM_HAVE, "Zaten var");
@@ -718,7 +725,7 @@ fn bm_import_start(app: &mut App) {
     overlay_click(app, "#bm-import");
 }
 
-/// Step 344: what the import added and said; then "Dışa aktar…".
+/// Step 351: what the import added and said; then "Dışa aktar…".
 fn bm_import_check(app: &mut App) {
     let b = &app.bookmarks;
     check(
@@ -756,7 +763,7 @@ fn bm_import_check(app: &mut App) {
     overlay_click(app, "#bm-export");
 }
 
-/// Step 345: the exported file reads back as the bookmarks, and the list
+/// Step 352: the exported file reads back as the bookmarks, and the list
 /// says how many were written.
 fn bm_export_check(app: &mut App) {
     let out = dir().join("bm-export.html");
@@ -780,9 +787,9 @@ fn bm_export_check(app: &mut App) {
     });
 }
 
-/// Step 346: results that were not asked for, and the buttons'
+/// Step 353: results that were not asked for, and the buttons'
 /// commands with the list closed, do nothing. (A step of its own, so the
-/// list stays up while step 345's read of its note completes: a script in a
+/// list stays up while step 352's read of its note completes: a script in a
 /// hidden webview can answer after the final count.)
 fn bm_transfer_guards(app: &mut App) {
     // A result nobody asked for (no transfer under way) is dropped.
@@ -908,6 +915,47 @@ fn min_track_width(app: &App) -> f64 {
     }
     f64::from(mmi.ptMinTrackSize.x) / app.window.scale_factor()
 }
+
+/// Sends `cmd` as the strip would; it has to parse (`UiCommand::parse`).
+fn send_ui(app: &mut App, cmd: &str) {
+    match UiCommand::parse(cmd) {
+        Some(c) => app.handle(UserEvent::Ui(c)),
+        None => check("ui-command-parses", false, cmd),
+    }
+}
+
+fn tab_order(app: &App) -> Vec<TabId> {
+    app.tabs.ids().collect()
+}
+
+fn is_pinned(app: &App, id: TabId) -> bool {
+    app.tabs.get(id).is_some_and(|t| t.pinned())
+}
+
+/// Saves the session now and returns its tabs as written on disk.
+fn saved_tabs(app: &mut App) -> Vec<serde_json::Value> {
+    crate::session::save(app);
+    crate::store::flush(Duration::from_secs(2));
+    let path = app.persist.paths().map(|(s, _)| s).unwrap_or_default();
+    let file = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    file.and_then(|f| f["tabs"].as_array().cloned()).unwrap_or_default()
+}
+
+/// A right-click on a strip tab, as the page sees it.
+fn tab_context_menu(app: &App, id: TabId) {
+    ui_js(
+        app,
+        &format!(
+            "(() => {{ const t = document.querySelector('[data-id=\"{id}\"]'), r = t.getBoundingClientRect(); \
+             t.dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10 }})); }})()"
+        ),
+    );
+}
+
+/// The tab context menu as the overlay shows it.
+const TAB_MENU_JS: &str = "(() => { const p = document.getElementById('t-pin'); \
+  return `shown=${!document.getElementById('tab-menu').hidden};pin=${p.textContent};\
+  close=${!document.getElementById('t-close').hidden};focus=${document.activeElement === p}`; })()";
 
 /// Closes every tab but the first.
 fn close_extra_tabs(app: &mut App) {
@@ -3953,7 +4001,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_js(app, &key_js("ArrowDown"));
         }
         186 => {
-            overlay_active(app, "menu-arrow-down-moves-on", "find");
+            overlay_active(app, "menu-arrow-down-moves-on", "pin-tab");
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
@@ -6063,24 +6111,197 @@ pub fn step(app: &mut App, n: u32) {
                 check("site-data-gone-after-reload", field(&r, "ls") == "null" && field(&r, "ck") == "false", &r);
             });
         }
-        343 => bm_import_start(app),
-        344 => bm_import_check(app),
-        345 => bm_export_check(app),
-        346 => bm_transfer_guards(app),
-        // ---- Clearing browsing data at quit (src/exit_clear.rs) ----
+        343 => {
+            // Pinned tabs. Two tabs are left: `a` and the active `b` (the loopback
+            // page of the site steps, so it is saved in the session).
+            crate::overlay::close(app);
+            let ids: Vec<TabId> = app.tabs.ids().collect();
+            let (Some(&a), Some(&b)) = (ids.first(), ids.get(1)) else {
+                return check("pin-moves-the-tab-first", false, app.tabs.to_json());
+            };
+            remember("pin-a", a as i64);
+            remember("pin-b", b as i64);
+            send_ui(app, &format!("activate:{b}"));
+            send_ui(app, &format!("pin:{b}"));
+            check(
+                "pin-moves-the-tab-first",
+                tab_order(app) == [b, a] && is_pinned(app, b) && !is_pinned(app, a) && app.tabs.active() == Some(b),
+                app.tabs.to_json(),
+            );
+            press(app, vk::W, CTRL);
+            check("ctrl-w-leaves-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            send_ui(app, &format!("close:{b}"));
+            check("close-command-leaves-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            send_ui(app, &format!("move:{a}:0"));
+            send_ui(app, &format!("move:{b}:1"));
+            check("moves-never-mix-pinned-and-unpinned", tab_order(app) == [b, a], app.tabs.to_json());
+            send_ui(app, &format!("activate:{a}"));
+            press(app, vk::PRIOR, CTRL_SHIFT);
+            check(
+                "ctrl-shift-pgup-stops-at-the-pinned-tabs",
+                tab_order(app) == [b, a] && app.tabs.active() == Some(a),
+                app.tabs.to_json(),
+            );
+            // The strip's own closes: middle-click and Delete send nothing for it.
+            ui_js(
+                app,
+                &format!(
+                    "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'); \
+                     t.dispatchEvent(new MouseEvent('auxclick', {{ button: 1, bubbles: true }})); t.focus(); \
+                     t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'Delete', bubbles: true, cancelable: true }})); }})()"
+                ),
+            );
+            let saved = saved_tabs(app);
+            let url = app.tabs.get(b).map(|t| t.url.clone()).unwrap_or_default();
+            check(
+                "session-saves-the-pinned-flag",
+                saved.first().is_some_and(|t| t["pinned"] == true && t["url"] == url.as_str())
+                    && saved.iter().filter(|t| t.get("pinned").is_some()).count() == 1,
+                format!("{saved:?}"),
+            );
+        }
+        344 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check("middle-click-and-delete-leave-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            ui_eval(
+                app,
+                "pinned-tab-is-first-and-marked",
+                &format!(
+                    "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'), u = document.querySelector('[data-id=\"{a}\"]'); \
+                     const shown = (el) => getComputedStyle(el).display !== 'none'; const name = t.getAttribute('aria-label'); \
+                     return `pinned=${{t.hasAttribute('data-pinned')}};other=${{u.hasAttribute('data-pinned')}};\
+                     first=${{document.querySelector('#tablist [role=tab]') === t}};says=${{name.endsWith(' (Sabitlendi)')}};\
+                     other_says=${{u.getAttribute('aria-label').includes('Sabitlendi')}};tip=${{t.title === name}};\
+                     w=${{t.getBoundingClientRect().width}};close=${{shown(t.querySelector('.close'))}};\
+                     title=${{shown(t.querySelector('.title'))}};fav=${{shown(t.querySelector('.fav'))}}`; }})()"
+                ),
+                |r| {
+                    check(
+                        "pinned-tab-is-first-and-marked",
+                        field(&r, "pinned") == "true" && field(&r, "other") == "false" && field(&r, "first") == "true",
+                        &r,
+                    );
+                    check(
+                        "pinned-tab-name-says-sabitlendi",
+                        field(&r, "says") == "true" && field(&r, "other_says") == "false" && field(&r, "tip") == "true",
+                        &r,
+                    );
+                    check(
+                        "pinned-tab-is-narrow-icon-only",
+                        num(&r, "w") < 60.0 && field(&r, "close") == "false" && field(&r, "title") == "false" && field(&r, "fav") == "true",
+                        &r,
+                    );
+                },
+            );
+            tab_context_menu(app, a);
+        }
+        345 => {
+            let a = recall("pin-a") as TabId;
+            check(
+                "tab-context-menu-opens",
+                app.overlay.mode == Mode::TabMenu && app.overlay.menu_tab == Some(a),
+                format!("{:?} {:?}", app.overlay.mode, app.overlay.menu_tab),
+            );
+            overlay_eval(app, "tab-context-menu-offers-pin-and-close", TAB_MENU_JS, |r| {
+                check(
+                    "tab-context-menu-offers-pin-and-close",
+                    field(&r, "shown") == "true" && field(&r, "pin") == "Sekmeyi sabitle" && field(&r, "close") == "true" && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            overlay_click(app, "#t-pin");
+        }
+        346 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check(
+                "tab-context-menu-pin-pins-and-closes",
+                tab_order(app) == [b, a] && is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app),
+                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+            );
+            let want = a.to_string();
+            ui_eval(app, "tab-context-menu-gives-focus-back-to-the-tab", "String(document.activeElement.dataset.id)", move |r| {
+                check("tab-context-menu-gives-focus-back-to-the-tab", r == want, format!("{r}, want {want}"));
+            });
+            // The keyboard way, on the pinned tab: Shift+F10 on the focused tab.
+            ui_js(
+                app,
+                &format!(
+                    "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'); t.focus();                      t.dispatchEvent(new KeyboardEvent('keydown', {{ key: 'F10', shiftKey: true, bubbles: true, cancelable: true }})); }})()"
+                ),
+            );
+        }
         347 => {
+            let b = recall("pin-b") as TabId;
+            check(
+                "shift-f10-opens-the-menu-of-a-pinned-tab",
+                app.overlay.mode == Mode::TabMenu && app.overlay.menu_tab == Some(b),
+                format!("{:?} {:?}", app.overlay.mode, app.overlay.menu_tab),
+            );
+            overlay_eval(app, "tab-context-menu-of-a-pinned-tab-offers-unpin-only", TAB_MENU_JS, |r| {
+                check(
+                    "tab-context-menu-of-a-pinned-tab-offers-unpin-only",
+                    field(&r, "pin") == "Sekmenin sabitlemesini kaldır" && field(&r, "close") == "false" && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            overlay_js(app, &key_js("Escape"));
+        }
+        348 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check(
+                "tab-context-menu-esc-closes-it",
+                overlay_closed(app) && app.overlay.menu_tab.is_none() && is_pinned(app, a) && is_pinned(app, b),
+                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+            );
+            let want = b.to_string();
+            ui_eval(app, "tab-context-menu-esc-gives-focus-back", "String(document.activeElement.dataset.id)", move |r| {
+                check("tab-context-menu-esc-gives-focus-back", r == want, format!("{r}, want {want}"));
+            });
+            // The main menu's item works on the active tab (`a`, pinned now).
+            app.handle(UserEvent::Shortcut(Shortcut::Menu));
+            overlay_eval(app, "menu-pin-item-says-unpin", "document.getElementById('m-pin').textContent", |r| {
+                check("menu-pin-item-says-unpin", r == "Sekmenin sabitlemesini kaldır", &r);
+            });
+            overlay_click(app, "[data-item=pin-tab]");
+        }
+        349 => {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            check(
+                "menu-pin-item-unpins-the-active-tab",
+                tab_order(app) == [b, a] && !is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app),
+                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+            );
+            // Leave a plain strip for the last step, which closes the tabs.
+            send_ui(app, &format!("pin:{b}"));
+            check("unpinning-restores-a-plain-strip", app.tabs.pinned_count() == 0 && app.tabs.len() == 2, app.tabs.to_json());
+            let saved = saved_tabs(app);
+            check(
+                "session-drops-the-pinned-flag-when-unpinned",
+                !saved.is_empty() && saved.iter().all(|t| t.get("pinned").is_none()),
+                format!("{saved:?}"),
+            );
+            // The bookmark and clear-at-quit steps below run on `b`, the
+            // loopback page.
+            send_ui(app, &format!("activate:{b}"));
+        }
+        350 => bm_import_start(app),
+        351 => bm_import_check(app),
+        352 => bm_export_check(app),
+        353 => bm_transfer_guards(app),
+        // ---- Clearing browsing data at quit (src/exit_clear.rs) ----
+        354 => {
             check("history-has-pages-to-clear", app.history.pages() > 0, app.history.pages());
             page_js(app, EXIT_DATA_SET_JS);
             crate::settings::open(app);
         }
-        348 => {
+        355 => {
             check("exit-clear-is-off-by-default", !app.settings.value.exit_clear && exit_marker(app) == "0,0,0", exit_marker(app));
             overlay_eval(app, "exit-clear-switch-drawn-off", EXIT_CLEAR_JS, |r| {
                 check("exit-clear-switch-drawn-off", field(&r, "on") == "false" && field(&r, "kinds") == "false", &r);
             });
             overlay_js(app, "document.getElementById('s-exit').click()");
         }
-        349 => {
+        356 => {
             let s = &app.settings.value;
             check(
                 "exit-clear-switch-turns-on-with-every-kind",
@@ -6097,7 +6318,7 @@ pub fn step(app: &mut App, n: u32) {
             });
             overlay_js(app, "document.getElementById('s-exit-cache').click()");
         }
-        350 => {
+        357 => {
             check("exit-clear-cache-left-out", !app.settings.value.exit_clear_cache, format!("{:?}", app.settings.value));
             check("exit-clear-marker-follows-the-kinds", exit_marker(app) == "1,1,0", exit_marker(app));
             page_eval(app, "exit-clear-data-stored", EXIT_DATA_JS, |r| {
@@ -6105,7 +6326,7 @@ pub fn step(app: &mut App, n: u32) {
             });
             overlay_js(app, "document.getElementById('s-exit-cache').click()");
         }
-        351 => {
+        358 => {
             check("exit-clear-cache-back-in", app.settings.value.exit_clear_cache, format!("{:?}", app.settings.value));
             crate::overlay::close(app);
             // What a quit does once the window is hidden (`exit_clear::at_exit`).
@@ -6122,7 +6343,7 @@ pub fn step(app: &mut App, n: u32) {
             let url = active_url(app);
             app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
         }
-        352 => {
+        359 => {
             page_eval(app, "exit-clear-site-data-gone", EXIT_DATA_JS, |r| {
                 check("exit-clear-site-data-gone", field(&r, "ls") == "null" && field(&r, "ck") == "false", &r);
             });
@@ -6130,13 +6351,13 @@ pub fn step(app: &mut App, n: u32) {
             // The next save arms the marker again, as a run with the switch on does.
             crate::exit_clear::on_settings_changed(app);
         }
-        353 => {
+        360 => {
             page_eval(app, "exit-clear-data-stored-again", EXIT_DATA_JS, |r| {
                 check("exit-clear-data-stored-again", field(&r, "ls") == "1" && field(&r, "ck") == "true", &r);
             });
             check("exit-clear-marker-armed-again", exit_marker(app) == "1,1,1", exit_marker(app));
         }
-        354 => {
+        361 => {
             // A start after a crash: the marker read from disk decides what is
             // owed, even with the switch turned off since.
             let Some(dir) = app.settings.exit_marker.path().and_then(|p| p.parent()).map(PathBuf::from) else {
@@ -6154,14 +6375,14 @@ pub fn step(app: &mut App, n: u32) {
             let url = active_url(app);
             app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
         }
-        355 => {
+        362 => {
             page_eval(app, "exit-clear-start-clears-site-data", EXIT_DATA_JS, |r| {
                 check("exit-clear-start-clears-site-data", field(&r, "ls") == "null" && field(&r, "ck") == "false", &r);
             });
             // The switch stays on: the quit below clears through a hidden
             // webview, as there is no tab left by then.
         }
-        356 => {
+        363 => {
             crate::overlay::close(app);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));

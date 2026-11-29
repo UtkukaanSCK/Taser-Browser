@@ -252,6 +252,29 @@
       display: none !important;
     }
   }
+  /* A pinned tab: a fixed narrow slot at the strip's left showing only its
+     page icon, active or not; no title (it is the tooltip and the name) and
+     no close or sound button (it cannot be closed; the sound dot stays).
+     !important beats the template's width utilities and, being last, the
+     narrow-tab rule above that swaps the active icon for the close button. */
+  .tab[data-pinned] {
+    width: 40px !important;
+    min-width: 40px !important;
+    flex: none !important;
+  }
+  .tab[data-pinned] .tab-body {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+  .tab[data-pinned] .title,
+  .tab[data-pinned] .close,
+  .tab[data-pinned] .audio {
+    display: none !important;
+  }
+  .tab[data-pinned] .fav {
+    display: flex !important;
+  }
 }
 
 /* A control's outline is the edge colour, not the softer divider line: one
