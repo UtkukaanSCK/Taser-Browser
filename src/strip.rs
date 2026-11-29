@@ -1,13 +1,15 @@
 //! Tab strip features beyond open/close/switch: reorder (drag and keys),
-//! reopen closed tabs, jump to a tab by position, mute.
+//! reopen closed tabs, jump to a tab by position, mute, pin, and the tab's
+//! context menu.
 //!
 //! Both vocabularies here are closed sets nested into the ones in
 //! `commands`: `StripCmd` comes from the trusted UI (bounds-checked numbers
 //! only), `TabKey` from a native key event (no data at all).
 
-use crate::app::App;
+use crate::app::{App, UI_HEIGHT};
 use crate::commands::{Mods, vk};
 use crate::native;
+use crate::overlay::{self, Mode};
 use crate::tabs::{Placement, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
@@ -22,6 +24,13 @@ pub enum StripCmd {
     Move { id: TabId, to: usize },
     /// `mute:<id>`: the speaker button of a tab.
     ToggleMute(TabId),
+    /// `pin:<id>`: pins tab `id`, or unpins it (its context menu).
+    TogglePin(TabId),
+    /// `tab-menu:<id>:<x>`: right click, Shift+F10 or the Menu key on tab
+    /// `id`; the menu opens at strip position `x` (CSS px).
+    Menu { id: TabId, x: u16 },
+    /// `tab-close:<id>`: "Sekmeyi kapat" in the tab's context menu.
+    Close(TabId),
 }
 
 impl StripCmd {
@@ -34,6 +43,12 @@ impl StripCmd {
                 Some(Self::Move { id: id.parse().ok()?, to: to.parse::<u16>().ok()?.into() })
             }
             "mute" => Some(Self::ToggleMute(arg.parse().ok()?)),
+            "pin" => Some(Self::TogglePin(arg.parse().ok()?)),
+            "tab-menu" => {
+                let (id, x) = arg.split_once(':')?;
+                Some(Self::Menu { id: id.parse().ok()?, x: x.parse().ok()? })
+            }
+            "tab-close" => Some(Self::Close(arg.parse().ok()?)),
             _ => None,
         }
     }
@@ -88,18 +103,24 @@ impl TabKey {
     }
 
     /// The action on this strip, or None when there is nothing to do
-    /// (Ctrl+5 with three tabs, moving the first tab left, no tabs).
+    /// (Ctrl+5 with three tabs, moving the first tab left, no tabs). Moves
+    /// stay in the tab's group: pinned tabs among themselves, the others
+    /// after them.
     pub fn action(self, tabs: &Tabs) -> Option<KeyAction> {
         let active = tabs.active()?;
         let at = tabs.index_of(active)?;
+        let group = tabs.group(at);
         Some(match self {
             Self::Reopen => KeyAction::Reopen,
             Self::Select(n) => KeyAction::Activate(tabs.nth(usize::from(n).checked_sub(1)?)?),
             Self::Last => KeyAction::Activate(tabs.nth(tabs.len().checked_sub(1)?)?),
-            Self::MoveLeft => KeyAction::Move { id: active, to: at.checked_sub(1)? },
+            Self::MoveLeft => {
+                let to = at.checked_sub(1).filter(|to| group.contains(to))?;
+                KeyAction::Move { id: active, to }
+            }
             Self::MoveRight => {
-                tabs.nth(at + 1)?;
-                KeyAction::Move { id: active, to: at + 1 }
+                let to = Some(at + 1).filter(|to| group.contains(to))?;
+                KeyAction::Move { id: active, to }
             }
         })
     }
@@ -159,6 +180,71 @@ impl ClosedTabs {
     }
 }
 
+/// The tab context menu: its width, row height and padding (overlay.html).
+const MENU_W: f64 = 232.0;
+const MENU_ROW_H: f64 = 32.0;
+const MENU_PAD: f64 = 8.0;
+const MENU_EDGE: f64 = 8.0;
+/// The tab row's height: the menu opens just under it, over the toolbar.
+const TAB_ROW_H: f64 = 36.0;
+
+/// The tab context menu at strip position `x`, kept inside the window.
+fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> wry::Rect {
+    let w = MENU_W.min((size.width - 2.0 * MENU_EDGE).max(1.0));
+    let x = x.min(size.width - w - MENU_EDGE).max(0.0);
+    let y = TAB_ROW_H.min(UI_HEIGHT);
+    let h = (rows as f64 * MENU_ROW_H + MENU_PAD).min((size.height - y - MENU_EDGE).max(1.0));
+    overlay::rect(x, y, w, h)
+}
+
+/// What the tab context menu draws (`xbm.tab`).
+#[derive(serde::Serialize)]
+struct MenuView {
+    id: TabId,
+    pinned: bool,
+}
+
+/// Opens tab `id`'s context menu: pin or unpin, and close (not for a
+/// pinned tab, which is unpinned first). Asked again while up, it is drawn
+/// again, so a right click and the key that follows it cannot toggle it shut.
+fn open_menu(app: &mut App, id: TabId, x: u16) {
+    let Some(pinned) = app.tabs.get(id).map(|t| t.pinned()) else { return };
+    crate::popup::close(app, false);
+    overlay::hand_over_from_strip(app);
+    if app.fullscreen.on() {
+        crate::page_tools::leave_fullscreen(app);
+    }
+    let rows = if pinned { 1 } else { 2 };
+    let bounds = menu_rect(overlay::win_size(app), f64::from(x), rows);
+    let json = serde_json::to_string(&MenuView { id, pinned }).unwrap_or_else(|_| "null".into());
+    app.overlay.menu_tab = Some(id);
+    overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
+}
+
+/// Gives the keyboard back to tab `id` in the strip, after its context
+/// menu closed. False when there is no such tab or the strip is hidden.
+pub fn focus_tab(app: &App, id: TabId) -> bool {
+    if app.tabs.get(id).is_none() || app.fullscreen.on() {
+        return false;
+    }
+    let _ = app.ui.focus();
+    let _ = app.ui.evaluate_script(&format!("xb.focusTab({id})"));
+    true
+}
+
+/// Closes the tab context menu (if that is what is up) and puts the
+/// keyboard back on its tab, or where a tab switch would put it.
+pub fn leave_menu(app: &mut App) {
+    if app.overlay.mode != Mode::TabMenu {
+        return;
+    }
+    let id = app.overlay.menu_tab.take();
+    overlay::close(app);
+    if !id.is_some_and(|id| focus_tab(app, id)) {
+        app.focus_after_switch();
+    }
+}
+
 /// `UiCommand::Strip`.
 pub fn on_command(app: &mut App, cmd: StripCmd) {
     match cmd {
@@ -177,6 +263,24 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
                 }
                 app.mark_dirty();
             }
+        }
+        StripCmd::TogglePin(id) => {
+            let Some(on) = app.tabs.get(id).map(|t| !t.pinned()) else { return };
+            if app.tabs.set_pinned(id, on) {
+                app.mark_dirty();
+            }
+            leave_menu(app);
+        }
+        StripCmd::Menu { id, x } => open_menu(app, id, x),
+        StripCmd::Close(id) => {
+            if app.overlay.mode != Mode::TabMenu {
+                return;
+            }
+            app.overlay.menu_tab = None;
+            overlay::close(app);
+            // (Refused for a pinned tab: the menu offers no close for one.)
+            app.close_tab(id, true);
+            app.focus_after_switch();
         }
     }
 }
@@ -216,10 +320,18 @@ mod tests {
         assert_eq!(StripCmd::parse("move", "3:0"), Some(StripCmd::Move { id: 3, to: 0 }));
         assert_eq!(StripCmd::parse("move", "3:65535"), Some(StripCmd::Move { id: 3, to: 65535 }));
         assert_eq!(StripCmd::parse("mute", "12"), Some(StripCmd::ToggleMute(12)));
+        assert_eq!(StripCmd::parse("pin", "12"), Some(StripCmd::TogglePin(12)));
+        assert_eq!(StripCmd::parse("tab-menu", "12:0"), Some(StripCmd::Menu { id: 12, x: 0 }));
+        assert_eq!(StripCmd::parse("tab-menu", "12:65535"), Some(StripCmd::Menu { id: 12, x: 65535 }));
+        assert_eq!(StripCmd::parse("tab-close", "12"), Some(StripCmd::Close(12)));
         for (name, arg) in [
             ("move", ""), ("move", "3"), ("move", "3:"), ("move", ":1"), ("move", "3:-1"),
             ("move", "3:65536"), ("move", "3:1:2"), ("move", "x:1"), ("move", "3:1.0"),
             ("mute", ""), ("mute", "-1"), ("mute", "1:2"), ("mute", "a"), ("other", "1"),
+            ("pin", ""), ("pin", "-1"), ("pin", "1:2"), ("pin", "a"), ("pin", "99999999999999999999999"),
+            ("tab-menu", ""), ("tab-menu", "1"), ("tab-menu", "1:"), ("tab-menu", ":1"), ("tab-menu", "1:-5"),
+            ("tab-menu", "1:65536"), ("tab-menu", "1:2:3"), ("tab-menu", "1:2.5"),
+            ("tab-close", ""), ("tab-close", "-1"), ("tab-close", "1:2"), ("tab-close", "a"),
         ] {
             assert_eq!(StripCmd::parse(name, arg), None, "{name}:{arg}");
         }
@@ -279,6 +391,37 @@ mod tests {
         }
         assert_eq!(TabKey::Select(5).action(&t), None, "Ctrl+5 with three tabs");
         assert_eq!(TabKey::Last.action(&t), Some(KeyAction::Activate(ids[2])));
+    }
+
+    #[test]
+    fn key_moves_stay_inside_the_pinned_or_unpinned_group() {
+        let mut t = Tabs::new();
+        let ids: Vec<TabId> = (0..4).map(|i| t.add(&i.to_string(), Placement::End)).collect();
+        t.set_pinned(ids[0], true);
+        t.set_pinned(ids[1], true);
+        // Pinned: 0, 1. Unpinned: 2, 3.
+        t.activate(ids[1]);
+        assert_eq!(TabKey::MoveRight.action(&t), None, "the last pinned tab cannot move among the others");
+        assert_eq!(TabKey::MoveLeft.action(&t), Some(KeyAction::Move { id: ids[1], to: 0 }));
+        t.activate(ids[2]);
+        assert_eq!(TabKey::MoveLeft.action(&t), None, "the first unpinned tab cannot move among the pinned ones");
+        assert_eq!(TabKey::MoveRight.action(&t), Some(KeyAction::Move { id: ids[2], to: 3 }));
+        // Jumping by position counts pinned tabs like any other.
+        assert_eq!(TabKey::Select(1).action(&t), Some(KeyAction::Activate(ids[0])));
+    }
+
+    #[test]
+    fn tab_menu_stays_in_the_window() {
+        let parts = |r: wry::Rect| {
+            let (p, s) = (r.position.to_logical::<f64>(1.0), r.size.to_logical::<f64>(1.0));
+            (p.x, p.y, s.width, s.height)
+        };
+        let size = |w, h| tao::dpi::LogicalSize::new(w, h);
+        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 2)), (100.0, 36.0, 232.0, 72.0));
+        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 1)), (100.0, 36.0, 232.0, 40.0));
+        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 1190.0, 2)), (960.0, 36.0, 232.0, 72.0), "pulled in from the right edge");
+        assert_eq!(parts(menu_rect(size(200.0, 800.0), 50.0, 2)), (8.0, 36.0, 184.0, 72.0), "narrow window: 8px each side");
+        assert_eq!(parts(menu_rect(size(1200.0, 90.0), 0.0, 2)), (0.0, 36.0, 232.0, 46.0), "short window");
     }
 
     #[test]
