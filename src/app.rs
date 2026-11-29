@@ -333,11 +333,14 @@ impl App {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             // Reusing the UI's environment skips creating a new one per tab.
-            // The appearance is the profile's; set here too, so even the
-            // first tab's first page is told it before it loads.
-            builder
-                .with_environment(self.environment.clone())
-                .with_theme(crate::settings::appearance().webview_theme())
+            // The appearance is the profile's: the first tab (and the first
+            // after a change made with no tab open) tells it, before its
+            // first page loads.
+            let builder = builder.with_environment(self.environment.clone());
+            match crate::settings::theme_for_new_view(crate::settings::SchemeProfile::Content) {
+                Some(theme) => builder.with_theme(theme),
+                None => builder,
+            }
         };
         #[cfg(not(windows))]
         let builder = {

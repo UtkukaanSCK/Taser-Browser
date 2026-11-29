@@ -403,8 +403,44 @@ pub fn appearance() -> Appearance {
 }
 
 fn set_appearance(a: Appearance) {
-    let i = Appearance::ALL.iter().position(|&x| x == a).unwrap_or(0);
-    APPEARANCE.store(i as u8, Ordering::Relaxed);
+    APPEARANCE.store(appearance_index(a), Ordering::Relaxed);
+}
+
+fn appearance_index(a: Appearance) -> u8 {
+    Appearance::ALL.iter().position(|&x| x == a).unwrap_or(0) as u8
+}
+
+/// A WebView2 profile: the colour scheme is set per profile, not per view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchemeProfile {
+    Ui,
+    Content,
+}
+
+/// The appearance each profile was last given this run (`NOT_GIVEN`: none yet).
+static UI_SCHEME: AtomicU8 = AtomicU8::new(NOT_GIVEN);
+static CONTENT_SCHEME: AtomicU8 = AtomicU8::new(NOT_GIVEN);
+const NOT_GIVEN: u8 = u8::MAX;
+
+fn scheme_slot(p: SchemeProfile) -> &'static AtomicU8 {
+    match p {
+        SchemeProfile::Ui => &UI_SCHEME,
+        SchemeProfile::Content => &CONTENT_SCHEME,
+    }
+}
+
+/// The theme a new webview of profile `p` must be built with, or `None`
+/// when the profile already has the current appearance. Setting it is
+/// profile-wide and reaches every page open in it, so each profile is
+/// told once per run and again only when the setting changes, not once per
+/// new tab. The caller builds with the theme it got.
+pub fn theme_for_new_view(p: SchemeProfile) -> Option<wry::Theme> {
+    theme_to_give(scheme_slot(p), appearance())
+}
+
+fn theme_to_give(slot: &AtomicU8, now: Appearance) -> Option<wry::Theme> {
+    let given = slot.swap(appearance_index(now), Ordering::Relaxed);
+    (given != appearance_index(now)).then(|| now.webview_theme())
 }
 
 fn set_privacy(s: &Settings) {
@@ -505,9 +541,11 @@ fn apply_appearance(app: &mut App) -> bool {
     // The window's own event says so too, but not when the theme it
     // reports stays the same (Dark while Windows is dark, say).
     app.on_theme(app.window.theme());
-    let mut ok = set_view_theme(&app.ui, a);
-    if let Some(v) = app.content_view() {
-        ok &= set_view_theme(v, a);
+    let mut ok = set_profile_theme(&app.ui, SchemeProfile::Ui, a);
+    match app.content_view() {
+        Some(v) => ok &= set_profile_theme(v, SchemeProfile::Content, a),
+        // The next tab tells the profile.
+        None => scheme_slot(SchemeProfile::Content).store(NOT_GIVEN, Ordering::Relaxed),
     }
     if !ok {
         eprintln!("taser: appearance not set");
@@ -515,18 +553,21 @@ fn apply_appearance(app: &mut App) -> bool {
     ok
 }
 
-/// Sets the preferred colour scheme of `view`'s profile.
-fn set_view_theme(view: &wry::WebView, a: Appearance) -> bool {
+/// Sets the preferred colour scheme of `view`'s profile `p`, and notes it
+/// (or, if it failed, that the next new view must try again).
+fn set_profile_theme(view: &wry::WebView, p: SchemeProfile, a: Appearance) -> bool {
     #[cfg(windows)]
-    {
+    let ok = {
         use wry::WebViewExtWindows;
         view.set_theme(a.webview_theme()).is_ok()
-    }
+    };
     #[cfg(not(windows))]
-    {
-        let _ = (view, a);
+    let ok = {
+        let _ = view;
         true
-    }
+    };
+    scheme_slot(p).store(if ok { appearance_index(a) } else { NOT_GIVEN }, Ordering::Relaxed);
+    ok
 }
 
 fn apply_autofill(app: &App) {
@@ -986,6 +1027,20 @@ mod tests {
         assert!(matches!(Appearance::Dark.webview_theme(), wry::Theme::Dark));
         assert_eq!(Appearance::from_id("Dark"), None);
         assert_eq!(Appearance::from_id("auto"), None);
+    }
+
+    #[test]
+    fn each_profile_is_told_the_appearance_once_until_it_changes() {
+        let slot = AtomicU8::new(NOT_GIVEN);
+        // The first view tells the profile, even of the default (WebView2
+        // may keep an older choice in the profile).
+        assert!(matches!(theme_to_give(&slot, Appearance::System), Some(wry::Theme::Auto)));
+        assert!(theme_to_give(&slot, Appearance::System).is_none(), "a second tab sets nothing");
+        assert!(matches!(theme_to_give(&slot, Appearance::Dark), Some(wry::Theme::Dark)));
+        assert!(theme_to_give(&slot, Appearance::Dark).is_none());
+        // A failed or skipped set leaves it to the next view.
+        slot.store(NOT_GIVEN, Ordering::Relaxed);
+        assert!(matches!(theme_to_give(&slot, Appearance::Dark), Some(wry::Theme::Dark)));
     }
 
     #[test]
