@@ -172,6 +172,8 @@ fn ui_builder<'a>(
             .with_browser_accelerator_keys(false)
             .with_default_context_menus(cfg!(debug_assertions))
             .with_profile_name(UI_PROFILE)
+            // Light or dark as the settings say, before the first paint.
+            .with_theme(crate::settings::appearance().webview_theme())
     };
     builder
 }

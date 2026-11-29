@@ -121,12 +121,15 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     #[cfg(feature = "selftest")]
     selftest::prepare_profile(dir);
     let (mut persist, saved_tabs, saved_window) = session::Persist::open(dir);
+    // Read before the window and the UI are made: both are made light or
+    // dark as it says.
+    let settings = settings::State::open(dir);
 
     let mut builder = WindowBuilder::new()
         .with_title("Taser")
         .with_min_inner_size(LogicalSize::new(570.0, 240.0))
         .with_decorations(false)
-        .with_theme(None);
+        .with_theme(settings.value.appearance.window_theme());
     // The last session's place, moved onto a monitor that is still there.
     builder = if saved_window.is_set() {
         let r = session::place(saved_window.rect(), &monitors(&event_loop));
@@ -162,7 +165,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // Nothing read yet: that waits until the UI is up (see `history`).
     app.history = history::History::new(dir);
     app.bookmarks = bookmarks::Bookmarks::new(dir);
-    app.settings = settings::State::open(dir);
+    app.settings = settings;
     app.extensions = extensions::Extensions::open(dir);
     session::track_window(&mut app);
     timing::mark("ui-webview-created");
