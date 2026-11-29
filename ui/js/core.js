@@ -14,6 +14,8 @@ const ui = {
   state: { active: null, tabs: [] },
   /** Draws ui.state.tabs; set by strip.js. */
   renderTabs: () => {},
+  /** Puts the keyboard on tab `id`; set by strip.js. */
+  focusTab: () => {},
 };
 
 (() => {
@@ -156,6 +158,10 @@ const ui = {
 
   window.xb = Object.freeze({
     render,
+    /** A tab's context menu closed: the keyboard goes back to that tab. */
+    focusTab(id) {
+      ui.focusTab(id);
+    },
     focusAddress() {
       editing = true;
       addr.focus();

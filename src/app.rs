@@ -402,8 +402,12 @@ impl App {
 
     /// Closes tab `id`. `remember`: whether Ctrl+Shift+T may bring it back,
     /// true for the user's own closes (button, Ctrl+W, middle click), false
-    /// when the page closed itself (window.close()).
+    /// when the page closed itself (window.close()). The user's own closes
+    /// leave a pinned tab alone: it has to be unpinned first.
     pub fn close_tab(&mut self, id: TabId, remember: bool) {
+        if remember && self.tabs.get(id).is_some_and(|t| t.pinned()) {
+            return;
+        }
         let was_active = self.tabs.active();
         if remember {
             self.closed.remember(&self.tabs, id);
