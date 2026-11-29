@@ -168,10 +168,15 @@ fn ui_builder<'a>(
         use wry::WebViewBuilderExtWindows;
         // F5/Ctrl+R etc. must never reload the UI itself; our accelerator
         // handler still sees every key.
-        builder
+        let builder = builder
             .with_browser_accelerator_keys(false)
             .with_default_context_menus(cfg!(debug_assertions))
-            .with_profile_name(UI_PROFILE)
+            .with_profile_name(UI_PROFILE);
+        // Light or dark as chosen in the settings, before the first paint.
+        match crate::settings::ui_build_theme() {
+            Some(theme) => builder.with_theme(theme),
+            None => builder,
+        }
     };
     builder
 }

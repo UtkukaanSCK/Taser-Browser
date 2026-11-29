@@ -87,6 +87,16 @@ mod imp {
         }
     }
 
+    /// The profile's preferred colour scheme as WebView2 reports it
+    /// (`COREWEBVIEW2_PREFERRED_COLOR_SCHEME`: 0 auto, 1 light, 2 dark).
+    pub fn color_scheme(view: &WebView) -> Option<i32> {
+        unsafe {
+            let mut scheme = COREWEBVIEW2_PREFERRED_COLOR_SCHEME(-1);
+            profile(view).ok()?.PreferredColorScheme(&mut scheme).ok()?;
+            Some(scheme.0)
+        }
+    }
+
     /// Opens WebView2's find bar on `view` (what Ctrl+F does in a page).
     pub fn find(view: &WebView) -> bool {
         let started = (|| unsafe {
@@ -149,6 +159,9 @@ mod imp {
     }
     pub fn set_tracking(_: &WebView, _: i32) -> bool {
         false
+    }
+    pub fn color_scheme(_: &WebView) -> Option<i32> {
+        None
     }
     pub fn find(_: &WebView) -> bool {
         false
