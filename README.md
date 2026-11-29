@@ -423,7 +423,17 @@ WebView2's own flyout (progress, pause/cancel, "open file", "open folder");
 SmartScreen stays on. The strip's downloads button appears once the session has
 had a download. Settings (search engine, startup, home page, autofill,
 download folder, tracker blocking, the three privacy switches, clearing at
-quit, appearance) are saved on each change and take effect at once.
+quit, appearance) are saved on each change and take effect at once. The page
+groups them in cards under headings; on/off choices are switches, the rest
+radio buttons or a text field with its own buttons.
+
+**Buttons in the overlay pages.** One filled button marks the step that
+finishes a dialog ("Bitti", "Ekle", "Güncelle"); the button that confirms
+a deletion or a removal ("Sil", "Kaldır" in the extension question) is
+filled red. The question before opening another application fills
+"İptal" instead of "Aç", so the safe answer is the one that stands out.
+Everything else, including the button that starts a deletion, is
+outlined.
 
 **New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
 Taser's new tab page: a search box (it searches with the chosen engine, or

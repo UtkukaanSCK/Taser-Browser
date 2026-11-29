@@ -67,7 +67,8 @@
   }
 
   /** The extension's icon, or a puzzle piece. Decorative: the name says it. */
-  function icon(src, size) {
+  // `tile`: the puzzle piece sits on a soft square (the page's large icons).
+  function icon(src, size, tile) {
     const s = str(src);
     if (s.startsWith(ICON)) {
       const img = el("img", `${size} shrink-0 object-contain`);
@@ -76,14 +77,14 @@
       img.src = s;
       return img;
     }
-    const ph = el("span", `flex ${size} shrink-0 items-center justify-center rounded text-muted`);
+    const ph = el("span", `flex ${size} shrink-0 items-center justify-center ${tile ? "rounded-lg bg-hover" : "rounded"} text-muted`);
     ph.setAttribute("aria-hidden", "true");
     ph.append(puzzle());
     return ph;
   }
 
   function button(text, ctl, cls) {
-    const b = el("button", cls || "h-7 rounded-md border border-line px-3 hover:bg-hover disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-accent", text);
+    const b = el("button", cls || "btn btn-secondary", text);
     b.type = "button";
     b.dataset.ctl = ctl;
     return b;
@@ -91,14 +92,14 @@
 
   function row(x) {
     const busy = x.state === "pending";
-    const li = el("li", "flex flex-col gap-2 border-b border-line px-4 py-3 outline-none last:border-b-0");
+    const li = el("li", "flex flex-col gap-3 border-b border-line px-4 py-3.5 outline-none last:border-b-0");
     li.dataset.id = x.id;
     li.tabIndex = -1;
     li.setAttribute("aria-label", x.name);
     if (busy) li.setAttribute("aria-busy", "true");
 
     const top = el("div", "flex items-center gap-3");
-    top.append(icon(x.icon, "size-6"));
+    top.append(icon(x.icon, "size-8", true));
     const text = el("div", "flex min-w-0 flex-1 flex-col gap-1");
     text.append(el("span", "truncate font-semibold leading-snug", x.name));
     const facts = [];
@@ -108,21 +109,21 @@
     text.append(sub);
     top.append(text);
 
-    const label = el("label", "flex shrink-0 items-center gap-2");
+    const label = el("label", "flex shrink-0 items-center gap-2 text-muted");
     const sw = document.createElement("input");
     sw.type = "checkbox";
-    sw.className = "accent-accent";
+    sw.className = "switch";
     sw.setAttribute("role", "switch");
     sw.setAttribute("aria-label", x.name + " etkin");
     sw.dataset.ctl = "switch";
     sw.checked = x.enabled;
     sw.disabled = busy;
     sw.addEventListener("change", () => send(`ext-enable:${x.id}:${sw.checked ? "1" : "0"}`));
-    label.append(sw, el("span", "", x.enabled ? "Açık" : "Kapalı"));
+    label.append(el("span", "", x.enabled ? "Açık" : "Kapalı"), sw);
     top.append(label);
     li.append(top);
 
-    const actions = el("div", "flex flex-wrap items-center gap-2");
+    const actions = el("div", "flex flex-wrap items-center gap-2 pl-11");
     const options = button("Seçenekler", "options");
     const canOpen = x.options && x.enabled && x.installed;
     options.disabled = busy || !canOpen;
@@ -143,16 +144,16 @@
     li.append(actions);
 
     if (lastError && lastError.id === x.id) {
-      li.append(el("p", "leading-snug text-danger", "Son hata: " + lastError.message));
+      li.append(el("p", "pl-11 leading-snug text-danger", "Son hata: " + lastError.message));
     }
 
     if (confirming === x.id && !busy) {
       actions.hidden = true;
-      const ask = el("div", "flex flex-wrap items-center gap-2");
+      const ask = el("div", "flex flex-wrap items-center gap-2 pl-11");
       ask.setAttribute("role", "group");
       ask.setAttribute("aria-label", "Kaldırma onayı");
       ask.append(el("span", "mr-auto leading-snug", `${x.name} kaldırılsın mı? Uzantının ayarları da silinir.`));
-      const yes = button("Kaldır", "yes", "h-7 rounded-md border border-danger px-3 text-danger hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent");
+      const yes = button("Kaldır", "yes", "btn btn-danger");
       yes.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };

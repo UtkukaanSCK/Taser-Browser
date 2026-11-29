@@ -17,59 +17,59 @@
 <ul id="suggest" role="listbox" aria-label="Öneriler" class="py-1" hidden></ul>
 
 <section id="history" aria-label="Geçmiş" class="flex h-full flex-col" hidden>
-  <header class="flex items-center gap-2 border-b border-line px-3 py-2">
-    <h1 class="text-[14px] font-semibold">Geçmiş</h1>
+  <header class="panel-head">
+    <h1 class="panel-title">Geçmiş</h1>
     <input id="h-search" type="search" maxlength="128" spellcheck="false" autocomplete="off"
       placeholder="Geçmişte ara" aria-label="Geçmişte ara"
-      class="ml-auto h-7 w-56 min-w-0 rounded-md border border-line bg-surface px-2 outline-none focus:border-accent">
+      class="field ml-auto w-56">
   </header>
   <ul id="h-list" aria-label="Ziyaret edilen sayfalar" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
-  <p id="h-empty" class="flex-1 px-3 py-6 text-center text-muted" hidden>Geçmiş boş</p>
-  <p id="h-more" class="border-t border-line px-3 py-1.5 text-muted" hidden></p>
-  <footer class="flex flex-col gap-2 border-t border-line px-3 py-2">
+  <p id="h-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>Geçmiş boş</p>
+  <p id="h-more" class="border-t border-line px-4 py-1.5 text-[12px] text-muted" hidden></p>
+  <footer class="flex flex-col gap-2 border-t border-line px-4 py-2.5">
     <div id="h-actions" class="flex flex-wrap gap-2">
-      <button id="h-delete-all" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Tüm geçmişi sil</button>
-      <button id="h-clear" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Tarama verilerini temizle</button>
+      <button id="h-delete-all" type="button" class="btn btn-secondary">Tüm geçmişi sil</button>
+      <button id="h-clear" type="button" class="btn btn-secondary">Tarama verilerini temizle</button>
     </div>
     <div id="h-confirm" class="flex flex-wrap items-center gap-2" hidden>
       <span id="h-confirm-text" class="mr-auto leading-snug"></span>
-      <button id="h-yes" type="button" class="h-7 rounded-md border border-danger px-3 text-danger hover:bg-hover">Sil</button>
-      <button id="h-no" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Vazgeç</button>
+      <button id="h-yes" type="button" class="btn btn-danger">Sil</button>
+      <button id="h-no" type="button" class="btn btn-secondary">Vazgeç</button>
     </div>
     <p id="h-status" role="status" class="leading-snug text-muted empty:hidden"></p>
   </footer>
 </section>
 
 <!-- Bookmark editor (bookmarks.js; EDITOR_W/EDITOR_H in bookmarks.rs). -->
-<section id="bm-edit" aria-labelledby="bm-heading" class="flex h-full flex-col gap-2 px-3 py-3" hidden>
-  <h1 id="bm-heading" class="text-[14px] font-semibold"></h1>
+<section id="bm-edit" aria-labelledby="bm-heading" class="flex h-full flex-col gap-2 p-4 pb-3" hidden>
+  <h1 id="bm-heading" class="panel-title"></h1>
   <p id="bm-url" class="truncate text-[12px] text-muted"></p>
   <input id="bm-title" type="text" maxlength="512" spellcheck="false" autocomplete="off" aria-label="Yer imi adı"
-    class="h-7 w-full min-w-0 rounded-md border border-line bg-surface px-2 outline-none select-text focus:border-accent">
+    class="field w-full">
   <div class="mt-auto flex justify-end gap-2">
-    <button id="bm-remove" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">Kaldır</button>
-    <button id="bm-done" type="button" class="h-7 rounded-md bg-accent px-3 text-on-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Bitti</button>
+    <button id="bm-remove" type="button" class="btn btn-secondary">Kaldır</button>
+    <button id="bm-done" type="button" class="btn btn-primary">Bitti</button>
   </div>
 </section>
 
 <!-- Bookmark list (Ctrl+Shift+O). -->
 <section id="bm-list" aria-label="Yer imleri" class="flex h-full flex-col" hidden>
-  <header class="flex items-center gap-2 border-b border-line px-3 py-2">
-    <h1 class="text-[14px] font-semibold">Yer imleri</h1>
+  <header class="panel-head">
+    <h1 class="panel-title">Yer imleri</h1>
     <input id="bm-search" type="search" maxlength="128" spellcheck="false" autocomplete="off"
       placeholder="Yer imlerinde ara" aria-label="Yer imlerinde ara"
-      class="ml-auto h-7 w-56 min-w-0 rounded-md border border-line bg-surface px-2 outline-none select-text focus:border-accent">
+      class="field ml-auto w-56">
   </header>
   <ul id="bm-rows" aria-label="Yer imleri" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
-  <p id="bm-empty" class="flex-1 px-3 py-6 text-center text-muted" hidden>Yer imi yok</p>
-  <p id="bm-more" class="border-t border-line px-3 py-1.5 text-muted" hidden></p>
+  <p id="bm-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>Yer imi yok</p>
+  <p id="bm-more" class="border-t border-line px-4 py-1.5 text-[12px] text-muted" hidden></p>
   <!-- Import / export (Netscape bookmark HTML, bookmarks_html.rs). The file
        dialogs are Rust's; the note is a code and counts from Rust. -->
-  <footer class="flex items-center gap-2 border-t border-line px-3 py-2">
+  <footer class="flex items-center gap-2 border-t border-line px-4 py-2.5">
     <p id="bm-note" role="status" class="min-w-0 flex-1 truncate text-muted"></p>
-    <button id="bm-import" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover"
+    <button id="bm-import" type="button" class="btn btn-secondary"
       title="Chrome, Edge ya da Firefox'tan dışa aktarılmış bir HTML dosyasındaki yer imlerini ekle">İçe aktar…</button>
-    <button id="bm-export" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover"
+    <button id="bm-export" type="button" class="btn btn-secondary"
       title="Yer imlerini başka tarayıcıların içe aktarabileceği bir HTML dosyasına kaydet">Dışa aktar…</button>
   </footer>
 </section>
@@ -102,90 +102,136 @@
   <button id="t-close" type="button" role="menuitem" class="mi">Sekmeyi kapat<kbd>Ctrl+W</kbd></button>
 </section>
 
-<!-- Settings (settings.js, src/settings.rs). -->
+<!-- Settings (settings.js, src/settings.rs): titled groups, each a box of
+     rows (.set-card in input.css). Radio rows pick with the whole row; an
+     on/off setting is a switch at the row's end with its note under the name. -->
 <section id="settings" aria-label="Ayarlar" class="flex h-full flex-col" hidden>
-  <header class="border-b border-line px-4 py-2">
-    <h1 class="text-[14px] font-semibold">Ayarlar</h1>
+  <header class="panel-head">
+    <h1 class="panel-title">Ayarlar</h1>
   </header>
-  <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-3">
-    <fieldset class="flex flex-col gap-2">
-      <legend class="mb-1 font-semibold">Arama motoru</legend>
-      <label class="flex items-center gap-2"><input type="radio" name="s-engine" value="duckduckgo" class="accent-accent">DuckDuckGo</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-engine" value="google" class="accent-accent">Google</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-engine" value="bing" class="accent-accent">Bing</label>
-    </fieldset>
-    <fieldset class="flex flex-col gap-2">
-      <legend class="mb-1 font-semibold">Açılışta</legend>
-      <label class="flex items-center gap-2"><input type="radio" name="s-startup" value="last" class="accent-accent">Son oturumu aç</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-startup" value="blank" class="accent-accent">Boş sekme aç</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-startup" value="home" class="accent-accent">Ana sayfayı aç</label>
-    </fieldset>
-    <div class="flex flex-col gap-2">
-      <label for="s-home" class="font-semibold">Ana sayfa</label>
-      <div class="flex gap-2">
-        <input id="s-home" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="Yeni sekme sayfası"
-          aria-describedby="s-home-hint"
-          class="h-7 min-w-0 flex-1 select-text rounded-md border border-line bg-surface px-2 outline-none placeholder:text-muted focus:border-accent">
-        <button id="s-home-apply" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover">Uygula</button>
-        <button id="s-home-reset" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover">Yeni sekme</button>
+  <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
+    <fieldset>
+      <legend class="set-title">Arama motoru</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="s-engine" value="duckduckgo" class="radio">DuckDuckGo</label>
+        <label class="set-row"><input type="radio" name="s-engine" value="google" class="radio">Google</label>
+        <label class="set-row"><input type="radio" name="s-engine" value="bing" class="radio">Bing</label>
       </div>
-      <p id="s-home-hint" class="leading-snug text-muted">Ev düğmesi bu adresi açar; boşken yeni sekme sayfasını.</p>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">Açılışta</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="s-startup" value="last" class="radio">Son oturumu aç</label>
+        <label class="set-row"><input type="radio" name="s-startup" value="blank" class="radio">Boş sekme aç</label>
+        <label class="set-row"><input type="radio" name="s-startup" value="home" class="radio">Ana sayfayı aç</label>
+      </div>
+    </fieldset>
+    <div>
+      <label for="s-home" class="set-title">Ana sayfa</label>
+      <div class="set-card">
+        <div class="set-row gap-2">
+          <input id="s-home" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="Yeni sekme sayfası"
+            aria-describedby="s-home-hint" class="field flex-1">
+          <button id="s-home-apply" type="button" class="btn btn-secondary">Uygula</button>
+          <button id="s-home-reset" type="button" class="btn btn-secondary">Yeni sekme</button>
+        </div>
+      </div>
+      <p id="s-home-hint" class="set-hint px-1 pt-2">Ev düğmesi bu adresi açar; boşken yeni sekme sayfasını.</p>
     </div>
-    <fieldset class="flex flex-col gap-2">
-      <legend class="mb-1 font-semibold">Görünüm</legend>
-      <label class="flex items-center gap-2"><input type="radio" name="s-appearance" value="system" class="accent-accent">Windows ile aynı</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-appearance" value="light" class="accent-accent">Açık</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-appearance" value="dark" class="accent-accent">Koyu</label>
-      <p class="leading-snug text-muted">Koyu görünümü destekleyen siteler de buna uyar.</p>
+    <fieldset>
+      <legend class="set-title">Görünüm</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="s-appearance" value="system" class="radio">Windows ile aynı</label>
+        <label class="set-row"><input type="radio" name="s-appearance" value="light" class="radio">Açık</label>
+        <label class="set-row"><input type="radio" name="s-appearance" value="dark" class="radio">Koyu</label>
+      </div>
+      <p class="set-hint px-1 pt-2">Koyu görünümü destekleyen siteler de buna uyar.</p>
     </fieldset>
-    <div class="flex flex-col gap-1">
-      <label class="flex items-center gap-2"><input id="s-autofill" type="checkbox" class="accent-accent">Formları otomatik doldur</label>
-      <p class="leading-snug text-muted">Parolalar hiçbir zaman kaydedilmez.</p>
+    <div>
+      <h2 class="set-title">Formlar</h2>
+      <div class="set-card">
+        <div class="set-row">
+          <div class="set-text">
+            <label for="s-autofill">Formları otomatik doldur</label>
+            <p id="s-autofill-hint" class="set-hint">Parolalar hiçbir zaman kaydedilmez.</p>
+          </div>
+          <input id="s-autofill" type="checkbox" role="switch" aria-describedby="s-autofill-hint" class="switch">
+        </div>
+      </div>
     </div>
-    <fieldset class="flex flex-col gap-2">
-      <legend class="mb-1 font-semibold">İzleyici engelleme</legend>
-      <label class="flex items-center gap-2"><input type="radio" name="s-tracking" value="basic" class="accent-accent">Temel: yalnızca zararlı izleyiciler</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-tracking" value="balanced" class="accent-accent">Dengeli (önerilen)</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-tracking" value="strict" aria-describedby="s-tracking-hint" class="accent-accent">Katı: izleyicilerin çoğu</label>
-      <label class="flex items-center gap-2"><input type="radio" name="s-tracking" value="off" class="accent-accent">Kapalı: yalnızca uzantılar engeller</label>
-      <p id="s-tracking-hint" class="leading-snug text-muted">Katı düzeyde bazı siteler düzgün çalışmayabilir.</p>
-    </fieldset>
-    <fieldset class="flex flex-col gap-2">
-      <legend class="mb-1 font-semibold">Gizlilik</legend>
-      <label class="flex items-center gap-2"><input id="s-https" type="checkbox" aria-describedby="s-https-hint" class="accent-accent">Siteleri önce güvenli bağlantıyla (https) aç</label>
-      <p id="s-https-hint" class="leading-snug text-muted">Güvenli sürümü olmayan bir sitede ne yapacağınız sorulur. Yerel ağ adresleri olduğu gibi açılır.</p>
-      <label class="flex items-center gap-2"><input id="s-strip" type="checkbox" class="accent-accent">Adreslerden izleme parametrelerini sil (utm_, fbclid…)</label>
-      <label class="flex items-center gap-2"><input id="s-gpc" type="checkbox" aria-describedby="s-gpc-hint" class="accent-accent">Sitelere verilerimi satmamalarını bildir (Global Privacy Control)</label>
-      <p id="s-gpc-hint" class="leading-snug text-muted">Açık sayfalar yeniden yüklenince geçerli olur.</p>
-    </fieldset>
-    <div class="flex flex-col gap-2">
-      <label for="s-folder" class="font-semibold">İndirme klasörü</label>
-      <div class="flex gap-2">
-        <input id="s-folder" type="text" maxlength="1024" spellcheck="false" autocomplete="off"
-          class="h-7 min-w-0 flex-1 select-text rounded-md border border-line bg-surface px-2 outline-none focus:border-accent">
-        <button id="s-folder-apply" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover">Uygula</button>
-        <button id="s-folder-reset" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover">Varsayılan</button>
+    <fieldset>
+      <legend class="set-title">İzleyici engelleme</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="s-tracking" value="basic" class="radio">Temel: yalnızca zararlı izleyiciler</label>
+        <label class="set-row"><input type="radio" name="s-tracking" value="balanced" class="radio">Dengeli (önerilen)</label>
+        <label class="set-row"><input type="radio" name="s-tracking" value="strict" aria-describedby="s-tracking-hint" class="radio">Katı: izleyicilerin çoğu</label>
+        <label class="set-row"><input type="radio" name="s-tracking" value="off" class="radio">Kapalı: yalnızca uzantılar engeller</label>
       </div>
-      <p id="s-folder-hint" class="break-all leading-snug text-muted"></p>
+      <p id="s-tracking-hint" class="set-hint px-1 pt-2">Katı düzeyde bazı siteler düzgün çalışmayabilir.</p>
+    </fieldset>
+    <div>
+      <h2 class="set-title">Gizlilik</h2>
+      <div class="set-card">
+        <div class="set-row">
+          <div class="set-text">
+            <label for="s-https">Siteleri önce güvenli bağlantıyla (https) aç</label>
+            <p id="s-https-hint" class="set-hint">Güvenli sürümü olmayan bir sitede ne yapacağınız sorulur. Yerel ağ adresleri olduğu gibi açılır.</p>
+          </div>
+          <input id="s-https" type="checkbox" role="switch" aria-describedby="s-https-hint" class="switch">
+        </div>
+        <div class="set-row">
+          <div class="set-text">
+            <label for="s-strip">Adreslerden izleme parametrelerini sil (utm_, fbclid…)</label>
+          </div>
+          <input id="s-strip" type="checkbox" role="switch" class="switch">
+        </div>
+        <div class="set-row">
+          <div class="set-text">
+            <label for="s-gpc">Sitelere verilerimi satmamalarını bildir (Global Privacy Control)</label>
+            <p id="s-gpc-hint" class="set-hint">Açık sayfalar yeniden yüklenince geçerli olur.</p>
+          </div>
+          <input id="s-gpc" type="checkbox" role="switch" aria-describedby="s-gpc-hint" class="switch">
+        </div>
+      </div>
     </div>
-    <div class="flex flex-col gap-2">
-      <h2 class="font-semibold">Tarama verileri</h2>
-      <div id="s-actions" class="flex">
-        <button id="s-clear" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Tarama verilerini temizle</button>
+    <div>
+      <label for="s-folder" class="set-title">İndirme klasörü</label>
+      <div class="set-card">
+        <div class="set-row gap-2">
+          <input id="s-folder" type="text" maxlength="1024" spellcheck="false" autocomplete="off" class="field flex-1">
+          <button id="s-folder-apply" type="button" class="btn btn-secondary">Uygula</button>
+          <button id="s-folder-reset" type="button" class="btn btn-secondary">Varsayılan</button>
+        </div>
       </div>
-      <div id="s-confirm" class="flex flex-wrap items-center gap-2" hidden>
-        <span class="mr-auto leading-snug">Geçmiş, çerezler ve site verileri ile önbellek silinsin mi? Oturumlarınız kapanır.</span>
-        <button id="s-yes" type="button" class="h-7 rounded-md border border-danger px-3 text-danger hover:bg-hover">Sil</button>
-        <button id="s-no" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Vazgeç</button>
+      <p id="s-folder-hint" class="set-hint break-all px-1 pt-2"></p>
+    </div>
+    <div>
+      <h2 class="set-title">Tarama verileri</h2>
+      <div class="set-card">
+        <div class="set-row">
+          <div id="s-actions" class="flex">
+            <button id="s-clear" type="button" class="btn btn-secondary">Tarama verilerini temizle</button>
+          </div>
+          <div id="s-confirm" class="flex flex-1 flex-wrap items-center gap-2" hidden>
+            <span class="mr-auto leading-snug">Geçmiş, çerezler ve site verileri ile önbellek silinsin mi? Oturumlarınız kapanır.</span>
+            <button id="s-yes" type="button" class="btn btn-danger">Sil</button>
+            <button id="s-no" type="button" class="btn btn-secondary">Vazgeç</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="set-text">
+            <label for="s-exit">Kapanışta tarama verilerini temizle</label>
+            <p id="s-exit-hint" class="set-hint">Uzantılar ve verileri, yer imleri, ayarlar ve indirme listesi kalır. Geçmiş seçiliyse açılışta son oturum açılmaz. Tarayıcı düzgün kapanmazsa bir sonraki açılışta temizlenir.</p>
+          </div>
+          <input id="s-exit" type="checkbox" role="switch" aria-describedby="s-exit-hint" class="switch">
+        </div>
+        <fieldset id="s-exit-kinds" class="flex flex-col gap-3 py-3 pr-3 pl-6" hidden>
+          <legend class="sr-only">Kapanışta temizlenecekler</legend>
+          <label class="flex items-center gap-2"><input id="s-exit-history" type="checkbox" class="size-4 accent-accent">Geçmiş ve açık sekmeler</label>
+          <label class="flex items-center gap-2"><input id="s-exit-cookies" type="checkbox" class="size-4 accent-accent">Çerezler ve site verileri (oturumlarınız kapanır)</label>
+          <label class="flex items-center gap-2"><input id="s-exit-cache" type="checkbox" class="size-4 accent-accent">Önbellek</label>
+        </fieldset>
       </div>
-      <label class="flex items-center gap-2"><input id="s-exit" type="checkbox" aria-describedby="s-exit-hint" class="accent-accent">Kapanışta tarama verilerini temizle</label>
-      <fieldset id="s-exit-kinds" class="flex flex-col gap-2 pl-6" hidden>
-        <legend class="sr-only">Kapanışta temizlenecekler</legend>
-        <label class="flex items-center gap-2"><input id="s-exit-history" type="checkbox" class="accent-accent">Geçmiş ve açık sekmeler</label>
-        <label class="flex items-center gap-2"><input id="s-exit-cookies" type="checkbox" class="accent-accent">Çerezler ve site verileri (oturumlarınız kapanır)</label>
-        <label class="flex items-center gap-2"><input id="s-exit-cache" type="checkbox" class="accent-accent">Önbellek</label>
-      </fieldset>
-      <p id="s-exit-hint" class="leading-snug text-muted">Uzantılar ve verileri, yer imleri, ayarlar ve indirme listesi kalır. Geçmiş seçiliyse açılışta son oturum açılmaz. Tarayıcı düzgün kapanmazsa bir sonraki açılışta temizlenir.</p>
     </div>
   </div>
   <footer class="border-t border-line px-4 py-2">
@@ -197,16 +243,16 @@
      switch, button and question is drawn here. The confirm row of a removal
      sits under its own extension. -->
 <section id="extensions" aria-labelledby="xp-title" class="flex h-full flex-col" hidden>
-  <header class="border-b border-line px-4 py-2">
-    <h1 id="xp-title" tabindex="-1" class="text-[14px] font-semibold outline-none">Uzantılar</h1>
+  <header class="panel-head">
+    <h1 id="xp-title" tabindex="-1" class="panel-title outline-none">Uzantılar</h1>
   </header>
   <p id="x-error" class="border-b border-line px-4 py-2 leading-snug text-danger" hidden></p>
   <ul id="x-list" aria-label="Yüklü uzantılar" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
-  <p id="x-empty" class="flex-1 px-4 py-6 text-center text-muted" hidden>Yüklü uzantı yok</p>
-  <footer class="flex items-center gap-3 border-t border-line px-4 py-2">
+  <p id="x-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>Yüklü uzantı yok</p>
+  <footer class="flex items-center gap-3 border-t border-line px-4 py-2.5">
     <p id="x-status" role="status" class="min-h-4 min-w-0 flex-1 leading-snug text-muted"></p>
     <a id="x-store" href="https://chromewebstore.google.com/" class="shrink-0 rounded-sm text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent">Chrome Web Mağazası</a>
-    <button id="x-check" type="button" class="h-7 shrink-0 rounded-md border border-line px-3 hover:bg-hover disabled:opacity-40 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-accent">Güncellemeleri denetle</button>
+    <button id="x-check" type="button" class="btn btn-secondary">Güncellemeleri denetle</button>
   </footer>
 </section>
 
@@ -221,20 +267,20 @@
      are off, the list scrolls. -->
 <section id="site" role="dialog" aria-labelledby="si-host" aria-describedby="si-conn" class="flex h-full flex-col" hidden>
   <header class="h-[82px] flex-none overflow-hidden border-b border-line px-4 py-3">
-    <h1 id="si-host" class="truncate text-[14px] font-semibold leading-5"></h1>
+    <h1 id="si-host" class="panel-title truncate leading-5"></h1>
     <p id="si-conn" class="mt-1 leading-4 text-muted"></p>
   </header>
   <h2 id="si-perms-title" class="flex h-10 flex-none items-center px-4 font-semibold">İzinler</h2>
   <ul id="si-perms" aria-labelledby="si-perms-title" class="min-h-0 flex-1 overflow-y-auto"></ul>
   <footer class="flex min-h-[104px] flex-none flex-col gap-2 border-t border-line px-4 py-3">
     <div id="si-actions" class="flex">
-      <button id="si-clear" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Bu sitenin verilerini sil</button>
+      <button id="si-clear" type="button" class="btn btn-secondary">Bu sitenin verilerini sil</button>
     </div>
     <div id="si-confirm" class="flex flex-col gap-2" hidden>
       <p class="leading-snug">Bu sitenin çerezleri ve verileri silinsin mi? Bu sitedeki oturumunuz kapanır.</p>
       <div class="flex justify-end gap-2">
-        <button id="si-yes" type="button" class="h-7 rounded-md border border-danger px-3 text-danger hover:bg-hover">Sil</button>
-        <button id="si-no" type="button" class="h-7 rounded-md border border-line px-3 hover:bg-hover">Vazgeç</button>
+        <button id="si-yes" type="button" class="btn btn-danger">Sil</button>
+        <button id="si-no" type="button" class="btn btn-secondary">Vazgeç</button>
       </div>
     </div>
     <p id="si-status" role="status" class="min-h-4 leading-snug text-muted"></p>
@@ -244,8 +290,8 @@
 <!-- The question before another application is started (policy.rs). The
      address is the page's text: shown whole, it scrolls inside its box. -->
 <section id="launch" role="alertdialog" aria-labelledby="l-title" aria-describedby="l-desc l-uri"
-  class="flex h-full flex-col gap-2 p-3" hidden>
-  <h1 id="l-title" class="text-[14px] font-semibold">Başka bir uygulama açılsın mı?</h1>
+  class="flex h-full flex-col gap-2 p-4" hidden>
+  <h1 id="l-title" class="panel-title">Başka bir uygulama açılsın mı?</h1>
   <p id="l-desc" class="leading-snug">
     <span id="l-origin" class="break-all font-semibold"></span> bu adresi tarayıcının dışında açmak istiyor
     (tür: <span id="l-scheme" class="break-all font-semibold"></span>):
@@ -259,8 +305,8 @@
          (overlay.js); Rust keeps the same wait and has the last word. Only
          aria-disabled: a disabled button would swallow the presses that
          must start the wait again. -->
-    <button id="l-open" type="button" aria-disabled="true" class="h-7 rounded-md border border-line px-3 hover:bg-hover aria-disabled:opacity-40 aria-disabled:hover:bg-transparent">Aç</button>
-    <button id="l-cancel" type="button" class="h-7 rounded-md border border-accent px-3 hover:bg-hover">İptal</button>
+    <button id="l-open" type="button" aria-disabled="true" class="btn btn-secondary">Aç</button>
+    <button id="l-cancel" type="button" class="btn btn-primary">İptal</button>
   </div>
 </section>
 
@@ -268,8 +314,8 @@
      extension. Its name and permissions come from the package: written as
      text, the list scrolls inside its box. -->
 <section id="ext-ask" role="alertdialog" aria-labelledby="x-title" aria-describedby="x-name x-meta x-note x-perms"
-  class="flex h-full flex-col gap-2 p-3" hidden>
-  <h1 id="x-title" class="text-[14px] font-semibold"></h1>
+  class="flex h-full flex-col gap-2 p-4" hidden>
+  <h1 id="x-title" class="panel-title"></h1>
   <p id="x-name" class="break-words font-semibold leading-snug empty:hidden"></p>
   <p id="x-meta" class="break-all text-[12px] text-muted empty:hidden"></p>
   <p id="x-note" role="status" class="leading-snug empty:hidden"></p>
@@ -277,8 +323,8 @@
     class="min-h-0 flex-1 list-disc overflow-y-auto rounded-md border border-line py-1.5 pr-2 pl-6 leading-snug outline-none focus-visible:border-accent"></ul>
   <div class="mt-auto flex items-center justify-end gap-2">
     <!-- Off until a pause in pressing (extask.js); Rust has the last word. -->
-    <button id="x-yes" type="button" aria-disabled="true" class="h-7 rounded-md border border-line px-3 hover:bg-hover aria-disabled:opacity-40 aria-disabled:hover:bg-transparent">Ekle</button>
-    <button id="x-no" type="button" class="h-7 rounded-md border border-accent px-3 hover:bg-hover">İptal</button>
+    <button id="x-yes" type="button" aria-disabled="true" class="btn btn-primary">Ekle</button>
+    <button id="x-no" type="button" class="btn btn-secondary">İptal</button>
   </div>
 </section>
 </body>
