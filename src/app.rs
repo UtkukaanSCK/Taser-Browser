@@ -333,7 +333,11 @@ impl App {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             // Reusing the UI's environment skips creating a new one per tab.
-            builder.with_environment(self.environment.clone())
+            // The appearance is the profile's; set here too, so even the
+            // first tab's first page is told it before it loads.
+            builder
+                .with_environment(self.environment.clone())
+                .with_theme(crate::settings::appearance().webview_theme())
         };
         #[cfg(not(windows))]
         let builder = {
@@ -1018,6 +1022,9 @@ impl App {
     pub fn on_theme(&self, theme: Theme) {
         self.window.set_background_color(Some(background(theme)));
         let _ = self.ui.set_background_color(background(theme));
+        if let Some(v) = self.overlay.view() {
+            let _ = v.set_background_color(crate::overlay::surface(theme));
+        }
     }
 }
 

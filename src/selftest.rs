@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 730;
+const EXPECTED_CHECKS: u32 = 742;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -442,7 +442,11 @@ const DELAYS: &[u64] = &[
     900,  // 353 check it is stored; start as after a crash
     1500, // 354 check the start cleared it; reload the page
     1500, // 355 check the page's data is gone
-    900,  // 356 close the new tab page's tab; last tab close quits
+    900,  // 356 appearance: open the settings; check the default; pick Koyu
+    900,  // 357 check dark everywhere; pick Açık
+    900,  // 358 check light; back to Windows ile aynı
+    900,  // 359 check it follows Windows again; close the settings
+    900,  // 360 close the new tab page's tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4095,7 +4099,7 @@ pub fn step(app: &mut App, n: u32) {
             app.overlay.cleared = None;
             page_js(
                 app,
-                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','ov-clear-data']) \
+                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','ov-clear-data']) \
                  { try { window.ipc.postMessage(m); } catch (e) {} }",
             );
         }
@@ -4112,6 +4116,7 @@ pub fn step(app: &mut App, n: u32) {
                     && s.https_only
                     && s.strip_params
                     && s.gpc
+                    && s.appearance == crate::settings::Appearance::System
                     && app.overlay.cleared.is_none(),
                 format!("{:?} {s:?} {:?}", app.overlay.mode, app.overlay.cleared),
             );
@@ -6160,8 +6165,58 @@ pub fn step(app: &mut App, n: u32) {
             });
             // The switch stays on: the quit below clears through a hidden
             // webview, as there is no tab left by then.
+            crate::settings::open(app);
         }
         356 => {
+            let a = app.settings.value.appearance;
+            check(
+                "appearance-defaults-to-windows",
+                a == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0)),
+                format!("{a:?} {:?}", schemes(app)),
+            );
+            overlay_eval(app, "appearance-drawn-as-windows", APPEARANCE_JS, |r| {
+                check("appearance-drawn-as-windows", r == "system", &r);
+            });
+            overlay_click(app, "input[name=s-appearance][value=dark]");
+        }
+        357 => {
+            let file = crate::store::data_dir().map(|d| d.join("settings.json")).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            check(
+                "appearance-dark-is-saved",
+                app.settings.value.appearance == crate::settings::Appearance::Dark && file.contains(r#""appearance":"dark""#),
+                format!("{:?} in the app; file: {file}", app.settings.value.appearance),
+            );
+            check("appearance-dark-sets-both-profiles", schemes(app) == (Some(2), Some(2)), format!("{:?}", schemes(app)));
+            check("appearance-dark-sets-the-window", app.window.theme() == tao::window::Theme::Dark, format!("{:?}", app.window.theme()));
+            ui_eval(app, "appearance-dark-reaches-the-strip", PREFERS_DARK_JS, |r| {
+                check("appearance-dark-reaches-the-strip", r == "true", &r);
+            });
+            page_eval(app, "appearance-dark-reaches-the-page", PREFERS_DARK_JS, |r| {
+                check("appearance-dark-reaches-the-page", r == "true", &r);
+            });
+            overlay_eval(app, "appearance-drawn-dark", APPEARANCE_JS, |r| {
+                check("appearance-drawn-dark", r == "dark", &r);
+            });
+            overlay_click(app, "input[name=s-appearance][value=light]");
+        }
+        358 => {
+            check("appearance-light-sets-both-profiles", schemes(app) == (Some(1), Some(1)), format!("{:?}", schemes(app)));
+            check("appearance-light-sets-the-window", app.window.theme() == tao::window::Theme::Light, format!("{:?}", app.window.theme()));
+            page_eval(app, "appearance-light-reaches-the-page", PREFERS_DARK_JS, |r| {
+                check("appearance-light-reaches-the-page", r == "false", &r);
+            });
+            overlay_click(app, "input[name=s-appearance][value=system]");
+        }
+        359 => {
+            let a = app.settings.value.appearance;
+            check(
+                "appearance-follows-windows-again",
+                a == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0)),
+                format!("{a:?} {:?}", schemes(app)),
+            );
+            crate::overlay::close(app);
+        }
+        360 => {
             crate::overlay::close(app);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
@@ -6455,6 +6510,18 @@ fn serve_attachment() -> Option<u16> {
 /// JS that sends a key-down to the overlay page.
 fn key_js(key: &str) -> String {
     format!("document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}));")
+}
+
+/// The settings page's checked "Görünüm" choice.
+const APPEARANCE_JS: &str = "(document.querySelector('input[name=s-appearance]:checked') || {value: 'none'}).value";
+
+/// Whether a page is told to be dark.
+const PREFERS_DARK_JS: &str = "String(matchMedia('(prefers-color-scheme: dark)').matches)";
+
+/// The preferred colour scheme of the UI's profile and of the content tabs'
+/// (0 auto, 1 light, 2 dark).
+fn schemes(app: &App) -> (Option<i32>, Option<i32>) {
+    (crate::native::color_scheme(&app.ui), app.content_view().and_then(crate::native::color_scheme))
 }
 
 fn overlay_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {

@@ -18,6 +18,8 @@
 //! - `exit_clear`: clear browsing data when Taser quits (default off), and
 //!   which kinds: `exit_clear_history`, `exit_clear_cookies`,
 //!   `exit_clear_cache` (all on by default; see `exit_clear`).
+//! - `appearance`: light or dark for the window, the UI and what sites are
+//!   told (system, light or dark; default system, which follows Windows).
 //!
 //! The page is drawn by the overlay (`ui/js/settings.js`), never in a content
 //! tab, and talks over the same origin-checked IPC as the rest of the UI.
@@ -139,6 +141,53 @@ impl Tracking {
     }
 }
 
+/// Light or dark: Windows' choice, or always one of the two. For the
+/// window, the UI (strip and overlay) and what sites are told
+/// (`prefers-color-scheme`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    /// Follows Windows, and changes with it.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Appearance {
+    pub const ALL: [Appearance; 3] = [Appearance::System, Appearance::Light, Appearance::Dark];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Appearance::System => "system",
+            Appearance::Light => "light",
+            Appearance::Dark => "dark",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|a| a.id() == id)
+    }
+
+    /// The window's theme (`None` follows Windows).
+    pub fn window_theme(self) -> Option<tao::window::Theme> {
+        match self {
+            Appearance::System => None,
+            Appearance::Light => Some(tao::window::Theme::Light),
+            Appearance::Dark => Some(tao::window::Theme::Dark),
+        }
+    }
+
+    /// A WebView2 profile's preferred colour scheme.
+    pub fn webview_theme(self) -> wry::Theme {
+        match self {
+            Appearance::System => wry::Theme::Auto,
+            Appearance::Light => wry::Theme::Light,
+            Appearance::Dark => wry::Theme::Dark,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -171,6 +220,8 @@ pub struct Settings {
     pub exit_clear_cookies: bool,
     #[serde(deserialize_with = "lenient_on")]
     pub exit_clear_cache: bool,
+    #[serde(deserialize_with = "lenient_default")]
+    pub appearance: Appearance,
 }
 
 fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -208,6 +259,7 @@ impl Default for Settings {
             exit_clear_history: true,
             exit_clear_cookies: true,
             exit_clear_cache: true,
+            appearance: Appearance::default(),
         }
     }
 }
@@ -342,6 +394,19 @@ fn set_engine(e: Engine) {
     ENGINE.store(i as u8, Ordering::Relaxed);
 }
 
+/// The appearance new webviews are made with (`ui`, `App::open_tab`), so a
+/// page never paints first in the other scheme.
+static APPEARANCE: AtomicU8 = AtomicU8::new(0);
+
+pub fn appearance() -> Appearance {
+    Appearance::ALL.get(usize::from(APPEARANCE.load(Ordering::Relaxed))).copied().unwrap_or_default()
+}
+
+fn set_appearance(a: Appearance) {
+    let i = Appearance::ALL.iter().position(|&x| x == a).unwrap_or(0);
+    APPEARANCE.store(i as u8, Ordering::Relaxed);
+}
+
 fn set_privacy(s: &Settings) {
     crate::privacy::set(s.https_only, s.strip_params, s.gpc);
 }
@@ -372,6 +437,7 @@ impl State {
             eprintln!("taser: {} restored from its backup", Settings::NAME);
         }
         set_engine(loaded.value.engine);
+        set_appearance(loaded.value.appearance);
         set_privacy(&loaded.value);
         Self {
             value: loaded.value,
@@ -426,6 +492,41 @@ fn apply_tracking(app: &mut App) -> bool {
         eprintln!("taser: tracking prevention level not set");
     }
     ok
+}
+
+/// The window, the UI's profile (strip and overlay) and the content tabs'
+/// profile (the tabs, their extensions and popups) take the appearance at
+/// once; webviews made later are made with it (`appearance`). Changing it
+/// only repaints: nothing reloads. False if WebView2 refused it.
+fn apply_appearance(app: &mut App) -> bool {
+    let a = app.settings.value.appearance;
+    set_appearance(a);
+    app.window.set_theme(a.window_theme());
+    // The window's own event says so too, but not when the theme it
+    // reports stays the same (Dark while Windows is dark, say).
+    app.on_theme(app.window.theme());
+    let mut ok = set_view_theme(&app.ui, a);
+    if let Some(v) = app.content_view() {
+        ok &= set_view_theme(v, a);
+    }
+    if !ok {
+        eprintln!("taser: appearance not set");
+    }
+    ok
+}
+
+/// Sets the preferred colour scheme of `view`'s profile.
+fn set_view_theme(view: &wry::WebView, a: Appearance) -> bool {
+    #[cfg(windows)]
+    {
+        use wry::WebViewExtWindows;
+        view.set_theme(a.webview_theme()).is_ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (view, a);
+        true
+    }
 }
 
 fn apply_autofill(app: &App) {
@@ -490,6 +591,7 @@ struct View<'a> {
     exit_history: bool,
     exit_cookies: bool,
     exit_cache: bool,
+    appearance: &'a str,
     /// WebView2's own folder, shown when `folder` is empty.
     default_folder: &'a str,
     /// A short code for the page to word (never text from here).
@@ -512,6 +614,7 @@ fn render(app: &mut App, keep: bool, status: &str) {
         exit_history: s.value.exit_clear_history,
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
+        appearance: s.value.appearance.id(),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         status,
     };
@@ -549,6 +652,8 @@ pub enum SettingsCmd {
     ExitHistory(bool),
     ExitCookies(bool),
     ExitCache(bool),
+    /// "Görünüm".
+    Appearance(Appearance),
 }
 
 impl SettingsCmd {
@@ -566,6 +671,7 @@ impl SettingsCmd {
         "st-exithistory",
         "st-exitcookies",
         "st-exitcache",
+        "st-appearance",
     ];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
@@ -584,6 +690,7 @@ impl SettingsCmd {
             ("st-exithistory", a) => Self::ExitHistory(switch(a)?),
             ("st-exitcookies", a) => Self::ExitCookies(switch(a)?),
             ("st-exitcache", a) => Self::ExitCache(switch(a)?),
+            ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
             _ => return None,
         })
     }
@@ -668,6 +775,13 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
         SettingsCmd::ExitHistory(on) => app.settings.value.exit_clear_history = on,
         SettingsCmd::ExitCookies(on) => app.settings.value.exit_clear_cookies = on,
         SettingsCmd::ExitCache(on) => app.settings.value.exit_clear_cache = on,
+        SettingsCmd::Appearance(a) => {
+            // Kept even if WebView2 refused; the page is told.
+            app.settings.value.appearance = a;
+            if !apply_appearance(app) {
+                status = "appearance-failed";
+            }
+        }
     }
     if exit_changed {
         crate::exit_clear::on_settings_changed(app);
@@ -779,6 +893,7 @@ mod tests {
         assert_eq!((s.https_only, s.strip_params, s.gpc), (true, true, true));
         assert_eq!(s.download_dir, "");
         assert_eq!(s.tracking, Tracking::Balanced);
+        assert_eq!(s.appearance, Appearance::System);
         // Clearing at quit is off, with every kind chosen for when it is on.
         assert!(!s.exit_clear);
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (true, true, true));
@@ -789,9 +904,10 @@ mod tests {
     #[test]
     fn reads_what_was_saved() {
         let s = read(
-            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false}"#,
+            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark"}"#,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
+        assert_eq!(s.appearance, Appearance::Dark);
         assert_eq!((s.https_only, s.strip_params, s.gpc), (false, false, false));
         assert!(s.exit_clear);
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (false, true, false));
@@ -804,7 +920,7 @@ mod tests {
     #[test]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         let s = read(r#"{"engine":"google","startup":[],"autofill":false,"download_dir":{"a":1}}"#);
@@ -815,6 +931,10 @@ mod tests {
         assert!(!s.exit_clear);
         let s = read(r#"{"exit_clear":1}"#);
         assert!(!s.exit_clear, "only a boolean turns clearing on");
+        for bad in [r#""black""#, "2", "true", "null", r#"["dark"]"#] {
+            let s = read(&format!(r#"{{"appearance":{bad},"engine":"bing"}}"#));
+            assert_eq!((s.appearance, s.engine), (Appearance::System, Engine::Bing), "{bad}");
+        }
     }
 
     #[test]
@@ -854,6 +974,21 @@ mod tests {
     }
 
     #[test]
+    fn appearances_map_to_window_and_webview_themes() {
+        for a in Appearance::ALL {
+            assert_eq!(Appearance::from_id(a.id()), Some(a));
+        }
+        assert_eq!(Appearance::System.window_theme(), None);
+        assert_eq!(Appearance::Light.window_theme(), Some(tao::window::Theme::Light));
+        assert_eq!(Appearance::Dark.window_theme(), Some(tao::window::Theme::Dark));
+        assert!(matches!(Appearance::System.webview_theme(), wry::Theme::Auto));
+        assert!(matches!(Appearance::Light.webview_theme(), wry::Theme::Light));
+        assert!(matches!(Appearance::Dark.webview_theme(), wry::Theme::Dark));
+        assert_eq!(Appearance::from_id("Dark"), None);
+        assert_eq!(Appearance::from_id("auto"), None);
+    }
+
+    #[test]
     fn commands_are_a_closed_set() {
         let p = SettingsCmd::parse;
         assert_eq!(p("st-engine", Some("google")), Some(SettingsCmd::Engine(Engine::Google)));
@@ -871,6 +1006,9 @@ mod tests {
         assert_eq!(p("st-exithistory", Some("0")), Some(SettingsCmd::ExitHistory(false)));
         assert_eq!(p("st-exitcookies", Some("1")), Some(SettingsCmd::ExitCookies(true)));
         assert_eq!(p("st-exitcache", Some("0")), Some(SettingsCmd::ExitCache(false)));
+        assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
+        assert_eq!(p("st-appearance", Some("dark")), Some(SettingsCmd::Appearance(Appearance::Dark)));
+        assert_eq!(p("st-appearance", Some("light")), Some(SettingsCmd::Appearance(Appearance::Light)));
         for (n, a) in [
             ("st-engine", None),
             ("st-engine", Some("")),
@@ -891,6 +1029,11 @@ mod tests {
             ("st-exitcookies", Some("2")),
             ("st-exitcache", Some("01")),
             ("st-theme", Some("dark")),
+            ("st-appearance", None),
+            ("st-appearance", Some("")),
+            ("st-appearance", Some("auto")),
+            ("st-appearance", Some("Dark")),
+            ("st-appearance", Some("dark ")),
         ] {
             assert_eq!(p(n, a), None, "{n} {a:?}");
         }
