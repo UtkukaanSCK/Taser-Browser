@@ -447,11 +447,13 @@ strict and off.
 
 "Görünüm" picks light or dark for the whole browser: Windows ile aynı (the
 default, follows the Windows app mode as it changes), Açık or Koyu. It sets
-the window's own theme (its border), the strip, menus and settings, and the colour scheme both
-WebView2 profiles report, so sites that support dark mode
+the window's own theme (its border), the strip, menus and settings, and the
+colour scheme both WebView2 profiles report, so sites that support dark mode
 (`prefers-color-scheme`) and Taser's new tab and error pages follow it too.
-Each webview is built with the setting, so nothing flashes in the other theme
-at start. `settings.json` stores it as system, light or dark.
+The strip and the overlay are built with a chosen theme, and each tab gets it
+before its first page loads, so nothing flashes in the other theme at start.
+A profile that already has the scheme is not written again. `settings.json`
+stores it as system, light or dark.
 
 ## Privacy
 
