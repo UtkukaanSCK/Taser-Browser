@@ -209,6 +209,9 @@ impl App {
             crate::timing::mark(&format!("profile-busy-retries-{tries}"));
         }
         let ui = ui?;
+        // The UI profile may keep an older appearance (the builder sets only
+        // a chosen one); the overlay shares the profile.
+        crate::settings::give_appearance(&ui);
         #[cfg(windows)]
         {
             native::attach_accelerators(&ui, &proxy)?;
@@ -365,6 +368,9 @@ impl App {
             #[cfg(windows)]
             {
                 native::harden_content(view)?;
+                // The appearance is the profile's; given (only if it differs)
+                // before the first page loads.
+                crate::settings::give_appearance(view);
                 native::attach_content_events(view, id, &self.proxy)?;
                 native::attach_accelerators(view, &self.proxy)?;
                 native::attach_downloads(view, &self.proxy)?;
@@ -1022,6 +1028,9 @@ impl App {
     pub fn on_theme(&self, theme: Theme) {
         self.window.set_background_color(Some(background(theme)));
         let _ = self.ui.set_background_color(background(theme));
+        if let Some(v) = self.overlay.view() {
+            let _ = v.set_background_color(crate::overlay::surface(theme));
+        }
     }
 }
 

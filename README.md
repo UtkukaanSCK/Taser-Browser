@@ -399,7 +399,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `window.json` | normal rect (physical px), maximized | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see "Privacy"), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"); file at most 64 KiB | on each change |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see "Privacy"), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system); file at most 64 KiB | on each change |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Kapanışta tarama verilerini temizle" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
 | `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
@@ -423,7 +423,7 @@ WebView2's own flyout (progress, pause/cancel, "open file", "open folder");
 SmartScreen stays on. The strip's downloads button appears once the session has
 had a download. Settings (search engine, startup, home page, autofill,
 download folder, tracker blocking, the three privacy switches, clearing at
-quit) are saved on each change and take effect at once.
+quit, appearance) are saved on each change and take effect at once.
 
 **New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
 Taser's new tab page: a search box (it searches with the chosen engine, or
@@ -444,6 +444,16 @@ sites you have not visited), Katı (most trackers; some sites may break) or
 Kapalı, which leaves blocking to the extensions (uBlock Origin Lite) when the
 two together break a site. `settings.json` stores them as basic, balanced,
 strict and off.
+
+"Görünüm" picks light or dark for the whole browser: Windows ile aynı (the
+default, follows the Windows app mode as it changes), Açık or Koyu. It sets
+the window's own theme (its border), the strip, menus and settings, and the
+colour scheme both WebView2 profiles report, so sites that support dark mode
+(`prefers-color-scheme`) and Taser's new tab and error pages follow it too.
+The strip and the overlay are built with a chosen theme, and each tab gets it
+before its first page loads, so nothing flashes in the other theme at start.
+A profile that already has the scheme is not written again. `settings.json`
+stores it as system, light or dark.
 
 ## Privacy
 

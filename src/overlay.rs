@@ -207,7 +207,6 @@ pub struct Overlay {
 }
 
 impl Overlay {
-    #[cfg(feature = "selftest")]
     pub fn view(&self) -> Option<&WebView> {
         self.view.as_ref()
     }
@@ -228,7 +227,7 @@ struct HistoryView<'a> {
 }
 
 /// Background before the first paint: the panel's surface colour.
-fn surface(theme: Theme) -> (u8, u8, u8, u8) {
+pub(crate) fn surface(theme: Theme) -> (u8, u8, u8, u8) {
     match theme {
         Theme::Dark => (0x2c, 0x2c, 0x2e, 0xff),
         _ => (0xff, 0xff, 0xff, 0xff),

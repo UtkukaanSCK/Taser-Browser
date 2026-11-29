@@ -10,6 +10,7 @@
   const engines = [...page.querySelectorAll('input[name="s-engine"]')];
   const startups = [...page.querySelectorAll('input[name="s-startup"]')];
   const trackings = [...page.querySelectorAll('input[name="s-tracking"]')];
+  const appearances = [...page.querySelectorAll('input[name="s-appearance"]')];
   const autofill = $("s-autofill");
   // Privacy switches: element id -> command.
   const switches = [["s-https", "st-https", "https_only"], ["s-strip", "st-strip", "strip_params"], ["s-gpc", "st-gpc", "gpc"]].map(
@@ -32,6 +33,7 @@
     "folder-ok": "İndirme klasörü değiştirildi.",
     "folder-reset": "Varsayılan indirme klasörüne dönüldü.",
     "tracking-failed": "İzleyici engelleme düzeyi bu WebView2 sürümünde değiştirilemedi.",
+    "appearance-failed": "Görünüm bu WebView2 sürümünde tam değiştirilemedi.",
     "folder-bad": "Var olan bir klasörün tam yolunu girin, örneğin C:\\Users\\ad\\Downloads.",
     "home-ok": "Ana sayfa değiştirildi.",
     "home-reset": "Ana sayfa yeniden yeni sekme sayfası.",
@@ -53,6 +55,7 @@
     for (const r of engines) r.checked = r.value === d.engine;
     for (const r of startups) r.checked = r.value === d.startup;
     for (const r of trackings) r.checked = r.value === d.tracking;
+    for (const r of appearances) r.checked = r.value === d.appearance;
     autofill.checked = d.autofill !== false;
     for (const s of switches) s.el.checked = d[s.key] !== false;
     exitClear.checked = d.exit_clear === true;
@@ -81,6 +84,7 @@
   for (const r of engines) r.addEventListener("change", () => r.checked && send("st-engine:" + r.value));
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
+  for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));
