@@ -122,10 +122,10 @@
     const openers = () => [...rows.querySelectorAll("button[data-open]")];
 
     function row(it, i) {
-      const li = el("li", "group flex items-center gap-1 pr-2 hover:bg-hover");
+      const li = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
       const url = str(it && it.u);
       const name = str(it && it.t);
-      const btn = el("button", "flex min-w-0 flex-1 flex-col gap-1 py-1.5 pl-3 text-left outline-none focus-visible:bg-hover");
+      const btn = el("button", "flex min-w-0 flex-1 flex-col gap-1 py-1.5 pl-4 text-left focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent");
       btn.type = "button";
       btn.setAttribute("data-open", "");
       btn.title = url;
@@ -139,7 +139,7 @@
         open(i, true);
       });
       // One click arms the delete, the second one deletes (as in the history).
-      const del = el("button", "h-6 shrink-0 rounded px-1.5 text-muted hover:text-danger data-[armed]:text-danger", "×");
+      const del = el("button", "row-btn", "×");
       del.type = "button";
       del.title = "Bu yer imini sil";
       del.setAttribute("aria-label", "Yer imini sil: " + (name || url));
