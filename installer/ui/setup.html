@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Taser Setup</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/setup.js" defer></script>
+</head>
+<body class="flex flex-col bg-surface text-ink font-sans text-[13px] leading-none">
+<header class="flex h-14 flex-none items-center gap-3 border-b border-line px-5">
+  <img src="/logo.png" alt="" class="size-7">
+  <h1 class="text-[15px] font-semibold">Taser Setup</h1>
+  <p id="step" class="ml-auto text-[12px] text-muted" aria-live="polite"></p>
+</header>
+
+<main class="min-h-0 flex-1 overflow-y-auto px-8 py-6">
+  <section id="p-welcome" data-page="welcome" aria-labelledby="welcome-title" class="flex flex-col gap-4" hidden>
+    <img src="/logo.png" alt="" class="size-16">
+    <h2 id="welcome-title" tabindex="-1" class="text-[20px] font-semibold leading-tight outline-none"></h2>
+    <p id="welcome-text" class="max-w-[46ch] leading-normal text-muted"></p>
+    <p class="max-w-[46ch] leading-normal text-muted">You can change every answer later in Taser's settings.</p>
+    <div class="mt-2 flex flex-col gap-1.5">
+      <p class="text-[12px] text-muted">Install folder</p>
+      <p id="dir" class="select-text break-all text-[12px] leading-snug"></p>
+    </div>
+  </section>
+
+  <section id="p-engine" data-page="engine" aria-labelledby="engine-title" class="flex flex-col gap-4" hidden>
+    <h2 id="engine-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">Which search engine should Taser use?</h2>
+    <fieldset>
+      <legend class="set-title">Search engine</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="engine" value="duckduckgo" class="radio">DuckDuckGo</label>
+        <label class="set-row"><input type="radio" name="engine" value="google" class="radio">Google</label>
+        <label class="set-row"><input type="radio" name="engine" value="bing" class="radio">Bing</label>
+      </div>
+      <p class="set-hint px-1 pt-2">Used for what you type in the address bar that is not a web address.</p>
+    </fieldset>
+  </section>
+
+  <section id="p-look" data-page="look" aria-labelledby="look-title" class="flex flex-col gap-5" hidden>
+    <h2 id="look-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">How should Taser start and look?</h2>
+    <fieldset>
+      <legend class="set-title">On startup</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="startup" value="last" class="radio">Open the last session</label>
+        <label class="set-row"><input type="radio" name="startup" value="blank" class="radio">Open a blank tab</label>
+      </div>
+      <p id="startup-home" class="set-hint px-1 pt-2" hidden>Taser opens your home page now. Pick one here to change that.</p>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">Appearance</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="appearance" value="system" class="radio">Same as Windows</label>
+        <label class="set-row"><input type="radio" name="appearance" value="light" class="radio">Light</label>
+        <label class="set-row"><input type="radio" name="appearance" value="dark" class="radio">Dark</label>
+      </div>
+      <p class="set-hint px-1 pt-2">Sites that support a dark appearance follow it too.</p>
+    </fieldset>
+  </section>
+
+  <section id="p-privacy" data-page="privacy" aria-labelledby="privacy-title" class="flex flex-col gap-4" hidden>
+    <h2 id="privacy-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">How much tracking should Taser block?</h2>
+    <fieldset>
+      <legend class="set-title">Tracker blocking</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="tracking" value="basic" class="radio">Basic: harmful trackers only</label>
+        <label class="set-row"><input type="radio" name="tracking" value="balanced" class="radio">Balanced (recommended)</label>
+        <label class="set-row"><input type="radio" name="tracking" value="strict" aria-describedby="tracking-hint" class="radio">Strict: most trackers</label>
+        <label class="set-row"><input type="radio" name="tracking" value="off" class="radio">Off: only extensions block</label>
+      </div>
+      <p id="tracking-hint" class="set-hint px-1 pt-2">Some sites may not work properly on Strict.</p>
+    </fieldset>
+  </section>
+
+  <section id="p-shortcuts" data-page="shortcuts" aria-labelledby="shortcuts-title" class="flex flex-col gap-4" hidden>
+    <h2 id="shortcuts-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">Where should Taser appear?</h2>
+    <div class="set-card">
+      <div class="set-row">
+        <label for="desktop" class="set-text">Shortcut on the desktop</label>
+        <input id="desktop" type="checkbox" role="switch" class="switch">
+      </div>
+      <div class="set-row">
+        <label for="start-menu" class="set-text">Shortcut in the Start menu</label>
+        <input id="start-menu" type="checkbox" role="switch" class="switch">
+      </div>
+      <div class="set-row">
+        <div class="set-text">
+          <label for="register">List Taser among the browsers in Windows</label>
+          <p id="register-hint" class="set-hint">So you can make it your default browser in Settings.</p>
+        </div>
+        <input id="register" type="checkbox" role="switch" aria-describedby="register-hint" class="switch">
+      </div>
+    </div>
+  </section>
+
+  <section id="p-installing" data-page="installing" aria-labelledby="installing-title" class="flex flex-col gap-4" hidden>
+    <h2 id="installing-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none"></h2>
+    <progress id="progress" max="4" value="0" aria-labelledby="installing-title" class="meter w-full"></progress>
+    <p id="progress-text" class="text-muted" aria-live="polite"></p>
+  </section>
+
+  <section id="p-done" data-page="done" aria-labelledby="done-title" class="flex flex-col gap-4" hidden>
+    <img src="/logo.png" alt="" class="size-16">
+    <h2 id="done-title" tabindex="-1" class="text-[20px] font-semibold leading-tight outline-none"></h2>
+    <div class="set-card">
+      <div class="set-row">
+        <label for="launch" class="set-text">Start Taser now</label>
+        <input id="launch" type="checkbox" role="switch" class="switch">
+      </div>
+    </div>
+    <div id="default-row" class="flex flex-col items-start gap-2">
+      <p class="leading-normal text-muted">Windows lets only you change the default browser.</p>
+      <button id="default-apps" type="button" class="btn btn-secondary">Make Taser the default browser…</button>
+    </div>
+    <ul id="done-notes" class="flex flex-col gap-1 text-[12px] leading-snug text-muted"></ul>
+  </section>
+
+  <section id="p-failed" data-page="failed" aria-labelledby="failed-title" class="flex flex-col gap-4" hidden>
+    <h2 id="failed-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">Taser could not be installed</h2>
+    <p id="failed-text" class="max-w-[50ch] leading-normal" role="alert"></p>
+    <p id="failed-detail" class="select-text break-all text-[12px] leading-snug text-muted"></p>
+  </section>
+</main>
+
+<footer class="flex h-14 flex-none items-center gap-2 border-t border-line bg-toolbar px-5">
+  <button id="cancel" type="button" class="btn btn-secondary">Cancel</button>
+  <span class="flex-1"></span>
+  <button id="back" type="button" class="btn btn-secondary">Back</button>
+  <button id="next" type="button" class="btn btn-primary">Next</button>
+  <button id="install" type="button" class="btn btn-primary"></button>
+  <button id="finish" type="button" class="btn btn-primary"></button>
+</footer>
+</body>
+</html>

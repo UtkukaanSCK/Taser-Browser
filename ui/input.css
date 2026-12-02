@@ -13,6 +13,8 @@
 @source "./js/extensions.js";
 @source "./js/ext-button.js";
 @source "./js/site.js";
+@source "../installer/ui/setup.html";
+@source "../installer/ui/setup.js";
 
 @theme {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -233,10 +235,29 @@
     border: 5px solid var(--color-accent);
     background: var(--color-on-accent);
   }
+  /* A progress bar in the theme's colours: Chromium's native bar stayed
+     green with accent-color set. */
+  .meter {
+    height: 8px;
+    appearance: none;
+    border: none;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: var(--color-field);
+  }
+  .meter::-webkit-progress-bar {
+    background: var(--color-field);
+  }
+  .meter::-webkit-progress-value {
+    border-radius: 9999px;
+    background: var(--color-accent);
+    transition: width 200ms;
+  }
   @media (prefers-reduced-motion: reduce) {
     .switch,
     .switch::before,
-    .radio {
+    .radio,
+    .meter::-webkit-progress-value {
       transition: none;
     }
   }
@@ -261,6 +282,17 @@
     }
     .switch:checked::before {
       background: HighlightText;
+    }
+    .meter {
+      forced-color-adjust: none;
+      border: 1px solid CanvasText;
+      background: Canvas;
+    }
+    .meter::-webkit-progress-bar {
+      background: Canvas;
+    }
+    .meter::-webkit-progress-value {
+      background: Highlight;
     }
     .switch:disabled,
     .radio:disabled {

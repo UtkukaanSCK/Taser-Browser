@@ -9,10 +9,11 @@ The README is the spec: read the section for what you are changing first.
 From a Linux container (cloud sessions), type-check for Windows:
 
 ```bash
-cargo clippy --target x86_64-pc-windows-msvc --all-targets
-cargo clippy --target x86_64-pc-windows-msvc --all-targets --features selftest
+cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets
+cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets --features selftest
 ```
 
+`--workspace` covers Taser and Setup (`installer/`, package `taser-setup`).
 Both must be warning-free. `cargo test` and the in-app self-test
 (`--features selftest`) run on Windows only. If you could not run them, say
 so; never report them as passed. Details: `.claude/skills/xb-verify`.
