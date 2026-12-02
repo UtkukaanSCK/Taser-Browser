@@ -1,0 +1,39 @@
+# Lint and unit tests on Windows for every push and pull request. The
+# in-app self-test needs a desktop and the network, so it stays a local
+# check (README "Checks").
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - name: Clippy
+        shell: bash
+        run: cargo clippy --workspace --all-targets --locked
+      - name: Clippy (selftest)
+        shell: bash
+        run: cargo clippy --workspace --all-targets --locked --features selftest
+      - name: Tests
+        shell: bash
+        run: cargo test --workspace --locked
+      - name: THIRD-PARTY-NOTICES.txt is up to date
+        shell: bash
+        run: |
+          python -X utf8 build/make_notices.py
+          git diff --exit-code -- THIRD-PARTY-NOTICES.txt

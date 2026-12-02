@@ -11,6 +11,12 @@
 #[allow(dead_code)]
 mod store;
 
+/// The build scripts' resource writer, here only for its unit tests.
+#[cfg(test)]
+#[path = "../../build/res.rs"]
+#[allow(dead_code)]
+mod res;
+
 mod choices;
 mod cli;
 mod install;

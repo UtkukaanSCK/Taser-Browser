@@ -10,6 +10,9 @@ use std::path::{Path, PathBuf};
 pub const EXE: &str = "taser.exe";
 /// This program's copy in the install folder, run by "Installed apps".
 pub const UNINSTALLER: &str = "uninstall.exe";
+/// Taser's licence and the third-party notices, next to taser.exe.
+pub const LICENSE: &str = "LICENSE.txt";
+pub const NOTICES: &str = "THIRD-PARTY-NOTICES.txt";
 /// The shortcuts' file name (desktop and Start menu).
 pub const LINK: &str = "Taser.lnk";
 
@@ -31,6 +34,11 @@ impl Paths {
 
     pub fn uninstaller(&self) -> PathBuf {
         self.dir.join(UNINSTALLER)
+    }
+
+    /// LICENSE.txt and THIRD-PARTY-NOTICES.txt in the install folder.
+    pub fn licences(&self) -> [PathBuf; 2] {
+        [self.dir.join(LICENSE), self.dir.join(NOTICES)]
     }
 
     pub fn settings(&self) -> Option<PathBuf> {

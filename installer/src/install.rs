@@ -27,6 +27,10 @@ use std::path::Path;
 const PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/taser.z"));
 /// No real taser.exe comes near this; a bigger one is not inflated.
 const MAX_EXE_BYTES: usize = 64 << 20;
+/// THIRD-PARTY-NOTICES.txt, zlib-compressed by build.rs.
+const NOTICES: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/notices.z"));
+const MAX_NOTICES_BYTES: usize = 16 << 20;
+const LICENSE: &str = include_str!("../../LICENSE");
 /// The version being installed (the root Cargo.toml's).
 pub const VERSION: &str = env!("TASER_VERSION");
 
@@ -88,6 +92,11 @@ pub fn taser_exe() -> Option<Vec<u8>> {
     exe.starts_with(b"MZ").then_some(exe)
 }
 
+/// THIRD-PARTY-NOTICES.txt from the copy carried inside.
+fn notices_text() -> Option<Vec<u8>> {
+    miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(NOTICES, MAX_NOTICES_BYTES).ok()
+}
+
 /// Whether a Taser is installed in `paths` already.
 pub fn installed(paths: &Paths) -> bool {
     paths.exe().is_file()
@@ -145,6 +154,9 @@ pub fn install(paths: &Paths, c: &Choices, mut progress: impl FnMut(usize)) -> R
     // here on, what is on disk can be removed from there.
     let size = [&exe, &uninstaller].iter().filter_map(|p| p.metadata().ok()).map(|m| m.len()).sum::<u64>();
     register_uninstall(paths, (size / 1024).try_into().unwrap_or(u32::MAX))?;
+    let [license, notices] = paths.licences();
+    write_file(&license, LICENSE.as_bytes())?;
+    write_file(&notices, &notices_text().ok_or(Failure::Damaged)?)?;
 
     progress(1);
     if let Some(path) = paths.settings() {
@@ -329,6 +341,12 @@ pub fn uninstall(paths: &Paths, delete_data: bool) -> Removal {
     for leftover in [store::sibling(&exe, ".tmp"), store::sibling(&paths.uninstaller(), ".tmp")] {
         let _ = remove_file(&leftover);
     }
+    for file in paths.licences() {
+        let _ = remove_file(&store::sibling(&file, ".tmp"));
+        if let Err(e) = remove_file(&file) {
+            note(&mut left, &file, e);
+        }
+    }
     // The "Installed apps" entry goes last, and only with taser.exe: while
     // it stays, removing can be tried again from there.
     if exe_gone {
@@ -389,6 +407,17 @@ mod tests {
             Some(exe) => assert!(exe.len() > 100_000, "{} bytes", exe.len()),
             None => assert!(PAYLOAD.is_empty(), "a payload that does not inflate"),
         }
+    }
+
+    #[test]
+    fn licences_are_carried_whole() {
+        let notices = String::from_utf8(notices_text().expect("notices inflate")).unwrap();
+        assert!(notices.starts_with("Third-party software in Taser"), "{}", &notices[..60]);
+        for name in ["wry", "tao", "webview2-com-sys", "serde_json", "miniz_oxide"] {
+            assert!(notices.contains(&format!("\n{name} ")), "{name} missing");
+        }
+        assert!(notices.contains("Copyright (C) Microsoft Corporation"), "WebView2 SDK licence missing");
+        assert!(LICENSE.starts_with("MIT License"));
     }
 
     #[test]

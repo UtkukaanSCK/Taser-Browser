@@ -11,11 +11,11 @@ Windows), built with `wry` + `tao` only.**
 [![Rust 2024](https://img.shields.io/badge/Rust-2024_edition-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![WebView2](https://img.shields.io/badge/WebView2-system_runtime-2f62e9?logo=microsoftedge&logoColor=white)](https://developer.microsoft.com/microsoft-edge/webview2/)
 [![Windows](https://img.shields.io/badge/platform-Windows-0078d4?logo=windows&logoColor=white)](#requirements)
-[![Binary](https://img.shields.io/badge/binary-1.66_MB-1e40af)](#startup-timing)
+[![Binary](https://img.shields.io/badge/binary-1.84_MB-1e40af)](#startup-timing)
 [![ui-ready](https://img.shields.io/badge/ui--ready-%E2%89%88420_ms-15803d)](#startup-timing)
 [![License: MIT](https://img.shields.io/badge/license-MIT-52525b)](LICENSE)
 
-[Highlights](#highlights) · [Build and run](#build-and-run) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy) · [Extensions](#extensions-v03) · [Data files](#data-files) · [Layout](#layout)
+[Highlights](#highlights) · [Install](#install) · [Build and run](#build-and-run) · [Shortcuts](#keyboard-shortcuts) · [Privacy](#privacy) · [Extensions](#extensions-v03) · [Data files](#data-files) · [Layout](#layout)
 
 </div>
 
@@ -26,14 +26,14 @@ Windows), built with `wry` + `tao` only.**
 <td width="33%" valign="top">
 
 ### ⚡ Small and quick
-One 1.66 MB executable, two crates for the window and the webview, no
+One 1.84 MB executable (0.3.0), two crates for the window and the webview, no
 framework. The window is usable about 420 ms after the process starts.
 </td>
 <td width="33%" valign="top">
 
 ### 🛡️ Private by default
 HTTPS-only, tracking parameters stripped before a page loads, Global Privacy
-Control, and WebView2's tracking prevention on "Dengeli".
+Control, and WebView2's tracking prevention on "Balanced".
 </td>
 <td width="33%" valign="top">
 
@@ -94,7 +94,10 @@ and the "Open" button only works after a short pause.
 Download `taser-setup.exe` from the
 [releases page](https://github.com/UtkukaanSCK/Taser-Browser/releases) and run
 it. It needs no administrator rights: Taser goes to
-`%LOCALAPPDATA%\Programs\Taser` for the current Windows user only.
+`%LOCALAPPDATA%\Programs\Taser` for the current Windows user only, with
+`LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` next to it. Each release lists
+the file's SHA-256 in `SHA256SUMS.txt`; `certutil -hashfile
+taser-setup.exe SHA256` prints the same value for an untouched download.
 
 Before it copies anything, Setup asks four pages of questions, each with
 Taser's default already picked:
@@ -245,7 +248,23 @@ cargo test --workspace
 ```
 
 `--workspace` takes Setup along. Setup's unit tests write and remove a key of
-their own under `HKCU\Software` and a shortcut under `%TEMP%`.
+their own under `HKCU\Software` and a shortcut under `%TEMP%`. GitHub
+Actions (`.github/workflows/ci.yml`) runs the same lint and tests on Windows
+for every push, and fails when `THIRD-PARTY-NOTICES.txt` is out of date:
+after a dependency change, run `python -X utf8 build/make_notices.py`.
+
+### Releasing
+
+1. Set the version in `Cargo.toml` and `installer/Cargo.toml`, and add a
+   `## [x.y.z] - date` section to `CHANGELOG.md`.
+2. Run the checks above and the in-app self-test (below), and go through the
+   current `docs/v0.*-manual-checklist.md` on a Windows PC.
+3. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
+   `.github/workflows/release.yml` checks the tag against `Cargo.toml`,
+   builds Taser and then Setup around it on a clean runner, and makes a
+   **draft** release with `taser-setup.exe`, `SHA256SUMS.txt`,
+   `THIRD-PARTY-NOTICES.txt` and that CHANGELOG section.
+4. Try the draft's `taser-setup.exe`, then press "Publish release".
 
 ### Setup's self-test install
 
@@ -856,9 +875,13 @@ light and dark) are drawn the same way by `docs/media/make_media.py`.
 | `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
 | `assets/` | app icon and the script that draws it |
-| `build.rs`, `build/res.rs` | embeds the icon (and, for Setup, its manifest) in the exe |
+| `build.rs`, `build/res.rs` | embeds the icon, the version (Properties > Details) and, for Setup, its manifest in the exe |
+| `build/make_notices.py`, `build/licenses/` | writes `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; licence texts two crates do not carry |
+| `THIRD-PARTY-NOTICES.txt` | licences of every crate built into the exes (generated) |
+| `CHANGELOG.md`, `SECURITY.md` | what each release changed; how to report a security problem |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows; `release.yml` a draft release for a `v*` tag |
 | `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
 | `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
-| `installer/build.rs` | packs the compressed `taser.exe`, the logo and the version into Setup |
+| `installer/build.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup |
 
 Profile data lives in `%LOCALAPPDATA%\Taser`.
