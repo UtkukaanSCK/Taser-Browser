@@ -16,7 +16,7 @@
   /** id -> { el, title, icon, audio, close, iconUrl } */
   const nodes = new Map();
 
-  const label = (t) => t.title || t.url || "Yeni sekme";
+  const label = (t) => t.title || t.url || "New tab";
 
   // The only icon shape Rust sends (native/favicon.rs): a base64 PNG. Anything
   // else is dropped, so the <img> can never load from the network.
@@ -29,10 +29,10 @@
   // What the title and accessible name add for a tab's sound state, so it
   // is told even where the tab is too narrow for its sound button.
   const soundNote = (t) =>
-    t.audio ? (t.muted ? " (ses çalıyor, sesi kapalı)" : " (ses çalıyor)") : t.muted ? " (sesi kapalı)" : "";
+    t.audio ? (t.muted ? " (playing audio, muted)" : " (playing audio)") : t.muted ? " (muted)" : "";
 
   // A pinned tab shows only its icon: the name says it is pinned.
-  const pinNote = (t) => (t.pinned ? " (Sabitlendi)" : "");
+  const pinNote = (t) => (t.pinned ? " (pinned)" : "");
   const pinned = (el) => el.hasAttribute("data-pinned");
 
   function tabNode(id) {
@@ -329,7 +329,7 @@
       // So is being pinned: a pinned tab shows its icon only.
       const name = text + pinNote(t) + soundNote(t);
       n.el.toggleAttribute("data-pinned", !!t.pinned);
-      if (t.pinned) n.el.setAttribute("aria-roledescription", "sabitlenmiş sekme");
+      if (t.pinned) n.el.setAttribute("aria-roledescription", "pinned tab");
       else n.el.removeAttribute("aria-roledescription");
       n.el.title = name;
       n.el.setAttribute("aria-label", name);
@@ -340,7 +340,7 @@
       if (t.icon !== undefined) setIcon(n, t.icon);
       n.el.toggleAttribute("data-audio", !!t.audio);
       n.el.toggleAttribute("data-muted", !!t.muted);
-      const sound = t.muted ? "Sesi aç" : "Sesi kapat";
+      const sound = t.muted ? "Unmute tab" : "Mute tab";
       if (n.audio.title !== sound) {
         n.audio.title = sound;
         n.audio.setAttribute("aria-label", sound);

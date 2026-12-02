@@ -13,7 +13,7 @@ Match the history (`git log`):
   prefix tags, no trailing period. Examples:
   "Pick a site's permissions with buttons, not a dropdown",
   "Add HTTPS-only, tracking-parameter stripping and Global Privacy Control".
-  Turkish UI words appear as they are on screen ("Uzantılar", "Güncelle").
+  UI words appear as they are on screen ("Extensions", "Update").
 - Body, wrapped at ~72: what was wrong or missing, why it happened, what it
   does now. Mention trade-offs and what moved in tests (e.g. "Popups are
   placed from UI_HEIGHT (now 76), so their unit tests move down by 36").
@@ -24,7 +24,7 @@ Match the history (`git log`):
 ## Docs that move with code
 
 The README is the spec; keep it exact and in its existing voice (short
-declarative sentences, Turkish UI labels in quotes, no marketing).
+declarative sentences, UI labels in quotes, no marketing).
 
 | Change | Update |
 | --- | --- |

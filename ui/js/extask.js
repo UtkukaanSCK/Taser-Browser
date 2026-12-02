@@ -69,10 +69,10 @@
   }
 
   const TEXT = {
-    fetch: ["Uzantı hazırlanıyor", "Chrome Web Mağazası'ndan indiriliyor ve doğrulanıyor…", "İptal"],
-    adding: ["Uzantı ekleniyor…", "Bu pencereyi kapatsanız da ekleme sürer.", "Kapat"],
-    removing: ["Uzantı kaldırılıyor…", "", "Kapat"],
-    error: ["İşlem tamamlanamadı", "", "Kapat"],
+    fetch: ["Preparing the extension", "Downloading from the Chrome Web Store and verifying…", "Cancel"],
+    adding: ["Adding the extension…", "Adding goes on even if you close this window.", "Close"],
+    removing: ["Removing the extension…", "", "Close"],
+    error: ["The operation could not be completed", "", "Close"],
   };
 
   function show(d) {
@@ -84,24 +84,24 @@
     const id = str(d && d.id);
     const version = str(d && d.version);
     name.textContent = str(d && d.name) || (stage === "error" ? "" : id);
-    meta.textContent = id ? (version ? `Sürüm ${version} · ` : "") + `Kimlik: ${id}` : "";
+    meta.textContent = id ? (version ? `Version ${version} · ` : "") + `ID: ${id}` : "";
     perms.replaceChildren();
     perms.hidden = true;
     yes.hidden = stage !== "ask";
     if (stage === "ask") {
-      title.textContent = remove ? "Bu uzantı kaldırılsın mı?" : update ? "Bu uzantı güncellensin mi?" : "Bu uzantı eklensin mi?";
-      yes.textContent = remove ? "Kaldır" : update ? "Güncelle" : "Ekle";
+      title.textContent = remove ? "Remove this extension?" : update ? "Update this extension?" : "Add this extension?";
+      yes.textContent = remove ? "Remove" : update ? "Update" : "Add";
       yes.classList.toggle("btn-danger", remove);
       yes.classList.toggle("btn-primary", !remove);
-      no.textContent = "İptal";
+      no.textContent = "Cancel";
       if (remove) {
-        note.textContent = "Uzantının ayarları ve kaydettiği veriler de silinir.";
+        note.textContent = "The extension's settings and the data it saved are deleted too.";
       } else {
         const lines = Array.isArray(d && d.permissions) ? d.permissions.map(str).filter(Boolean) : [];
         // An update lists only what the new version adds.
         note.textContent = update
-          ? lines.length ? "Yeni sürüm şu yeni izinleri istiyor:" : "Yeni sürüm daha geniş erişim istiyor."
-          : lines.length ? "Bu uzantı şunları yapabilir:" : "Bu uzantı özel bir izin istemiyor.";
+          ? lines.length ? "The new version asks for these new permissions:" : "The new version asks for wider access."
+          : lines.length ? "This extension can:" : "This extension asks for no special permissions.";
         perms.replaceChildren(...lines.map((t) => {
           const li = document.createElement("li");
           li.textContent = t;

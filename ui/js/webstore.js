@@ -8,9 +8,9 @@
 
   // state: [text shown, sentence for the tooltip and for screen readers]
   const STATES = {
-    add: ["Ekle", "Bu uzantıyı Taser'a ekle"],
-    remove: ["Kaldır", "Bu uzantıyı Taser'dan kaldır"],
-    busy: ["…", "Uzantı işlemi sürüyor"],
+    add: ["Add", "Add this extension to Taser"],
+    remove: ["Remove", "Remove this extension from Taser"],
+    busy: ["…", "An extension job is running"],
   };
 
   btn.addEventListener("click", () => {

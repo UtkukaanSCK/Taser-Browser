@@ -15,17 +15,17 @@
 
   // state: [text shown, sentence for the tooltip and for screen readers]
   const STATES = {
-    secure: ["", "Bağlantı güvenli (HTTPS)"],
-    insecure: ["Güvenli değil", "Bağlantı güvenli değil (HTTP): bu siteye yazdıklarınızı başkaları görebilir"],
-    cert: ["Sertifika hatası", "Sertifika hatası: bu sitenin kimliği doğrulanamadı, bağlantı güvenli değil"],
-    crashed: ["Sayfa çöktü", "Sayfa çöktü. Yeniden yüklemek için Ctrl+R"],
+    secure: ["", "Connection is secure (HTTPS)"],
+    insecure: ["Not secure", "Connection is not secure (HTTP): others can see what you type on this site"],
+    cert: ["Certificate error", "Certificate error: this site's identity could not be verified, the connection is not secure"],
+    crashed: ["Page crashed", "The page crashed. Press Ctrl+R to reload"],
   };
   // "cert" once Rust distrusts every https page for the rest of the session
   // (too many certificate errors to remember each site). The new sentence
   // is read out once, when it first appears, like any change of state.
   const DISTRUST = [
-    "Sertifikalara güvenilmiyor",
-    "Bu oturumda çok fazla sertifika hatası oldu: tarayıcı yeniden başlatılana kadar hiçbir HTTPS sayfası güvenli sayılmaz",
+    "Certificates are not trusted",
+    "Too many certificate errors in this session: no HTTPS page counts as secure until the browser restarts",
   ];
 
   reload.addEventListener("click", () => ui.send("reload"));
@@ -61,7 +61,7 @@
       mark.dataset.state = state;
       text.textContent = known[0];
       mark.title = known[1];
-      info.title = known[1] + " · Site bilgileri";
+      info.title = known[1] + " · Site information";
     },
     /** The panel under the mark is up (`on`) or not. */
     expanded(on) {

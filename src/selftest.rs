@@ -330,7 +330,7 @@ const DELAYS: &[u64] = &[
     900,  // 241 error page: a page on example.org first
     2500, // 242 check it; an address that cannot load
     2500, // 243 check Taser's error page, no lock, address kept
-    600,  // 244 check the tab title; click "Yeniden dene"
+    600,  // 244 check the tab title; click "Try again"
     2500, // 245 check it reloaded in the same entry; Alt+Left
     2500, // 246 check back on the page before; Alt+Right
     2500, // 247 check forward on the error page again
@@ -351,11 +351,11 @@ const DELAYS: &[u64] = &[
     2500, // 262 check (d) it loads; enable
     1500, // 263 check enabled; load the ad page
     2500, // 264 check (d) blocked again; click ⋮
-    1000, // 265 check the menu; Uzantılar
+    1000, // 265 check the menu; Extensions
     1000, // 266 check the page and the button; switch off
     1500, // 267 check off; a disabled extension's page in the tab
     1000, // 268 check refused; switch on
-    1500, // 269 check on; Seçenekler
+    1500, // 269 check on; Options
     2000, // 270 check the options tab
     1000, // 271 close the options tab; a web page under it; the strip's button
     1000, // 272 check its list; pick the popup
@@ -364,14 +364,14 @@ const DELAYS: &[u64] = &[
     1500, // 275 the popup again; a frame in it
     1500, // 276 check the frame; click its mail link
     1000, // 277 check the launch refused; window move
-    1200, // 278 check closed by the move; the page; Kaldır
-    1000, // 279 check the question; Esc; Kaldır, yes
+    1200, // 278 check closed by the move; the page; Remove
+    1000, // 279 check the question; Esc; Remove, yes
     2500, // 280 check (e) removed; typed address refused; the UI and overlay try an extension page
     1000, // 281 check those refused; an extension Taser did not install
     2000, // 282 WebView2 lists it: the reconcile
     1500, // 283 check it is off; the page
     1500, // 284 check its row; switch on
-    1500, // 285 check on, not recorded; Kaldır, yes
+    1500, // 285 check on, not recorded; Remove, yes
     2500, // 286 check removed
     600,  // 287 first-run uBOL: offline at the start; a next start, busy
     600,  // 288 check busy waits; another install finishes
@@ -403,7 +403,7 @@ const DELAYS: &[u64] = &[
     1500, // 314 check the question is over the page; answer "no"
     1500, // 315 check the page is back and 1.4 stays; the timer finds 1.5 too
     900,  // 316 check the question is over the page
-    1500, // 317 answer "Güncelle"
+    1500, // 317 answer "Update"
     1500, // 318 check the install error is on the page; close it
     1500, // 319 new tab page: Ctrl+T
     3500, // 320 check the page; search for an address from its box
@@ -450,8 +450,8 @@ const DELAYS: &[u64] = &[
     1500, // 361 check the start cleared it; reload the page
     1500, // 362 check the page's data is gone
     900,  // 363 appearance: check the default; pick Koyu
-    900,  // 364 check dark everywhere; pick Açık
-    900,  // 365 check light; back to Windows ile aynı
+    900,  // 364 check dark everywhere; pick Light
+    900,  // 365 check light; back to Same as Windows
     900,  // 366 check it follows Windows again; close the settings
     900,  // 367 close the new tab page's tab; last tab close quits
 ];
@@ -703,7 +703,7 @@ fn bm_note_js() -> &'static str {
     "`list=${!document.getElementById('bm-list').hidden};note=${document.getElementById('bm-note').textContent}`"
 }
 
-/// Step 350: the list's "İçe aktar…" with the file preset (no dialog).
+/// Step 350: the list's "Import…" with the file preset (no dialog).
 fn bm_import_start(app: &mut App) {
     crate::overlay::close(app);
     app.bookmarks.add(BM_HAVE, "Zaten var");
@@ -719,8 +719,8 @@ fn bm_import_start(app: &mut App) {
         "(() => { const i = document.getElementById('bm-import'), e = document.getElementById('bm-export'); \
          return `imp=${i.textContent};exp=${e.textContent};tab=${i.tabIndex}/${e.tabIndex};shown=${!!i.offsetParent && !!e.offsetParent}`; })()",
         |r| {
-            let ok = field(&r, "imp") == "İçe aktar…"
-                && field(&r, "exp") == "Dışa aktar…"
+            let ok = field(&r, "imp") == "Import…"
+                && field(&r, "exp") == "Export…"
                 && field(&r, "tab") == "0/0"
                 && field(&r, "shown") == "true";
             check("bm-transfer-buttons", ok, &r);
@@ -729,7 +729,7 @@ fn bm_import_start(app: &mut App) {
     overlay_click(app, "#bm-import");
 }
 
-/// Step 351: what the import added and said; then "Dışa aktar…".
+/// Step 351: what the import added and said; then "Export…".
 fn bm_import_check(app: &mut App) {
     let b = &app.bookmarks;
     check(
@@ -759,7 +759,7 @@ fn bm_import_check(app: &mut App) {
     );
     check("bm-import-reopens-the-list", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
     overlay_eval(app, "bm-import-note", bm_note_js(), |r| {
-        check("bm-import-note", field(&r, "list") == "true" && field(&r, "note") == "2 yer imi eklendi, 5 atlandı.", &r);
+        check("bm-import-note", field(&r, "list") == "true" && field(&r, "note") == "2 bookmarks added, 5 skipped.", &r);
     });
     let out = dir().join("bm-export.html");
     let _ = std::fs::remove_file(&out);
@@ -785,7 +785,7 @@ fn bm_export_check(app: &mut App) {
         text.contains("&lt;/A&gt;&lt;script&gt;") && !text.contains("<script") && text.contains("q=1&amp;r=2"),
         "markup or & left unescaped",
     );
-    let want = format!("{n} yer imi dışa aktarıldı.");
+    let want = format!("{n} {} exported.", if n == 1 { "bookmark" } else { "bookmarks" });
     overlay_eval(app, "bm-export-note", bm_note_js(), move |r| {
         check("bm-export-note", field(&r, "list") == "true" && field(&r, "note") == want, &r);
     });
@@ -2585,7 +2585,7 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "ui-shows-muted-sound-button",
-                        field(&r, "audio") == "true" && field(&r, "muted") == "true" && num(&r, "w") > 0.0 && field(&r, "label") == "Sesi aç",
+                        field(&r, "audio") == "true" && field(&r, "muted") == "true" && num(&r, "w") > 0.0 && field(&r, "label") == "Unmute tab",
                         &r,
                     );
                     // One sound marker: with the button shown, no corner dot. (`content:
@@ -2620,7 +2620,7 @@ pub fn step(app: &mut App, n: u32) {
             let marked = |r: &str| {
                 num(r, "w") < 52.0 && field(r, "speaker") == "none" && field(r, "content") != "none" && field(r, "display") != "none"
                     && num(r, "mw") >= 4.0 && num(r, "mh") >= 4.0 && !field(r, "bg").contains("rgba(0, 0, 0, 0)")
-                    && field(r, "title").contains("(ses çalıyor") && field(r, "label").contains("(ses çalıyor")
+                    && field(r, "title").contains("(playing audio") && field(r, "label").contains("(playing audio")
             };
             ui_eval(app, "narrow-inactive-tab-shows-audio-mark", &js, move |r| {
                 log(&format!("INFO narrow-audio-inactive {r}"));
@@ -3685,7 +3685,7 @@ pub fn step(app: &mut App, n: u32) {
                         "bm-star-enabled-and-labelled",
                         field(&r, "disabled") == "false"
                             && field(&r, "pressed") == "false"
-                            && field(&r, "label") == "Yer imi"
+                            && field(&r, "label") == "Bookmark"
                             && field(&r, "tab") == "0",
                         &r,
                     );
@@ -3930,7 +3930,7 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "bm-suggestion-is-one-marked-row",
-                        field(&r, "rows") == "1" && field(&r, "star") == "1" && field(&r, "first").ends_with("?bm=zebra") && field(&r, "label") == "Yer imi",
+                        field(&r, "rows") == "1" && field(&r, "star") == "1" && field(&r, "first").ends_with("?bm=zebra") && field(&r, "label") == "Bookmark",
                         &r,
                     );
                 },
@@ -4318,7 +4318,7 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "indicator-http-says-not-secure", SECURITY_JS, |r| {
                 check(
                     "indicator-http-says-not-secure",
-                    field(&r, "state") == "insecure" && field(&r, "text") == "Güvenli değil" && field(&r, "hidden") == "false" && num(&r, "w") > 0.0,
+                    field(&r, "state") == "insecure" && field(&r, "text") == "Not secure" && field(&r, "hidden") == "false" && num(&r, "w") > 0.0,
                     &r,
                 );
                 // No control and no picture role: the meaning is the status text.
@@ -4480,8 +4480,8 @@ pub fn step(app: &mut App, n: u32) {
             let waited = app.policy.launch.asking(now) && app.policy.launch.pending(now).is_none() && app.overlay.mode == Mode::Launch;
             app.policy.launch.set_launcher(record_launch);
             eval(app.overlay.view(), "launch-failure-is-said", LAUNCH_JS, |r| {
-                check("launch-failure-is-said", field(&r, "failed") == "true" && field(&r, "open") == "hidden" && field(&r, "cancel") == "Kapat" && field(&r, "focus") == "l-cancel", &r);
-                check("launch-question-unknown-page", field(&r, "origin") == "bilinmeyen sayfa" && field(&r, "uri") == MAIL_URI, &r);
+                check("launch-failure-is-said", field(&r, "failed") == "true" && field(&r, "open") == "hidden" && field(&r, "cancel") == "Close" && field(&r, "focus") == "l-cancel", &r);
+                check("launch-question-unknown-page", field(&r, "origin") == "An unknown page" && field(&r, "uri") == MAIL_URI, &r);
             });
             press(app, vk::T, CTRL);
             check(
@@ -4534,7 +4534,7 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "indicator-certificate-error", SECURITY_JS, |r| {
                 check(
                     "indicator-certificate-error",
-                    field(&r, "state") == "cert" && field(&r, "text") == "Sertifika hatası" && field(&r, "name").contains("Sertifika"),
+                    field(&r, "state") == "cert" && field(&r, "text") == "Certificate error" && field(&r, "name").contains("Certificate"),
                     &r,
                 );
             });
@@ -4658,9 +4658,9 @@ pub fn step(app: &mut App, n: u32) {
                 check(
                     "error-page-shown",
                     field(&r, "doc").starts_with("chrome-error:")
-                        && field(&r, "h1") == "Bu siteye ulaşılamıyor"
+                        && field(&r, "h1") == "This site can't be reached"
                         && field(&r, "url") == ERROR_URL
-                        && field(&r, "retry") == "Yeniden dene"
+                        && field(&r, "retry") == "Try again"
                         && field(&r, "retry_vis") == "true"
                         && field(&r, "lang") == "tr",
                     &r,
@@ -4675,7 +4675,7 @@ pub fn step(app: &mut App, n: u32) {
             capture(app, "error-page");
         }
         244 => {
-            check("error-page-tab-title", active_title(app) == "Bu siteye ulaşılamıyor", active_title(app));
+            check("error-page-tab-title", active_title(app) == "This site can't be reached", active_title(app));
             page_js(app, "document.getElementById('xb-error-retry').click()");
         }
         245 => {
@@ -4686,7 +4686,7 @@ pub fn step(app: &mut App, n: u32) {
                 // the same history entry.
                 check(
                     "error-page-retry-reloads",
-                    field(&r, "mark") == "undefined" && field(&r, "h1") == "Bu siteye ulaşılamıyor" && before > 0 && num(&r, "hl") as i64 == before,
+                    field(&r, "mark") == "undefined" && field(&r, "h1") == "This site can't be reached" && before > 0 && num(&r, "hl") as i64 == before,
                     format!("{r}; history before {before}"),
                 );
             });
@@ -4702,7 +4702,7 @@ pub fn step(app: &mut App, n: u32) {
         247 => {
             check("error-page-forward", active_url(app) == ERROR_URL, active_url(app));
             page_eval(app, "error-page-forward-shown", ERROR_PAGE_JS, |r| {
-                check("error-page-forward-shown", field(&r, "doc").starts_with("chrome-error:") && field(&r, "h1") == "Bu siteye ulaşılamıyor", &r);
+                check("error-page-forward-shown", field(&r, "doc").starts_with("chrome-error:") && field(&r, "h1") == "This site can't be reached", &r);
             });
             ui_eval(app, "error-page-forward-no-lock", SECURITY_JS, |r| {
                 check("error-page-forward-no-lock", field(&r, "state").is_empty() && field(&r, "addr") == ERROR_URL, &r);
@@ -4756,7 +4756,7 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "indicator-distrust-is-said", SECURITY_JS, |r| {
                 check(
                     "indicator-distrust-is-said",
-                    field(&r, "state") == "cert" && field(&r, "text") == "Sertifikalara güvenilmiyor" && field(&r, "name").contains("yeniden başlatılana kadar"),
+                    field(&r, "state") == "cert" && field(&r, "text") == "Certificates are not trusted" && field(&r, "name").contains("until the browser restarts"),
                     &r,
                 );
             });
@@ -4887,7 +4887,7 @@ pub fn step(app: &mut App, n: u32) {
         264 => {
             // (d) On again: blocked again.
             ext_page_check(app, 3, true);
-            // The Uzantılar page, from the menu (a click on ⋮ from the strip).
+            // The Extensions page, from the menu (a click on ⋮ from the strip).
             let _ = app.ui.focus();
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
@@ -4903,10 +4903,10 @@ pub fn step(app: &mut App, n: u32) {
                     field(&r, "rows") == "1"
                         && field(&r, "id") == EXT_ID
                         && field(&r, "text").contains("XB Selftest")
-                        && field(&r, "text").contains("Sürüm 1.1")
+                        && field(&r, "text").contains("Version 1.1")
                         && field(&r, "on") == "true"
                         && field(&r, "role") == "switch"
-                        && field(&r, "label") == "XB Selftest etkin"
+                        && field(&r, "label") == "XB Selftest enabled"
                         && field(&r, "options") == "true"
                         && field(&r, "busy") == "false"
                         && field(&r, "focus") == "switch"
@@ -5140,7 +5140,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "ext-remove-asks-first", ASK_JS, |r| {
                 check(
                     "ext-remove-asks-first",
-                    field(&r, "ask") == "true" && field(&r, "text").contains("XB Selftest kaldırılsın mı? Uzantının ayarları da silinir.") && field(&r, "focus") == "no",
+                    field(&r, "ask") == "true" && field(&r, "text").contains("Remove XB Selftest? The extension's settings are deleted too.") && field(&r, "focus") == "no",
                     &r,
                 );
             });
@@ -5164,7 +5164,7 @@ pub fn step(app: &mut App, n: u32) {
             );
             const GONE_JS: &str = "`rows=${document.querySelectorAll('#x-list li').length};empty=${!document.getElementById('x-empty').hidden};status=${document.getElementById('x-status').textContent}`";
             overlay_eval(app, "ext-page-says-removed", GONE_JS, |r| {
-                check("ext-page-says-removed", field(&r, "rows") == "0" && field(&r, "empty") == "true" && field(&r, "status") == "XB Selftest kaldırıldı.", &r);
+                check("ext-page-says-removed", field(&r, "rows") == "0" && field(&r, "empty") == "true" && field(&r, "status") == "XB Selftest removed.", &r);
             });
             let of_it = (0..app.tabs.len())
                 .filter_map(|i| app.tabs.nth(i))
@@ -5245,7 +5245,7 @@ pub fn step(app: &mut App, n: u32) {
                     "ext-unknown-listed-and-marked",
                     field(&r, "rows") == "1"
                         && field(&r, "id") == EXT_ID
-                        && field(&r, "text").contains("Taser dışında kurulmuş")
+                        && field(&r, "text").contains("Installed outside Taser")
                         && field(&r, "on") == "false"
                         && field(&r, "options") == "false",
                     &r,
@@ -5273,7 +5273,7 @@ pub fn step(app: &mut App, n: u32) {
                 format!("listed {listed}, allowed {:?}, mode {:?}", crate::ext_ui::allowed(), app.overlay.mode),
             );
             overlay_eval(app, "ext-unknown-page-says-removed", "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`", |r| {
-                check("ext-unknown-page-says-removed", field(&r, "rows") == "0" && field(&r, "status") == "XB Selftest kaldırıldı.", &r);
+                check("ext-unknown-page-says-removed", field(&r, "rows") == "0" && field(&r, "status") == "XB Selftest removed.", &r);
             });
             if let Some(v) = app.active_view() {
                 crate::native::list_extensions(v, |r| {
@@ -5285,7 +5285,7 @@ pub fn step(app: &mut App, n: u32) {
             }
         }
         287 => {
-            // The Uzantılar page is still open from the last steps; the
+            // The Extensions page is still open from the last steps; the
             // keys go back to the strip.
             crate::overlay::close(app);
             app.focus_after_switch();
@@ -5410,8 +5410,8 @@ pub fn step(app: &mut App, n: u32) {
                     "store-question-shows-the-removal",
                     field(&r, "hidden") == "false"
                         && field(&r, "launch") == "true"
-                        && field(&r, "title") == "Bu uzantı kaldırılsın mı?"
-                        && field(&r, "yes") == "Kaldır"
+                        && field(&r, "title") == "Remove this extension?"
+                        && field(&r, "yes") == "Remove"
                         && field(&r, "meta").contains(EXT_ID)
                         && field(&r, "perms") == "true"
                         && field(&r, "focus") == "x-no",
@@ -5533,8 +5533,8 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "ext-page-check-button-checks-updates", &CHECK_JS.replace("__ID__", &id), |r| {
                 check(
                     "ext-page-check-button-checks-updates",
-                    field(&r, "title") == "Uzantılar"
-                        && field(&r, "status") == "1 güncelleme bulundu| sırayla kuruluyor."
+                    field(&r, "title") == "Extensions"
+                        && field(&r, "status") == "1 update found| installing one at a time."
                         && field(&r, "button") == "false",
                     &r,
                 );
@@ -5657,11 +5657,11 @@ pub fn step(app: &mut App, n: u32) {
                 check(
                     "update-question-lists-only-new-permissions",
                     field(&r, "hidden") == "false"
-                        && field(&r, "title") == "Bu uzantı güncellensin mi?"
-                        && field(&r, "yes") == "Güncelle"
-                        && field(&r, "meta").contains("Sürüm 1.3")
+                        && field(&r, "title") == "Update this extension?"
+                        && field(&r, "yes") == "Update"
+                        && field(&r, "meta").contains("Version 1.3")
                         && field(&r, "meta").contains(&id)
-                        && field(&r, "note") == "Yeni sürüm şu yeni izinleri istiyor:"
+                        && field(&r, "note") == "The new version asks for these new permissions:"
                         && field(&r, "perms") == "false"
                         && field(&r, "items") == "1"
                         && field(&r, "list").contains("example.com"),
@@ -5793,7 +5793,7 @@ pub fn step(app: &mut App, n: u32) {
             );
             // The same 1.5, found by the daily timer with the page open: it
             // asks over the page too. Every folder name it could unpack to
-            // is taken, so after "Güncelle" its install fails.
+            // is taken, so after "Update" its install fails.
             for name in update_blockers() {
                 let _ = std::fs::write(home.join(name), b"");
             }
@@ -5811,12 +5811,12 @@ pub fn step(app: &mut App, n: u32) {
             );
         }
         317 => {
-            // "Güncelle", once the answer delay is over.
+            // "Update", once the answer delay is over.
             app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::Yes)));
         }
         318 => {
             // The install failed: not said in a question left over the page
-            // (its "Kapat" would leave the page gone), but under the
+            // (its "Close" would leave the page gone), but under the
             // extension's row on the page, which is back.
             let id = update_id();
             let home = app.extensions.root().map_or_else(|| PathBuf::from("."), |r| r.join(&id));
@@ -5829,7 +5829,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "update-install-error-shows-on-the-extensions-page", &ROW_JS.replace("__ID__", &id), move |r| {
                 check(
                     "update-install-error-shows-on-the-extensions-page",
-                    back && field(&r, "row").starts_with("Son hata: Uzantı eklenemedi (") && field(&r, "top") == "true",
+                    back && field(&r, "row").starts_with("Last error: The extension could not be added (") && field(&r, "top") == "true",
                     format!("{r}; {state}"),
                 );
             });
@@ -5876,7 +5876,7 @@ pub fn step(app: &mut App, n: u32) {
         322 => {
             check("home-setting-takes-a-web-address", app.settings.home_url() == "https://example.org", app.settings.home_url());
             overlay_eval(app, "home-setting-says-so", HOME_STATUS_JS, |r| {
-                check("home-setting-says-so", field(&r, "s") == "Ana sayfa değiştirildi." && field(&r, "v") == "https://example.org", &r);
+                check("home-setting-says-so", field(&r, "s") == "Home page changed." && field(&r, "v") == "https://example.org", &r);
             });
             overlay_js(
                 app,
@@ -5890,7 +5890,7 @@ pub fn step(app: &mut App, n: u32) {
                 // The refused text stays in the box, to be corrected.
                 check(
                     "home-setting-says-it-refused",
-                    field(&r, "s") == "Bir web adresi girin, örneğin example.com." && field(&r, "v") == "javascript:alert(1)",
+                    field(&r, "s") == "Enter a web address, for example example.com." && field(&r, "v") == "javascript:alert(1)",
                     &r,
                 );
             });
@@ -5968,7 +5968,7 @@ pub fn step(app: &mut App, n: u32) {
                         && field(&r, "h1") == crate::error_page::HTTPS_ONLY_TEXTS.0
                         && field(&r, "url") == HTTPS_ONLY_HTTP
                         && field(&r, "open") == crate::error_page::OPEN_HTTP
-                        && field(&r, "retry") == "Yeniden dene",
+                        && field(&r, "retry") == "Try again",
                     &r,
                 );
             });
@@ -6051,7 +6051,7 @@ pub fn step(app: &mut App, n: u32) {
                     "site-info-panel-drawn",
                     field(&r, "hidden") == "false"
                         && field(&r, "host") == "127.0.0.1"
-                        && field(&r, "names") == "Konum,Kamera,Mikrofon,Bildirimler,Pano okuma,Otomatik oynatma"
+                        && field(&r, "names") == "Location,Camera,Microphone,Notifications,Clipboard,Autoplay"
                         && field(&r, "geo") == "0"
                         && field(&r, "focus") == "INPUT",
                     &r,
@@ -6087,7 +6087,7 @@ pub fn step(app: &mut App, n: u32) {
                     check("site-permission-back-to-ask", set == Some(Vec::new()), format!("{set:?}"));
                 });
             }
-            // The button asks first; "Sil" answers.
+            // The button asks first; "Delete" answers.
             overlay_eval(
                 app,
                 "site-data-clear-asks-first",
@@ -6176,7 +6176,7 @@ pub fn step(app: &mut App, n: u32) {
                      const shown = (el) => getComputedStyle(el).display !== 'none'; const name = t.getAttribute('aria-label'); \
                      return `pinned=${{t.hasAttribute('data-pinned')}};other=${{u.hasAttribute('data-pinned')}};\
                      first=${{document.querySelector('#tablist [role=tab]') === t}};says=${{name.endsWith(' (Sabitlendi)')}};\
-                     other_says=${{u.getAttribute('aria-label').includes('Sabitlendi')}};tip=${{t.title === name}};\
+                     other_says=${{u.getAttribute('aria-label').includes('(pinned)')}};tip=${{t.title === name}};\
                      w=${{t.getBoundingClientRect().width}};close=${{shown(t.querySelector('.close'))}};\
                      title=${{shown(t.querySelector('.title'))}};fav=${{shown(t.querySelector('.fav'))}}`; }})()"
                 ),
@@ -6210,7 +6210,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "tab-context-menu-offers-pin-and-close", TAB_MENU_JS, |r| {
                 check(
                     "tab-context-menu-offers-pin-and-close",
-                    field(&r, "shown") == "true" && field(&r, "pin") == "Sekmeyi sabitle" && field(&r, "close") == "true" && field(&r, "focus") == "true",
+                    field(&r, "shown") == "true" && field(&r, "pin") == "Pin tab" && field(&r, "close") == "true" && field(&r, "focus") == "true",
                     &r,
                 );
             });
@@ -6245,7 +6245,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "tab-context-menu-of-a-pinned-tab-offers-unpin-only", TAB_MENU_JS, |r| {
                 check(
                     "tab-context-menu-of-a-pinned-tab-offers-unpin-only",
-                    field(&r, "pin") == "Sekmenin sabitlemesini kaldır" && field(&r, "close") == "false" && field(&r, "focus") == "true",
+                    field(&r, "pin") == "Unpin tab" && field(&r, "close") == "false" && field(&r, "focus") == "true",
                     &r,
                 );
             });
@@ -6265,7 +6265,7 @@ pub fn step(app: &mut App, n: u32) {
             // The main menu's item works on the active tab (`a`, pinned now).
             app.handle(UserEvent::Shortcut(Shortcut::Menu));
             overlay_eval(app, "menu-pin-item-says-unpin", "document.getElementById('m-pin').textContent", |r| {
-                check("menu-pin-item-says-unpin", r == "Sekmenin sabitlemesini kaldır", &r);
+                check("menu-pin-item-says-unpin", r == "Unpin tab", &r);
             });
             overlay_click(app, "[data-item=pin-tab]");
         }
@@ -6509,7 +6509,7 @@ const EXT_POPUP_JS: &str = include_str!("../test-assets/selftest-ext/popup.js");
 const EXT_OPTIONS_HTML: &str = include_str!("../test-assets/selftest-ext/options.html");
 const EXT_FRAME_HTML: &str = include_str!("../test-assets/selftest-ext/frame.html");
 /// The last error the Extensions page is given to show (update steps).
-const EXT_LAST_ERROR: &str = "Uzantı paketi doğrulanamadı (self-test).";
+const EXT_LAST_ERROR: &str = "The extension package could not be verified (self-test).";
 /// Adds a frame with `frame.html` over the whole popup, once the popup's
 /// page is parsed (a script queued during its load runs before `body`).
 const EXT_FRAME_ADD_JS: &str = "(() => { const add = () => document.body.insertAdjacentHTML('beforeend', \
@@ -6604,7 +6604,7 @@ fn ext_state_check(app: &App, name: &'static str, on: bool) {
     );
 }
 
-/// The extension's row on the Uzantılar page.
+/// The extension's row on the Extensions page.
 const EXT_ROW_JS: &str = "(() => { const li = document.querySelectorAll('#x-list li'); const r = li[0]; if (!r) return `rows=0`; const sw = r.querySelector('[data-ctl=\"switch\"]'); const op = r.querySelector('[data-ctl=\"options\"]'); const st = r.querySelector('[role=\"status\"]'); return `rows=${li.length};id=${r.dataset.id};text=${r.textContent};on=${sw.checked};role=${sw.getAttribute('role')};label=${sw.getAttribute('aria-label')};options=${!op.disabled};busy=${r.hasAttribute('aria-busy')};state=${st ? st.textContent : ''};focus=${document.activeElement.dataset.ctl};empty=${document.getElementById('x-empty').hidden}`; })()";
 
 /// Checks the extension's state after the page's switch: no operation left
@@ -6733,7 +6733,7 @@ fn key_js(key: &str) -> String {
     format!("document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}));")
 }
 
-/// The settings page's checked "Görünüm" choice.
+/// The settings page's checked "Appearance" choice.
 const APPEARANCE_JS: &str = "(document.querySelector('input[name=s-appearance]:checked') || {value: 'none'}).value";
 
 /// Whether a page is told to be dark.
@@ -6889,7 +6889,7 @@ const SECURITY_JS: &str = "(() => { const g = (id) => document.getElementById(id
   `reload=${!m.hidden && !b.hidden && b.tagName === 'BUTTON' && b.tabIndex === 0 && b.getBoundingClientRect().width > 0}`, \
   `w=${r.width}`, `lock=${getComputedStyle(m.querySelector('svg')).display}`, `addr=${g('address').value}`].join(';'); })()";
 
-/// The launch question as the overlay page draws it. `open`: its "Aç" button
+/// The launch question as the overlay page draws it. `open`: its "Open" button
 /// is "hidden", "disabled" (shown as off, `aria-disabled`) or "on";
 /// `native`: it is a `disabled` button, which would swallow the presses that
 /// restart the wait; `failed`: the failure line is shown.
@@ -6956,8 +6956,8 @@ const FS_PAGE_JS: &str = "(() => { const e = document.fullscreenElement, r = e ?
   return `fs=${e && e.id};ew=${r.width};eh=${r.height};sw=${screen.width};sh=${screen.height};req=${window.__fs}`; })()";
 
 /// The F11 notice text, and the page notice's text after the site name.
-const F11_NOTICE: &str = "Tam ekran — çıkmak için F11 ya da Esc";
-const PAGE_NOTICE: &str = " tam ekran — çıkmak için Esc";
+const F11_NOTICE: &str = "Full screen — press F11 or Esc to exit";
+const PAGE_NOTICE: &str = " is full screen — press Esc to exit";
 
 /// The fullscreen notice as the UI draws it: hidden, its two texts, shown
 /// (computed style), covering the UI viewport, topmost at its centre, and the

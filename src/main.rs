@@ -77,17 +77,17 @@ fn main() {
 fn startup_error_message(e: &wry::Error) -> String {
     match native::profile_busy(e) {
         Some(native::ProfileBusy::ShuttingDown) => {
-            "Önceki Taser oturumu henüz tam kapanmadı; profil klasörü hâlâ kullanımda.\n\
-             Bu genellikle uygulama zorla kapatıldıktan sonra olur ve yarım dakika içinde geçer.\n\
-             Biraz sonra yeniden deneyin."
+            "The previous Taser session has not fully closed yet; the profile folder is still in use.\n\
+             This usually happens after the app was forced to close and passes within half a minute.\n\
+             Try again in a moment."
                 .to_string()
         }
         Some(native::ProfileBusy::OtherOptions) => {
-            "Başka bir Taser sürümü çalışıyor ve aynı profil klasörünü farklı ayarlarla kullanıyor.\n\
-             Onu kapatıp yeniden deneyin."
+            "Another version of Taser is running and uses the same profile folder with different options.\n\
+             Close it and try again."
                 .to_string()
         }
-        None => format!("Taser başlatılamadı.\n\nMicrosoft Edge WebView2 Runtime kurulu olmalıdır.\n\n{e}"),
+        None => format!("Taser could not start.\n\nThe Microsoft Edge WebView2 Runtime must be installed.\n\n{e}"),
     }
 }
 
@@ -262,13 +262,13 @@ mod tests {
     #[test]
     fn profile_errors_get_their_own_message() {
         let busy = startup_error_message(&webview2_error(0x8007_00AA));
-        assert!(busy.starts_with("Önceki Taser oturumu henüz tam kapanmadı"), "{busy}");
+        assert!(busy.starts_with("The previous Taser session has not fully closed yet"), "{busy}");
         let other = startup_error_message(&webview2_error(0x8007_139F));
-        assert!(other.starts_with("Başka bir Taser sürümü çalışıyor"), "{other}");
-        assert!(!other.contains("henüz tam kapanmadı") && !other.contains("Runtime"), "{other}");
+        assert!(other.starts_with("Another version of Taser is running"), "{other}");
+        assert!(!other.contains("not fully closed") && !other.contains("Runtime"), "{other}");
         let missing = startup_error_message(&webview2_error(0x8007_0002));
-        assert!(missing.contains("WebView2 Runtime kurulu olmalıdır"), "{missing}");
+        assert!(missing.contains("WebView2 Runtime must be installed"), "{missing}");
         let io = startup_error_message(&wry::Error::Io(std::io::Error::other("x")));
-        assert!(io.contains("WebView2 Runtime kurulu olmalıdır"), "{io}");
+        assert!(io.contains("WebView2 Runtime must be installed"), "{io}");
     }
 }

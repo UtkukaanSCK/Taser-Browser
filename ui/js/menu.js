@@ -15,7 +15,7 @@
 
   const visible = () => !menu.hidden;
 
-  const pinText = (pinned) => (pinned ? "Sekmenin sabitlemesini kaldır" : "Sekmeyi sabitle");
+  const pinText = (pinned) => (pinned ? "Unpin tab" : "Pin tab");
 
   // `pinned`: whether the active tab is pinned (the pin item's wording).
   function show(percent, pinned) {
@@ -27,8 +27,8 @@
 
   function setZoom(percent) {
     const p = Number.isSafeInteger(percent) && percent > 0 ? percent : 100;
-    zoom.textContent = "%" + p;
-    zoom.setAttribute("aria-label", `Yakınlaştırma yüzde ${p}, sıfırla`);
+    zoom.textContent = p + "%";
+    zoom.setAttribute("aria-label", `Zoom ${p} percent, reset`);
   }
 
   function hide() {

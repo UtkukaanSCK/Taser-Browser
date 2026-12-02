@@ -3,8 +3,8 @@
 //! - HTTPS-only: an `http://` address is tried as `https://` first
 //!   (`url_clean::https_upgrade`; never for local or private hosts or an
 //!   explicit port). If that fails, the tab's error document gets the
-//!   HTTPS-only page (`error_page::https_only_script`), whose "Yine de http
-//!   ile aç" opens the http address and lets that host use http for the rest
+//!   HTTPS-only page (`error_page::https_only_script`), whose "Open with
+//!   http anyway" opens the http address and lets that host use http for the rest
 //!   of the session (nothing is saved).
 //! - Tracking parameters (`utm_*`, `fbclid`, ...) are dropped from the
 //!   address before a page loads (`url_clean::strip_tracking`).
@@ -41,7 +41,7 @@ pub fn gpc() -> bool {
     GPC.load(Ordering::Relaxed)
 }
 
-/// Where the HTTPS-only page's "Yine de http ile aç" goes. Never loaded
+/// Where the HTTPS-only page's "Open with http anyway" goes. Never loaded
 /// (`.invalid` resolves nowhere): the tab's hook stops it and, only from
 /// that tab's failed https page, opens the http address instead.
 pub const HTTP_SENTINEL: &str = "https://xb-http.invalid/";
@@ -129,7 +129,7 @@ impl Rewrites {
                 t.rewrites = 0;
                 t.unstripped = None;
             }
-            // (Kept for its own https address: "Yeniden dene" tries again.)
+            // (Kept for its own https address: "Try again" tries again.)
             match &mut t.upgrade {
                 Some(u) if u.https == nav.uri => u.failed = false,
                 _ => t.upgrade = None,
@@ -299,7 +299,7 @@ mod tests {
         r.start(T, nav("http://a.example.com/", ""), true, true);
         r.start(T, nav(page, ""), true, true);
         r.failed(T, page, status::TIMEOUT);
-        // "Yeniden dene" reloads the https address.
+        // "Try again" reloads the https address.
         assert_eq!(r.start(T, Nav { new_document: false, ..nav(page, page) }, true, true), Start::Go);
         assert_eq!(r.start(T, nav(HTTP_SENTINEL, page), true, true), Start::Refuse, "not until it fails again");
         assert!(r.failed(T, page, status::TIMEOUT).is_some());

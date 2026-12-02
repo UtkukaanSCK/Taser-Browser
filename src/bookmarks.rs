@@ -447,9 +447,9 @@ pub enum BookmarkCmd {
     /// Row `i` of the list drawn as `serial`; `tab`: in a new tab.
     Open { serial: u32, i: usize, tab: bool },
     Delete { serial: u32, i: usize },
-    /// The list's "İçe aktar…": pick a bookmark file and add its links.
+    /// The list's "Import…": pick a bookmark file and add its links.
     Import,
-    /// The list's "Dışa aktar…": pick where to write them all.
+    /// The list's "Export…": pick where to write them all.
     Export,
     /// Internal, never parsed: the import or export thread's result.
     Transferred(Transfer),

@@ -1,6 +1,6 @@
 //! Browser extensions (v0.3 task 2): Taser's record of what it
 //! installed, the start-up reconcile, and add / list / enable / remove for
-//! Rust callers. The WebView2 calls are `native::extensions`; the Uzantılar
+//! Rust callers. The WebView2 calls are `native::extensions`; the Extensions
 //! page and the popups are `ext_ui` and `popup`.
 //!
 //! - Extensions live only in the default WebView2 profile, the one content
@@ -939,7 +939,7 @@ pub fn on_event(app: &mut App, ev: Event) {
                     app.extensions.readding += 1;
                 }
             }
-            // The Uzantılar page lists them; the user may turn them on there.
+            // The Extensions page lists them; the user may turn them on there.
             for id in unknown_on {
                 eprintln!("taser: extension {id} was not installed by Taser; turned off");
                 set_enabled_as(app, 0, &id, false);

@@ -1,4 +1,4 @@
-//! "Kapanışta tarama verilerini temizle": the chosen kinds of browsing data
+//! "Clear browsing data on exit": the chosen kinds of browsing data
 //! (history, cookies and site data, cache) are cleared when Taser quits.
 //!
 //! A quit that is not clean (a crash, a killed process, the power going)
@@ -14,7 +14,7 @@
 //! finish in time is logged and owed to the next start.
 //!
 //! With history chosen, the open tabs count as history: the last session is
-//! not saved, so "Son oturumu aç" starts with one blank tab.
+//! not saved, so "Open the last session" starts with one blank tab.
 
 use crate::app::App;
 use crate::settings::Settings;

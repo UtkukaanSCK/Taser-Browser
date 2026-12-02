@@ -91,12 +91,12 @@ pub enum Failure {
 }
 
 /// Shown when the WebView2 browser process dies under us.
-const BROWSER_DIED: &str = "Taser beklenmedik bir hatayla karşılaştı: Microsoft Edge WebView2 \
-                            tarayıcı işlemi kapandı.\n\nUygulama kapanacak. Yeniden başlatmanız yeterlidir.";
+const BROWSER_DIED: &str = "Taser ran into an unexpected error: the Microsoft Edge WebView2 \
+                            browser process closed.\n\nThe app will close. Just start it again.";
 
 /// Shown when the UI renderer keeps dying or hanging, so reloading it is futile.
-const UI_FAILED: &str = "Taser beklenmedik bir hatayla karşılaştı: arayüz işlemi kısa sürede \
-                         defalarca çöktü veya yanıt vermedi.\n\nUygulama kapanacak. Yeniden başlatmanız yeterlidir.";
+const UI_FAILED: &str = "Taser ran into an unexpected error: the interface process crashed or \
+                         stopped responding several times in a short while.\n\nThe app will close. Just start it again.";
 
 /// The UI is reloaded after a renderer failure, but not after this many
 /// failures within `UI_FAILURE_WINDOW`.
@@ -168,7 +168,7 @@ pub struct App {
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
     pub webstore: crate::webstore::State,
-    /// The Uzantılar page and the strip's extensions button (see `ext_ui`).
+    /// The Extensions page and the strip's extensions button (see `ext_ui`).
     pub ext_ui: crate::ext_ui::ExtUi,
     /// The site information panel (see `site_info`).
     pub site: crate::site_info::SiteInfo,
@@ -869,7 +869,7 @@ impl App {
                 tab.page_url = crate::url::cap_url(&url);
                 return self.history.record(&url, &title, user);
             }
-            // (Not the Uzantılar page: it is about the browser, not this
+            // (Not the Extensions page: it is about the browser, not this
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
             PageEvent::Loading(true) if self.tabs.active() == Some(id) && self.overlay.mode != crate::overlay::Mode::Extensions => {
                 crate::overlay::dismiss(self)

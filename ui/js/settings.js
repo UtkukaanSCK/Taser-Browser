@@ -30,14 +30,14 @@
   const confirmRow = $("s-confirm");
 
   const MESSAGES = {
-    "folder-ok": "İndirme klasörü değiştirildi.",
-    "folder-reset": "Varsayılan indirme klasörüne dönüldü.",
-    "tracking-failed": "İzleyici engelleme düzeyi bu WebView2 sürümünde değiştirilemedi.",
-    "appearance-failed": "Görünüm bu WebView2 sürümünde tam değiştirilemedi.",
-    "folder-bad": "Var olan bir klasörün tam yolunu girin, örneğin C:\\Users\\ad\\Downloads.",
-    "home-ok": "Ana sayfa değiştirildi.",
-    "home-reset": "Ana sayfa yeniden yeni sekme sayfası.",
-    "home-bad": "Bir web adresi girin, örneğin example.com.",
+    "folder-ok": "Download folder changed.",
+    "folder-reset": "Back to the default download folder.",
+    "tracking-failed": "The tracker blocking level could not be changed in this WebView2 version.",
+    "appearance-failed": "The appearance could not be fully changed in this WebView2 version.",
+    "folder-bad": "Enter the full path of an existing folder, for example C:\\Users\\name\\Downloads.",
+    "home-ok": "Home page changed.",
+    "home-reset": "The home page is the new tab page again.",
+    "home-bad": "Enter a web address, for example example.com.",
   };
 
   const str = (v) => (typeof v === "string" ? v : "");
@@ -67,7 +67,7 @@
     // The home box the same way.
     if (!keep || (code.startsWith("home") && code !== "home-bad") || document.activeElement !== home) home.value = str(d.home);
     const def = str(d.default_folder);
-    hint.textContent = d.folder ? "" : def ? "Varsayılan: " + def : "";
+    hint.textContent = d.folder ? "" : def ? "Default: " + def : "";
     if (!keep) {
       hideConfirm();
       status.textContent = "";
@@ -115,7 +115,7 @@
   });
   $("s-yes").addEventListener("click", () => {
     hideConfirm();
-    status.textContent = "Temizleniyor…";
+    status.textContent = "Clearing…";
     send("ov-clear-data");
     $("s-clear").focus();
   });
@@ -142,8 +142,8 @@
   document.addEventListener("xb-cleared", (e) => {
     if (!visible()) return;
     status.textContent = e.detail
-      ? "Geçmiş, çerezler, site verileri ve önbellek temizlendi."
-      : "Geçmiş silindi; çerezler ve önbellek temizlenemedi.";
+      ? "History, cookies, site data and the cache were cleared."
+      : "History was deleted; cookies and the cache could not be cleared.";
   });
   window.addEventListener("blur", () => {
     if (visible()) send("ov-close");

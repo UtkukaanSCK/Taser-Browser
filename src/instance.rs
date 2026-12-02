@@ -673,8 +673,8 @@ mod imp {
                 }
                 if !crate::timing::quit_when_ready() {
                     crate::native::fatal(
-                        "Taser zaten açık, ancak bu başlatma ona bağlanamadı \
-                         (farklı yetki düzeyi ya da yanıt vermiyor).",
+                        "Taser is already open, but this start could not reach it \
+                         (a different privilege level, or it is not responding).",
                     );
                 }
                 return Start::Unreachable;

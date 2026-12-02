@@ -1,6 +1,6 @@
 //! Chrome Web Store glue (v0.3, design B.3–B.4 and B.6): detail-page ids, the
 //! download and update URLs, the store-button hook and its sentinel URL, the
-//! update-check response, and the Turkish permission text for the install dialog.
+//! update-check response, and the English permission text for the install dialog.
 //!
 //! Everything here is pure: no I/O, no WebView2.
 
@@ -8,7 +8,7 @@
 use crate::crx::is_extension_id;
 use crate::net::MAX_URL;
 
-/// The store's front page (the extensions page's "Chrome Web Mağazası").
+/// The store's front page (the extensions page's "Chrome Web Store").
 pub const STORE_URL: &str = "https://chromewebstore.google.com/";
 const DETAIL_PREFIX: &str = "https://chromewebstore.google.com/detail/";
 /// Everything under this path is Taser's and never reaches the store.
@@ -562,10 +562,10 @@ pub fn added_permissions(old_manifest: &[u8], new_manifest: &[u8]) -> Vec<String
         } else {
             // Fixed text, one line per kind: nothing from the manifest.
             let line = match &item[..2] {
-                "x:" => "Web siteleri ya da başka uzantılar onunla doğrudan konuşabilir",
-                "f:" => "Sitelere eklediği betikler sayfaların çerçevelerinde de çalışır",
-                "o:" => "Bir tarayıcı sayfasının (ör. yeni sekme) yerine geçer",
-                _ => "Yeni bir manifest sürümüne geçiyor",
+                "x:" => "Websites or other extensions can talk to it directly",
+                "f:" => "Scripts it adds to sites also run in their frames",
+                "o:" => "Replaces a browser page (such as the new tab)",
+                _ => "Moves to a new manifest version",
             };
             if !other.contains(&line) {
                 other.push(line);
@@ -578,13 +578,13 @@ pub fn added_permissions(old_manifest: &[u8], new_manifest: &[u8]) -> Vec<String
     lines
 }
 
-/// Turkish lines for the install confirmation (design B.3.5): host access
+/// English lines for the install confirmation (design B.3.5): host access
 /// first, then one line per known permission, then the unknown ones, at most
 /// [`MAX_LINES`] in all.
 ///
 /// Nothing from the manifest reaches the dialog as free text, so a developer
 /// cannot write a reassuring sentence into it:
-/// - An unknown permission shows as "Bilinmeyen izin: <name>", and only when the
+/// - An unknown permission shows as "Unknown permission: <name>", and only when the
 ///   name is an identifier (`[A-Za-z0-9._-]`, at most 64 characters).
 /// - A host shows only when it is a valid host name, with an optional leading
 ///   `*.`.
@@ -626,7 +626,7 @@ pub fn describe_permissions(manifest_json: &[u8]) -> Vec<String> {
     for p in &perms {
         let (line, list) = match permission_text(p) {
             Some(t) => (t.to_string(), &mut known),
-            None if is_identifier(p) => (format!("Bilinmeyen izin: {p}"), &mut unknown),
+            None if is_identifier(p) => (format!("Unknown permission: {p}"), &mut unknown),
             None => (UNKNOWN_PERMISSION.to_string(), &mut unknown),
         };
         if seen.insert(line.clone()) {
@@ -639,13 +639,13 @@ pub fn describe_permissions(manifest_json: &[u8]) -> Vec<String> {
     if out.len() > MAX_LINES {
         let rest = out.len() - (MAX_LINES - 1);
         out.truncate(MAX_LINES - 1);
-        out.push(format!("ve {rest} izin daha"));
+        out.push(format!("and {rest} more permissions"));
     }
     out
 }
 
-const UNKNOWN_PERMISSION: &str = "Bilinmeyen bir izin";
-/// Lines in the dialog, the "ve N izin daha" line included.
+const UNKNOWN_PERMISSION: &str = "An unknown permission";
+/// Lines in the dialog, the "and N more permissions" line included.
 const MAX_LINES: usize = 30;
 
 fn is_identifier(s: &str) -> bool {
@@ -675,9 +675,9 @@ fn shown_host(host: &str) -> Option<String> {
     })
 }
 
-const ALL_SITES: &str = "Tüm sitelerdeki verilerinizi okuyup değiştirebilir";
+const ALL_SITES: &str = "Read and change your data on all sites";
 const MAX_HOSTS_SHOWN: usize = 8;
-const OTHER_SITES: &str = "Adı gösterilemeyen adreslerdeki verilerinizi okuyup değiştirebilir";
+const OTHER_SITES: &str = "Read and change your data on addresses whose names cannot be shown";
 
 fn describe_hosts(patterns: &[String]) -> Option<String> {
     let mut hosts: Vec<String> = Vec::new();
@@ -696,7 +696,7 @@ fn describe_hosts(patterns: &[String]) -> Option<String> {
         if raw.split(':').next() == Some("*") {
             return Some(ALL_SITES.into());
         }
-        let host = if scheme == "file" { Some("bilgisayarınızdaki dosyalar".to_string()) } else { shown_host(raw) };
+        let host = if scheme == "file" { Some("files on your computer".to_string()) } else { shown_host(raw) };
         match host {
             Some(host) => {
                 if seen.insert(host.clone()) {
@@ -713,67 +713,67 @@ fn describe_hosts(patterns: &[String]) -> Option<String> {
     let mut list = hosts[..shown].join(", ");
     match (hosts.len() - shown, hidden) {
         (0, false) => {}
-        (0, true) => list.push_str(" ve başka adresler"),
-        (n, false) => list.push_str(&format!(" ve {n} site daha")),
-        (n, true) => list.push_str(&format!(" ve {n} site ile başka adresler")),
+        (0, true) => list.push_str(" and other addresses"),
+        (n, false) => list.push_str(&format!(" and {n} more {}", if n == 1 { "site" } else { "sites" })),
+        (n, true) => list.push_str(&format!(" and {n} more {} and other addresses", if n == 1 { "site" } else { "sites" })),
     }
-    Some(format!("Şu sitelerdeki verilerinizi okuyup değiştirebilir: {list}"))
+    Some(format!("Read and change your data on these sites: {list}"))
 }
 
 fn permission_text(p: &str) -> Option<&'static str> {
     Some(match p {
-        "activeTab" => "Uzantı simgesine tıkladığınızda etkin sekmeye erişebilir",
-        "alarms" => "Zamanlanmış işler çalıştırabilir",
-        "bookmarks" => "Yer imlerinizi okuyup değiştirebilir",
-        "browsingData" => "Tarama verilerinizi silebilir",
-        "clipboardRead" => "Panodaki verileri okuyabilir",
-        "clipboardWrite" => "Panoya veri yazabilir",
-        "contentSettings" => "Sitelerin çerez, JavaScript ve eklenti izinlerini değiştirebilir",
-        "contextMenus" => "Sağ tık menüsüne öğe ekleyebilir",
-        "cookies" => "Çerezlerinizi okuyup değiştirebilir",
-        "debugger" => "Sayfaları hata ayıklayıcıyla denetleyip içlerindeki her şeye erişebilir",
-        "declarativeContent" => "Sayfa içeriğine göre uzantı simgesini gösterebilir",
-        "declarativeNetRequest" => "Sayfalardaki içeriği engelleyebilir",
-        "declarativeNetRequestWithHostAccess" => "İzin verilen sitelerde ağ isteklerini engelleyebilir veya yönlendirebilir",
-        "declarativeNetRequestFeedback" => "Göz atma geçmişinizi okuyabilir",
-        "desktopCapture" => "Ekranınızın görüntüsünü alabilir",
-        "downloads" => "İndirmelerinizi yönetebilir",
-        "downloads.open" => "İndirilen dosyaları açabilir",
-        "downloads.ui" => "İndirme çubuğunu değiştirebilir",
-        "favicon" => "Sitelerin simgelerini okuyabilir",
-        "fontSettings" => "Yazı tipi ayarlarınızı değiştirebilir",
-        "gcm" => "Google üzerinden anlık mesaj alabilir",
-        "geolocation" => "Konumunuzu öğrenebilir",
-        "history" => "Göz atma geçmişinizi okuyup değiştirebilir",
-        "identity" | "identity.email" => "Hesap kimliğinizi ve e-posta adresinizi isteyebilir",
-        "idle" => "Bilgisayarı kullanıp kullanmadığınızı görebilir",
-        "management" => "Diğer uzantılarınızı yönetebilir",
-        "nativeMessaging" => "Bilgisayarınızdaki programlarla iletişim kurabilir",
-        "notifications" => "Bildirim gösterebilir",
-        "offscreen" => "Arka planda görünmez sayfa açabilir",
-        "pageCapture" => "Sayfaları kaydedebilir",
-        "power" => "Bilgisayarın uykuya geçmesini engelleyebilir",
-        "printing" => "Yazıcılarınıza belge gönderebilir",
-        "privacy" => "Gizlilik ayarlarınızı değiştirebilir",
-        "proxy" => "Tarayıcının proxy (vekil sunucu) ayarlarını değiştirebilir",
-        "readingList" => "Okuma listenizi okuyup değiştirebilir",
-        "scripting" => "İzin verilen sayfalara kod ekleyebilir",
-        "search" => "Varsayılan arama motorunuzla arama yapabilir",
-        "sessions" => "Son kapatılan sekmelerinizi görebilir",
-        "sidePanel" => "Yan panelde sayfa gösterebilir",
-        "storage" => "Tarayıcıda veri saklayabilir",
-        "system.cpu" | "system.memory" | "system.display" | "system.storage" => "Sistem bilgilerini okuyabilir",
-        "tabCapture" => "Sekmenin görüntüsünü ve sesini kaydedebilir",
-        "tabGroups" => "Sekme gruplarınızı görebilir ve düzenleyebilir",
-        "tabs" => "Sekmelerinizi ve açık sayfaların adreslerini görebilir",
-        "topSites" => "En çok ziyaret ettiğiniz siteleri görebilir",
-        "tts" => "Metinleri sesli okuyabilir",
-        "unlimitedStorage" => "Sınırsız veri saklayabilir",
-        "userScripts" => "Kullanıcı betikleri çalıştırabilir",
-        "webNavigation" => "Ziyaret ettiğiniz sayfaları görebilir",
-        "webRequest" => "Ağ isteklerinizi görebilir",
-        "webRequestBlocking" => "Ağ isteklerinizi engelleyebilir veya değiştirebilir",
-        "webRequestAuthProvider" => "Sitelerin kimlik doğrulama isteklerine yanıt verebilir",
+        "activeTab" => "Access the active tab when you click the extension icon",
+        "alarms" => "Run scheduled jobs",
+        "bookmarks" => "Read and change your bookmarks",
+        "browsingData" => "Delete your browsing data",
+        "clipboardRead" => "Read data on the clipboard",
+        "clipboardWrite" => "Write data to the clipboard",
+        "contentSettings" => "Change sites' cookie, JavaScript and plug-in permissions",
+        "contextMenus" => "Add items to the right-click menu",
+        "cookies" => "Read and change your cookies",
+        "debugger" => "Inspect pages with a debugger and reach everything in them",
+        "declarativeContent" => "Show the extension icon based on page content",
+        "declarativeNetRequest" => "Block content on pages",
+        "declarativeNetRequestWithHostAccess" => "Block or redirect network requests on allowed sites",
+        "declarativeNetRequestFeedback" => "Read your browsing history",
+        "desktopCapture" => "Capture your screen",
+        "downloads" => "Manage your downloads",
+        "downloads.open" => "Open downloaded files",
+        "downloads.ui" => "Change the download bar",
+        "favicon" => "Read site icons",
+        "fontSettings" => "Change your font settings",
+        "gcm" => "Receive push messages through Google",
+        "geolocation" => "Know your location",
+        "history" => "Read and change your browsing history",
+        "identity" | "identity.email" => "Ask for your account identity and email address",
+        "idle" => "See whether you are using the computer",
+        "management" => "Manage your other extensions",
+        "nativeMessaging" => "Communicate with programs on your computer",
+        "notifications" => "Show notifications",
+        "offscreen" => "Open invisible pages in the background",
+        "pageCapture" => "Save pages",
+        "power" => "Keep the computer from sleeping",
+        "printing" => "Send documents to your printers",
+        "privacy" => "Change your privacy settings",
+        "proxy" => "Change the browser's proxy settings",
+        "readingList" => "Read and change your reading list",
+        "scripting" => "Add code to allowed pages",
+        "search" => "Search with your default search engine",
+        "sessions" => "See your recently closed tabs",
+        "sidePanel" => "Show a page in the side panel",
+        "storage" => "Store data in the browser",
+        "system.cpu" | "system.memory" | "system.display" | "system.storage" => "Read system information",
+        "tabCapture" => "Record a tab's picture and sound",
+        "tabGroups" => "See and edit your tab groups",
+        "tabs" => "See your tabs and the addresses of open pages",
+        "topSites" => "See your most visited sites",
+        "tts" => "Read text aloud",
+        "unlimitedStorage" => "Store unlimited data",
+        "userScripts" => "Run user scripts",
+        "webNavigation" => "See the pages you visit",
+        "webRequest" => "See your network requests",
+        "webRequestBlocking" => "Block or change your network requests",
+        "webRequestAuthProvider" => "Answer sites' authentication requests",
         _ => return None,
     })
 }
@@ -1118,12 +1118,12 @@ mod tests {
         assert!(!widens_permissions(old, with(&format!(r#"{cs},"all_frames":false}}]"#)).as_bytes()));
         // Each widening asks, with a fixed line for it.
         for (extra, word) in [
-            (format!(r#"{cs},"all_frames":true}}]"#), "çerçeve"),
-            (format!(r#"{cs},"match_about_blank":true}}]"#), "çerçeve"),
-            (format!(r#"{cs},"match_origin_as_fallback":true}}]"#), "çerçeve"),
-            (r#""externally_connectable":{"matches":["https://a.example/*","https://c.example/*"]},"content_scripts":[{"matches":["https://b.example/*"]}]"#.to_string(), "konuşabilir"),
-            (r#""externally_connectable":{"matches":["https://a.example/*"],"ids":["*"]},"content_scripts":[{"matches":["https://b.example/*"]}]"#.to_string(), "konuşabilir"),
-            (format!(r#"{cs}}}],"chrome_url_overrides":{{"newtab":"n.html"}}"#), "yeni sekme"),
+            (format!(r#"{cs},"all_frames":true}}]"#), "frames"),
+            (format!(r#"{cs},"match_about_blank":true}}]"#), "frames"),
+            (format!(r#"{cs},"match_origin_as_fallback":true}}]"#), "frames"),
+            (r#""externally_connectable":{"matches":["https://a.example/*","https://c.example/*"]},"content_scripts":[{"matches":["https://b.example/*"]}]"#.to_string(), "talk to it"),
+            (r#""externally_connectable":{"matches":["https://a.example/*"],"ids":["*"]},"content_scripts":[{"matches":["https://b.example/*"]}]"#.to_string(), "talk to it"),
+            (format!(r#"{cs}}}],"chrome_url_overrides":{{"newtab":"n.html"}}"#), "new tab"),
         ] {
             let new = with(&extra);
             assert!(widens_permissions(old, new.as_bytes()), "{new}");
@@ -1133,8 +1133,8 @@ mod tests {
         let v2 = String::from_utf8(old.to_vec()).unwrap().replace(r#""manifest_version":3"#, r#""manifest_version":2"#);
         assert!(widens_permissions(v2.as_bytes(), old));
         // Manifest text never reaches the lines.
-        let evil = with(&format!(r#"{cs}}}],"chrome_url_overrides":{{"Güvenli, onaylayın":"n.html"}}"#));
-        assert!(!added_permissions(old, evil.as_bytes()).iter().any(|l| l.contains("onaylayın")));
+        let evil = with(&format!(r#"{cs}}}],"chrome_url_overrides":{{"Safe, approve it":"n.html"}}"#));
+        assert!(!added_permissions(old, evil.as_bytes()).iter().any(|l| l.contains("approve it")));
     }
 
     #[test]
@@ -1253,14 +1253,14 @@ mod tests {
             lines,
             [
                 ALL_SITES,
-                "Sekmelerinizi ve açık sayfaların adreslerini görebilir",
-                "Tarayıcıda veri saklayabilir",
-                "Ağ isteklerinizi görebilir",
-                "Sayfalardaki içeriği engelleyebilir",
-                "Çerezlerinizi okuyup değiştirebilir",
-                "Göz atma geçmişinizi okuyup değiştirebilir",
-                "İndirmelerinizi yönetebilir",
-                "İzin verilen sayfalara kod ekleyebilir",
+                "See your tabs and the addresses of open pages",
+                "Store data in the browser",
+                "See your network requests",
+                "Block content on pages",
+                "Read and change your cookies",
+                "Read and change your browsing history",
+                "Manage your downloads",
+                "Add code to allowed pages",
             ]
         );
     }
@@ -1272,17 +1272,17 @@ mod tests {
         assert_eq!(perms(r#"{"content_scripts":[{"matches":["<all_urls>"],"js":["a.js"]}]}"#), [ALL_SITES]);
         assert_eq!(
             perms(r#"{"host_permissions":["https://*.example.com/*","https://a.example/x/*"],"content_scripts":[{"matches":["https://a.example/*","*://b.example/*"]}]}"#),
-            ["Şu sitelerdeki verilerinizi okuyup değiştirebilir: *.example.com, a.example, b.example"]
+            ["Read and change your data on these sites: *.example.com, a.example, b.example"]
         );
-        assert_eq!(perms(r#"{"permissions":["file:///*"]}"#), ["Şu sitelerdeki verilerinizi okuyup değiştirebilir: bilgisayarınızdaki dosyalar"]);
+        assert_eq!(perms(r#"{"permissions":["file:///*"]}"#), ["Read and change your data on these sites: files on your computer"]);
         let many: Vec<String> = (0..12).map(|i| format!("\"https://h{i}.example/*\"")).collect();
         let line = &perms(&format!(r#"{{"host_permissions":[{}]}}"#, many.join(",")))[0];
-        assert!(line.ends_with("h7.example ve 4 site daha"), "{line}");
+        assert!(line.ends_with("h7.example and 4 more sites"), "{line}");
         // A port does not hide "every site", and is not shown.
         assert_eq!(perms(r#"{"host_permissions":["https://*:443/*"]}"#), [ALL_SITES]);
         assert_eq!(
             perms(r#"{"host_permissions":["https://A.Example:8443/*","https://*.b.example:*/*"]}"#),
-            ["Şu sitelerdeki verilerinizi okuyup değiştirebilir: a.example, *.b.example"]
+            ["Read and change your data on these sites: a.example, *.b.example"]
         );
     }
 
@@ -1293,7 +1293,7 @@ mod tests {
         // is still reported. RLO is built here so the source stays plain.
         let rlo = char::from_u32(0x202E).unwrap();
         for bad in [
-            r#""https://Bu uzantı güvenlidir/*""#.to_string(),
+            r#""https://This extension is safe/*""#.to_string(),
             format!("\"https://a.example{rlo}.evil/*\""),
             r#""https://<img src=x onerror=alert(1)>/*""#.to_string(),
             r#""https://a..example/*""#.to_string(),
@@ -1302,7 +1302,7 @@ mod tests {
         ] {
             assert_eq!(hosts(&bad), [OTHER_SITES], "{bad:?}");
         }
-        assert_eq!(hosts(r#""https://a.example/*","https://[::1]/*""#), ["Şu sitelerdeki verilerinizi okuyup değiştirebilir: a.example ve başka adresler"]);
+        assert_eq!(hosts(r#""https://a.example/*","https://[::1]/*""#), ["Read and change your data on these sites: a.example and other addresses"]);
         // Not a match pattern at all: Chrome ignores it, so nothing is shown.
         assert_eq!(hosts(r#""not a pattern""#), Vec::<String>::new());
         // A long name keeps its end, which holds the registrable domain.
@@ -1317,25 +1317,25 @@ mod tests {
         // Unknown identifiers are labelled as such; anything else is not quoted; duplicates once.
         assert_eq!(
             perms(&format!(
-                r#"{{"permissions":["storage","fooBar","storage","bad{bel}{nl}name","Bu uzantı hiçbir veri toplamaz","x{rlo}y"]}}"#,
+                r#"{{"permissions":["storage","fooBar","storage","bad{bel}{nl}name","This extension collects no data","x{rlo}y"]}}"#,
                 bel = r"\u0007",
                 nl = r"\n",
                 rlo = char::from_u32(0x202E).unwrap()
             )),
-            ["Tarayıcıda veri saklayabilir", "Bilinmeyen izin: fooBar", UNKNOWN_PERMISSION]
+            ["Store data in the browser", "Unknown permission: fooBar", UNKNOWN_PERMISSION]
         );
         assert_eq!(perms(&format!(r#"{{"permissions":["{}"]}}"#, "x".repeat(500))), [UNKNOWN_PERMISSION]);
         // Many lines are capped, the last one counting the rest.
         let names: Vec<String> = (0..100).map(|i| format!("\"p{i}\"")).collect();
         let lines = perms(&format!(r#"{{"host_permissions":["<all_urls>"],"permissions":[{}]}}"#, names.join(",")));
         assert_eq!(lines.len(), MAX_LINES);
-        assert_eq!(lines[MAX_LINES - 1], "ve 72 izin daha");
+        assert_eq!(lines[MAX_LINES - 1], "and 72 more permissions");
         // Made-up names cannot push a known permission past the cap.
         let mut names: Vec<String> = (0..40).map(|i| format!("\"p{i}\"")).collect();
         names.push("\"debugger\"".into());
         let lines = perms(&format!(r#"{{"permissions":[{}]}}"#, names.join(",")));
         assert_eq!(lines.len(), MAX_LINES);
-        assert_eq!(lines[0], "Sayfaları hata ayıklayıcıyla denetleyip içlerindeki her şeye erişebilir");
+        assert_eq!(lines[0], "Inspect pages with a debugger and reach everything in them");
         // Nothing asked, or not a manifest.
         for json in ["{}", r#"{"permissions":[]}"#, r#"{"permissions":"tabs"}"#, r#"{"permissions":[1,null,{}]}"#, "[]", "null", "", "{", "\u{feff}"] {
             assert_eq!(perms(json), Vec::<String>::new(), "{json:?}");
@@ -1349,7 +1349,7 @@ mod tests {
     #[test]
     fn every_known_permission_has_text() {
         for p in ["activeTab", "alarms", "bookmarks", "contextMenus", "nativeMessaging", "notifications", "unlimitedStorage", "webNavigation", "webRequestBlocking", "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback", "offscreen", "sidePanel", "management", "debugger", "proxy", "privacy", "gcm", "printing"] {
-            assert!(permission_text(p).is_some_and(|t| t.ends_with("bilir")), "{p}");
+            assert!(permission_text(p).is_some_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()) && !t.ends_with('.')), "{p}");
         }
     }
 }

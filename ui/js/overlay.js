@@ -28,12 +28,12 @@
       there), and when the current one ends (performance.now()). */
   let guardMs = 600;
   let guardUntil = 0;
-  /** The last press on "Aç" since its last click: "ok", "early" or "". */
+  /** The last press on "Open" since its last click: "ok", "early" or "". */
   let openPress = "";
 
   /** "none", "suggest", "history" or "launch". */
   let mode = "none";
-  /** The command the confirm row's "Sil" sends. */
+  /** The command the confirm row's "Delete" sends. */
   let confirming = null;
 
   const str = (v) => (typeof v === "string" ? v : "");
@@ -48,7 +48,7 @@
 
   function when(ts) {
     const d = new Date(num(ts) * 1000);
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" });
   }
 
   function suggest(data) {
@@ -116,14 +116,14 @@
     // One click arms the delete, the second one deletes.
     const del = el("button", "row-btn", "×");
     del.type = "button";
-    del.title = "Bu adresi geçmişten sil";
-    del.setAttribute("aria-label", "Geçmişten sil: " + (title || url));
+    del.title = "Delete this address from history";
+    del.setAttribute("aria-label", "Delete from history: " + (title || url));
     del.addEventListener("click", () => {
       if (del.hasAttribute("data-armed")) {
         send(`ov-delete:${gen}:${i}`);
       } else {
         del.setAttribute("data-armed", "");
-        del.textContent = "Sil?";
+        del.textContent = "Delete?";
       }
     });
     del.addEventListener("blur", () => {
@@ -152,9 +152,9 @@
     list.replaceChildren(...items.map((it, i) => historyRow(it, gen, i)));
     list.hidden = items.length === 0;
     empty.hidden = items.length > 0;
-    empty.textContent = filter ? "Eşleşen kayıt yok" : "Geçmiş boş";
+    empty.textContent = filter ? "No matching entries" : "No history";
     more.hidden = total <= items.length;
-    more.textContent = `${total} kayıttan en yeni ${items.length} tanesi gösteriliyor. Aramayı daraltın.`;
+    more.textContent = `Showing the newest ${items.length} of ${total} entries. Narrow the search.`;
     if (!keep) search.focus();
   }
 
@@ -168,10 +168,10 @@
     openPress = "";
     questionOpen.hidden = false;
     questionFailed.hidden = true;
-    questionCancel.textContent = "İptal";
+    questionCancel.textContent = "Cancel";
   }
 
-  /** "Aç" counts only after a pause of `guardMs` from now. Shown as off,
+  /** "Open" counts only after a pause of `guardMs` from now. Shown as off,
       but never `disabled`: a disabled button gets no click, and the presses
       it swallowed would never restart the wait. */
   function holdOpen() {
@@ -181,7 +181,7 @@
     guardTimer = setTimeout(() => questionOpen.removeAttribute("aria-disabled"), guardMs);
   }
 
-  /** "Aç" waits for `ms`: a click aimed at the page a moment ago must not
+  /** "Open" waits for `ms`: a click aimed at the page a moment ago must not
       land on it. Rust measures the same wait itself and restarts it
       (calling this again) when an answer comes too early. */
   function launchGuard(ms) {
@@ -194,7 +194,7 @@
       Chromium's InputEventActivationProtector: every press starts the wait
       again, and one that comes before the wait is over is told to Rust,
       which starts its own again too. A page that makes the user click one
-      spot fast, where "Aç" will appear, never gets it pressed: "Aç" counts
+      spot fast, where "Open" will appear, never gets it pressed: "Open" counts
       only after a pause. */
   function pressed(e) {
     if (mode !== "launch" || questionOpen.hidden) return;
@@ -204,14 +204,14 @@
     if (early) send("launch-press");
   }
 
-  /** The application was not started: say so, and leave only "Kapat". */
+  /** The application was not started: say so, and leave only "Close". */
   function launchFailed() {
     if (mode !== "launch") return;
     clearTimeout(guardTimer);
     questionOpen.setAttribute("aria-disabled", "true");
     questionOpen.hidden = true;
     questionFailed.hidden = false;
-    questionCancel.textContent = "Kapat";
+    questionCancel.textContent = "Close";
     questionCancel.focus();
   }
 
@@ -221,7 +221,7 @@
     clear();
     mode = "launch";
     $("l-scheme").textContent = str(data && data.scheme);
-    $("l-origin").textContent = str(data && data.origin) || "bilinmeyen sayfa";
+    $("l-origin").textContent = str(data && data.origin) || "An unknown page";
     questionUri.textContent = str(data && data.uri);
     question.hidden = false;
     questionUri.scrollTop = 0;
@@ -245,20 +245,20 @@
   function cleared(ok) {
     document.dispatchEvent(new CustomEvent("xb-cleared", { detail: ok === true }));
     status.textContent = ok
-      ? "Geçmiş, çerezler, site verileri ve önbellek temizlendi."
-      : "Geçmiş silindi; çerezler ve önbellek temizlenemedi.";
+      ? "History, cookies, site data and the cache were cleared."
+      : "History was deleted; cookies and the cache could not be cleared.";
   }
 
   search.addEventListener("input", () => send("ov-filter:" + search.value));
-  $("h-delete-all").addEventListener("click", () => askConfirm("Tüm geçmiş silinsin mi?", "ov-delete-all"));
+  $("h-delete-all").addEventListener("click", () => askConfirm("Delete all history?", "ov-delete-all"));
   $("h-clear").addEventListener("click", () =>
-    askConfirm("Geçmiş, çerezler ve site verileri ile önbellek silinsin mi? Oturumlarınız kapanır.", "ov-clear-data"),
+    askConfirm("Delete history, cookies and site data, and the cache? You will be signed out of sites.", "ov-clear-data"),
   );
   $("h-yes").addEventListener("click", () => {
     const cmd = confirming;
     hideConfirm();
     if (!cmd) return;
-    status.textContent = cmd === "ov-clear-data" ? "Temizleniyor…" : "Geçmiş silindi.";
+    status.textContent = cmd === "ov-clear-data" ? "Clearing…" : "History deleted.";
     send(cmd);
     search.focus();
   });

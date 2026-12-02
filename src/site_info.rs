@@ -1,7 +1,7 @@
 //! The site information panel: a click on the address box's connection mark
-//! (the lock, "Güvenli değil", a certificate error) opens it under the mark,
+//! (the lock, "Not secure", a certificate error) opens it under the mark,
 //! in the overlay. It names the site and its connection, lists the site's
-//! permissions with Sor / İzin ver / Engelle for each, and deletes what the
+//! permissions with Ask / Allow / Block for each, and deletes what the
 //! site stored (its cookies and storage, nothing else).
 //!
 //! A permission chosen in a page's own prompt is kept in the profile, and
@@ -45,22 +45,22 @@ const fn kind(id: i32, name: &'static str) -> Kind {
 
 /// Offered for every site, in this order.
 pub const KINDS: [Kind; 6] = [
-    kind(3, "Konum"),
-    kind(2, "Kamera"),
-    kind(1, "Mikrofon"),
-    kind(4, "Bildirimler"),
-    kind(6, "Pano okuma"),
-    Kind { id: 9, name: "Otomatik oynatma", ask: false },
+    kind(3, "Location"),
+    kind(2, "Camera"),
+    kind(1, "Microphone"),
+    kind(4, "Notifications"),
+    kind(6, "Clipboard"),
+    Kind { id: 9, name: "Autoplay", ask: false },
 ];
 
 /// Shown only for a site that has one of them set.
 const OTHER_KINDS: [Kind; 6] = [
-    kind(7, "Birden çok indirme"),
-    kind(8, "Dosya düzenleme"),
-    kind(10, "Yerel yazı tipleri"),
-    kind(11, "MIDI cihazları"),
-    kind(12, "Pencere yönetimi"),
-    kind(5, "Diğer sensörler"),
+    kind(7, "Multiple downloads"),
+    kind(8, "File editing"),
+    kind(10, "Local fonts"),
+    kind(11, "MIDI devices"),
+    kind(12, "Window management"),
+    kind(5, "Other sensors"),
 ];
 
 fn kind_of(id: i32) -> Option<Kind> {
@@ -73,18 +73,18 @@ pub const ALLOW: i32 = 1;
 pub const BLOCK: i32 = 2;
 
 /// What the panel says about the connection, by the indicator's state.
-pub const CONN_SECURE: &str = "Bağlantı güvenli (HTTPS).";
-pub const CONN_INSECURE: &str = "Bağlantı güvenli değil: bu siteye yazdıklarınızı başkaları görebilir.";
-pub const CONN_CERT: &str = "Sertifika hatası: bu sitenin kimliği doğrulanamadı.";
-pub const CONN_CRASHED: &str = "Sayfa çöktü.";
+pub const CONN_SECURE: &str = "The connection is secure (HTTPS).";
+pub const CONN_INSECURE: &str = "The connection is not secure: others can see what you type on this site.";
+pub const CONN_CERT: &str = "Certificate error: this site's identity could not be verified.";
+pub const CONN_CRASHED: &str = "The page crashed.";
 
 /// The footer's messages.
-pub const SAID_SAVED: &str = "Kaydedildi. Bazı değişiklikler sayfa yeniden yüklenince geçerli olur.";
-pub const SAID_SAVE_FAILED: &str = "İzin değiştirilemedi.";
-pub const SAID_LIST_FAILED: &str = "Bu sitenin izinleri okunamadı.";
-pub const SAID_CLEARING: &str = "Siliniyor…";
-pub const SAID_CLEARED: &str = "Bu sitenin çerezleri ve verileri silindi.";
-pub const SAID_CLEAR_FAILED: &str = "Bu sitenin verileri silinemedi.";
+pub const SAID_SAVED: &str = "Saved. Some changes take effect when the page is reloaded.";
+pub const SAID_SAVE_FAILED: &str = "The permission could not be changed.";
+pub const SAID_LIST_FAILED: &str = "This site's permissions could not be read.";
+pub const SAID_CLEARING: &str = "Deleting…";
+pub const SAID_CLEARED: &str = "This site's cookies and data were deleted.";
+pub const SAID_CLEAR_FAILED: &str = "This site's data could not be deleted.";
 
 /// Messages from the indicator and from the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,7 +204,7 @@ pub struct Row {
     pub kind: i32,
     pub name: &'static str,
     pub state: i32,
-    /// The default option's label: "Sor", or "Varsayılan" for autoplay.
+    /// The default option's label: "Ask", or "Default" for autoplay.
     pub default: &'static str,
 }
 
@@ -212,7 +212,7 @@ pub struct Row {
 /// has set.
 pub fn rows(perms: &[(i32, i32)]) -> Vec<Row> {
     let state = |id| perms.iter().find(|(k, _)| *k == id).map_or(DEFAULT, |(_, s)| *s);
-    let row = |k: &Kind| Row { kind: k.id, name: k.name, state: state(k.id), default: if k.ask { "Sor" } else { "Varsayılan" } };
+    let row = |k: &Kind| Row { kind: k.id, name: k.name, state: state(k.id), default: if k.ask { "Ask" } else { "Default" } };
     let mut out: Vec<Row> = KINDS.iter().map(row).collect();
     out.extend(OTHER_KINDS.iter().filter(|k| perms.iter().any(|(id, _)| *id == k.id)).map(row));
     out
@@ -441,9 +441,9 @@ mod tests {
     fn rows_offer_the_common_kinds_and_any_other_the_site_set() {
         let r = rows(&[(3, BLOCK), (12, ALLOW)]);
         let names: Vec<_> = r.iter().map(|r| r.name).collect();
-        assert_eq!(names, ["Konum", "Kamera", "Mikrofon", "Bildirimler", "Pano okuma", "Otomatik oynatma", "Pencere yönetimi"]);
-        assert_eq!((r[0].kind, r[0].state, r[0].default), (3, BLOCK, "Sor"));
-        assert_eq!((r[1].state, r[5].default), (DEFAULT, "Varsayılan"));
+        assert_eq!(names, ["Location", "Camera", "Microphone", "Notifications", "Clipboard", "Autoplay", "Window management"]);
+        assert_eq!((r[0].kind, r[0].state, r[0].default), (3, BLOCK, "Ask"));
+        assert_eq!((r[1].state, r[5].default), (DEFAULT, "Default"));
         assert_eq!((r[6].kind, r[6].state), (12, ALLOW));
         assert_eq!(rows(&[]).len(), KINDS.len());
     }

@@ -81,24 +81,24 @@ pub fn kind(web_error_status: i32) -> Option<Kind> {
 pub fn texts(kind: Kind) -> (&'static str, &'static str) {
     match kind {
         Kind::Unreachable => (
-            "Bu siteye ulaşılamıyor",
-            "Sunucu bulunamadı ya da bağlantıyı kabul etmedi. Adresi denetleyin ya da biraz sonra yeniden deneyin.",
+            "This site can't be reached",
+            "The server could not be found or refused the connection. Check the address or try again in a moment.",
         ),
         Kind::Offline => (
-            "İnternet bağlantınız yok",
-            "Bilgisayarınız internete bağlı görünmüyor. Ağ bağlantınızı denetleyip yeniden deneyin.",
+            "No internet connection",
+            "Your computer does not seem to be connected to the internet. Check your network connection and try again.",
         ),
-        Kind::Timeout => ("Bağlantı zaman aşımına uğradı", "Sunucu zamanında yanıt vermedi. Biraz sonra yeniden deneyin."),
+        Kind::Timeout => ("The connection timed out", "The server did not answer in time. Try again in a moment."),
         Kind::Certificate => (
-            "Bu sitenin güvenlik sertifikası geçersiz",
-            "Bağlantının güvenli olduğu doğrulanamadı; araya biri girmiş olabilir. Sayfa bu yüzden açılmadı.",
+            "This site's security certificate is not valid",
+            "The connection could not be verified as secure; someone may be listening in. That is why the page was not opened.",
         ),
-        Kind::Other => ("Bu sayfa açılamadı", "Sayfa yüklenirken bir hata oluştu. Yeniden denemek işe yarayabilir."),
+        Kind::Other => ("This page could not be opened", "Something went wrong while loading the page. Trying again may help."),
     }
 }
 
 /// The retry button's label.
-pub const RETRY: &str = "Yeniden dene";
+pub const RETRY: &str = "Try again";
 
 /// Characters of the failed address shown at most (the rest is cut, marked
 /// with "…"); the address bar still has all of it.
@@ -132,7 +132,7 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #
 /// text only. Run in any other document, the script does nothing and
 /// returns `"skip"` (`"shown"` when it filled the page).
 ///
-/// "Yeniden dene" reloads: an error document's reload loads its failed
+/// "Try again" reloads: an error document's reload loads its failed
 /// address again, in the same history entry.
 pub fn script(web_error_status: i32, url: &str) -> Option<String> {
     let (title, text) = texts(kind(web_error_status)?);
@@ -141,19 +141,19 @@ pub fn script(web_error_status: i32, url: &str) -> Option<String> {
 
 /// The HTTPS-only page's title and explanation (`privacy`).
 pub const HTTPS_ONLY_TEXTS: (&str, &str) = (
-    "Bu site güvenli bağlantı sunmuyor",
-    "Sitenin şifreli (https) sürümü açılamadı. Yine de açarsanız gönderdiğiniz ve gördüğünüz her şey yolda \
-     okunabilir ya da değiştirilebilir.",
+    "This site does not offer a secure connection",
+    "The site's encrypted (https) version could not be opened. If you open it anyway, everything you send \
+     and see can be read or changed on the way.",
 );
 
 /// The HTTPS-only page's button that opens the http address anyway.
-pub const OPEN_HTTP: &str = "Yine de http ile aç";
+pub const OPEN_HTTP: &str = "Open with http anyway";
 
 /// The page for an `http://` address whose `https://` form failed to load
 /// (`privacy`): the failed https address is the document's, `http_url` is
-/// shown. "Yine de http ile aç" goes to `sentinel`, an address the tab's
+/// shown. "Open with http anyway" goes to `sentinel`, an address the tab's
 /// navigation hook stops and answers with `http_url` (only for this error
-/// document); "Yeniden dene" tries https again.
+/// document); "Try again" tries https again.
 pub fn https_only_script(http_url: &str, sentinel: &str) -> String {
     let (title, text) = HTTPS_ONLY_TEXTS;
     page(title, text, http_url, Some((OPEN_HTTP, sentinel)))
@@ -185,7 +185,7 @@ fn page(title: &str, text: &str, url: &str, open: Option<(&str, &str)>) -> Strin
          const make = (tag, props) => Object.assign(document.createElement(tag), props); \
          const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); \
          document.adoptedStyleSheets = [sheet]; \
-         const root = document.documentElement; root.lang = 'tr'; \
+         const root = document.documentElement; root.lang = 'en'; \
          const main = make('main', {{ id: 'xb-error' }}); \
          const retry = make('button', {{ id: 'xb-error-retry', type: 'button', textContent: {retry} }}); \
          retry.addEventListener('click', () => location.reload()); \
@@ -242,12 +242,12 @@ mod tests {
     }
 
     #[test]
-    fn texts_are_the_turkish_ones() {
-        assert_eq!(texts(Kind::Unreachable).0, "Bu siteye ulaşılamıyor");
-        assert_eq!(texts(Kind::Offline).0, "İnternet bağlantınız yok");
-        assert_eq!(texts(Kind::Timeout).0, "Bağlantı zaman aşımına uğradı");
-        assert_eq!(texts(Kind::Certificate).0, "Bu sitenin güvenlik sertifikası geçersiz");
-        assert_eq!(texts(Kind::Other).0, "Bu sayfa açılamadı");
+    fn texts_are_the_english_ones() {
+        assert_eq!(texts(Kind::Unreachable).0, "This site can't be reached");
+        assert_eq!(texts(Kind::Offline).0, "No internet connection");
+        assert_eq!(texts(Kind::Timeout).0, "The connection timed out");
+        assert_eq!(texts(Kind::Certificate).0, "This site's security certificate is not valid");
+        assert_eq!(texts(Kind::Other).0, "This page could not be opened");
         for k in [Kind::Unreachable, Kind::Offline, Kind::Timeout, Kind::Certificate, Kind::Other] {
             let (title, text) = texts(k);
             assert!(!title.is_empty() && !text.is_empty() && title != text, "{k:?}");
@@ -293,7 +293,7 @@ mod tests {
         assert!(!js.contains('<'), "no markup can open: every '<' is escaped");
         assert!(!js.contains('\u{2028}'), "no raw line separator");
         assert!(js.contains("\\u003c/script>\\u003cimg src=x onerror=alert(1)>\\\"';`${x}`\\u2028"), "{js}");
-        assert!(js.contains("\"Bu siteye ulaşılamıyor\"") && js.contains("\"Yeniden dene\"") && js.contains("location.reload()"));
+        assert!(js.contains("\"This site can't be reached\"") && js.contains("\"Try again\"") && js.contains("location.reload()"));
     }
 
     #[test]
@@ -302,10 +302,10 @@ mod tests {
         assert!(js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"), "guard first");
         assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"), "text only");
         assert!(!js.contains('<'), "no markup can open");
-        assert!(js.contains("\"Bu site güvenli bağlantı sunmuyor\"") && js.contains("\"Yine de http ile aç\""));
+        assert!(js.contains("\"This site does not offer a secure connection\"") && js.contains("\"Open with http anyway\""));
         assert!(js.contains("location.href = \"https://xb-http.invalid/\""), "{js}");
         assert!(!js.contains("location.href = \"http://evil"), "the http address is only shown, never gone to from here");
-        assert!(js.contains("\"Yeniden dene\"") && js.contains("location.reload()"));
+        assert!(js.contains("\"Try again\"") && js.contains("location.reload()"));
         let plain = script(status::TIMEOUT, "https://example.com/").unwrap();
         assert!(!plain.contains("xb-error-open") && !plain.contains("location.href"), "other pages have no such button");
     }
