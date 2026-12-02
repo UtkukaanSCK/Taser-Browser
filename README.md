@@ -89,6 +89,69 @@ and the "Open" button only works after a short pause.
   <img alt="Start-up to ui-ready: v0.1 308 ms, v0.2 362 ms, v0.3 421 ms; binary 0.68, 1.26 and 1.66 MB" src="docs/media/timing-light.svg" width="100%">
 </picture>
 
+## Install
+
+Download `taser-setup.exe` from the
+[releases page](https://github.com/UtkukaanSCK/Taser-Browser/releases) and run
+it. It needs no administrator rights: Taser goes to
+`%LOCALAPPDATA%\Programs\Taser` for the current Windows user only.
+
+Before it copies anything, Setup asks four pages of questions, each with
+Taser's default already picked:
+
+1. the search engine: DuckDuckGo, Google or Bing;
+2. on startup, the last session or a blank tab, and the appearance (same as
+   Windows, light or dark);
+3. tracker blocking: basic, balanced, strict or off;
+4. shortcuts on the desktop and in the Start menu, and whether Taser is
+   listed among the browsers in Windows.
+
+The answers go into `settings.json` (`engine`, `startup`, `appearance`,
+`tracking`); every other setting in an existing file stays as it is, and a
+file Setup cannot read is left alone. Windows lets only the user change the
+default browser, so the last page has a button that opens Settings > Default
+apps at Taser instead of changing it.
+
+Running a newer `taser-setup.exe` updates Taser in place. The questions start
+from the answers in the current `settings.json` and from the shortcuts and
+registration as they are now (a shortcut the user deleted is not made again),
+and bookmarks, history, sessions and extensions are not touched. Setup
+refuses to install while Taser is open. The "Installed apps" entry is
+written right after the files, so an install that stops later can still be
+removed. A shortcut that cannot be made, or a `settings.json` left alone or
+not writable, does not stop the install; the last page says what was
+skipped.
+
+**Not signed.** The exe carries no code-signing certificate, so Windows
+SmartScreen may say "Windows protected your PC". Choose "More info", then
+"Run anyway".
+
+**Uninstall.** Settings > Apps > Installed apps > Taser > Uninstall, or run
+`uninstall.exe` in the install folder. It asks first, then whether to delete
+the browsing data in `%LOCALAPPDATA%\Taser` too (the default keeps it). The
+"Installed apps" entry goes last, and only once `taser.exe` is gone, so a
+removal that fails halfway can be run again from there. Once the entry is
+gone, `uninstall.exe` deletes itself and the install folder a moment after
+it closes.
+
+**Command line.**
+
+| Command | Does |
+| --- | --- |
+| `taser-setup.exe` | the wizard |
+| `taser-setup.exe --quiet [--engine=duckduckgo\|google\|bing]` | installs with no window; answers from an existing `settings.json`, else the defaults |
+| `uninstall.exe [--uninstall] [--quiet] [--delete-data]` | removes Taser (never installs); `--quiet` asks nothing and keeps the data unless `--delete-data` is given |
+
+Exit codes: 0 done, 1 cancelled, 2 unknown command line, 3 Taser is open
+(uninstall), 4 something could not be removed, 5 install failed, 6 another
+Setup is running.
+
+Known limits, left as they are:
+
+- Setup does not install the WebView2 Runtime. Windows 11 ships it; on a
+  Windows 10 PC without it the wizard says so and stops.
+- Per-user only: there is no install for all users of a PC.
+
 ## Requirements
 
 - Rust (stable, edition 2024)
@@ -114,6 +177,18 @@ cargo run                 # debug
 cargo build --release     # target/release/taser.exe
 cargo run --release -- example.com   # optional start URL
 ```
+
+Setup (`installer/`, package `taser-setup`) carries the `taser.exe` of the
+same profile inside it, compressed, so build Taser first (or point
+`TASER_EXE` at another one):
+
+```sh
+cargo build --release
+cargo build --release -p taser-setup   # target/release/taser-setup.exe
+```
+
+A release build of Setup with no `taser.exe` to carry warns and builds a
+Setup that refuses to install ("This setup file is damaged").
 
 ## Keyboard shortcuts
 
@@ -164,9 +239,27 @@ group, pinned or not, and new tabs open after the pinned ones.
 
 ```sh
 cargo build
-cargo clippy --all-targets
-cargo clippy --all-targets --features selftest
-cargo test
+cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets --features selftest
+cargo test --workspace
+```
+
+`--workspace` takes Setup along. Setup's unit tests write and remove a key of
+their own under `HKCU\Software` and a shortcut under `%TEMP%`.
+
+### Setup's self-test install
+
+A `--features selftest` build of Setup installs under `XB_SELFTEST_DIR`
+(`install\Taser`, `profile`, `shortcuts\Desktop`, `shortcuts\Programs`) and
+writes its registry keys under `HKCU\Software\TaserSelftest`, so a test
+install leaves the real ones alone. It starts nothing and tells Windows
+nothing. Like the app's, that build is never distributed.
+
+```sh
+TASER_EXE=target/release/taser.exe cargo build -p taser-setup --features selftest --target-dir target/setup-st
+export XB_SELFTEST_DIR='C:\tmp\setup-out'   # absolute, or --delete-data keeps the profile
+target/setup-st/debug/taser-setup.exe --quiet --engine=google
+/c/tmp/setup-out/install/Taser/uninstall.exe --uninstall --quiet --delete-data
 ```
 
 ### In-app self-test
@@ -395,7 +488,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `window.json` | normal rect (physical px), maximized | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see "Privacy"), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system); file at most 64 KiB | on each change |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see "Privacy"), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
 | `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
@@ -763,6 +856,9 @@ light and dark) are drawn the same way by `docs/media/make_media.py`.
 | `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
 | `assets/` | app icon and the script that draws it |
-| `build.rs` | embeds the icon in the exe |
+| `build.rs`, `build/res.rs` | embeds the icon (and, for Setup, its manifest) in the exe |
+| `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
+| `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
+| `installer/build.rs` | packs the compressed `taser.exe`, the logo and the version into Setup |
 
 Profile data lives in `%LOCALAPPDATA%\Taser`.

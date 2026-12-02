@@ -20,11 +20,11 @@ rustup target add x86_64-pc-windows-msvc
 ```
 
 ```bash
-cargo clippy --target x86_64-pc-windows-msvc --all-targets
+cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets
 ```
 
 ```bash
-cargo clippy --target x86_64-pc-windows-msvc --all-targets --features selftest
+cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets --features selftest
 ```
 
 Both must finish with no warnings (the repo is warning-clean). First run
@@ -42,9 +42,9 @@ The full list from the README's "Checks" section:
 
 ```bash
 cargo build
-cargo clippy --all-targets
-cargo clippy --all-targets --features selftest
-cargo test
+cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets --features selftest
+cargo test --workspace
 ```
 
 In-app self-test (needs network; writes `selftest.log` + PNGs):

@@ -2694,8 +2694,8 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "zoom-indicator-shows-level", ZOOM_UI_JS, |r| {
                 check(
                     "zoom-indicator-shows-level",
-                    field(&r, "hidden") == "false" && field(&r, "text") == "%110" && field(&r, "inside") == "true"
-                        && field(&r, "top") == "true" && field(&r, "label").contains("%110"),
+                    field(&r, "hidden") == "false" && field(&r, "text") == "110%" && field(&r, "inside") == "true"
+                        && field(&r, "top") == "true" && field(&r, "label").contains("110%"),
                     &r,
                 );
             });
@@ -2713,14 +2713,14 @@ pub fn step(app: &mut App, n: u32) {
                 tab_url(app, b)
             ));
             check("zoom-state-matches-webview2", zb == crate::page_tools::zoom_percent(nb), format!("{zb} vs {nb}"));
-            let want = if zb == 100 { "hidden=true".to_string() } else { format!("text=%{zb}") };
+            let want = if zb == 100 { "hidden=true".to_string() } else { format!("text={zb}%") };
             ui_eval(app, "zoom-indicator-follows-new-tab", ZOOM_UI_JS, move |r| {
                 check("zoom-indicator-follows-new-tab", r.contains(&want), format!("want {want}: {r}"));
             });
             app.activate(a);
             app.flush();
             ui_eval(app, "zoom-indicator-follows-tab-switch", ZOOM_UI_JS, |r| {
-                check("zoom-indicator-follows-tab-switch", field(&r, "hidden") == "false" && field(&r, "text") == "%110", &r);
+                check("zoom-indicator-follows-tab-switch", field(&r, "hidden") == "false" && field(&r, "text") == "110%", &r);
             });
             // Does a zoom set by the host survive a navigation to another origin?
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/".into())));
@@ -2761,7 +2761,7 @@ pub fn step(app: &mut App, n: u32) {
                 format!("native {na}: {}", app.tabs.to_json()),
             );
             ui_eval(app, "zoom-indicator-shows-zoom-out", ZOOM_UI_JS, |r| {
-                check("zoom-indicator-shows-zoom-out", field(&r, "hidden") == "false" && field(&r, "text") == "%90", &r);
+                check("zoom-indicator-shows-zoom-out", field(&r, "hidden") == "false" && field(&r, "text") == "90%", &r);
             });
             // The indicator is the reset button (click -> IPC zoom-reset:<id>).
             ui_js(app, "document.getElementById('zoom').click()");
@@ -3705,7 +3705,7 @@ pub fn step(app: &mut App, n: u32) {
                 "bm-editor-shown-and-focused",
                 "(() => { const t = document.getElementById('bm-title'); \
                  return `shown=${!document.getElementById('bm-edit').hidden};list=${!document.getElementById('bm-list').hidden};\
-                 el=${document.activeElement.id};focus=${document.hasFocus()};added=${document.getElementById('bm-heading').textContent.includes('eklendi')}`; })()",
+                 el=${document.activeElement.id};focus=${document.hasFocus()};added=${document.getElementById('bm-heading').textContent.includes('added')}`; })()",
                 |r| {
                     check(
                         "bm-editor-shown-and-focused",
@@ -3754,7 +3754,7 @@ pub fn step(app: &mut App, n: u32) {
             eval(
                 app.overlay.view(),
                 "bm-ctrl-d-focuses-remove",
-                "`el=${document.activeElement.id};edit=${document.getElementById('bm-heading').textContent.includes('imini')};title=${document.getElementById('bm-title').value}`",
+                "`el=${document.activeElement.id};edit=${document.getElementById('bm-heading').textContent.includes('Edit')};title=${document.getElementById('bm-title').value}`",
                 |r| {
                     check(
                         "bm-ctrl-d-focuses-remove",
@@ -4028,7 +4028,7 @@ pub fn step(app: &mut App, n: u32) {
         190 => {
             let (was, now) = (recall("zoom-before"), i64::from(tab_zoom(app)));
             check("menu-zoom-in-zooms", now > was && app.overlay.mode == Mode::Menu, format!("{was} -> {now}, {:?}", app.overlay.mode));
-            let shown = format!("%{now}");
+            let shown = format!("{now}%");
             overlay_eval(app, "menu-shows-the-zoom-percent", "document.getElementById('m-zoom').textContent", move |r| {
                 check("menu-shows-the-zoom-percent", r == shown, format!("{r} want {shown}"));
             });
@@ -4662,7 +4662,7 @@ pub fn step(app: &mut App, n: u32) {
                         && field(&r, "url") == ERROR_URL
                         && field(&r, "retry") == "Try again"
                         && field(&r, "retry_vis") == "true"
-                        && field(&r, "lang") == "tr",
+                        && field(&r, "lang") == "en",
                     &r,
                 );
                 check("error-page-is-not-webview2s", field(&r, "edge") == "false" && field(&r, "only_ours") == "true", &r);
@@ -5540,7 +5540,7 @@ pub fn step(app: &mut App, n: u32) {
                 );
                 check(
                     "ext-page-shows-the-last-error-under-its-row",
-                    field(&r, "row") == format!("Son hata: {EXT_LAST_ERROR}") && field(&r, "top") == "true",
+                    field(&r, "row") == format!("Last error: {EXT_LAST_ERROR}") && field(&r, "top") == "true",
                     &r,
                 );
             });
@@ -5555,7 +5555,7 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "ext-page-shows-an-unlisted-last-error-on-top", "`top=${document.getElementById('x-error').textContent};hidden=${document.getElementById('x-error').hidden}`", move |r| {
                 check(
                     "ext-page-shows-an-unlisted-last-error-on-top",
-                    cleared && field(&r, "top") == format!("Son hata ({OTHER}): {EXT_LAST_ERROR}") && field(&r, "hidden") == "false",
+                    cleared && field(&r, "top") == format!("Last error ({OTHER}): {EXT_LAST_ERROR}") && field(&r, "hidden") == "false",
                     format!("{r}, cleared {cleared}"),
                 );
             });
@@ -6175,7 +6175,7 @@ pub fn step(app: &mut App, n: u32) {
                     "(() => {{ const t = document.querySelector('[data-id=\"{b}\"]'), u = document.querySelector('[data-id=\"{a}\"]'); \
                      const shown = (el) => getComputedStyle(el).display !== 'none'; const name = t.getAttribute('aria-label'); \
                      return `pinned=${{t.hasAttribute('data-pinned')}};other=${{u.hasAttribute('data-pinned')}};\
-                     first=${{document.querySelector('#tablist [role=tab]') === t}};says=${{name.endsWith(' (Sabitlendi)')}};\
+                     first=${{document.querySelector('#tablist [role=tab]') === t}};says=${{name.endsWith(' (pinned)')}};\
                      other_says=${{u.getAttribute('aria-label').includes('(pinned)')}};tip=${{t.title === name}};\
                      w=${{t.getBoundingClientRect().width}};close=${{shown(t.querySelector('.close'))}};\
                      title=${{shown(t.querySelector('.title'))}};fav=${{shown(t.querySelector('.fav'))}}`; }})()"
@@ -6187,7 +6187,7 @@ pub fn step(app: &mut App, n: u32) {
                         &r,
                     );
                     check(
-                        "pinned-tab-name-says-sabitlendi",
+                        "pinned-tab-name-says-pinned",
                         field(&r, "says") == "true" && field(&r, "other_says") == "false" && field(&r, "tip") == "true",
                         &r,
                     );

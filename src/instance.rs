@@ -1201,6 +1201,9 @@ mod tests {
     fn profile_hash_ignores_case_and_differs_per_folder() {
         let a = profile_hash(std::path::Path::new(r"C:\Users\x\AppData\Local\Taser"));
         assert_eq!(a.len(), 16);
+        // installer/src/paths.rs checks the same value: Setup finds a running
+        // Taser by this name, so the two must never drift apart.
+        assert_eq!(a, "98e7bedf8f90370b");
         assert_eq!(a, profile_hash(std::path::Path::new(r"c:\users\X\appdata\local\taser")));
         assert_ne!(a, profile_hash(std::path::Path::new(r"C:\tmp\selftest\profile")));
     }

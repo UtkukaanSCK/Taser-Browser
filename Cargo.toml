@@ -8,6 +8,11 @@ rust-version = "1.90"
 description = "A light, fast, minimalist desktop web browser on the system WebView"
 license = "MIT"
 
+# The setup program (installer/, `taser-setup`) carries the release taser.exe
+# inside it. Plain `cargo` commands at the root still mean taser only.
+[workspace]
+members = ["installer"]
+
 [dependencies]
 # Window + event loop. wry's own dependency; required to host webviews.
 tao = "0.37.2"
@@ -50,6 +55,7 @@ windows = { version = "0.62.2", features = [
 # of the release binary.
 selftest = []
 
+# Shared by every member (profiles are workspace-wide).
 [profile.release]
 lto = true
 codegen-units = 1

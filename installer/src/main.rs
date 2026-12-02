@@ -1,0 +1,76 @@
+//! taser-setup.exe: installs Taser for the current user, no administrator
+//! rights. One file to download: it carries taser.exe, asks a few
+//! questions in a small window (search engine, startup, appearance,
+//! tracker blocking, shortcuts) and writes the answers into Taser's
+//! settings.json. Installed, it copies itself as uninstall.exe, which
+//! "Installed apps" runs to remove Taser. See README "Install".
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[path = "../../src/store.rs"]
+#[allow(dead_code)]
+mod store;
+
+mod choices;
+mod cli;
+mod install;
+mod page;
+mod paths;
+mod system;
+mod uninstall;
+mod wizard;
+
+use cli::Mode;
+
+fn main() {
+    std::process::exit(run());
+}
+
+fn run() -> i32 {
+    let uninstaller = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.eq_ignore_ascii_case(paths::UNINSTALLER)))
+        .unwrap_or(false);
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let Some(mode) = cli::parse(&args, uninstaller) else {
+        eprintln!(
+            "usage: taser-setup [--quiet [--engine=duckduckgo|google|bing]]\n       \
+             taser-setup --uninstall [--quiet] [--delete-data]"
+        );
+        return 2;
+    };
+    let quiet = !matches!(mode, Mode::Wizard | Mode::Uninstall { quiet: false, .. });
+    let Some(paths) = paths::Paths::current() else {
+        if !quiet {
+            system::tell_error("Taser Setup cannot find your local app data folder (%LOCALAPPDATA%).");
+        }
+        return 5;
+    };
+    let Some(_one) = system::single_instance() else {
+        if !quiet {
+            system::tell("Taser Setup is already running.");
+        }
+        return 6;
+    };
+    match mode {
+        Mode::Wizard => wizard::run(paths),
+        Mode::QuietInstall { engine } => {
+            let mut choices = install::current_choices(&paths);
+            if let Some(e) = engine {
+                choices.engine = e;
+            }
+            quiet_install(&paths, &choices)
+        }
+        Mode::Uninstall { quiet, delete_data } => uninstall::run(&paths, quiet, delete_data),
+    }
+}
+
+fn quiet_install(paths: &paths::Paths, choices: &choices::Choices) -> i32 {
+    match install::install(paths, choices, |_| {}) {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("taser-setup: install failed: {e:?}");
+            5
+        }
+    }
+}

@@ -1,0 +1,223 @@
+//! What the wizard asks, and how the answers reach Taser: four keys of its
+//! settings.json (`engine`, `startup`, `appearance`, `tracking`), with the
+//! same ids taser's src/settings.rs reads.
+//!
+//! - No file yet: one is written with `"v": 1` and those four keys; every
+//!   other setting reads as its default in Taser.
+//! - A `"v": 1` file: the four keys are set, everything else is kept as it
+//!   is (unknown keys too), and the old file goes to `.bak` first.
+//! - A file Taser would not use as is (newer version, bad JSON, no or zero
+//!   `"v"`, over the size limit) is left alone: Taser has its own rules for
+//!   those, and setup never decides for it.
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+pub const ENGINES: [&str; 3] = ["duckduckgo", "google", "bing"];
+/// The wizard offers these two; `home` (needs a home page address) is kept
+/// when the file already has it.
+pub const STARTUPS: [&str; 2] = ["last", "blank"];
+const STARTUPS_READ: [&str; 3] = ["last", "blank", "home"];
+pub const APPEARANCES: [&str; 3] = ["system", "light", "dark"];
+pub const TRACKINGS: [&str; 4] = ["basic", "balanced", "strict", "off"];
+
+/// Taser's limit for settings.json (`Settings::MAX_BYTES`).
+pub const SETTINGS_MAX_BYTES: usize = 64 * 1024;
+/// The settings.json format version setup understands (`store::VERSION`).
+const VERSION: u64 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Choices {
+    pub engine: &'static str,
+    pub startup: &'static str,
+    pub appearance: &'static str,
+    pub tracking: &'static str,
+    pub desktop: bool,
+    pub start_menu: bool,
+    /// Listed among Windows' browsers (Default apps), so it can be made the
+    /// default one.
+    pub register: bool,
+}
+
+impl Default for Choices {
+    /// Taser's own defaults, and every shortcut.
+    fn default() -> Self {
+        Self {
+            engine: "duckduckgo",
+            startup: "last",
+            appearance: "system",
+            tracking: "balanced",
+            desktop: true,
+            start_menu: true,
+            register: true,
+        }
+    }
+}
+
+/// `id` as the `'static` entry of `ids`, if it is one.
+pub fn pick(ids: &[&'static str], id: &str) -> Option<&'static str> {
+    ids.iter().copied().find(|known| *known == id)
+}
+
+impl Choices {
+    /// Defaults, with what the settings.json at `path` already holds (see
+    /// `with_settings`); a file bigger than settings.json may be counts as
+    /// none. Both the wizard and a quiet install start here, so an update
+    /// keeps the answers the user gave last time.
+    pub fn from_settings_file(path: Option<&std::path::Path>) -> Self {
+        let bytes = path.and_then(|p| {
+            let len = std::fs::metadata(p).ok()?.len();
+            (len <= SETTINGS_MAX_BYTES as u64).then(|| std::fs::read(p).ok()).flatten()
+        });
+        Self::default().with_settings(bytes.as_deref())
+    }
+
+    /// Defaults, with the four settings taken from an existing settings.json
+    /// where it has a value Taser knows (an update starts from what is set).
+    pub fn with_settings(mut self, settings: Option<&[u8]>) -> Self {
+        let Some(obj) = settings.and_then(read_object) else { return self };
+        let get = |key: &str, ids: &[&'static str]| obj.get(key).and_then(Value::as_str).and_then(|v| pick(ids, v));
+        if let Some(v) = get("engine", &ENGINES) {
+            self.engine = v;
+        }
+        if let Some(v) = get("startup", &STARTUPS_READ) {
+            self.startup = v;
+        }
+        if let Some(v) = get("appearance", &APPEARANCES) {
+            self.appearance = v;
+        }
+        if let Some(v) = get("tracking", &TRACKINGS) {
+            self.tracking = v;
+        }
+        self
+    }
+}
+
+/// What to do with settings.json.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Merge {
+    /// Write these bytes (with a `.bak` of the old file when there was one).
+    Write(Vec<u8>),
+    /// Leave the file alone, for this reason.
+    Keep(&'static str),
+}
+
+fn read_object(bytes: &[u8]) -> Option<Map<String, Value>> {
+    if bytes.len() > SETTINGS_MAX_BYTES {
+        return None;
+    }
+    match serde_json::from_slice(bytes).ok()? {
+        Value::Object(obj) => Some(obj),
+        _ => None,
+    }
+}
+
+/// settings.json with the answers in it; `existing` is the file as it is
+/// (None when there is none).
+pub fn merge(existing: Option<&[u8]>, c: &Choices) -> Merge {
+    let mut obj = match existing {
+        None => {
+            let mut obj = Map::new();
+            obj.insert("v".into(), VERSION.into());
+            obj
+        }
+        Some(bytes) => {
+            let Some(obj) = read_object(bytes) else { return Merge::Keep("unreadable") };
+            match obj.get("v").and_then(Value::as_u64) {
+                Some(VERSION) => obj,
+                Some(v) if v > VERSION => return Merge::Keep("newer"),
+                _ => return Merge::Keep("unreadable"),
+            }
+        }
+    };
+    obj.insert("engine".into(), c.engine.into());
+    obj.insert("startup".into(), c.startup.into());
+    obj.insert("appearance".into(), c.appearance.into());
+    obj.insert("tracking".into(), c.tracking.into());
+    match serde_json::to_vec(&Value::Object(obj)) {
+        Ok(bytes) if bytes.len() <= SETTINGS_MAX_BYTES => Merge::Write(bytes),
+        _ => Merge::Keep("too large"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn written(m: Merge) -> Value {
+        match m {
+            Merge::Write(bytes) => serde_json::from_slice(&bytes).unwrap(),
+            Merge::Keep(why) => panic!("kept: {why}"),
+        }
+    }
+
+    #[test]
+    fn a_new_file_has_the_version_and_the_four_answers() {
+        let c = Choices { engine: "google", tracking: "strict", ..Choices::default() };
+        let v = written(merge(None, &c));
+        assert_eq!(
+            v,
+            serde_json::json!({"v": 1, "engine": "google", "startup": "last", "appearance": "system", "tracking": "strict"})
+        );
+    }
+
+    #[test]
+    fn an_existing_file_keeps_its_other_keys() {
+        let old = br#"{"v":1,"engine":"bing","autofill":false,"home":"https://example.com/","future_key":[1,2]}"#;
+        let c = Choices { engine: "google", ..Choices::default() };
+        let v = written(merge(Some(old), &c));
+        assert_eq!(v["engine"], "google");
+        assert_eq!(v["autofill"], false);
+        assert_eq!(v["home"], "https://example.com/");
+        assert_eq!(v["future_key"], serde_json::json!([1, 2]));
+        assert_eq!(v["v"], 1);
+    }
+
+    #[test]
+    fn files_taser_would_not_use_are_left_alone() {
+        let c = Choices::default();
+        assert_eq!(merge(Some(br#"{"v":2,"engine":"bing"}"#), &c), Merge::Keep("newer"));
+        assert_eq!(merge(Some(b"{not json"), &c), Merge::Keep("unreadable"));
+        assert_eq!(merge(Some(br#"{"engine":"bing"}"#), &c), Merge::Keep("unreadable"));
+        assert_eq!(merge(Some(br#"{"v":0}"#), &c), Merge::Keep("unreadable"));
+        assert_eq!(merge(Some(br#"{"v":"1"}"#), &c), Merge::Keep("unreadable"));
+        assert_eq!(merge(Some(b"[1]"), &c), Merge::Keep("unreadable"));
+        let big = format!(r#"{{"v":1,"home":"{}"}}"#, "a".repeat(SETTINGS_MAX_BYTES));
+        assert_eq!(merge(Some(big.as_bytes()), &c), Merge::Keep("unreadable"));
+    }
+
+    #[test]
+    fn existing_settings_preselect_known_values_only() {
+        let c = Choices::default().with_settings(Some(
+            br#"{"v":1,"engine":"bing","startup":"home","appearance":"evil","tracking":7}"#,
+        ));
+        assert_eq!(c.engine, "bing");
+        assert_eq!(c.startup, "home", "kept, though the wizard does not offer it");
+        assert_eq!(c.appearance, "system");
+        assert_eq!(c.tracking, "balanced");
+        assert_eq!(Choices::default().with_settings(Some(b"junk")), Choices::default());
+        assert_eq!(Choices::default().with_settings(None), Choices::default());
+    }
+
+    #[test]
+    fn a_settings_file_is_read_only_within_the_cap() {
+        let dir = std::env::temp_dir().join(format!("taser-setup-choices-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("settings.json");
+        std::fs::write(&file, br#"{"v":1,"engine":"google"}"#).unwrap();
+        assert_eq!(Choices::from_settings_file(Some(&file)).engine, "google");
+        let big = format!(r#"{{"v":1,"engine":"google","home":"{}"}}"#, "a".repeat(SETTINGS_MAX_BYTES));
+        std::fs::write(&file, big).unwrap();
+        assert_eq!(Choices::from_settings_file(Some(&file)), Choices::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(Choices::from_settings_file(Some(&file)), Choices::default());
+        assert_eq!(Choices::from_settings_file(None), Choices::default());
+    }
+
+    #[test]
+    fn defaults_are_tasers_defaults() {
+        let c = Choices::default();
+        assert_eq!((c.engine, c.startup, c.appearance, c.tracking), ("duckduckgo", "last", "system", "balanced"));
+        assert!(c.desktop && c.start_menu && c.register);
+    }
+}
