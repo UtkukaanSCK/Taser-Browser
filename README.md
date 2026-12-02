@@ -424,8 +424,9 @@ SmartScreen stays on. The strip's downloads button appears once the session has
 had a download. Settings (search engine, startup, home page, autofill,
 download folder, tracker blocking, the three privacy switches, clearing at
 quit, appearance) are saved on each change and take effect at once. The page
-groups them in cards under headings; on/off choices are switches, the rest
-radio buttons or a text field with its own buttons.
+groups them in cards under headings; on/off settings are switches, the three
+kinds to clear at quit are checkboxes under their switch, and the rest radio
+buttons or a text field with its own buttons.
 
 **Buttons in the overlay pages.** One filled button marks the step that
 finishes a dialog ("Bitti", "Ekle", "Güncelle"); the button that confirms
