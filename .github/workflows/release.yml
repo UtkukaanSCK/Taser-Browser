@@ -1,0 +1,65 @@
+# Pushing a tag vX.Y.Z builds taser-setup.exe on a clean Windows runner and
+# makes a DRAFT GitHub release with it, its SHA-256 and the third-party
+# notices. Nothing is public until someone presses "Publish release".
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Tag matches Cargo.toml
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Tests
+        shell: bash
+        run: cargo test --workspace --locked
+      - name: Build Taser, then Setup around it
+        shell: bash
+        run: |
+          cargo build --release --locked
+          TASER_EXE="$(cygpath -w "$PWD/target/release/taser.exe")" cargo build --release --locked -p taser-setup
+      - name: Collect release files
+        shell: bash
+        run: |
+          mkdir dist
+          cp target/release/taser-setup.exe dist/
+          cp THIRD-PARTY-NOTICES.txt dist/
+          cd dist && sha256sum taser-setup.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+          ls -l
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: |
+          awk -v v="${{ steps.version.outputs.version }}" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"; exit 1; }
+          cat notes.md
+      - name: Draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "Taser ${{ steps.version.outputs.version }}" --notes-file notes.md \
+            dist/taser-setup.exe dist/SHA256SUMS.txt dist/THIRD-PARTY-NOTICES.txt

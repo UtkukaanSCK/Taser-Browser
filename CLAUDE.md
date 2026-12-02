@@ -37,8 +37,12 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
   packages: test-only, never distributed. Keep test code behind
   `#[cfg(feature = "selftest")]`; update `EXPECTED_CHECKS` with the checks.
 - **Generated files.** `ui/dist/app.css` (Tailwind v4.3.5 from
-  `ui/input.css`; a new JS file needs an `@source` line), `assets/*.ico` and
-  `docs/media/*.svg` (from their Python scripts) are never hand-edited.
+  `ui/input.css`; a new JS file needs an `@source` line), `assets/*.ico`,
+  `docs/media/*.svg` (from their Python scripts) and
+  `THIRD-PARTY-NOTICES.txt` (`build/make_notices.py`; rerun after any
+  dependency change, CI checks it) are never hand-edited.
+- **Releases** come from a `v*` tag through `.github/workflows/release.yml`,
+  as a draft; README "Releasing".
 - **Measurements.** Never invent timing or binary sizes, and never claim
   manual checklist steps were done.
 

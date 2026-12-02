@@ -6,10 +6,13 @@
 //!   Build taser first: `cargo build --release`, then
 //!   `cargo build --release -p taser-setup`. Without it the payload is empty
 //!   (a release build says so as a warning) and setup refuses to install.
+//! - `notices.z`: THIRD-PARTY-NOTICES.txt (build/make_notices.py),
+//!   zlib-compressed; setup writes it next to taser.exe.
 //! - `logo.png`: the largest (PNG) image of assets/taser.ico, for the pages.
-//! - `setup.res`: the icon and a manifest (`asInvoker`: an exe named
-//!   "setup" would otherwise be elevated by Windows' installer detection;
-//!   per-monitor DPI; common controls 6 for the message boxes).
+//! - `setup.res`: the icon, the version (Properties > Details) and a
+//!   manifest (`asInvoker`: an exe named "setup" would otherwise be
+//!   elevated by Windows' installer detection; per-monitor DPI; common
+//!   controls 6 for the message boxes).
 //! - `TASER_VERSION`: the version in the root Cargo.toml.
 
 use std::env;
@@ -21,6 +24,8 @@ mod res;
 
 const ICON: &str = "../assets/taser.ico";
 const ROOT_MANIFEST: &str = "../Cargo.toml";
+const LICENSE: &str = "../LICENSE";
+const NOTICES: &str = "../THIRD-PARTY-NOTICES.txt";
 
 const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
@@ -57,6 +62,8 @@ fn main() {
     println!("cargo:rerun-if-changed=../build/res.rs");
     println!("cargo:rerun-if-changed={ICON}");
     println!("cargo:rerun-if-changed={ROOT_MANIFEST}");
+    println!("cargo:rerun-if-changed={LICENSE}");
+    println!("cargo:rerun-if-changed={NOTICES}");
     println!("cargo:rerun-if-env-changed=TASER_EXE");
     let out = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
 
@@ -68,11 +75,20 @@ fn main() {
     write(&out.join("logo.png"), logo);
 
     write(&out.join("taser.z"), &payload(&out));
+    let notices = fs::read(NOTICES).unwrap_or_else(|e| panic!("{NOTICES}: {e}"));
+    write(&out.join("notices.z"), &miniz_oxide::deflate::compress_to_vec_zlib(&notices, 9));
 
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if os == "windows" && target_env == "msvc" {
-        let res = res::to_res(&ico, Some(MANIFEST)).unwrap_or_else(|e| panic!("{ICON}: {e}"));
+        let license = fs::read_to_string(LICENSE).unwrap_or_else(|e| panic!("{LICENSE}: {e}"));
+        let info = res::Version {
+            description: "Taser Setup",
+            file_name: "taser-setup.exe",
+            version: &version,
+            copyright: res::copyright_line(&license).unwrap_or_else(|| panic!("{LICENSE}: no copyright line")),
+        };
+        let res = res::to_res(&ico, Some(MANIFEST), &info).unwrap_or_else(|e| panic!("{ICON}: {e}"));
         let path = out.join("setup.res");
         write(&path, &res);
         println!("cargo:rustc-link-arg-bins={}", path.display());
@@ -107,13 +123,19 @@ fn largest_png(ico: &[u8]) -> Option<&[u8]> {
         .max_by_key(|image| image.len())
 }
 
-/// taser.exe, compressed; empty when it is not there.
+/// taser.exe, compressed; empty when it is not there. A `$TASER_EXE` that
+/// cannot be read stops the build (the release workflow sets it, so a
+/// setup without Taser inside is never published); a relative one is taken
+/// from the workspace root, where cargo is run, not from `installer/`.
 fn payload(out: &Path) -> Vec<u8> {
-    let exe = env::var_os("TASER_EXE").map(PathBuf::from).or_else(|| {
-        // OUT_DIR is target/[<triple>/]<profile>/build/<pkg>-<hash>/out.
-        Some(out.ancestors().nth(3)?.join("taser.exe"))
-    });
-    let Some(exe) = exe else { return Vec::new() };
+    if let Some(exe) = env::var_os("TASER_EXE").map(PathBuf::from) {
+        let exe = if exe.is_absolute() { exe } else { Path::new("..").join(exe) };
+        println!("cargo:rerun-if-changed={}", exe.display());
+        let bytes = fs::read(&exe).unwrap_or_else(|e| panic!("TASER_EXE {}: {e}", exe.display()));
+        return miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 9);
+    }
+    // OUT_DIR is target/[<triple>/]<profile>/build/<pkg>-<hash>/out.
+    let Some(exe) = out.ancestors().nth(3).map(|d| d.join("taser.exe")) else { return Vec::new() };
     println!("cargo:rerun-if-changed={}", exe.display());
     match fs::read(&exe) {
         Ok(bytes) => miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 9),

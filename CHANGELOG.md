@@ -1,0 +1,36 @@
+# Changelog
+
+What each release of Taser changed. The release workflow copies a
+version's section into its GitHub release.
+
+## [0.3.0] - unreleased
+
+The first public release, installed with `taser-setup.exe`.
+
+### Added
+
+- **Setup.** One download, no administrator rights. Before installing it
+  asks for the search engine (DuckDuckGo, Google or Bing), what opens at
+  startup, the appearance, tracker blocking, shortcuts, and whether Taser is
+  listed among Windows' browsers. Running a newer Setup updates in place
+  and keeps bookmarks, history, sessions and extensions.
+- **Uninstall** from Settings > Apps > Installed apps; browsing data is kept
+  unless you ask for it to be deleted.
+- **Chrome extensions** (Manifest V3) from the Chrome Web Store, each
+  package's signature checked before it is unpacked; uBlock Origin Lite on
+  the first start, never again once removed.
+- **Site information panel**: each permission of a site, and one button to
+  delete its data.
+- `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` next to `taser.exe`, and
+  version details in each exe's Properties.
+
+### Changed
+
+- The whole interface is in English.
+
+### Known limits
+
+- The exe is not code-signed: Windows SmartScreen may warn on the first
+  run ("More info", then "Run anyway").
+- Windows only; the WebView2 Runtime must be present (Windows 11 has it).
+- Taser does not check for its own updates yet: watch the releases page.
