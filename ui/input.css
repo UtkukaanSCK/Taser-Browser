@@ -21,6 +21,8 @@
      that carries text meets WCAG AA (4.5:1); edges, the accent as a focus
      ring and the danger mark meet 3:1, in both themes. */
   --color-accent: #3d4a5c;
+  /* A primary button or a switch under the pointer: one step lighter. */
+  --color-accent-hover: #4d5c71;
   /* The accent used as text or a glyph. Same as the accent in light mode;
      lighter in dark mode, where the fill shade is too dim to read as text. */
   --color-accent-text: #3d4a5c;
@@ -44,6 +46,7 @@
   --color-ink: #1b1f24;
   --color-muted: #575f69;
   --color-danger: #c42b1c;
+  --color-danger-hover: #a92214;
   --color-on-danger: #ffffff;
   /* The fullscreen notice: a dark band over the page in either theme. */
   --color-notice: #1b1f24;
@@ -65,9 +68,11 @@
     /* On dark surfaces the accent and danger fills are light, so what is
        drawn on them turns dark. */
     --color-accent: #a7b6c8;
+    --color-accent-hover: #bac7d5;
     --color-accent-text: #b9c5d3;
     --color-on-accent: #16191d;
     --color-danger: #ff7b72;
+    --color-danger-hover: #ff958e;
     --color-on-danger: #1f0d0b;
     --color-notice: #141619;
   }
@@ -121,6 +126,192 @@
   /* Tab list scroll arrows, shown only while the tabs overflow. */
   .arrow {
     @apply hidden h-7 w-5 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-100 group-data-[overflow]/tabs:flex hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent;
+  }
+
+  /* Overlay buttons: one height (28px, which the panel sizes in Rust count
+     on) and three ranks. Primary is the one action a panel or question is
+     for; secondary is every other action; danger is the last step of a
+     deletion (its first step stays secondary). Off is 40% and still. */
+  .btn {
+    @apply inline-flex h-7 shrink-0 items-center justify-center rounded-md border px-3 font-medium whitespace-nowrap transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 aria-disabled:opacity-40 motion-reduce:transition-none;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-on-accent hover:border-accent-hover hover:bg-accent-hover disabled:hover:border-accent disabled:hover:bg-accent aria-disabled:hover:border-accent aria-disabled:hover:bg-accent;
+  }
+  .btn-secondary {
+    @apply border-edge bg-surface hover:bg-hover disabled:hover:bg-surface aria-disabled:hover:bg-surface;
+  }
+  .btn-danger {
+    @apply border-danger bg-danger text-on-danger hover:border-danger-hover hover:bg-danger-hover disabled:hover:border-danger disabled:hover:bg-danger aria-disabled:hover:border-danger aria-disabled:hover:bg-danger;
+  }
+  /* A small icon or word button inside a list row (delete). The row tints
+     on hover already; armed (the second click deletes) it is filled red,
+     which keeps its word readable on the tinted row. No outline-none here
+     or on .btn: in Tailwind v4 it would also blank the focus-visible ring. */
+  .row-btn {
+    @apply flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md px-1.5 text-muted transition-colors duration-100 hover:text-danger focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent data-[armed]:bg-danger data-[armed]:font-medium data-[armed]:text-on-danger data-[armed]:hover:bg-danger-hover data-[armed]:hover:text-on-danger motion-reduce:transition-none;
+  }
+  /* A text field in a panel. */
+  .field {
+    @apply h-7 min-w-0 rounded-md border border-edge bg-surface px-2 outline-none select-text placeholder:text-muted focus:border-accent;
+  }
+  /* Panel header: the title on a 48px band. */
+  .panel-head {
+    @apply flex h-12 flex-none items-center gap-2 border-b border-line px-4;
+  }
+  .panel-title {
+    @apply text-[15px] font-semibold;
+  }
+
+  /* An on/off setting: a checkbox drawn as a switch (role="switch" on the
+     element). The knob's side says the state, not only the fill. */
+  .switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    appearance: none;
+    border: 1px solid var(--color-edge);
+    border-radius: 9999px;
+    background: var(--color-surface);
+    outline: none;
+    transition:
+      background-color 120ms,
+      border-color 120ms;
+  }
+  .switch::before {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 9999px;
+    background: var(--color-muted);
+    transition:
+      transform 120ms,
+      background-color 120ms;
+  }
+  .switch:hover:not(:disabled) {
+    background: var(--color-field);
+  }
+  .switch:checked {
+    border-color: var(--color-accent);
+    background: var(--color-accent);
+  }
+  .switch:checked:hover:not(:disabled) {
+    border-color: var(--color-accent-hover);
+    background: var(--color-accent-hover);
+  }
+  .switch:checked::before {
+    transform: translateX(16px);
+    background: var(--color-on-accent);
+  }
+  .switch:focus-visible,
+  .radio:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  .switch:disabled,
+  .radio:disabled {
+    opacity: 0.4;
+  }
+  /* A choice of several: a ring that fills to a thick accent band with a
+     dot in the middle, so the pick is told by shape too. */
+  .radio {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    appearance: none;
+    border: 1px solid var(--color-edge);
+    border-radius: 9999px;
+    background: var(--color-surface);
+    outline: none;
+    transition: border-width 100ms;
+  }
+  .radio:checked {
+    border: 5px solid var(--color-accent);
+    background: var(--color-on-accent);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .switch,
+    .switch::before,
+    .radio {
+      transition: none;
+    }
+  }
+  /* Windows contrast themes replace author backgrounds, which would leave
+     the switch an empty pill whether on or off: draw it in system colours. */
+  @media (forced-colors: active) {
+    .switch {
+      forced-color-adjust: none;
+      border-color: ButtonText;
+      background: Canvas;
+    }
+    .switch::before {
+      background: ButtonText;
+    }
+    .switch:hover:not(:disabled) {
+      background: Canvas;
+    }
+    .switch:checked,
+    .switch:checked:hover:not(:disabled) {
+      border-color: Highlight;
+      background: Highlight;
+    }
+    .switch:checked::before {
+      background: HighlightText;
+    }
+    .switch:disabled,
+    .radio:disabled {
+      opacity: 1;
+      border-color: GrayText;
+    }
+    .switch:checked:disabled {
+      border-color: GrayText;
+      background: GrayText;
+    }
+    .switch:checked:disabled::before {
+      background: Canvas;
+    }
+    .switch:focus-visible {
+      outline-color: Highlight;
+    }
+    .switch:disabled::before {
+      background: GrayText;
+    }
+    .field:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+  }
+
+  /* Settings: titled groups, each a recessed rounded box of rows split by
+     lines (settings in overlay.html). */
+  .set-title {
+    @apply block px-1 pb-2 font-semibold;
+  }
+  .set-card {
+    @apply flex flex-col overflow-hidden rounded-lg border border-line bg-toolbar;
+  }
+  .set-card > * + * {
+    @apply border-t border-line;
+  }
+  .set-row {
+    @apply flex min-h-10 items-center gap-3 px-3 py-2;
+  }
+  /* A radio row is one label: the whole row picks. */
+  label.set-row {
+    @apply transition-colors duration-100 hover:bg-hover motion-reduce:transition-none;
+  }
+  .set-text > label {
+    @apply leading-snug;
+  }
+  .set-text {
+    @apply flex min-w-0 flex-1 flex-col gap-1;
+  }
+  .set-hint {
+    @apply text-[12px] leading-snug text-muted;
   }
 
   /* A tab's visible part. An inactive tab is a pill that stops 4px short
@@ -288,7 +479,7 @@
   /* The accent is grey, so a field whose focus shows as an accent border
      differs from the edge in lightness only. An inner 1px shadow doubles
      that border, so the focused field stays easy to spot. */
-  :where(.focus\:border-accent:focus, .focus-visible\:border-accent:focus-visible, .zbtn:focus) {
+  :where(.focus\:border-accent:focus, .focus-visible\:border-accent:focus-visible, .zbtn:focus, .field:focus) {
     box-shadow: inset 0 0 0 1px var(--color-accent);
   }
 }

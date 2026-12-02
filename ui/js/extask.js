@@ -91,6 +91,8 @@
     if (stage === "ask") {
       title.textContent = remove ? "Bu uzantı kaldırılsın mı?" : update ? "Bu uzantı güncellensin mi?" : "Bu uzantı eklensin mi?";
       yes.textContent = remove ? "Kaldır" : update ? "Güncelle" : "Ekle";
+      yes.classList.toggle("btn-danger", remove);
+      yes.classList.toggle("btn-primary", !remove);
       no.textContent = "İptal";
       if (remove) {
         note.textContent = "Uzantının ayarları ve kaydettiği veriler de silinir.";
