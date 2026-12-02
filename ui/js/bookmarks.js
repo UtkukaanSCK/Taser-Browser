@@ -27,7 +27,7 @@
     if (!starBtn) return;
     starBtn.disabled = !can;
     starBtn.setAttribute("aria-pressed", String(!!(can && on)));
-    starBtn.title = can && on ? "Yer imini düzenle (Ctrl+D)" : "Bu sayfayı yer imlerine ekle (Ctrl+D)";
+    starBtn.title = can && on ? "Edit bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)";
   }
 
   /** The star's left edge and width, as Rust places the editor under it. */
@@ -68,7 +68,7 @@
     if (!it || it.b !== true) return;
     const s = el("span", "shrink-0 text-accent-text", "★");
     s.setAttribute("role", "img");
-    s.setAttribute("aria-label", "Yer imi");
+    s.setAttribute("aria-label", "Bookmark");
     row.prepend(s);
   }
 
@@ -96,7 +96,7 @@
       hide();
       active = "editor";
       edit.hidden = false;
-      $("bm-heading").textContent = data && data.added === true ? "Yer imi eklendi" : "Yer imini düzenle";
+      $("bm-heading").textContent = data && data.added === true ? "Bookmark added" : "Edit bookmark";
       const url = str(data && data.url);
       const p = $("bm-url");
       p.textContent = url;
@@ -141,14 +141,14 @@
       // One click arms the delete, the second one deletes (as in the history).
       const del = el("button", "row-btn", "×");
       del.type = "button";
-      del.title = "Bu yer imini sil";
-      del.setAttribute("aria-label", "Yer imini sil: " + (name || url));
+      del.title = "Delete this bookmark";
+      del.setAttribute("aria-label", "Delete bookmark: " + (name || url));
       del.addEventListener("click", () => {
         if (del.hasAttribute("data-armed")) {
           send(`bm-delete:${gen}:${i}`);
         } else {
           del.setAttribute("data-armed", "");
-          del.textContent = "Sil?";
+          del.textContent = "Delete?";
         }
       });
       del.addEventListener("blur", () => {
@@ -159,14 +159,15 @@
       return li;
     }
 
+    const marks = (n) => n + (n === 1 ? " bookmark" : " bookmarks");
     /** What an import or export did: Rust sends a code and counts. */
     const NOTES = {
-      imported: (a, s) => (s ? `${a} yer imi eklendi, ${s} atlandı.` : `${a} yer imi eklendi.`),
-      exported: (a) => `${a} yer imi dışa aktarıldı.`,
-      "none-found": () => "Dosyada yer imi bulunamadı.",
-      "too-big": () => "Dosya çok büyük (en çok 8 MB).",
-      "read-failed": () => "Dosya okunamadı.",
-      "write-failed": () => "Dosya yazılamadı.",
+      imported: (a, s) => (s ? `${marks(a)} added, ${s} skipped.` : `${marks(a)} added.`),
+      exported: (a) => `${marks(a)} exported.`,
+      "none-found": () => "No bookmarks found in the file.",
+      "too-big": () => "The file is too big (8 MB at most).",
+      "read-failed": () => "The file could not be read.",
+      "write-failed": () => "The file could not be written.",
     };
 
     function noteText(n) {
@@ -187,9 +188,9 @@
       rows.replaceChildren(...items.map(row));
       rows.hidden = items.length === 0;
       empty.hidden = items.length > 0;
-      empty.textContent = filter ? "Eşleşen yer imi yok" : "Yer imi yok";
+      empty.textContent = filter ? "No matching bookmarks" : "No bookmarks";
       more.hidden = total <= items.length;
-      more.textContent = `${total} yer iminden en yeni ${items.length} tanesi gösteriliyor. Aramayı daraltın.`;
+      more.textContent = `Showing the newest ${items.length} of ${total} bookmarks. Narrow the search.`;
       // Set only when it changes, so a filter redraw is not read out again.
       const told = noteText(data && data.note);
       if (note.textContent !== told) note.textContent = told;

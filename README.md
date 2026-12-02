@@ -72,14 +72,14 @@ often, not by what pages did on their own.
 <td valign="top">
 
 ### 🧭 Its own pages
-A new tab page with your most visited sites and bookmarks, and Turkish error
+A new tab page with your most visited sites and bookmarks, and its own error
 pages, never WebView2's Edge-branded ones.
 </td>
 <td valign="top">
 
 ### 🚪 Pages stay in the browser
 A page cannot start another application. `mailto:` and its kind ask first,
-and the "Aç" button only works after a short pause.
+and the "Open" button only works after a short pause.
 </td>
 </tr>
 </table>
@@ -152,8 +152,7 @@ Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
 always types its character.
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
-key on a focused tab) has "Sekmeyi sabitle" (or "Sekmenin sabitlemesini
-kaldır") and "Sekmeyi kapat"; the main menu's "Sekmeyi sabitle" does the same
+key on a focused tab) has "Pin tab" (or "Unpin tab") and "Close tab"; the main menu's "Pin tab" does the same
 for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(Sabitlendi)". A pinned tab has no close button
@@ -249,7 +248,7 @@ ui-ready. `XB_TIMING_QUIT`
 closes the app at ui-ready, before the first-run uBOL download starts, so the
 blank-profile row has no extension; the uBOL row's profile was filled by one
 ordinary start beforehand. The binary is 397 KB larger (CRX3 and manifest
-handling, the Web Store and update code, the Uzantılar page and popups).
+handling, the Web Store and update code, the Extensions page and popups).
 
 ## Fullscreen
 
@@ -279,8 +278,7 @@ position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
 not kept either. Only the active tab loads at start; the others show their
 saved titles and load when first selected. Closing the last tab quits and
-keeps that tab for the next start. While "Kapanışta tarama verilerini
-temizle" clears history, the tabs are not kept at all (see "Clearing at
+keeps that tab for the next start. While "Clear browsing data on exit" clears history, the tabs are not kept at all (see "Clearing at
 quit").
 
 Saved when the app closes and about 1.5 s after any change (in the
@@ -337,19 +335,19 @@ the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
 
 Ctrl+H opens the history list (one row per address, newest first, with a
-search box). × then "Sil?" removes every visit to that address; "Tüm geçmişi
-sil" removes all history. "Tarama verilerini temizle" removes history plus
+search box). × then "Delete?" removes every visit to that address; "Delete
+all history" removes all history. "Clear browsing data" removes history plus
 WebView2's cookies and all site data (local storage, IndexedDB, cache
 storage, service workers…), its disk cache and its own browsing history.
 Saved passwords, autofill and the download list are kept. Both also forget
 the recently closed tabs (Ctrl+Shift+T), and both ask for confirmation first.
 
-**Clearing at quit.** "Kapanışta tarama verilerini temizle" in the settings
+**Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
-(all three when the switch is turned on): "Geçmiş ve açık sekmeler" (history,
+(all three when the switch is turned on): "History and open tabs" (history,
 the recently closed tabs, the open tabs saved for the next start and
-WebView2's own browsing history), "Çerezler ve site verileri" (cookies and all
-site data, as above; sites sign you out) and "Önbellek" (the disk cache).
+WebView2's own browsing history), "Cookies and site data" (cookies and all
+site data, as above; sites sign you out) and "Cache" (the disk cache).
 Extensions with their own storage and on/off state, bookmarks, settings, saved
 passwords, autofill and the download list are kept. The clear runs after the
 window is hidden and waits at most about 5 s for each part (the history file,
@@ -362,19 +360,17 @@ Manager or the power went) clears those kinds before any tab loads, again
 waiting at most about 5 s for each part; what still does not finish is tried
 again at quit. A clean quit leaves it owing nothing.
 
-With "Geçmiş ve açık sekmeler" ticked, the open tabs are not saved: "Açılışta:
-Son oturumu aç" then opens one blank tab (or the address Taser was started
+With "History and open tabs" ticked, the open tabs are not saved: "On startup: Open the last session" then opens one blank tab (or the address Taser was started
 with), as there is no last session to open; the window's place is still kept.
-"Boş sekme aç" and "Ana sayfayı aç" are unchanged, and so is every start with
+"Open a blank tab" and "Open the home page" are unchanged, and so is every start with
 history left unticked.
 
 ## Bookmark import and export
 
-The bookmark list (Ctrl+Shift+O) has "İçe aktar…" and "Dışa aktar…" at its
+The bookmark list (Ctrl+Shift+O) has "Import…" and "Export…" at its
 foot. Both use the system's Open and Save dialogs, shown by Rust on a thread
 of its own, so no path or file content ever reaches the UI page: only a short
-result code and counts come back, shown under the list ("3 yer imi eklendi,
-1 atlandı.").
+result code and counts come back, shown under the list ("3 bookmarks added, 1 skipped.").
 
 - **Export** writes every bookmark as one flat list in the Netscape bookmark
   HTML format that Chrome, Edge and Firefox import. Titles and addresses are
@@ -400,7 +396,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
 | `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see "Privacy"), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system); file at most 64 KiB | on each change |
-| `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Kapanışta tarama verilerini temizle" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
+| `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
 | `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
 
@@ -417,7 +413,7 @@ download cannot land where Windows runs it at sign-in.
 ## Menu, downloads and settings
 
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: new tab, pin or unpin the active tab, find, zoom
-(−, +, reset), print, history, bookmarks, downloads, settings and "Uzantılar"
+(−, +, reset), print, history, bookmarks, downloads, settings and "Extensions"
 (see "Extensions"). Each item calls what its own shortcut calls. Downloads use
 WebView2's own flyout (progress, pause/cancel, "open file", "open folder");
 SmartScreen stays on. The strip's downloads button appears once the session has
@@ -429,10 +425,10 @@ kinds to clear at quit are checkboxes under their switch, and the rest radio
 buttons or a text field with its own buttons.
 
 **Buttons in the overlay pages.** One filled button marks the step that
-finishes a dialog ("Bitti", "Ekle", "Güncelle"); the button that confirms
-a deletion or a removal ("Sil", "Kaldır" in the extension question) is
+finishes a dialog ("Done", "Add", "Update"); the button that confirms
+a deletion or a removal ("Delete", "Remove" in the extension question) is
 filled red. The question before opening another application fills
-"İptal" instead of "Aç", so the safe answer is the one that stands out.
+"Cancel" instead of "Open", so the safe answer is the one that stands out.
 Everything else, including the button that starts a deletion, is
 outlined.
 
@@ -443,21 +439,18 @@ per site) and the first eight bookmarks. The tab itself stays `about:blank`,
 with the address bar empty and focused; the page is written into it only when
 it is the app's own empty blank document, so a site's blank page never gets
 it, and the tiles are letters, so drawing it loads nothing. The strip's home
-button, next to reload, goes to the home address set in settings ("Ana
-sayfa"; it takes what the address bar would go to, as long as that is a web
-address, not a search) or, with none, to the new tab page. "Açılışta: Ana
-sayfayı aç" starts with it instead of the last session.
+button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
+address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
 
 Tracker blocking is WebView2's tracking prevention for the content
-profile (the tabs and their extensions, not the UI's own profile): Temel
-(known harmful trackers only), Dengeli (the default, also trackers from
-sites you have not visited), Katı (most trackers; some sites may break) or
-Kapalı, which leaves blocking to the extensions (uBlock Origin Lite) when the
+profile (the tabs and their extensions, not the UI's own profile): Basic (known harmful trackers only), Balanced (the default, also trackers from
+sites you have not visited), Strict (most trackers; some sites may break) or
+Off, which leaves blocking to the extensions (uBlock Origin Lite) when the
 two together break a site. `settings.json` stores them as basic, balanced,
 strict and off.
 
-"Görünüm" picks light or dark for the whole browser: Windows ile aynı (the
-default, follows the Windows app mode as it changes), Açık or Koyu. It sets
+"Appearance" picks light or dark for the whole browser: Same as Windows (the
+default, follows the Windows app mode as it changes), Light or Dark. It sets
 the window's own theme (its border), the strip, menus and settings, and the
 colour scheme both WebView2 profiles report, so sites that support dark mode
 (`prefers-color-scheme`) and Taser's new tab and error pages follow it too.
@@ -468,13 +461,12 @@ stores it as system, light or dark.
 
 ## Privacy
 
-Three switches under "Gizlilik" in the settings, all on by default:
+Three switches under "Privacy" in the settings, all on by default:
 
 - **HTTPS-only** (`https_only`): an `http://` address is tried as `https://`
-  first. If that fails, the tab shows Taser's error page saying "Bu site
-  güvenli bağlantı sunmuyor", with "Yine de http ile aç" (load the http
+  first. If that fails, the tab shows Taser's error page saying "This site does not offer a secure connection", with "Open with http anyway" (load the http
   address; the host is then let through on http until Taser closes) and
-  "Yeniden dene" (try https again). Local and private hosts (`localhost`,
+  "Try again" (try https again). Local and private hosts (`localhost`,
   loopback, private and link-local addresses, single-label names, `.local`,
   `.lan`, `.internal`, `.home.arpa`, `.test` and the like) and addresses with
   an explicit port are never upgraded.
@@ -486,7 +478,7 @@ Three switches under "Gizlilik" in the settings, all on by default:
 - **Global Privacy Control** (`gpc`): every request a tab makes carries
   `Sec-GPC: 1`, and pages see `navigator.globalPrivacyControl === true`.
 
-Under "Tarama verileri", "Kapanışta tarama verilerini temizle" (off by
+Under "Browsing data", "Clear browsing data on exit" (off by
 default) clears history, cookies and site data, and the cache at each quit,
 or after a crash at the next start; see "Clearing at quit".
 
@@ -510,22 +502,18 @@ Known limits, left as they are:
 ## Security indicator and external applications
 
 The start of the address box shows the connection of the page on screen: a lock
-for https, "Güvenli değil" for http, "Sertifika hatası" for a host whose
-certificate failed in this run, and "Sayfa çöktü" with a reload button for a
+for https, "Not secure" for http, "Certificate error" for a host whose
+certificate failed in this run, and "Page crashed" with a reload button for a
 crashed tab (the tab itself stays empty). Every state has its own icon or text,
 never colour alone, and is read out by screen readers when it changes. After
 more than 64 hosts with certificate errors in one run, no https page counts as
-secure until the next start; the indicator then says "Sertifikalara
-güvenilmiyor" (told once, not in a dialog).
+secure until the next start; the indicator then says "Certificates are not trusted" (told once, not in a dialog).
 
 A click on the indicator (or Enter on it) opens the site information panel
 under it, for the page's site (`scheme://host[:port]`; http and https pages
-only). It names the site and its connection and lists its permissions — Konum,
-Kamera, Mikrofon, Bildirimler, Pano okuma and Otomatik oynatma always, any
-other kind only once the site has one set — each with "Sor" (for autoplay
-"Varsayılan"), "İzin ver" or "Engelle". A choice is kept in the profile at
-once; some take effect when the page is loaded again. "Bu sitenin verilerini
-sil" asks first, then deletes that one site's cookies and storage (local and
+only). It names the site and its connection and lists its permissions — Location, Camera, Microphone, Notifications, Clipboard and Autoplay always, any
+other kind only once the site has one set — each with "Ask" (for autoplay "Default"), "Allow" or "Block". A choice is kept in the profile at
+once; some take effect when the page is loaded again. "Delete this site's data" asks first, then deletes that one site's cookies and storage (local and
 session storage, IndexedDB, cache storage, service workers), leaving every
 other site and the extensions' storage as they were. Tracker blocking stays
 one profile-wide level (WebView2 has no per-site switch for it); uBlock Origin
@@ -533,15 +521,15 @@ Lite has its own per-site switch in its popup.
 
 A page never starts another application by itself. A `mailto:`, `tel:` or
 similar link the user clicked shows a question in the overlay (the scheme, the
-asking site and the whole address). "Aç" counts only after a short pause
+asking site and the whole address). "Open" counts only after a short pause
 (500 ms) since the question appeared, and anything that closes the question
 (Esc, a click elsewhere, a tab switch, a navigation, 60 s) answers "no".
 Every other `ms-` scheme is refused without a question.
 
 A page that cannot load (unknown host, no connection, refused connection,
-time-out, bad certificate) shows Taser's own error page in Turkish, never
+time-out, bad certificate) shows Taser's own error page, never
 WebView2's Edge-branded one: a title for the kind of error, a short
-explanation, the failed address as plain text and a "Yeniden dene" button.
+explanation, the failed address as plain text and a "Try again" button.
 The address bar keeps the failed address, the error page never shows the
 lock, and Back and Forward step over it like any page. The page is written
 only into WebView2's error document (`chrome-error://`), which no site can
@@ -555,7 +543,7 @@ Known limits, left as they are:
   question), because sites link to their Store page and it only shows a page
   of the Store.
 - The question appears at a random spot near the middle, so a page cannot
-  place a button under "Aç" beforehand. In a narrow or short window there is
+  place a button under "Open" beforehand. In a narrow or short window there is
   little room around the middle and the spot hardly moves; the 500 ms pause
   still holds.
 - WebView2's own find bar (Ctrl+F) is a separate window: whether it follows
@@ -578,27 +566,25 @@ the user removes it, Taser never installs it again on its own (it can
 still be installed by hand from the store).
 
 **Installing from the Chrome Web Store.** On an extension's store page the
-address box shows "Ekle" (or "Kaldır" when it is installed). The store's own
+address box shows "Add" (or "Remove" when it is installed). The store's own
 "Add to Chrome" and "Remove from Chrome" buttons go through the same flow.
 Every install asks first, in the overlay: name, version, and its permissions
-and site access in Turkish, with "Ekle" or "İptal". Removing asks too.
+and site access in plain words, with "Add" or "Cancel". Removing asks too.
 WebView2's own "Add … to Microsoft Edge?" dialog is not used. The package is
 checked before anything is unpacked: it must be a CRX3 signed by the Chrome Web
 Store and by the extension's own key, and its id must be the one asked for. The
 signature, not the host it came from, is what makes it trusted.
 
-**Uzantılar page.** The menu's "Uzantılar" lists each extension with its icon,
-name and version, an on/off switch, "Seçenekler" (opens its options page in a
-new tab; only for an extension that has one and is turned on) and "Kaldır"
+**Extensions page.** The menu's "Extensions" lists each extension with its icon,
+name and version, an on/off switch, "Options" (opens its options page in a
+new tab; only for an extension that has one and is turned on) and "Remove"
 (asks in the page first; the extension's own settings are deleted with it).
 Each operation shows on its row until WebView2 answers, and turns into an
 error if it does not answer within 10 s. The two extensions built into
-WebView2 (the PDF viewer among them) are not listed. The page's "Chrome Web
-Mağazası" link opens the store in a new tab.
+WebView2 (the PDF viewer among them) are not listed. The page's "Chrome Web Store" link opens the store in a new tab.
 
 An extension that got into the profile without going through Taser (Edge's
-own dialog, say) is turned off at the next start and listed as "Taser
-dışında kurulmuş", without an icon, options or popup. It can be turned on or
+own dialog, say) is turned off at the next start and listed as "Installed outside Taser", without an icon, options or popup. It can be turned on or
 removed there; turned on, it is still not recorded, so the next start turns it
 off again.
 
@@ -618,7 +604,7 @@ keyboard back to the puzzle-piece button, as a menu button gets it back.
 **Updates.** Extensions installed from the store and turned on are checked for
 updates at most once a day, on their own: a timer looks every minute, and the
 time of the last check is kept in `extensions.json`. A turned-off extension is
-not updated. The Uzantılar page's "Güncellemeleri denetle" runs the same check
+not updated. The Extensions page's "Check for updates" runs the same check
 by hand (a check already running counts as it); the button stays disabled
 meanwhile, and the page then says that everything is current, how many updates
 were queued, that there was nothing to check, or that the check failed. A newer
@@ -627,13 +613,11 @@ and SHA-256 the update service gave) and replaces the old one in place, so the
 extension keeps its settings; the old folder is deleted afterwards. It asks
 only when the new version wants a permission or site the installed one did not
 have, or lets sites or other extensions message it, runs its scripts in more
-frames, replaces a browser page or changes its manifest version ("Güncelle" or
-"İptal", listing only what is new). An update of an extension the Uzantılar
-page is still switching or removing waits for the next check. It asks only when nothing
-else is on screen or only the Uzantılar page is: an update found with the page
+frames, replaces a browser page or changes its manifest version ("Update" or "Cancel", listing only what is new). An update of an extension the Extensions page is still switching or removing waits for the next check. It asks only when nothing
+else is on screen or only the Extensions page is: an update found with the page
 open (by its button or by the daily check) asks over the page, and the page
-comes back once the question is answered or closed ("İptal" keeps the
-installed version); if the install fails after "Güncelle", the page says why
+comes back once the question is answered or closed ("Cancel" keeps the
+installed version); if the install fails after "Update", the page says why
 under the extension's row. With another overlay
 page open (a menu, a question), an extension's popup open, in fullscreen or
 with Taser in the background it waits for the next check. Otherwise it goes
@@ -642,7 +626,7 @@ or install failed is not fetched again until the next start.
 
 An install or update that fails with no question of its own on screen (its
 question already gone, or an update that never asked), so nobody saw why, is
-kept as the last error in `extensions.json`. The Uzantılar page shows it once,
+kept as the last error in `extensions.json`. The Extensions page shows it once,
 under its extension's row (or on a line at the top if the extension is gone),
 and then clears it.
 
@@ -695,7 +679,7 @@ Known limits, open until checked by hand (`docs/v0.3-manual-checklist.md`):
   confuse an extension's per-tab view. `tabs.getCurrent`,
   `windows.getCurrent` and `lastFocusedWindow` are not covered.
 - The store button hook relies on the store's private browser contract
-  (`chrome.webstorePrivate`). If Google changes it, the strip's "Ekle" still
+  (`chrome.webstorePrivate`). If Google changes it, the strip's "Add" still
   works; the store's own button may then open Edge's dialog, and an extension
   added that way shows up turned off with an unknown source.
 - Removing an extension when `extensions` is a junction: nothing is deleted
@@ -743,19 +727,19 @@ light and dark) are drawn the same way by `docs/media/make_media.py`.
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
-| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Uzantılar); placement and closing |
+| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs` | counts downloads (strip button) and opens/closes the flyout (Ctrl+J) |
 | `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches |
 | `src/newtab.rs` | the new tab page written into blank tabs: search box, most visited sites, bookmarks |
-| `src/error_page.rs` | error status → Turkish error page text, and the script that shows it |
+| `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
 | `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |
 | `src/extensions.rs` | `extensions.json`, install/remove/enable, start-up reconcile with WebView2's list |
 | `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |
-| `src/ext_ui.rs` | the Uzantılar page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
+| `src/ext_ui.rs` | the Extensions page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
 | `src/popup.rs`, `src/native/popup.rs` | an extension's popup: its webview, placement, what closes it, what it may not do |
 | `src/webstore.rs` | Web Store install, removal and update jobs, the question, the daily check |
 | `src/firstrun.rs` | first-run uBlock Origin Lite: state, one install, never again after removal |
@@ -775,8 +759,8 @@ light and dark) are drawn the same way by `docs/media/make_media.py`.
 | `ui/js/menu.js`, `ui/js/settings.js` | menu and settings pages in the overlay; draw and report only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |
 | `ui/js/site.js` | the site information panel (overlay); draws and reports only |
-| `ui/js/extensions.js`, `ui/js/ext-button.js` | Uzantılar page and the extensions button's list (overlay), the button (strip) |
-| `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Ekle"/"Kaldır" button |
+| `ui/js/extensions.js`, `ui/js/ext-button.js` | Extensions page and the extensions button's list (overlay), the button (strip) |
+| `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
 | `assets/` | app icon and the script that draws it |
 | `build.rs` | embeds the icon in the exe |

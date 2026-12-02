@@ -336,7 +336,7 @@ fn presented(app: &mut App) {
 }
 
 /// Runs `js` in the overlay page while it shows the launch question
-/// (`policy`: the wait before "Aç" starts again, the launch failed).
+/// (`policy`: the wait before "Open" starts again, the launch failed).
 pub fn tell_launch(app: &App, js: &str) {
     if let (Mode::Launch, true, Some(view)) = (app.overlay.mode, app.overlay.ready, &app.overlay.view) {
         let _ = view.evaluate_script(js);
@@ -410,7 +410,7 @@ pub fn show_launch(app: &mut App, js: String) {
         crate::page_tools::leave_fullscreen(app);
     }
     // Somewhere new each time: a page that makes the user click one spot
-    // again and again cannot know that "Aç" will be there.
+    // again and again cannot know that "Open" will be there.
     let bounds = launch_rect(win_size(app), launch_spot());
     show(app, Mode::Launch, js, bounds);
 }
@@ -441,7 +441,7 @@ pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
 pub fn close(app: &mut App) {
     #[cfg(feature = "selftest")]
     if app.overlay.mode == Mode::Extensions {
-        crate::selftest::trace(&format!("Uzantılar page closed from {} (focus {})", std::panic::Location::caller(), native::focus_class()));
+        crate::selftest::trace(&format!("Extensions page closed from {} (focus {})", std::panic::Location::caller(), native::focus_class()));
     }
     reset(app, true);
 }

@@ -32,7 +32,7 @@
 //! a navigation, a resize, the timeout) answers "no" (`overlay::close`), and
 //! a request dropped here closes the overlay (`sync_question`).
 //! A second request while one is shown answers the shown one "no" and is
-//! dropped itself. "Aç" counts only after a pause in pressing of
+//! dropped itself. "Open" counts only after a pause in pressing of
 //! `ANSWER_DELAY`: since the question came on screen, and since the last
 //! press inside it that came sooner than that (`ExternalLaunch::may_answer`,
 //! `ExternalLaunch::pressed`); and only from the overlay's own page
@@ -275,7 +275,7 @@ pub const MAX_LAUNCH_URI: usize = 2048;
 /// How long a request waits for the user's answer.
 pub const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// "Aç" does nothing until the question has been on screen this long, and
+/// "Open" does nothing until the question has been on screen this long, and
 /// until this long after the last press inside it that came too early (see
 /// `ExternalLaunch::may_answer`). The page shows the button as off meanwhile
 /// and reports those presses (`LaunchCmd::Press`); the rule is kept here.
@@ -440,7 +440,7 @@ impl ExternalLaunch {
     /// Space) at `now`, sooner than `ANSWER_DELAY` after it came on screen or
     /// after the press before. The wait starts again from this press, as
     /// for an "open" that comes too early: a page that makes the user click
-    /// one spot again and again, where "Aç" will appear, gets no answer
+    /// one spot again and again, where "Open" will appear, gets no answer
     /// however long the clicking goes on. Only "open" after a pause counts.
     /// Before the question is on screen, there is no wait to restart.
     pub fn pressed(&mut self, now: Instant) {
@@ -680,12 +680,12 @@ pub fn on_page_failed(app: &mut App, tab: TabId, failure: Failure) {
 /// the request it answers is the one held in `ExternalLaunch`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchCmd {
-    /// "Aç".
+    /// "Open".
     Open,
-    /// "İptal", the page's own timeout, or the popup lost focus.
+    /// "Cancel", the page's own timeout, or the popup lost focus.
     Cancel,
     /// A press inside the question that came too early: no answer, the
-    /// wait for "Aç" starts again (`ExternalLaunch::pressed`).
+    /// wait for "Open" starts again (`ExternalLaunch::pressed`).
     Press,
 }
 
@@ -715,7 +715,7 @@ fn show_question(app: &mut App) {
     sync_question(app);
 }
 
-/// The overlay put the question on screen (`overlay::present`): "Aç" counts
+/// The overlay put the question on screen (`overlay::present`): "Open" counts
 /// from now, not from when the page asked. The overlay may be made, loaded
 /// and shown long after.
 pub fn on_question_shown(app: &mut App) {
@@ -748,7 +748,7 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
     }
     let now = Instant::now();
     if cmd == LaunchCmd::Press {
-        // Not an answer: the question stays, and "Aç" waits again.
+        // Not an answer: the question stays, and "Open" waits again.
         return app.policy.launch.pressed(now);
     }
     // The request as it waits now, from here and not from the page.
@@ -756,7 +756,7 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
         && let Some(p) = app.policy.launch.pending(now).cloned()
     {
         if !app.policy.launch.may_answer(now) {
-            // Too early: the page shows "Aç" as off (aria-disabled) again for
+            // Too early: the page shows "Open" as off (aria-disabled) again for
             // as long.
             return crate::overlay::tell_launch(app, &format!("xbo.launchGuard({})", ANSWER_DELAY.as_millis()));
         }
@@ -1235,7 +1235,7 @@ mod tests {
         launch.pressed(asked + ms(100));
         let shown = asked + ms(200);
         launch.shown(shown);
-        // A burst of clicks where "Aç" is, every 150 ms for three seconds,
+        // A burst of clicks where "Open" is, every 150 ms for three seconds,
         // reported as presses: never an answer, at any moment of it.
         let mut t = shown;
         for _ in 0..20 {

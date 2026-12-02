@@ -1,9 +1,9 @@
-//! The Uzantılar page and the strip's extensions button (v0.3 task 5).
+//! The Extensions page and the strip's extensions button (v0.3 task 5).
 //!
-//! - The page (menu > Uzantılar) is an overlay page like the settings: it
+//! - The page (menu > Extensions) is an overlay page like the settings: it
 //!   lists what `extensions::list` gives (built-ins are never in it), with
-//!   each one's icon, name, version, an on/off switch, "Seçenekler" and
-//!   "Kaldır". Removing is asked in the page first. Every operation shows as
+//!   each one's icon, name, version, an on/off switch, "Options" and
+//!   "Remove". Removing is asked in the page first. Every operation shows as
 //!   pending on its row until WebView2 answers; one it never answers turns
 //!   into an error after `OP_TIMEOUT`.
 //! - The extensions button (a puzzle piece in the strip) shows only while an
@@ -18,7 +18,7 @@
 //!   popup.
 //! - An extension WebView2 has but Taser did not record installing
 //!   ("unknown") comes in off: the start's reconcile turns it off. It is
-//!   listed too, marked "Taser dışında kurulmuş", and can be turned on
+//!   listed too, marked "Installed outside Taser", and can be turned on
 //!   and removed here. Turned on by the user, it enters `ALLOWED`: so an
 //!   extension (uBlock Origin Lite) whose record was lost with
 //!   extensions.json does not stay off for good. The cost: someone who can
@@ -84,9 +84,9 @@ pub enum ExtCmd {
     Actions(u16),
     /// The page's switch.
     Enable { id: String, on: bool },
-    /// The page's "Kaldır", after its question.
+    /// The page's "Remove", after its question.
     Remove(String),
-    /// The page's "Seçenekler".
+    /// The page's "Options".
     Options(String),
     /// A pick in the button's list.
     Popup(String),
@@ -102,9 +102,9 @@ pub enum ExtCmd {
     /// The popup picked in the list opens now (`open_popup`), the list
     /// being hidden.
     OpenPopup,
-    /// The page's "Güncellemeleri denetle".
+    /// The page's "Check for updates".
     CheckUpdates,
-    /// The page's "Chrome Web Mağazası": the store, in a new tab.
+    /// The page's "Chrome Web Store": the store, in a new tab.
     Store,
     /// An update's question, asked over the page, is gone
     /// (`webstore::finish`): the page comes back.
@@ -469,7 +469,7 @@ fn page_json(app: &mut App) -> String {
 
 // ------------------------------------------------------------ page
 
-/// Menu > Uzantılar: opens the page.
+/// Menu > Extensions: opens the page.
 pub fn open(app: &mut App) {
     overlay::hand_over(app);
     if app.fullscreen.on() {
@@ -666,7 +666,7 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
     }
 }
 
-/// The page's "Chrome Web Mağazası": the store's front page in a new tab,
+/// The page's "Chrome Web Store": the store's front page in a new tab,
 /// where an extension's "Chrome'a ekle" installs it (`webstore`).
 fn open_store(app: &mut App) {
     if app.overlay.mode != Mode::Extensions {
@@ -694,7 +694,7 @@ fn back_to_page(app: &mut App) {
     render(app, false);
 }
 
-/// The page's "Güncellemeleri denetle": the same check as the daily one.
+/// The page's "Check for updates": the same check as the daily one.
 /// A check already running (the timer's) counts as this one.
 fn check_updates(app: &mut App) {
     if app.overlay.mode != Mode::Extensions {

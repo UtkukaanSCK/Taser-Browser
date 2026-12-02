@@ -1,6 +1,6 @@
 ---
 name: xb-ui-command
-description: How to add or change a UI → Rust IPC command, a strip/toolbar control, or an overlay page (menu, settings, panels, questions) in X-Browser while keeping the trust model intact. Use when touching src/commands.rs, src/overlay.rs, src/ui.rs, ui/*.html or ui/js/*.js, or when adding any button, panel, shortcut or Turkish UI text.
+description: How to add or change a UI → Rust IPC command, a strip/toolbar control, or an overlay page (menu, settings, panels, questions) in X-Browser while keeping the trust model intact. Use when touching src/commands.rs, src/overlay.rs, src/ui.rs, ui/*.html or ui/js/*.js, or when adding any button, panel, shortcut or UI text.
 ---
 
 # UI commands, overlay pages and the trust model
@@ -53,10 +53,9 @@ description: How to add or change a UI → Rust IPC command, a strip/toolbar con
 
 ## UI text
 
-- All user-facing text is **Turkish**, short and plain (e.g. "Ekle",
-  "İptal", "Kaldır", "Yeniden dene", "Bu sitenin verilerini sil"). Questions
-  that delete or install always ask first. Code, comments, docs and commit
-  messages stay in English.
+- All user-facing text is **English**, short and plain, sentence case (e.g.
+  "Add", "Cancel", "Remove", "Try again", "Delete this site's data").
+  Questions that delete or install always ask first.
 - Error pages and messages never show Edge/WebView2 branding.
 - Message tables live in the JS page keyed by a code Rust sends
   (e.g. `MESSAGES["folder-bad"]` in `ui/js/settings.js`); Rust sends codes,

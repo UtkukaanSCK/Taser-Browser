@@ -9,7 +9,7 @@
 //!    manifest before anything is written.
 //! 2. Asking (only when `confirm`): Taser's own question in the overlay
 //!    (`overlay::Mode::Store`), never the page's. As for the launch question
-//!    (`policy`): "Ekle" counts only `ANSWER_DELAY` after the question came on
+//!    (`policy`): "Add" counts only `ANSWER_DELAY` after the question came on
 //!    screen and after the last press that came too early, it is answered from
 //!    the overlay page only (`ui::ipc_command`), a lost focus or anything that
 //!    closes the overlay is "no", and it waits `ASK_TIMEOUT` at most.
@@ -29,13 +29,13 @@
 //! it stated, and checks the download's SHA-256 against the check's before
 //! the CRX checks above; its manifest must carry the version offered
 //! (`verify_update`). It asks only when the new version wants a permission
-//! the installed one did not have ("Güncelle", listing only what is new),
+//! the installed one did not have ("Update", listing only what is new),
 //! and only when nothing else is on screen but the Extensions page: over
 //! another overlay page or an extension's popup, in fullscreen or in the
 //! background it is left for the next check. Asked over the Extensions page
-//! (found by its "Güncellemeleri denetle" or by the daily timer), the page
+//! (found by its "Check for updates" or by the daily timer), the page
 //! comes back once the question goes (`ExtCmd::BackToPage`), and an install
-//! that fails after "Güncelle" says why under the extension's row there, not
+//! that fails after "Update" says why under the extension's row there, not
 //! in the question. Else it goes on unseen. Once WebView2 has
 //! the new version, the folder of the old one is deleted (`retire`). A
 //! version whose package or install failed is not fetched again this start
@@ -65,7 +65,7 @@ use std::time::{Duration, Instant};
 /// How long the question waits for an answer once it is on screen.
 pub const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// "Ekle" / "Kaldır" does nothing until the question has been on screen this
+/// "Add" / "Remove" does nothing until the question has been on screen this
 /// long, and this long after the last press that came too early (as
 /// `policy::ANSWER_DELAY`).
 pub const ANSWER_DELAY: Duration = crate::policy::ANSWER_DELAY;
@@ -124,13 +124,13 @@ impl Failure {
     /// The sentence the user sees.
     pub fn message(&self) -> String {
         match self {
-            Self::Cancelled => "Yükleme iptal edildi.".into(),
-            Self::Busy => "Başka bir uzantı işlemi sürüyor. Bitince yeniden deneyin.".into(),
-            Self::BadId => "Bu bir uzantı kimliği değil.".into(),
-            Self::NoView => "Uzantı eklemek için açık bir sekme gerekiyor.".into(),
-            Self::Net(e) => format!("Uzantı indirilemedi ({e})."),
-            Self::Package(e) => format!("Uzantı paketi doğrulanamadı ({e})."),
-            Self::Install(e) => format!("Uzantı eklenemedi ({e})."),
+            Self::Cancelled => "The install was cancelled.".into(),
+            Self::Busy => "Another extension job is running. Try again when it ends.".into(),
+            Self::BadId => "This is not an extension ID.".into(),
+            Self::NoView => "Adding an extension needs an open tab.".into(),
+            Self::Net(e) => format!("The extension could not be downloaded ({e})."),
+            Self::Package(e) => format!("The extension package could not be verified ({e})."),
+            Self::Install(e) => format!("The extension could not be added ({e})."),
         }
     }
 }
@@ -144,7 +144,7 @@ const MAX_ERROR_TEXT: usize = 300;
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct LastError {
     pub id: String,
-    /// `Failure::message`: Turkish, without control characters.
+    /// `Failure::message`: English, without control characters.
     pub message: String,
     /// Seconds since the epoch.
     pub at: u64,
@@ -178,7 +178,7 @@ impl LastError {
 pub struct Info {
     pub name: String,
     pub version: String,
-    /// `cws::describe_permissions`: Turkish lines, never the manifest's text.
+    /// `cws::describe_permissions`: English lines, never the manifest's text.
     pub permissions: Vec<String>,
 }
 
@@ -240,14 +240,14 @@ struct Job {
     stage: Stage,
     /// When the question first came on screen (`ASK_TIMEOUT`).
     asked: Option<Instant>,
-    /// When "Ekle" may count from: the last show of the question, or the last
+    /// When "Add" may count from: the last show of the question, or the last
     /// press that came too early.
     guard: Option<Instant>,
     /// Where the question goes (`overlay::show_store`), the same for every
     /// stage of the job.
     spot: (f64, f64),
     /// An update the update check offered, at this version: the question
-    /// says "Güncelle".
+    /// says "Update".
     offered: Option<String>,
     /// The folder recorded for the id when unpacking began, deleted once the
     /// new version is in (`retire`).
@@ -303,9 +303,9 @@ pub enum StoreCmd {
     /// The strip's button: install or remove the extension of the store
     /// page shown.
     Button,
-    /// "Ekle" / "Kaldır".
+    /// "Add" / "Remove".
     Yes,
-    /// "İptal", "Kapat", the page's own timeout, or the question lost focus.
+    /// "Cancel", "Close", the page's own timeout, or the question lost focus.
     No,
     /// A press inside the question that came too early.
     Press,
@@ -425,7 +425,7 @@ fn new_job(app: &mut App, id: &str, action: Action, confirm: bool, tab: Option<T
 pub fn on_store_button(app: &mut App, tab: TabId, action: Action, id: &str) {
     if app.webstore.job.is_some() || app.ext_ui.is_busy_with(id) {
         // One at a time; the strip's button shows that one is under way.
-        // The Uzantılar page's own switch or removal of it ends first.
+        // The Extensions page's own switch or removal of it ends first.
         return;
     }
     match action {
@@ -492,14 +492,14 @@ fn verify_update(bytes: Vec<u8>, id: &str, source: &Source, installed_manifest: 
         return Ok(Fetched { bytes, info, widened: false });
     };
     if bytes.len() > body_cap(*size) {
-        return Err(Failure::Package("boyut uyuşmuyor".into()));
+        return Err(Failure::Package("size does not match".into()));
     }
     if crx::sha256(&[&bytes]).as_ref() != Some(sha256) {
-        return Err(Failure::Package("özet uyuşmuyor".into()));
+        return Err(Failure::Package("hash does not match".into()));
     }
     let (mut info, manifest) = read_package(&bytes, id, policy)?;
     if !cws::same_version(&info.version, version) {
-        return Err(Failure::Package("sürüm uyuşmuyor".into()));
+        return Err(Failure::Package("version does not match".into()));
     }
     let widened = installed_manifest.is_none_or(|old| cws::widens_permissions(old, &manifest));
     if widened && let Some(old) = installed_manifest {
@@ -554,11 +554,11 @@ fn read_package(bytes: &[u8], id: &str, policy: Policy) -> Result<(Info, Vec<u8>
         .ok_or_else(|| Failure::Package("manifest.json yok".into()))?;
     let text = manifest.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&manifest);
     let Ok(serde_json::Value::Object(m)) = serde_json::from_slice::<serde_json::Value>(text) else {
-        return Err(Failure::Package("manifest.json okunamadı".into()));
+        return Err(Failure::Package("manifest.json could not be read".into()));
     };
     let version = m.get("version").and_then(|v| v.as_str()).unwrap_or_default();
     if !cws::is_version(version) {
-        return Err(Failure::Package("sürüm geçersiz".into()));
+        return Err(Failure::Package("invalid version".into()));
     }
     let raw = m.get("name").and_then(|v| v.as_str()).unwrap_or_default();
     let locale = m.get("default_locale").and_then(|v| v.as_str());
@@ -573,13 +573,13 @@ fn valid_locale(l: &str) -> bool {
 }
 
 /// The manifest's `name`, with a `__MSG_key__` looked up in
-/// `_locales/{tr, default_locale, en}/messages.json` (keys match without
-/// regard to case, as in Chrome). `read` gives a file of the package.
+/// `_locales/{en, default_locale}/messages.json`: the UI's language first,
+/// as Chrome does (keys match without regard to case, as in Chrome). `read`
+/// gives a file of the package.
 fn resolve_name(raw: &str, default_locale: Option<&str>, read: impl Fn(&str) -> Option<Vec<u8>>) -> String {
     let Some(key) = raw.strip_prefix("__MSG_").and_then(|r| r.strip_suffix("__")) else { return raw.to_owned() };
-    let mut locales = vec!["tr"];
-    locales.extend(default_locale.filter(|l| valid_locale(l)));
-    locales.push("en");
+    let mut locales = vec!["en"];
+    locales.extend(default_locale.filter(|l| valid_locale(l) && *l != "en"));
     for loc in locales {
         let Some(bytes) = read(&format!("_locales/{loc}/messages.json")) else { continue };
         let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
@@ -627,7 +627,7 @@ fn clean_name(s: &str) -> String {
 fn unpack_to(root: &Path, bytes: &[u8], id: &str, version: &str, recorded: Option<&Path>, policy: Policy) -> Result<Unpacked, Failure> {
     let io = |e: std::io::Error| Failure::Install(e.to_string());
     if !cws::is_version(version) {
-        return Err(Failure::Package("sürüm geçersiz".into()));
+        return Err(Failure::Package("invalid version".into()));
     }
     let payload = crx::verify_crx3(bytes, id, policy).map_err(package_error)?;
     let home = root.join(id);
@@ -638,16 +638,16 @@ fn unpack_to(root: &Path, bytes: &[u8], id: &str, version: &str, recorded: Optio
         return if dest.join("manifest.json").is_file() {
             Ok(Unpacked { dir: dest, fresh: false })
         } else {
-            Err(Failure::Install("kayıtlı sürüm klasörü eksik".into()))
+            Err(Failure::Install("the saved version folder is missing".into()))
         };
     }
     // Nothing is written under a link: it would land somewhere else.
     if !crate::extensions::is_plain_folder(root) {
-        return Err(Failure::Install("uzantı klasörü bir bağlantı".into()));
+        return Err(Failure::Install("the extension folder is a link".into()));
     }
     std::fs::create_dir_all(root).map_err(io)?;
     if !crate::extensions::is_plain_folder(&home) {
-        return Err(Failure::Install("uzantı klasörü bir bağlantı".into()));
+        return Err(Failure::Install("the extension folder is a link".into()));
     }
     std::fs::create_dir_all(&home).map_err(io)?;
     // Anything already there that is not recorded is left alone: an install
@@ -656,7 +656,7 @@ fn unpack_to(root: &Path, bytes: &[u8], id: &str, version: &str, recorded: Optio
     let dest = std::iter::once(dest)
         .chain((2..=MAX_VERSION_FOLDERS).map(|n| home.join(format!("{version}_{n}"))))
         .find(|d| matches!(std::fs::symlink_metadata(d), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
-        .ok_or_else(|| Failure::Install("sürüm klasörü kullanılamıyor".into()))?;
+        .ok_or_else(|| Failure::Install("the version folder cannot be used".into()))?;
     crx::unpack(&payload, &dest).map_err(|e| Failure::Install(e.to_string()))?;
     Ok(Unpacked { dir: dest, fresh: true })
 }
@@ -751,7 +751,7 @@ fn unpacked(app: &mut App, result: Result<Unpacked, Failure>) {
         Err(f) => return end(app, Err(f)),
     };
     let (id, update) = (job.id.clone(), job.offered.is_some());
-    // An update of an extension removed meanwhile, or one the Uzantılar
+    // An update of an extension removed meanwhile, or one the Extensions
     // page is switching or removing, does not install it again.
     if update && (recorded_dir(app, &id).is_none() || app.ext_ui.is_busy_with(&id)) {
         if unpacked.fresh {
@@ -811,7 +811,7 @@ fn job_progress(app: &mut App) {
             }
             Err(e) => {
                 eprintln!("taser: extension {} could not be removed: {e}", job.id);
-                show_error(app, &format!("Uzantı kaldırılamadı ({e})."), job.spot);
+                show_error(app, &format!("The extension could not be removed ({e})."), job.spot);
             }
         },
         _ => {}
@@ -910,7 +910,7 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
         Err(f) => {
             eprintln!("taser: extension {} not installed: {f:?}", job.id);
             // Asked over the Extensions page: not said in the question, whose
-            // "Kapat" would leave the page gone, but under the extension's
+            // "Close" would leave the page gone, but under the extension's
             // row on the page, which comes back (below). The question goes.
             let shown = !job.over_page && show_error(app, &f.message(), job.spot);
             if job.over_page && app.overlay.mode == Mode::Store {
@@ -1099,7 +1099,7 @@ fn check(installed: &[(String, String)], prodversion: &str) -> Result<Vec<cws::U
 
 fn check_batch(batch: &[(String, String)], prodversion: &str) -> Result<Vec<cws::Update>, Failure> {
     let pairs: Vec<(&str, &str)> = batch.iter().map(|(i, v)| (i.as_str(), v.as_str())).collect();
-    let url = cws::update_check_url(&pairs, prodversion).ok_or_else(|| Failure::Net("adres çok uzun".into()))?;
+    let url = cws::update_check_url(&pairs, prodversion).ok_or_else(|| Failure::Net("address too long".into()))?;
     let limits = crate::net::Limits { max_body: cws::MAX_UPDATE_RESPONSE, ..Default::default() };
     let resp = http_get(&url, &limits).map_err(Failure::Net)?;
     if resp.status != 200 {
@@ -1178,7 +1178,7 @@ fn next_update(app: &mut App) {
         // The record may have changed since the check (removed, updated,
         // turned off).
         let listed = app.extensions.list();
-        // One the Uzantılar page is switching or removing waits for the
+        // One the Extensions page is switching or removing waits for the
         // next check.
         let still = matches!(&source, Source::Update { version, .. }
             if !failed_before(&app.webstore.failed, &id, version)
@@ -1202,7 +1202,7 @@ struct View<'a> {
     name: &'a str,
     version: &'a str,
     permissions: &'a [String],
-    /// An update: "Güncelle" instead of "Ekle".
+    /// An update: "Update" instead of "Add".
     update: bool,
     text: &'a str,
     ms: u64,
@@ -1237,7 +1237,7 @@ fn show(app: &mut App) {
     crate::overlay::show_store(app, format!("xbExt.show({json})"), spot);
 }
 
-/// Shows `text` with "Kapat" if the question is still on screen; a question
+/// Shows `text` with "Close" if the question is still on screen; a question
 /// the user already closed does not come back for it.
 /// Shows `text` in the question, if it is still on screen. `false`: it was
 /// gone, and nobody saw the error.

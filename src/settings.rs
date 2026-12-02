@@ -650,7 +650,7 @@ fn render(app: &mut App, keep: bool, status: &str) {
     overlay::show(app, Mode::Settings, format!("xbs.show({json},{keep})"), bounds);
 }
 
-/// The menu's "Ayarlar": opens the settings page.
+/// The menu's "Settings": opens the settings page.
 pub fn open(app: &mut App) {
     // (Hands over, never hides: the menu already did, and hide-then-show blurs the page.)
     overlay::hand_over(app);
@@ -674,12 +674,12 @@ pub enum SettingsCmd {
     HttpsOnly(bool),
     StripParams(bool),
     Gpc(bool),
-    /// "Kapanışta tarama verilerini temizle" and its three kinds.
+    /// "Clear browsing data on exit" and its three kinds.
     ExitClear(bool),
     ExitHistory(bool),
     ExitCookies(bool),
     ExitCache(bool),
-    /// "Görünüm".
+    /// "Appearance".
     Appearance(Appearance),
 }
 

@@ -63,18 +63,18 @@ const ui = {
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
     reload.toggleAttribute("data-loading", loading);
-    reload.title = loading ? "Durdur" : "Yenile (Ctrl+R)";
-    reload.setAttribute("aria-label", loading ? "Durdur" : "Yenile");
+    reload.title = loading ? "Stop" : "Reload (Ctrl+R)";
+    reload.setAttribute("aria-label", loading ? "Stop" : "Reload");
     loadbar.toggleAttribute("data-on", loading);
     maxBtn.toggleAttribute("data-max", maximized);
-    maxBtn.title = maximized ? "Önceki boyutuna getir" : "Ekranı kapla";
+    maxBtn.title = maximized ? "Restore" : "Maximize";
     resizer.hidden = maximized;
     const zoom = t && Number.isInteger(t.zoom) ? t.zoom : 100;
     zoomBtn.hidden = zoom === 100;
     if (zoom !== 100) {
-      zoomLevel.textContent = "%" + zoom;
-      zoomBtn.title = `Yakınlaştırma %${zoom}. Sıfırla (Ctrl+0)`;
-      zoomBtn.setAttribute("aria-label", `Yakınlaştırmayı sıfırla (%${zoom})`);
+      zoomLevel.textContent = zoom + "%";
+      zoomBtn.title = `Zoom ${zoom}%. Reset (Ctrl+0)`;
+      zoomBtn.setAttribute("aria-label", `Reset zoom (${zoom}%)`);
     }
     syncAddress(switched);
   }
@@ -176,7 +176,7 @@ const ui = {
     downloads(show, busy) {
       downloadsBtn.hidden = show !== true;
       downloadsBtn.toggleAttribute("data-busy", busy === true);
-      downloadsBtn.title = busy === true ? "İndirilenler: indiriliyor (Ctrl+J)" : "İndirilenler (Ctrl+J)";
+      downloadsBtn.title = busy === true ? "Downloads: downloading (Ctrl+J)" : "Downloads (Ctrl+J)";
     },
     /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it. */
     notice(site, text) {

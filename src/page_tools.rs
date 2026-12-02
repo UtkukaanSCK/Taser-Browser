@@ -188,7 +188,7 @@ fn notice_host(url: &str) -> Option<String> {
 /// tracks it, never from the page's script.
 pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, &'static str) {
     if !page {
-        return (None, "Tam ekran — çıkmak için F11 ya da Esc");
+        return (None, "Full screen — press F11 or Esc to exit");
     }
     match host.filter(|h| !h.is_empty()) {
         Some(h) => {
@@ -199,9 +199,9 @@ pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, &'static
             } else {
                 h.to_string()
             };
-            (Some(shown), " tam ekran — çıkmak için Esc")
+            (Some(shown), " is full screen — press Esc to exit")
         }
-        None => (None, "Bu sayfa tam ekran — çıkmak için Esc"),
+        None => (None, "This page is full screen — press Esc to exit"),
     }
 }
 
@@ -563,10 +563,10 @@ mod tests {
 
     #[test]
     fn notice_names_the_site_and_the_way_out() {
-        assert_eq!(notice_parts(false, Some("example.com")), (None, "Tam ekran — çıkmak için F11 ya da Esc"));
-        assert_eq!(notice_parts(true, Some("example.com")), (Some("example.com".into()), " tam ekran — çıkmak için Esc"));
-        assert_eq!(notice_parts(true, None), (None, "Bu sayfa tam ekran — çıkmak için Esc"));
-        assert_eq!(notice_parts(true, Some("")), (None, "Bu sayfa tam ekran — çıkmak için Esc"));
+        assert_eq!(notice_parts(false, Some("example.com")), (None, "Full screen — press F11 or Esc to exit"));
+        assert_eq!(notice_parts(true, Some("example.com")), (Some("example.com".into()), " is full screen — press Esc to exit"));
+        assert_eq!(notice_parts(true, None), (None, "This page is full screen — press Esc to exit"));
+        assert_eq!(notice_parts(true, Some("")), (None, "This page is full screen — press Esc to exit"));
         // A long host keeps its end, which names the site.
         let long = format!("{}evil.example", "accounts.google.com.".repeat(4));
         let site = notice_parts(true, Some(&long)).0.unwrap();

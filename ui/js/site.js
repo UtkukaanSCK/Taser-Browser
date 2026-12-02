@@ -41,7 +41,7 @@
     group.setAttribute("aria-labelledby", name.id);
     group.dataset.kind = String(kind);
     group.className = "flex shrink-0 overflow-hidden rounded-md border border-line";
-    for (const [value, label] of [[0, str(r.default) || "Sor"], [1, "İzin ver"], [2, "Engelle"]]) {
+    for (const [value, label] of [[0, str(r.default) || "Ask"], [1, "Allow"], [2, "Block"]]) {
       const l = document.createElement("label");
       l.className = "flex border-line not-first:border-l";
       const input = document.createElement("input");

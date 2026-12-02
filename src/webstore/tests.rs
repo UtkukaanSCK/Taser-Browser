@@ -56,16 +56,20 @@ fn names_are_looked_up_in_locales() {
         }
     };
     assert_eq!(resolve_name("Plain", None, files), "Plain");
-    // Keys match without regard to case; the default locale comes before en.
-    assert_eq!(resolve_name("__MSG_appName__", Some("de"), files), "Deutsch");
+    // Keys match without regard to case; en (the UI's language) comes before
+    // the default locale, which is used when en has no such key.
+    assert_eq!(resolve_name("__MSG_appName__", Some("de"), files), "English");
+    let no_en = |path: &str| if path.starts_with("_locales/en/") { None } else { files(path) };
+    assert_eq!(resolve_name("__MSG_appName__", Some("de"), no_en), "Deutsch");
     assert_eq!(resolve_name("__MSG_appName__", None, files), "English");
     // A bad default locale is never read as a path.
     assert_eq!(resolve_name("__MSG_appName__", Some("../de"), files), "English");
     // Missing or empty: the raw name stays.
     assert_eq!(resolve_name("__MSG_Empty__", None, files), "__MSG_Empty__");
     assert_eq!(resolve_name("__MSG_nope__", None, files), "__MSG_nope__");
+    // Another language than en and the default locale is never read.
     let tr = |path: &str| (path == "_locales/tr/messages.json").then(|| r#"{"n":{"message":"Türkçe"}}"#.as_bytes().to_vec());
-    assert_eq!(resolve_name("__MSG_n__", Some("en"), tr), "Türkçe");
+    assert_eq!(resolve_name("__MSG_n__", Some("en"), tr), "__MSG_n__");
     assert_eq!(resolve_name("__MSG_n__", None, |_| Some(b"not json".to_vec())), "__MSG_n__");
 }
 
@@ -354,11 +358,11 @@ fn verifies_an_update() {
         sha256[0] ^= 1;
     }
     let e = verify_update(same.clone(), &id, &wrong, Some(old.as_bytes()), Policy::SelfSigned).unwrap_err();
-    assert_eq!(e, Failure::Package("özet uyuşmuyor".into()));
+    assert_eq!(e, Failure::Package("hash does not match".into()));
     // Not the version offered: another one, or the installed one back.
     for v in ["1.2", "1.0", "1.1.1"] {
         let e = verify_update(same.clone(), &id, &update_for(&same, v), Some(old.as_bytes()), Policy::SelfSigned).unwrap_err();
-        assert_eq!(e, Failure::Package("sürüm uyuşmuyor".into()), "{v}");
+        assert_eq!(e, Failure::Package("version does not match".into()), "{v}");
     }
     // Larger than the check said.
     let mut small = update_for(&same, "1.1");
@@ -366,7 +370,7 @@ fn verifies_an_update() {
         *size = Some(same.len() - 1);
     }
     let e = verify_update(same.clone(), &id, &small, Some(old.as_bytes()), Policy::SelfSigned).unwrap_err();
-    assert_eq!(e, Failure::Package("boyut uyuşmuyor".into()));
+    assert_eq!(e, Failure::Package("size does not match".into()));
     // Another id's package, with the right hash.
     let other = TestKey::rsa();
     assert!(matches!(
@@ -437,7 +441,7 @@ fn installs_and_updates_through_the_pure_pieces() {
     // A download that is not the one offered stops at the check: no folder.
     let other = package(&key, &[("manifest.json", &manifest("A", "1.2", perms))]);
     let e = verify_update(other, &id, &update_for(&second, "1.2"), Some(&installed), Policy::SelfSigned).unwrap_err();
-    assert_eq!(e, Failure::Package("özet uyuşmuyor".into()));
+    assert_eq!(e, Failure::Package("hash does not match".into()));
     assert!(!root.join(&id).join("1.2").exists());
 
     // A download whose job has ended stops before the network (or the

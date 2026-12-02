@@ -1,5 +1,5 @@
 "use strict";
-// The Uzantılar page and the strip's extensions button's list, in the
+// The Extensions page and the strip's extensions button's list, in the
 // overlay webview. Rust sends the rows (xbx.show) and does every operation
 // (ext-* commands, src/ext_ui.rs); this page only draws them, asks before a
 // removal and keeps the keyboard focus where the user was. Everything an
@@ -21,21 +21,21 @@
   // Rust sends only small PNGs read from the extension's own folder.
   const ICON = "data:image/png;base64,";
   const STATES = {
-    pending: "İşleniyor…",
-    error: "İşlem tamamlanamadı.",
-    timeout: "Yanıt gelmedi; yeniden deneyin.",
+    pending: "Working…",
+    error: "The operation could not be completed.",
+    timeout: "No answer came; try again.",
   };
   const NOTES = {
-    removed: (n) => `${n} kaldırıldı.`,
-    "remove-failed": (n) => `${n} kaldırılamadı.`,
-    "store-busy": (n) => `${n} için Mağaza işi sürüyor; bitince yeniden deneyin.`,
-    "up-to-date": () => "Uzantılar güncel.",
+    removed: (n) => `${n} removed.`,
+    "remove-failed": (n) => `${n} could not be removed.`,
+    "store-busy": (n) => `A Web Store job for ${n} is still running; try again when it ends.`,
+    "up-to-date": () => "Extensions are up to date.",
     // Found by the check; they go in one at a time after it.
-    found: (n) => (/^[1-9][0-9]{0,3}$/.test(n) ? `${n} güncelleme bulundu; sırayla kuruluyor.` : ""),
-    "check-failed": () => "Güncellemeler denetlenemedi.",
-    "nothing-to-check": () => "Mağazadan kurulmuş açık uzantı yok; denetlenecek güncelleme yok.",
+    found: (n) => (/^[1-9][0-9]{0,3}$/.test(n) ? `${n} ${n === "1" ? "update" : "updates"} found; installing one at a time.` : ""),
+    "check-failed": () => "Could not check for updates.",
+    "nothing-to-check": () => "No enabled extensions from the Web Store; nothing to check.",
   };
-  const CHECKING = "Güncellemeler denetleniyor…";
+  const CHECKING = "Checking for updates…";
 
   const str = (v) => (typeof v === "string" ? v : "");
   const visible = () => !page.hidden;
@@ -103,8 +103,8 @@
     const text = el("div", "flex min-w-0 flex-1 flex-col gap-1");
     text.append(el("span", "truncate font-semibold leading-snug", x.name));
     const facts = [];
-    if (x.version) facts.push("Sürüm " + x.version);
-    if (x.unknown) facts.push("Taser dışında kurulmuş");
+    if (x.version) facts.push("Version " + x.version);
+    if (x.unknown) facts.push("Installed outside Taser");
     const sub = el("span", "text-[12px] text-muted", facts.join(" · "));
     text.append(sub);
     top.append(text);
@@ -114,23 +114,23 @@
     sw.type = "checkbox";
     sw.className = "switch";
     sw.setAttribute("role", "switch");
-    sw.setAttribute("aria-label", x.name + " etkin");
+    sw.setAttribute("aria-label", x.name + " enabled");
     sw.dataset.ctl = "switch";
     sw.checked = x.enabled;
     sw.disabled = busy;
     sw.addEventListener("change", () => send(`ext-enable:${x.id}:${sw.checked ? "1" : "0"}`));
-    label.append(el("span", "", x.enabled ? "Açık" : "Kapalı"), sw);
+    label.append(el("span", "", x.enabled ? "On" : "Off"), sw);
     top.append(label);
     li.append(top);
 
     const actions = el("div", "flex flex-wrap items-center gap-2 pl-11");
-    const options = button("Seçenekler", "options");
+    const options = button("Options", "options");
     const canOpen = x.options && x.enabled && x.installed;
     options.disabled = busy || !canOpen;
-    if (!x.options) options.title = "Bu uzantının seçenekler sayfası yok";
-    else if (!x.enabled) options.title = "Önce uzantıyı açın";
+    if (!x.options) options.title = "This extension has no options page";
+    else if (!x.enabled) options.title = "Turn the extension on first";
     options.addEventListener("click", () => send("ext-options:" + x.id));
-    const remove = button("Kaldır", "remove");
+    const remove = button("Remove", "remove");
     remove.disabled = busy;
     remove.addEventListener("click", () => {
       confirming = x.id;
@@ -144,23 +144,23 @@
     li.append(actions);
 
     if (lastError && lastError.id === x.id) {
-      li.append(el("p", "pl-11 leading-snug text-danger", "Son hata: " + lastError.message));
+      li.append(el("p", "pl-11 leading-snug text-danger", "Last error: " + lastError.message));
     }
 
     if (confirming === x.id && !busy) {
       actions.hidden = true;
       const ask = el("div", "flex flex-wrap items-center gap-2 pl-11");
       ask.setAttribute("role", "group");
-      ask.setAttribute("aria-label", "Kaldırma onayı");
-      ask.append(el("span", "mr-auto leading-snug", `${x.name} kaldırılsın mı? Uzantının ayarları da silinir.`));
-      const yes = button("Kaldır", "yes", "btn btn-danger");
+      ask.setAttribute("aria-label", "Confirm removal");
+      ask.append(el("span", "mr-auto leading-snug", `Remove ${x.name}? The extension's settings are deleted too.`));
+      const yes = button("Remove", "yes", "btn btn-danger");
       yes.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };
         send("ext-remove:" + x.id);
         redraw();
       });
-      const no = button("Vazgeç", "no");
+      const no = button("Cancel", "no");
       no.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };
@@ -240,7 +240,7 @@
     lastError = cleanError(d.error);
     // Its id not in the list: on top of the page.
     const onTop = lastError && !items.some((x) => x.id === lastError.id);
-    error.textContent = onTop ? "Son hata (" + lastError.id + "): " + lastError.message : "";
+    error.textContent = onTop ? "Last error (" + lastError.id + "): " + lastError.message : "";
     error.hidden = !onTop;
     menu.hidden = true;
     page.hidden = false;

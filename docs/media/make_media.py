@@ -248,7 +248,7 @@ text{{font-family:{SANS}}}
         f'<text x="{win_x + 20}" y="{win_y + 30}" font-size="13" font-weight="700" letter-spacing="1.5" fill="{t["faint"]}">ONE TAO WINDOW · THREE KINDS OF WEBVIEW2</text>',
         box(win_x + 20, win_y + 48, 600, 84, "Tab strip and address bar", ["ui/index.html · vanilla JS + Tailwind · profile XbUi, no extensions"]),
         box(win_x + 20, win_y + 150, 600, 220, "Content tabs", ["one WebView2 per tab · content profile", "Chrome extensions (MV3), uBlock Origin Lite", "tracking prevention, HTTPS-only, GPC"]),
-        box(win_x + 300, win_y + 236, 300, 118, "Overlay", ["menus, suggestions, site panel,", "questions, Uzantılar · profile XbUi"], dash=True),
+        box(win_x + 300, win_y + 236, 300, 118, "Overlay", ["menus, suggestions, site panel,", "questions, Extensions · profile XbUi"], dash=True),
         box(core_x, 40, 320, 390, "Rust core", []),
     ]
     mods = [

@@ -62,23 +62,23 @@ mod imp {
             let (dialog, title, extra): (IFileDialog, _, _) = match kind {
                 FileDialog::OpenBookmarks => (
                     CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?.cast()?,
-                    w!("Yer imlerini içe aktar"),
+                    w!("Import bookmarks"),
                     FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST,
                 ),
                 FileDialog::SaveBookmarks => (
                     CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?.cast()?,
-                    w!("Yer imlerini dışa aktar"),
+                    w!("Export bookmarks"),
                     FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST,
                 ),
             };
-            let filters = [COMDLG_FILTERSPEC { pszName: w!("Yer imi dosyası (*.html)"), pszSpec: w!("*.html;*.htm") }];
+            let filters = [COMDLG_FILTERSPEC { pszName: w!("Bookmark file (*.html)"), pszSpec: w!("*.html;*.htm") }];
             dialog.SetFileTypes(&filters)?;
             dialog.SetFileTypeIndex(1)?;
             dialog.SetDefaultExtension(w!("html"))?;
             dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | extra)?;
             dialog.SetTitle(title)?;
             if kind == FileDialog::SaveBookmarks {
-                dialog.SetFileName(w!("yer-imleri.html"))?;
+                dialog.SetFileName(w!("bookmarks.html"))?;
             }
             match dialog.Show(Some(HWND(owner as _))) {
                 Err(e) if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => return Ok(None),

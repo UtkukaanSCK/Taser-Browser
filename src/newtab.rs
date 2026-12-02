@@ -3,7 +3,7 @@
 //! home button with no home address set).
 //!
 //! The tab stays at `about:blank`, so everything a blank tab does (the
-//! address bar empty and focused, the "Yeni sekme" label, a session that
+//! address bar empty and focused, the "New tab" label, a session that
 //! keeps it) is unchanged; once its load has completed, `fill` writes the
 //! page into the blank document. Only a document the app itself opened is
 //! filled: the script checks it is a top-level `about:blank` with an opaque
@@ -29,9 +29,9 @@ pub const TILES: usize = 8;
 const MAX_LABEL: usize = 80;
 
 /// The search box's placeholder and label.
-pub const SEARCH_LABEL: &str = "Arayın ya da bir adres yazın";
-pub const SITES_HEADING: &str = "Sık ziyaret edilenler";
-pub const MARKS_HEADING: &str = "Yer imleri";
+pub const SEARCH_LABEL: &str = "Search or enter address";
+pub const SITES_HEADING: &str = "Most visited";
+pub const MARKS_HEADING: &str = "Bookmarks";
 
 /// One tile: where it goes, what it says, and the site its letter and
 /// color come from.
@@ -134,7 +134,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
          if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip'; \
          if (!main) {{ \
            const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); d.adoptedStyleSheets = [sheet]; \
-           d.documentElement.lang = 'tr'; \
+           d.documentElement.lang = 'en'; \
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
            const input = make('input', {{ id: 'xb-q', type: 'search', placeholder: {label}, autocomplete: 'off', spellcheck: false }}); \
