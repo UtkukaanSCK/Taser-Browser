@@ -26,6 +26,8 @@ cargo clippy --workspace --all-targets --locked --features selftest
 cargo test --workspace --locked
 python -X utf8 build/make_notices.py
 git diff --exit-code -- THIRD-PARTY-NOTICES.txt
+./tools/tailwindcss.exe -i ui/input.css -o ui/dist/app.css --minify
+git diff --exit-code -- ui/dist/app.css
 cargo build --release --locked
 TASER_EXE=target/release/taser.exe cargo build --release --locked -p taser-setup
 ```
