@@ -1,0 +1,254 @@
+# Development
+
+How to build, check, release and measure Taser, and where each file lives.
+The tools you need are listed under [Requirements](../README.md#requirements).
+
+## Build and run
+
+The compiled stylesheet `ui/dist/app.css` is checked in, so a plain build needs
+no Tailwind. After changing `ui/index.html`, `ui/js/*.js` or `ui/input.css`,
+rebuild the CSS first:
+
+```sh
+# one-time: download the Tailwind v4 standalone CLI into tools/
+curl -L -o tools/tailwindcss.exe https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.5/tailwindcss-windows-x64.exe
+
+# rebuild the stylesheet (it is embedded into the binary at compile time)
+./tools/tailwindcss.exe -i ui/input.css -o ui/dist/app.css --minify
+```
+
+```sh
+cargo run                 # debug
+cargo build --release     # target/release/taser.exe
+cargo run --release -- example.com   # optional start URL
+```
+
+Setup (`installer/`, package `taser-setup`) carries the `taser.exe` of the
+same profile inside it, compressed, so build Taser first (or point
+`TASER_EXE` at another one):
+
+```sh
+cargo build --release
+cargo build --release -p taser-setup   # target/release/taser-setup.exe
+```
+
+A release build of Setup with no `taser.exe` to carry warns and builds a
+Setup that refuses to install ("This setup file is damaged").
+
+## Checks
+
+```sh
+cargo build
+cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets --features selftest
+cargo test --workspace
+```
+
+`--workspace` takes Setup along. Setup's unit tests write and remove a key of
+their own under `HKCU\Software` and a shortcut under `%TEMP%`. GitHub
+Actions (`.github/workflows/ci.yml`) runs the same lint and tests on Windows
+for every push, and fails when `THIRD-PARTY-NOTICES.txt` is out of date:
+after a dependency change, run `python -X utf8 build/make_notices.py`.
+
+### Releasing
+
+1. Set the version in `Cargo.toml` and `installer/Cargo.toml`, and add a
+   `## [x.y.z] - date` section to `CHANGELOG.md`.
+2. Run the checks above and the in-app self-test (below), and go through the
+   current `docs/v0.*-manual-checklist.md` on a Windows PC.
+3. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
+   `.github/workflows/release.yml` checks the tag against `Cargo.toml`,
+   builds Taser and then Setup around it on a clean runner, and makes a
+   **draft** release with `taser-setup.exe`, `SHA256SUMS.txt`,
+   `THIRD-PARTY-NOTICES.txt` and that CHANGELOG section.
+4. Try the draft's `taser-setup.exe`, then press "Publish release".
+
+### Setup's self-test install
+
+A `--features selftest` build of Setup installs under `XB_SELFTEST_DIR`
+(`install\Taser`, `profile`, `shortcuts\Desktop`, `shortcuts\Programs`) and
+writes its registry keys under `HKCU\Software\TaserSelftest`, so a test
+install leaves the real ones alone. It starts nothing and tells Windows
+nothing. Like the app's, that build is never distributed.
+
+```sh
+TASER_EXE=target/release/taser.exe cargo build -p taser-setup --features selftest --target-dir target/setup-st
+export XB_SELFTEST_DIR='C:\tmp\setup-out'   # absolute, or --delete-data keeps the profile
+target/setup-st/debug/taser-setup.exe --quiet --engine=google
+/c/tmp/setup-out/install/Taser/uninstall.exe --uninstall --quiet --delete-data
+```
+
+### In-app self-test
+
+Drives the real app (tabs, navigation, history, blocked schemes, content-IPC
+rejection, popups, resize, shortcuts, tab-switch timing) and writes
+`selftest.log` plus screenshots to `XB_SELFTEST_DIR` (default: current dir).
+Needs network access (example.com, duckduckgo.com).
+
+```sh
+XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
+# last line of selftest.log: DONE failures=0 checks=<n>
+```
+
+The self-test keeps its saved session and window place in
+`<XB_SELFTEST_DIR>\profile` (emptied at the start of each run), never in the
+real `%LOCALAPPDATA%\Taser`, and its single-instance names follow that
+folder, so it runs alongside a normal Taser.
+
+A run passes only with `failures=0`. `n` is the number of PASS lines; if it
+differs from `EXPECTED_CHECKS` in `src/selftest.rs` (a check was skipped, e.g.
+a script callback never came back), an `all-expected-checks-ran` FAIL is
+logged first. Update the constant when adding or removing checks.
+
+The self-test build never reaches the Chrome Web Store: its store and update
+service are a fake that answers from a table (`webstore::fake`), and it accepts
+packages signed only by their own developer key (`crx::Policy::SelfSigned`),
+so it can install and update test extensions. That makes it unsafe as a
+browser: **a `--features selftest` build is for testing only and is never
+distributed.** A normal build has neither the fake nor that policy.
+
+### Startup timing
+
+`XB_TIMING=<file>` appends `<milestone> <ms since the OS created the process>`
+lines (`window-shown`, `ui-webview-created`, `first-tab-created`, `ui-ready`).
+With `XB_TIMING_QUIT=1` also set, the app closes itself once the UI is ready:
+
+```sh
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  XB_TIMING=timing.txt XB_TIMING_QUIT=1 ./target/release/taser.exe
+  sleep 8
+done
+```
+
+Leave a few seconds between runs: when runs follow each other directly, the
+previous run's WebView2 browser processes are still shutting down and the next
+start waits about 6 s for them (measured 2026-11-15 on WebView2 157.0.4341.46:
+ui-ready ≈6,450 ms back to back, ≈360–420 ms with an 8 s gap, for v0.1 and
+v0.2 alike). To keep a run off the real profile, point `LOCALAPPDATA` **and**
+`APPDATA` at a scratch folder for that command.
+
+Release build, 10 runs after one warm-up, 8 s apart, scratch profile, one
+blank tab, median (ms since process creation):
+
+| | binary | window-shown | ui-webview-created | first-tab-created | ui-ready |
+| --- | --- | --- | --- | --- | --- |
+| v0.1 (33b478e) | 684,544 B | 50 | 276 | 302 | 308 |
+| v0.2 at task 5 (ae74229) | 1,073,152 B | 51 | 293 | 365 | 366 |
+| v0.2 final (e966be7) | 1,260,032 B | 50 | 291 | 361 | 362 |
+| v0.2 final (ce8fd15), 2026-11-19 | 1,260,032 B | 57 | 305 | 382 | 384 |
+| v0.3 final (75bb7c8), blank profile | 1,656,832 B | 54 | 306 | 421 | 421 |
+| v0.2 final (ce8fd15), 2026-11-19, second session | 1,260,032 B | 57 | 307 | 385 | 390 |
+| v0.3 final (75bb7c8), uBOL installed | 1,656,832 B | 59 | 291 | 428 | 430 |
+
+The first three rows were measured in one session on 2026-11-17 (absolute
+numbers move with machine load: the same builds measured 50–60 ms slower on
+2026-11-15, with the same gaps between them). The v0.2 cost at start-up is
+creating the first content tab, which grew at task 5
+(first-tab-created − ui-webview-created: 26 ms in v0.1, 70 ms in v0.2);
+tasks 6–9 added nothing measurable.
+
+v0.3 was measured on 2026-11-19, each row against v0.2 run alternately in
+the same session (`startup-timing.sh`): ui-ready is +37 ms on a blank profile
+and +40 ms with uBlock Origin Lite installed and on, against a budget of
++100 ms. Nearly all of it is again in creating the first content tab
+(first-tab-created − ui-webview-created: 77 ms in v0.2, 115 ms in v0.3 on
+the same blank profile); the installed extension adds only a few ms before
+ui-ready. `XB_TIMING_QUIT`
+closes the app at ui-ready, before the first-run uBOL download starts, so the
+blank-profile row has no extension; the uBOL row's profile was filled by one
+ordinary start beforehand. The binary is 397 KB larger (CRX3 and manifest
+handling, the Web Store and update code, the Extensions page and popups).
+
+## Icon
+
+`assets/taser.ico` (16, 24, 32, 48 and 256 px) is drawn by
+`assets/make_icon.py` (pure Python, deterministic; run it after changing the
+design). `build.rs` embeds it in the exe as icon resource 1 without any build
+dependency, and the window and taskbar icons load that same resource.
+
+The README's banner and timing chart, and the architecture picture under
+"Layout" below (`docs/media/*.svg`, light and dark), are drawn the same way by
+`docs/media/make_media.py`.
+
+## Layout
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="media/architecture-dark.svg">
+  <img alt="One tao window holding the UI strip webview, one webview per content tab and an overlay webview, all driven by the Rust core over IPC" src="media/architecture-light.svg" width="100%">
+</picture>
+
+| Path | Purpose |
+| --- | --- |
+| `src/main.rs` | window, event loop |
+| `src/app.rs` | owns all state; webview creation, layout, IPC handling |
+| `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) |
+| `src/url.rs` | address bar input → URL or search; scheme blocking |
+| `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
+| `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
+| `src/commands.rs` | closed IPC command and shortcut sets |
+| `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu |
+| `src/page_tools.rs` | page zoom (keys, indicator) and fullscreen (F11, the page's own) |
+| `src/native/mod.rs` | WebView2 features wry does not expose (keys, crashes, window) |
+| `src/native/content.rs` | content-tab hooks: URL, history, loading, popups |
+| `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
+| `src/native/audio.rs` | per-tab "playing sound" state and muting |
+| `src/native/zoom.rs` | per-tab zoom factor: Ctrl+wheel on, change events, set/read |
+| `src/native/fullscreen.rs` | a page's element fullscreen (video, `requestFullscreen`) events |
+| `src/native/download.rs` | downloads through WebView2's own flyout; SmartScreen left on |
+| `src/native/policy.rs` | content-tab policy hooks: certificate errors, external launches stopped, navigation outcome |
+| `src/native/error_page.rs` | writes Taser's error page into a tab whose load failed |
+| `src/native/privacy.rs` | Global Privacy Control in a tab: the `Sec-GPC` request hook and the `navigator` script |
+| `src/native/tools.rs` | settings- and menu-driven WebView2 calls: autofill, download folder, tracking prevention, Find, Print |
+| `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export), on a thread of their own |
+| `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
+| `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
+| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions); placement and closing |
+| `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
+| `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
+| `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
+| `src/downloads.rs` | counts downloads (strip button) and opens/closes the flyout (Ctrl+J) |
+| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches |
+| `src/newtab.rs` | the new tab page written into blank tabs: search box, most visited sites, bookmarks |
+| `src/error_page.rs` | error status → error page text, and the script that shows it |
+| `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
+| `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |
+| `src/extensions.rs` | `extensions.json`, install/remove/enable, start-up reconcile with WebView2's list |
+| `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |
+| `src/ext_ui.rs` | the Extensions page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
+| `src/popup.rs`, `src/native/popup.rs` | an extension's popup: its webview, placement, what closes it, what it may not do |
+| `src/webstore.rs` | Web Store install, removal and update jobs, the question, the daily check |
+| `src/firstrun.rs` | first-run uBlock Origin Lite: state, one install, never again after removal |
+| `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |
+| `src/net.rs` | HTTPS GET over WinHTTP: redirects checked by hand, size and time limits |
+| `src/crx.rs` | CRX3 signature check and safe unpacking |
+| `src/ui.rs` | embedded UI assets, custom protocol, CSP |
+| `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
+| `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
+| `src/instance.rs` | single instance: mutex, hand-over to the running window |
+| `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
+| `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
+| `ui/` | UI strip (HTML, vanilla JS, Tailwind source + build) |
+| `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list, launch question |
+| `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
+| `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |
+| `ui/js/menu.js`, `ui/js/settings.js` | menu and settings pages in the overlay; draw and report only |
+| `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |
+| `ui/js/site.js` | the site information panel (overlay); draws and reports only |
+| `ui/js/extensions.js`, `ui/js/ext-button.js` | Extensions page and the extensions button's list (overlay), the button (strip) |
+| `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
+| `docs/` | the spec (install, features, privacy and security, extensions, this page; index in `docs/README.md`), v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
+| `assets/` | app icon and the script that draws it |
+| `build.rs`, `build/res.rs` | embeds the icon, the version (Properties > Details) and, for Setup, its manifest in the exe |
+| `build/make_notices.py`, `build/licenses/` | writes `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; licence texts two crates do not carry |
+| `THIRD-PARTY-NOTICES.txt` | licences of every crate built into the exes (generated) |
+| `CHANGELOG.md`, `SECURITY.md` | what each release changed; how to report a security problem |
+| `CONTRIBUTING.md` | how to build, check and send a change |
+| `ROADMAP.md` | what is planned next, as outcomes |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows; `release.yml` a draft release for a `v*` tag |
+| `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
+| `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
+| `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
+| `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
+| `installer/build.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup |
+
+Profile data lives in `%LOCALAPPDATA%\Taser`.

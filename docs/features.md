@@ -1,0 +1,237 @@
+# Features
+
+How the browser behaves, section by section. Privacy and the security
+indicator are in [privacy-and-security.md](privacy-and-security.md), extensions
+in [extensions.md](extensions.md).
+
+## Keyboard shortcuts
+
+The shortcuts table is in the [README](../README.md#keyboard-shortcuts).
+
+In the tab strip, with a tab focused: ←/→/Home/End move focus, Enter or Space
+selects it, Delete closes it, Shift+F10 or the Menu key opens its context menu.
+In the address bar's suggestion list: ↑/↓
+choose, Enter opens, Esc closes and restores what was typed. In the menu:
+↑/↓/Home/End move, Enter picks, Esc closes.
+
+Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
+always types its character.
+
+**Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
+key on a focused tab) has "Pin tab" (or "Unpin tab") and "Close tab"; the main menu's "Pin tab" does the same
+for the active tab. There is no shortcut for it. Pinned tabs sit first in the
+strip, narrow, showing the page icon only; the title is the tooltip and the
+accessible name, which ends in "(pinned)". A pinned tab has no close button
+and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
+first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it inside its
+group, pinned or not, and new tabs open after the pinned ones.
+
+## Fullscreen
+
+F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
+Every entry shows a notice over the top centre for 3.5 s: the site's host (from
+the tab's URL, not from the page) and the way out. Known trade-offs:
+
+- For those 3.5 s the notice band (600x40 at the top centre) takes clicks
+  there instead of the page.
+- Esc in fullscreen belongs to the app: it leaves fullscreen (either kind) and
+  does not reach the page, so a page cannot use Esc for itself while
+  fullscreen.
+- Leaving a page's fullscreen asks the page to call `document.exitFullscreen()`
+  in its own world, which its script can ignore. The window is restored
+  regardless; a page that stays in element fullscreen then only fills its own
+  area below the strip.
+- Keyboard Lock (`navigator.keyboard.lock()`) has no browser switch of its
+  own. A script removes it from every content frame before the page's scripts
+  run (best effort, like any script in the page's world), and
+  `--disable-features=SystemKeyboardLock` keeps system keys (Alt+Tab, the
+  Windows key) out of its reach.
+
+## Session, window and single instance
+
+The open tabs (order, active tab, titles, zoom, pinned) and the window's size,
+position and maximized state come back on the next start. F11 fullscreen does
+not: the window reopens as it was before F11. Tab history (Back/Forward) is
+not kept either. Only the active tab loads at start; the others show their
+saved titles and load when first selected. Closing the last tab quits and
+keeps that tab for the next start. While "Clear browsing data on exit" clears history, the tabs are not kept at all (see "Clearing at
+quit").
+
+Saved when the app closes and about 1.5 s after any change (in the
+background), so after a crash the last saved state comes back. A window whose
+saved place is on a screen that is no longer there opens on a visible one.
+
+The files are listed under "Data files" below. Each file carries `"v": 1` and is written as a temporary file, flushed, then
+renamed over the old one. The first save of a run first copies the previous
+good file to `<name>.bak` (best effort; a failed save is retried by the next
+one). A file that cannot be read is moved to
+`<name>.corrupt` and the `.bak` is used instead, else the defaults. A file
+from a newer version is read but never overwritten. What is read back is
+treated as untrusted: only `http`/`https` URLs up to 8 KiB, titles cut to 512
+characters, zoom 25–500 %, and at most 500 tabs (the rest are dropped).
+
+Only one Taser runs per profile. Starting it again, with or without an
+address, hands the address (web URLs and search text only) to the running
+window, which opens it in a new tab and comes to the front; the second process
+then exits. It hands over only to a window whose process is the same
+`taser.exe`, run by the same user at no lower integrity level; the
+instance lock is open to the current user only, and not at all to that user's
+lower-integrity processes. If the lock exists but was not made by Taser
+(another owner, or an integrity label below Medium) or cannot be opened at
+all, and no Taser window turns up, Taser starts anyway rather than not
+at all. A normal (Medium) lock is always taken as genuine, so an elevated
+start never runs beside a normal one; and a lock that cannot be opened while
+a Taser window exists (an elevated one, met by a normal start) ends in
+the "already running" message, never in a second copy. A window whose process
+Taser cannot inspect counts only when Windows refuses to deliver messages
+to it, which proves it runs at a higher integrity level.
+
+Taser is not meant to run elevated (as administrator): the `.tmp`/`.bak`
+writes above rely on `%LOCALAPPDATA%` being writable by the current user only.
+
+## History, suggestions and clearing data
+
+Every page that finishes loading is recorded in `history.jsonl` (same folder
+as above): one `{"u": address, "t": title, "ts": unix seconds}` line per
+visit, appended in the background at most every 2 s and when the app closes.
+Only `http`/`https` addresses up to 8 KiB are kept, titles cut to 512
+characters; the browser's own pages never are. The file is read as untrusted:
+bad or torn lines are skipped (and dropped at the next rewrite), and at most
+its last 16 MiB are read. Past 50,000 visits it is compacted to the newest
+40,000, written to a temporary file and renamed over the old one.
+
+Typing in the address bar lists up to 8 matching pages under it, by address or
+title; addresses that start with the text, and pages visited often and
+recently, come first. Only visits the user started count as "often": typed or
+picked addresses and link clicks (as WebView2 reports them); a page's own
+script navigations only refresh "recently". ↑/↓ choose one (its address goes into the box), Enter
+opens it, Esc closes the list and restores what was typed. The list never
+takes focus from the address bar, and closes when focus or the window moves,
+the window is resized, the tab changes or a page starts loading (a jump to a
+`#fragment` within the same page does not close it).
+
+Ctrl+H opens the history list (one row per address, newest first, with a
+search box). × then "Delete?" removes every visit to that address; "Delete
+all history" removes all history. "Clear browsing data" removes history plus
+WebView2's cookies and all site data (local storage, IndexedDB, cache
+storage, service workers…), its disk cache and its own browsing history.
+Saved passwords, autofill and the download list are kept. Both also forget
+the recently closed tabs (Ctrl+Shift+T), and both ask for confirmation first.
+
+**Clearing at quit.** "Clear browsing data on exit" in the settings
+(off by default) clears, each time Taser quits, the kinds ticked under it
+(all three when the switch is turned on): "History and open tabs" (history,
+the recently closed tabs, the open tabs saved for the next start and
+WebView2's own browsing history), "Cookies and site data" (cookies and all
+site data, as above; sites sign you out) and "Cache" (the disk cache).
+Extensions with their own storage and on/off state, bookmarks, settings, saved
+passwords, autofill and the download list are kept. The clear runs after the
+window is hidden and waits at most about 5 s for each part (the history file,
+then WebView2); what does not finish in time is logged to stderr and cleared
+at the next start.
+
+While the switch is on, `exit-clear.json` says what a quit would still owe.
+A start that finds it owing something (Taser crashed, was ended from Task
+Manager or the power went) clears those kinds before any tab loads, again
+waiting at most about 5 s for each part; what still does not finish is tried
+again at quit. A clean quit leaves it owing nothing.
+
+With "History and open tabs" ticked, the open tabs are not saved: "On startup: Open the last session" then opens one blank tab (or the address Taser was started
+with), as there is no last session to open; the window's place is still kept.
+"Open a blank tab" and "Open the home page" are unchanged, and so is every start with
+history left unticked.
+
+## Bookmark import and export
+
+The bookmark list (Ctrl+Shift+O) has "Import…" and "Export…" at its
+foot. Both use the system's Open and Save dialogs, shown by Rust on a thread
+of its own, so no path or file content ever reaches the UI page: only a short
+result code and counts come back, shown under the list ("3 bookmarks added, 1 skipped.").
+
+- **Export** writes every bookmark as one flat list in the Netscape bookmark
+  HTML format that Chrome, Edge and Firefox import. Titles and addresses are
+  HTML-escaped; the file is written atomically (tmp → rename).
+- **Import** reads such a file (Chrome, Edge and Firefox exports included) as
+  untrusted input (`src/bookmarks_html.rs`): at most 8 MiB, 50,000 links and
+  32 folder levels are read, folders are flattened, only `http`/`https`
+  addresses are kept (user name and password removed), titles are trimmed
+  and cut to the same length as the editor's. Addresses already bookmarked,
+  repeats within the file and links past the 10,000-bookmark limit are
+  skipped and counted. Bytes that are not UTF-8 are read as `�`.
+
+## Data files
+
+All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
+(`EBWebView\`). A profile made before the rename (in
+`%LOCALAPPDATA%\X-Browser`) stays where it is and keeps being used. A self-test build uses `<XB_SELFTEST_DIR>\profile` instead.
+
+| File | Contents | Written |
+| --- | --- | --- |
+| `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs | ~1.5 s after a change and at exit |
+| `window.json` | normal rect (physical px), maximized | same |
+| `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
+| `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
+| `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
+| `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
+| `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
+
+The JSON files carry `"v": 1` and are written as tmp → flush → rename, with a
+`.bak` of the previous good file and a `.corrupt` copy of a file that could
+not be read. Everything read back is treated as untrusted (http/https only,
+size and count limits; a settings value this version does not know reads as
+its default). Deleting the folder resets Taser to first-start state.
+
+A download folder must be an absolute, existing folder; the Windows Startup
+folders (yours and all users', and anything below them) are refused, so a
+download cannot land where Windows runs it at sign-in.
+
+## Menu, downloads and settings
+
+The strip's ⋮ button, Alt+F or Alt+E opens the main menu: new tab, pin or unpin the active tab, find, zoom
+(−, +, reset), print, history, bookmarks, downloads, settings and "Extensions"
+(see ["Extensions"](extensions.md)). Each item calls what its own shortcut calls. Downloads use
+WebView2's own flyout (progress, pause/cancel, "open file", "open folder");
+SmartScreen stays on. The strip's downloads button appears once the session has
+had a download. Settings (search engine, startup, home page, autofill,
+download folder, tracker blocking, the three privacy switches, clearing at
+quit, appearance) are saved on each change and take effect at once. The page
+groups them in cards under headings; on/off settings are switches, the three
+kinds to clear at quit are checkboxes under their switch, and the rest radio
+buttons or a text field with its own buttons.
+
+**Buttons in the overlay pages.** One filled button marks the step that
+finishes a dialog ("Done", "Add", "Update"); the button that confirms
+a deletion or a removal ("Delete", "Remove" in the extension question) is
+filled red. The question before opening another application fills
+"Cancel" instead of "Open", so the safe answer is the one that stands out.
+Everything else, including the button that starts a deletion, is
+outlined.
+
+**New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
+Taser's new tab page: a search box (it searches with the chosen engine, or
+goes to what looks like an address), the eight most visited sites (one tile
+per site) and the first eight bookmarks. The tab itself stays `about:blank`,
+with the address bar empty and focused; the page is written into it only when
+it is the app's own empty blank document, so a site's blank page never gets
+it, and the tiles are letters, so drawing it loads nothing. The strip's home
+button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
+address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
+
+Tracker blocking is WebView2's tracking prevention for the content
+profile (the tabs and their extensions, not the UI's own profile): Basic (known harmful trackers only), Balanced (the default, also trackers from
+sites you have not visited), Strict (most trackers; some sites may break) or
+Off, which leaves blocking to the extensions (uBlock Origin Lite) when the
+two together break a site. `settings.json` stores them as basic, balanced,
+strict and off.
+
+"Appearance" picks light or dark for the whole browser: Same as Windows (the
+default, follows the Windows app mode as it changes), Light or Dark. It sets
+the window's own theme (its border), the strip, menus and settings, and the
+colour scheme both WebView2 profiles report, so sites that support dark mode
+(`prefers-color-scheme`) and Taser's new tab and error pages follow it too.
+The strip and the overlay are built with a chosen theme, and each tab gets it
+before its first page loads, so nothing flashes in the other theme at start.
+A profile that already has the scheme is not written again. `settings.json`
+stores it as system, light or dark.
+

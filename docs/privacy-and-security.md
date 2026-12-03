@@ -1,0 +1,92 @@
+# Privacy and security
+
+## Privacy
+
+Three switches under "Privacy" in the settings, all on by default:
+
+- **HTTPS-only** (`https_only`): an `http://` address is tried as `https://`
+  first. If that fails, the tab shows Taser's error page saying "This site does not offer a secure connection", with "Open with http anyway" (load the http
+  address; the host is then let through on http until Taser closes) and
+  "Try again" (try https again). Local and private hosts (`localhost`,
+  loopback, private and link-local addresses, single-label names, `.local`,
+  `.lan`, `.internal`, `.home.arpa`, `.test` and the like) and addresses with
+  an explicit port are never upgraded.
+- **Tracking parameters** (`strip_params`): known click-tracking parameters
+  (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_eid`, `igshid`,
+  `yclid`, `_hsenc`, `_hsmsclk` and others, in `src/url_clean.rs`) are removed
+  from the address before a page loads. The rest of the query, its order and
+  the `#fragment` stay.
+- **Global Privacy Control** (`gpc`): every request a tab makes carries
+  `Sec-GPC: 1`, and pages see `navigator.globalPrivacyControl === true`.
+
+Under "Browsing data", "Clear browsing data on exit" (off by
+default) clears history, cookies and site data, and the cache at each quit,
+or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
+
+Known limits, left as they are:
+
+- A rewritten load (stripped or upgraded) is started again as a plain GET: a
+  form posted to an address with tracking parameters, or to http, loses its
+  body. Each load is rewritten at most 4 times, so two rewrites cannot loop.
+- An https page that redirects back to http on the same host is let through
+  on http (the site asks for it); it is not marked as an exception.
+- The http exceptions are for the run only and are not saved.
+- Turning GPC off or on reaches requests at once but `navigator` only in
+  documents loaded after; open pages see the change when they are reloaded.
+- GPC is set with WebView2's request hook (`WebResourceRequested` on every
+  request of the tab) while it is on. With the hook in place, adding or
+  updating an extension cancels a page load still in flight in an open tab;
+  the tab keeps its previous page until it is loaded again.
+- Only top-level page loads are rewritten; frames and requests a page makes
+  itself keep their addresses.
+
+## Security indicator and external applications
+
+The start of the address box shows the connection of the page on screen: a lock
+for https, "Not secure" for http, "Certificate error" for a host whose
+certificate failed in this run, and "Page crashed" with a reload button for a
+crashed tab (the tab itself stays empty). Every state has its own icon or text,
+never colour alone, and is read out by screen readers when it changes. After
+more than 64 hosts with certificate errors in one run, no https page counts as
+secure until the next start; the indicator then says "Certificates are not trusted" (told once, not in a dialog).
+
+A click on the indicator (or Enter on it) opens the site information panel
+under it, for the page's site (`scheme://host[:port]`; http and https pages
+only). It names the site and its connection and lists its permissions: Location, Camera, Microphone, Notifications, Clipboard and Autoplay always, any
+other kind only once the site has one set. Each has "Ask" (for autoplay "Default"), "Allow" or "Block". A choice is kept in the profile at
+once; some take effect when the page is loaded again. "Delete this site's data" asks first, then deletes that one site's cookies and storage (local and
+session storage, IndexedDB, cache storage, service workers), leaving every
+other site and the extensions' storage as they were. Tracker blocking stays
+one profile-wide level (WebView2 has no per-site switch for it); uBlock Origin
+Lite has its own per-site switch in its popup.
+
+A page never starts another application by itself. A `mailto:`, `tel:` or
+similar link the user clicked shows a question in the overlay (the scheme, the
+asking site and the whole address). "Open" counts only after a short pause
+(500 ms) since the question appeared, and anything that closes the question
+(Esc, a click elsewhere, a tab switch, a navigation, 60 s) answers "no".
+Every other `ms-` scheme is refused without a question.
+
+A page that cannot load (unknown host, no connection, refused connection,
+time-out, bad certificate) shows Taser's own error page, never
+WebView2's Edge-branded one: a title for the kind of error, a short
+explanation, the failed address as plain text and a "Try again" button.
+The address bar keeps the failed address, the error page never shows the
+lock, and Back and Forward step over it like any page. The page is written
+only into WebView2's error document (`chrome-error://`), which no site can
+load or script, and only as text. A bad certificate has no "proceed anyway".
+
+Known limits, left as they are:
+
+- A real certificate error has not been checked against the error page here;
+  the self-test checks unreachable hosts only.
+- `ms-windows-store:` is the one `ms-` scheme let through (to the same
+  question), because sites link to their Store page and it only shows a page
+  of the Store.
+- The question appears at a random spot near the middle, so a page cannot
+  place a button under "Open" beforehand. In a narrow or short window there is
+  little room around the middle and the spot hardly moves; the 500 ms pause
+  still holds.
+- WebView2's own find bar (Ctrl+F) is a separate window: whether it follows
+  the window when the window is moved has not been verified.
+

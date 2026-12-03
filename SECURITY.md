@@ -20,5 +20,6 @@ Only the latest release gets fixes.
 - Extension packages are checked against their CRX3 signature before they
   are unpacked.
 
-The README's "Privacy", "Security indicator and external applications" and
-"Extensions" sections describe the rest.
+[docs/privacy-and-security.md](docs/privacy-and-security.md) ("Privacy",
+"Security indicator and external applications") and
+[docs/extensions.md](docs/extensions.md) describe the rest.

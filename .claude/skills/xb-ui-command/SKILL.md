@@ -64,5 +64,5 @@ description: How to add or change a UI → Rust IPC command, a strip/toolbar con
 ## Done when
 
 Clippy-clean for the Windows target (both feature sets), parse tests added,
-README updated if behaviour or a shortcut changed, selftest step added for
+spec in `docs/` (and the README shortcuts table) updated if behaviour or a shortcut changed, selftest step added for
 anything a script can drive (`xb-selftest`).

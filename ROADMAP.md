@@ -1,0 +1,180 @@
+# Roadmap
+
+This page says what Taser is working towards and why, from the 0.3.0 release onwards.
+Each theme names an outcome first; the tasks under it are candidates, not promises.
+To propose a change, open an issue and say which outcome it serves.
+
+Last reviewed: 03 Dec 2026
+
+## Principles
+
+- Light and small: one executable on the system WebView2, built with `wry` + `tao` only.
+- Private by default: no telemetry, no accounts, and nothing sent that the user did not start.
+- Keyboard first: every common action has a shortcut.
+- The pages under `docs/` are the spec: a change in behaviour changes them in the same pull request.
+- Non-commercial: no paid tier, no sponsorship, no donations.
+
+## Now (0.3.x)
+
+Patch releases. About eight small pull requests, so the work fits next to school.
+
+### Users can trust the file they download
+
+**Outcome:** a user can check that `taser-setup.exe` was built from this repository by its release workflow, and the release job cannot be misused by the build steps it runs.
+
+**We will know when:**
+- `gh attestation verify taser-setup.exe --repo UtkukaanSCK/Taser-Browser` passes for the next release, and the README says how to run it.
+- In `release.yml`, only the job that publishes the draft has `contents: write`, and no build step runs inside it.
+- The link in `SECURITY.md` opens a working private report form.
+
+**Candidate work:**
+- [ ] In one pull request: split `release.yml` into a build job (`contents: read`, `persist-credentials: false`) and a release job that only uploads, and add `actions/attest-build-provenance` for `taser-setup.exe` and `taser.exe`.
+- [ ] Turn on private vulnerability reporting in the repository settings (a setting, not a pull request).
+- [ ] Start `cmd` by its full system path in `installer/src/uninstall.rs:74`.
+- [ ] Check Setup's imports with `dumpbin /imports` for DLL search-order planting from the Downloads folder; if it applies, link with `/DEPENDENTLOADFLAG:0x800` and call `SetDefaultDllDirectories` (to investigate).
+
+### A broken change fails on the pull request
+
+**Outcome:** a pull request shows whether the release build and Setup still build, and whether the code is formatted, before anyone merges it.
+
+**We will know when:**
+- Every pull request has a green or red check for the release build of Taser and Setup, with `taser-setup.exe` attached as a workflow artifact.
+- CI fails on unformatted Rust, on line-ending changes, and on a `ui/dist/app.css` that does not match `ui/input.css`.
+
+**Candidate work:**
+- [ ] Build `cargo build --release` and Setup in `ci.yml` on every pull request, as the release workflow does.
+- [ ] Add `.gitattributes` with fixed line endings, run `cargo fmt` once, then add `cargo fmt --check` to CI. Merge this when few other pull requests are open, since it touches many lines.
+- [ ] Rebuild `ui/dist/app.css` in CI and fail on a diff, like the existing `THIRD-PARTY-NOTICES.txt` check.
+
+### The docs match the browser
+
+**Outcome:** a new user or contributor reads docs that agree with the code and can see what Taser looks like.
+
+**We will know when:**
+- The binary size in the README and the timing table in `docs/development.md` agree with each other and with the released exe.
+- No file in the repository still calls the project "X-Browser".
+- `src/webstore.rs` and `src/overlay.rs` contain no Turkish strings.
+- The README shows at least one screenshot of the real window.
+
+**Candidate work:**
+- [ ] Fix the docs drift above in one pull request: the 1.84 MB size in the README against 1,656,832 B in the timing table, the old project name wherever it remains, the two Turkish strings.
+- [ ] Add light and dark screenshots of the main window, with tabs and the overlay open.
+- [ ] Create a label set (`docs`, `security`, `good first issue`, `roadmap`, next to the existing `bug` and `enhancement`) and open one issue per unchecked task on this page.
+
+## Next (0.4)
+
+### Users hear about a new version without watching GitHub
+
+**Outcome:** a user on an old version learns that a newer one exists and can install it in one step.
+
+**We will know when:**
+- With an older version installed, Taser says that a newer release exists within a day of it being published.
+- The check can be turned off in Settings, and `docs/privacy-and-security.md` names the one request it makes.
+
+**Candidate work:**
+- [ ] Ask the GitHub releases API for the latest tag at most once a day, with a setting to turn it off.
+- [ ] Show the new version and its CHANGELOG section; "Update" downloads `taser-setup.exe` and runs it, since Setup already updates in place.
+- [ ] Check the download's SHA-256 against `SHA256SUMS.txt` before running it; checking the provenance attestation too is to investigate.
+
+### Tabs, overlay and extension install are tested on every pull request
+
+**Outcome:** a change that breaks tabs, the overlay or installing an extension fails on the pull request, not on the founder's PC during release prep.
+
+**We will know when:**
+- CI runs a self-test suite on a Windows runner for every pull request, and it passes three runs in a row on `master`.
+- That suite makes no request to a live host.
+
+**Candidate work:**
+- [ ] Replace fixed sleeps in `src/selftest.rs` with waits on the event the step expects.
+- [ ] Map test hosts to a local server with `--host-resolver-rules`, as the v0.3 design spike did.
+- [ ] Split the self-test into suites (tabs, overlay, extensions, settings) so CI can run the fast ones.
+- [ ] Find out whether a hosted Windows runner can show the WebView2 windows the self-test needs (to investigate).
+
+### A crash leaves something to attach to a bug report
+
+**Outcome:** after a crash, a user can find a local log and attach it to an issue. Nothing is uploaded.
+
+**We will know when:**
+- A forced panic in a release build leaves a log file in the profile folder with the panic message.
+- The bug report template asks for that file and says where it is.
+
+**Candidate work:**
+- [ ] Write log lines to a size-capped file in `%LOCALAPPDATA%\Taser` as well as stderr.
+- [ ] Add a panic hook that writes the message and location before `panic = "abort"` ends the process.
+- [ ] Keep URLs and page titles out of the log by default.
+
+### Builds and dependencies are checked, not trusted
+
+**Outcome:** a known-vulnerable or wrongly licensed dependency, or a toolchain change, fails CI instead of reaching a release.
+
+**We will know when:**
+- `cargo deny check` runs in CI for advisories, licences and sources.
+- `rust-toolchain.toml` pins the toolchain, and a CI job builds with the `rust-version` in `Cargo.toml`.
+- Dependabot opens grouped weekly pull requests for Cargo and GitHub Actions.
+
+**Candidate work:**
+- [ ] Add `deny.toml` and a `cargo-deny` step.
+- [ ] Add `rust-toolchain.toml` and an MSRV job.
+- [ ] Add `.github/dependabot.yml` for `cargo` and `github-actions`, grouped and weekly so it does not flood the queue.
+
+## Later
+
+Ordered by how many users a theme reaches, how sure we are it is wanted, and how much work it takes for one developer.
+
+### 0.5: More people can use Taser
+
+**Outcome:** Turkish speakers and screen reader users can use Taser without help. Turkish comes first because the founder speaks it and can check every string.
+
+**We will know when:**
+- Every item in the accessibility part of the manual checklist is ticked, with Narrator.
+- With Turkish chosen, no English text is left in the strip, overlay, Settings or Setup.
+
+**Candidate work:**
+- [ ] Go through the manual checklist with Narrator and fix what fails.
+- [ ] Move UI strings into one table per language; English stays the default. This changes the "everything is English" rule for UI text only.
+- [ ] Add Turkish.
+
+### 0.5: Everyday browsing gaps close
+
+**Outcome:** users stop switching to another browser for the common jobs Taser does only partly today.
+
+**We will know when:**
+- An imported bookmark file keeps its folders.
+- A user can open a private window and search open tabs from the keyboard.
+
+**Candidate work:**
+- [ ] Keep bookmark folders on import and export.
+- [ ] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
+- [ ] Tab search from the address bar.
+- [ ] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
+
+### Later: Wider reach and safer native code
+
+**Outcome:** Taser installs on more Windows PCs without a warning, and its unsafe code is explained and tested.
+
+**We will know when:**
+- SmartScreen does not warn on a fresh download.
+- Every non-test `unsafe` block in `src/native/` has a SAFETY comment, and each file there has tests.
+
+**Candidate work:**
+- [ ] Apply for free OSS code signing, for example SignPath Foundation (to investigate).
+- [ ] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
+- [ ] A Windows on ARM build (to investigate).
+- [ ] SAFETY comments and tests for `src/native/`.
+- [ ] Multiple windows (to investigate).
+
+## Not planned
+
+- A bundled Chromium or any engine other than the system WebView.
+- Telemetry, analytics or crash upload.
+- Accounts or sync.
+- A built-in password manager.
+- DevTools in release builds: they would expose the UI webview's IPC.
+- macOS or Linux builds for now: the crate is Windows-only.
+- A paid tier, sponsorship or donations.
+
+## How this roadmap changes
+
+- Anyone can propose a change with a feature request that says which outcome it serves.
+- The roadmap is reviewed at each minor release, and "Last reviewed" changes then.
+- A task is ticked when its pull request merges; a theme leaves the page when its "We will know when" checks pass.
