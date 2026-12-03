@@ -5,6 +5,13 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Fixed
+
+- `taser.exe` and `taser-setup.exe` carry the C runtime inside them. Before,
+  they needed `VCRUNTIME140.dll` from the Visual C++ Redistributable, which
+  a clean Windows does not have, and Windows does not start an exe whose
+  DLL is missing. `taser.exe` is 119,808 bytes larger.
+
 ### Security
 
 - The uninstaller starts `cmd.exe` and `PING.EXE` from the Windows system
