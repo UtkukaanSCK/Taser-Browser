@@ -64,11 +64,16 @@ after a dependency change, run `python -X utf8 build/make_notices.py`.
 2. Run the checks above and the in-app self-test (below), and go through the
    current `docs/v0.*-manual-checklist.md` on a Windows PC.
 3. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
-   `.github/workflows/release.yml` checks the tag against `Cargo.toml`,
-   builds Taser and then Setup around it on a clean runner, and makes a
-   **draft** release with `taser-setup.exe`, `SHA256SUMS.txt`,
+   `.github/workflows/release.yml` runs two jobs. `build` checks the tag
+   against `Cargo.toml`, runs the tests and builds Taser and then Setup
+   around it on a clean Windows runner, with read access to the repository
+   only. `release` runs none of the repository's code: it signs a
+   provenance attestation for `taser-setup.exe` and `taser.exe`, and makes
+   a **draft** release with `taser-setup.exe`, `SHA256SUMS.txt`,
    `THIRD-PARTY-NOTICES.txt` and that CHANGELOG section.
-4. Try the draft's `taser-setup.exe`, then press "Publish release".
+4. Try the draft's `taser-setup.exe`, check it with `gh attestation verify
+   taser-setup.exe --repo UtkukaanSCK/Taser-Browser`, then press "Publish
+   release".
 
 ### Setup's self-test install
 

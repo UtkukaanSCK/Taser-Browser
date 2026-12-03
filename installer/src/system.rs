@@ -36,6 +36,16 @@ pub const REG_BASE: &str = r"Software\TaserSelftest\Software";
 #[cfg(feature = "selftest")]
 pub const SELFTEST_ROOT: &str = r"Software\TaserSelftest";
 
+/// DLLs loaded by name while setup runs come from System32 only, not from
+/// the folder setup.exe sits in (usually Downloads, where a page can drop
+/// a file). The DLLs it imports are already held to System32 by the
+/// /DEPENDENTLOADFLAG link flag (installer/build.rs); this covers the ones
+/// Windows and WebView2 load later. A full path still loads as given.
+pub fn system32_dlls_only() {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories};
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
 fn os_error(e: WIN32_ERROR) -> io::Error {
     io::Error::from_raw_os_error(e.0 as i32)
 }

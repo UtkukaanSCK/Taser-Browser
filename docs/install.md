@@ -7,6 +7,10 @@ it. It needs no administrator rights: Taser goes to
 `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` next to it. Each release lists
 the file's SHA-256 in `SHA256SUMS.txt`; `certutil -hashfile
 taser-setup.exe SHA256` prints the same value for an untouched download.
+From 0.3.1 on, the release workflow also signs a provenance attestation for
+`taser-setup.exe` and for the `taser.exe` inside it; `gh attestation verify
+<file> --repo UtkukaanSCK/Taser-Browser` checks either one, the installed
+`taser.exe` included.
 
 Before it copies anything, Setup asks four pages of questions, each with
 Taser's default already picked:
@@ -37,6 +41,11 @@ skipped.
 **Not signed.** The exe carries no code-signing certificate, so Windows
 SmartScreen may say "Windows protected your PC". Choose "More info", then
 "Run anyway".
+
+**DLLs.** Setup takes the Windows DLLs it loads from System32 only: it is
+linked with `/DEPENDENTLOADFLAG:0x800` and calls `SetDefaultDllDirectories`
+first thing. A DLL that a page dropped into the Downloads folder next to
+`taser-setup.exe` is not loaded in place of a Windows one.
 
 **Uninstall.** Settings > Apps > Installed apps > Taser > Uninstall, or run
 `uninstall.exe` in the install folder. It asks first, then whether to delete

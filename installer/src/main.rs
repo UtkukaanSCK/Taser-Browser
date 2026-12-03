@@ -29,6 +29,7 @@ mod wizard;
 use cli::Mode;
 
 fn main() {
+    system::system32_dlls_only();
     std::process::exit(run());
 }
 

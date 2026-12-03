@@ -104,6 +104,14 @@ prints the same value for an untouched download:
 certutil -hashfile taser-setup.exe SHA256
 ```
 
+From 0.3.1 on, each release also carries a signed record of where the file
+was built. With the [GitHub CLI](https://cli.github.com/), this command
+checks that `taser-setup.exe` came from this repository's release workflow:
+
+```bat
+gh attestation verify taser-setup.exe --repo UtkukaanSCK/Taser-Browser
+```
+
 **Not signed.** The exe carries no code-signing certificate, so Windows
 SmartScreen may say "Windows protected your PC". Choose "More info", then
 "Run anyway".
