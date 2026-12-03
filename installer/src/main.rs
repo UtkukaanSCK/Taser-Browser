@@ -3,7 +3,7 @@
 //! questions in a small window (search engine, startup, appearance,
 //! tracker blocking, shortcuts) and writes the answers into Taser's
 //! settings.json. Installed, it copies itself as uninstall.exe, which
-//! "Installed apps" runs to remove Taser. See README "Install".
+//! "Installed apps" runs to remove Taser. See docs/install.md.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

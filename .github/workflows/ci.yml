@@ -1,6 +1,6 @@
 # Lint and unit tests on Windows for every push and pull request. The
 # in-app self-test needs a desktop and the network, so it stays a local
-# check (README "Checks").
+# check (docs/development.md "Checks").
 name: CI
 
 on:

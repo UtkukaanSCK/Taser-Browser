@@ -38,7 +38,7 @@ Never claim tests passed.
 
 ## On Windows (the user's machine)
 
-The full list from the README's "Checks" section:
+The full list from `docs/development.md` "Checks":
 
 ```bash
 cargo build
@@ -78,4 +78,5 @@ get an `@source` line in `ui/input.css`, or its classes are dropped.
 - New `ui/js/*.js` file: `include_str!` + served in `src/ui.rs`, `<script>`
   in the HTML page, `@source` in `ui/input.css`.
 - `EXPECTED_CHECKS` in `src/selftest.rs` matches the PASS lines added/removed.
-- README sections touched by the behaviour (see `xb-commit-and-docs`).
+- Spec sections in `docs/` (and the README shortcuts table) touched by the
+  behaviour (see `xb-commit-and-docs`).
