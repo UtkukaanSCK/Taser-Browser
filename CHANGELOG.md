@@ -3,6 +3,14 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
+## [Unreleased]
+
+### Security
+
+- The uninstaller starts `cmd.exe` and `PING.EXE` from the Windows system
+  folder by their full path when it deletes itself, not by a bare name
+  that Windows looks up elsewhere first.
+
 ## [0.3.0] - 2026-12-03
 
 The first public release, installed with `taser-setup.exe`.
