@@ -143,8 +143,8 @@ pub fn notify_associations_changed() {
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
-/// A known folder (Desktop, Start menu Programs) of the current user.
-#[cfg_attr(feature = "selftest", allow(dead_code))]
+/// A known folder (Desktop, Start menu Programs, System) of the current
+/// user.
 pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     let p = unsafe { SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None) }.ok()?;
     let path = unsafe { p.to_string() }.ok().map(PathBuf::from);

@@ -13,6 +13,12 @@ version's section into its GitHub release.
   repository's release workflow. The build job can no longer write to the
   repository; only the job that uploads the draft can.
 
+### Security
+
+- The uninstaller starts `cmd.exe` and `PING.EXE` from the Windows system
+  folder by their full path when it deletes itself, not by a bare name
+  that Windows looks up elsewhere first.
+
 ## [0.3.0] - 2026-12-03
 
 The first public release, installed with `taser-setup.exe`.
