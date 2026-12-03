@@ -55,7 +55,10 @@ cargo test --workspace
 their own under `HKCU\Software` and a shortcut under `%TEMP%`. GitHub
 Actions (`.github/workflows/ci.yml`) runs the same lint and tests on Windows
 for every push, and fails when `THIRD-PARTY-NOTICES.txt` is out of date:
-after a dependency change, run `python -X utf8 build/make_notices.py`.
+after a dependency change, run `python -X utf8 build/make_notices.py`. It
+then builds Taser and Setup in release as `release.yml` does, and keeps
+that `taser-setup.exe` for a week as the run's `taser-setup-<commit>`
+artifact.
 
 ### Releasing
 
