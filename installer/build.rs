@@ -92,6 +92,11 @@ fn main() {
         let path = out.join("setup.res");
         write(&path, &res);
         println!("cargo:rustc-link-arg-bins={}", path.display());
+        // Setup runs from the Downloads folder, where any page can drop a
+        // file. The DLLs it imports that are not KnownDLLs (VCRUNTIME140,
+        // dwmapi, ...) would be looked up there first: have the loader take
+        // them from System32 only (LOAD_LIBRARY_SEARCH_SYSTEM32).
+        println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     }
 }
 

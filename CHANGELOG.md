@@ -10,6 +10,9 @@ version's section into its GitHub release.
 - The uninstaller starts `cmd.exe` and `PING.EXE` from the Windows system
   folder by their full path when it deletes itself, not by a bare name
   that Windows looks up elsewhere first.
+- Setup loads the Windows DLLs it needs from System32 only. Before, a
+  file named like one of them (`dwmapi.dll`, `VCRUNTIME140.dll`, ...) in
+  the Downloads folder next to `taser-setup.exe` was loaded in its place.
 
 ## [0.3.0] - 2026-12-03
 

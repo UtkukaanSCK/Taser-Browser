@@ -38,6 +38,11 @@ skipped.
 SmartScreen may say "Windows protected your PC". Choose "More info", then
 "Run anyway".
 
+**DLLs.** Setup takes the Windows DLLs it loads from System32 only: it is
+linked with `/DEPENDENTLOADFLAG:0x800` and calls `SetDefaultDllDirectories`
+first thing. A DLL that a page dropped into the Downloads folder next to
+`taser-setup.exe` is not loaded in place of a Windows one.
+
 **Uninstall.** Settings > Apps > Installed apps > Taser > Uninstall, or run
 `uninstall.exe` in the install folder. It asks first, then whether to delete
 the browsing data in `%LOCALAPPDATA%\Taser` too (the default keeps it). The
