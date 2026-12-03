@@ -3,7 +3,7 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
-## [0.3.0] - unreleased
+## [0.3.0] - 2026-12-03
 
 The first public release, installed with `taser-setup.exe`.
 
