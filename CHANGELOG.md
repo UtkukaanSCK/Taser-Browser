@@ -5,6 +5,14 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- Each release carries a signed provenance attestation for
+  `taser-setup.exe` and `taser.exe`: `gh attestation verify taser-setup.exe
+  --repo UtkukaanSCK/Taser-Browser` checks that a download was built by this
+  repository's release workflow. The build job can no longer write to the
+  repository; only the job that uploads the draft can.
+
 ### Security
 
 - The uninstaller starts `cmd.exe` and `PING.EXE` from the Windows system

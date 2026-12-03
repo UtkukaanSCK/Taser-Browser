@@ -1,22 +1,33 @@
 # Pushing a tag vX.Y.Z builds taser-setup.exe on a clean Windows runner and
 # makes a DRAFT GitHub release with it, its SHA-256 and the third-party
 # notices. Nothing is public until someone presses "Publish release".
+#
+# Two jobs, so the code that builds never holds a token that can write:
+# `build` runs cargo, and with it every dependency's build script, with
+# read access only; `release` runs no code from the repository or its
+# dependencies. It signs a provenance attestation for taser-setup.exe and
+# taser.exe (checked with `gh attestation verify`) and uploads the draft.
 name: Release
 
 on:
   push:
     tags: ["v*"]
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Rust toolchain
         shell: bash
         run: |
@@ -40,26 +51,55 @@ jobs:
       - name: Collect release files
         shell: bash
         run: |
-          mkdir dist
-          cp target/release/taser-setup.exe dist/
-          cp THIRD-PARTY-NOTICES.txt dist/
-          cd dist && sha256sum taser-setup.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
-          ls -l
+          mkdir -p out/release
+          cp target/release/taser-setup.exe THIRD-PARTY-NOTICES.txt out/release/
+          cp target/release/taser.exe out/
+          cd out/release && sha256sum taser-setup.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+          ls -l . ..
       - name: Release notes from CHANGELOG.md
         shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          awk -v v="${{ steps.version.outputs.version }}" '
+          awk -v v="$VERSION" '
             index($0, "## [" v "]") == 1 { on = 1; next }
             on && /^## \[/ { exit }
             on { print }
-          ' CHANGELOG.md > notes.md
-          test -s notes.md || { echo "CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"; exit 1; }
-          cat notes.md
+          ' CHANGELOG.md > out/notes.md
+          test -s out/notes.md || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
+          cat out/notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the draft release
+      id-token: write # the Sigstore certificate that signs the attestation
+      attestations: write # storing the attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: Files arrived whole
+        run: cd out/release && sha256sum -c SHA256SUMS.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            out/release/taser-setup.exe
+            out/taser.exe
       - name: Draft release
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "Taser ${{ steps.version.outputs.version }}" --notes-file notes.md \
-            dist/taser-setup.exe dist/SHA256SUMS.txt dist/THIRD-PARTY-NOTICES.txt
+            --title "Taser $VERSION" --notes-file out/notes.md \
+            out/release/taser-setup.exe out/release/SHA256SUMS.txt out/release/THIRD-PARTY-NOTICES.txt
