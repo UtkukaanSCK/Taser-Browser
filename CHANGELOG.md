@@ -3,6 +3,16 @@
 What each release of Taser changed. The release workflow copies a
 version's section into its GitHub release.
 
+## [Unreleased]
+
+### Added
+
+- Each release carries a signed provenance attestation for
+  `taser-setup.exe` and `taser.exe`: `gh attestation verify taser-setup.exe
+  --repo UtkukaanSCK/Taser-Browser` checks that a download was built by this
+  repository's release workflow. The build job can no longer write to the
+  repository; only the job that uploads the draft can.
+
 ## [0.3.0] - 2026-12-03
 
 The first public release, installed with `taser-setup.exe`.

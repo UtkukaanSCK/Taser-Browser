@@ -28,7 +28,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - The link in `SECURITY.md` opens a working private report form.
 
 **Candidate work:**
-- [ ] In one pull request: split `release.yml` into a build job (`contents: read`, `persist-credentials: false`) and a release job that only uploads, and add `actions/attest-build-provenance` for `taser-setup.exe` and `taser.exe`.
+- [x] In one pull request: split `release.yml` into a build job (`contents: read`, `persist-credentials: false`) and a release job that only uploads, and add `actions/attest-build-provenance` for `taser-setup.exe` and `taser.exe`.
 - [ ] Turn on private vulnerability reporting in the repository settings (a setting, not a pull request).
 - [ ] Start `cmd` by its full system path in `installer/src/uninstall.rs:74`.
 - [ ] Check Setup's imports with `dumpbin /imports` for DLL search-order planting from the Downloads folder; if it applies, link with `/DEPENDENTLOADFLAG:0x800` and call `SetDefaultDllDirectories` (to investigate).
