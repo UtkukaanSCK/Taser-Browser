@@ -7,6 +7,10 @@ it. It needs no administrator rights: Taser goes to
 `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` next to it. Each release lists
 the file's SHA-256 in `SHA256SUMS.txt`; `certutil -hashfile
 taser-setup.exe SHA256` prints the same value for an untouched download.
+From 0.3.1 on, the release workflow also signs a provenance attestation for
+`taser-setup.exe` and for the `taser.exe` inside it; `gh attestation verify
+<file> --repo UtkukaanSCK/Taser-Browser` checks either one, the installed
+`taser.exe` included.
 
 Before it copies anything, Setup asks four pages of questions, each with
 Taser's default already picked:
