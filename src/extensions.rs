@@ -442,12 +442,24 @@ pub enum Event {
         expect: Option<Expect>,
         result: Result<ExtensionInfo, String>,
     },
-    Enabled { op: Op, id: String, on: bool, result: Result<bool, String> },
-    Removed { op: Op, id: String, result: Result<bool, String> },
+    Enabled {
+        op: Op,
+        id: String,
+        on: bool,
+        result: Result<bool, String>,
+    },
+    Removed {
+        op: Op,
+        id: String,
+        result: Result<bool, String>,
+    },
     /// The self-test's fake store result (`firstrun::fake`), kept apart from
     /// `UserEvent::StoreInstalled` so the fake never touches `webstore`.
     #[cfg_attr(not(feature = "selftest"), allow(dead_code))]
-    StoreInstalled { id: String, result: Result<String, crate::firstrun::FailureKind> },
+    StoreInstalled {
+        id: String,
+        result: Result<String, crate::firstrun::FailureKind>,
+    },
 }
 
 #[derive(Default)]
@@ -532,7 +544,8 @@ impl Extensions {
         expect: Option<&Expect>,
         now: u64,
     ) -> Result<(), Refused> {
-        let had = self.live.iter().any(|l| l.id == info.id) || self.file.items.iter().any(|e| e.id == info.id && !e.removed);
+        let had =
+            self.live.iter().any(|l| l.id == info.id) || self.file.items.iter().any(|e| e.id == info.id && !e.removed);
         if let Some(want) = expect
             && want.id() != info.id
         {
@@ -1103,7 +1116,8 @@ mod tests {
 
     #[test]
     fn reconcile_plan() {
-        let records = [entry(ID, r"C:\has"), entry(ID2, r"C:\gone"), entry("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", r"C:\has2")];
+        let records =
+            [entry(ID, r"C:\has"), entry(ID2, r"C:\gone"), entry("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", r"C:\has2")];
         let live = [info(ID), info("cccccccccccccccccccccccccccccccc"), info(BUILTIN[0]), info(BUILTIN[1])];
         let p = plan(&records, &live, |e| e.dir.starts_with(r"C:\has"));
         assert_eq!(p.keep, [ID]);
@@ -1111,7 +1125,8 @@ mod tests {
         assert_eq!(p.drop, [ID2]);
         assert_eq!(p.unknown, ["cccccccccccccccccccccccccccccccc"], "built-ins are never unknown");
         // A removed entry is neither loaded nor counts as recorded.
-        let records = [Entry { removed: true, ..entry(ID, r"C:\has") }, Entry { removed: true, ..entry(ID2, r"C:\has") }];
+        let records =
+            [Entry { removed: true, ..entry(ID, r"C:\has") }, Entry { removed: true, ..entry(ID2, r"C:\has") }];
         let p = plan(&records, &[info(ID)], |_| true);
         assert_eq!((p.keep.len(), p.readd.len(), p.drop.len()), (0, 0, 0));
         assert_eq!(p.unknown, [ID]);
@@ -1196,17 +1211,32 @@ mod tests {
         assert_eq!((x.records()[1].dir.as_str(), x.records()[1].installed), (r"C:\b", 50));
         // A re-add that came back as another id: the entry is dropped.
         let new = "cccccccccccccccccccccccccccccccc";
-        let r = x.record_added(&info(new), r"C:\a".into(), Source::Unpacked, manifest(), Some(&Expect::Readd(ID.into())), 70);
+        let r = x.record_added(
+            &info(new),
+            r"C:\a".into(),
+            Source::Unpacked,
+            manifest(),
+            Some(&Expect::Readd(ID.into())),
+            70,
+        );
         assert!(r.as_ref().is_err_and(|r| r.undo), "{r:?}");
         let ids: Vec<&str> = x.records().iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, [ID2]);
         // ... but what WebView2 had already is not taken out.
-        let r = x.record_added(&info(ID2), r"C:\a".into(), Source::Unpacked, manifest(), Some(&Expect::Readd(new.into())), 70);
+        let r = x.record_added(
+            &info(ID2),
+            r"C:\a".into(),
+            Source::Unpacked,
+            manifest(),
+            Some(&Expect::Readd(new.into())),
+            70,
+        );
         assert!(r.as_ref().is_err_and(|r| !r.undo), "{r:?}");
         // A store install that came back as another id: refused, and the
         // version recorded before keeps its entry and folder.
         let before = x.records().to_vec();
-        let r = x.record_added(&info(new), r"C:\z".into(), Source::Cws, manifest(), Some(&Expect::Install(ID2.into())), 75);
+        let r =
+            x.record_added(&info(new), r"C:\z".into(), Source::Cws, manifest(), Some(&Expect::Install(ID2.into())), 75);
         assert!(r.as_ref().is_err_and(|r| r.undo), "{r:?}");
         assert_eq!(x.records(), &before[..]);
         // Full: refused, nothing dropped to make room.
@@ -1279,7 +1309,10 @@ mod tests {
         assert_eq!(sweep(&root), 5);
         let mut left: Vec<String> = walk(&root);
         left.sort();
-        assert_eq!(left, [ID.to_string(), format!("{ID}/1.0"), format!("{ID}/1.0/.x.unpack-1-1"), format!("{ID}/1.0/manifest.json")]);
+        assert_eq!(
+            left,
+            [ID.to_string(), format!("{ID}/1.0"), format!("{ID}/1.0/.x.unpack-1-1"), format!("{ID}/1.0/manifest.json")]
+        );
         assert_eq!(sweep(&root.join("missing")), 0);
     }
 
@@ -1314,7 +1347,10 @@ mod tests {
         assert_eq!(owned_folder(root, ID, &root.join(ID2).join("1.0")), None, "another id's folder");
         assert_eq!(owned_folder(root, ID, root), None);
         assert_eq!(owned_folder(root, ID, &mine.join("1.0").join("deeper")), None);
-        assert_eq!(owned_folder(root, ID, Path::new(r"C:\data\extensions\x\..\mmbkafeccnpmgicaldnppdljpaogpjdm\1.0")), None);
+        assert_eq!(
+            owned_folder(root, ID, Path::new(r"C:\data\extensions\x\..\mmbkafeccnpmgicaldnppdljpaogpjdm\1.0")),
+            None
+        );
         assert_eq!(owned_folder(root, "../..", &root.join("..").join("..")), None);
     }
 

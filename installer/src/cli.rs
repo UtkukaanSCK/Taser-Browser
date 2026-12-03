@@ -15,8 +15,13 @@ use crate::choices::{self, ENGINES};
 pub enum Mode {
     Wizard,
     /// The search engine the command line names, if any.
-    QuietInstall { engine: Option<&'static str> },
-    Uninstall { quiet: bool, delete_data: bool },
+    QuietInstall {
+        engine: Option<&'static str>,
+    },
+    Uninstall {
+        quiet: bool,
+        delete_data: bool,
+    },
 }
 
 /// More than this many arguments is not a command line setup writes.

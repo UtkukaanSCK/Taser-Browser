@@ -61,8 +61,12 @@ mod imp {
                     args.Uri(&mut uri)?;
                     let uri = take_pwstr(uri);
                     // Empty for an opaque origin.
-                    let origin = if args.InitiatingOrigin(&mut origin).is_ok() { take_pwstr(origin) } else { String::new() };
-                    let _ = p.send_event(UserEvent::Policy(tab, Event::ExternalLaunch { uri, origin, user: user.as_bool() }));
+                    let origin =
+                        if args.InitiatingOrigin(&mut origin).is_ok() { take_pwstr(origin) } else { String::new() };
+                    let _ = p.send_event(UserEvent::Policy(
+                        tab,
+                        Event::ExternalLaunch { uri, origin, user: user.as_bool() },
+                    ));
                     Ok(())
                 })),
                 &mut token,
@@ -73,7 +77,11 @@ mod imp {
             wv.add_NavigationStarting(
                 &NavigationStartingEventHandler::create(Box::new(move |sender, args| {
                     let mut uri = PWSTR::null();
-                    let uri = if args.as_ref().is_some_and(|a| a.Uri(&mut uri).is_ok()) { take_pwstr(uri) } else { String::new() };
+                    let uri = if args.as_ref().is_some_and(|a| a.Uri(&mut uri).is_ok()) {
+                        take_pwstr(uri)
+                    } else {
+                        String::new()
+                    };
                     // The Web Store button's sentinel address (`cws`) never
                     // loads: it is cancelled here, and only a request from the
                     // committed detail page of the same id is asked about. A
@@ -188,7 +196,9 @@ mod imp {
             return false;
         }
         // "If the function succeeds, it returns a value greater than 32."
-        let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(uri), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+        let r = unsafe {
+            ShellExecuteW(None, w!("open"), &HSTRING::from(uri), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+        };
         r.0 as usize > 32
     }
 }
@@ -219,7 +229,11 @@ mod tests {
         started(&mut navs, 2, "https://other.example/".into());
         assert_eq!(navs.len(), 2, "a second navigation does not hide the first");
         started(&mut navs, 1, "https://moved.example/".into());
-        assert_eq!(navs, [(2, "https://other.example/".into()), (1, "https://moved.example/".into())], "a redirect replaces its own");
+        assert_eq!(
+            navs,
+            [(2, "https://other.example/".into()), (1, "https://moved.example/".into())],
+            "a redirect replaces its own"
+        );
         for id in 10..10 + MAX_NAVS as u64 {
             started(&mut navs, id, format!("https://n{id}.example/"));
         }

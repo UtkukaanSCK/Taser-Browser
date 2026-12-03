@@ -151,9 +151,7 @@ mod imp {
     /// Puts the webview's host window above its siblings, so it can be shown
     /// before the previous tab is hidden (hiding is the slow part).
     pub fn raise(view: &WebView) {
-        use windows::Win32::UI::WindowsAndMessaging::{
-            HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
-        };
+        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
         unsafe {
             // The controller is parented to wry's per-webview host window.
             let mut host = windows::Win32::Foundation::HWND::default();
@@ -260,8 +258,11 @@ mod imp {
         let done = Rc::new(Cell::new(Some(done)));
         let later = done.clone();
         let started = unsafe {
-            view.webview().cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>()).and_then(
-                |p| {
+            view.webview()
+                .cast::<ICoreWebView2_13>()
+                .and_then(|w| w.Profile())
+                .and_then(|p| p.cast::<ICoreWebView2Profile2>())
+                .and_then(|p| {
                     p.ClearBrowsingData(
                         kinds,
                         &ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
@@ -271,8 +272,7 @@ mod imp {
                             Ok(())
                         })),
                     )
-                },
-            )
+                })
         };
         if let Err(e) = started {
             eprintln!("taser: cannot clear browsing data: {e}");

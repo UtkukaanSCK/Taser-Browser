@@ -99,7 +99,9 @@ pub enum Effect {
     /// Close the window, nothing installed.
     Close,
     /// Close the window after an install; start Taser if `launch`.
-    Finish { launch: bool },
+    Finish {
+        launch: bool,
+    },
     OpenDefaultApps,
 }
 

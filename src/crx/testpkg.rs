@@ -7,11 +7,10 @@
 use super::*;
 use core::ffi::c_void;
 use windows::Win32::Security::Cryptography::{
-    BCRYPT_ECDSA_P256_ALG_HANDLE, BCRYPT_FLAGS, BCRYPT_KEY_HANDLE, BCRYPT_PAD_PKCS1,
-    BCRYPT_PKCS1_PADDING_INFO, BCRYPT_RSA_ALG_HANDLE, BCRYPT_SHA256_ALGORITHM, BCryptDestroyKey,
-    BCryptFinalizeKeyPair, BCryptGenerateKeyPair, BCryptSignHash, CRYPT_ENCODE_OBJECT_FLAGS,
-    CryptEncodeObjectEx, CryptExportPublicKeyInfoFromBCryptKeyHandle, X509_ASN_ENCODING,
-    X509_PUBLIC_KEY_INFO, szOID_ECC_PUBLIC_KEY, szOID_RSA_RSA,
+    BCRYPT_ECDSA_P256_ALG_HANDLE, BCRYPT_FLAGS, BCRYPT_KEY_HANDLE, BCRYPT_PAD_PKCS1, BCRYPT_PKCS1_PADDING_INFO,
+    BCRYPT_RSA_ALG_HANDLE, BCRYPT_SHA256_ALGORITHM, BCryptDestroyKey, BCryptFinalizeKeyPair, BCryptGenerateKeyPair,
+    BCryptSignHash, CRYPT_ENCODE_OBJECT_FLAGS, CryptEncodeObjectEx, CryptExportPublicKeyInfoFromBCryptKeyHandle,
+    X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO, szOID_ECC_PUBLIC_KEY, szOID_RSA_RSA,
 };
 
 // --- keys ------------------------------------------------------------------

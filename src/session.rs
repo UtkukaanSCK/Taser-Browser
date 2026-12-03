@@ -120,7 +120,8 @@ impl Stored for Session {
         let pinned = kept.iter().filter(|t| t.pinned).count();
         if kept.iter().skip(pinned).any(|t| t.pinned) {
             let was_active = kept.get(active).map(|t| t.pinned);
-            let before = kept[..active.min(kept.len())].iter().filter(|t| t.pinned == was_active.unwrap_or(false)).count();
+            let before =
+                kept[..active.min(kept.len())].iter().filter(|t| t.pinned == was_active.unwrap_or(false)).count();
             active = if was_active == Some(true) { before } else { pinned + before };
             let (mut first, rest): (Vec<_>, Vec<_>) = kept.into_iter().partition(|t| t.pinned);
             first.extend(rest);
@@ -514,18 +515,27 @@ mod tests {
         tabs.set_pinned(b, true);
         tabs.activate(a);
         let s = Session::capture(&tabs);
-        assert_eq!(s.tabs.iter().map(|t| (t.url.as_str(), t.pinned)).collect::<Vec<_>>(), [("https://b/", true), ("https://a/", false)]);
+        assert_eq!(
+            s.tabs.iter().map(|t| (t.url.as_str(), t.pinned)).collect::<Vec<_>>(),
+            [("https://b/", true), ("https://a/", false)]
+        );
         assert_eq!(s.active, 1);
         let json = serde_json::to_string(&s).unwrap();
         assert_eq!(json.matches("pinned").count(), 1, "only a pinned tab carries the field: {json}");
 
         // A hand-edited file that mixes them: pinned first, order kept
         // within each group, the active tab stays active.
-        let mut s = Session { tabs: vec![tab("https://a/"), pin("https://b/"), tab("https://c/"), pin("https://d/")], active: 2 };
+        let mut s = Session {
+            tabs: vec![tab("https://a/"), pin("https://b/"), tab("https://c/"), pin("https://d/")],
+            active: 2,
+        };
         s.sanitize();
         assert_eq!(urls(&s), ["https://b/", "https://d/", "https://a/", "https://c/"]);
         assert_eq!(s.active, 3);
-        let mut s = Session { tabs: vec![tab("https://a/"), pin("https://b/"), tab("https://c/"), pin("https://d/")], active: 3 };
+        let mut s = Session {
+            tabs: vec![tab("https://a/"), pin("https://b/"), tab("https://c/"), pin("https://d/")],
+            active: 3,
+        };
         s.sanitize();
         assert_eq!(s.active, 1);
         let mut s = Session { tabs: vec![pin("https://a/"), tab("https://b/")], active: 1 };
@@ -546,8 +556,14 @@ mod tests {
         std::fs::write(dir.join("session.json"), text).unwrap();
         let l = Store::<Session>::new(&dir).load();
         assert_eq!(l.source, crate::store::Source::File);
-        assert_eq!(urls(&l.value), ["https://f/", "https://a/", "https://b/", "https://c/", "https://d/", "https://e/"]);
-        assert_eq!(l.value.tabs.iter().map(|t| t.pinned).collect::<Vec<_>>(), [true, false, false, false, false, false]);
+        assert_eq!(
+            urls(&l.value),
+            ["https://f/", "https://a/", "https://b/", "https://c/", "https://d/", "https://e/"]
+        );
+        assert_eq!(
+            l.value.tabs.iter().map(|t| t.pinned).collect::<Vec<_>>(),
+            [true, false, false, false, false, false]
+        );
         assert_eq!(l.value.active, 1, "the active tab moved with the split");
         let _ = std::fs::remove_dir_all(&dir);
     }

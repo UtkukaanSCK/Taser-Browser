@@ -143,7 +143,8 @@ impl Rewrites {
             return Start::Go;
         }
         let mut target = nav.uri.to_string();
-        if strip && t.unstripped.as_deref() != Some(nav.uri)
+        if strip
+            && t.unstripped.as_deref() != Some(nav.uri)
             && let Some(clean) = strip_tracking(nav.uri)
         {
             t.unstripped = Some(nav.uri.to_string());
@@ -267,13 +268,21 @@ mod tests {
         let page = "https://a.example.com/x";
         assert_eq!(r.start(T, nav(HTTP_SENTINEL, page), true, true), Start::Refuse, "nothing failed yet");
         assert_eq!(r.failed(T, page, status::CERTIFICATE_IS_INVALID).as_deref(), Some("http://a.example.com/x"));
-        assert_eq!(r.start(T, nav(HTTP_SENTINEL, "https://other.example/"), true, true), Start::Refuse, "only from that page");
+        assert_eq!(
+            r.start(T, nav(HTTP_SENTINEL, "https://other.example/"), true, true),
+            Start::Refuse,
+            "only from that page"
+        );
         assert_eq!(r.start(T, nav(HTTP_SENTINEL, page), true, true), load("http://a.example.com/x"));
         assert_eq!(r.start(T, nav("http://a.example.com/x", page), true, true), Start::Go, "the host may use http now");
         assert_eq!(r.start(T, nav(HTTP_SENTINEL, page), true, true), Start::Refuse, "the offer was used up");
         assert_eq!(r.start(T, nav("http://a.example.com/other", ""), true, true), Start::Go, "for the whole host");
         assert_eq!(r.start(2, nav("http://a.example.com/", ""), true, true), Start::Go, "and in every tab");
-        assert_eq!(r.start(T, nav("http://b.example.com/", ""), true, true), load("https://b.example.com/"), "not other hosts");
+        assert_eq!(
+            r.start(T, nav("http://b.example.com/", ""), true, true),
+            load("https://b.example.com/"),
+            "not other hosts"
+        );
     }
 
     #[test]
@@ -313,7 +322,13 @@ mod tests {
     #[test]
     fn local_hosts_ports_and_settings_off_are_left_alone() {
         let mut r = Rewrites::default();
-        for u in ["http://localhost/", "http://127.0.0.1:8080/", "http://192.168.1.1/", "http://router/", "http://a.example.com:81/"] {
+        for u in [
+            "http://localhost/",
+            "http://127.0.0.1:8080/",
+            "http://192.168.1.1/",
+            "http://router/",
+            "http://a.example.com:81/",
+        ] {
             assert_eq!(r.start(T, nav(u, ""), true, true), Start::Go, "{u}");
         }
         assert_eq!(r.start(T, nav("http://a.example.com/", ""), false, true), Start::Go);
@@ -331,12 +346,23 @@ mod tests {
     #[test]
     fn tracking_is_dropped_and_combined_with_the_upgrade() {
         let mut r = Rewrites::default();
-        assert_eq!(r.start(T, nav("https://a.example/?utm_source=x&id=1", ""), true, true), load("https://a.example/?id=1"));
+        assert_eq!(
+            r.start(T, nav("https://a.example/?utm_source=x&id=1", ""), true, true),
+            load("https://a.example/?id=1")
+        );
         assert_eq!(r.start(T, nav("https://a.example/?id=1", ""), true, true), Start::Go);
         assert_eq!(r.start(T, nav("http://b.example.com/?gclid=1", ""), true, true), load("https://b.example.com/"));
         r.start(T, nav("https://b.example.com/", ""), true, true);
-        assert_eq!(r.failed(T, "https://b.example.com/", status::TIMEOUT).as_deref(), Some("http://b.example.com/"), "http, cleaned");
-        assert_eq!(r.start(T, nav("http://b.example.com/?gclid=1", ""), true, false), load("https://b.example.com/?gclid=1"), "strip off");
+        assert_eq!(
+            r.failed(T, "https://b.example.com/", status::TIMEOUT).as_deref(),
+            Some("http://b.example.com/"),
+            "http, cleaned"
+        );
+        assert_eq!(
+            r.start(T, nav("http://b.example.com/?gclid=1", ""), true, false),
+            load("https://b.example.com/?gclid=1"),
+            "strip off"
+        );
     }
 
     #[test]
@@ -346,7 +372,11 @@ mod tests {
         assert_eq!(r.start(T, nav("https://a.example/", ""), true, true), Start::Go);
         assert_eq!(r.start(T, redirect("https://a.example/?utm_source=x", ""), true, true), load("https://a.example/"));
         assert_eq!(r.start(T, nav("https://a.example/", ""), true, true), Start::Go);
-        assert_eq!(r.start(T, redirect("https://a.example/?utm_source=x", ""), true, true), Start::Go, "the server insists");
+        assert_eq!(
+            r.start(T, redirect("https://a.example/?utm_source=x", ""), true, true),
+            Start::Go,
+            "the server insists"
+        );
         // An https site sending us back to http is let through.
         let mut r = Rewrites::default();
         r.start(T, nav("http://b.example.com/", ""), true, true);
@@ -364,7 +394,11 @@ mod tests {
         }
         assert_eq!(rewrites, MAX_REWRITES);
         r.loaded(T);
-        assert_eq!(r.start(T, nav("http://c.example.com/", ""), true, true), load("https://c.example.com/"), "a load ends the chain");
+        assert_eq!(
+            r.start(T, nav("http://c.example.com/", ""), true, true),
+            load("https://c.example.com/"),
+            "a load ends the chain"
+        );
     }
 
     #[test]
