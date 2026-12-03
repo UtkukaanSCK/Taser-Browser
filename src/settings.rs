@@ -740,7 +740,10 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
     let mut status = "";
     let exit_changed = matches!(
         cmd,
-        SettingsCmd::ExitClear(_) | SettingsCmd::ExitHistory(_) | SettingsCmd::ExitCookies(_) | SettingsCmd::ExitCache(_)
+        SettingsCmd::ExitClear(_)
+            | SettingsCmd::ExitHistory(_)
+            | SettingsCmd::ExitCookies(_)
+            | SettingsCmd::ExitCache(_)
     );
     match cmd {
         SettingsCmd::Engine(e) => {

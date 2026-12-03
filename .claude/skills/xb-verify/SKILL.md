@@ -20,6 +20,7 @@ rustup target add x86_64-pc-windows-msvc
 ```
 
 ```bash
+cargo fmt --all --check   # rustfmt.toml; CI fails on unformatted Rust
 cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets
 ```
 
@@ -42,6 +43,7 @@ The full list from `docs/development.md` "Checks":
 
 ```bash
 cargo build
+cargo fmt --all --check
 cargo clippy --workspace --all-targets
 cargo clippy --workspace --all-targets --features selftest
 cargo test --workspace

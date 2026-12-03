@@ -72,10 +72,7 @@ mod imp {
     }
 
     /// The profile's extensions, as WebView2 objects (for `with_extension`).
-    fn get_all(
-        view: &WebView,
-        done: impl FnOnce(Result<Vec<ICoreWebView2BrowserExtension>, String>) + 'static,
-    ) {
+    fn get_all(view: &WebView, done: impl FnOnce(Result<Vec<ICoreWebView2BrowserExtension>, String>) + 'static) {
         let done = Once::new(done);
         let later = done.share();
         let started = profile(view).and_then(|p| unsafe {
@@ -90,7 +87,9 @@ mod imp {
                 Ok(())
             })))
         });
-        if let Err(e) = started && let Some(done) = done.take() {
+        if let Err(e) = started
+            && let Some(done) = done.take()
+        {
             done(Err(e.to_string()));
         }
     }
@@ -123,7 +122,9 @@ mod imp {
                 })),
             )
         });
-        if let Err(e) = started && let Some(done) = done.take() {
+        if let Err(e) = started
+            && let Some(done) = done.take()
+        {
             done(Err(e.to_string()));
         }
     }
@@ -165,7 +166,9 @@ mod imp {
                     })),
                 )
             };
-            if let Err(e) = started && let Some(done) = done.take() {
+            if let Err(e) = started
+                && let Some(done) = done.take()
+            {
                 done(Err(e.to_string()));
             }
         });
@@ -194,7 +197,9 @@ mod imp {
                     Ok(())
                 })))
             };
-            if let Err(e) = started && let Some(done) = done.take() {
+            if let Err(e) = started
+                && let Some(done) = done.take()
+            {
                 done(Err(e.to_string()));
             }
         });

@@ -294,7 +294,8 @@ impl Bookmarks {
     /// address, or the file is full.
     pub fn add(&mut self, url: &str, title: &str) -> bool {
         self.ensure_loaded();
-        let Some(b) = clean(Bookmark { url: url.into(), title: title.into(), added: history::now_secs() }, history::now_secs())
+        let Some(b) =
+            clean(Bookmark { url: url.into(), title: title.into(), added: history::now_secs() }, history::now_secs())
         else {
             return false;
         };
@@ -434,19 +435,32 @@ pub fn suggest(app: &mut App, text: &str) -> Vec<Marked> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BookmarkCmd {
     /// The star was pressed; `x`, `w`: its left edge and width.
-    Star { x: u16, w: u16 },
+    Star {
+        x: u16,
+        w: u16,
+    },
     /// The mouse went down on the star (its click follows).
     Press,
     /// The star moved or was resized.
-    Anchor { x: u16, w: u16 },
+    Anchor {
+        x: u16,
+        w: u16,
+    },
     /// The editor's Done / Enter: keep the title and close.
     Save(String),
     /// The editor's Remove.
     Remove,
     Filter(String),
     /// Row `i` of the list drawn as `serial`; `tab`: in a new tab.
-    Open { serial: u32, i: usize, tab: bool },
-    Delete { serial: u32, i: usize },
+    Open {
+        serial: u32,
+        i: usize,
+        tab: bool,
+    },
+    Delete {
+        serial: u32,
+        i: usize,
+    },
     /// The list's "Import…": pick a bookmark file and add its links.
     Import,
     /// The list's "Export…": pick where to write them all.
@@ -933,7 +947,10 @@ mod tests {
             bm("https://a.example/other", "other", 4),
             bm("https://a.example/#/inbox", "a route of the page", 5),
         ]);
-        assert_eq!(kept.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), ["first", "other", "a route of the page"]);
+        assert_eq!(
+            kept.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(),
+            ["first", "other", "a route of the page"]
+        );
     }
 
     #[test]
@@ -1152,7 +1169,15 @@ mod tests {
         fn each<'s>(&'s self, f: &mut dyn FnMut(Candidate<'s, '_>)) {
             for (url, title, count) in &self.0 {
                 let (key, tkey) = (history::url_key(url), title.to_lowercase());
-                f(Candidate { url, title, key: &key, tkey: &tkey, last: history::now_secs(), count: *count, weight: 1.0 });
+                f(Candidate {
+                    url,
+                    title,
+                    key: &key,
+                    tkey: &tkey,
+                    last: history::now_secs(),
+                    count: *count,
+                    weight: 1.0,
+                });
             }
         }
     }
@@ -1204,10 +1229,32 @@ mod tests {
         assert_eq!(p("bm-import"), bm(BookmarkCmd::Import));
         assert_eq!(p("bm-export"), bm(BookmarkCmd::Export));
         for bad in [
-            "bm-import:C:/x.html", "bm-export:C:/x.html", "bm-import:", "bm-export:1", "bm-transferred",
-            "bm-star", "bm-star:1", "bm-star:-1:2", "bm-star:1:70000", "bm-star:x:y", "bm-anchor", "bm-anchor:1:",
-            "bm-remove:1", "bm-open", "bm-open:1:2", "bm-open:1:2:x", "bm-open:1:2:", "bm-open:a:2:s", "bm-open:1:-2:s",
-            "bm-delete", "bm-delete:1", "bm-delete:1:-1", "bm-delete:1:2:3", "bm-list", "bm-", "bm-add:https://a.example/",
+            "bm-import:C:/x.html",
+            "bm-export:C:/x.html",
+            "bm-import:",
+            "bm-export:1",
+            "bm-transferred",
+            "bm-star",
+            "bm-star:1",
+            "bm-star:-1:2",
+            "bm-star:1:70000",
+            "bm-star:x:y",
+            "bm-anchor",
+            "bm-anchor:1:",
+            "bm-remove:1",
+            "bm-open",
+            "bm-open:1:2",
+            "bm-open:1:2:x",
+            "bm-open:1:2:",
+            "bm-open:a:2:s",
+            "bm-open:1:-2:s",
+            "bm-delete",
+            "bm-delete:1",
+            "bm-delete:1:-1",
+            "bm-delete:1:2:3",
+            "bm-list",
+            "bm-",
+            "bm-add:https://a.example/",
         ] {
             assert_eq!(p(bad), None, "{bad:?}");
         }

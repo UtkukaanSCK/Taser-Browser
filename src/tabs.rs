@@ -540,7 +540,10 @@ mod tests {
         t.icons_sent();
         assert!(!t.render_json().contains("icon"), "sent once");
         assert!(t.set_favicon(a, None));
-        assert!(t.render_json().contains(r#""id":1,"#) && t.render_json().contains(r#""icon":null"#), "cleared icon is sent as null");
+        assert!(
+            t.render_json().contains(r#""id":1,"#) && t.render_json().contains(r#""icon":null"#),
+            "cleared icon is sent as null"
+        );
         t.icons_sent();
         t.set_favicon(b, Some(icon.clone()));
         t.icons_sent();

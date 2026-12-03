@@ -170,7 +170,13 @@ const SHIM: &str = r#"(() => {
 /// The active content tab's address, as a JS string: empty for the blank
 /// page or a refused address (no tab an extension can act on).
 fn active_url_json(app: &App) -> String {
-    let url = app.tabs.active().and_then(|id| app.tabs.get(id)).map(|t| t.url.as_str()).filter(|u| crate::url::is_tab_url(u)).unwrap_or("");
+    let url = app
+        .tabs
+        .active()
+        .and_then(|id| app.tabs.get(id))
+        .map(|t| t.url.as_str())
+        .filter(|u| crate::url::is_tab_url(u))
+        .unwrap_or("");
     serde_json::Value::from(url).to_string()
 }
 
@@ -415,7 +421,9 @@ mod tests {
     #[test]
     fn measuring_puts_the_roots_style_back() {
         assert!(MEASURE.contains(r#"document.readyState === "loading") return null"#));
-        assert!(MEASURE.contains(r#"if (had === null) r.removeAttribute("style"); else r.setAttribute("style", had);"#));
+        assert!(
+            MEASURE.contains(r#"if (had === null) r.removeAttribute("style"); else r.setAttribute("style", had);"#)
+        );
         assert!(MEASURE.find("setAttribute").unwrap() < MEASURE.find("return [w, h]").unwrap());
     }
 

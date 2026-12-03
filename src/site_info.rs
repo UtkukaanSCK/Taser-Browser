@@ -192,7 +192,11 @@ fn same_origin(a: &str, b: &str) -> bool {
 pub fn perms_of(list: &[native::PermissionSetting], origin: &str) -> Vec<(i32, i32)> {
     let mut out: Vec<(i32, i32)> = Vec::new();
     for (kind, o, state) in list {
-        if same_origin(o, origin) && *state != DEFAULT && kind_of(*kind).is_some() && !out.iter().any(|(k, _)| k == kind) {
+        if same_origin(o, origin)
+            && *state != DEFAULT
+            && kind_of(*kind).is_some()
+            && !out.iter().any(|(k, _)| k == kind)
+        {
             out.push((*kind, *state));
         }
     }
@@ -212,7 +216,8 @@ pub struct Row {
 /// has set.
 pub fn rows(perms: &[(i32, i32)]) -> Vec<Row> {
     let state = |id| perms.iter().find(|(k, _)| *k == id).map_or(DEFAULT, |(_, s)| *s);
-    let row = |k: &Kind| Row { kind: k.id, name: k.name, state: state(k.id), default: if k.ask { "Ask" } else { "Default" } };
+    let row =
+        |k: &Kind| Row { kind: k.id, name: k.name, state: state(k.id), default: if k.ask { "Ask" } else { "Default" } };
     let mut out: Vec<Row> = KINDS.iter().map(row).collect();
     out.extend(OTHER_KINDS.iter().filter(|k| perms.iter().any(|(id, _)| *id == k.id)).map(row));
     out
@@ -441,7 +446,10 @@ mod tests {
     fn rows_offer_the_common_kinds_and_any_other_the_site_set() {
         let r = rows(&[(3, BLOCK), (12, ALLOW)]);
         let names: Vec<_> = r.iter().map(|r| r.name).collect();
-        assert_eq!(names, ["Location", "Camera", "Microphone", "Notifications", "Clipboard", "Autoplay", "Window management"]);
+        assert_eq!(
+            names,
+            ["Location", "Camera", "Microphone", "Notifications", "Clipboard", "Autoplay", "Window management"]
+        );
         assert_eq!((r[0].kind, r[0].state, r[0].default), (3, BLOCK, "Ask"));
         assert_eq!((r[1].state, r[5].default), (DEFAULT, "Default"));
         assert_eq!((r[6].kind, r[6].state), (12, ALLOW));

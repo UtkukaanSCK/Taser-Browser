@@ -136,7 +136,9 @@ fn cert_host(url: &str) -> Option<String> {
 fn is_main_navigation(request: &str, nav: &str) -> bool {
     let https = |u: &str| scheme_of(u).is_some_and(|s| s.eq_ignore_ascii_case("https"));
     let (Some(req), Some(to)) = (site_key(request), site_key(nav)) else { return false };
-    https(request) && (req == to && https(nav) || req.strip_suffix(":443").is_some_and(|h| to.strip_suffix(":80") == Some(h)) && !https(nav))
+    https(request)
+        && (req == to && https(nav)
+            || req.strip_suffix(":443").is_some_and(|h| to.strip_suffix(":80") == Some(h)) && !https(nav))
 }
 
 /// URLs a content tab never loads as its page: the UI's own host, and local
@@ -240,14 +242,21 @@ fn punycode(label: &str) -> String {
 pub fn ascii_host(url: &str) -> Cow<'_, str> {
     let Some(span) = host_span(url).filter(|s| !url[s.clone()].is_ascii()) else { return Cow::Borrowed(url) };
     let name = &url[span.clone()];
-    let host = if name.len() > 253 || name.split('.').any(|label| label.chars().count() > 63) {
-        UNSHOWN_HOST.to_string()
-    } else {
-        name.split('.')
-            .map(|label| if label.is_ascii() { label.to_string() } else { format!("xn--{}", punycode(&label.to_lowercase())) })
-            .collect::<Vec<_>>()
-            .join(".")
-    };
+    let host =
+        if name.len() > 253 || name.split('.').any(|label| label.chars().count() > 63) {
+            UNSHOWN_HOST.to_string()
+        } else {
+            name.split('.')
+                .map(|label| {
+                    if label.is_ascii() {
+                        label.to_string()
+                    } else {
+                        format!("xn--{}", punycode(&label.to_lowercase()))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(".")
+        };
     Cow::Owned(format!("{}{host}{}", &url[..span.start], &url[span.end..]))
 }
 
@@ -300,9 +309,34 @@ pub const ANSWER_DELAY: Duration = Duration::from_millis(500);
 /// A deny list on purpose: an allow list would stop every handler nobody
 /// thought of (`steam`, `spotify`, `vscode`), and each launch is still asked.
 const DENIED_SCHEMES: &[&str] = &[
-    "http", "https", "file", "javascript", "data", "vbscript", "about", "blob", "view-source", // not external
-    "shell", "search", "search-ms", "res", "mk", "its", "mhtml", "hcp", // shell and legacy handlers
-    "onenote", "onenote-cmd", "microsoft-edge", "ie.http", "jnlp", "jnlps", "afp", "disk", "disks", "nntp", "vnd.ms.radio", // fetch-and-open handlers
+    "http",
+    "https",
+    "file",
+    "javascript",
+    "data",
+    "vbscript",
+    "about",
+    "blob",
+    "view-source", // not external
+    "shell",
+    "search",
+    "search-ms",
+    "res",
+    "mk",
+    "its",
+    "mhtml",
+    "hcp", // shell and legacy handlers
+    "onenote",
+    "onenote-cmd",
+    "microsoft-edge",
+    "ie.http",
+    "jnlp",
+    "jnlps",
+    "afp",
+    "disk",
+    "disks",
+    "nntp",
+    "vnd.ms.radio", // fetch-and-open handlers
 ];
 
 /// Every `ms-` scheme is refused as well. That namespace is Windows' own:
@@ -429,7 +463,11 @@ impl ExternalLaunch {
     /// game's fast clicking) must not answer; one that comes too early
     /// starts the wait again.
     pub fn may_answer(&mut self, now: Instant) -> bool {
-        let ok = self.pending.as_ref().and_then(|p| p.guard).is_some_and(|since| now.saturating_duration_since(since) >= ANSWER_DELAY);
+        let ok = self
+            .pending
+            .as_ref()
+            .and_then(|p| p.guard)
+            .is_some_and(|since| now.saturating_duration_since(since) >= ANSWER_DELAY);
         if !ok {
             self.pressed(now);
         }
@@ -586,7 +624,9 @@ impl State {
     /// here remembers: then no https page is called secure for the rest of
     /// the run (`distrust`). A warning too many, never a lock too many.
     pub fn cert_error(&mut self, request: &str, navs: &[String]) {
-        let Some(host) = cert_host(request).filter(|_| navs.iter().any(|nav| is_main_navigation(request, nav))) else { return };
+        let Some(host) = cert_host(request).filter(|_| navs.iter().any(|nav| is_main_navigation(request, nav))) else {
+            return;
+        };
         if self.bad_cert.contains(&host) {
             return;
         }
@@ -760,7 +800,11 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
             // as long.
             return crate::overlay::tell_launch(app, &format!("xbo.launchGuard({})", ANSWER_DELAY.as_millis()));
         }
-        let done = if app.tabs.active() == Some(p.tab) { app.policy.launch.confirm(p.tab, &p.uri, now) } else { Err(Refused::Mismatch) };
+        let done = if app.tabs.active() == Some(p.tab) {
+            app.policy.launch.confirm(p.tab, &p.uri, now)
+        } else {
+            Err(Refused::Mismatch)
+        };
         if let Err(e) = done {
             // Not closed in silence: the user is told that nothing opened.
             eprintln!("taser: could not open the {} address: {e:?}", p.scheme);
@@ -811,10 +855,19 @@ mod tests {
         assert_eq!(security_of("http://127.0.0.1.example.com/", none), Security::NotSecure);
         assert_eq!(security_of("http://128.0.0.1/", none), Security::NotSecure);
         // This machine itself: no warning (and no lock either).
-        for own in ["http://localhost:8080/", "http://LOCALHOST/", "http://app.localhost/x", "http://127.0.0.1:3000/", "http://127.9.9.9/", "http://[::1]:8080/a"] {
+        for own in [
+            "http://localhost:8080/",
+            "http://LOCALHOST/",
+            "http://app.localhost/x",
+            "http://127.0.0.1:3000/",
+            "http://127.9.9.9/",
+            "http://[::1]:8080/a",
+        ] {
             assert_eq!(security_of(own, none), Security::None, "{own}");
         }
-        for internal in ["", "about:blank", "data:text/html,x", "blob:https://a.com/1", "edge://gpu", "not a url", "file:///C:/a"] {
+        for internal in
+            ["", "about:blank", "data:text/html,x", "blob:https://a.com/1", "edge://gpu", "not a url", "file:///C:/a"]
+        {
             assert_eq!(security_of(internal, none), Security::None, "{internal}");
         }
         // "https" somewhere else in the text is not the scheme.
@@ -848,7 +901,15 @@ mod tests {
         assert_eq!(site_key("https://u:p@example.com:8443?x").as_deref(), Some("example.com:8443"));
         assert_eq!(site_key("wss://example.com:/").as_deref(), Some("example.com:443"));
         assert_eq!(site_key("https://[::1]:8443/").as_deref(), Some("[::1]:8443"));
-        for none in ["", "about:blank", "mailto:a@example.com", "https://", "https://example.com:x/", "https://[::1]x/", "ftp://example.com/"] {
+        for none in [
+            "",
+            "about:blank",
+            "mailto:a@example.com",
+            "https://",
+            "https://example.com:x/",
+            "https://[::1]x/",
+            "ftp://example.com/",
+        ] {
             assert_eq!(site_key(none), None, "{none}");
             assert_eq!(cert_host(none), None, "{none}");
         }
@@ -894,7 +955,12 @@ mod tests {
         let page = "https://news.example/story";
         // An image, a script, a frame and a socket from servers with bad
         // certificates, while the page itself loaded fine.
-        for request in ["https://ads.example/a.png", "https://news.example:8443/x.js", "https://cdn.example/frame.html", "wss://news.example/live"] {
+        for request in [
+            "https://ads.example/a.png",
+            "https://news.example:8443/x.js",
+            "https://cdn.example/frame.html",
+            "wss://news.example/live",
+        ] {
             mark(&mut state, request, page);
         }
         assert!(state.bad_cert.is_empty());
@@ -973,7 +1039,14 @@ mod tests {
         assert_eq!(display("http://a@b@c.example:8080/x?y#z"), "http://c.example:8080/x?y#z");
         assert_eq!(display("http://user:pw@www.münchen.de:8080/x"), "http://www.xn--mnchen-3ya.de:8080/x");
         assert_eq!(display("https://@example.com"), "https://example.com");
-        for same in ["", "about:blank", "https://example.com/?to=a@b", "https://example.com/a@b", "mailto:a@example.com", "https://[::1]/"] {
+        for same in [
+            "",
+            "about:blank",
+            "https://example.com/?to=a@b",
+            "https://example.com/a@b",
+            "mailto:a@example.com",
+            "https://[::1]/",
+        ] {
             assert!(matches!(display(same), Cow::Borrowed(s) if s == same), "{same}");
         }
     }
@@ -1042,7 +1115,10 @@ mod tests {
         assert_eq!(launchable_scheme("mailto:someone@example.com?subject=Hi%20there").as_deref(), Some("mailto"));
         assert_eq!(launchable_scheme("TEL:+901234567").as_deref(), Some("tel"));
         assert_eq!(launchable_scheme("msteams:/l/meetup-join/1").as_deref(), Some("msteams"), "not the ms- namespace");
-        assert_eq!(launchable_scheme("ms-windows-store://pdp/?productid=9WZDNCRFJ3TJ").as_deref(), Some("ms-windows-store"));
+        assert_eq!(
+            launchable_scheme("ms-windows-store://pdp/?productid=9WZDNCRFJ3TJ").as_deref(),
+            Some("ms-windows-store")
+        );
         assert_eq!(launchable_scheme("MS-Windows-Store://home").as_deref(), Some("ms-windows-store"));
         for denied in [
             "file:///C:/Windows/System32/calc.exe",
@@ -1081,10 +1157,20 @@ mod tests {
             assert_eq!(launchable_scheme(denied), None, "{denied}");
         }
         // Not URIs: the shell would run or open these.
-        for not_uri in ["", "calc.exe", r"C:\Windows\System32\calc.exe", "c:/x", r"\\server\share\a.exe", ":x", "1a:x", "a b:x"] {
+        for not_uri in
+            ["", "calc.exe", r"C:\Windows\System32\calc.exe", "c:/x", r"\\server\share\a.exe", ":x", "1a:x", "a b:x"]
+        {
             assert_eq!(launchable_scheme(not_uri), None, "{not_uri}");
         }
-        for unsafe_text in ["mailto:a@b.c\n", "mailto:a\u{0}b", "mailto:a b", "mailto:a\"b", "mailto:a\u{7f}", "mailto:ü@b.c", "mailto:\u{202e}a"] {
+        for unsafe_text in [
+            "mailto:a@b.c\n",
+            "mailto:a\u{0}b",
+            "mailto:a b",
+            "mailto:a\"b",
+            "mailto:a\u{7f}",
+            "mailto:ü@b.c",
+            "mailto:\u{202e}a",
+        ] {
             assert_eq!(launchable_scheme(unsafe_text), None, "{unsafe_text:?}");
         }
         let at_cap = format!("mailto:{}", "a".repeat(MAX_LAUNCH_URI - 7));
@@ -1127,7 +1213,10 @@ mod tests {
         assert_eq!(launch.confirm(1, MAIL, now), Err(Refused::NoRequest));
         assert!(launch.request(1, MAIL, "https://example.com\n", now));
         let p = launch.pending(now).unwrap();
-        assert_eq!((p.tab, p.scheme.as_str(), p.uri.as_str(), p.origin.as_str()), (1, "mailto", MAIL, "https://example.com"));
+        assert_eq!(
+            (p.tab, p.scheme.as_str(), p.uri.as_str(), p.origin.as_str()),
+            (1, "mailto", MAIL, "https://example.com")
+        );
         assert!(launched().is_empty(), "asking launches nothing");
         assert_eq!(launch.confirm(1, MAIL, now), Ok(()));
         assert_eq!(launched(), [MAIL]);
@@ -1139,7 +1228,9 @@ mod tests {
     fn confirm_refuses_anything_but_the_waiting_request() {
         let now = Instant::now();
         let mut launch = recording();
-        for (tab, uri) in [(1, "mailto:other@example.com"), (1, "mailto:someone@example.com "), (1, "calc.exe"), (2, MAIL)] {
+        for (tab, uri) in
+            [(1, "mailto:other@example.com"), (1, "mailto:someone@example.com "), (1, "calc.exe"), (2, MAIL)]
+        {
             assert!(launch.request(1, MAIL, "", now));
             assert_eq!(launch.confirm(tab, uri, now), Err(Refused::Mismatch), "{tab} {uri}");
             assert!(launch.pending(now).is_none(), "a wrong answer drops the request");
@@ -1295,7 +1386,15 @@ mod tests {
         assert_eq!(UiCommand::parse("launch-cancel"), Some(UiCommand::Launch(LaunchCmd::Cancel)));
         assert_eq!(UiCommand::parse("launch-press"), Some(UiCommand::Launch(LaunchCmd::Press)));
         // Nothing the page adds is taken: not a URI, not a tab.
-        for msg in ["launch-open:mailto:other@example.com", "launch-open:", "launch-open:1", "launch-cancel:1", "launch-press:1", "launch", "launch-opens"] {
+        for msg in [
+            "launch-open:mailto:other@example.com",
+            "launch-open:",
+            "launch-open:1",
+            "launch-cancel:1",
+            "launch-press:1",
+            "launch",
+            "launch-opens",
+        ] {
             assert_eq!(UiCommand::parse(msg), None, "{msg}");
         }
     }

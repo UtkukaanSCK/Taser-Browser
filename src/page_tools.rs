@@ -564,7 +564,10 @@ mod tests {
     #[test]
     fn notice_names_the_site_and_the_way_out() {
         assert_eq!(notice_parts(false, Some("example.com")), (None, "Full screen — press F11 or Esc to exit"));
-        assert_eq!(notice_parts(true, Some("example.com")), (Some("example.com".into()), " is full screen — press Esc to exit"));
+        assert_eq!(
+            notice_parts(true, Some("example.com")),
+            (Some("example.com".into()), " is full screen — press Esc to exit")
+        );
         assert_eq!(notice_parts(true, None), (None, "This page is full screen — press Esc to exit"));
         assert_eq!(notice_parts(true, Some("")), (None, "This page is full screen — press Esc to exit"));
         // A long host keeps its end, which names the site.

@@ -29,7 +29,9 @@ mod imp {
         let mut token = 0i64;
         let p = proxy.clone();
         unsafe {
-            wv9.SetDefaultDownloadDialogCornerAlignment(COREWEBVIEW2_DEFAULT_DOWNLOAD_DIALOG_CORNER_ALIGNMENT_TOP_RIGHT)?;
+            wv9.SetDefaultDownloadDialogCornerAlignment(
+                COREWEBVIEW2_DEFAULT_DOWNLOAD_DIALOG_CORNER_ALIGNMENT_TOP_RIGHT,
+            )?;
             wv9.SetDefaultDownloadDialogMargin(MARGIN)?;
             wv4.add_DownloadStarting(
                 &DownloadStartingEventHandler::create(Box::new(move |_, args| {
@@ -50,9 +52,10 @@ mod imp {
                                     _ => return Ok(()),
                                 };
                                 let mut path = windows::core::PWSTR::null();
-                                let file = op.ResultFilePath(&mut path).ok().map(|()| {
-                                    std::path::PathBuf::from(take_pwstr(path))
-                                });
+                                let file = op
+                                    .ResultFilePath(&mut path)
+                                    .ok()
+                                    .map(|()| std::path::PathBuf::from(take_pwstr(path)));
                                 let _ = done.send_event(UserEvent::Download(Event::Finished { ok, file }));
                                 Ok(())
                             })),
@@ -74,7 +77,11 @@ mod imp {
         unsafe {
             let mut open = BOOL(0);
             let _ = wv9.IsDefaultDownloadDialogOpen(&mut open);
-            if open.as_bool() { wv9.CloseDefaultDownloadDialog().is_ok() } else { wv9.OpenDefaultDownloadDialog().is_ok() }
+            if open.as_bool() {
+                wv9.CloseDefaultDownloadDialog().is_ok()
+            } else {
+                wv9.OpenDefaultDownloadDialog().is_ok()
+            }
         }
     }
 

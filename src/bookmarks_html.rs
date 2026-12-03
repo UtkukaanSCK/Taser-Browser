@@ -62,9 +62,8 @@ pub fn parse(text: &str) -> Parsed {
             (false, "a") => {
                 let (title, end) = link_text(text, pos);
                 pos = end;
-                let kept = (depth <= MAX_DEPTH && out.items.len() < MAX_ENTRIES)
-                    .then(|| link(&tag, &title, now))
-                    .flatten();
+                let kept =
+                    (depth <= MAX_DEPTH && out.items.len() < MAX_ENTRIES).then(|| link(&tag, &title, now)).flatten();
                 match kept {
                     Some(b) => out.items.push(b),
                     None => out.dropped += 1,
@@ -273,7 +272,8 @@ fn decode(s: &str) -> String {
 }
 
 fn entity(name: &str) -> Option<char> {
-    let num = |digits: &str, radix| u32::from_str_radix(digits, radix).ok().map(|n| char::from_u32(n).unwrap_or('\u{FFFD}'));
+    let num =
+        |digits: &str, radix| u32::from_str_radix(digits, radix).ok().map(|n| char::from_u32(n).unwrap_or('\u{FFFD}'));
     match name {
         "amp" | "AMP" => Some('&'),
         "lt" | "LT" => Some('<'),
@@ -421,7 +421,10 @@ mod tests {
     #[test]
     fn reads_a_chrome_or_edge_export_flattened() {
         let p = parse(CHROME);
-        assert_eq!(urls(&p), ["https://www.example.com/", "https://news.example.org/a?x=1&y=2", "http://plain.example.net/"]);
+        assert_eq!(
+            urls(&p),
+            ["https://www.example.com/", "https://news.example.org/a?x=1&y=2", "http://plain.example.net/"]
+        );
         assert_eq!(p.items[1].title, "News & more");
         assert_eq!(p.items[0].added, 1_700_000_001);
         assert_eq!(p.dropped, 0);
@@ -507,7 +510,10 @@ mod tests {
         let p = parse(&text);
         assert_eq!(p.items.len(), MAX_ENTRIES);
         assert_eq!(p.dropped, 7);
-        assert_eq!(p.items.last().map(|b| b.url.as_str()), Some(format!("https://e.example/{}", MAX_ENTRIES - 1).as_str()));
+        assert_eq!(
+            p.items.last().map(|b| b.url.as_str()),
+            Some(format!("https://e.example/{}", MAX_ENTRIES - 1).as_str())
+        );
     }
 
     #[test]

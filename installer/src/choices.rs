@@ -188,9 +188,8 @@ mod tests {
 
     #[test]
     fn existing_settings_preselect_known_values_only() {
-        let c = Choices::default().with_settings(Some(
-            br#"{"v":1,"engine":"bing","startup":"home","appearance":"evil","tracking":7}"#,
-        ));
+        let c = Choices::default()
+            .with_settings(Some(br#"{"v":1,"engine":"bing","startup":"home","appearance":"evil","tracking":7}"#));
         assert_eq!(c.engine, "bing");
         assert_eq!(c.startup, "home", "kept, though the wizard does not offer it");
         assert_eq!(c.appearance, "system");
