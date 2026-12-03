@@ -44,7 +44,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 **Candidate work:**
 - [x] Build `cargo build --release` and Setup in `ci.yml` on every pull request, as the release workflow does.
 - [ ] Add `.gitattributes` with fixed line endings, run `cargo fmt` once, then add `cargo fmt --check` to CI. Merge this when few other pull requests are open, since it touches many lines.
-- [ ] Rebuild `ui/dist/app.css` in CI and fail on a diff, like the existing `THIRD-PARTY-NOTICES.txt` check.
+- [x] Rebuild `ui/dist/app.css` in CI and fail on a diff, like the existing `THIRD-PARTY-NOTICES.txt` check.
 
 ### The docs match the browser
 
