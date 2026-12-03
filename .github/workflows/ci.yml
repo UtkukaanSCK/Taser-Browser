@@ -1,6 +1,7 @@
-# Lint and unit tests on Windows for every push and pull request. The
-# in-app self-test needs a desktop and the network, so it stays a local
-# check (docs/development.md "Checks").
+# Lint, unit tests and the release build of Taser and Setup, on Windows for
+# every push and pull request; the built taser-setup.exe is kept as a
+# workflow artifact for a week. The in-app self-test needs a desktop and
+# the network, so it stays a local check (docs/development.md "Checks").
 name: CI
 
 on:
@@ -18,6 +19,8 @@ jobs:
       RUSTFLAGS: -D warnings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Rust toolchain
         shell: bash
         run: |
@@ -37,3 +40,19 @@ jobs:
         run: |
           python -X utf8 build/make_notices.py
           git diff --exit-code -- THIRD-PARTY-NOTICES.txt
+      # As release.yml builds them. RUSTFLAGS replaces .cargo/config.toml's
+      # flags, so the static C runtime is asked for here again.
+      - name: Release build of Taser, then Setup around it
+        shell: bash
+        env:
+          RUSTFLAGS: -D warnings -C target-feature=+crt-static
+        run: |
+          cargo build --release --locked
+          TASER_EXE="$(cygpath -w "$PWD/target/release/taser.exe")" cargo build --release --locked -p taser-setup
+          ls -l target/release/taser.exe target/release/taser-setup.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: taser-setup-${{ github.sha }}
+          path: target/release/taser-setup.exe
+          if-no-files-found: error
+          retention-days: 7
