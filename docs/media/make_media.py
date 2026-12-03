@@ -1,9 +1,9 @@
-"""Draws the README's animated SVGs into docs/media/.
+"""Draws the animated SVGs of the README and docs/development.md into docs/media/.
 
     python docs/media/make_media.py
 
 Each picture is written twice, `<name>-light.svg` and `<name>-dark.svg`, and the
-README picks one with <picture> and prefers-color-scheme. Animations are plain
+page picks one with <picture> and prefers-color-scheme. Animations are plain
 CSS inside the SVG (GitHub shows them in an <img>), honour
 prefers-reduced-motion, and use no fonts, scripts or links from outside (the
 app icon is embedded as a data: PNG).
@@ -165,7 +165,7 @@ text{{font-family:{SANS}}}
 
 
 def timing(t):
-    """ui-ready and binary size per release, from README "Startup timing"."""
+    """ui-ready and binary size per release, from docs/development.md "Startup timing"."""
     rows = [  # label, ui-ready ms, binary bytes
         ("v0.1", 308, 684_544),
         ("v0.2", 362, 1_260_032),
@@ -211,7 +211,7 @@ text{{font-family:{SANS}}}
 <text x="{s0}" y="56" font-size="20" font-weight="700" fill="{t["ink"]}">Release binary</text>
 <text x="{s0}" y="80" font-size="14" fill="{t["muted"]}">size of target/release/taser.exe</text>
 {"".join(out)}
-<text x="{x0}" y="{H - 18}" font-size="13" fill="{t["faint"]}">Release builds, scratch profile, one blank tab. v0.1 and v0.2 measured 2026-11-17, v0.3 2026-11-19. Method and every row: README "Startup timing".</text>
+<text x="{x0}" y="{H - 18}" font-size="13" fill="{t["faint"]}">Release builds, scratch profile, one blank tab. v0.1 and v0.2 measured 2026-11-17, v0.3 2026-11-19. Method and every row: docs/development.md "Startup timing".</text>
 </svg>
 """
 

@@ -37,11 +37,11 @@ All profile files live in `%LOCALAPPDATA%\X-Browser` (self-test:
 5. Tests in `settings.rs`: round trip of a full file, and the "hostile file"
    test (`{"engine":"evil",...}`) extended with a bad value for the new field
    reading as the default. Parse tests in `commands.rs`.
-6. README: the `settings.json` row in "Data files" (key, values, default),
+6. `docs/features.md`: the `settings.json` row in "Data files" (key, values, default),
    plus the section describing the feature.
 
 ## Other files
 
-Same pattern: lenient fields, caps, a hostile-input test, the README
-"Data files" row. If the change adds a new file, add it to the self-test's
+Same pattern: lenient fields, caps, a hostile-input test, the
+`docs/features.md` "Data files" row. If the change adds a new file, add it to the self-test's
 `prepare_profile` list in `src/selftest.rs` so every run starts clean.
