@@ -26,6 +26,7 @@ fn main() {
     if os != "windows" || target_env != "msvc" {
         return;
     }
+    res::require_static_crt();
     let ico = fs::read(ICON).unwrap_or_else(|e| panic!("{ICON}: {e}"));
     let license = fs::read_to_string(LICENSE).unwrap_or_else(|e| panic!("{LICENSE}: {e}"));
     let version = res::Version {

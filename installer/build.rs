@@ -81,6 +81,7 @@ fn main() {
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if os == "windows" && target_env == "msvc" {
+        res::require_static_crt();
         let license = fs::read_to_string(LICENSE).unwrap_or_else(|e| panic!("{LICENSE}: {e}"));
         let info = res::Version {
             description: "Taser Setup",
