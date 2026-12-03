@@ -35,6 +35,13 @@ cargo build --release -p taser-setup   # target/release/taser-setup.exe
 A release build of Setup with no `taser.exe` to carry warns and builds a
 Setup that refuses to install ("This setup file is damaged").
 
+Both exes carry the C runtime inside (`.cargo/config.toml` sets
+`+crt-static`), so they do not need the Visual C++ Redistributable's
+`VCRUNTIME140.dll`, which a clean Windows lacks. A `RUSTFLAGS` variable
+replaces that setting, so a release build with `RUSTFLAGS` set stops with a
+message unless it also has `-C target-feature=+crt-static`. Debug builds
+and clippy are not checked.
+
 ## Checks
 
 ```sh
@@ -243,7 +250,8 @@ The README's banner and timing chart, and the architecture picture under
 | `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | the spec (install, features, privacy and security, extensions, this page; index in `docs/README.md`), v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
 | `assets/` | app icon and the script that draws it |
-| `build.rs`, `build/res.rs` | embeds the icon, the version (Properties > Details) and, for Setup, its manifest in the exe |
+| `.cargo/config.toml` | links the C runtime into both exes (`+crt-static`) |
+| `build.rs`, `build/res.rs` | embeds the icon, the version (Properties > Details) and, for Setup, its manifest in the exe; stops a release build without `+crt-static` |
 | `build/make_notices.py`, `build/licenses/` | writes `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; licence texts two crates do not carry |
 | `THIRD-PARTY-NOTICES.txt` | licences of every crate built into the exes (generated) |
 | `CHANGELOG.md`, `SECURITY.md` | what each release changed; how to report a security problem |
