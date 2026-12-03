@@ -1,0 +1,8 @@
+# Every text file is stored and checked out with LF line endings, on Windows
+# too, so a file's bytes (and what include_str! embeds) do not depend on the
+# machine's core.autocrlf. CI fails on a file committed with CRLF.
+* text=auto eol=lf
+
+*.ico binary
+*.png binary
+*.exe binary
