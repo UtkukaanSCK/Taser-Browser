@@ -61,25 +61,41 @@ pub enum PageEvent {
     Title(String),
     Url(String),
     Loading(bool),
-    History { back: bool, forward: bool },
+    History {
+        back: bool,
+        forward: bool,
+    },
     /// The page called `window.close()` (and WebView2 allowed it).
     CloseRequested,
     /// The page's icon as a checked PNG `data:` URL (see `native::png_data_url`);
     /// None while a new document has none yet.
     Favicon(Option<String>),
-    Audio { playing: bool, muted: bool },
+    Audio {
+        playing: bool,
+        muted: bool,
+    },
     /// The tab's zoom factor changed (keys, indicator, Ctrl+wheel).
     Zoom(f64),
     /// A page element entered (true) or left element fullscreen.
     Fullscreen(bool),
     /// A navigation started; `user`: WebView2 says the user started it
     /// (a link click), as opposed to a script or redirect.
-    Navigating { nav: u64, user: bool },
+    Navigating {
+        nav: u64,
+        user: bool,
+    },
     /// Navigation `nav` was stopped for `url` to load in its place: https
     /// for http, or the address without tracking parameters (`privacy`).
-    Rewrite { url: String, nav: u64 },
+    Rewrite {
+        url: String,
+        nav: u64,
+    },
     /// Navigation `nav` completed successfully: a history entry (checked there).
-    Visited { url: String, title: String, nav: u64 },
+    Visited {
+        url: String,
+        title: String,
+        nav: u64,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -189,9 +205,8 @@ impl App {
     pub fn new(window: Window, proxy: Proxy) -> wry::Result<Self> {
         let mut context = WebContext::new(crate::store::data_dir());
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
-        let build = |context: &mut WebContext| {
-            ui::build(&window, context, &proxy, ui_rect(size), background(window.theme()))
-        };
+        let build =
+            |context: &mut WebContext| ui::build(&window, context, &proxy, ui_rect(size), background(window.theme()));
         // Right after a previous instance exits, its WebView2 browser
         // processes may still hold the profile for a moment (ERROR_BUSY).
         // Retry briefly instead of failing to start.
@@ -376,8 +391,8 @@ impl App {
                 native::attach_downloads(view, &self.proxy)?;
                 let _ = native::apply_content_settings(view, self.settings.value.autofill);
                 // Global Privacy Control: a tab without it still works.
-                if let Err(e) = native::attach_privacy(view, id)
-                    .and_then(|()| native::apply_gpc(view, id, self.settings.value.gpc))
+                if let Err(e) =
+                    native::attach_privacy(view, id).and_then(|()| native::apply_gpc(view, id, self.settings.value.gpc))
                 {
                     eprintln!("taser: tab {id}: no Global Privacy Control: {e}");
                 }
@@ -520,11 +535,7 @@ impl App {
     }
 
     pub fn focus_after_switch(&self) {
-        let blank = self
-            .tabs
-            .active()
-            .and_then(|id| self.tabs.get(id))
-            .is_some_and(|t| t.url == url::BLANK);
+        let blank = self.tabs.active().and_then(|id| self.tabs.get(id)).is_some_and(|t| t.url == url::BLANK);
         // In fullscreen the strip is hidden: focus stays with the page.
         if blank && !self.fullscreen.on() {
             self.focus_address();
@@ -566,7 +577,8 @@ impl App {
         }
         if self.dirty && self.ui_ready {
             self.dirty = false;
-            let js = format!("xb.render({},{});{};{}",
+            let js = format!(
+                "xb.render({},{});{};{}",
                 self.tabs.render_json(),
                 self.window.is_maximized(),
                 crate::policy::render_js(self),
@@ -725,7 +737,9 @@ impl App {
                 if crate::timing::quit_when_ready() {
                     self.quit = true;
                 }
-                if !self.fullscreen.on() && self.tabs.active().and_then(|id| self.tabs.get(id)).is_some_and(|t| t.url == url::BLANK) {
+                if !self.fullscreen.on()
+                    && self.tabs.active().and_then(|id| self.tabs.get(id)).is_some_and(|t| t.url == url::BLANK)
+                {
                     self.focus_address();
                 }
             }
@@ -871,7 +885,9 @@ impl App {
             }
             // (Not the Extensions page: it is about the browser, not this
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
-            PageEvent::Loading(true) if self.tabs.active() == Some(id) && self.overlay.mode != crate::overlay::Mode::Extensions => {
+            PageEvent::Loading(true)
+                if self.tabs.active() == Some(id) && self.overlay.mode != crate::overlay::Mode::Extensions =>
+            {
                 crate::overlay::dismiss(self)
             }
             _ => {}

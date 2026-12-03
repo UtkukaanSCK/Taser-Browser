@@ -112,7 +112,9 @@ mod imp {
                     let Some(args) = args else { return Ok(()) };
                     let mut uri = PWSTR::null();
                     let uri = if args.Uri(&mut uri).is_ok() { Some(take_pwstr(uri)) } else { None };
-                    if uri.is_none_or(|u| crate::policy::refuses_navigation(&u) || crate::ext_ui::refuses_extension_url(&u)) {
+                    if uri.is_none_or(|u| {
+                        crate::policy::refuses_navigation(&u) || crate::ext_ui::refuses_extension_url(&u)
+                    }) {
                         args.SetCancel(true)?;
                     }
                     Ok(())

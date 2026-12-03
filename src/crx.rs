@@ -115,8 +115,8 @@ impl From<io::Error> for CrxError {
 /// proof by this key. Chromium's publisher *test* key (6c46413b…) is
 /// deliberately not accepted.
 pub const PUBLISHER_KEY_HASH: [u8; 32] = [
-    0x61, 0xf7, 0xf2, 0xa6, 0xbf, 0xcf, 0x74, 0xcd, 0x0b, 0xc1, 0xfe, 0x24, 0x97, 0xcc, 0x9b, 0x04,
-    0x25, 0x4c, 0x65, 0x8f, 0x79, 0xf2, 0x14, 0x53, 0x92, 0x86, 0x7e, 0xa8, 0x36, 0x63, 0x67, 0xcf,
+    0x61, 0xf7, 0xf2, 0xa6, 0xbf, 0xcf, 0x74, 0xcd, 0x0b, 0xc1, 0xfe, 0x24, 0x97, 0xcc, 0x9b, 0x04, 0x25, 0x4c, 0x65,
+    0x8f, 0x79, 0xf2, 0x14, 0x53, 0x92, 0x86, 0x7e, 0xa8, 0x36, 0x63, 0x67, 0xcf,
 ];
 
 /// Which packages `verify_crx3` accepts.
@@ -189,11 +189,7 @@ impl ZipPayload<'_> {
 /// The id Chrome derives from a key hash (or a `crx_id`): the first 16
 /// bytes, each nibble written as a letter `a`–`p`.
 pub fn id_from_hash(hash: &[u8]) -> String {
-    hash.iter()
-        .take(16)
-        .flat_map(|b| [b >> 4, b & 15])
-        .map(|n| char::from(b'a' + n))
-        .collect()
+    hash.iter().take(16).flat_map(|b| [b >> 4, b & 15]).map(|n| char::from(b'a' + n)).collect()
 }
 
 /// SHA-256 through Windows CNG (also used for manifest keys, see `extensions`).
@@ -206,11 +202,7 @@ pub fn is_extension_id(id: &str) -> bool {
 
 /// Checks a CRX3 package against the extension id it was downloaded for,
 /// under `policy`.
-pub fn verify_crx3<'a>(
-    bytes: &'a [u8],
-    expected_id: &str,
-    policy: Policy,
-) -> Result<ZipPayload<'a>, CrxError> {
+pub fn verify_crx3<'a>(bytes: &'a [u8], expected_id: &str, policy: Policy) -> Result<ZipPayload<'a>, CrxError> {
     if !is_extension_id(expected_id) {
         return Err(CrxError::BadExpectedId);
     }
@@ -243,17 +235,13 @@ pub fn verify_crx3<'a>(
     if id_from_hash(&header.crx_id) != expected_id {
         return Err(CrxError::IdMismatch);
     }
-    let key_hashes = header
-        .proofs
-        .iter()
-        .map(|p| cng::sha256(&[p.key]).ok_or(CrxError::Crypto))
-        .collect::<Result<Vec<_>, _>>()?;
+    let key_hashes =
+        header.proofs.iter().map(|p| cng::sha256(&[p.key]).ok_or(CrxError::Crypto)).collect::<Result<Vec<_>, _>>()?;
     let Some(developer) = key_hashes.iter().position(|h| id_from_hash(h) == expected_id) else {
         return Err(CrxError::NoDeveloperProof);
     };
     let signed_len = (header.signed_data.len() as u32).to_le_bytes();
-    let digest = cng::sha256(&[SIGNED_CONTEXT, &signed_len, header.signed_data, zip])
-        .ok_or(CrxError::Crypto)?;
+    let digest = cng::sha256(&[SIGNED_CONTEXT, &signed_len, header.signed_data, zip]).ok_or(CrxError::Crypto)?;
     // Like Chromium: every proof must hold, not just the developer's.
     for p in &header.proofs {
         cng::verify(p.alg, p.key, p.sig, &digest, policy.min_rsa_bits())?;
@@ -261,12 +249,7 @@ pub fn verify_crx3<'a>(
     if policy == Policy::WebStore && !key_hashes.contains(&PUBLISHER_KEY_HASH) {
         return Err(CrxError::RequiredProofMissing);
     }
-    Ok(ZipPayload {
-        zip,
-        id: expected_id.to_owned(),
-        key_hashes,
-        developer_key: header.proofs[developer].key,
-    })
+    Ok(ZipPayload { zip, id: expected_id.to_owned(), key_hashes, developer_key: header.proofs[developer].key })
 }
 
 fn le16(b: &[u8], at: usize) -> u16 {
@@ -455,8 +438,7 @@ fn parse_signed_data(buf: &[u8]) -> Result<[u8; 16], CrxError> {
             return Err(CrxError::BadHeader("crx id repeated"));
         }
     }
-    id.and_then(|b| <[u8; 16]>::try_from(b).ok())
-        .ok_or(CrxError::BadHeader("crx id missing or not 16 bytes"))
+    id.and_then(|b| <[u8; 16]>::try_from(b).ok()).ok_or(CrxError::BadHeader("crx id missing or not 16 bytes"))
 }
 
 /// A DER `ECDSA-Sig-Value` (SEQUENCE { INTEGER r, INTEGER s }), as CRX and
@@ -505,11 +487,10 @@ mod cng {
     use super::{Alg, CrxError, ecdsa_der_to_raw};
     use core::ffi::c_void;
     use windows::Win32::Security::Cryptography::{
-        BCRYPT_FLAGS, BCRYPT_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_KEY_HANDLE, BCRYPT_KEY_STRENGTH,
-        BCRYPT_PAD_PKCS1, BCRYPT_PKCS1_PADDING_INFO, BCRYPT_SHA256_ALG_HANDLE,
-        BCRYPT_SHA256_ALGORITHM, BCryptCreateHash, BCryptDestroyHash, BCryptDestroyKey,
-        BCryptFinishHash, BCryptGetProperty, BCryptHashData, BCryptVerifySignature,
-        CERT_PUBLIC_KEY_INFO, CRYPT_IMPORT_PUBLIC_KEY_FLAGS, CryptDecodeObjectEx,
+        BCRYPT_FLAGS, BCRYPT_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_KEY_HANDLE, BCRYPT_KEY_STRENGTH, BCRYPT_PAD_PKCS1,
+        BCRYPT_PKCS1_PADDING_INFO, BCRYPT_SHA256_ALG_HANDLE, BCRYPT_SHA256_ALGORITHM, BCryptCreateHash,
+        BCryptDestroyHash, BCryptDestroyKey, BCryptFinishHash, BCryptGetProperty, BCryptHashData,
+        BCryptVerifySignature, CERT_PUBLIC_KEY_INFO, CRYPT_IMPORT_PUBLIC_KEY_FLAGS, CryptDecodeObjectEx,
         CryptImportPublicKeyInfoEx2, X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO,
     };
 
@@ -531,8 +512,7 @@ mod cng {
             if BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &mut h, None, None, 0).is_err() {
                 return None;
             }
-            let ok = parts.iter().all(|p| BCryptHashData(h, p, 0).is_ok())
-                && BCryptFinishHash(h, &mut out, 0).is_ok();
+            let ok = parts.iter().all(|p| BCryptHashData(h, p, 0).is_ok()) && BCryptFinishHash(h, &mut out, 0).is_ok();
             let _ = BCryptDestroyHash(h);
             ok.then_some(out)
         }
@@ -557,8 +537,7 @@ mod cng {
         // pointers point into `buf`.
         unsafe {
             let mut len = 0u32;
-            CryptDecodeObjectEx(X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO, spki, 0, None, None, &mut len)
-                .ok()?;
+            CryptDecodeObjectEx(X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO, spki, 0, None, None, &mut len).ok()?;
             let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
             CryptDecodeObjectEx(
                 X509_ASN_ENCODING,
@@ -583,9 +562,7 @@ mod cng {
                 Alg::Rsa if oid == OID_RSA => {}
                 Alg::EcdsaP256 if oid == OID_EC => {
                     let p = &info.Algorithm.Parameters;
-                    if p.pbData.is_null()
-                        || std::slice::from_raw_parts(p.pbData, p.cbData as usize) != P256_PARAMS
-                    {
+                    if p.pbData.is_null() || std::slice::from_raw_parts(p.pbData, p.cbData as usize) != P256_PARAMS {
                         return None;
                     }
                 }
@@ -597,8 +574,7 @@ mod cng {
             let key = Key(h);
             let mut bits = [0u8; 4];
             let mut got = 0u32;
-            if BCryptGetProperty(BCRYPT_HANDLE(key.0.0), BCRYPT_KEY_STRENGTH, Some(&mut bits), &mut got, 0)
-                .is_err()
+            if BCryptGetProperty(BCRYPT_HANDLE(key.0.0), BCRYPT_KEY_STRENGTH, Some(&mut bits), &mut got, 0).is_err()
                 || got != 4
             {
                 return None;
@@ -613,13 +589,7 @@ mod cng {
     }
 
     /// One proof: `sig` by `spki` over the message whose SHA-256 is `digest`.
-    pub fn verify(
-        alg: Alg,
-        spki: &[u8],
-        sig: &[u8],
-        digest: &[u8; 32],
-        min_rsa_bits: u32,
-    ) -> Result<(), CrxError> {
+    pub fn verify(alg: Alg, spki: &[u8], sig: &[u8], digest: &[u8; 32], min_rsa_bits: u32) -> Result<(), CrxError> {
         let key = import(spki, alg, min_rsa_bits).ok_or(CrxError::BadKey)?;
         // SAFETY: the key handle is alive (`key`), the padding info and its
         // static algorithm name outlive the call.
@@ -627,14 +597,8 @@ mod cng {
             match alg {
                 Alg::Rsa => {
                     let pad = BCRYPT_PKCS1_PADDING_INFO { pszAlgId: BCRYPT_SHA256_ALGORITHM };
-                    BCryptVerifySignature(
-                        key.0,
-                        Some((&raw const pad).cast::<c_void>()),
-                        digest,
-                        sig,
-                        BCRYPT_PAD_PKCS1,
-                    )
-                    .is_ok()
+                    BCryptVerifySignature(key.0, Some((&raw const pad).cast::<c_void>()), digest, sig, BCRYPT_PAD_PKCS1)
+                        .is_ok()
                 }
                 Alg::EcdsaP256 => match ecdsa_der_to_raw(sig, 32) {
                     Some(raw) => BCryptVerifySignature(key.0, None, digest, &raw, BCRYPT_FLAGS(0)).is_ok(),
@@ -763,9 +727,7 @@ fn read_zip(zip: &[u8]) -> Result<Vec<ZipEntry<'_>>, CrxError> {
         // `local + LOCAL_LEN <= cd_start` above, so only the data sizes can
         // overflow here.
         let data_start = (local + LOCAL_LEN).checked_add(lname_len + lextra_len);
-        let Some((data_start, data_end)) =
-            data_start.and_then(|s| Some((s, s.checked_add(csize as usize)?)))
-        else {
+        let Some((data_start, data_end)) = data_start.and_then(|s| Some((s, s.checked_add(csize as usize)?))) else {
             return Err(CrxError::BadZip("entry data out of range"));
         };
         if data_end > cd_start {
@@ -812,8 +774,7 @@ fn is_link_or_special(made_by_os: u8, attrs: u32) -> bool {
     const S_IFDIR: u32 = 0o040_000;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     let kind = (attrs >> 16) & S_IFMT;
-    (made_by_os == UNIX && kind != 0 && kind != S_IFREG && kind != S_IFDIR)
-        || attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    (made_by_os == UNIX && kind != 0 && kind != S_IFREG && kind != S_IFDIR) || attrs & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 /// A zip entry name as a safe relative path: `(path, is_folder)`.
@@ -879,9 +840,7 @@ fn is_reserved_name(part: &str) -> bool {
 fn is_short_name_alias(part: &str) -> bool {
     let mut chars = part.chars();
     let head = chars.by_ref().take_while(|&c| c != '~').count();
-    (1..=6).contains(&head)
-        && part.chars().nth(head) == Some('~')
-        && chars.next().is_some_and(|c| c.is_ascii_digit())
+    (1..=6).contains(&head) && part.chars().nth(head) == Some('~') && chars.next().is_some_and(|c| c.is_ascii_digit())
 }
 
 /// Windows folders are case-insensitive: two names that differ only in case,

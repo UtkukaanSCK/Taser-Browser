@@ -325,13 +325,37 @@ mod tests {
         assert_eq!(StripCmd::parse("tab-menu", "12:65535"), Some(StripCmd::Menu { id: 12, x: 65535 }));
         assert_eq!(StripCmd::parse("tab-close", "12"), Some(StripCmd::Close(12)));
         for (name, arg) in [
-            ("move", ""), ("move", "3"), ("move", "3:"), ("move", ":1"), ("move", "3:-1"),
-            ("move", "3:65536"), ("move", "3:1:2"), ("move", "x:1"), ("move", "3:1.0"),
-            ("mute", ""), ("mute", "-1"), ("mute", "1:2"), ("mute", "a"), ("other", "1"),
-            ("pin", ""), ("pin", "-1"), ("pin", "1:2"), ("pin", "a"), ("pin", "99999999999999999999999"),
-            ("tab-menu", ""), ("tab-menu", "1"), ("tab-menu", "1:"), ("tab-menu", ":1"), ("tab-menu", "1:-5"),
-            ("tab-menu", "1:65536"), ("tab-menu", "1:2:3"), ("tab-menu", "1:2.5"),
-            ("tab-close", ""), ("tab-close", "-1"), ("tab-close", "1:2"), ("tab-close", "a"),
+            ("move", ""),
+            ("move", "3"),
+            ("move", "3:"),
+            ("move", ":1"),
+            ("move", "3:-1"),
+            ("move", "3:65536"),
+            ("move", "3:1:2"),
+            ("move", "x:1"),
+            ("move", "3:1.0"),
+            ("mute", ""),
+            ("mute", "-1"),
+            ("mute", "1:2"),
+            ("mute", "a"),
+            ("other", "1"),
+            ("pin", ""),
+            ("pin", "-1"),
+            ("pin", "1:2"),
+            ("pin", "a"),
+            ("pin", "99999999999999999999999"),
+            ("tab-menu", ""),
+            ("tab-menu", "1"),
+            ("tab-menu", "1:"),
+            ("tab-menu", ":1"),
+            ("tab-menu", "1:-5"),
+            ("tab-menu", "1:65536"),
+            ("tab-menu", "1:2:3"),
+            ("tab-menu", "1:2.5"),
+            ("tab-close", ""),
+            ("tab-close", "-1"),
+            ("tab-close", "1:2"),
+            ("tab-close", "a"),
         ] {
             assert_eq!(StripCmd::parse(name, arg), None, "{name}:{arg}");
         }
@@ -419,8 +443,16 @@ mod tests {
         let size = |w, h| tao::dpi::LogicalSize::new(w, h);
         assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 2)), (100.0, 36.0, 232.0, 72.0));
         assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 1)), (100.0, 36.0, 232.0, 40.0));
-        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 1190.0, 2)), (960.0, 36.0, 232.0, 72.0), "pulled in from the right edge");
-        assert_eq!(parts(menu_rect(size(200.0, 800.0), 50.0, 2)), (8.0, 36.0, 184.0, 72.0), "narrow window: 8px each side");
+        assert_eq!(
+            parts(menu_rect(size(1200.0, 800.0), 1190.0, 2)),
+            (960.0, 36.0, 232.0, 72.0),
+            "pulled in from the right edge"
+        );
+        assert_eq!(
+            parts(menu_rect(size(200.0, 800.0), 50.0, 2)),
+            (8.0, 36.0, 184.0, 72.0),
+            "narrow window: 8px each side"
+        );
         assert_eq!(parts(menu_rect(size(1200.0, 90.0), 0.0, 2)), (0.0, 36.0, 232.0, 46.0), "short window");
     }
 

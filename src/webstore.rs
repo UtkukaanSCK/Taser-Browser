@@ -156,7 +156,11 @@ impl LastError {
     pub fn new(id: &str, message: &str, at: u64) -> Option<Self> {
         let message: String = message.chars().filter(|c| !c.is_control()).take(MAX_ERROR_TEXT).collect();
         let message = message.trim();
-        (crx::is_extension_id(id) && !message.is_empty()).then(|| Self { id: id.to_owned(), message: message.to_owned(), at })
+        (crx::is_extension_id(id) && !message.is_empty()).then(|| Self {
+            id: id.to_owned(),
+            message: message.to_owned(),
+            at,
+        })
     }
 
     /// Reads the field leniently: anything but a valid record (a wrong type,
@@ -164,9 +168,11 @@ impl LastError {
     /// the rest of the file.
     pub fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Self>, D::Error> {
         let v = serde_json::Value::deserialize(d)?;
-        let (Some(id), Some(message), Some(at)) =
-            (v.get("id").and_then(|x| x.as_str()), v.get("message").and_then(|x| x.as_str()), v.get("at").and_then(|x| x.as_u64()))
-        else {
+        let (Some(id), Some(message), Some(at)) = (
+            v.get("id").and_then(|x| x.as_str()),
+            v.get("message").and_then(|x| x.as_str()),
+            v.get("at").and_then(|x| x.as_u64()),
+        ) else {
             return Ok(None);
         };
         Ok(Self::new(id, message, at))
@@ -202,10 +208,18 @@ pub struct Unpacked {
 /// The workers' answers, delivered as `UserEvent::Store`.
 #[derive(Debug)]
 pub enum Event {
-    Fetched { serial: u64, result: Result<Fetched, Failure> },
-    Unpacked { serial: u64, result: Result<Unpacked, Failure> },
+    Fetched {
+        serial: u64,
+        result: Result<Fetched, Failure>,
+    },
+    Unpacked {
+        serial: u64,
+        result: Result<Unpacked, Failure>,
+    },
     /// The update check's answer (`check_updates`).
-    Checked { result: Result<Vec<cws::Update>, Failure> },
+    Checked {
+        result: Result<Vec<cws::Update>, Failure>,
+    },
 }
 
 /// Where a job's package comes from.
@@ -222,10 +236,21 @@ enum Source {
 enum Stage {
     Fetching,
     /// The question is up (or on its way). `bytes`: None for a removal.
-    Asking { bytes: Option<Vec<u8>>, info: Info },
-    Unpacking { info: Info },
-    Adding { op: crate::extensions::Op, unpacked: Unpacked, info: Info },
-    Removing { op: crate::extensions::Op },
+    Asking {
+        bytes: Option<Vec<u8>>,
+        info: Info,
+    },
+    Unpacking {
+        info: Info,
+    },
+    Adding {
+        op: crate::extensions::Op,
+        unpacked: Unpacked,
+        info: Info,
+    },
+    Removing {
+        op: crate::extensions::Op,
+    },
 }
 
 #[derive(Debug)]
@@ -356,7 +381,9 @@ fn recorded_dir(app: &App, id: &str) -> Option<PathBuf> {
 }
 
 fn start_job(app: &mut App, id: &str, confirm: bool, tab: Option<TabId>, source: Source) {
-    let refused = if app.webstore.job.is_some() || app.webstore.fetching.load(std::sync::atomic::Ordering::Relaxed) >= MAX_FETCHES {
+    let refused = if app.webstore.job.is_some()
+        || app.webstore.fetching.load(std::sync::atomic::Ordering::Relaxed) >= MAX_FETCHES
+    {
         Some(Failure::Busy)
     } else if !crx::is_extension_id(id) || crate::extensions::is_builtin(id) {
         Some(Failure::BadId)
@@ -465,7 +492,14 @@ fn has(app: &App, id: &str) -> bool {
 /// `installed` is the folder of the version installed now, whose manifest
 /// the new one's permissions are compared with. `cancel`: the job's flag,
 /// set once it ends; the download then stops at its next read.
-fn fetch(id: &str, prodversion: &str, source: &Source, installed: Option<&Path>, policy: Policy, cancel: Arc<AtomicBool>) -> Result<Fetched, Failure> {
+fn fetch(
+    id: &str,
+    prodversion: &str,
+    source: &Source,
+    installed: Option<&Path>,
+    policy: Policy,
+    cancel: Arc<AtomicBool>,
+) -> Result<Fetched, Failure> {
     let (url, max_body) = match source {
         Source::Store => (cws::crx_url(id, prodversion).ok_or(Failure::BadId)?, crx::MAX_CRX_BYTES),
         Source::Update { codebase, size, .. } => (codebase.clone(), body_cap(*size)),
@@ -486,7 +520,13 @@ fn fetch(id: &str, prodversion: &str, source: &Source, installed: Option<&Path>,
 /// offered. `installed_manifest`: the manifest of the version installed
 /// now; when it cannot be read, the update counts as widening, and the
 /// question lists every permission instead of only the new ones.
-fn verify_update(bytes: Vec<u8>, id: &str, source: &Source, installed_manifest: Option<&[u8]>, policy: Policy) -> Result<Fetched, Failure> {
+fn verify_update(
+    bytes: Vec<u8>,
+    id: &str,
+    source: &Source,
+    installed_manifest: Option<&[u8]>,
+    policy: Policy,
+) -> Result<Fetched, Failure> {
     let Source::Update { sha256, version, size, .. } = source else {
         let (info, _) = read_package(&bytes, id, policy)?;
         return Ok(Fetched { bytes, info, widened: false });
@@ -624,7 +664,14 @@ fn clean_name(s: &str) -> String {
 /// if that is taken by a folder not recorded (worker thread).
 /// `recorded`: the folder recorded for the id now (left exactly as it is;
 /// when it is that same folder, it is used as it is).
-fn unpack_to(root: &Path, bytes: &[u8], id: &str, version: &str, recorded: Option<&Path>, policy: Policy) -> Result<Unpacked, Failure> {
+fn unpack_to(
+    root: &Path,
+    bytes: &[u8],
+    id: &str,
+    version: &str,
+    recorded: Option<&Path>,
+    policy: Policy,
+) -> Result<Unpacked, Failure> {
     let io = |e: std::io::Error| Failure::Install(e.to_string());
     if !cws::is_version(version) {
         return Err(Failure::Package("invalid version".into()));
@@ -802,18 +849,20 @@ fn job_progress(app: &mut App) {
         },
         // Gone from WebView2 and the list is removed, even when its folder
         // could not be deleted yet (`extensions` tries again at the next start).
-        Stage::Removing { .. } => match result.or_else(|e| if has(app, &job.id) { Err(e) } else { Ok(String::new()) }) {
-            Ok(_) => {
-                reload_store_tab(app, job.tab, &job.id);
-                if app.overlay.mode == Mode::Store {
-                    crate::overlay::dismiss(app);
+        Stage::Removing { .. } => {
+            match result.or_else(|e| if has(app, &job.id) { Err(e) } else { Ok(String::new()) }) {
+                Ok(_) => {
+                    reload_store_tab(app, job.tab, &job.id);
+                    if app.overlay.mode == Mode::Store {
+                        crate::overlay::dismiss(app);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("taser: extension {} could not be removed: {e}", job.id);
+                    show_error(app, &format!("The extension could not be removed ({e})."), job.spot);
                 }
             }
-            Err(e) => {
-                eprintln!("taser: extension {} could not be removed: {e}", job.id);
-                show_error(app, &format!("The extension could not be removed ({e})."), job.spot);
-            }
-        },
+        }
         _ => {}
     }
     // A removal has no `on_installed`; an add reaches it through `finish`.
@@ -875,7 +924,9 @@ fn retirable(root: &Path, id: &str, old: &Path, new: &Path) -> bool {
     let same = old.components().eq(new.components());
     let Some(name) = old.file_name().and_then(|n| n.to_str()) else { return false };
     let version_name = cws::is_version(name)
-        || name.rsplit_once('_').is_some_and(|(v, n)| cws::is_version(v) && (2..=MAX_VERSION_FOLDERS).any(|k| k.to_string() == n));
+        || name
+            .rsplit_once('_')
+            .is_some_and(|(v, n)| cws::is_version(v) && (2..=MAX_VERSION_FOLDERS).any(|k| k.to_string() == n));
     let home = root.join(id);
     !same && version_name && old.parent().is_some_and(|p| p.components().eq(home.components()))
 }
@@ -932,7 +983,8 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
     // Asked over the Extensions page: it comes back, later, as this may run
     // while the overlay is still closing the question (`overlay::reset`).
     if job.over_page {
-        let _ = app.proxy().send_event(UserEvent::Ui(crate::commands::UiCommand::Ext(crate::ext_ui::ExtCmd::BackToPage)));
+        let _ =
+            app.proxy().send_event(UserEvent::Ui(crate::commands::UiCommand::Ext(crate::ext_ui::ExtCmd::BackToPage)));
     }
     match job.action {
         // `on_installed` moves the queue on, after first-run.
@@ -1057,7 +1109,10 @@ pub fn update_check_due(last: Option<u64>, now: u64) -> bool {
 /// `(id, version)` of every extension recorded as from the store, with a
 /// folder and a valid version, and turned on (in the record and, in
 /// `listed`, in WebView2): one turned off is not changed behind its back.
-fn store_installed(records: &[crate::extensions::Entry], listed: &[crate::extensions::Listed]) -> Vec<(String, String)> {
+fn store_installed(
+    records: &[crate::extensions::Entry],
+    listed: &[crate::extensions::Listed],
+) -> Vec<(String, String)> {
     records
         .iter()
         .filter(|e| {
@@ -1131,7 +1186,8 @@ fn wanted(
             let (version, codebase, sha256) = (u.version.as_ref()?, u.codebase.as_ref()?, u.hash_sha256?);
             let (_, have) = installed.iter().find(|(id, _)| *id == u.id)?;
             (cws::is_newer(version, have) && !failed_before(failed, &u.id, version)).then(|| {
-                let source = Source::Update { codebase: codebase.clone(), sha256, version: version.clone(), size: u.size };
+                let source =
+                    Source::Update { codebase: codebase.clone(), sha256, version: version.clone(), size: u.size };
                 (u.id.clone(), source)
             })
         })
@@ -1245,7 +1301,18 @@ fn show_error(app: &mut App, text: &str, spot: (f64, f64)) -> bool {
     if app.overlay.mode != Mode::Store {
         return false;
     }
-    let view = View { stage: "error", action: "", id: "", name: "", version: "", permissions: &[], update: false, text, ms: 0, guard: 0 };
+    let view = View {
+        stage: "error",
+        action: "",
+        id: "",
+        name: "",
+        version: "",
+        permissions: &[],
+        update: false,
+        text,
+        ms: 0,
+        guard: 0,
+    };
     let Ok(json) = serde_json::to_string(&view) else { return false };
     crate::overlay::show_store(app, format!("xbExt.show({json})"), spot);
     true
@@ -1265,7 +1332,11 @@ pub fn on_question_shown(app: &mut App) {
 /// The overlay stopped showing the question, whatever the reason. Before
 /// the user said yes, that is "no"; after it, the job goes on unseen.
 pub fn on_question_closed(app: &mut App) {
-    let open = app.webstore.job.as_ref().is_some_and(|j| matches!(j.stage, Stage::Fetching | Stage::Asking { .. }) && j.confirm);
+    let open = app
+        .webstore
+        .job
+        .as_ref()
+        .is_some_and(|j| matches!(j.stage, Stage::Fetching | Stage::Asking { .. }) && j.confirm);
     if open {
         end(app, Err(Failure::Cancelled));
     }
@@ -1273,7 +1344,11 @@ pub fn on_question_closed(app: &mut App) {
 
 /// The shown tab changed: a question about the page left behind goes.
 pub fn on_switch(app: &mut App) {
-    let asking = app.webstore.job.as_ref().is_some_and(|j| j.tab.is_some() && matches!(j.stage, Stage::Fetching | Stage::Asking { .. }));
+    let asking = app
+        .webstore
+        .job
+        .as_ref()
+        .is_some_and(|j| j.tab.is_some() && matches!(j.stage, Stage::Fetching | Stage::Asking { .. }));
     if asking && app.tabs.active() != app.webstore.job.as_ref().and_then(|j| j.tab) {
         if app.overlay.mode == Mode::Store {
             crate::overlay::dismiss(app);
@@ -1391,7 +1466,8 @@ pub mod fake {
         }
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(url.to_owned());
         let answers = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
-        let (_, status, body) = answers.iter().find(|(p, ..)| url.starts_with(p.as_str())).ok_or("fake store: offline")?;
+        let (_, status, body) =
+            answers.iter().find(|(p, ..)| url.starts_with(p.as_str())).ok_or("fake store: offline")?;
         if body.len() > limits.max_body {
             return Err("fake store: body over the cap".into());
         }

@@ -10,6 +10,7 @@ table is in the README): read the section for what you are changing first.
 From a Linux container (cloud sessions), type-check for Windows:
 
 ```bash
+cargo fmt --all --check
 cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets
 cargo clippy --target x86_64-pc-windows-msvc --workspace --all-targets --features selftest
 ```

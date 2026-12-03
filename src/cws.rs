@@ -4,7 +4,6 @@
 //!
 //! Everything here is pure: no I/O, no WebView2.
 
-
 use crate::crx::is_extension_id;
 use crate::net::MAX_URL;
 
@@ -338,7 +337,14 @@ fn update_from(app: &[(&str, String)], uc: Option<&[(&str, String)]>) -> Option<
         return None;
     }
     let none = |status: &str| {
-        Some(Update { id: id.into(), status: status.into(), version: None, codebase: None, hash_sha256: None, size: None })
+        Some(Update {
+            id: id.into(),
+            status: status.into(),
+            version: None,
+            codebase: None,
+            hash_sha256: None,
+            size: None,
+        })
     };
     if app_status != "ok" {
         return none(app_status);
@@ -446,7 +452,8 @@ fn parse_attrs(mut s: &str) -> Option<Vec<(&str, String)>> {
         }
         let eq = s.find('=')?;
         let name = s[..eq].trim_end();
-        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b':' | b'.')) {
+        if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b':' | b'.'))
+        {
             return None;
         }
         let v = s[eq + 1..].trim_start();
@@ -663,7 +670,9 @@ fn shown_host(host: &str) -> Option<String> {
     let name = host.strip_prefix("*.").unwrap_or(host);
     let ok = !name.is_empty()
         && name.len() <= 253
-        && name.split('.').all(|l| !l.is_empty() && l.len() <= 63 && l.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'));
+        && name
+            .split('.')
+            .all(|l| !l.is_empty() && l.len() <= 63 && l.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'));
     if !ok {
         return None;
     }
@@ -715,7 +724,9 @@ fn describe_hosts(patterns: &[String]) -> Option<String> {
         (0, false) => {}
         (0, true) => list.push_str(" and other addresses"),
         (n, false) => list.push_str(&format!(" and {n} more {}", if n == 1 { "site" } else { "sites" })),
-        (n, true) => list.push_str(&format!(" and {n} more {} and other addresses", if n == 1 { "site" } else { "sites" })),
+        (n, true) => {
+            list.push_str(&format!(" and {n} more {} and other addresses", if n == 1 { "site" } else { "sites" }))
+        }
     }
     Some(format!("Read and change your data on these sites: {list}"))
 }
@@ -907,7 +918,10 @@ mod tests {
         let install = sentinel_url(Action::Install, ID);
         let remove = sentinel_url(Action::Remove, ID);
         assert_eq!(sentinel_decision(&detail(ID), &install, false), Ask(Action::Install, ID.into()));
-        assert_eq!(sentinel_decision(&detail(&format!("slug/{ID}?hl=tr")), &remove, false), Ask(Action::Remove, ID.into()));
+        assert_eq!(
+            sentinel_decision(&detail(&format!("slug/{ID}?hl=tr")), &remove, false),
+            Ask(Action::Remove, ID.into())
+        );
         for source in [
             // Another extension's page asking for this id.
             detail(OTHER),
@@ -1018,7 +1032,10 @@ mod tests {
         );
         assert_eq!(hash[..4], [0x09, 0x08, 0xf4, 0xb6]);
         assert_eq!((ups[1].id.as_str(), ups[1].status.as_str(), &ups[1].version), (OTHER, "noupdate", &None));
-        assert_eq!((ups[2].id.as_str(), ups[2].status.as_str()), ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error-unknownApplication"));
+        assert_eq!(
+            (ups[2].id.as_str(), ups[2].status.as_str()),
+            ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "error-unknownApplication")
+        );
     }
 
     const NONE: Vec<Update> = Vec::new();
@@ -1082,7 +1099,12 @@ mod tests {
 
     #[test]
     fn reads_the_stated_size() {
-        let at = |size: &str| one(&ok_app(&format!(r#"status="ok" version="1" codebase="https://e.example/x" hash_sha256="{HASH}" {size}"#)))[0].size;
+        let at = |size: &str| {
+            one(&ok_app(&format!(
+                r#"status="ok" version="1" codebase="https://e.example/x" hash_sha256="{HASH}" {size}"#
+            )))[0]
+                .size
+        };
         assert_eq!(at(r#"size="1234""#), Some(1234));
         assert_eq!(at(""), None);
         for bad in ["", "0", "-1", "+5", " 5", "5 ", "1e3", "0x10", "9999999999999"] {
@@ -1096,14 +1118,20 @@ mod tests {
         // The same, a subset, or reordered: no question.
         assert!(!widens_permissions(old, old));
         assert!(!widens_permissions(old, br#"{"permissions":["tabs"]}"#));
-        assert!(!widens_permissions(old, br#"{"host_permissions":["https://b.example/*"],"permissions":["tabs","storage"]}"#));
+        assert!(!widens_permissions(
+            old,
+            br#"{"host_permissions":["https://b.example/*"],"permissions":["tabs","storage"]}"#
+        ));
         assert!(!widens_permissions(b"\xef\xbb\xbf{}", br#"{"optional_permissions":["history"]}"#));
         // Anything new asks, as does an unreadable manifest.
         assert!(widens_permissions(old, br#"{"permissions":["storage","tabs","history"]}"#));
         assert!(widens_permissions(old, br#"{"host_permissions":["<all_urls>"]}"#));
         assert!(widens_permissions(old, br#"{"content_scripts":[{"matches":["https://c.example/*"]}]}"#));
         // An API name moved to hosts is new, not the same string.
-        assert!(widens_permissions(br#"{"permissions":["https://a.example/*"]}"#, br#"{"host_permissions":["https://a.example/*"]}"#));
+        assert!(widens_permissions(
+            br#"{"permissions":["https://a.example/*"]}"#,
+            br#"{"host_permissions":["https://a.example/*"]}"#
+        ));
         assert!(widens_permissions(b"not json", br#"{}"#));
         assert!(widens_permissions(br#"{}"#, b"[]"));
     }
@@ -1142,13 +1170,21 @@ mod tests {
         let cb = "https://example.com/a.crx?x=1&amp;y=2";
         for xml in [
             // Single quotes, extra whitespace, a namespace prefix, comments.
-            format!("<g:gupdate xmlns:g='x'><!-- <app appid='{OTHER}' status='ok'/> --><g:app  appid='{ID}'\n status='ok' ><g:updatecheck status='ok' version='1.2' codebase='{cb}' hash_sha256='{HASH}' /></g:app></g:gupdate>"),
+            format!(
+                "<g:gupdate xmlns:g='x'><!-- <app appid='{OTHER}' status='ok'/> --><g:app  appid='{ID}'\n status='ok' ><g:updatecheck status='ok' version='1.2' codebase='{cb}' hash_sha256='{HASH}' /></g:app></g:gupdate>"
+            ),
             // An unknown child first, a '>' inside a quoted value.
-            format!(r#"<gupdate><app appid="{ID}" status="ok" note="a>b"><ping status="ok"/><updatecheck status="ok" version="1.2" codebase="{cb}" hash_sha256="{HASH}"/></app></gupdate>"#),
+            format!(
+                r#"<gupdate><app appid="{ID}" status="ok" note="a>b"><ping status="ok"/><updatecheck status="ok" version="1.2" codebase="{cb}" hash_sha256="{HASH}"/></app></gupdate>"#
+            ),
             // Missing </app> and </gupdate>.
-            format!(r#"<gupdate><app appid="{ID}" status="ok"><updatecheck status="ok" version="1.2" codebase="{cb}" hash_sha256="{HASH}"/>"#),
+            format!(
+                r#"<gupdate><app appid="{ID}" status="ok"><updatecheck status="ok" version="1.2" codebase="{cb}" hash_sha256="{HASH}"/>"#
+            ),
             // A CDATA section holding markup is skipped whole.
-            format!(r#"<gupdate><![CDATA[ <app appid="{OTHER}" status="ok"> ]]><app appid="{ID}" status="ok"><updatecheck status="ok" version="1.2" codebase="{cb}" hash_sha256="{HASH}"/></app></gupdate>"#),
+            format!(
+                r#"<gupdate><![CDATA[ <app appid="{OTHER}" status="ok"> ]]><app appid="{ID}" status="ok"><updatecheck status="ok" version="1.2" codebase="{cb}" hash_sha256="{HASH}"/></app></gupdate>"#
+            ),
         ] {
             let ups = one(&xml);
             assert_eq!(ups.len(), 1, "{xml}");
@@ -1162,7 +1198,13 @@ mod tests {
         let ups = one(&ok_app(&format!(r#"status="ok" version="1" codebase="https://e.example/x" hash_sha256="{h}""#)));
         assert_eq!(ups[0].hash_sha256, Some([0xab; 32]));
         // An unterminated CDATA section ends the read.
-        assert_eq!(one(&format!("<gupdate><![CDATA[ {}", ok_app(&format!(r#"status="ok" version="1" codebase="https://e.example/x" hash_sha256="{HASH}""#)))), NONE);
+        assert_eq!(
+            one(&format!(
+                "<gupdate><![CDATA[ {}",
+                ok_app(&format!(r#"status="ok" version="1" codebase="https://e.example/x" hash_sha256="{HASH}""#))
+            )),
+            NONE
+        );
     }
 
     #[test]
@@ -1207,7 +1249,9 @@ mod tests {
         }
         // An updatecheck outside any app is ignored; only the first one counts.
         assert_eq!(one(&format!("<gupdate><updatecheck {good}/></gupdate>")), NONE);
-        let two = format!(r#"<gupdate><app appid="{ID}" status="ok"><updatecheck status="noupdate"/><updatecheck {good}/></app></gupdate>"#);
+        let two = format!(
+            r#"<gupdate><app appid="{ID}" status="ok"><updatecheck status="noupdate"/><updatecheck {good}/></app></gupdate>"#
+        );
         assert_eq!(one(&two)[0].status, "noupdate");
     }
 
@@ -1225,7 +1269,9 @@ mod tests {
         big.push_str(&" ".repeat(MAX_UPDATE_RESPONSE));
         assert_eq!(parse_update_response(big.as_bytes()), NONE);
         // A repeated id keeps only its first entry.
-        let twice = format!(r#"<gupdate><app appid="{ID}" status="error-a"/><app appid="{ID}" status="ok"><updatecheck status="noupdate"/></app></gupdate>"#);
+        let twice = format!(
+            r#"<gupdate><app appid="{ID}" status="error-a"/><app appid="{ID}" status="ok"><updatecheck status="noupdate"/></app></gupdate>"#
+        );
         let ups = one(&twice);
         assert_eq!((ups.len(), ups[0].status.as_str()), (1, "error-a"));
         // Many apps are capped.
@@ -1271,10 +1317,15 @@ mod tests {
         assert_eq!(perms(r#"{"permissions":["https://*/*"]}"#), [ALL_SITES]);
         assert_eq!(perms(r#"{"content_scripts":[{"matches":["<all_urls>"],"js":["a.js"]}]}"#), [ALL_SITES]);
         assert_eq!(
-            perms(r#"{"host_permissions":["https://*.example.com/*","https://a.example/x/*"],"content_scripts":[{"matches":["https://a.example/*","*://b.example/*"]}]}"#),
+            perms(
+                r#"{"host_permissions":["https://*.example.com/*","https://a.example/x/*"],"content_scripts":[{"matches":["https://a.example/*","*://b.example/*"]}]}"#
+            ),
             ["Read and change your data on these sites: *.example.com, a.example, b.example"]
         );
-        assert_eq!(perms(r#"{"permissions":["file:///*"]}"#), ["Read and change your data on these sites: files on your computer"]);
+        assert_eq!(
+            perms(r#"{"permissions":["file:///*"]}"#),
+            ["Read and change your data on these sites: files on your computer"]
+        );
         let many: Vec<String> = (0..12).map(|i| format!("\"https://h{i}.example/*\"")).collect();
         let line = &perms(&format!(r#"{{"host_permissions":[{}]}}"#, many.join(",")))[0];
         assert!(line.ends_with("h7.example and 4 more sites"), "{line}");
@@ -1302,7 +1353,10 @@ mod tests {
         ] {
             assert_eq!(hosts(&bad), [OTHER_SITES], "{bad:?}");
         }
-        assert_eq!(hosts(r#""https://a.example/*","https://[::1]/*""#), ["Read and change your data on these sites: a.example and other addresses"]);
+        assert_eq!(
+            hosts(r#""https://a.example/*","https://[::1]/*""#),
+            ["Read and change your data on these sites: a.example and other addresses"]
+        );
         // Not a match pattern at all: Chrome ignores it, so nothing is shown.
         assert_eq!(hosts(r#""not a pattern""#), Vec::<String>::new());
         // A long name keeps its end, which holds the registrable domain.
@@ -1337,19 +1391,56 @@ mod tests {
         assert_eq!(lines.len(), MAX_LINES);
         assert_eq!(lines[0], "Inspect pages with a debugger and reach everything in them");
         // Nothing asked, or not a manifest.
-        for json in ["{}", r#"{"permissions":[]}"#, r#"{"permissions":"tabs"}"#, r#"{"permissions":[1,null,{}]}"#, "[]", "null", "", "{", "\u{feff}"] {
+        for json in [
+            "{}",
+            r#"{"permissions":[]}"#,
+            r#"{"permissions":"tabs"}"#,
+            r#"{"permissions":[1,null,{}]}"#,
+            "[]",
+            "null",
+            "",
+            "{",
+            "\u{feff}",
+        ] {
             assert_eq!(perms(json), Vec::<String>::new(), "{json:?}");
         }
         // A UTF-8 BOM is fine.
         assert_eq!(describe_permissions(b"\xef\xbb\xbf{\"permissions\":[\"tabs\"]}").len(), 1);
         // Optional permissions are asked later, at run time, so they are not listed.
-        assert_eq!(perms(r#"{"optional_permissions":["history"],"optional_host_permissions":["<all_urls>"]}"#), Vec::<String>::new());
+        assert_eq!(
+            perms(r#"{"optional_permissions":["history"],"optional_host_permissions":["<all_urls>"]}"#),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
     fn every_known_permission_has_text() {
-        for p in ["activeTab", "alarms", "bookmarks", "contextMenus", "nativeMessaging", "notifications", "unlimitedStorage", "webNavigation", "webRequestBlocking", "declarativeNetRequestWithHostAccess", "declarativeNetRequestFeedback", "offscreen", "sidePanel", "management", "debugger", "proxy", "privacy", "gcm", "printing"] {
-            assert!(permission_text(p).is_some_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()) && !t.ends_with('.')), "{p}");
+        for p in [
+            "activeTab",
+            "alarms",
+            "bookmarks",
+            "contextMenus",
+            "nativeMessaging",
+            "notifications",
+            "unlimitedStorage",
+            "webNavigation",
+            "webRequestBlocking",
+            "declarativeNetRequestWithHostAccess",
+            "declarativeNetRequestFeedback",
+            "offscreen",
+            "sidePanel",
+            "management",
+            "debugger",
+            "proxy",
+            "privacy",
+            "gcm",
+            "printing",
+        ] {
+            assert!(
+                permission_text(p)
+                    .is_some_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()) && !t.ends_with('.')),
+                "{p}"
+            );
         }
     }
 }

@@ -460,11 +460,9 @@ enum Io {
 /// write replaces the whole file instead of appending to a torn one.
 fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
     let result = match io {
-        Io::Append(bytes) => std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .and_then(|mut f| f.write_all(&bytes)),
+        Io::Append(bytes) => {
+            std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(&bytes))
+        }
         Io::Rewrite(bytes) => store::write_atomic(path, &bytes, false),
         Io::Flush(done) => {
             let _ = done.send(());
@@ -878,7 +876,8 @@ impl History {
     /// went to most often (then most recently), one per site (host), best
     /// first.
     pub fn top_sites(&self, limit: usize) -> Vec<Suggestion> {
-        let mut pages: Vec<&Page> = self.index.pages.iter().filter(|p| p.url.starts_with("https://") || p.url.starts_with("http://")).collect();
+        let mut pages: Vec<&Page> =
+            self.index.pages.iter().filter(|p| p.url.starts_with("https://") || p.url.starts_with("http://")).collect();
         pages.sort_by(|a, b| b.count.cmp(&a.count).then(b.last.cmp(&a.last)));
         let mut hosts: Vec<&str> = Vec::new();
         let mut out = Vec::new();
@@ -958,7 +957,10 @@ mod tests {
             ..History::default()
         };
         // Most user visits first, then the latest; www.a.com is a.com.
-        assert_eq!(urls(&h.top_sites(10)), ["https://b.org/", "https://www.a.com/x", "http://c.net:8080/", "https://e.io/", "https://d.dev/"]);
+        assert_eq!(
+            urls(&h.top_sites(10)),
+            ["https://b.org/", "https://www.a.com/x", "http://c.net:8080/", "https://e.io/", "https://d.dev/"]
+        );
         assert_eq!(urls(&h.top_sites(2)), ["https://b.org/", "https://www.a.com/x"]);
         assert!(h.top_sites(0).is_empty());
         assert_eq!(site_of("https://user@www.x.com:8443/a?b#c"), "x.com:8443");
@@ -1083,7 +1085,8 @@ mod tests {
         assert!(h.visits.last().unwrap().u.starts_with("https://new.com/"));
 
         // The byte cap holds whatever the entries' sizes.
-        let big: Vec<Visit> = (0..3000).map(|i| visit(&format!("https://b.com/{i}/{}", "p".repeat(8000)), "", 1)).collect();
+        let big: Vec<Visit> =
+            (0..3000).map(|i| visit(&format!("https://b.com/{i}/{}", "p".repeat(8000)), "", 1)).collect();
         let kept = compact(&big, COMPACT_TO, COMPACT_BYTES);
         assert!(encode(&kept).len() <= COMPACT_BYTES && kept.len() < big.len());
         assert_eq!(kept.last(), big.last());
@@ -1147,7 +1150,12 @@ mod tests {
         let s = rank("exa", &[&h.index], now, 8);
         assert_eq!(
             urls(&s),
-            ["https://example.com/", "https://www.example.org/long/path/here", "https://news.site/example", "https://site.com/about"]
+            [
+                "https://example.com/",
+                "https://www.example.org/long/path/here",
+                "https://news.site/example",
+                "https://site.com/about"
+            ]
         );
         // Scheme and www. typed or not: the same matches.
         assert_eq!(urls(&rank("https://www.exa", &[&h.index], now, 8))[0], "https://example.com/");
@@ -1175,7 +1183,8 @@ mod tests {
         h.preload();
         h.index.add(&visit("https://example.com/", "Example", now));
         h.index.add(&visit("https://example.net/", "Net", now));
-        let marks = Fixed(vec![("https://example.com/".into(), "Mark".into()), ("https://exam.org/".into(), "".into())]);
+        let marks =
+            Fixed(vec![("https://example.com/".into(), "Mark".into()), ("https://exam.org/".into(), "".into())]);
         let s = rank("exam", &[&h.index, &marks], now, 8);
         assert_eq!(s.len(), 3);
         assert_eq!(s.iter().filter(|s| s.u == "https://example.com/").count(), 1);
@@ -1223,7 +1232,8 @@ mod tests {
 
     #[test]
     fn clearing_during_the_load_keeps_old_visits_gone() {
-        let (dir, mut h) = loading("history-clear-load", &[visit("https://a.com/", "A", 1), visit("https://b.com/", "B", 2)]);
+        let (dir, mut h) =
+            loading("history-clear-load", &[visit("https://a.com/", "A", 1), visit("https://b.com/", "B", 2)]);
         h.record("https://before.com/", "", true);
         h.clear();
         h.record("https://c.com/", "C", true);
@@ -1407,7 +1417,11 @@ mod tests {
         assert_eq!(normalize("http://a@b@host.com"), "http://host.com");
         assert_eq!(normalize("https://example.com/#"), "https://example.com/");
         assert_eq!(without_userinfo("https://user:pw@example.com/app#/inbox"), "https://example.com/app#/inbox");
-        assert_eq!(without_userinfo("https://example.com#x@evil"), "https://example.com#x@evil", "an @ in the fragment is no userinfo");
+        assert_eq!(
+            without_userinfo("https://example.com#x@evil"),
+            "https://example.com#x@evil",
+            "an @ in the fragment is no userinfo"
+        );
         assert_eq!(without_userinfo("https://example.com/#"), "https://example.com/");
         let mut h = History::new(None);
         h.preload();

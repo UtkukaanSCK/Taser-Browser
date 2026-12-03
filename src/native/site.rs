@@ -69,7 +69,10 @@ mod imp {
                 let Ok(s) = list.GetValueAtIndex(i) else { continue };
                 let (mut kind, mut state, mut origin) =
                     (COREWEBVIEW2_PERMISSION_KIND(0), COREWEBVIEW2_PERMISSION_STATE(0), PWSTR::null());
-                if s.PermissionKind(&mut kind).is_ok() && s.PermissionState(&mut state).is_ok() && s.PermissionOrigin(&mut origin).is_ok() {
+                if s.PermissionKind(&mut kind).is_ok()
+                    && s.PermissionState(&mut state).is_ok()
+                    && s.PermissionOrigin(&mut origin).is_ok()
+                {
                     out.push((kind.0, take_pwstr(origin), state.0));
                 }
             }

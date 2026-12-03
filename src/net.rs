@@ -79,7 +79,10 @@ pub enum NetError {
     /// [`Limits::cancel`] was set.
     Cancelled,
     /// A WinHTTP or Win32 error code and the step that failed.
-    Os { stage: &'static str, code: u32 },
+    Os {
+        stage: &'static str,
+        code: u32,
+    },
 }
 
 impl fmt::Display for NetError {
@@ -320,7 +323,8 @@ impl Handle {
 
     fn set_u32(&self, option: u32, value: u32, stage: &'static str) -> Result<(), NetError> {
         // SAFETY: a live handle and a 4-byte buffer, as these options expect.
-        unsafe { WinHttpSetOption(Some(self.0 as *const c_void), option, Some(&value.to_ne_bytes())) }.map_err(os_err(stage))
+        unsafe { WinHttpSetOption(Some(self.0 as *const c_void), option, Some(&value.to_ne_bytes())) }
+            .map_err(os_err(stage))
     }
 }
 
@@ -345,11 +349,24 @@ impl Session {
     fn open() -> Result<Self, NetError> {
         // SAFETY: plain FFI with valid wide strings.
         let h = unsafe {
-            WinHttpOpen(&HSTRING::from(USER_AGENT), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0)
+            WinHttpOpen(
+                &HSTRING::from(USER_AGENT),
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                0,
+            )
         };
         let s = Self(Handle::new(h, "WinHttpOpen")?);
         // TLS 1.2 or later. Older Windows 10 builds refuse the 1.3 flag.
-        if s.0.set_u32(WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3, "tls").is_err() {
+        if s.0
+            .set_u32(
+                WINHTTP_OPTION_SECURE_PROTOCOLS,
+                WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
+                "tls",
+            )
+            .is_err()
+        {
             s.0.set_u32(WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, "tls")?;
         }
         Ok(s)
@@ -376,7 +393,11 @@ impl Session {
                 ),
                 "WinHttpOpenRequest",
             )?;
-            req.set_u32(WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION, "options")?;
+            req.set_u32(
+                WINHTTP_OPTION_DISABLE_FEATURE,
+                WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION,
+                "options",
+            )?;
             req.set_u32(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER, "options")?;
             req.set_u32(WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, "options")?;
             WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(os_err("send"))?;
@@ -457,8 +478,15 @@ fn header(req: &Handle, level: u32, max: usize) -> Result<Option<String>, NetErr
         }
         let mut buf = vec![0u16; units.max(1)];
         let mut bytes = (buf.len() * 2) as u32;
-        WinHttpQueryHeaders(req.0, level, PCWSTR::null(), Some(buf.as_mut_ptr() as *mut c_void), &mut bytes, std::ptr::null_mut())
-            .map_err(os_err("headers"))?;
+        WinHttpQueryHeaders(
+            req.0,
+            level,
+            PCWSTR::null(),
+            Some(buf.as_mut_ptr() as *mut c_void),
+            &mut bytes,
+            std::ptr::null_mut(),
+        )
+        .map_err(os_err("headers"))?;
         buf.truncate(bytes as usize / 2);
         String::from_utf16(&buf).map(Some).map_err(|_| NetError::BadRedirect)
     }
@@ -674,7 +702,8 @@ mod tests {
     #[ignore = "asks the Chrome Web Store update service"]
     fn real_update_check() {
         use crate::cws::{parse_update_response, update_check_url};
-        let url = update_check_url(&[(UBOL, "0.0.0.1"), ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "1.0")], PRODVERSION).unwrap();
+        let url =
+            update_check_url(&[(UBOL, "0.0.0.1"), ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "1.0")], PRODVERSION).unwrap();
         let r = get(&url, &Limits::default()).unwrap();
         assert_eq!(r.status, 200);
         let ups = parse_update_response(&r.body);

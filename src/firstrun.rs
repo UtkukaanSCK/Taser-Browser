@@ -245,7 +245,8 @@ pub mod fake {
 
     /// Sends a store install's result, as the real install would.
     pub fn send(app: &App, id: &str, result: Result<String, FailureKind>) {
-        let _ = app.proxy().send_event(crate::app::UserEvent::Extension(Event::StoreInstalled { id: id.into(), result }));
+        let _ =
+            app.proxy().send_event(crate::app::UserEvent::Extension(Event::StoreInstalled { id: id.into(), result }));
     }
 
     /// As if Taser had started again: this start's tries are forgotten,
@@ -287,7 +288,8 @@ mod tests {
         // A bad state costs only itself.
         let f: ExtFile = serde_json::from_str(r#"{"items":[{"id":7}],"first_run_ubol":[1]}"#).unwrap();
         assert_eq!(f.first_run_ubol, State::Done);
-        let text = serde_json::to_string(&ExtFile { first_run_ubol: State::UserRemoved, ..ExtFile::default() }).unwrap();
+        let text =
+            serde_json::to_string(&ExtFile { first_run_ubol: State::UserRemoved, ..ExtFile::default() }).unwrap();
         assert_eq!(text, r#"{"items":[],"first_run_ubol":"user_removed"}"#);
     }
 

@@ -170,8 +170,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
 
 /// The page's script with the app's current lists and search engine.
 fn app_script(app: &App) -> String {
-    let sites: Vec<Tile> =
-        app.history.top_sites(TILES).iter().filter_map(|s| Tile::new(&s.u, &s.t)).collect();
+    let sites: Vec<Tile> = app.history.top_sites(TILES).iter().filter_map(|s| Tile::new(&s.u, &s.t)).collect();
     let marks: Vec<Tile> =
         app.bookmarks.items().iter().filter_map(|b| Tile::new(&b.url, &b.title)).take(TILES).collect();
     script(crate::settings::engine().search_url(), &sites, &marks)
@@ -224,7 +223,11 @@ mod tests {
 
     #[test]
     fn the_script_fills_only_the_apps_own_blank_page_and_escapes_its_data() {
-        let evil = Tile { url: "https://e.com/</script>\"".into(), label: "<img onerror=x>\u{2028}".into(), site: "e.com".into() };
+        let evil = Tile {
+            url: "https://e.com/</script>\"".into(),
+            label: "<img onerror=x>\u{2028}".into(),
+            site: "e.com".into(),
+        };
         let js = script("https://duckduckgo.com/?q=", &[evil], &[]);
         assert!(js.starts_with(
             "(() => { if (location.href !== 'about:blank' || window.top !== window || self.origin !== 'null') return 'skip';"

@@ -51,7 +51,9 @@ fn names_are_looked_up_in_locales() {
     let files = |path: &str| -> Option<Vec<u8>> {
         match path {
             "_locales/de/messages.json" => Some(r#"{"AppName":{"message":"Deutsch"}}"#.into()),
-            "_locales/en/messages.json" => Some("\u{feff}{\"appname\":{\"message\":\"English\"},\"Empty\":{\"message\":\" \"}}".into()),
+            "_locales/en/messages.json" => {
+                Some("\u{feff}{\"appname\":{\"message\":\"English\"},\"Empty\":{\"message\":\" \"}}".into())
+            }
             _ => None,
         }
     };
@@ -68,7 +70,8 @@ fn names_are_looked_up_in_locales() {
     assert_eq!(resolve_name("__MSG_Empty__", None, files), "__MSG_Empty__");
     assert_eq!(resolve_name("__MSG_nope__", None, files), "__MSG_nope__");
     // Another language than en and the default locale is never read.
-    let tr = |path: &str| (path == "_locales/tr/messages.json").then(|| r#"{"n":{"message":"Türkçe"}}"#.as_bytes().to_vec());
+    let tr =
+        |path: &str| (path == "_locales/tr/messages.json").then(|| r#"{"n":{"message":"Türkçe"}}"#.as_bytes().to_vec());
     assert_eq!(resolve_name("__MSG_n__", Some("en"), tr), "__MSG_n__");
     assert_eq!(resolve_name("__MSG_n__", None, |_| Some(b"not json".to_vec())), "__MSG_n__");
 }
@@ -89,7 +92,11 @@ fn names_cannot_hide_or_flood() {
 fn inspects_a_package() {
     let key = TestKey::rsa();
     let id = key.id();
-    let m = manifest("__MSG_name__", "1.2.3", r#","default_locale":"en","permissions":["tabs"],"host_permissions":["<all_urls>"]"#);
+    let m = manifest(
+        "__MSG_name__",
+        "1.2.3",
+        r#","default_locale":"en","permissions":["tabs"],"host_permissions":["<all_urls>"]"#,
+    );
     // A right-to-left override (U+202E) inside the name, written raw in the
     // JSON, never reaches the question.
     let messages = format!(r#"{{"name":{{"message":"Örnek{} uzantı"}}}}"#, '\u{202E}');
@@ -151,7 +158,10 @@ fn unpacks_into_a_version_folder() {
 
     // Not a version, or not a package of this id: nothing is written.
     assert!(matches!(unpack_to(&root, &bytes, &id, "../x", None, Policy::SelfSigned), Err(Failure::Package(_))));
-    assert!(matches!(unpack_to(&root, &bytes, &TestKey::rsa().id(), "2.0", None, Policy::SelfSigned), Err(Failure::Package(_))));
+    assert!(matches!(
+        unpack_to(&root, &bytes, &TestKey::rsa().id(), "2.0", None, Policy::SelfSigned),
+        Err(Failure::Package(_))
+    ));
 
     // A file where the version folder goes is not removed either; with every
     // name taken, nothing is written.
@@ -331,26 +341,36 @@ fn verifies_an_update() {
     let id = key.id();
     let old = manifest("A", "1.0", r#","permissions":["storage"]"#);
     let same = package(&key, &[("manifest.json", &manifest("A", "1.1", r#","permissions":["storage"]"#))]);
-    let wider = manifest("A", "1.1", r#","permissions":["storage","history"],"host_permissions":["https://b.example/*"]"#);
+    let wider =
+        manifest("A", "1.1", r#","permissions":["storage","history"],"host_permissions":["https://b.example/*"]"#);
     let wide = package(&key, &[("manifest.json", &wider)]);
 
     // The same permissions: not widened.
-    let f = verify_update(same.clone(), &id, &update_for(&same, "1.1"), Some(old.as_bytes()), Policy::SelfSigned).unwrap();
+    let f =
+        verify_update(same.clone(), &id, &update_for(&same, "1.1"), Some(old.as_bytes()), Policy::SelfSigned).unwrap();
     assert!(!f.widened);
     assert_eq!(f.info.version, "1.1");
     // "1.1" offered as "1.1.0": the same version.
-    assert!(verify_update(same.clone(), &id, &update_for(&same, "1.1.0"), Some(old.as_bytes()), Policy::SelfSigned).is_ok());
+    assert!(
+        verify_update(same.clone(), &id, &update_for(&same, "1.1.0"), Some(old.as_bytes()), Policy::SelfSigned).is_ok()
+    );
 
     // Widened: only the new permissions are listed.
-    let f = verify_update(wide.clone(), &id, &update_for(&wide, "1.1"), Some(old.as_bytes()), Policy::SelfSigned).unwrap();
+    let f =
+        verify_update(wide.clone(), &id, &update_for(&wide, "1.1"), Some(old.as_bytes()), Policy::SelfSigned).unwrap();
     assert!(f.widened);
     assert_eq!(f.info.permissions, cws::added_permissions(old.as_bytes(), wider.as_bytes()));
     assert_eq!(f.info.permissions.len(), 2, "{:?}", f.info.permissions);
-    assert!(!f.info.permissions.iter().any(|l| cws::describe_permissions(br#"{"permissions":["storage"]}"#).contains(l)));
+    assert!(
+        !f.info.permissions.iter().any(|l| cws::describe_permissions(br#"{"permissions":["storage"]}"#).contains(l))
+    );
     // The installed manifest unreadable: widened, and every permission listed.
     let f = verify_update(same.clone(), &id, &update_for(&same, "1.1"), None, Policy::SelfSigned).unwrap();
     assert!(f.widened);
-    assert_eq!(f.info.permissions, cws::describe_permissions(manifest("A", "1.1", r#","permissions":["storage"]"#).as_bytes()));
+    assert_eq!(
+        f.info.permissions,
+        cws::describe_permissions(manifest("A", "1.1", r#","permissions":["storage"]"#).as_bytes())
+    );
 
     // Another hash.
     let mut wrong = update_for(&same, "1.1");
@@ -361,7 +381,8 @@ fn verifies_an_update() {
     assert_eq!(e, Failure::Package("hash does not match".into()));
     // Not the version offered: another one, or the installed one back.
     for v in ["1.2", "1.0", "1.1.1"] {
-        let e = verify_update(same.clone(), &id, &update_for(&same, v), Some(old.as_bytes()), Policy::SelfSigned).unwrap_err();
+        let e = verify_update(same.clone(), &id, &update_for(&same, v), Some(old.as_bytes()), Policy::SelfSigned)
+            .unwrap_err();
         assert_eq!(e, Failure::Package("version does not match".into()), "{v}");
     }
     // Larger than the check said.

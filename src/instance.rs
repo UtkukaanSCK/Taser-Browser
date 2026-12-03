@@ -153,14 +153,14 @@ mod imp {
         LPARAM, LRESULT, LocalFree, SetLastError, WPARAM,
     };
     use windows::Win32::Security::Authorization::{
-        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
-        SDDL_REVISION_1, SE_KERNEL_OBJECT,
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+        SE_KERNEL_OBJECT,
     };
     use windows::Win32::Security::{
         ACE_HEADER, ACL, GetAce, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation,
         LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-        SYSTEM_MANDATORY_LABEL_ACE, TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL,
-        TOKEN_QUERY, TOKEN_USER, TokenIntegrityLevel, TokenUser,
+        SYSTEM_MANDATORY_LABEL_ACE, TOKEN_INFORMATION_CLASS, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TOKEN_USER,
+        TokenIntegrityLevel, TokenUser,
     };
     use windows::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -932,9 +932,8 @@ mod imp {
         fn as_low<R: Send>(f: impl FnOnce() -> R + Send) -> R {
             use windows::Win32::Security::Authorization::ConvertStringSidToSidW;
             use windows::Win32::Security::{
-                DuplicateTokenEx, GetLengthSid, RevertToSelf, SID_AND_ATTRIBUTES,
-                SecurityImpersonation, SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_DUPLICATE, TOKEN_IMPERSONATE,
-                TokenImpersonation,
+                DuplicateTokenEx, GetLengthSid, RevertToSelf, SID_AND_ATTRIBUTES, SecurityImpersonation,
+                SetTokenInformation, TOKEN_ADJUST_DEFAULT, TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TokenImpersonation,
             };
             use windows::Win32::System::Threading::SetThreadToken;
 
@@ -1157,7 +1156,10 @@ mod tests {
 
     #[test]
     fn valid_and_empty_payloads_are_taken() {
-        assert_eq!(decode_payload(OPEN, &utf16("https://example.com/?a=1")), Ok(Some("https://example.com/?a=1".into())));
+        assert_eq!(
+            decode_payload(OPEN, &utf16("https://example.com/?a=1")),
+            Ok(Some("https://example.com/?a=1".into()))
+        );
         assert_eq!(decode_payload(OPEN, &[]), Ok(None));
         // As in the address bar: a bare host gets https, free text a search.
         assert_eq!(decode_payload(OPEN, &utf16("example.com")), Ok(Some("https://example.com".into())));
