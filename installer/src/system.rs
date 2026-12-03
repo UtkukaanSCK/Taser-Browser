@@ -7,8 +7,8 @@ use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE, WIN32_ERROR,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, IPersistFile,
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+    IPersistFile,
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ, REG_VALUE_TYPE,
@@ -126,7 +126,13 @@ pub fn reg_get(key: &str, name: Option<&str>) -> Option<String> {
 pub fn reg_exists(key: &str) -> bool {
     let mut hkey = HKEY::default();
     let e = unsafe {
-        windows::Win32::System::Registry::RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(key), None, KEY_READ, &mut hkey)
+        windows::Win32::System::Registry::RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(key),
+            None,
+            KEY_READ,
+            &mut hkey,
+        )
     };
     if e.is_err() {
         return false;

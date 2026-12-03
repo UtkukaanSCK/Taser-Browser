@@ -177,7 +177,8 @@ pub fn install(paths: &Paths, c: &Choices, mut progress: impl FnMut(usize)) -> R
     let _com = system::Com::init();
     for (want, link) in [(c.desktop, &paths.desktop_link), (c.start_menu, &paths.start_menu_link)] {
         let Some(link) = link else { continue };
-        let done = if want { system::create_shortcut(link, &exe, "Browse the web with Taser") } else { remove_file(link) };
+        let done =
+            if want { system::create_shortcut(link, &exe, "Browse the web with Taser") } else { remove_file(link) };
         if let Err(e) = done {
             eprintln!("taser-setup: shortcut {}: {e}", link.display());
             notes.push(Note::Shortcut(format!("{}: {e}", link.display())));
@@ -445,7 +446,10 @@ mod tests {
     #[test]
     fn damaged_payloads_are_refused() {
         let good = miniz_oxide::deflate::compress_to_vec_zlib(b"MZ and more", 6);
-        assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&good, 100).ok(), Some(b"MZ and more".to_vec()));
+        assert_eq!(
+            miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&good, 100).ok(),
+            Some(b"MZ and more".to_vec())
+        );
         let mut bad = good.clone();
         let last = bad.len() - 1;
         bad[last] ^= 1; // the Adler-32

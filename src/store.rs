@@ -106,7 +106,10 @@ struct Header {
 }
 
 enum Read<T> {
-    Ok { value: T, newer: bool },
+    Ok {
+        value: T,
+        newer: bool,
+    },
     Missing,
     /// Written by a newer version and not understood: left alone.
     NewerUnreadable,

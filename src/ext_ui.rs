@@ -112,7 +112,8 @@ pub enum ExtCmd {
 }
 
 impl ExtCmd {
-    pub const NAMES: &[&str] = &["ext-actions", "ext-enable", "ext-remove", "ext-options", "ext-popup", "ext-check-updates", "ext-open-store"];
+    pub const NAMES: &[&str] =
+        &["ext-actions", "ext-enable", "ext-remove", "ext-options", "ext-popup", "ext-check-updates", "ext-open-store"];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
         let id = |a: &str| (is_extension_id(a) && !extensions::is_builtin(a)).then(|| a.to_owned());
@@ -462,7 +463,8 @@ fn page_json(app: &mut App) -> String {
         });
     }
     let note = app.ext_ui.note.as_ref().map(|(code, name)| Note { code, name });
-    let error = app.ext_ui.error.as_ref().map(|e| ErrorView { id: e.id.clone(), message: extensions::clean_text(&e.message) });
+    let error =
+        app.ext_ui.error.as_ref().map(|e| ErrorView { id: e.id.clone(), message: extensions::clean_text(&e.message) });
     let checking = app.webstore.is_checking();
     serde_json::to_string(&PageView { items, note, checking, error }).unwrap_or_else(|_| "{}".into())
 }
@@ -566,7 +568,8 @@ fn start(app: &mut App, id: String, remove: bool, on: bool) {
 /// turn into error pages.)
 fn close_pages(app: &mut App, id: &str) {
     let of = |t: &crate::tabs::Tab| extension_id_of(&t.url) == Some(id) || extension_id_of(&t.page_url) == Some(id);
-    let tabs: Vec<_> = (0..app.tabs.len()).filter_map(|i| app.tabs.nth(i)).filter(|t| app.tabs.get(*t).is_some_and(of)).collect();
+    let tabs: Vec<_> =
+        (0..app.tabs.len()).filter_map(|i| app.tabs.nth(i)).filter(|t| app.tabs.get(*t).is_some_and(of)).collect();
     let active = app.tabs.active();
     for t in tabs {
         if Some(t) != active {
@@ -687,7 +690,11 @@ fn open_store(app: &mut App) {
 /// took its place meanwhile and Taser is still in front. Its note about
 /// the check ("found") is over: the question answered it.
 fn back_to_page(app: &mut App) {
-    if app.overlay.mode != Mode::Hidden || app.fullscreen.on() || crate::popup::extension(app).is_some() || !app.in_front() {
+    if app.overlay.mode != Mode::Hidden
+        || app.fullscreen.on()
+        || crate::popup::extension(app).is_some()
+        || !app.in_front()
+    {
         return;
     }
     app.ext_ui.note = None;
@@ -783,8 +790,13 @@ pub fn on_changed(app: &mut App) {
     let listed: Vec<String> = app.extensions.list().into_iter().map(|l| l.id).collect();
     let ext = &app.extensions;
     settle_late(&mut app.ext_ui, |op| ext.outcome(op).map(Result::is_ok), &listed);
-    let allowed: Vec<String> =
-        app.extensions.list().into_iter().filter(|l| l.enabled && l.installed && !extensions::is_builtin(&l.id)).map(|l| l.id).collect();
+    let allowed: Vec<String> = app
+        .extensions
+        .list()
+        .into_iter()
+        .filter(|l| l.enabled && l.installed && !extensions::is_builtin(&l.id))
+        .map(|l| l.id)
+        .collect();
     *ALLOWED.write().unwrap_or_else(|e| e.into_inner()) = allowed;
     sync_button(app);
     if let Some(ext) = crate::popup::extension(app).map(str::to_owned)
@@ -874,9 +886,23 @@ mod tests {
         assert_eq!(page_path("./popup.html").as_deref(), Some("popup.html"));
         assert_eq!(page_path("a b/ç.html").as_deref(), Some("a b/ç.html"));
         for bad in [
-            "", "/popup.html", "../x.html", "a/../../x.html", "a/./b.html", "a//b.html", "a\\b.html",
-            "C:/x.html", "c:x.html", "https://evil.example/", "%2e%2e/x.html", "a/\u{0}.html", "a/", ".", "?x",
-            " popup.html", "popup.html ",
+            "",
+            "/popup.html",
+            "../x.html",
+            "a/../../x.html",
+            "a/./b.html",
+            "a//b.html",
+            "a\\b.html",
+            "C:/x.html",
+            "c:x.html",
+            "https://evil.example/",
+            "%2e%2e/x.html",
+            "a/\u{0}.html",
+            "a/",
+            ".",
+            "?x",
+            " popup.html",
+            "popup.html ",
         ] {
             assert_eq!(page_path(bad), None, "{bad:?}");
         }
@@ -913,7 +939,10 @@ mod tests {
         }
         assert_eq!(options_path(&json!({"options_page": "/abs.html"})), None);
         assert_eq!(options_path(&json!({"options_ui": {"page": "..\\x.html"}})), None);
-        assert_eq!(options_path(&json!({"options_page": "C:/x.html", "options_ui": {"page": "ok.html"}})).as_deref(), Some("ok.html"));
+        assert_eq!(
+            options_path(&json!({"options_page": "C:/x.html", "options_ui": {"page": "ok.html"}})).as_deref(),
+            Some("ok.html")
+        );
         assert_eq!(icon_path(&json!({"icons": {"32": "../x.png"}})), None);
     }
 
@@ -957,7 +986,10 @@ mod tests {
         )
         .unwrap();
         let i = Info::read(&root);
-        assert_eq!((i.popup.as_deref(), i.options.as_deref(), i.icon), (Some("popup.html"), Some("options.html"), None));
+        assert_eq!(
+            (i.popup.as_deref(), i.options.as_deref(), i.icon),
+            (Some("popup.html"), Some("options.html"), None)
+        );
         assert_eq!(Info::read(&root.join("none")), Info::default());
         let _ = std::fs::remove_dir_all(&root);
     }

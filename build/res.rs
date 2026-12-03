@@ -52,9 +52,7 @@ pub fn to_res(ico: &[u8], manifest: Option<&str>, version: &Version) -> Result<V
         let dir = ico.get(at..at + 16).ok_or("truncated directory")?;
         let size = u32_at(dir, 8).ok_or("truncated")? as usize;
         let offset = u32_at(dir, 12).ok_or("truncated")? as usize;
-        let image = ico
-            .get(offset..offset.checked_add(size).ok_or("bad size")?)
-            .ok_or("image past end of file")?;
+        let image = ico.get(offset..offset.checked_add(size).ok_or("bad size")?).ok_or("image past end of file")?;
         let id = i + 1;
         entry(&mut res, RT_ICON, id, 0x1010, image);
         group.extend_from_slice(&dir[..12]); // w, h, colors, reserved, planes, bpp, bytes
@@ -226,13 +224,21 @@ mod tests {
 
     #[test]
     fn version_resource_reads_back() {
-        let v = Version { description: "Taser", file_name: "taser.exe", version: "0.3.0-beta.1", copyright: "Copyright (c) 2026 Ç" };
+        let v = Version {
+            description: "Taser",
+            file_name: "taser.exe",
+            version: "0.3.0-beta.1",
+            copyright: "Copyright (c) 2026 Ç",
+        };
         let info = version_info(&v).unwrap();
         let mut keys = Vec::new();
         walk(&info, &mut keys);
         assert_eq!(word(&info, 0), info.len());
         assert_eq!(keys[..4], ["VS_VERSION_INFO", "StringFileInfo", "040904B0", "CompanyName"]);
-        assert!(keys.contains(&"ProductVersion".to_owned()) && keys.ends_with(&["VarFileInfo".to_owned(), "Translation".to_owned()]));
+        assert!(
+            keys.contains(&"ProductVersion".to_owned())
+                && keys.ends_with(&["VarFileInfo".to_owned(), "Translation".to_owned()])
+        );
         let fixed = 6 + 2 * "VS_VERSION_INFO\0".len() + 2; // header, key, pad to 40
         assert_eq!(u32_at(&info, fixed), Some(0xFEEF_04BD));
         assert_eq!(u32_at(&info, fixed + 8), Some(3)); // 0.3

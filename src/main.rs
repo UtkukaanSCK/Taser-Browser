@@ -133,7 +133,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // The last session's place, moved onto a monitor that is still there.
     builder = if saved_window.is_set() {
         let r = session::place(saved_window.rect(), &monitors(&event_loop));
-        persist.placement = session::WindowState { x: r.x, y: r.y, width: r.w as u32, height: r.h as u32, ..saved_window };
+        persist.placement =
+            session::WindowState { x: r.x, y: r.y, width: r.w as u32, height: r.h as u32, ..saved_window };
         builder
             .with_position(PhysicalPosition::new(r.x, r.y))
             .with_inner_size(PhysicalSize::new(r.w as u32, r.h as u32))
@@ -152,10 +153,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
         builder = builder.with_window_icon(icon(16.0, scale)).with_taskbar_icon(icon(32.0, scale));
     }
     // Created hidden so the first frame already has the theme's background.
-    let window = builder
-        .with_visible(false)
-        .build(&event_loop)
-        .map_err(|e| wry::Error::Io(std::io::Error::other(e)))?;
+    let window =
+        builder.with_visible(false).build(&event_loop).map_err(|e| wry::Error::Io(std::io::Error::other(e)))?;
     window.set_background_color(Some(app::background(window.theme())));
     window.set_visible(true);
     timing::mark("window-shown");

@@ -109,9 +109,7 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
         .header(header::CACHE_CONTROL, "no-store");
     let found = (req.method() == "GET").then(|| asset(req.uri().path())).flatten();
     match found {
-        Some((body, mime)) => builder
-            .header(header::CONTENT_TYPE, mime)
-            .body(Cow::Borrowed(body.as_bytes())),
+        Some((body, mime)) => builder.header(header::CONTENT_TYPE, mime).body(Cow::Borrowed(body.as_bytes())),
         None => builder.status(404).body(Cow::Borrowed(&b""[..])),
     }
     .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
@@ -210,7 +208,8 @@ pub fn build_overlay(
     bounds: Rect,
     background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
-    let builder = ui_builder(context, proxy, OVERLAY_URL, bounds, background, true).with_visible(false).with_focused(false);
+    let builder =
+        ui_builder(context, proxy, OVERLAY_URL, bounds, background, true).with_visible(false).with_focused(false);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
@@ -288,13 +287,21 @@ mod tests {
         assert_eq!(ipc_command(ui, "ext-yes:1", true), None, "no argument");
         // The extensions page's commands: the overlay only; the button's: both.
         let id = "mmbkafeccnpmgicaldnppdljpaogpjdm";
-        for body in [format!("ext-remove:{id}"), format!("ext-enable:{id}:0"), format!("ext-options:{id}"), format!("ext-popup:{id}")] {
+        for body in [
+            format!("ext-remove:{id}"),
+            format!("ext-enable:{id}:0"),
+            format!("ext-options:{id}"),
+            format!("ext-popup:{id}"),
+        ] {
             assert!(ipc_command(ui, &body, true).is_some(), "{body}");
             assert_eq!(ipc_command(ui, &body, false), None, "{body}");
             assert_eq!(ipc_command("https://example.com/", &body, true), None, "{body}");
         }
         // The page's update check: the overlay only.
-        assert!(matches!(ipc_command(ui, "ext-check-updates", true), Some(UiCommand::Ext(crate::ext_ui::ExtCmd::CheckUpdates))));
+        assert!(matches!(
+            ipc_command(ui, "ext-check-updates", true),
+            Some(UiCommand::Ext(crate::ext_ui::ExtCmd::CheckUpdates))
+        ));
         assert_eq!(ipc_command(ui, "ext-check-updates", false), None, "not from the strip");
         assert_eq!(ipc_command("https://example.com/", "ext-check-updates", true), None);
         // The page's store link: the overlay only.
@@ -387,8 +394,18 @@ mod tests {
     #[test]
     fn scripts_never_write_html() {
         for js in [
-            CORE_JS, STRIP_JS, SUGGEST_JS, OVERLAY_JS, BOOKMARKS_JS, MENU_JS, SETTINGS_JS, SECURITY_JS, WEBSTORE_JS,
-            EXTASK_JS, EXTENSIONS_JS, EXT_BUTTON_JS,
+            CORE_JS,
+            STRIP_JS,
+            SUGGEST_JS,
+            OVERLAY_JS,
+            BOOKMARKS_JS,
+            MENU_JS,
+            SETTINGS_JS,
+            SECURITY_JS,
+            WEBSTORE_JS,
+            EXTASK_JS,
+            EXTENSIONS_JS,
+            EXT_BUTTON_JS,
         ] {
             for bad in [".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("] {
                 assert!(!js.contains(bad), "{bad}");

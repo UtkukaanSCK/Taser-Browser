@@ -109,7 +109,8 @@ mod imp {
         let hwnd = host(view)?;
         let button = if middle { WM_MBUTTONDOWN } else { WM_LBUTTONDOWN };
         unsafe { SendMessageW(hwnd, WM_PARENTNOTIFY, Some(WPARAM(button as usize)), Some(LPARAM(0))) };
-        let last = WATCHED.with_borrow(|w| w.iter().find(|(h, _)| *h == hwnd.0 as isize).and_then(|(_, l)| l.upgrade()))?;
+        let last =
+            WATCHED.with_borrow(|w| w.iter().find(|(h, _)| *h == hwnd.0 as isize).and_then(|(_, l)| l.upgrade()))?;
         last.get().filter(|(_, at)| at.elapsed() < Duration::from_secs(1)).map(|(m, _)| m)
     }
 
@@ -426,7 +427,8 @@ mod imp {
                         && let Some(url) = source(&wv)
                     {
                         let mut title = PWSTR::null();
-                        let title = if wv.DocumentTitle(&mut title).is_ok() { take_pwstr(title) } else { String::new() };
+                        let title =
+                            if wv.DocumentTitle(&mut title).is_ok() { take_pwstr(title) } else { String::new() };
                         let mut nav = 0u64;
                         let _ = args.NavigationId(&mut nav);
                         let _ = p.send_event(UserEvent::Page(tab, PageEvent::Visited { url, title, nav }));

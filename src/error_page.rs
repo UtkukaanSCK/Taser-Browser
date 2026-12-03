@@ -93,7 +93,9 @@ pub fn texts(kind: Kind) -> (&'static str, &'static str) {
             "This site's security certificate is not valid",
             "The connection could not be verified as secure; someone may be listening in. That is why the page was not opened.",
         ),
-        Kind::Other => ("This page could not be opened", "Something went wrong while loading the page. Trying again may help."),
+        Kind::Other => {
+            ("This page could not be opened", "Something went wrong while loading the page. Trying again may help.")
+        }
     }
 }
 
@@ -260,14 +262,23 @@ mod tests {
         use webview2_com::Microsoft::Web::WebView2::Win32::*;
         let pairs = [
             (COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN, status::UNKNOWN),
-            (COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT, status::CERTIFICATE_COMMON_NAME_IS_INCORRECT),
+            (
+                COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT,
+                status::CERTIFICATE_COMMON_NAME_IS_INCORRECT,
+            ),
             (COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED, status::CERTIFICATE_EXPIRED),
-            (COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS, status::CLIENT_CERTIFICATE_CONTAINS_ERRORS),
+            (
+                COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS,
+                status::CLIENT_CERTIFICATE_CONTAINS_ERRORS,
+            ),
             (COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED, status::CERTIFICATE_REVOKED),
             (COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID, status::CERTIFICATE_IS_INVALID),
             (COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE, status::SERVER_UNREACHABLE),
             (COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT, status::TIMEOUT),
-            (COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE, status::ERROR_HTTP_INVALID_SERVER_RESPONSE),
+            (
+                COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE,
+                status::ERROR_HTTP_INVALID_SERVER_RESPONSE,
+            ),
             (COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED, status::CONNECTION_ABORTED),
             (COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET, status::CONNECTION_RESET),
             (COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED, status::DISCONNECTED),
@@ -276,8 +287,14 @@ mod tests {
             (COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED, status::OPERATION_CANCELED),
             (COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED, status::REDIRECT_FAILED),
             (COREWEBVIEW2_WEB_ERROR_STATUS_UNEXPECTED_ERROR, status::UNEXPECTED_ERROR),
-            (COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED, status::VALID_AUTHENTICATION_CREDENTIALS_REQUIRED),
-            (COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED, status::VALID_PROXY_AUTHENTICATION_REQUIRED),
+            (
+                COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED,
+                status::VALID_AUTHENTICATION_CREDENTIALS_REQUIRED,
+            ),
+            (
+                COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED,
+                status::VALID_PROXY_AUTHENTICATION_REQUIRED,
+            ),
         ];
         for (binding, ours) in pairs {
             assert_eq!(binding.0, ours);
@@ -288,26 +305,50 @@ mod tests {
     fn script_writes_only_into_an_error_document_and_only_text() {
         let url = "https://evil.example/</script><img src=x onerror=alert(1)>\"';`${x}`\u{2028}";
         let js = script(status::HOST_NAME_NOT_RESOLVED, url).unwrap();
-        assert!(js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"), "guard first");
-        assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"), "text only");
+        assert!(
+            js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"),
+            "guard first"
+        );
+        assert!(
+            !js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"),
+            "text only"
+        );
         assert!(!js.contains('<'), "no markup can open: every '<' is escaped");
         assert!(!js.contains('\u{2028}'), "no raw line separator");
         assert!(js.contains("\\u003c/script>\\u003cimg src=x onerror=alert(1)>\\\"';`${x}`\\u2028"), "{js}");
-        assert!(js.contains("\"This site can't be reached\"") && js.contains("\"Try again\"") && js.contains("location.reload()"));
+        assert!(
+            js.contains("\"This site can't be reached\"")
+                && js.contains("\"Try again\"")
+                && js.contains("location.reload()")
+        );
     }
 
     #[test]
     fn the_https_only_page_offers_http_through_the_sentinel_only() {
         let js = https_only_script("http://evil.example/<b>'\"", "https://xb-http.invalid/");
-        assert!(js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"), "guard first");
-        assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"), "text only");
+        assert!(
+            js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"),
+            "guard first"
+        );
+        assert!(
+            !js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"),
+            "text only"
+        );
         assert!(!js.contains('<'), "no markup can open");
-        assert!(js.contains("\"This site does not offer a secure connection\"") && js.contains("\"Open with http anyway\""));
+        assert!(
+            js.contains("\"This site does not offer a secure connection\"") && js.contains("\"Open with http anyway\"")
+        );
         assert!(js.contains("location.href = \"https://xb-http.invalid/\""), "{js}");
-        assert!(!js.contains("location.href = \"http://evil"), "the http address is only shown, never gone to from here");
+        assert!(
+            !js.contains("location.href = \"http://evil"),
+            "the http address is only shown, never gone to from here"
+        );
         assert!(js.contains("\"Try again\"") && js.contains("location.reload()"));
         let plain = script(status::TIMEOUT, "https://example.com/").unwrap();
-        assert!(!plain.contains("xb-error-open") && !plain.contains("location.href"), "other pages have no such button");
+        assert!(
+            !plain.contains("xb-error-open") && !plain.contains("location.href"),
+            "other pages have no such button"
+        );
     }
 
     #[test]

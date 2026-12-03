@@ -53,7 +53,11 @@ pub enum Key {
 pub enum OverlayCmd {
     /// The address text changed: `x`, `w` are the address box's left edge and
     /// width (CSS px of the UI webview, which is never zoomed).
-    Suggest { x: u16, w: u16, text: String },
+    Suggest {
+        x: u16,
+        w: u16,
+        text: String,
+    },
     /// A key the address input forwarded while suggestions are open.
     Key(Key),
     /// Esc, an emptied input or the input's blur.
@@ -61,13 +65,19 @@ pub enum OverlayCmd {
     /// The overlay page has loaded.
     Ready,
     /// Row `i` of the list drawn as `serial` was picked.
-    Open { serial: u32, i: usize },
+    Open {
+        serial: u32,
+        i: usize,
+    },
     /// The history list lost focus.
     Close,
     /// Esc in the history list.
     Esc,
     Filter(String),
-    Delete { serial: u32, i: usize },
+    Delete {
+        serial: u32,
+        i: usize,
+    },
     DeleteAll,
     ClearData,
     /// Internal: ClearBrowsingData finished (true: it succeeded). Never parsed.
@@ -441,7 +451,11 @@ pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
 pub fn close(app: &mut App) {
     #[cfg(feature = "selftest")]
     if app.overlay.mode == Mode::Extensions {
-        crate::selftest::trace(&format!("Extensions page closed from {} (focus {})", std::panic::Location::caller(), native::focus_class()));
+        crate::selftest::trace(&format!(
+            "Extensions page closed from {} (focus {})",
+            std::panic::Location::caller(),
+            native::focus_class()
+        ));
     }
     reset(app, true);
 }
@@ -866,4 +880,3 @@ mod tests {
         assert!(spots.windows(2).any(|w| w[0] != w[1]));
     }
 }
-

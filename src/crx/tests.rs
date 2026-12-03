@@ -2,8 +2,8 @@
 //! hostile headers and zips. A real Web Store package is checked by the
 //! ignored `real_crx` test (`XB_CRX_FIXTURE`, `XB_CRX_ID`).
 
-use super::*;
 use super::testpkg::*;
+use super::*;
 use crate::store::tests::temp_dir;
 
 fn sample_zip() -> Vec<u8> {
@@ -219,8 +219,10 @@ fn rejects_malformed_protobuf() {
 #[test]
 fn id_and_crc_helpers() {
     assert_eq!(id_from_hash(&[0u8; 32]), "a".repeat(32));
-    assert_eq!(id_from_hash(&[0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0, 0, 0, 0, 0, 0, 0, 0xff]),
-        "abcdefghijklmnopaaaaaaaaaaaaaapp");
+    assert_eq!(
+        id_from_hash(&[0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0, 0, 0, 0, 0, 0, 0, 0xff]),
+        "abcdefghijklmnopaaaaaaaaaaaaaapp"
+    );
     assert!(is_extension_id("ddkjiahejlhfcafbddmgiahcphecmpfh"));
     assert!(!is_extension_id("ddkjiahejlhfcafbddmgiahcphecmpfz"));
     assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
@@ -271,12 +273,47 @@ fn reads_sample_zip() {
 #[test]
 fn rejects_unsafe_names() {
     let bad = [
-        "../x", "/abs", "C:/x", "c:x", "a/../../x", "a/./b", "./a", "a\\b", "..\\x", "f:ads",
-        "a/b::$DATA", "CON", "nul.txt", "com1", "a/LPT9.log", "Aux.tar.gz", "conin$", "COM¹",
-        "con .txt", "dot./x", "sp /x", "x.", "", "a//b", "a/", "/", "//server/share", "a\0b",
-        "tab\tx", "q?.js", "s*", "p|q", "<a>", "\"q\"",
+        "../x",
+        "/abs",
+        "C:/x",
+        "c:x",
+        "a/../../x",
+        "a/./b",
+        "./a",
+        "a\\b",
+        "..\\x",
+        "f:ads",
+        "a/b::$DATA",
+        "CON",
+        "nul.txt",
+        "com1",
+        "a/LPT9.log",
+        "Aux.tar.gz",
+        "conin$",
+        "COM¹",
+        "con .txt",
+        "dot./x",
+        "sp /x",
+        "x.",
+        "",
+        "a//b",
+        "a/",
+        "/",
+        "//server/share",
+        "a\0b",
+        "tab\tx",
+        "q?.js",
+        "s*",
+        "p|q",
+        "<a>",
+        "\"q\"",
         // 8.3 short-name aliases
-        "PROGRA~1", "abc~12.txt", "a~1", "ABCDEF~9/x", "js/progra~1.js", "Ab~3x",
+        "PROGRA~1",
+        "abc~12.txt",
+        "a~1",
+        "ABCDEF~9/x",
+        "js/progra~1.js",
+        "Ab~3x",
     ];
     for name in bad {
         let name = if name == "a/" { "a//" } else { name }; // "a/" alone is a valid folder
@@ -291,8 +328,22 @@ fn rejects_unsafe_names() {
     assert!(matches!(zip_err(&[e]), CrxError::BadPath(_)));
 
     for good in [
-        "manifest.json", "_locales/en_US/messages.json", "a b/c d.js", "comfy.txt", "CONsole.js",
-        "com10", "lpt", "nul_", "x..y", ".hidden", "a~b", "abcdefg~1", "~1", "ab~", "x~y1/z", "ünicode/ğ.js",
+        "manifest.json",
+        "_locales/en_US/messages.json",
+        "a b/c d.js",
+        "comfy.txt",
+        "CONsole.js",
+        "com10",
+        "lpt",
+        "nul_",
+        "x..y",
+        ".hidden",
+        "a~b",
+        "abcdefg~1",
+        "~1",
+        "ab~",
+        "x~y1/z",
+        "ünicode/ğ.js",
     ] {
         assert!(safe_rel_path(good.as_bytes()).is_ok(), "{good}");
     }
@@ -433,9 +484,7 @@ fn enforces_limits() {
     e.size = MAX_ENTRY_BYTES as u32 + 1;
     assert!(matches!(zip_err(&[e]), CrxError::Limit("file size")));
 
-    let ents: Vec<_> = (0..5)
-        .map(|i| Ent { size: 60 << 20, ..deflated(&format!("f{i}"), b"x") })
-        .collect();
+    let ents: Vec<_> = (0..5).map(|i| Ent { size: 60 << 20, ..deflated(&format!("f{i}"), b"x") }).collect();
     assert!(matches!(zip_err(&ents), CrxError::Limit("total size")));
 
     let mut z = zip(&[stored("x", b"y")]);

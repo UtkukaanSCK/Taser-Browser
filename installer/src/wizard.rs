@@ -86,10 +86,7 @@ fn data_dir() -> PathBuf {
 
 /// Runs the wizard until it closes; the process exit code.
 pub fn run(paths: Paths) -> i32 {
-    let mut wizard = Wizard::new(
-        install::current_choices(&paths),
-        install::installed(&paths),
-    );
+    let mut wizard = Wizard::new(install::current_choices(&paths), install::installed(&paths));
     let dir = paths.dir.display().to_string();
 
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();

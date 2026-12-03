@@ -53,16 +53,11 @@ pub fn resolve_input(raw: &str) -> Resolved {
             // "http://", "http://:80", "https://[1]": nothing to connect to.
             let after = &url[scheme.len() + 3..];
             let authority = after.split(['/', '?', '#', '\\']).next().unwrap_or("");
-            return if valid_authority(authority) {
-                Resolved::Url(url)
-            } else {
-                Resolved::Url(search_url(input))
-            };
+            return if valid_authority(authority) { Resolved::Url(url) } else { Resolved::Url(search_url(input)) };
         }
         // "localhost:8080/x" parses as scheme "localhost"; fall through to host checks.
-        let port_like = rest.split(['/', '?', '#']).next().is_some_and(|p| {
-            !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())
-        });
+        let port_like =
+            rest.split(['/', '?', '#']).next().is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
         if !port_like {
             return Resolved::Url(search_url(input));
         }
@@ -125,8 +120,7 @@ fn host_kind(input: &str) -> HostKind {
     }
     let tld = labels[labels.len() - 1];
     // A TLD is alphabetic (or punycode "xn--..."), at least two characters.
-    let tld_ok = tld.len() >= 2
-        && (tld.bytes().all(|b| b.is_ascii_alphabetic()) || tld.starts_with("xn--"));
+    let tld_ok = tld.len() >= 2 && (tld.bytes().all(|b| b.is_ascii_alphabetic()) || tld.starts_with("xn--"));
     if tld_ok { HostKind::Public } else { HostKind::NotAHost }
 }
 
@@ -437,8 +431,22 @@ mod tests {
         assert_eq!(parse_ipv6("::ffff:1.2.3.4"), Some([0, 0, 0, 0, 0, 0xffff, 0x0102, 0x0304]));
         assert_eq!(parse_ipv6("1:2:3:4:5:6:7::"), Some([1, 2, 3, 4, 5, 6, 7, 0]));
         for bad in [
-            "", "1", ":", ":::", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1:2:3:4::5:6:7:8", "12345::", "g::",
-            ":1::", "1::2:", "1.2.3.4::", "::1.2.3", "::1.2.3.4:5", "fe80::1%25eth0", " ::1",
+            "",
+            "1",
+            ":",
+            ":::",
+            "1:2:3:4:5:6:7",
+            "1:2:3:4:5:6:7:8:9",
+            "1:2:3:4::5:6:7:8",
+            "12345::",
+            "g::",
+            ":1::",
+            "1::2:",
+            "1.2.3.4::",
+            "::1.2.3",
+            "::1.2.3.4:5",
+            "fe80::1%25eth0",
+            " ::1",
         ] {
             assert_eq!(parse_ipv6(bad), None, "{bad:?}");
         }
@@ -450,9 +458,18 @@ mod tests {
         assert_eq!(resolve_input("localhost:65536"), url("https://duckduckgo.com/?q=localhost%3A65536"));
         assert_eq!(resolve_input("localhost:80abc"), url("https://duckduckgo.com/?q=localhost%3A80abc"));
         assert_eq!(resolve_input("localhost:000080"), url("https://duckduckgo.com/?q=localhost%3A000080"));
-        assert_eq!(resolve_input("http://example.com:80abc/"), url("https://duckduckgo.com/?q=http%3A%2F%2Fexample.com%3A80abc%2F"));
-        assert_eq!(resolve_input("http://example.com:99999"), url("https://duckduckgo.com/?q=http%3A%2F%2Fexample.com%3A99999"));
-        assert_eq!(resolve_input("http://[::1]:abc"), url("https://duckduckgo.com/?q=http%3A%2F%2F%5B%3A%3A1%5D%3Aabc"));
+        assert_eq!(
+            resolve_input("http://example.com:80abc/"),
+            url("https://duckduckgo.com/?q=http%3A%2F%2Fexample.com%3A80abc%2F")
+        );
+        assert_eq!(
+            resolve_input("http://example.com:99999"),
+            url("https://duckduckgo.com/?q=http%3A%2F%2Fexample.com%3A99999")
+        );
+        assert_eq!(
+            resolve_input("http://[::1]:abc"),
+            url("https://duckduckgo.com/?q=http%3A%2F%2F%5B%3A%3A1%5D%3Aabc")
+        );
         assert_eq!(resolve_input("http://[1]/"), url("https://duckduckgo.com/?q=http%3A%2F%2F%5B1%5D%2F"));
         assert_eq!(resolve_input("http://[::1]:8080/a"), url("http://[::1]:8080/a"));
     }
@@ -467,7 +484,10 @@ mod tests {
         // Still needs a host, and only one colon may be empty.
         assert_eq!(resolve_input("http://:"), url("https://duckduckgo.com/?q=http%3A%2F%2F%3A"));
         assert_eq!(resolve_input("http://user@:/"), url("https://duckduckgo.com/?q=http%3A%2F%2Fuser%40%3A%2F"));
-        assert_eq!(resolve_input("http://example.com::"), url("https://duckduckgo.com/?q=http%3A%2F%2Fexample.com%3A%3A"));
+        assert_eq!(
+            resolve_input("http://example.com::"),
+            url("https://duckduckgo.com/?q=http%3A%2F%2Fexample.com%3A%3A")
+        );
         // Without a scheme, "example.com:" reads as an unknown scheme, not a
         // host with a port (a port needs digits): a search, as before.
         assert_eq!(resolve_input("example.com:"), url("https://duckduckgo.com/?q=example.com%3A"));
@@ -492,7 +512,10 @@ mod tests {
         assert_eq!(resolve_input("user@example.com:8080"), url("https://duckduckgo.com/?q=user%40example.com%3A8080"));
         // With an explicit scheme it is a URL; the host after '@' is validated.
         assert_eq!(resolve_input("https://user:pass@example.com/"), url("https://user:pass@example.com/"));
-        assert_eq!(resolve_input("http://user:pass@:80/"), url("https://duckduckgo.com/?q=http%3A%2F%2Fuser%3Apass%40%3A80%2F"));
+        assert_eq!(
+            resolve_input("http://user:pass@:80/"),
+            url("https://duckduckgo.com/?q=http%3A%2F%2Fuser%3Apass%40%3A80%2F")
+        );
     }
 
     #[test]
@@ -568,7 +591,10 @@ mod tests {
         assert!(same_document("https://a.com/doc#one", "https://a.com/doc#"));
         assert!(!same_document("https://a.com/doc#one", "https://a.com/doc"), "dropping the fragment loads the page");
         assert!(!same_document("https://a.com/doc", "https://a.com/doc"), "a reload loads");
-        assert!(!same_document("https://a.com/app#/inbox", "https://a.com/app#/inbox"), "a reload with a fragment loads");
+        assert!(
+            !same_document("https://a.com/app#/inbox", "https://a.com/app#/inbox"),
+            "a reload with a fragment loads"
+        );
         assert!(!same_document("https://a.com/doc", "https://a.com/other#two"));
         assert!(!same_document("https://a.com/doc?q=1", "https://a.com/doc?q=2#x"));
     }

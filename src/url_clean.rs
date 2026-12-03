@@ -133,7 +133,9 @@ pub fn is_private_host(host: &str) -> bool {
 }
 
 fn private_v4([a, b, ..]: [u8; 4]) -> bool {
-    matches!((a, b), (0 | 10 | 127, _) | (169, 254) | (192, 168)) || (a == 172 && b & 0xf0 == 16) || (a == 100 && b & 0xc0 == 64)
+    matches!((a, b), (0 | 10 | 127, _) | (169, 254) | (192, 168))
+        || (a == 172 && b & 0xf0 == 16)
+        || (a == 100 && b & 0xc0 == 64)
 }
 
 #[cfg(test)]
@@ -143,11 +145,22 @@ mod tests {
     #[test]
     fn tracking_parameters_are_dropped_and_the_rest_kept_in_order() {
         let s = |u: &str| strip_tracking(u);
-        assert_eq!(s("https://a.example/p?utm_source=x&id=7&fbclid=y&b=2").as_deref(), Some("https://a.example/p?id=7&b=2"));
+        assert_eq!(
+            s("https://a.example/p?utm_source=x&id=7&fbclid=y&b=2").as_deref(),
+            Some("https://a.example/p?id=7&b=2")
+        );
         assert_eq!(s("https://a.example/p?utm_medium=e&utm_campaign=c").as_deref(), Some("https://a.example/p"));
         assert_eq!(s("http://a.example/?gclid=1#top").as_deref(), Some("http://a.example/#top"));
-        assert_eq!(s("https://a.example/?q=1&GCLID=1&UTM_Term=z").as_deref(), Some("https://a.example/?q=1"), "names compare case aside");
-        assert_eq!(s("https://a.example/?msclkid&x=").as_deref(), Some("https://a.example/?x="), "a name with no value");
+        assert_eq!(
+            s("https://a.example/?q=1&GCLID=1&UTM_Term=z").as_deref(),
+            Some("https://a.example/?q=1"),
+            "names compare case aside"
+        );
+        assert_eq!(
+            s("https://a.example/?msclkid&x=").as_deref(),
+            Some("https://a.example/?x="),
+            "a name with no value"
+        );
         for p in ["dclid", "mc_eid", "igshid", "yclid", "_hsenc", "_hsmsclk", "twclid", "ttclid", "srsltid"] {
             assert_eq!(s(&format!("https://a.example/?{p}=v")).as_deref(), Some("https://a.example/"), "{p}");
         }
@@ -172,9 +185,15 @@ mod tests {
 
     #[test]
     fn the_fragment_and_odd_separators_survive() {
-        assert_eq!(strip_tracking("https://a.example/?a=1&&utm_x=2#f?g=1").as_deref(), Some("https://a.example/?a=1&#f?g=1"));
+        assert_eq!(
+            strip_tracking("https://a.example/?a=1&&utm_x=2#f?g=1").as_deref(),
+            Some("https://a.example/?a=1&#f?g=1")
+        );
         assert_eq!(strip_tracking("https://a.example/?a=b=c&fbclid=1").as_deref(), Some("https://a.example/?a=b=c"));
-        assert_eq!(strip_tracking("https://a.example/?a=%C3%A7&fbclid=1").as_deref(), Some("https://a.example/?a=%C3%A7"));
+        assert_eq!(
+            strip_tracking("https://a.example/?a=%C3%A7&fbclid=1").as_deref(),
+            Some("https://a.example/?a=%C3%A7")
+        );
     }
 
     #[test]
@@ -221,7 +240,17 @@ mod tests {
 
     #[test]
     fn private_ranges_end_where_they_should() {
-        for h in ["172.15.0.1", "172.32.0.1", "100.63.0.1", "100.128.0.1", "11.0.0.1", "192.169.0.1", "[2001:db8::1]", "[::ffff:8.8.8.8]", "example.com"] {
+        for h in [
+            "172.15.0.1",
+            "172.32.0.1",
+            "100.63.0.1",
+            "100.128.0.1",
+            "11.0.0.1",
+            "192.169.0.1",
+            "[2001:db8::1]",
+            "[::ffff:8.8.8.8]",
+            "example.com",
+        ] {
             assert!(!is_private_host(h), "{h}");
         }
         for h in ["", "[]", "[zz]", "[::]", "localhost", "intranet", "a.internal"] {

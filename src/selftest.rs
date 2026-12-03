@@ -58,7 +58,15 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         return;
     }
     let Some(profile) = profile else { return };
-    for name in ["session.json", "window.json", "history.jsonl", "bookmarks.json", "settings.json", "extensions.json", "exit-clear.json"] {
+    for name in [
+        "session.json",
+        "window.json",
+        "history.jsonl",
+        "bookmarks.json",
+        "settings.json",
+        "extensions.json",
+        "exit-clear.json",
+    ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
         }
@@ -81,7 +89,11 @@ pub fn trace(line: &str) {
 fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
     let counter = if ok { &PASSES } else { &FAILS };
     counter.fetch_add(1, Ordering::Relaxed);
-    log(&format!("{} {name}{}", if ok { "PASS" } else { "FAIL" }, if ok { String::new() } else { format!(" -- {detail}") }));
+    log(&format!(
+        "{} {name}{}",
+        if ok { "PASS" } else { "FAIL" },
+        if ok { String::new() } else { format!(" -- {detail}") }
+    ));
 }
 
 /// Delay before each step, in ms. Network steps get more time.
@@ -473,7 +485,8 @@ const EXIT_CLEAR_JS: &str = "(() => { const g = (id) => document.getElementById(
     k=${g('s-exit-cookies').checked};c=${g('s-exit-cache').checked}`; })()";
 
 /// Site data for the clear-at-quit steps to remove.
-const EXIT_DATA_SET_JS: &str = "localStorage.setItem('xbexit', '1'); document.cookie = 'xbexit=1; max-age=3600; path=/';";
+const EXIT_DATA_SET_JS: &str =
+    "localStorage.setItem('xbexit', '1'); document.cookie = 'xbexit=1; max-age=3600; path=/';";
 const EXIT_DATA_JS: &str = "`ls=${localStorage.getItem('xbexit')};ck=${document.cookie.includes('xbexit=1')}`";
 
 /// What `exit-clear.json` says is owed after a crash, as `h,k,c` (history,
@@ -658,7 +671,11 @@ const BM_O: u32 = 0x4F;
 
 /// The active tab's committed page address, as the star sees it.
 fn page_url(app: &App) -> String {
-    app.tabs.active().and_then(|id| app.tabs.get(id)).map(|t| crate::history::without_userinfo(&t.page_url)).unwrap_or_default()
+    app.tabs
+        .active()
+        .and_then(|id| app.tabs.get(id))
+        .map(|t| crate::history::without_userinfo(&t.page_url))
+        .unwrap_or_default()
 }
 
 /// bookmarks.json as parsed from disk.
@@ -750,7 +767,9 @@ fn bm_import_check(app: &mut App) {
     );
     let flushed = crate::store::flush(Duration::from_secs(5));
     let on_disk: Vec<String> = bm_file(app)
-        .and_then(|v| v["items"].as_array().map(|a| a.iter().filter_map(|i| i["url"].as_str().map(String::from)).collect()))
+        .and_then(|v| {
+            v["items"].as_array().map(|a| a.iter().filter_map(|i| i["url"].as_str().map(String::from)).collect())
+        })
         .unwrap_or_default();
     check(
         "bm-import-saved",
@@ -759,7 +778,11 @@ fn bm_import_check(app: &mut App) {
     );
     check("bm-import-reopens-the-list", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
     overlay_eval(app, "bm-import-note", bm_note_js(), |r| {
-        check("bm-import-note", field(&r, "list") == "true" && field(&r, "note") == "2 bookmarks added, 5 skipped.", &r);
+        check(
+            "bm-import-note",
+            field(&r, "list") == "true" && field(&r, "note") == "2 bookmarks added, 5 skipped.",
+            &r,
+        );
     });
     let out = dir().join("bm-export.html");
     let _ = std::fs::remove_file(&out);
@@ -773,7 +796,8 @@ fn bm_export_check(app: &mut App) {
     let out = dir().join("bm-export.html");
     let text = std::fs::read_to_string(&out).unwrap_or_default();
     let back = crate::bookmarks_html::parse(&text);
-    let pairs = |v: &[crate::bookmarks::Bookmark]| v.iter().map(|b| (b.url.clone(), b.title.clone())).collect::<Vec<_>>();
+    let pairs =
+        |v: &[crate::bookmarks::Bookmark]| v.iter().map(|b| (b.url.clone(), b.title.clone())).collect::<Vec<_>>();
     let n = app.bookmarks.items().len();
     check(
         "bm-export-writes-all",
@@ -893,7 +917,12 @@ fn num(s: &str, key: &str) -> f64 {
 fn system_apps_dark() -> Option<bool> {
     use std::os::windows::process::CommandExt;
     let out = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "/v", "AppsUseLightTheme"])
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "/v",
+            "AppsUseLightTheme",
+        ])
         .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
         .ok()?;
@@ -915,7 +944,12 @@ fn min_track_width(app: &App) -> f64 {
     use windows::Win32::UI::WindowsAndMessaging::{MINMAXINFO, SendMessageW, WM_GETMINMAXINFO};
     let mut mmi = MINMAXINFO::default();
     unsafe {
-        SendMessageW(HWND(app.window.hwnd() as _), WM_GETMINMAXINFO, Some(WPARAM(0)), Some(LPARAM(&mut mmi as *mut MINMAXINFO as isize)));
+        SendMessageW(
+            HWND(app.window.hwnd() as _),
+            WM_GETMINMAXINFO,
+            Some(WPARAM(0)),
+            Some(LPARAM(&mut mmi as *mut MINMAXINFO as isize)),
+        );
     }
     f64::from(mmi.ptMinTrackSize.x) / app.window.scale_factor()
 }
@@ -1256,7 +1290,11 @@ pub fn step(app: &mut App, n: u32) {
                 ms(on_screen),
                 ms(total)
             ));
-            check("tab-switch-fast", on_screen / rounds < Duration::from_millis(16), format!("{:.2} ms", ms(on_screen)));
+            check(
+                "tab-switch-fast",
+                on_screen / rounds < Duration::from_millis(16),
+                format!("{:.2} ms", ms(on_screen)),
+            );
             check("switch-loop-visibility", only_active_visible(app) && app.tabs.active() == a, "visibility mismatch");
         }
         13 => {
@@ -1277,12 +1315,17 @@ pub fn step(app: &mut App, n: u32) {
             let size = |s: wry::dpi::Size| s.to_logical::<f64>(scale);
             let pos = |p: wry::dpi::Position| p.to_logical::<f64>(scale);
             let (us, cs, cp) = (size(ui_b.size), size(c.size), pos(c.position));
-            log(&format!("INFO after resize: ui {}x{}, content at y={} {}x{}", us.width, us.height, cp.y, cs.width, cs.height));
+            log(&format!(
+                "INFO after resize: ui {}x{}, content at y={} {}x{}",
+                us.width, us.height, cp.y, cs.width, cs.height
+            ));
             let close = |a: f64, b: f64| (a - b).abs() <= 1.0;
             check("ui-resized", close(us.width, 820.0) && close(us.height, crate::app::UI_HEIGHT), format!("{us:?}"));
             check(
                 "content-resized",
-                close(cs.width, 820.0) && close(cs.height, 520.0 - crate::app::UI_HEIGHT) && close(cp.y, crate::app::UI_HEIGHT),
+                close(cs.width, 820.0)
+                    && close(cs.height, 520.0 - crate::app::UI_HEIGHT)
+                    && close(cp.y, crate::app::UI_HEIGHT),
                 format!("{cs:?} {cp:?}"),
             );
             capture(app, "03-resized");
@@ -1290,7 +1333,11 @@ pub fn step(app: &mut App, n: u32) {
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
             let v = app.view(app.tabs.active().unwrap()).unwrap();
             let cs = size(v.bounds().unwrap().size);
-            check("hidden-tab-resized-on-show", close(cs.width, 820.0) && close(cs.height, 520.0 - crate::app::UI_HEIGHT), format!("{cs:?}"));
+            check(
+                "hidden-tab-resized-on-show",
+                close(cs.width, 820.0) && close(cs.height, 520.0 - crate::app::UI_HEIGHT),
+                format!("{cs:?}"),
+            );
             app.handle(UserEvent::Shortcut(Shortcut::PrevTab));
         }
         15 => {
@@ -1329,9 +1376,14 @@ pub fn step(app: &mut App, n: u32) {
                  return `tab=${t.hasAttribute('data-loading')};dot=${getComputedStyle(t.querySelector('.dot')).display}`; })()",
                 |r| check("ui-tab-shows-loading-dot", field(&r, "tab") == "true" && field(&r, "dot") == "block", &r),
             );
-            ui_eval(app, "ui-stop-tooltip-promises-no-missing-shortcut", "document.getElementById('reload').title", |r| {
-                check("ui-stop-tooltip-promises-no-missing-shortcut", !r.contains("Esc"), &r);
-            });
+            ui_eval(
+                app,
+                "ui-stop-tooltip-promises-no-missing-shortcut",
+                "document.getElementById('reload').title",
+                |r| {
+                    check("ui-stop-tooltip-promises-no-missing-shortcut", !r.contains("Esc"), &r);
+                },
+            );
             ui_js(app, "document.getElementById('reload').click()"); // reload button acts as stop while loading
         }
         18 => {
@@ -1370,7 +1422,11 @@ pub fn step(app: &mut App, n: u32) {
                 log(&format!("INFO ui-static {r}"));
                 let h = crate::app::UI_HEIGHT;
                 check("ui-strip-height-matches-native", num(&r, "strip_h") == h && num(&r, "doc_h") == h, &r);
-                check("ui-chrome-controls-visible", field(&r, "chrome") == "ok", format!("not visible: {}", field(&r, "chrome")));
+                check(
+                    "ui-chrome-controls-visible",
+                    field(&r, "chrome") == "ok",
+                    format!("not visible: {}", field(&r, "chrome")),
+                );
                 check(
                     "top-resize-handles-present",
                     field(&r, "res_n") == "3"
@@ -1381,14 +1437,23 @@ pub fn step(app: &mut App, n: u32) {
                     &r,
                 );
                 check("drag-region-present", ["tabs", "tabbar", "strip"].contains(&field(&r, "drag_el")), &r);
-                check("ui-prefers-color-scheme-matches-system", field(&r, "dark") == dark.to_string(), format!("{r} system dark={dark}"));
+                check(
+                    "ui-prefers-color-scheme-matches-system",
+                    field(&r, "dark") == dark.to_string(),
+                    format!("{r} system dark={dark}"),
+                );
                 let want_bg = if dark { "rgb(20, 22, 25)" } else { "rgb(223, 226, 230)" };
                 check("ui-palette-matches-theme", field(&r, "bg") == want_bg, format!("{r} want {want_bg}"));
             });
             type_in_address(app, "example.com");
         }
         22 => {
-            check("reload-page-loaded", active_url(app).starts_with("https://example.com") && !app.tabs.get(app.tabs.active().unwrap()).unwrap().loading, active_url(app));
+            check(
+                "reload-page-loaded",
+                active_url(app).starts_with("https://example.com")
+                    && !app.tabs.get(app.tabs.active().unwrap()).unwrap().loading,
+                active_url(app),
+            );
             let url = active_url(app);
             ui_eval(
                 app,
@@ -1401,9 +1466,18 @@ pub fn step(app: &mut App, n: u32) {
                 },
             );
             let dark = system_apps_dark().unwrap_or(app.window.theme() == tao::window::Theme::Dark);
-            page_eval(app, "content-prefers-color-scheme-matches-system", "String(matchMedia('(prefers-color-scheme: dark)').matches)", move |r| {
-                check("content-prefers-color-scheme-matches-system", r == dark.to_string(), format!("page dark={r} system dark={dark}"));
-            });
+            page_eval(
+                app,
+                "content-prefers-color-scheme-matches-system",
+                "String(matchMedia('(prefers-color-scheme: dark)').matches)",
+                move |r| {
+                    check(
+                        "content-prefers-color-scheme-matches-system",
+                        r == dark.to_string(),
+                        format!("page dark={r} system dark={dark}"),
+                    );
+                },
+            );
             ui_js(app, CSP_PROBE_JS);
             page_js(app, CSP_PROBE_JS);
             page_js(app, "window.__m = 1;");
@@ -1429,9 +1503,18 @@ pub fn step(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            page_eval(app, "reload-setup-marker-and-fresh-navigation", "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`", |r| {
-                check("reload-setup-marker-and-fresh-navigation", field(&r, "m") == "1" && field(&r, "nav") == "navigate", &r);
-            });
+            page_eval(
+                app,
+                "reload-setup-marker-and-fresh-navigation",
+                "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`",
+                |r| {
+                    check(
+                        "reload-setup-marker-and-fresh-navigation",
+                        field(&r, "m") == "1" && field(&r, "nav") == "navigate",
+                        &r,
+                    );
+                },
+            );
         }
         24 => {
             let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
@@ -1439,15 +1522,30 @@ pub fn step(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('reload').click()");
         }
         25 => {
-            page_eval(app, "reload-button-reloads-page", "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`", |r| {
-                check("reload-button-reloads-page", field(&r, "m") == "undefined" && field(&r, "nav") == "reload", &r);
-            });
+            page_eval(
+                app,
+                "reload-button-reloads-page",
+                "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`",
+                |r| {
+                    check(
+                        "reload-button-reloads-page",
+                        field(&r, "m") == "undefined" && field(&r, "nav") == "reload",
+                        &r,
+                    );
+                },
+            );
             ui_eval(
                 app,
                 "ui-loading-indicator-clears-after-reload",
                 "`reload=${document.getElementById('reload').hasAttribute('data-loading')};\
                  bar=${document.getElementById('loadbar').hasAttribute('data-on')}`",
-                |r| check("ui-loading-indicator-clears-after-reload", field(&r, "reload") == "false" && field(&r, "bar") == "false", &r),
+                |r| {
+                    check(
+                        "ui-loading-indicator-clears-after-reload",
+                        field(&r, "reload") == "false" && field(&r, "bar") == "false",
+                        &r,
+                    )
+                },
             );
             let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
             check("loading-finished-after-reload", !t.loading, "still loading");
@@ -1457,19 +1555,38 @@ pub fn step(app: &mut App, n: u32) {
             check("ctrl-r-maps-to-reload", press(app, vk::R, CTRL) == Some(Shortcut::Reload), "no mapping");
         }
         27 => {
-            page_eval(app, "reload-shortcut-reloads-page", "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`", |r| {
-                check("reload-shortcut-reloads-page", field(&r, "m") == "undefined" && field(&r, "nav") == "reload", &r);
-            });
+            page_eval(
+                app,
+                "reload-shortcut-reloads-page",
+                "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`",
+                |r| {
+                    check(
+                        "reload-shortcut-reloads-page",
+                        field(&r, "m") == "undefined" && field(&r, "nav") == "reload",
+                        &r,
+                    );
+                },
+            );
             type_in_address(app, "https://example.org/");
         }
         28 => {
             let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
-            check("history-setup-on-example-org", active_url(app).starts_with("https://example.org") && t.can_back, format!("{t:?}"));
+            check(
+                "history-setup-on-example-org",
+                active_url(app).starts_with("https://example.org") && t.can_back,
+                format!("{t:?}"),
+            );
             ui_eval(
                 app,
                 "ui-back-button-enabled-fwd-disabled",
                 "`back=${document.getElementById('back').disabled};fwd=${document.getElementById('forward').disabled}`",
-                |r| check("ui-back-button-enabled-fwd-disabled", field(&r, "back") == "false" && field(&r, "fwd") == "true", &r),
+                |r| {
+                    check(
+                        "ui-back-button-enabled-fwd-disabled",
+                        field(&r, "back") == "false" && field(&r, "fwd") == "true",
+                        &r,
+                    )
+                },
             );
             press(app, vk::LEFT, ALT);
         }
@@ -1534,15 +1651,22 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "refused-navigation-keeps-typed-text",
-                        field(&r, "v") == "javascript:refused" && field(&r, "f") == "address" && field(&r, "b") == "true",
+                        field(&r, "v") == "javascript:refused"
+                            && field(&r, "f") == "address"
+                            && field(&r, "b") == "true",
                         &r,
                     );
                 },
             );
             ui_js(app, "document.activeElement && document.activeElement.blur()");
-            ui_eval(app, "ctrl-t-setup-address-unfocused", "document.activeElement ? document.activeElement.id : 'none'", |r| {
-                check("ctrl-t-setup-address-unfocused", r != "address", r);
-            });
+            ui_eval(
+                app,
+                "ctrl-t-setup-address-unfocused",
+                "document.activeElement ? document.activeElement.id : 'none'",
+                |r| {
+                    check("ctrl-t-setup-address-unfocused", r != "address", r);
+                },
+            );
             remember("t1", app.tabs.active().unwrap() as i64);
             press(app, vk::T, CTRL);
             app.flush(); // the deferred hide of the old view, as at the end of a loop pass
@@ -1559,9 +1683,14 @@ pub fn step(app: &mut App, n: u32) {
             check("ctrl-t-opens-another-tab", app.tabs.len() == 3, app.tabs.len());
         }
         34 => {
-            ui_eval(app, "ctrl-t-focuses-address-bar", "document.activeElement ? document.activeElement.id : 'none'", |r| {
-                check("ctrl-t-focuses-address-bar", r == "address", format!("activeElement={r}"));
-            });
+            ui_eval(
+                app,
+                "ctrl-t-focuses-address-bar",
+                "document.activeElement ? document.activeElement.id : 'none'",
+                |r| {
+                    check("ctrl-t-focuses-address-bar", r == "address", format!("activeElement={r}"));
+                },
+            );
             // Order is [t1, b1, b2] with b2 active. Three tabs, so previous
             // and next are different tabs.
             let (t1, b1, b2) = (recall("t1") as TabId, recall("b1") as TabId, recall("b2") as TabId);
@@ -1574,7 +1703,11 @@ pub fn step(app: &mut App, n: u32) {
             let a3 = app.tabs.active();
             press(app, vk::TAB, CTRL);
             let a4 = app.tabs.active();
-            check("ctrl-shift-tab-goes-to-previous-tab", a1 == Some(b1) && a2 == Some(t1), format!("{a1:?} {a2:?} want {b1} {t1}"));
+            check(
+                "ctrl-shift-tab-goes-to-previous-tab",
+                a1 == Some(b1) && a2 == Some(t1),
+                format!("{a1:?} {a2:?} want {b1} {t1}"),
+            );
             check("ctrl-shift-tab-wraps-to-last-tab", a3 == Some(b2), format!("{a3:?} want {b2}"));
             check("ctrl-tab-wraps-to-first-tab", a4 == Some(t1), format!("{a4:?} want {t1}"));
             app.flush();
@@ -1582,10 +1715,19 @@ pub fn step(app: &mut App, n: u32) {
         }
         35 => {
             ui_js(app, "document.activeElement && document.activeElement.blur()");
-            ui_eval(app, "ctrl-l-setup-address-unfocused", "document.activeElement ? document.activeElement.id : 'none'", |r| {
-                check("ctrl-l-setup-address-unfocused", r != "address", r);
-            });
-            check("ctrl-l-maps-to-focus-address", press(app, vk::L, CTRL) == Some(Shortcut::FocusAddress), "no mapping");
+            ui_eval(
+                app,
+                "ctrl-l-setup-address-unfocused",
+                "document.activeElement ? document.activeElement.id : 'none'",
+                |r| {
+                    check("ctrl-l-setup-address-unfocused", r != "address", r);
+                },
+            );
+            check(
+                "ctrl-l-maps-to-focus-address",
+                press(app, vk::L, CTRL) == Some(Shortcut::FocusAddress),
+                "no mapping",
+            );
             ui_eval(
                 app,
                 "ctrl-l-focuses-and-selects-address",
@@ -1617,7 +1759,11 @@ pub fn step(app: &mut App, n: u32) {
                     let len = num(&r, "len");
                     check(
                         "focused-address-not-overwritten-by-url-update",
-                        field(&r, "f") == "address" && len > 0.0 && num(&r, "s") == 0.0 && num(&r, "e") == len && !field(&r, "v").ends_with("/p3"),
+                        field(&r, "f") == "address"
+                            && len > 0.0
+                            && num(&r, "s") == 0.0
+                            && num(&r, "e") == len
+                            && !field(&r, "v").ends_with("/p3"),
                         &r,
                     );
                     check("typing-replaces-selected-address", field(&r, "after") == "z", &r);
@@ -1637,7 +1783,8 @@ pub fn step(app: &mut App, n: u32) {
                 (vk::LEFT, ALT),
                 (vk::RIGHT, ALT),
             ];
-            let dead: Vec<u32> = live.iter().filter(|(k, m)| Shortcut::from_key(*k, *m).is_none()).map(|(k, _)| *k).collect();
+            let dead: Vec<u32> =
+                live.iter().filter(|(k, m)| Shortcut::from_key(*k, *m).is_none()).map(|(k, _)| *k).collect();
             check("altgr-setup-keys-map-without-altgr", dead.is_empty(), format!("unmapped: {dead:x?}"));
             let state = |a: &App| (a.tabs.len(), a.tabs.active(), active_url(a));
             let before = state(app);
@@ -1668,9 +1815,14 @@ pub fn step(app: &mut App, n: u32) {
         }
         37 => {
             remember("len", app.tabs.len() as i64);
-            page_eval(app, "window-open-setup-page-loaded", "String(document.querySelectorAll('button').length)", |r| {
-                check("window-open-setup-page-loaded", r == "6", r);
-            });
+            page_eval(
+                app,
+                "window-open-setup-page-loaded",
+                "String(document.querySelectorAll('button').length)",
+                |r| {
+                    check("window-open-setup-page-loaded", r == "6", r);
+                },
+            );
             if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
                 for row in 0..5 {
                     cdp_click(v, 200.0, row_y(row)); // non-web schemes
@@ -1701,7 +1853,10 @@ pub fn step(app: &mut App, n: u32) {
             check("window-open-tab-has-requested-url", active_url(app).contains("from=window-open"), active_url(app));
             check(
                 "window-open-tab-placed-after-opener",
-                order.len() == 3 && order[0] == t1 && Some(order[1]) == app.tabs.active() && order[2] == recall("b1") as TabId,
+                order.len() == 3
+                    && order[0] == t1
+                    && Some(order[1]) == app.tabs.active()
+                    && order[2] == recall("b1") as TabId,
                 format!("{order:?} active {:?} (want [{t1}, new, {}])", app.tabs.active(), recall("b1")),
             );
             check("window-open-tab-active-and-visible", only_active_visible(app), "visibility mismatch");
@@ -1710,7 +1865,9 @@ pub fn step(app: &mut App, n: u32) {
         40 => {
             check("window-open-extra-tab-closed", app.tabs.len() == 1, app.tabs.len());
             if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
-                let _ = v.load_html("<!doctype html><title><img src=x onerror=window.__pwn=1></title><body>hostile title</body>");
+                let _ = v.load_html(
+                    "<!doctype html><title><img src=x onerror=window.__pwn=1></title><body>hostile title</body>",
+                );
             }
         }
         41 => {
@@ -1723,7 +1880,9 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "hostile-title-rendered-as-text-not-html",
-                        field(&r, "imgs") == "0" && field(&r, "pwn") == "undefined" && field(&r, "text").contains("<img"),
+                        field(&r, "imgs") == "0"
+                            && field(&r, "pwn") == "undefined"
+                            && field(&r, "text").contains("<img"),
                         &r,
                     );
                 },
@@ -1743,27 +1902,41 @@ pub fn step(app: &mut App, n: u32) {
             });
             // Denied popups return null; an allowed one would be a real window
             // (which is not a tab, so the tab count alone would not notice).
-            ui_eval(app, "ui-window-open-denied", "String(window.__w)", |r| check("ui-window-open-denied", r == "null", format!("window.open returned {r}")));
+            ui_eval(app, "ui-window-open-denied", "String(window.__w)", |r| {
+                check("ui-window-open-denied", r == "null", format!("window.open returned {r}"))
+            });
             check("ui-window-open-opens-no-tab", app.tabs.len() as i64 == recall("len"), app.tabs.to_json());
             remember("base", app.tabs.len() as i64);
             for _ in 0..29 {
                 app.handle(UserEvent::Ui(UiCommand::NewTab));
             }
             app.flush();
-            check("many-tabs-opened", app.tabs.len() == 30 && app.views.len() == 30, format!("{} tabs {} views", app.tabs.len(), app.views.len()));
+            check(
+                "many-tabs-opened",
+                app.tabs.len() == 30 && app.views.len() == 30,
+                format!("{} tabs {} views", app.tabs.len(), app.views.len()),
+            );
         }
         43 => {
             let (n, active) = (app.tabs.len(), app.tabs.active().unwrap_or(0));
             capture(app, "06-30-tabs-1200");
             ui_eval(app, "many-tabs-ui-lists-every-tab", &tab_strip_js(), move |r| {
                 log(&format!("INFO tab-strip-1200 {r}"));
-                check("many-tabs-ui-lists-every-tab", num(&r, "n") == n as f64 && num(&r, "selected") == 1.0 && field(&r, "sel_id") == active.to_string(), &r);
+                check(
+                    "many-tabs-ui-lists-every-tab",
+                    num(&r, "n") == n as f64 && num(&r, "selected") == 1.0 && field(&r, "sel_id") == active.to_string(),
+                    &r,
+                );
                 // 30 tabs do not fit at 1200 px either: the list scrolls (with
                 // its arrows), the zone and the strip never overflow.
                 check(
                     "many-tabs-list-scrolls-strip-does-not",
-                    num(&r, "over") > 0.0 && field(&r, "ovf") == "true" && field(&r, "arrows") == "true"
-                        && num(&r, "zover") <= 0.0 && num(&r, "sover") <= 0.0 && num(&r, "leak") == 0.0,
+                    num(&r, "over") > 0.0
+                        && field(&r, "ovf") == "true"
+                        && field(&r, "arrows") == "true"
+                        && num(&r, "zover") <= 0.0
+                        && num(&r, "sover") <= 0.0
+                        && num(&r, "leak") == 0.0,
                     &r,
                 );
                 check("many-tabs-keep-minimum-width", num(&r, "minw") >= 36.0, &r);
@@ -1780,15 +1953,26 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "many-tabs-820px-window-buttons-visible", &tab_strip_js(), |r| {
                 log(&format!("INFO tab-strip-820 {r}"));
                 // iw proves the resize reached the UI; otherwise this measured 1200 px.
-                check("many-tabs-820px-window-buttons-visible", num(&r, "iw") == 820.0 && field(&r, "win") == "true", &r);
+                check(
+                    "many-tabs-820px-window-buttons-visible",
+                    num(&r, "iw") == 820.0 && field(&r, "win") == "true",
+                    &r,
+                );
                 check(
                     "many-tabs-820px-no-overflow",
-                    field(&r, "arrows") == "true" && num(&r, "minw") >= 36.0
-                        && num(&r, "zover") <= 0.0 && num(&r, "sover") <= 0.0 && num(&r, "leak") == 0.0,
+                    field(&r, "arrows") == "true"
+                        && num(&r, "minw") >= 36.0
+                        && num(&r, "zover") <= 0.0
+                        && num(&r, "sover") <= 0.0
+                        && num(&r, "leak") == 0.0,
                     &r,
                 );
                 check("many-tabs-820px-new-tab-visible", field(&r, "newtab") == "true", &r);
-                check("many-tabs-820px-active-tab-identifiable", field(&r, "sel_vis") == "true" && num(&r, "sel_w") >= 24.0, &r);
+                check(
+                    "many-tabs-820px-active-tab-identifiable",
+                    field(&r, "sel_vis") == "true" && num(&r, "sel_w") >= 24.0,
+                    &r,
+                );
                 check("many-tabs-820px-drag-area", ["tabs", "tabbar", "strip"].contains(&field(&r, "drag_el")), &r);
             });
             let target = app.tabs.ids().nth(4).unwrap();
@@ -1804,7 +1988,11 @@ pub fn step(app: &mut App, n: u32) {
         }
         45 => {
             let target = recall("click") as TabId;
-            check("ui-tab-click-activates", app.tabs.active() == Some(target), format!("{:?} want {target}", app.tabs.active()));
+            check(
+                "ui-tab-click-activates",
+                app.tabs.active() == Some(target),
+                format!("{:?} want {target}", app.tabs.active()),
+            );
             check("ui-tab-click-shows-only-that-view", only_active_visible(app), "visibility mismatch");
             // 30 tabs at the narrowest window.
             capture(app, "07-30-tabs-min-width");
@@ -1813,13 +2001,20 @@ pub fn step(app: &mut App, n: u32) {
                 check("many-tabs-min-width-window-is-minimum", num(&r, "iw") == MIN_W, &r);
                 check(
                     "many-tabs-min-width-no-overflow",
-                    field(&r, "arrows") == "true" && num(&r, "minw") >= 36.0
-                        && num(&r, "zover") <= 0.0 && num(&r, "sover") <= 0.0 && num(&r, "leak") == 0.0,
+                    field(&r, "arrows") == "true"
+                        && num(&r, "minw") >= 36.0
+                        && num(&r, "zover") <= 0.0
+                        && num(&r, "sover") <= 0.0
+                        && num(&r, "leak") == 0.0,
                     &r,
                 );
                 check("many-tabs-min-width-chrome-visible", field(&r, "chrome") == "ok", &r);
                 check("many-tabs-min-width-new-tab-visible", field(&r, "newtab") == "true", &r);
-                check("many-tabs-min-width-active-tab-identifiable", field(&r, "sel_vis") == "true" && num(&r, "sel_w") >= 24.0, &r);
+                check(
+                    "many-tabs-min-width-active-tab-identifiable",
+                    field(&r, "sel_vis") == "true" && num(&r, "sel_w") >= 24.0,
+                    &r,
+                );
                 check("many-tabs-min-width-drag-area", ["tabs", "tabbar", "strip"].contains(&field(&r, "drag_el")), &r);
             });
             // Every one of the 30 tabs can be brought into view with the mouse.
@@ -1827,8 +2022,11 @@ pub fn step(app: &mut App, n: u32) {
                 log(&format!("INFO tab-reach-min {r}"));
                 check(
                     "many-tabs-min-width-every-tab-reachable",
-                    num(&r, "n") == 30.0 && num(&r, "seen") == 30.0 && field(&r, "arrows") == "true"
-                        && field(&r, "start") == "true" && field(&r, "end") == "true",
+                    num(&r, "n") == 30.0
+                        && num(&r, "seen") == 30.0
+                        && field(&r, "arrows") == "true"
+                        && field(&r, "start") == "true"
+                        && field(&r, "end") == "true",
                     &r,
                 );
             });
@@ -1936,7 +2134,11 @@ pub fn step(app: &mut App, n: u32) {
                  + ';added=' + window.__added + ';n=' + document.querySelectorAll('[role=tab]').length; })()",
                 |r| {
                     check("keyboard-delete-inactive-tab-keeps-neighbour-focus", field(&r, "focus") == "true", &r);
-                    check("closing-a-tab-moves-no-other-tab-element", field(&r, "n") == "27" && field(&r, "added") == "0", &r);
+                    check(
+                        "closing-a-tab-moves-no-other-tab-element",
+                        field(&r, "n") == "27" && field(&r, "added") == "0",
+                        &r,
+                    );
                 },
             );
             // The active tab: closed, and the next tab becomes active. Checked on
@@ -1982,7 +2184,11 @@ pub fn step(app: &mut App, n: u32) {
         }
         50 => {
             let far = recall("far") as TabId;
-            check("strip-real-click-activates-far-tab", app.tabs.active() == Some(far), format!("{:?} want {far}", app.tabs.active()));
+            check(
+                "strip-real-click-activates-far-tab",
+                app.tabs.active() == Some(far),
+                format!("{:?} want {far}", app.tabs.active()),
+            );
             // Wheel up over the list scrolls it back toward the start.
             let [_, _, wx, wy] = spot();
             cdp_wheel(&app.ui, wx, wy, -400.0);
@@ -1992,7 +2198,13 @@ pub fn step(app: &mut App, n: u32) {
                 app,
                 "strip-wheel-scrolls-tabs",
                 "(() => { const l = document.getElementById('tablist'); return `sl=${l.scrollLeft};max=${l.scrollWidth - l.clientWidth}`; })()",
-                |r| check("strip-wheel-scrolls-tabs", num(&r, "max") > 0.0 && num(&r, "sl") < num(&r, "max") - 100.0, &r),
+                |r| {
+                    check(
+                        "strip-wheel-scrolls-tabs",
+                        num(&r, "max") > 0.0 && num(&r, "sl") < num(&r, "max") - 100.0,
+                        &r,
+                    )
+                },
             );
             close_extra_tabs(app);
             app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
@@ -2004,12 +2216,20 @@ pub fn step(app: &mut App, n: u32) {
                 format!("{} tabs {} views", app.tabs.len(), app.views.len()),
             );
             ui_eval(app, "ui-tab-strip-follows-closes", &tab_strip_js(), |r| {
-                check("ui-tab-strip-follows-closes", num(&r, "n") == 1.0 && num(&r, "selected") == 1.0 && num(&r, "over") <= 0.0, &r);
+                check(
+                    "ui-tab-strip-follows-closes",
+                    num(&r, "n") == 1.0 && num(&r, "selected") == 1.0 && num(&r, "over") <= 0.0,
+                    &r,
+                );
             });
             let size = app.window.inner_size();
             remember("w", size.width as i64);
             remember("h", size.height as i64);
-            check("window-starts-unmaximized", !app.window.is_maximized() && !app.window.is_minimized(), "unexpected window state");
+            check(
+                "window-starts-unmaximized",
+                !app.window.is_maximized() && !app.window.is_minimized(),
+                "unexpected window state",
+            );
             ui_js(app, "document.getElementById('max').click()");
         }
         53 => {
@@ -2046,7 +2266,13 @@ pub fn step(app: &mut App, n: u32) {
                 app,
                 "ui-max-button-resets-state",
                 "`max=${document.getElementById('max').hasAttribute('data-max')};res_hidden=${document.getElementById('resizer').hidden}`",
-                |r| check("ui-max-button-resets-state", field(&r, "max") == "false" && field(&r, "res_hidden") == "false", &r),
+                |r| {
+                    check(
+                        "ui-max-button-resets-state",
+                        field(&r, "max") == "false" && field(&r, "res_hidden") == "false",
+                        &r,
+                    )
+                },
             );
             // Double-click on empty strip space maximizes (a single mousedown
             // there would start an OS drag loop, which needs a real mouse).
@@ -2061,7 +2287,11 @@ pub fn step(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('max').click()");
         }
         56 => {
-            check("window-restored-before-minimize", !app.window.is_maximized() && !app.window.is_minimized(), "unexpected window state");
+            check(
+                "window-restored-before-minimize",
+                !app.window.is_maximized() && !app.window.is_minimized(),
+                "unexpected window state",
+            );
             ui_js(app, "document.getElementById('min').click()");
         }
         57 => {
@@ -2078,11 +2308,19 @@ pub fn step(app: &mut App, n: u32) {
             // set_inner_size is not clamped, so ask the OS what `with_min_inner_size`
             // configured: the narrowest width a user can drag the window to.
             let track = min_track_width(app);
-            check("window-min-width-is-configured", (MIN_W..=MIN_W + 40.0).contains(&track), format!("OS minimum track width {track}, want {MIN_W}"));
+            check(
+                "window-min-width-is-configured",
+                (MIN_W..=MIN_W + 40.0).contains(&track),
+                format!("OS minimum track width {track}, want {MIN_W}"),
+            );
             ui_eval(app, "min-size-iw-is-minimum", &ui_static_js(), |r| {
                 log(&format!("INFO ui-static-min {r}"));
                 check("min-size-iw-is-minimum", num(&r, "iw") == MIN_W, &r);
-                check("min-size-chrome-complete", field(&r, "chrome") == "ok", format!("not visible: {}", field(&r, "chrome")));
+                check(
+                    "min-size-chrome-complete",
+                    field(&r, "chrome") == "ok",
+                    format!("not visible: {}", field(&r, "chrome")),
+                );
                 check("min-size-drag-area", ["tabs", "tabbar", "strip"].contains(&field(&r, "drag_el")), &r);
                 check("min-size-active-tab-visible", field(&r, "sel_vis") == "true" && num(&r, "sel_w") >= 24.0, &r);
                 check("min-size-address-box-usable", num(&r, "addr_w") >= 100.0, &r);
@@ -2096,7 +2334,11 @@ pub fn step(app: &mut App, n: u32) {
             let sets = app.title_sets;
             app.mark_dirty();
             app.flush();
-            check("window-title-not-reset-when-unchanged", app.title_sets == sets, format!("{} -> {}", sets, app.title_sets));
+            check(
+                "window-title-not-reset-when-unchanged",
+                app.title_sets == sets,
+                format!("{} -> {}", sets, app.title_sets),
+            );
             // A fresh tab (no input ever) whose own script starts unmuted audio:
             // Chromium's default policy refuses it without a user gesture.
             // Not a new tab page any more: writing that page in runs a script,
@@ -2127,7 +2369,11 @@ pub fn step(app: &mut App, n: u32) {
                 app.tabs.to_json(),
             );
             let want = format!("{} - Taser", active_title(app));
-            check("window-title-follows-active-tab", app.window.title() == want && active_title(app) == "Example Domain", app.window.title());
+            check(
+                "window-title-follows-active-tab",
+                app.window.title() == want && active_title(app) == "Example Domain",
+                app.window.title(),
+            );
             let sets = app.title_sets;
             app.activate(ap);
             app.flush();
@@ -2137,8 +2383,16 @@ pub fn step(app: &mut App, n: u32) {
             let back = app.window.title();
             app.mark_dirty();
             app.flush();
-            check("window-title-follows-tab-switch", on_blank == "Taser" && back == want, format!("{on_blank:?} then {back:?}"));
-            check("window-title-set-only-on-change", app.title_sets == sets + 2, format!("{} sets for 2 changes", app.title_sets - sets));
+            check(
+                "window-title-follows-tab-switch",
+                on_blank == "Taser" && back == want,
+                format!("{on_blank:?} then {back:?}"),
+            );
+            check(
+                "window-title-set-only-on-change",
+                app.title_sets == sets + 2,
+                format!("{} sets for 2 changes", app.title_sets - sets),
+            );
             page_js(app, "document.title = 'Renamed page'");
         }
         63 => {
@@ -2151,13 +2405,16 @@ pub fn step(app: &mut App, n: u32) {
             let popup = recall("popup") as TabId;
             check(
                 "window-close-removes-tab",
-                app.tabs.get(popup).is_none() && app.view(popup).is_none() && app.tabs.len() as i64 == recall("len") - 1,
+                app.tabs.get(popup).is_none()
+                    && app.view(popup).is_none()
+                    && app.tabs.len() as i64 == recall("len") - 1,
                 app.tabs.to_json(),
             );
             // Not something Ctrl+Shift+T brings back (only the user's own closes are).
             check(
                 "page-window-close-not-remembered",
-                app.closed.len() as i64 == recall("closed") && !app.closed.newest().is_some_and(|u| u.contains("from=close")),
+                app.closed.len() as i64 == recall("closed")
+                    && !app.closed.newest().is_some_and(|u| u.contains("from=close")),
                 format!("{} remembered, newest {:?}", app.closed.len(), app.closed.newest()),
             );
             check(
@@ -2166,18 +2423,29 @@ pub fn step(app: &mut App, n: u32) {
                 format!("quit {} active {:?}", app.quit, app.tabs.active()),
             );
             let hosts = host_windows(app);
-            check("window-close-leaves-no-stray-host-window", hosts == app.views.len() + 1, format!("{hosts} child windows, {} views + UI", app.views.len()));
+            check(
+                "window-close-leaves-no-stray-host-window",
+                hosts == app.views.len() + 1,
+                format!("{hosts} child windows, {} views + UI", app.views.len()),
+            );
             app.handle(UserEvent::Ui(UiCommand::Navigate("http://xb.ui/index.html".into())));
         }
         65 => {
             // Refused before it starts: the old page stays (no network error page).
-            page_eval(app, "content-cannot-load-ui-origin", "`href=${location.href};xb=${typeof window.xb};title=${document.title}`", |r| {
-                check(
-                    "content-cannot-load-ui-origin",
-                    !crate::ui::is_ui_url(field(&r, "href")) && field(&r, "xb") == "undefined" && field(&r, "title") == "Autoplay",
-                    &r,
-                );
-            });
+            page_eval(
+                app,
+                "content-cannot-load-ui-origin",
+                "`href=${location.href};xb=${typeof window.xb};title=${document.title}`",
+                |r| {
+                    check(
+                        "content-cannot-load-ui-origin",
+                        !crate::ui::is_ui_url(field(&r, "href"))
+                            && field(&r, "xb") == "undefined"
+                            && field(&r, "title") == "Autoplay",
+                        &r,
+                    );
+                },
+            );
             check("address-bar-drops-refused-ui-url", !crate::ui::is_ui_url(&active_url(app)), active_url(app));
             check(
                 "refused-ui-url-leaves-tab-not-loading",
@@ -2198,7 +2466,11 @@ pub fn step(app: &mut App, n: u32) {
                 "`alive=${window.__alive};href=${location.href};frame=${(() => { \
                  try { return document.getElementById('f').contentWindow.location.href; } catch (e) { return 'cross-origin'; } })()}`",
                 |r| {
-                    check("content-script-cannot-navigate-to-ui-host", field(&r, "alive") == "1" && !crate::ui::is_ui_url(field(&r, "href")), &r);
+                    check(
+                        "content-script-cannot-navigate-to-ui-host",
+                        field(&r, "alive") == "1" && !crate::ui::is_ui_url(field(&r, "href")),
+                        &r,
+                    );
                     check("content-frame-cannot-load-ui-host", field(&r, "frame") == "about:blank", &r);
                 },
             );
@@ -2219,14 +2491,26 @@ pub fn step(app: &mut App, n: u32) {
                 app.tabs.get(id).is_some_and(|t| !t.loading) && app.view(id).is_some(),
                 app.tabs.to_json(),
             );
-            check("content-crash-app-healthy", !app.quit && app.fatal.is_none() && app.ui_ready, format!("quit {} ui_ready {}", app.quit, app.ui_ready));
+            check(
+                "content-crash-app-healthy",
+                !app.quit && app.fatal.is_none() && app.ui_ready,
+                format!("quit {} ui_ready {}", app.quit, app.ui_ready),
+            );
             cdp(&app.ui, "Page.crash", "{}");
         }
         68 => {
-            check("ui-crash-reloads-ui", app.ui_ready && !app.quit && app.fatal.is_none(), format!("ui_ready {} quit {}", app.ui_ready, app.quit));
+            check(
+                "ui-crash-reloads-ui",
+                app.ui_ready && !app.quit && app.fatal.is_none(),
+                format!("ui_ready {} quit {}", app.ui_ready, app.quit),
+            );
             let (n, active) = (app.tabs.len(), app.tabs.active().unwrap_or(0));
             ui_eval(app, "ui-crash-rerenders-tabs", &tab_strip_js(), move |r| {
-                check("ui-crash-rerenders-tabs", num(&r, "n") == n as f64 && field(&r, "sel_id") == active.to_string(), &r);
+                check(
+                    "ui-crash-rerenders-tabs",
+                    num(&r, "n") == n as f64 && field(&r, "sel_id") == active.to_string(),
+                    &r,
+                );
             });
             close_extra_tabs(app);
         }
@@ -2239,7 +2523,11 @@ pub fn step(app: &mut App, n: u32) {
             }
             app.flush();
             let ids = order(app);
-            check("strip-test-tabs-opened", ids.len() == 4 && app.tabs.active() == ids.last().copied(), app.tabs.to_json());
+            check(
+                "strip-test-tabs-opened",
+                ids.len() == 4 && app.tabs.active() == ids.last().copied(),
+                app.tabs.to_json(),
+            );
             let [a, b, c, d] = ids[..] else { return };
             for (k, id) in [("sa", a), ("sb", b), ("sc", c), ("sd", d)] {
                 remember(k, id as i64);
@@ -2259,7 +2547,11 @@ pub fn step(app: &mut App, n: u32) {
         }
         70 => {
             let [a, b, c, d] = ["sa", "sb", "sc", "sd"].map(|k| recall(k) as TabId);
-            check("strip-test-page-loaded", tab_url(app, d).contains("reopen=1") && app.tabs.active() == Some(d), tab_url(app, d));
+            check(
+                "strip-test-page-loaded",
+                tab_url(app, d).contains("reopen=1") && app.tabs.active() == Some(d),
+                tab_url(app, d),
+            );
             page_js(
                 app,
                 &format!(
@@ -2376,8 +2668,13 @@ pub fn step(app: &mut App, n: u32) {
                     // Narrow (no title, icon only), inactive, the press point on its icon.
                     check(
                         "drag-on-icon-points-measured",
-                        num(&r, "w") < 52.0 && num(&r, "iw") == 16.0 && field(&r, "sel") == "false" && field(&r, "icon") == "true"
-                            && field(&r, "on_icon") == "true" && field(&r, "fits") == "true" && num(&r, "x1") > num(&r, "x0"),
+                        num(&r, "w") < 52.0
+                            && num(&r, "iw") == 16.0
+                            && field(&r, "sel") == "false"
+                            && field(&r, "icon") == "true"
+                            && field(&r, "on_icon") == "true"
+                            && field(&r, "fits") == "true"
+                            && num(&r, "x1") > num(&r, "x0"),
                         &r,
                     );
                     // CDP input never starts a native drag, so the drag below passes
@@ -2424,8 +2721,16 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(
                 app,
                 "escape-test-drag-in-progress",
-                &format!("`order=${{{UI_ORDER_JS}}};dragging=${{document.querySelectorAll('[data-dragging]').length}}`"),
-                move |r| check("escape-test-drag-in-progress", field(&r, "order").starts_with(&want) && field(&r, "dragging") == "1", &r),
+                &format!(
+                    "`order=${{{UI_ORDER_JS}}};dragging=${{document.querySelectorAll('[data-dragging]').length}}`"
+                ),
+                move |r| {
+                    check(
+                        "escape-test-drag-in-progress",
+                        field(&r, "order").starts_with(&want) && field(&r, "dragging") == "1",
+                        &r,
+                    )
+                },
             );
             let [_, y, x1, _] = spot();
             if y.is_finite() && x1.is_finite() {
@@ -2440,8 +2745,12 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(
                 app,
                 "escape-restores-ui-order",
-                &format!("`order=${{{UI_ORDER_JS}}};dragging=${{document.querySelectorAll('[data-dragging]').length}}`"),
-                move |r| check("escape-restores-ui-order", field(&r, "order") == want && field(&r, "dragging") == "0", &r),
+                &format!(
+                    "`order=${{{UI_ORDER_JS}}};dragging=${{document.querySelectorAll('[data-dragging]').length}}`"
+                ),
+                move |r| {
+                    check("escape-restores-ui-order", field(&r, "order") == want && field(&r, "dragging") == "0", &r)
+                },
             );
             for id in [e, f, g, h] {
                 app.close_tab(id, true);
@@ -2457,7 +2766,11 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "favicon-dropped-by-next-page",
                 tab_url(app, d).contains("icon=none") && app.tabs.get(d).is_some_and(|t| t.favicon.is_none()),
-                format!("{} icon {:?}", tab_url(app, d), app.tabs.get(d).and_then(|t| t.favicon.as_ref()).map(|f| f.len())),
+                format!(
+                    "{} icon {:?}",
+                    tab_url(app, d),
+                    app.tabs.get(d).and_then(|t| t.favicon.as_ref()).map(|f| f.len())
+                ),
             );
             ui_eval(
                 app,
@@ -2466,7 +2779,13 @@ pub fn step(app: &mut App, n: u32) {
                     "(() => {{ const t = document.querySelector('[data-id=\"{d}\"]'); \
                      return `attr=${{t.hasAttribute('data-icon')}};src=${{t.querySelector('img.icon').hasAttribute('src')}}`; }})()"
                 ),
-                |r| check("ui-drops-favicon-with-the-page", field(&r, "attr") == "false" && field(&r, "src") == "false", &r),
+                |r| {
+                    check(
+                        "ui-drops-favicon-with-the-page",
+                        field(&r, "attr") == "false" && field(&r, "src") == "false",
+                        &r,
+                    )
+                },
             );
             // Ctrl+Shift+T: close d (a web page) and bring it back in its place.
             app.activate(d);
@@ -2477,16 +2796,31 @@ pub fn step(app: &mut App, n: u32) {
             let back = app.tabs.active();
             check(
                 "ctrl-shift-t-reopens-in-place",
-                back.is_some_and(|id| id != d) && back.and_then(|id| app.tabs.index_of(id)) == at && app.tabs.len() == 4 && app.closed.len() == 0,
-                format!("active {back:?} at {:?} want {at:?}: {}", back.and_then(|id| app.tabs.index_of(id)), app.tabs.to_json()),
+                back.is_some_and(|id| id != d)
+                    && back.and_then(|id| app.tabs.index_of(id)) == at
+                    && app.tabs.len() == 4
+                    && app.closed.len() == 0,
+                format!(
+                    "active {back:?} at {:?} want {at:?}: {}",
+                    back.and_then(|id| app.tabs.index_of(id)),
+                    app.tabs.to_json()
+                ),
             );
             remember("reopened", back.map_or(-1, |id| id as i64));
             press(app, vk::T, CTRL_SHIFT);
-            check("ctrl-shift-t-with-nothing-closed-does-nothing", app.tabs.len() == 4 && app.tabs.active() == back, app.tabs.to_json());
+            check(
+                "ctrl-shift-t-with-nothing-closed-does-nothing",
+                app.tabs.len() == 4 && app.tabs.active() == back,
+                app.tabs.to_json(),
+            );
         }
         81 => {
             let back = recall("reopened") as TabId;
-            check("ctrl-shift-t-tab-is-active", app.tabs.active() == Some(back), format!("{:?} want {back}", app.tabs.active()));
+            check(
+                "ctrl-shift-t-tab-is-active",
+                app.tabs.active() == Some(back),
+                format!("{:?} want {back}", app.tabs.active()),
+            );
             page_eval(app, "ctrl-shift-t-restores-url", "location.href", |r| {
                 check("ctrl-shift-t-restores-url", r.starts_with("https://example.com/") && r.contains("reopen=1"), &r);
             });
@@ -2539,7 +2873,11 @@ pub fn step(app: &mut App, n: u32) {
             // to the host). A hidden page's legacy input window is elsewhere.
             let windows = |id: TabId| {
                 let probe = app.view(id).map(crate::native::parent_notify_probe).unwrap_or_default();
-                probe.iter().map(|(c, own, path)| format!("{c}:{}{}", u8::from(*own), u8::from(*path))).collect::<Vec<_>>().join(" ")
+                probe
+                    .iter()
+                    .map(|(c, own, path)| format!("{c}:{}{}", u8::from(*own), u8::from(*path)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
             };
             let hidden = order(app).into_iter().find(|&id| id != opener && app.tabs.active() != Some(id));
             log(&format!("INFO parent-notify shown {}", windows(opener)));
@@ -2600,7 +2938,10 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "ui-shows-muted-sound-button",
-                        field(&r, "audio") == "true" && field(&r, "muted") == "true" && num(&r, "w") > 0.0 && field(&r, "label") == "Unmute tab",
+                        field(&r, "audio") == "true"
+                            && field(&r, "muted") == "true"
+                            && num(&r, "w") > 0.0
+                            && field(&r, "label") == "Unmute tab",
                         &r,
                     );
                     // One sound marker: with the button shown, no corner dot. (`content:
@@ -2623,7 +2964,11 @@ pub fn step(app: &mut App, n: u32) {
         87 => {
             let opener = recall("opener") as TabId;
             let inactive = app.tabs.active() != Some(opener) && app.tabs.len() == 30;
-            check("narrow-audio-test-setup", inactive && app.tabs.get(opener).is_some_and(|t| t.audible), app.tabs.to_json());
+            check(
+                "narrow-audio-test-setup",
+                inactive && app.tabs.get(opener).is_some_and(|t| t.audible),
+                app.tabs.to_json(),
+            );
             let js = format!(
                 "(() => {{ const t = document.querySelector('[data-id=\"{opener}\"]'), m = getComputedStyle(t.querySelector('.tab-body'), '::after'); \
                  return [`w=${{t.getBoundingClientRect().width}}`, `sel=${{t.getAttribute('aria-selected')}}`, \
@@ -2633,9 +2978,15 @@ pub fn step(app: &mut App, n: u32) {
             );
             // Marked: the dot is generated, shown and sized, and the name says so.
             let marked = |r: &str| {
-                num(r, "w") < 52.0 && field(r, "speaker") == "none" && field(r, "content") != "none" && field(r, "display") != "none"
-                    && num(r, "mw") >= 4.0 && num(r, "mh") >= 4.0 && !field(r, "bg").contains("rgba(0, 0, 0, 0)")
-                    && field(r, "title").contains("(playing audio") && field(r, "label").contains("(playing audio")
+                num(r, "w") < 52.0
+                    && field(r, "speaker") == "none"
+                    && field(r, "content") != "none"
+                    && field(r, "display") != "none"
+                    && num(r, "mw") >= 4.0
+                    && num(r, "mh") >= 4.0
+                    && !field(r, "bg").contains("rgba(0, 0, 0, 0)")
+                    && field(r, "title").contains("(playing audio")
+                    && field(r, "label").contains("(playing audio")
             };
             ui_eval(app, "narrow-inactive-tab-shows-audio-mark", &js, move |r| {
                 log(&format!("INFO narrow-audio-inactive {r}"));
@@ -2658,7 +3009,9 @@ pub fn step(app: &mut App, n: u32) {
             use crate::page_tools::keys as pk;
             check(
                 "find-print-devtools-keys-reach-webview2",
-                Shortcut::from_key(pk::F, CTRL).is_none() && Shortcut::from_key(pk::P, CTRL).is_none() && Shortcut::from_key(pk::F12, NONE).is_none(),
+                Shortcut::from_key(pk::F, CTRL).is_none()
+                    && Shortcut::from_key(pk::P, CTRL).is_none()
+                    && Shortcut::from_key(pk::F12, NONE).is_none(),
                 "Ctrl+F, Ctrl+P or F12 is mapped",
             );
             check(
@@ -2704,13 +3057,20 @@ pub fn step(app: &mut App, n: u32) {
                 let main = field(&r, "main");
                 check("keyboard-lock-unavailable", main == "missing" || main.starts_with("rejected"), &r);
                 let borrowed = field(&r, "iframe");
-                check("keyboard-lock-not-borrowable-from-iframe", borrowed == "missing" || borrowed.starts_with("rejected"), &r);
+                check(
+                    "keyboard-lock-not-borrowable-from-iframe",
+                    borrowed == "missing" || borrowed.starts_with("rejected"),
+                    &r,
+                );
             });
             ui_eval(app, "zoom-indicator-shows-level", ZOOM_UI_JS, |r| {
                 check(
                     "zoom-indicator-shows-level",
-                    field(&r, "hidden") == "false" && field(&r, "text") == "110%" && field(&r, "inside") == "true"
-                        && field(&r, "top") == "true" && field(&r, "label").contains("110%"),
+                    field(&r, "hidden") == "false"
+                        && field(&r, "text") == "110%"
+                        && field(&r, "inside") == "true"
+                        && field(&r, "top") == "true"
+                        && field(&r, "label").contains("110%"),
                     &r,
                 );
             });
@@ -2735,7 +3095,11 @@ pub fn step(app: &mut App, n: u32) {
             app.activate(a);
             app.flush();
             ui_eval(app, "zoom-indicator-follows-tab-switch", ZOOM_UI_JS, |r| {
-                check("zoom-indicator-follows-tab-switch", field(&r, "hidden") == "false" && field(&r, "text") == "110%", &r);
+                check(
+                    "zoom-indicator-follows-tab-switch",
+                    field(&r, "hidden") == "false" && field(&r, "text") == "110%",
+                    &r,
+                );
             });
             // Does a zoom set by the host survive a navigation to another origin?
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/".into())));
@@ -2776,7 +3140,11 @@ pub fn step(app: &mut App, n: u32) {
                 format!("native {na}: {}", app.tabs.to_json()),
             );
             ui_eval(app, "zoom-indicator-shows-zoom-out", ZOOM_UI_JS, |r| {
-                check("zoom-indicator-shows-zoom-out", field(&r, "hidden") == "false" && field(&r, "text") == "90%", &r);
+                check(
+                    "zoom-indicator-shows-zoom-out",
+                    field(&r, "hidden") == "false" && field(&r, "text") == "90%",
+                    &r,
+                );
             });
             // The indicator is the reset button (click -> IPC zoom-reset:<id>).
             ui_js(app, "document.getElementById('zoom').click()");
@@ -2796,12 +3164,20 @@ pub fn step(app: &mut App, n: u32) {
             app.close_tab(recall("zoom-b") as TabId, true);
             // Ctrl+wheel is WebView2's own; whether a CDP wheel reaches it is only noted.
             if let Some(v) = app.view(a) {
-                cdp(v, "Input.dispatchMouseEvent", r#"{"type":"mouseWheel","x":300,"y":300,"deltaX":0,"deltaY":-120,"modifiers":2}"#);
+                cdp(
+                    v,
+                    "Input.dispatchMouseEvent",
+                    r#"{"type":"mouseWheel","x":300,"y":300,"deltaX":0,"deltaY":-120,"modifiers":2}"#,
+                );
             }
         }
         96 => {
             let a = recall("zoom-a") as TabId;
-            log(&format!("INFO CDP Ctrl+wheel up: tab A at {}% (native {})", app.tabs.get(a).map_or(0, |t| t.zoom), native_zoom(app, a)));
+            log(&format!(
+                "INFO CDP Ctrl+wheel up: tab A at {}% (native {})",
+                app.tabs.get(a).map_or(0, |t| t.zoom),
+                native_zoom(app, a)
+            ));
             press(app, crate::page_tools::keys::ZERO, CTRL);
             // F11 from a normal 1200x800 window.
             if let Ok(p) = app.window.outer_position() {
@@ -2821,14 +3197,24 @@ pub fn step(app: &mut App, n: u32) {
         }
         97 => {
             check_layout("f11-covers-screen", fullscreen_layout(app));
-            page_eval(app, "f11-page-gets-whole-screen", "`w=${innerWidth};h=${innerHeight};sw=${screen.width};sh=${screen.height}`", |r| {
-                check(
-                    "f11-page-gets-whole-screen",
-                    (num(&r, "w") - num(&r, "sw")).abs() <= 1.0 && (num(&r, "h") - num(&r, "sh")).abs() <= 1.0,
-                    &r,
-                );
-            });
-            check_notice(app, ["f11-notice-over-page", "f11-notice-shows", "f11-notice-keeps-page-focus"], "", F11_NOTICE);
+            page_eval(
+                app,
+                "f11-page-gets-whole-screen",
+                "`w=${innerWidth};h=${innerHeight};sw=${screen.width};sh=${screen.height}`",
+                |r| {
+                    check(
+                        "f11-page-gets-whole-screen",
+                        (num(&r, "w") - num(&r, "sw")).abs() <= 1.0 && (num(&r, "h") - num(&r, "sh")).abs() <= 1.0,
+                        &r,
+                    );
+                },
+            );
+            check_notice(
+                app,
+                ["f11-notice-over-page", "f11-notice-shows", "f11-notice-keeps-page-focus"],
+                "",
+                F11_NOTICE,
+            );
             capture(app, "16-fullscreen-f11");
         }
         98 => {
@@ -2839,7 +3225,11 @@ pub fn step(app: &mut App, n: u32) {
                 format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
             );
             ui_eval(app, "f11-notice-hidden-after-timeout", NOTICE_UI_JS, |r| {
-                check("f11-notice-hidden-after-timeout", field(&r, "hidden") == "true" && field(&r, "inert") == "false", &r);
+                check(
+                    "f11-notice-hidden-after-timeout",
+                    field(&r, "hidden") == "true" && field(&r, "inert") == "false",
+                    &r,
+                );
             });
             check_layout("f11-covers-screen-after-notice", fullscreen_layout(app));
             // The mapping with the live Esc state, then the app's handling of it.
@@ -2856,7 +3246,8 @@ pub fn step(app: &mut App, n: u32) {
             );
             check(
                 "esc-disarmed-after-fullscreen",
-                !crate::page_tools::esc_exits_fullscreen() && press_live(app, crate::page_tools::keys::ESCAPE, NONE).is_none(),
+                !crate::page_tools::esc_exits_fullscreen()
+                    && press_live(app, crate::page_tools::keys::ESCAPE, NONE).is_none(),
                 "Esc still mapped",
             );
             app.window.set_maximized(true);
@@ -2868,9 +3259,17 @@ pub fn step(app: &mut App, n: u32) {
         101 => {
             check_layout("f11-from-maximized-covers-screen", fullscreen_layout(app));
             // Every entry shows the notice again.
-            check("f11-notice-again-on-reentry", app.fullscreen.notice_up() && visible(&app.ui), format!("{:?}", app.fullscreen));
+            check(
+                "f11-notice-again-on-reentry",
+                app.fullscreen.notice_up() && visible(&app.ui),
+                format!("{:?}", app.fullscreen),
+            );
             ui_eval(app, "f11-notice-text-on-reentry", NOTICE_UI_JS, |r| {
-                check("f11-notice-text-on-reentry", field(&r, "hidden") == "false" && field(&r, "text") == F11_NOTICE, &r);
+                check(
+                    "f11-notice-text-on-reentry",
+                    field(&r, "hidden") == "false" && field(&r, "text") == F11_NOTICE,
+                    &r,
+                );
             });
             press(app, crate::page_tools::keys::F11, NONE);
         }
@@ -2892,12 +3291,18 @@ pub fn step(app: &mut App, n: u32) {
         }
         105 => {
             let a = recall("zoom-a") as TabId;
-            check("page-fullscreen-reported", app.fullscreen.page == Some(a) && !app.fullscreen.window, format!("{:?}", app.fullscreen));
+            check(
+                "page-fullscreen-reported",
+                app.fullscreen.page == Some(a) && !app.fullscreen.window,
+                format!("{:?}", app.fullscreen),
+            );
             check_layout("page-fullscreen-covers-screen", fullscreen_layout(app));
             page_eval(app, "page-fullscreen-element-fills-screen", FS_PAGE_JS, |r| {
                 check(
                     "page-fullscreen-element-fills-screen",
-                    field(&r, "fs") == "stage" && (num(&r, "ew") - num(&r, "sw")).abs() <= 1.0 && (num(&r, "eh") - num(&r, "sh")).abs() <= 1.0,
+                    field(&r, "fs") == "stage"
+                        && (num(&r, "ew") - num(&r, "sw")).abs() <= 1.0
+                        && (num(&r, "eh") - num(&r, "sh")).abs() <= 1.0,
                     &r,
                 );
             });
@@ -2907,15 +3312,27 @@ pub fn step(app: &mut App, n: u32) {
                 "example.com",
                 PAGE_NOTICE,
             );
-            check("esc-mapping-armed-in-page-fullscreen", crate::page_tools::esc_exits_fullscreen(), "Esc left to the page");
+            check(
+                "esc-mapping-armed-in-page-fullscreen",
+                crate::page_tools::esc_exits_fullscreen(),
+                "Esc left to the page",
+            );
             capture(app, "17-fullscreen-page");
             // Esc through the host: it restores the window whatever the page does.
             let sc = press_live(app, crate::page_tools::keys::ESCAPE, NONE);
-            check("esc-mapping-leaves-page-fullscreen", sc == Some(Shortcut::Page(PageKey::ExitFullscreen)), format!("{sc:?}"));
+            check(
+                "esc-mapping-leaves-page-fullscreen",
+                sc == Some(Shortcut::Page(PageKey::ExitFullscreen)),
+                format!("{sc:?}"),
+            );
         }
         106 => {
             check_layout("page-fullscreen-exit-restores-window", normal_layout(app, false));
-            check("page-fullscreen-state-cleared", !app.fullscreen.on() && !app.fullscreen.notice_up(), format!("{:?}", app.fullscreen));
+            check(
+                "page-fullscreen-state-cleared",
+                !app.fullscreen.on() && !app.fullscreen.notice_up(),
+                format!("{:?}", app.fullscreen),
+            );
             page_eval(app, "page-left-fullscreen", "`fs=${document.fullscreenElement}`", |r| {
                 check("page-left-fullscreen", field(&r, "fs") == "null", &r);
             });
@@ -2940,23 +3357,48 @@ pub fn step(app: &mut App, n: u32) {
         109 => {
             let a = recall("zoom-a") as TabId;
             let other = recall("fs-other") as TabId;
-            log(&format!("INFO second fullscreen request: {:?}, active {:?}, tabs {}", app.fullscreen, app.tabs.active(), app.tabs.len()));
-            page_eval(app, "second-fullscreen-request-state", "`req=${window.__fs};fs=${document.fullscreenElement && document.fullscreenElement.id};vis=${document.visibilityState};focus=${document.hasFocus()}`", |r| {
-                log(&format!("INFO second fullscreen request in page: {r}"));
-            });
+            log(&format!(
+                "INFO second fullscreen request: {:?}, active {:?}, tabs {}",
+                app.fullscreen,
+                app.tabs.active(),
+                app.tabs.len()
+            ));
+            page_eval(
+                app,
+                "second-fullscreen-request-state",
+                "`req=${window.__fs};fs=${document.fullscreenElement && document.fullscreenElement.id};vis=${document.visibilityState};focus=${document.hasFocus()}`",
+                |r| {
+                    log(&format!("INFO second fullscreen request in page: {r}"));
+                },
+            );
             check("page-fullscreen-again", app.fullscreen.page == Some(a), format!("{:?}", app.fullscreen));
             check_layout("page-fullscreen-again-covers-screen", fullscreen_layout(app));
-            check("page-notice-again-on-reentry", app.fullscreen.notice_up() && visible(&app.ui), format!("{:?}", app.fullscreen));
+            check(
+                "page-notice-again-on-reentry",
+                app.fullscreen.notice_up() && visible(&app.ui),
+                format!("{:?}", app.fullscreen),
+            );
             ui_eval(app, "page-notice-site-on-reentry", NOTICE_UI_JS, |r| {
-                check("page-notice-site-on-reentry", field(&r, "hidden") == "false" && field(&r, "site") == "example.com", &r);
+                check(
+                    "page-notice-site-on-reentry",
+                    field(&r, "hidden") == "false" && field(&r, "site") == "example.com",
+                    &r,
+                );
             });
             // Another tab's renderer failing leaves this tab's fullscreen alone.
             app.handle(UserEvent::ProcessFailed { tab: Some(other), failure: crate::app::Failure::RendererExited });
-            check("other-tab-failure-keeps-fullscreen", app.fullscreen.page == Some(a), format!("{:?}", app.fullscreen));
+            check(
+                "other-tab-failure-keeps-fullscreen",
+                app.fullscreen.page == Some(a),
+                format!("{:?}", app.fullscreen),
+            );
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
             check(
                 "tab-switch-ends-page-fullscreen",
-                app.tabs.active() == Some(other) && !app.fullscreen.on() && !app.fullscreen.notice_up() && visible(&app.ui),
+                app.tabs.active() == Some(other)
+                    && !app.fullscreen.on()
+                    && !app.fullscreen.notice_up()
+                    && visible(&app.ui),
                 format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
             );
         }
@@ -2980,12 +3422,19 @@ pub fn step(app: &mut App, n: u32) {
         }
         113 => {
             let a = recall("zoom-a") as TabId;
-            check("page-fullscreen-third", app.fullscreen.page == Some(a) && app.fullscreen.notice_up(), format!("{:?}", app.fullscreen));
+            check(
+                "page-fullscreen-third",
+                app.fullscreen.page == Some(a) && app.fullscreen.notice_up(),
+                format!("{:?}", app.fullscreen),
+            );
             // The event WebView2 raises when this tab's renderer dies.
             app.handle(UserEvent::ProcessFailed { tab: Some(a), failure: crate::app::Failure::RendererExited });
             check(
                 "failed-tab-gives-up-fullscreen",
-                !app.fullscreen.on() && !app.fullscreen.notice_up() && visible(&app.ui) && !crate::page_tools::esc_exits_fullscreen(),
+                !app.fullscreen.on()
+                    && !app.fullscreen.notice_up()
+                    && visible(&app.ui)
+                    && !crate::page_tools::esc_exits_fullscreen(),
                 format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
             );
         }
@@ -3021,9 +3470,18 @@ pub fn step(app: &mut App, n: u32) {
         }
         118 => {
             check_layout("ctrl-l-restores-window", normal_layout(app, false));
-            ui_eval(app, "ctrl-l-focuses-address-after-fullscreen", "`focus=${document.hasFocus()};el=${document.activeElement && document.activeElement.id}`", |r| {
-                check("ctrl-l-focuses-address-after-fullscreen", field(&r, "focus") == "true" && field(&r, "el") == "address", &r);
-            });
+            ui_eval(
+                app,
+                "ctrl-l-focuses-address-after-fullscreen",
+                "`focus=${document.hasFocus()};el=${document.activeElement && document.activeElement.id}`",
+                |r| {
+                    check(
+                        "ctrl-l-focuses-address-after-fullscreen",
+                        field(&r, "focus") == "true" && field(&r, "el") == "address",
+                        &r,
+                    );
+                },
+            );
         }
         119 => {
             press(app, crate::page_tools::keys::F11, NONE);
@@ -3034,15 +3492,26 @@ pub fn step(app: &mut App, n: u32) {
             let sc = press(app, vk::T, CTRL);
             check(
                 "ctrl-t-leaves-fullscreen",
-                sc == Some(Shortcut::NewTab) && !app.fullscreen.on() && app.tabs.len() as i64 == recall("tabs-before-ctrl-t") + 1,
+                sc == Some(Shortcut::NewTab)
+                    && !app.fullscreen.on()
+                    && app.tabs.len() as i64 == recall("tabs-before-ctrl-t") + 1,
                 format!("{sc:?} {:?}, {} tabs", app.fullscreen, app.tabs.len()),
             );
         }
         121 => {
             check_layout("ctrl-t-restores-window", normal_layout(app, false));
-            ui_eval(app, "ctrl-t-focuses-address-after-fullscreen", "`focus=${document.hasFocus()};el=${document.activeElement && document.activeElement.id}`", |r| {
-                check("ctrl-t-focuses-address-after-fullscreen", field(&r, "focus") == "true" && field(&r, "el") == "address", &r);
-            });
+            ui_eval(
+                app,
+                "ctrl-t-focuses-address-after-fullscreen",
+                "`focus=${document.hasFocus()};el=${document.activeElement && document.activeElement.id}`",
+                |r| {
+                    check(
+                        "ctrl-t-focuses-address-after-fullscreen",
+                        field(&r, "focus") == "true" && field(&r, "el") == "address",
+                        &r,
+                    );
+                },
+            );
             if let Some(id) = app.tabs.active() {
                 app.close_tab(id, false);
             }
@@ -3057,9 +3526,18 @@ pub fn step(app: &mut App, n: u32) {
             // In-app stand-in for that click: focus moved into the UI webview
             // through its controller (no desktop input).
             let _ = app.ui.focus();
-            ui_eval(app, "notice-band-focus-moves-to-ui", "`up=${!document.getElementById('fs-notice').hidden};focus=${document.hasFocus()}`", |r| {
-                check("notice-band-focus-moves-to-ui", field(&r, "up") == "true" && field(&r, "focus") == "true", &r);
-            });
+            ui_eval(
+                app,
+                "notice-band-focus-moves-to-ui",
+                "`up=${!document.getElementById('fs-notice').hidden};focus=${document.hasFocus()}`",
+                |r| {
+                    check(
+                        "notice-band-focus-moves-to-ui",
+                        field(&r, "up") == "true" && field(&r, "focus") == "true",
+                        &r,
+                    );
+                },
+            );
         }
         124 => {
             check(
@@ -3133,7 +3611,11 @@ pub fn step(app: &mut App, n: u32) {
             check("find-api-starts", hr == 0, format!("Start completed with {hr:#x}"));
             check("find-counts-matches", count == 3, format!("{count} matches"));
             let bar = find_bar(app);
-            log(&format!("INFO find bar windows: {bar:?}; app window at {:?} size {:?}", app.window.outer_position(), app.window.outer_size()));
+            log(&format!(
+                "INFO find bar windows: {bar:?}; app window at {:?} size {:?}",
+                app.window.outer_position(),
+                app.window.outer_size()
+            ));
             check("find-bar-opens", !bar.is_empty(), "no new browser-process window");
             if let Some((_, r)) = bar.first() {
                 remember("bar-x", i64::from(r[0]));
@@ -3147,12 +3629,14 @@ pub fn step(app: &mut App, n: u32) {
         }
         133 => {
             let bar = find_bar(app);
-            let moved = bar.first().map(|(_, r)| (i64::from(r[0]) - recall("bar-x"), i64::from(r[1]) - recall("bar-y")));
+            let moved =
+                bar.first().map(|(_, r)| (i64::from(r[0]) - recall("bar-x"), i64::from(r[1]) - recall("bar-y")));
             log(&format!(
                 "INFO find bar after the window moved by (80, 50) px to {:?}: {bar:?}, bar moved by {moved:?}",
                 app.window.outer_position()
             ));
-            app.window.set_outer_position(tao::dpi::PhysicalPosition::new(recall("win-x") as i32, recall("win-y") as i32));
+            app.window
+                .set_outer_position(tao::dpi::PhysicalPosition::new(recall("win-x") as i32, recall("win-y") as i32));
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
         }
         134 => {
@@ -3182,10 +3666,18 @@ pub fn step(app: &mut App, n: u32) {
             crate::session::save(app);
             check("store-flushes", crate::store::flush(Duration::from_secs(2)), "writer did not finish in 2 s");
             let (session_path, window_path) = app.persist.paths().unwrap_or_default();
-            let read = |p: &std::path::Path| std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
-            let want: Vec<String> = crate::session::Session::capture(&app.tabs).tabs.into_iter().map(|t| t.url).collect();
+            let read = |p: &std::path::Path| {
+                std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+            };
+            let want: Vec<String> =
+                crate::session::Session::capture(&app.tabs).tabs.into_iter().map(|t| t.url).collect();
             let s = read(&session_path).unwrap_or_default();
-            let got: Vec<String> = s["tabs"].as_array().into_iter().flatten().filter_map(|t| t["url"].as_str().map(str::to_string)).collect();
+            let got: Vec<String> = s["tabs"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| t["url"].as_str().map(str::to_string))
+                .collect();
             check(
                 "session-file-saved",
                 s["v"] == 1 && !want.is_empty() && got == want,
@@ -3218,7 +3710,8 @@ pub fn step(app: &mut App, n: u32) {
                 app.tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1"),
                 format!("{} tabs (were {before}), active {}", app.tabs.len(), active_url(app)),
             );
-            let ipc_tabs = app.tabs.ids().filter(|id| app.tabs.get(*id).is_some_and(|t| t.url.contains("ipc=1"))).count();
+            let ipc_tabs =
+                app.tabs.ids().filter(|id| app.tabs.get(*id).is_some_and(|t| t.url.contains("ipc=1"))).count();
             check("ipc-repeat-opens-once", ipc_tabs == 1, format!("{ipc_tabs} tabs with the address"));
             remember("tabs-before-ipc", app.tabs.len() as i64);
             app.window.set_minimized(true);
@@ -3230,7 +3723,12 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "ipc-empty-payload-shows-window",
                 !app.window.is_minimized() && app.window.is_visible() && app.tabs.len() as i64 == before,
-                format!("minimized {}, visible {}, {} tabs (were {before})", app.window.is_minimized(), app.window.is_visible(), app.tabs.len()),
+                format!(
+                    "minimized {}, visible {}, {} tabs (were {before})",
+                    app.window.is_minimized(),
+                    app.window.is_visible(),
+                    app.tabs.len()
+                ),
             );
             let open = crate::instance::OPEN;
             let url = utf16("https://example.com/?ipc=bad");
@@ -3267,7 +3765,11 @@ pub fn step(app: &mut App, n: u32) {
         }
         140 => {
             let before = recall("tabs-before-ipc");
-            check("ipc-rejects-open-nothing", app.tabs.len() as i64 == before, format!("{} tabs (were {before})", app.tabs.len()));
+            check(
+                "ipc-rejects-open-nothing",
+                app.tabs.len() as i64 == before,
+                format!("{} tabs (were {before})", app.tabs.len()),
+            );
             // The IPC tab (step 138) was never saved explicitly: the debounce did it.
             let (session_path, _) = app.persist.paths().unwrap_or_default();
             let saved = std::fs::read_to_string(&session_path).unwrap_or_default();
@@ -3313,11 +3815,18 @@ pub fn step(app: &mut App, n: u32) {
             let got: Vec<String> = ids.iter().map(|&id| tab_url(app, id)).collect();
             check(
                 "restore-order-and-active",
-                got == [r(0), r(1), r(2)] && active.is_some() && app.tabs.active() == active && active == ids.get(1).copied(),
+                got == [r(0), r(1), r(2)]
+                    && active.is_some()
+                    && app.tabs.active() == active
+                    && active == ids.get(1).copied(),
                 format!("{got:?}, active {:?} of {ids:?}", app.tabs.active()),
             );
             let with_view: Vec<TabId> = app.views.iter().map(|(id, _)| *id).collect();
-            check("restore-only-active-gets-view", active.is_some() && with_view == [active.unwrap()], format!("views {with_view:?}, tabs {ids:?}"));
+            check(
+                "restore-only-active-gets-view",
+                active.is_some() && with_view == [active.unwrap()],
+                format!("views {with_view:?}, tabs {ids:?}"),
+            );
             for (i, id) in ids.iter().enumerate().take(3) {
                 remember(["restored-0", "restored-1", "restored-2"][i], i64::from(*id));
             }
@@ -3349,7 +3858,11 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "lazy-tab-gets-view-on-activate",
                 app.tabs.active() == Some(ids[2]) && app.view(ids[2]).is_some() && app.views.len() == 2,
-                format!("active {:?}, views {:?}", app.tabs.active(), app.views.iter().map(|(id, _)| *id).collect::<Vec<_>>()),
+                format!(
+                    "active {:?}, views {:?}",
+                    app.tabs.active(),
+                    app.views.iter().map(|(id, _)| *id).collect::<Vec<_>>()
+                ),
             );
         }
         142 => {
@@ -3357,7 +3870,8 @@ pub fn step(app: &mut App, n: u32) {
             let t = app.tabs.get(id);
             check(
                 "lazy-tab-loads-on-activate",
-                t.is_some_and(|t| t.url.starts_with("https://example.com/?r=2") && !t.loading) && only_active_visible(app),
+                t.is_some_and(|t| t.url.starts_with("https://example.com/?r=2") && !t.loading)
+                    && only_active_visible(app),
                 format!("{t:?}"),
             );
             capture(app, "19-restored");
@@ -3446,7 +3960,8 @@ pub fn step(app: &mut App, n: u32) {
             );
             // Typed in the address bar: WebView2 calls it host-initiated, but
             // it is the user's, so it counts toward frequency.
-            let typed: Vec<u8> = file.iter().filter(|v| v.u.starts_with("https://example.com/?h=")).map(|v| v.k).collect();
+            let typed: Vec<u8> =
+                file.iter().filter(|v| v.u.starts_with("https://example.com/?h=")).map(|v| v.k).collect();
             check(
                 "history-typed-visit-counts",
                 !typed.is_empty() && typed.iter().all(|&k| k == crate::history::VISIT_USER),
@@ -3494,23 +4009,39 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "suggest-rows-and-no-focus",
-                        field(&r, "rows") == "1" && field(&r, "focus") == "false" && field(&r, "first").starts_with("https://example.com/?h=1"),
+                        field(&r, "rows") == "1"
+                            && field(&r, "focus") == "false"
+                            && field(&r, "first").starts_with("https://example.com/?h=1"),
                         &r,
                     );
                 },
             );
-            ui_eval(app, "suggest-address-keeps-focus", "`el=${document.activeElement.id};focus=${document.hasFocus()}`", |r| {
-                check("suggest-address-keeps-focus", field(&r, "el") == "address" && field(&r, "focus") == "true", &r);
-            });
+            ui_eval(
+                app,
+                "suggest-address-keeps-focus",
+                "`el=${document.activeElement.id};focus=${document.hasFocus()}`",
+                |r| {
+                    check(
+                        "suggest-address-keeps-focus",
+                        field(&r, "el") == "address" && field(&r, "focus") == "true",
+                        &r,
+                    );
+                },
+            );
             address_key(app, "ArrowDown");
         }
         149 => {
             ui_eval(app, "suggest-down-fills-address", "document.getElementById('address').value", |r| {
                 check("suggest-down-fills-address", r.starts_with("https://example.com/?h=1"), &r);
             });
-            eval(app.overlay.view(), "suggest-down-marks-row", "`${document.querySelector('#suggest li').hasAttribute('data-sel')}`", |r| {
-                check("suggest-down-marks-row", r == "true", &r);
-            });
+            eval(
+                app.overlay.view(),
+                "suggest-down-marks-row",
+                "`${document.querySelector('#suggest li').hasAttribute('data-sel')}`",
+                |r| {
+                    check("suggest-down-marks-row", r == "true", &r);
+                },
+            );
             address_key(app, "Enter");
         }
         150 => {
@@ -3539,7 +4070,11 @@ pub fn step(app: &mut App, n: u32) {
             type_in_focused_address(app, "example");
         }
         153 => {
-            check("suggest-open-for-tab-switch", app.overlay.mode == Mode::Suggest, format!("mode {:?}", app.overlay.mode));
+            check(
+                "suggest-open-for-tab-switch",
+                app.overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.overlay.mode),
+            );
             press(app, vk::T, CTRL);
             check("suggest-closes-on-tab-switch", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
             close_extra_tabs(app);
@@ -3550,7 +4085,11 @@ pub fn step(app: &mut App, n: u32) {
             suggest_type(app, "example");
         }
         155 => {
-            check("suggest-open-for-navigation", app.overlay.mode == Mode::Suggest, format!("mode {:?}", app.overlay.mode));
+            check(
+                "suggest-open-for-navigation",
+                app.overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.overlay.mode),
+            );
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?h=3".into())));
             check("suggest-closes-on-navigation", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
         }
@@ -3582,7 +4121,11 @@ pub fn step(app: &mut App, n: u32) {
                 !app.fullscreen.on() && app.window.fullscreen().is_none() && o.mode == Mode::History,
                 format!("{:?} mode {:?}", app.fullscreen, o.mode),
             );
-            check("ctrl-h-opens-history", o.mode == Mode::History && o.view().is_some_and(visible), format!("mode {:?}", o.mode));
+            check(
+                "ctrl-h-opens-history",
+                o.mode == Mode::History && o.view().is_some_and(visible),
+                format!("mode {:?}", o.mode),
+            );
             if let Some(v) = o.view() {
                 let (x, y, w, h) = bounds_of(app, v);
                 let (ww, _) = logical_size(app);
@@ -3606,7 +4149,10 @@ pub fn step(app: &mut App, n: u32) {
             );
             remember("history-pages", app.history.pages() as i64);
             // × arms the delete, the second click deletes the newest address.
-            overlay_js(app, "(() => { const b = document.querySelector('#h-list li button:last-child'); b.click(); b.click(); })()");
+            overlay_js(
+                app,
+                "(() => { const b = document.querySelector('#h-list li button:last-child'); b.click(); b.click(); })()",
+            );
         }
         161 => {
             let (pages, was) = (app.history.pages() as i64, recall("history-pages"));
@@ -3617,7 +4163,10 @@ pub fn step(app: &mut App, n: u32) {
             );
             page_js(app, "document.cookie = 'xbtest=1; max-age=3600; path=/'");
             remember("closed-before-delete", app.closed.len() as i64);
-            overlay_js(app, "document.getElementById('h-delete-all').click(); document.getElementById('h-yes').click();");
+            overlay_js(
+                app,
+                "document.getElementById('h-delete-all').click(); document.getElementById('h-yes').click();",
+            );
         }
         162 => {
             let flushed = app.history.flush_now(Duration::from_secs(2));
@@ -3709,8 +4258,16 @@ pub fn step(app: &mut App, n: u32) {
             check("bm-altgr-d-is-no-shortcut", Shortcut::from_key(BM_D, ALTGR).is_none(), "AltGr+D mapped");
             let page = page_url(app);
             press(app, BM_D, CTRL);
-            check("bm-ctrl-d-adds-the-page", app.bookmarks.contains(&page), format!("{page} in {:?}", app.bookmarks.items()));
-            check("bm-ctrl-d-opens-editor", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
+            check(
+                "bm-ctrl-d-adds-the-page",
+                app.bookmarks.contains(&page),
+                format!("{page} in {:?}", app.bookmarks.items()),
+            );
+            check(
+                "bm-ctrl-d-opens-editor",
+                app.overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.overlay.mode),
+            );
         }
         166 => {
             let o = &app.overlay;
@@ -3733,9 +4290,14 @@ pub fn step(app: &mut App, n: u32) {
                     );
                 },
             );
-            ui_eval(app, "bm-star-filled-after-add", "document.getElementById('bm-star').getAttribute('aria-pressed')", |r| {
-                check("bm-star-filled-after-add", r == "true", &r);
-            });
+            ui_eval(
+                app,
+                "bm-star-filled-after-add",
+                "document.getElementById('bm-star').getAttribute('aria-pressed')",
+                |r| {
+                    check("bm-star-filled-after-add", r == "true", &r);
+                },
+            );
             // Enter in the title field saves and closes.
             overlay_js(
                 app,
@@ -3753,10 +4315,9 @@ pub fn step(app: &mut App, n: u32) {
             );
             let flushed = crate::store::flush(Duration::from_secs(5));
             let on_disk = bm_file(app);
-            let titled = on_disk
-                .as_ref()
-                .and_then(|v| v["items"].as_array())
-                .is_some_and(|a| a.iter().any(|i| i["url"] == page.as_str() && i["title"] == "Zebra Corner" && i["added"].is_u64()));
+            let titled = on_disk.as_ref().and_then(|v| v["items"].as_array()).is_some_and(|a| {
+                a.iter().any(|i| i["url"] == page.as_str() && i["title"] == "Zebra Corner" && i["added"].is_u64())
+            });
             check(
                 "bm-rename-persists-in-file",
                 flushed && titled && on_disk.as_ref().is_some_and(|v| v["v"] == 1),
@@ -3765,7 +4326,11 @@ pub fn step(app: &mut App, n: u32) {
             press(app, BM_D, CTRL);
         }
         168 => {
-            check("bm-ctrl-d-on-bookmarked-opens-editor", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
+            check(
+                "bm-ctrl-d-on-bookmarked-opens-editor",
+                app.overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.overlay.mode),
+            );
             eval(
                 app.overlay.view(),
                 "bm-ctrl-d-focuses-remove",
@@ -3773,7 +4338,9 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "bm-ctrl-d-focuses-remove",
-                        field(&r, "el") == "bm-remove" && field(&r, "edit") == "true" && field(&r, "title") == "Zebra Corner",
+                        field(&r, "el") == "bm-remove"
+                            && field(&r, "edit") == "true"
+                            && field(&r, "title") == "Zebra Corner",
                         &r,
                     );
                 },
@@ -3783,10 +4350,19 @@ pub fn step(app: &mut App, n: u32) {
         }
         169 => {
             let page = page_url(app);
-            check("bm-remove-in-editor", !app.bookmarks.contains(&page) && overlay_closed(app), format!("mode {:?}", app.overlay.mode));
-            ui_eval(app, "bm-star-empty-after-remove", "document.getElementById('bm-star').getAttribute('aria-pressed')", |r| {
-                check("bm-star-empty-after-remove", r == "false", &r);
-            });
+            check(
+                "bm-remove-in-editor",
+                !app.bookmarks.contains(&page) && overlay_closed(app),
+                format!("mode {:?}", app.overlay.mode),
+            );
+            ui_eval(
+                app,
+                "bm-star-empty-after-remove",
+                "document.getElementById('bm-star').getAttribute('aria-pressed')",
+                |r| {
+                    check("bm-star-empty-after-remove", r == "false", &r);
+                },
+            );
             ui_js(app, "document.getElementById('bm-star').click()");
         }
         170 => {
@@ -3804,10 +4380,19 @@ pub fn step(app: &mut App, n: u32) {
                     format!("({x},{y},{w},{h})"),
                 );
                 let right = x + w;
-                ui_eval(app, "bm-editor-right-edge-at-star", "Math.round(document.getElementById('bm-star').getBoundingClientRect().right)", move |r| {
-                    let star: f64 = r.parse().unwrap_or(f64::NAN);
-                    check("bm-editor-right-edge-at-star", (star - right).abs() < 2.0, format!("star right {r}, editor right {right}"));
-                });
+                ui_eval(
+                    app,
+                    "bm-editor-right-edge-at-star",
+                    "Math.round(document.getElementById('bm-star').getBoundingClientRect().right)",
+                    move |r| {
+                        let star: f64 = r.parse().unwrap_or(f64::NAN);
+                        check(
+                            "bm-editor-right-edge-at-star",
+                            (star - right).abs() < 2.0,
+                            format!("star right {r}, editor right {right}"),
+                        );
+                    },
+                );
             }
             app.bookmarks.add("https://example.com/?bm=zebra", "Zebra crossing");
             app.bookmarks.add("https://example.com/?bm=alpha", "Alpha page");
@@ -3819,7 +4404,11 @@ pub fn step(app: &mut App, n: u32) {
         }
         172 => {
             let o = &app.overlay;
-            check("bm-ctrl-shift-o-opens-list", o.mode == Mode::Bookmarks && o.view().is_some_and(visible), format!("mode {:?}", o.mode));
+            check(
+                "bm-ctrl-shift-o-opens-list",
+                o.mode == Mode::Bookmarks && o.view().is_some_and(visible),
+                format!("mode {:?}", o.mode),
+            );
             if let Some(v) = o.view() {
                 let (x, y, w, h) = bounds_of(app, v);
                 let (ww, _) = logical_size(app);
@@ -3836,7 +4425,10 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "bm-list-shown-and-focused",
-                        num(&r, "rows") == 3.0 && field(&r, "el") == "bm-search" && field(&r, "focus") == "true" && field(&r, "edit") == "true",
+                        num(&r, "rows") == 3.0
+                            && field(&r, "el") == "bm-search"
+                            && field(&r, "focus") == "true"
+                            && field(&r, "edit") == "true",
                         &r,
                     );
                 },
@@ -3854,7 +4446,11 @@ pub fn step(app: &mut App, n: u32) {
                 "(() => { const s = document.querySelector('#bm-rows li button span'); \
                  return `rows=${document.querySelectorAll('#bm-rows li').length};first=${s ? s.textContent : ''};q=${document.getElementById('bm-search').value}`; })()",
                 |r| {
-                    check("bm-list-filter", num(&r, "rows") == 1.0 && field(&r, "first") == "Zebra crossing" && field(&r, "q") == "zebra", &r);
+                    check(
+                        "bm-list-filter",
+                        num(&r, "rows") == 1.0 && field(&r, "first") == "Zebra crossing" && field(&r, "q") == "zebra",
+                        &r,
+                    );
                 },
             );
             remember("bm-tabs", app.tabs.len() as i64);
@@ -3867,15 +4463,28 @@ pub fn step(app: &mut App, n: u32) {
         174 => {
             check(
                 "bm-list-ctrl-click-opens-new-tab",
-                app.tabs.len() as i64 == recall("bm-tabs") + 1 && active_url(app).starts_with("https://example.com/?bm=zebra") && overlay_closed(app),
-                format!("{} tabs (were {}), {}, mode {:?}", app.tabs.len(), recall("bm-tabs"), active_url(app), app.overlay.mode),
+                app.tabs.len() as i64 == recall("bm-tabs") + 1
+                    && active_url(app).starts_with("https://example.com/?bm=zebra")
+                    && overlay_closed(app),
+                format!(
+                    "{} tabs (were {}), {}, mode {:?}",
+                    app.tabs.len(),
+                    recall("bm-tabs"),
+                    active_url(app),
+                    app.overlay.mode
+                ),
             );
             press(app, BM_O, CTRL_SHIFT);
         }
         175 => {
-            eval(app.overlay.view(), "bm-list-reopens-unfiltered", "`rows=${document.querySelectorAll('#bm-rows li').length};q=${document.getElementById('bm-search').value}`", |r| {
-                check("bm-list-reopens-unfiltered", num(&r, "rows") == 3.0 && field(&r, "q").is_empty(), &r);
-            });
+            eval(
+                app.overlay.view(),
+                "bm-list-reopens-unfiltered",
+                "`rows=${document.querySelectorAll('#bm-rows li').length};q=${document.getElementById('bm-search').value}`",
+                |r| {
+                    check("bm-list-reopens-unfiltered", num(&r, "rows") == 3.0 && field(&r, "q").is_empty(), &r);
+                },
+            );
             overlay_js(
                 app,
                 "(() => { const s = document.getElementById('bm-search'); s.value = 'alpha'; \
@@ -3883,16 +4492,23 @@ pub fn step(app: &mut App, n: u32) {
             );
         }
         176 => {
-            eval(app.overlay.view(), "bm-list-filter-by-title", "`rows=${document.querySelectorAll('#bm-rows li').length}`", |r| {
-                check("bm-list-filter-by-title", r == "rows=1", &r);
-            });
+            eval(
+                app.overlay.view(),
+                "bm-list-filter-by-title",
+                "`rows=${document.querySelectorAll('#bm-rows li').length}`",
+                |r| {
+                    check("bm-list-filter-by-title", r == "rows=1", &r);
+                },
+            );
             // A plain click opens it in the active tab.
             overlay_js(app, "document.querySelector('#bm-rows li button').click()");
         }
         177 => {
             check(
                 "bm-list-click-opens-in-active-tab",
-                app.tabs.len() as i64 == recall("bm-tabs") + 1 && active_url(app).starts_with("https://example.com/?bm=alpha") && overlay_closed(app),
+                app.tabs.len() as i64 == recall("bm-tabs") + 1
+                    && active_url(app).starts_with("https://example.com/?bm=alpha")
+                    && overlay_closed(app),
                 format!("{} tabs, {}, mode {:?}", app.tabs.len(), active_url(app), app.overlay.mode),
             );
             press(app, BM_O, CTRL_SHIFT);
@@ -3908,24 +4524,41 @@ pub fn step(app: &mut App, n: u32) {
         179 => {
             check(
                 "bm-list-delete-keeps-list-open",
-                !app.bookmarks.contains("https://example.com/?bm=alpha") && app.bookmarks.contains("https://example.com/?bm=zebra") && app.overlay.mode == Mode::Bookmarks,
-                format!("mode {:?}, {:?}", app.overlay.mode, app.bookmarks.items().iter().map(|b| &b.url).collect::<Vec<_>>()),
+                !app.bookmarks.contains("https://example.com/?bm=alpha")
+                    && app.bookmarks.contains("https://example.com/?bm=zebra")
+                    && app.overlay.mode == Mode::Bookmarks,
+                format!(
+                    "mode {:?}, {:?}",
+                    app.overlay.mode,
+                    app.bookmarks.items().iter().map(|b| &b.url).collect::<Vec<_>>()
+                ),
             );
             eval(
                 app.overlay.view(),
                 "bm-list-after-delete-focus-and-rows",
                 "`rows=${document.querySelectorAll('#bm-rows li').length};el=${document.activeElement.id}`",
                 |r| {
-                    check("bm-list-after-delete-focus-and-rows", num(&r, "rows") == 2.0 && field(&r, "el") == "bm-search", &r);
+                    check(
+                        "bm-list-after-delete-focus-and-rows",
+                        num(&r, "rows") == 2.0 && field(&r, "el") == "bm-search",
+                        &r,
+                    );
                 },
             );
             let flushed = crate::store::flush(Duration::from_secs(5));
             let urls: Vec<String> = bm_file(app)
-                .and_then(|v| v["items"].as_array().map(|a| a.iter().filter_map(|i| i["url"].as_str().map(String::from)).collect()))
+                .and_then(|v| {
+                    v["items"]
+                        .as_array()
+                        .map(|a| a.iter().filter_map(|i| i["url"].as_str().map(String::from)).collect())
+                })
                 .unwrap_or_default();
             check(
                 "bm-delete-persists-in-file",
-                flushed && urls.len() == 2 && !urls.iter().any(|u| u.ends_with("?bm=alpha")) && urls.iter().any(|u| u.ends_with("?bm=zebra")),
+                flushed
+                    && urls.len() == 2
+                    && !urls.iter().any(|u| u.ends_with("?bm=alpha"))
+                    && urls.iter().any(|u| u.ends_with("?bm=zebra")),
                 format!("flushed {flushed}, {urls:?}"),
             );
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
@@ -3945,7 +4578,10 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "bm-suggestion-is-one-marked-row",
-                        field(&r, "rows") == "1" && field(&r, "star") == "1" && field(&r, "first").ends_with("?bm=zebra") && field(&r, "label") == "Bookmark",
+                        field(&r, "rows") == "1"
+                            && field(&r, "star") == "1"
+                            && field(&r, "first").ends_with("?bm=zebra")
+                            && field(&r, "label") == "Bookmark",
                         &r,
                     );
                 },
@@ -3989,7 +4625,10 @@ pub fn step(app: &mut App, n: u32) {
             // a handler is `ui::tests`' job).
             press(app, BM_D, CTRL);
             remember("bm-count", app.bookmarks.items().len() as i64);
-            page_js(app, "try { window.ipc.postMessage('bm-remove'); window.ipc.postMessage('bm-save:evil'); window.ipc.postMessage('bm-star:1:1'); } catch (e) {}");
+            page_js(
+                app,
+                "try { window.ipc.postMessage('bm-remove'); window.ipc.postMessage('bm-save:evil'); window.ipc.postMessage('bm-star:1:1'); } catch (e) {}",
+            );
         }
         183 => {
             check(
@@ -3997,7 +4636,12 @@ pub fn step(app: &mut App, n: u32) {
                 app.overlay.mode == Mode::Bookmarks
                     && app.bookmarks.items().len() as i64 == recall("bm-count")
                     && !app.bookmarks.items().iter().any(|b| b.title == "evil"),
-                format!("mode {:?}, {} bookmarks (were {})", app.overlay.mode, app.bookmarks.items().len(), recall("bm-count")),
+                format!(
+                    "mode {:?}, {} bookmarks (were {})",
+                    app.overlay.mode,
+                    app.bookmarks.items().len(),
+                    recall("bm-count")
+                ),
             );
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
             close_extra_tabs(app);
@@ -4042,23 +4686,40 @@ pub fn step(app: &mut App, n: u32) {
         }
         190 => {
             let (was, now) = (recall("zoom-before"), i64::from(tab_zoom(app)));
-            check("menu-zoom-in-zooms", now > was && app.overlay.mode == Mode::Menu, format!("{was} -> {now}, {:?}", app.overlay.mode));
+            check(
+                "menu-zoom-in-zooms",
+                now > was && app.overlay.mode == Mode::Menu,
+                format!("{was} -> {now}, {:?}", app.overlay.mode),
+            );
             let shown = format!("{now}%");
-            overlay_eval(app, "menu-shows-the-zoom-percent", "document.getElementById('m-zoom').textContent", move |r| {
-                check("menu-shows-the-zoom-percent", r == shown, format!("{r} want {shown}"));
-            });
+            overlay_eval(
+                app,
+                "menu-shows-the-zoom-percent",
+                "document.getElementById('m-zoom').textContent",
+                move |r| {
+                    check("menu-shows-the-zoom-percent", r == shown, format!("{r} want {shown}"));
+                },
+            );
             overlay_click(app, "[data-item=zoom-reset]");
         }
         191 => {
             let now = tab_zoom(app);
-            check("menu-zoom-reset-resets", now == 100 && app.overlay.mode == Mode::Menu, format!("{now}, {:?}", app.overlay.mode));
+            check(
+                "menu-zoom-reset-resets",
+                now == 100 && app.overlay.mode == Mode::Menu,
+                format!("{now}, {:?}", app.overlay.mode),
+            );
             overlay_click(app, "[data-item=find]");
         }
         192 => {
             check("menu-find-closes-the-menu", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
             // Whether the bar shows cannot be seen from here; an error HRESULT can.
             let hr = crate::native::FIND_START.load(Ordering::Relaxed);
-            check("menu-find-start-reports-no-error", hr == 0 || hr == 1, format!("Find::Start HRESULT {hr:#x} (1: not completed)"));
+            check(
+                "menu-find-start-reports-no-error",
+                hr == 0 || hr == 1,
+                format!("Find::Start HRESULT {hr:#x} (1: not completed)"),
+            );
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
         193 => {
@@ -4066,7 +4727,11 @@ pub fn step(app: &mut App, n: u32) {
             overlay_click(app, "[data-item=history]");
         }
         194 => {
-            check("menu-history-opens-the-history", app.overlay.mode == Mode::History, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-history-opens-the-history",
+                app.overlay.mode == Mode::History,
+                format!("mode {:?}", app.overlay.mode),
+            );
             overlay_js(app, &key_js("Escape"));
         }
         195 => {
@@ -4078,7 +4743,11 @@ pub fn step(app: &mut App, n: u32) {
             overlay_click(app, "[data-item=bookmarks]");
         }
         197 => {
-            check("menu-bookmarks-opens-the-list", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-bookmarks-opens-the-list",
+                app.overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.overlay.mode),
+            );
             press(app, vk::F, ALT);
         }
         198 => {
@@ -4086,11 +4755,16 @@ pub fn step(app: &mut App, n: u32) {
             overlay_click(app, "[data-item=settings]");
         }
         199 => {
-            check("menu-settings-opens-the-settings", app.overlay.mode == Mode::Settings, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-settings-opens-the-settings",
+                app.overlay.mode == Mode::Settings,
+                format!("mode {:?}", app.overlay.mode),
+            );
             let s = &app.settings.value;
             check(
                 "settings-start-at-the-defaults",
-                (s.engine, s.startup, s.autofill) == (crate::settings::Engine::DuckDuckGo, crate::settings::Startup::Last, true)
+                (s.engine, s.startup, s.autofill)
+                    == (crate::settings::Engine::DuckDuckGo, crate::settings::Startup::Last, true)
                     && s.download_dir.is_empty(),
                 format!("{s:?}"),
             );
@@ -4110,7 +4784,9 @@ pub fn step(app: &mut App, n: u32) {
                 |r| {
                     check(
                         "settings-privacy-switches-shown-on",
-                        field(&r, "s-https") == "true" && field(&r, "s-strip") == "true" && field(&r, "s-gpc") == "true",
+                        field(&r, "s-https") == "true"
+                            && field(&r, "s-strip") == "true"
+                            && field(&r, "s-gpc") == "true",
                         &r,
                     );
                 },
@@ -4135,11 +4811,19 @@ pub fn step(app: &mut App, n: u32) {
         200 => {
             use crate::settings::{Engine, Startup};
             let s = &app.settings.value;
-            check("settings-engine-changes", s.engine == Engine::Google && crate::settings::engine() == Engine::Google, format!("{:?}", s.engine));
+            check(
+                "settings-engine-changes",
+                s.engine == Engine::Google && crate::settings::engine() == Engine::Google,
+                format!("{:?}", s.engine),
+            );
             let url = crate::url::search_url("a b");
             check("settings-engine-drives-the-address-bar", url.starts_with("https://www.google.com/search?q=a"), &url);
             check("settings-startup-changes", s.startup == Startup::Blank, format!("{:?}", s.startup));
-            check("settings-autofill-off-reaches-open-views", app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false))), "a view differs");
+            check(
+                "settings-autofill-off-reaches-open-views",
+                app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false))),
+                "a view differs",
+            );
             let level = app.content_view().and_then(crate::native::tracking);
             check(
                 "settings-tracking-strict-reaches-the-profile",
@@ -4147,14 +4831,25 @@ pub fn step(app: &mut App, n: u32) {
                 format!("{:?} {level:?}", s.tracking),
             );
             let want = dir().join("dl");
-            check("settings-download-folder-saved", s.download_dir == want.to_string_lossy(), format!("{:?}", s.download_dir));
+            check(
+                "settings-download-folder-saved",
+                s.download_dir == want.to_string_lossy(),
+                format!("{:?}", s.download_dir),
+            );
             let now = app.views.first().and_then(|(_, v)| crate::native::download_folder(v)).unwrap_or_default();
             check("settings-download-folder-reaches-webview2", std::path::Path::new(&now).ends_with("dl"), &now);
             let flushed = crate::store::flush(Duration::from_secs(2));
-            let file = crate::store::data_dir().map(|d| d.join("settings.json")).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            let file = crate::store::data_dir()
+                .map(|d| d.join("settings.json"))
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_default();
             check(
                 "settings-are-written-to-settings-json",
-                flushed && file.contains("\"v\":1") && file.contains("google") && file.contains("blank") && file.contains("\"autofill\":false")
+                flushed
+                    && file.contains("\"v\":1")
+                    && file.contains("google")
+                    && file.contains("blank")
+                    && file.contains("\"autofill\":false")
                     && file.contains("\"tracking\":\"strict\""),
                 &file,
             );
@@ -4195,21 +4890,31 @@ pub fn step(app: &mut App, n: u32) {
                 app.settings.value.tracking == crate::settings::Tracking::Off && level == Some(0),
                 format!("{:?} {level:?}", app.settings.value.tracking),
             );
-            let new_view = app.views.last().is_some_and(|(_, v)| crate::native::content_settings(v) == Some((false, false)));
+            let new_view =
+                app.views.last().is_some_and(|(_, v)| crate::native::content_settings(v) == Some((false, false)));
             check("autofill-off-reaches-new-tabs", new_view, "the new tab's webview differs");
             let port = recall("dl-port");
             app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-test.txt"))));
         }
         203 => {
             let d = &app.downloads;
-            check("download-started-and-finished", d.started == 1 && d.completed == 1 && d.failed == 0 && d.active == 0, format!("{d:?}"));
+            check(
+                "download-started-and-finished",
+                d.started == 1 && d.completed == 1 && d.failed == 0 && d.active == 0,
+                format!("{d:?}"),
+            );
             let text = d.last_file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
             check("download-file-has-the-served-bytes", text == DOWNLOAD_BODY, &text);
             let in_folder = d.last_file.as_ref().is_some_and(|f| f.parent().is_some_and(|p| p.ends_with("dl")));
             check("download-lands-in-the-chosen-folder", in_folder, format!("{:?}", d.last_file));
-            ui_eval(app, "downloads-button-shows-after-a-download", "String(!document.getElementById('downloads-btn').hidden)", |r| {
-                check("downloads-button-shows-after-a-download", r == "true", &r);
-            });
+            ui_eval(
+                app,
+                "downloads-button-shows-after-a-download",
+                "String(!document.getElementById('downloads-btn').hidden)",
+                |r| {
+                    check("downloads-button-shows-after-a-download", r == "true", &r);
+                },
+            );
             // WebView2 opened its own flyout when the download began.
             let open = app.active_view().is_some_and(crate::native::downloads_open);
             check("download-flyout-opens-by-itself", open, "closed");
@@ -4229,13 +4934,21 @@ pub fn step(app: &mut App, n: u32) {
         }
         206 => {
             let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check("menu-downloads-closes-the-open-flyout", !open && overlay_closed(app), format!("open {open}, mode {:?}", app.overlay.mode));
+            check(
+                "menu-downloads-closes-the-open-flyout",
+                !open && overlay_closed(app),
+                format!("open {open}, mode {:?}", app.overlay.mode),
+            );
             press(app, vk::F, ALT);
             overlay_click(app, "[data-item=downloads]");
         }
         207 => {
             let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check("menu-downloads-opens-the-flyout", open && overlay_closed(app), format!("open {open}, mode {:?}", app.overlay.mode));
+            check(
+                "menu-downloads-opens-the-flyout",
+                open && overlay_closed(app),
+                format!("open {open}, mode {:?}", app.overlay.mode),
+            );
             press(app, vk::J, CTRL);
             crate::settings::open(app);
         }
@@ -4259,10 +4972,15 @@ pub fn step(app: &mut App, n: u32) {
             let s = &app.settings.value;
             check(
                 "settings-go-back-to-the-defaults",
-                (s.engine, s.startup, s.autofill) == (Engine::DuckDuckGo, Startup::Last, true) && s.download_dir.is_empty(),
+                (s.engine, s.startup, s.autofill) == (Engine::DuckDuckGo, Startup::Last, true)
+                    && s.download_dir.is_empty(),
                 format!("{s:?}"),
             );
-            check("settings-engine-restored-for-the-address-bar", crate::url::search_url("a").starts_with(crate::url::SEARCH_URL), crate::url::search_url("a"));
+            check(
+                "settings-engine-restored-for-the-address-bar",
+                crate::url::search_url("a").starts_with(crate::url::SEARCH_URL),
+                crate::url::search_url("a"),
+            );
             let all_on = app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
             check("autofill-back-on-and-password-save-still-off", all_on, "a view differs");
             let level = app.content_view().and_then(crate::native::tracking);
@@ -4271,7 +4989,11 @@ pub fn step(app: &mut App, n: u32) {
                 s.tracking == crate::settings::Tracking::Balanced && level == Some(2),
                 format!("{:?} {level:?}", s.tracking),
             );
-            check("settings-clear-data-clears", app.overlay.cleared == Some(true), format!("{:?}", app.overlay.cleared));
+            check(
+                "settings-clear-data-clears",
+                app.overlay.cleared == Some(true),
+                format!("{:?}", app.overlay.cleared),
+            );
             // A hostile settings.json costs only its fields; an oversize one is ignored.
             let hostile = dir().join("hostile");
             let _ = std::fs::create_dir_all(&hostile);
@@ -4315,10 +5037,18 @@ pub fn step(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{}/policy", port.unwrap_or(0)))));
         }
         213 => {
-            check("policy-loopback-page-loaded", active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain", active_url(app));
+            check(
+                "policy-loopback-page-loaded",
+                active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain",
+                active_url(app),
+            );
             // http to this machine itself: no warning, and no lock either.
             ui_eval(app, "indicator-loopback-http-is-neutral", SECURITY_JS, |r| {
-                check("indicator-loopback-http-is-neutral", field(&r, "hidden") == "true" && field(&r, "state").is_empty() && num(&r, "w") == 0.0, &r);
+                check(
+                    "indicator-loopback-http-is-neutral",
+                    field(&r, "hidden") == "true" && field(&r, "state").is_empty() && num(&r, "w") == 0.0,
+                    &r,
+                );
             });
             // A public address that has no https to be moved to. HTTPS-only
             // would try (and fail) https first: off for this one (the
@@ -4329,17 +5059,28 @@ pub fn step(app: &mut App, n: u32) {
         214 => {
             let s = &app.settings.value;
             crate::privacy::set(s.https_only, s.strip_params, s.gpc);
-            check("policy-http-page-loaded", active_url(app).starts_with("http://www.msftconnecttest.com/"), active_url(app));
+            check(
+                "policy-http-page-loaded",
+                active_url(app).starts_with("http://www.msftconnecttest.com/"),
+                active_url(app),
+            );
             ui_eval(app, "indicator-http-says-not-secure", SECURITY_JS, |r| {
                 check(
                     "indicator-http-says-not-secure",
-                    field(&r, "state") == "insecure" && field(&r, "text") == "Not secure" && field(&r, "hidden") == "false" && num(&r, "w") > 0.0,
+                    field(&r, "state") == "insecure"
+                        && field(&r, "text") == "Not secure"
+                        && field(&r, "hidden") == "false"
+                        && num(&r, "w") > 0.0,
                     &r,
                 );
                 // No control and no picture role: the meaning is the status text.
                 check(
                     "indicator-http-has-a-name",
-                    field(&r, "tag") == "DIV" && field(&r, "role").is_empty() && field(&r, "live") == "polite" && field(&r, "name").contains("HTTP") && field(&r, "reload") == "false",
+                    field(&r, "tag") == "DIV"
+                        && field(&r, "role").is_empty()
+                        && field(&r, "live") == "polite"
+                        && field(&r, "name").contains("HTTP")
+                        && field(&r, "reload") == "false",
                     &r,
                 );
             });
@@ -4350,10 +5091,17 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "indicator-https-shows-lock", SECURITY_JS, |r| {
                 check(
                     "indicator-https-shows-lock",
-                    field(&r, "state") == "secure" && field(&r, "lock") == "block" && field(&r, "text").is_empty() && num(&r, "w") > 0.0,
+                    field(&r, "state") == "secure"
+                        && field(&r, "lock") == "block"
+                        && field(&r, "text").is_empty()
+                        && num(&r, "w") > 0.0,
                     &r,
                 );
-                check("indicator-https-has-a-name", field(&r, "role").is_empty() && field(&r, "name").contains("HTTPS"), &r);
+                check(
+                    "indicator-https-has-a-name",
+                    field(&r, "role").is_empty() && field(&r, "name").contains("HTTPS"),
+                    &r,
+                );
             });
             page_js(
                 app,
@@ -4374,13 +5122,21 @@ pub fn step(app: &mut App, n: u32) {
         217 => {
             // The question closes when its window loses the keyboard: a run
             // with another window in front fails here, and this says why.
-            log(&format!("INFO step 217: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 217: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
             let now = std::time::Instant::now();
             let id = app.tabs.active().unwrap();
             let p = app.policy.launch.pending(now).cloned();
             check(
                 "external-launch-with-gesture-waits",
-                p.as_ref().is_some_and(|p| p.tab == id && p.scheme == "mailto" && p.uri == MAIL_URI && p.origin.starts_with("https://example.com")),
+                p.as_ref().is_some_and(|p| {
+                    p.tab == id
+                        && p.scheme == "mailto"
+                        && p.uri == MAIL_URI
+                        && p.origin.starts_with("https://example.com")
+                }),
                 format!("{p:?}"),
             );
             let loading = app.tabs.get(id).is_some_and(|t| t.loading);
@@ -4390,7 +5146,11 @@ pub fn step(app: &mut App, n: u32) {
                 format!("launched {:?}, loading {loading}, url {}", launched(), active_url(app)),
             );
             let shown = app.overlay.view().is_some_and(visible);
-            check("launch-question-opens", app.overlay.mode == Mode::Launch && shown, format!("{:?}, visible {shown}", app.overlay.mode));
+            check(
+                "launch-question-opens",
+                app.overlay.mode == Mode::Launch && shown,
+                format!("{:?}, visible {shown}", app.overlay.mode),
+            );
             eval(app.overlay.view(), "launch-question-shows-the-request", LAUNCH_JS, |r| {
                 check(
                     "launch-question-shows-the-request",
@@ -4425,9 +5185,16 @@ pub fn step(app: &mut App, n: u32) {
         219 => {
             // The question closes when its window loses the keyboard: a run
             // with another window in front fails here, and this says why.
-            log(&format!("INFO step 219: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 219: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
-            check("launch-question-opens-again", app.overlay.mode == Mode::Launch && waits, format!("{:?}, waits {waits}", app.overlay.mode));
+            check(
+                "launch-question-opens-again",
+                app.overlay.mode == Mode::Launch && waits,
+                format!("{:?}, waits {waits}", app.overlay.mode),
+            );
             overlay_js(app, "document.getElementById('l-cancel').click()");
         }
         220 => {
@@ -4447,7 +5214,10 @@ pub fn step(app: &mut App, n: u32) {
         222 => {
             // The question closes when its window loses the keyboard: a run
             // with another window in front fails here, and this says why.
-            log(&format!("INFO step 222: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 222: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
             let now = std::time::Instant::now();
             let id = app.tabs.active().unwrap();
             let waits = app.policy.launch.pending(now).is_some();
@@ -4458,9 +5228,16 @@ pub fn step(app: &mut App, n: u32) {
             );
             app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
             let again = app.policy.launch.confirm(id, MAIL_URI, now);
-            check("external-launch-one-answer-only", again == Err(Refused::NoRequest) && launched().len() == 1, format!("{again:?}, launched {:?}", launched()));
+            check(
+                "external-launch-one-answer-only",
+                again == Err(Refused::NoRequest) && launched().len() == 1,
+                format!("{again:?}, launched {:?}", launched()),
+            );
             // "Open" right as the question appears is a click meant for the page.
-            app.handle(UserEvent::Policy(id, Event::ExternalLaunch { uri: MAIL_URI.into(), origin: String::new(), user: true }));
+            app.handle(UserEvent::Policy(
+                id,
+                Event::ExternalLaunch { uri: MAIL_URI.into(), origin: String::new(), user: true },
+            ));
             app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             check(
@@ -4469,7 +5246,11 @@ pub fn step(app: &mut App, n: u32) {
                 format!("launched {:?}, waits {waits}, {:?}", launched(), app.overlay.mode),
             );
             eval(app.overlay.view(), "launch-open-button-waits", LAUNCH_JS, |r| {
-                check("launch-open-button-waits", field(&r, "open") == "disabled" && field(&r, "native") == "false" && field(&r, "failed") == "false", &r);
+                check(
+                    "launch-open-button-waits",
+                    field(&r, "open") == "disabled" && field(&r, "native") == "false" && field(&r, "failed") == "false",
+                    &r,
+                );
             });
         }
         223 => {
@@ -4480,7 +5261,10 @@ pub fn step(app: &mut App, n: u32) {
         224 => {
             // The question closes when its window loses the keyboard: a run
             // with another window in front fails here, and this says why.
-            log(&format!("INFO step 224: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 224: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             check(
                 "launch-answer-from-the-strip-is-not-heard",
@@ -4492,21 +5276,51 @@ pub fn step(app: &mut App, n: u32) {
         }
         225 => {
             let now = std::time::Instant::now();
-            let waited = app.policy.launch.asking(now) && app.policy.launch.pending(now).is_none() && app.overlay.mode == Mode::Launch;
+            let waited = app.policy.launch.asking(now)
+                && app.policy.launch.pending(now).is_none()
+                && app.overlay.mode == Mode::Launch;
             app.policy.launch.set_launcher(record_launch);
             eval(app.overlay.view(), "launch-failure-is-said", LAUNCH_JS, |r| {
-                check("launch-failure-is-said", field(&r, "failed") == "true" && field(&r, "open") == "hidden" && field(&r, "cancel") == "Close" && field(&r, "focus") == "l-cancel", &r);
-                check("launch-question-unknown-page", field(&r, "origin") == "An unknown page" && field(&r, "uri") == MAIL_URI, &r);
+                check(
+                    "launch-failure-is-said",
+                    field(&r, "failed") == "true"
+                        && field(&r, "open") == "hidden"
+                        && field(&r, "cancel") == "Close"
+                        && field(&r, "focus") == "l-cancel",
+                    &r,
+                );
+                check(
+                    "launch-question-unknown-page",
+                    field(&r, "origin") == "An unknown page" && field(&r, "uri") == MAIL_URI,
+                    &r,
+                );
             });
             press(app, vk::T, CTRL);
             check(
                 "launch-question-closes-on-tab-switch",
-                waited && !app.policy.launch.asking(now) && overlay_closed(app) && launched().len() == 1 && app.tabs.len() == 2,
-                format!("waited {waited}, asking {}, {:?}, launched {:?}, {} tabs", app.policy.launch.asking(now), app.overlay.mode, launched(), app.tabs.len()),
+                waited
+                    && !app.policy.launch.asking(now)
+                    && overlay_closed(app)
+                    && launched().len() == 1
+                    && app.tabs.len() == 2,
+                format!(
+                    "waited {waited}, asking {}, {:?}, launched {:?}, {} tabs",
+                    app.policy.launch.asking(now),
+                    app.overlay.mode,
+                    launched(),
+                    app.tabs.len()
+                ),
             );
             app.flush();
             ui_eval(app, "indicator-nothing-on-blank-tab", SECURITY_JS, |r| {
-                check("indicator-nothing-on-blank-tab", field(&r, "hidden") == "true" && field(&r, "state").is_empty() && field(&r, "name").is_empty() && num(&r, "w") == 0.0, &r);
+                check(
+                    "indicator-nothing-on-blank-tab",
+                    field(&r, "hidden") == "true"
+                        && field(&r, "state").is_empty()
+                        && field(&r, "name").is_empty()
+                        && num(&r, "w") == 0.0,
+                    &r,
+                );
             });
             close_extra_tabs(app);
         }
@@ -4515,7 +5329,9 @@ pub fn step(app: &mut App, n: u32) {
             // run from the host would count as one.)
             remember("silent-drops", i64::from(app.policy.silent_drops));
             if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
-                let _ = v.load_html(&format!("<!doctype html><title>Auto</title><body>auto<script>location.href = '{MAIL_URI}';</script></body>"));
+                let _ = v.load_html(&format!(
+                    "<!doctype html><title>Auto</title><body>auto<script>location.href = '{MAIL_URI}';</script></body>"
+                ));
             }
         }
         227 => {
@@ -4525,7 +5341,11 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "external-launch-without-gesture-dropped",
                 drops == before + 1 && app.policy.launch.pending(now).is_none() && launched().len() == 1 && !loading,
-                format!("drops {drops} (were {before}), waiting {:?}, launched {:?}, loading {loading}", app.policy.launch.pending(now), launched()),
+                format!(
+                    "drops {drops} (were {before}), waiting {:?}, launched {:?}, loading {loading}",
+                    app.policy.launch.pending(now),
+                    launched()
+                ),
             );
             if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_url("file:///C:/Windows/win.ini");
@@ -4534,10 +5354,23 @@ pub fn step(app: &mut App, n: u32) {
         228 => {
             let id = app.tabs.active().unwrap();
             let loading = app.tabs.get(id).is_some_and(|t| t.loading);
-            check("file-navigation-cancelled", !active_url(app).starts_with("file:") && !loading, format!("url {}, loading {loading}", active_url(app)));
-            page_eval(app, "file-navigation-leaves-page", "`title=${document.title};file=${location.protocol === 'file:'}`", |r| {
-                check("file-navigation-leaves-page", field(&r, "title") == "Auto" && field(&r, "file") == "false", &r);
-            });
+            check(
+                "file-navigation-cancelled",
+                !active_url(app).starts_with("file:") && !loading,
+                format!("url {}, loading {loading}", active_url(app)),
+            );
+            page_eval(
+                app,
+                "file-navigation-leaves-page",
+                "`title=${document.title};file=${location.protocol === 'file:'}`",
+                |r| {
+                    check(
+                        "file-navigation-leaves-page",
+                        field(&r, "title") == "Auto" && field(&r, "file") == "false",
+                        &r,
+                    );
+                },
+            );
             // What WebView2 reports for a bad certificate, while its own
             // warning page is up.
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?policy-cert".into())));
@@ -4545,39 +5378,68 @@ pub fn step(app: &mut App, n: u32) {
             app.handle(UserEvent::Policy(id, Event::CertError { uri: uri.into(), navs: vec![uri.into()] }));
         }
         229 => {
-            check("policy-cert-page-loaded", active_url(app).starts_with("https://example.com/?policy-cert"), active_url(app));
+            check(
+                "policy-cert-page-loaded",
+                active_url(app).starts_with("https://example.com/?policy-cert"),
+                active_url(app),
+            );
             ui_eval(app, "indicator-certificate-error", SECURITY_JS, |r| {
                 check(
                     "indicator-certificate-error",
-                    field(&r, "state") == "cert" && field(&r, "text") == "Certificate error" && field(&r, "name").contains("Certificate"),
+                    field(&r, "state") == "cert"
+                        && field(&r, "text") == "Certificate error"
+                        && field(&r, "name").contains("Certificate"),
                     &r,
                 );
             });
             // Something the page loads from another server fails the same
             // way: that says nothing about the other server's own pages.
             let id = app.tabs.active().unwrap();
-            app.handle(UserEvent::Policy(id, Event::CertError { uri: "https://example.org/a.png".into(), navs: vec![active_url(app)] }));
+            app.handle(UserEvent::Policy(
+                id,
+                Event::CertError { uri: "https://example.org/a.png".into(), navs: vec![active_url(app)] },
+            ));
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?policy".into())));
         }
         230 => {
             ui_eval(app, "indicator-certificate-error-is-per-host", SECURITY_JS, |r| {
-                check("indicator-certificate-error-is-per-host", field(&r, "state") == "secure" && field(&r, "addr").starts_with("https://example.org/"), &r);
+                check(
+                    "indicator-certificate-error-is-per-host",
+                    field(&r, "state") == "secure" && field(&r, "addr").starts_with("https://example.org/"),
+                    &r,
+                );
             });
             // A host that cannot load: the address box shows what was typed.
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://bücher.example/yol".into())));
             app.flush();
             log(&format!("INFO unicode host, right after typing: tab url {:?}", active_url(app)));
             ui_eval(app, "address-box-unicode-host-typed", SECURITY_JS, |r| {
-                check("address-box-unicode-host-typed", field(&r, "addr").is_ascii() && field(&r, "addr").contains("xn--bcher-kva.example"), &r);
+                check(
+                    "address-box-unicode-host-typed",
+                    field(&r, "addr").is_ascii() && field(&r, "addr").contains("xn--bcher-kva.example"),
+                    &r,
+                );
                 // The lock on screen was example.org's, not this address's.
-                check("indicator-none-until-the-typed-address-loads", field(&r, "state").is_empty() && field(&r, "hidden") == "true", &r);
+                check(
+                    "indicator-none-until-the-typed-address-loads",
+                    field(&r, "state").is_empty() && field(&r, "hidden") == "true",
+                    &r,
+                );
             });
         }
         231 => {
             log(&format!("INFO unicode host, after the load failed: tab url {:?}", active_url(app)));
             ui_eval(app, "address-box-unicode-host-reported", SECURITY_JS, |r| {
-                check("address-box-unicode-host-reported", field(&r, "addr").is_ascii() && field(&r, "addr").contains("xn--bcher-kva.example"), &r);
-                check("indicator-no-lock-on-an-error-page", field(&r, "state").is_empty() && field(&r, "hidden") == "true", &r);
+                check(
+                    "address-box-unicode-host-reported",
+                    field(&r, "addr").is_ascii() && field(&r, "addr").contains("xn--bcher-kva.example"),
+                    &r,
+                );
+                check(
+                    "indicator-no-lock-on-an-error-page",
+                    field(&r, "state").is_empty() && field(&r, "hidden") == "true",
+                    &r,
+                );
             });
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?policy-crash".into())));
         }
@@ -4594,11 +5456,19 @@ pub fn step(app: &mut App, n: u32) {
         }
         233 => {
             let id = app.tabs.active().unwrap();
-            check("crashed-tab-is-marked", app.policy.is_crashed(id) && app.tabs.get(id).is_some_and(|t| !t.loading), app.tabs.to_json());
+            check(
+                "crashed-tab-is-marked",
+                app.policy.is_crashed(id) && app.tabs.get(id).is_some_and(|t| !t.loading),
+                app.tabs.to_json(),
+            );
             ui_eval(app, "indicator-crashed-has-a-reload-button", SECURITY_JS, |r| {
                 check(
                     "indicator-crashed-has-a-reload-button",
-                    field(&r, "state") == "crashed" && field(&r, "reload") == "true" && !field(&r, "text").is_empty() && field(&r, "name").contains("Ctrl+R") && num(&r, "w") > 0.0,
+                    field(&r, "state") == "crashed"
+                        && field(&r, "reload") == "true"
+                        && !field(&r, "text").is_empty()
+                        && field(&r, "name").contains("Ctrl+R")
+                        && num(&r, "w") > 0.0,
                     &r,
                 );
             });
@@ -4606,9 +5476,17 @@ pub fn step(app: &mut App, n: u32) {
         }
         234 => {
             let id = app.tabs.active().unwrap();
-            check("crashed-tab-button-reloads", !app.policy.is_crashed(id) && active_url(app).starts_with("https://example.org/?policy-crash"), active_url(app));
+            check(
+                "crashed-tab-button-reloads",
+                !app.policy.is_crashed(id) && active_url(app).starts_with("https://example.org/?policy-crash"),
+                active_url(app),
+            );
             page_eval(app, "crashed-tab-page-is-back", "`href=${location.href};state=${document.readyState}`", |r| {
-                check("crashed-tab-page-is-back", field(&r, "href").starts_with("https://example.org/?policy-crash"), &r);
+                check(
+                    "crashed-tab-page-is-back",
+                    field(&r, "href").starts_with("https://example.org/?policy-crash"),
+                    &r,
+                );
             });
             ui_eval(app, "indicator-after-reload", SECURITY_JS, |r| {
                 check("indicator-after-reload", field(&r, "state") == "secure" && field(&r, "reload") == "false", &r);
@@ -4625,13 +5503,21 @@ pub fn step(app: &mut App, n: u32) {
             let id = app.tabs.active().unwrap();
             let crashed = app.policy.is_crashed(id);
             let sc = press(app, vk::R, CTRL);
-            check("crashed-tab-marked-again", crashed && sc == Some(Shortcut::Reload), format!("crashed {crashed}, {sc:?}"));
+            check(
+                "crashed-tab-marked-again",
+                crashed && sc == Some(Shortcut::Reload),
+                format!("crashed {crashed}, {sc:?}"),
+            );
         }
         237 => {
             let id = app.tabs.active().unwrap();
             check("crashed-tab-shortcut-reloads", !app.policy.is_crashed(id), app.tabs.to_json());
             page_eval(app, "crashed-tab-page-is-back-again", "`href=${location.href}`", |r| {
-                check("crashed-tab-page-is-back-again", field(&r, "href").starts_with("https://example.org/?policy-crash"), &r);
+                check(
+                    "crashed-tab-page-is-back-again",
+                    field(&r, "href").starts_with("https://example.org/?policy-crash"),
+                    &r,
+                );
             });
         }
         238 => {
@@ -4649,7 +5535,11 @@ pub fn step(app: &mut App, n: u32) {
             let id = app.tabs.active().unwrap();
             check("crashed-mark-ends-with-the-next-navigation", !app.policy.is_crashed(id), active_url(app));
             ui_eval(app, "indicator-after-crash-and-failed-load", SECURITY_JS, |r| {
-                check("indicator-after-crash-and-failed-load", field(&r, "state").is_empty() && field(&r, "reload") == "false" && field(&r, "name").is_empty(), &r);
+                check(
+                    "indicator-after-crash-and-failed-load",
+                    field(&r, "state").is_empty() && field(&r, "reload") == "false" && field(&r, "name").is_empty(),
+                    &r,
+                );
             });
         }
         // ---- Taser's own error page, not WebView2's ----
@@ -4657,7 +5547,11 @@ pub fn step(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?error-page-before".into())));
         }
         242 => {
-            check("error-page-before-loaded", active_url(app).starts_with("https://example.org/?error-page-before"), active_url(app));
+            check(
+                "error-page-before-loaded",
+                active_url(app).starts_with("https://example.org/?error-page-before"),
+                active_url(app),
+            );
             app.handle(UserEvent::Ui(UiCommand::Navigate(ERROR_URL.into())));
         }
         243 => {
@@ -4680,12 +5574,20 @@ pub fn step(app: &mut App, n: u32) {
                         && field(&r, "lang") == "en",
                     &r,
                 );
-                check("error-page-is-not-webview2s", field(&r, "edge") == "false" && field(&r, "only_ours") == "true", &r);
+                check(
+                    "error-page-is-not-webview2s",
+                    field(&r, "edge") == "false" && field(&r, "only_ours") == "true",
+                    &r,
+                );
                 remember("error_page_history", num(&r, "hl") as i64);
             });
             page_js(app, "window.__xbErrorMark = 1");
             ui_eval(app, "error-page-no-lock", SECURITY_JS, |r| {
-                check("error-page-no-lock", field(&r, "state").is_empty() && field(&r, "hidden") == "true" && field(&r, "addr") == ERROR_URL, &r);
+                check(
+                    "error-page-no-lock",
+                    field(&r, "state").is_empty() && field(&r, "hidden") == "true" && field(&r, "addr") == ERROR_URL,
+                    &r,
+                );
             });
             capture(app, "error-page");
         }
@@ -4701,14 +5603,21 @@ pub fn step(app: &mut App, n: u32) {
                 // the same history entry.
                 check(
                     "error-page-retry-reloads",
-                    field(&r, "mark") == "undefined" && field(&r, "h1") == "This site can't be reached" && before > 0 && num(&r, "hl") as i64 == before,
+                    field(&r, "mark") == "undefined"
+                        && field(&r, "h1") == "This site can't be reached"
+                        && before > 0
+                        && num(&r, "hl") as i64 == before,
                     format!("{r}; history before {before}"),
                 );
             });
             press(app, vk::LEFT, ALT);
         }
         246 => {
-            check("error-page-back", active_url(app).starts_with("https://example.org/?error-page-before"), active_url(app));
+            check(
+                "error-page-back",
+                active_url(app).starts_with("https://example.org/?error-page-before"),
+                active_url(app),
+            );
             ui_eval(app, "error-page-back-has-the-lock", SECURITY_JS, |r| {
                 check("error-page-back-has-the-lock", field(&r, "state") == "secure", &r);
             });
@@ -4717,10 +5626,18 @@ pub fn step(app: &mut App, n: u32) {
         247 => {
             check("error-page-forward", active_url(app) == ERROR_URL, active_url(app));
             page_eval(app, "error-page-forward-shown", ERROR_PAGE_JS, |r| {
-                check("error-page-forward-shown", field(&r, "doc").starts_with("chrome-error:") && field(&r, "h1") == "This site can't be reached", &r);
+                check(
+                    "error-page-forward-shown",
+                    field(&r, "doc").starts_with("chrome-error:") && field(&r, "h1") == "This site can't be reached",
+                    &r,
+                );
             });
             ui_eval(app, "error-page-forward-no-lock", SECURITY_JS, |r| {
-                check("error-page-forward-no-lock", field(&r, "state").is_empty() && field(&r, "addr") == ERROR_URL, &r);
+                check(
+                    "error-page-forward-no-lock",
+                    field(&r, "state").is_empty() && field(&r, "addr") == ERROR_URL,
+                    &r,
+                );
             });
         }
         // ---- v0.2 fixes: one contiguous block ----
@@ -4735,7 +5652,11 @@ pub fn step(app: &mut App, n: u32) {
             page_js(app, "location.hash = 'x'");
         }
         251 => {
-            check("history-stays-open-on-a-fragment-change", app.overlay.mode == Mode::History, format!("mode {:?}, url {}", app.overlay.mode, active_url(app)));
+            check(
+                "history-stays-open-on-a-fragment-change",
+                app.overlay.mode == Mode::History,
+                format!("mode {:?}, url {}", app.overlay.mode, active_url(app)),
+            );
             page_eval(app, "history-fragment-change-happened", "`hash=${location.hash}`", |r| {
                 check("history-fragment-change-happened", field(&r, "hash") == "#x", &r);
             });
@@ -4745,7 +5666,11 @@ pub fn step(app: &mut App, n: u32) {
             press(app, BM_D, CTRL);
         }
         253 => {
-            check("bm-editor-open-before-star-press", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
+            check(
+                "bm-editor-open-before-star-press",
+                app.overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.overlay.mode),
+            );
             // A press then a click on the star, as a mouse makes them.
             ui_js(
                 app,
@@ -4771,18 +5696,30 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "indicator-distrust-is-said", SECURITY_JS, |r| {
                 check(
                     "indicator-distrust-is-said",
-                    field(&r, "state") == "cert" && field(&r, "text") == "Certificates are not trusted" && field(&r, "name").contains("until the browser restarts"),
+                    field(&r, "state") == "cert"
+                        && field(&r, "text") == "Certificates are not trusted"
+                        && field(&r, "name").contains("until the browser restarts"),
                     &r,
                 );
             });
         }
         255 => {
             let id = app.tabs.active().unwrap();
-            app.handle(UserEvent::Policy(id, Event::ExternalLaunch { uri: MAIL_URI.into(), origin: String::new(), user: true }));
+            app.handle(UserEvent::Policy(
+                id,
+                Event::ExternalLaunch { uri: MAIL_URI.into(), origin: String::new(), user: true },
+            ));
         }
         256 => {
-            log(&format!("INFO step 256: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
-            check("launch-question-up-before-menu-click", app.overlay.mode == Mode::Launch, format!("mode {:?}", app.overlay.mode));
+            log(&format!(
+                "INFO step 256: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
+            check(
+                "launch-question-up-before-menu-click",
+                app.overlay.mode == Mode::Launch,
+                format!("mode {:?}", app.overlay.mode),
+            );
             // A mouse click on ⋮: the strip takes the keyboard first.
             let _ = app.ui.focus();
             ui_js(app, "document.getElementById('menu-btn').click()");
@@ -4792,11 +5729,25 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "menu-click-answers-the-launch-question-no",
                 app.overlay.mode == Mode::Menu && !app.policy.launch.asking(now) && launched().len() == 1,
-                format!("mode {:?}, asking {}, launched {:?}", app.overlay.mode, app.policy.launch.asking(now), launched()),
+                format!(
+                    "mode {:?}, asking {}, launched {:?}",
+                    app.overlay.mode,
+                    app.policy.launch.asking(now),
+                    launched()
+                ),
             );
-            overlay_eval(app, "menu-from-launch-question-has-the-keyboard", "`focus=${document.hasFocus()};item=${document.activeElement.dataset.item || 'none'}`", |r| {
-                check("menu-from-launch-question-has-the-keyboard", field(&r, "focus") == "true" && field(&r, "item") != "none", &r);
-            });
+            overlay_eval(
+                app,
+                "menu-from-launch-question-has-the-keyboard",
+                "`focus=${document.hasFocus()};item=${document.activeElement.dataset.item || 'none'}`",
+                |r| {
+                    check(
+                        "menu-from-launch-question-has-the-keyboard",
+                        field(&r, "focus") == "true" && field(&r, "item") != "none",
+                        &r,
+                    );
+                },
+            );
             overlay_js(app, &key_js("Escape"));
         }
         258 => {
@@ -4830,11 +5781,18 @@ pub fn step(app: &mut App, n: u32) {
                     && list[0].enabled,
                 format!("{:?}, {list:?}", app.extensions.reconcile),
             );
-            check("ext-list-hides-the-builtins", !list.iter().any(|l| crate::extensions::is_builtin(&l.id)), format!("{list:?}"));
+            check(
+                "ext-list-hides-the-builtins",
+                !list.iter().any(|l| crate::extensions::is_builtin(&l.id)),
+                format!("{list:?}"),
+            );
             if let Some(v) = app.active_view() {
                 crate::native::list_extensions(v, |r| {
                     let ids = r.map(|all| all.into_iter().map(|e| e.id).collect::<Vec<_>>());
-                    let ok = ids.as_ref().is_ok_and(|ids| crate::extensions::BUILTIN.iter().all(|b| ids.iter().any(|i| i == b)) && ids.iter().any(|i| i == EXT_ID));
+                    let ok = ids.as_ref().is_ok_and(|ids| {
+                        crate::extensions::BUILTIN.iter().all(|b| ids.iter().any(|i| i == b))
+                            && ids.iter().any(|i| i == EXT_ID)
+                    });
                     check("ext-content-profile-has-builtins-and-the-extension", ok, format!("{ids:?}"));
                 });
             } else {
@@ -4850,7 +5808,9 @@ pub fn step(app: &mut App, n: u32) {
             // A newer version, added over the recorded one.
             let v2 = root.join(EXT_ID).join("1.1");
             match write_test_extension(&v2, "1.1", true) {
-                Ok(()) => remember("ext-op", crate::extensions::add(app, &v2, crate::extensions::Source::Unpacked) as i64),
+                Ok(()) => {
+                    remember("ext-op", crate::extensions::add(app, &v2, crate::extensions::Source::Unpacked) as i64)
+                }
                 Err(e) => check("ext-test-extension-written", false, e),
             }
         }
@@ -4859,10 +5819,18 @@ pub fn step(app: &mut App, n: u32) {
             let outcome = ext_outcome(app, "ext-op");
             let key: serde_json::Value = serde_json::from_str(EXT_MANIFEST).unwrap_or_default();
             let from_key = key["key"].as_str().and_then(crate::extensions::id_from_key);
-            let rec = app.extensions.records().iter().find(|e| e.id == EXT_ID).map(|e| (e.version.clone(), e.dir.ends_with("1.1")));
+            let rec = app
+                .extensions
+                .records()
+                .iter()
+                .find(|e| e.id == EXT_ID)
+                .map(|e| (e.version.clone(), e.dir.ends_with("1.1")));
             check(
                 "ext-added-with-the-id-of-its-key",
-                outcome == Some(Ok(EXT_ID.to_string())) && from_key.as_deref() == Some(EXT_ID) && rec == Some(("1.1".into(), true)) && app.extensions.records().len() == 1,
+                outcome == Some(Ok(EXT_ID.to_string()))
+                    && from_key.as_deref() == Some(EXT_ID)
+                    && rec == Some(("1.1".into(), true))
+                    && app.extensions.records().len() == 1,
                 format!("outcome {outcome:?}, key {from_key:?}, record {rec:?}"),
             );
             ext_load(app, 1);
@@ -4911,7 +5879,11 @@ pub fn step(app: &mut App, n: u32) {
             overlay_click(app, "[data-item=\"extensions\"]");
         }
         266 => {
-            check("ext-page-opens-from-the-menu", app.overlay.mode == Mode::Extensions, format!("mode {:?}", app.overlay.mode));
+            check(
+                "ext-page-opens-from-the-menu",
+                app.overlay.mode == Mode::Extensions,
+                format!("mode {:?}", app.overlay.mode),
+            );
             overlay_eval(app, "ext-page-lists-the-extension", EXT_ROW_JS, |r| {
                 check(
                     "ext-page-lists-the-extension",
@@ -4932,7 +5904,11 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "ext-button-shown", "`${document.getElementById('ext-btn').hidden}`", |r| {
                 check("ext-button-shown", r == "false", &r);
             });
-            check("ext-allowed-in-tabs", crate::ext_ui::allowed() == [EXT_ID], format!("{:?}", crate::ext_ui::allowed()));
+            check(
+                "ext-allowed-in-tabs",
+                crate::ext_ui::allowed() == [EXT_ID],
+                format!("{:?}", crate::ext_ui::allowed()),
+            );
             // Off, with the page's switch.
             overlay_click(app, "#x-list [data-ctl=\"switch\"]");
         }
@@ -4941,7 +5917,11 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "ext-page-row-off", EXT_ROW_JS, |r| {
                 check(
                     "ext-page-row-off",
-                    field(&r, "on") == "false" && field(&r, "options") == "false" && field(&r, "busy") == "false" && field(&r, "state").is_empty() && field(&r, "focus") == "switch",
+                    field(&r, "on") == "false"
+                        && field(&r, "options") == "false"
+                        && field(&r, "busy") == "false"
+                        && field(&r, "state").is_empty()
+                        && field(&r, "focus") == "switch",
                     &r,
                 );
             });
@@ -4959,14 +5939,22 @@ pub fn step(app: &mut App, n: u32) {
             page_eval(app, "ext-disabled-page-refused-in-a-tab", "`${location.href}`", |r| {
                 // Refused: the page stays, or Chromium shows its own error
                 // page (it also blocks a disabled extension's pages).
-                check("ext-disabled-page-refused-in-a-tab", r.starts_with("http://127.0.0.1:") || r.starts_with("chrome-error:"), &r);
+                check(
+                    "ext-disabled-page-refused-in-a-tab",
+                    r.starts_with("http://127.0.0.1:") || r.starts_with("chrome-error:"),
+                    &r,
+                );
             });
             overlay_click(app, "#x-list [data-ctl=\"switch\"]");
         }
         269 => {
             ext_page_state_check(app, "ext-page-switch-turns-it-on", true);
             overlay_eval(app, "ext-page-row-on", EXT_ROW_JS, |r| {
-                check("ext-page-row-on", field(&r, "on") == "true" && field(&r, "options") == "true" && field(&r, "focus") == "switch", &r);
+                check(
+                    "ext-page-row-on",
+                    field(&r, "on") == "true" && field(&r, "options") == "true" && field(&r, "focus") == "switch",
+                    &r,
+                );
             });
             ui_eval(app, "ext-button-shown-again", "`${document.getElementById('ext-btn').hidden}`", |r| {
                 check("ext-button-shown-again", r == "false", &r);
@@ -4978,11 +5966,20 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "ext-options-open-in-a-new-tab",
                 app.overlay.mode == Mode::Hidden && app.tabs.len() as i64 == recall("tabs-before-options") + 1,
-                format!("mode {:?}, tabs {} (were {})", app.overlay.mode, app.tabs.len(), recall("tabs-before-options")),
+                format!(
+                    "mode {:?}, tabs {} (were {})",
+                    app.overlay.mode,
+                    app.tabs.len(),
+                    recall("tabs-before-options")
+                ),
             );
             log(&format!("INFO the options tab's address: {}", active_url(app)));
             page_eval(app, "ext-options-page-loaded", "`${location.href}|${document.title}`", |r| {
-                check("ext-options-page-loaded", r == format!("chrome-extension://{EXT_ID}/options.html|XB Options"), &r);
+                check(
+                    "ext-options-page-loaded",
+                    r == format!("chrome-extension://{EXT_ID}/options.html|XB Options"),
+                    &r,
+                );
             });
         }
         271 => {
@@ -5001,22 +5998,35 @@ pub fn step(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('ext-btn').click()");
         }
         272 => {
-            check("ext-button-opens-its-list", app.overlay.mode == Mode::ExtActions, format!("mode {:?}", app.overlay.mode));
+            check(
+                "ext-button-opens-its-list",
+                app.overlay.mode == Mode::ExtActions,
+                format!("mode {:?}", app.overlay.mode),
+            );
             const JS: &str = "(() => { const b = document.querySelectorAll('#ext-actions button'); return `rows=${b.length};id=${b[0] && b[0].dataset.id};role=${b[0] && b[0].getAttribute('role')};name=${b[0] && b[0].textContent};focus=${document.activeElement === b[0]}`; })()";
             overlay_eval(app, "ext-list-has-the-popup", JS, |r| {
                 check(
                     "ext-list-has-the-popup",
-                    field(&r, "rows") == "1" && field(&r, "id") == EXT_ID && field(&r, "role") == "menuitem" && field(&r, "name") == "XB Selftest" && field(&r, "focus") == "true",
+                    field(&r, "rows") == "1"
+                        && field(&r, "id") == EXT_ID
+                        && field(&r, "role") == "menuitem"
+                        && field(&r, "name") == "XB Selftest"
+                        && field(&r, "focus") == "true",
                     &r,
                 );
             });
             overlay_click(app, "#ext-actions [data-id]");
         }
         273 => {
-            log(&format!("INFO step 273: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 273: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
             check(
                 "ext-popup-opens",
-                crate::popup::extension(app) == Some(EXT_ID) && crate::popup::view(app).is_some() && app.overlay.mode == Mode::Hidden,
+                crate::popup::extension(app) == Some(EXT_ID)
+                    && crate::popup::view(app).is_some()
+                    && app.overlay.mode == Mode::Hidden,
                 format!("popup {:?}, mode {:?}", crate::popup::extension(app), app.overlay.mode),
             );
             let want = active_url(app);
@@ -5048,7 +6058,12 @@ pub fn step(app: &mut App, n: u32) {
                 let (iw, ih, sw, sh) = (num(&r, "iw"), num(&r, "ih"), num(&r, "sw"), num(&r, "sh"));
                 check(
                     "ext-popup-sized-to-its-page",
-                    iw >= crate::popup::MIN_W && ih >= crate::popup::MIN_H && iw < crate::popup::POPUP_W && ih < 100.0 && sw <= iw && sh <= ih,
+                    iw >= crate::popup::MIN_W
+                        && ih >= crate::popup::MIN_H
+                        && iw < crate::popup::POPUP_W
+                        && ih < 100.0
+                        && sw <= iw
+                        && sh <= ih,
                     format!("viewport {iw}x{ih}, content {sw}x{sh}"),
                 );
             });
@@ -5067,20 +6082,29 @@ pub fn step(app: &mut App, n: u32) {
             // a menu button's does. (The UI document has the focus only
             // while Taser really is in front.)
             let front = crate::native::is_foreground(&app.window);
-            ui_eval(app, "ext-popup-close-focuses-its-button", "`el=${document.activeElement && document.activeElement.id};focus=${document.hasFocus()}`", move |r| {
-                check(
-                    "ext-popup-close-focuses-its-button",
-                    field(&r, "el") == "ext-btn" && (!front || field(&r, "focus") == "true"),
-                    format!("{r}, Taser in front {front}"),
-                );
-            });
+            ui_eval(
+                app,
+                "ext-popup-close-focuses-its-button",
+                "`el=${document.activeElement && document.activeElement.id};focus=${document.hasFocus()}`",
+                move |r| {
+                    check(
+                        "ext-popup-close-focuses-its-button",
+                        field(&r, "el") == "ext-btn" && (!front || field(&r, "focus") == "true"),
+                        format!("{r}, Taser in front {front}"),
+                    );
+                },
+            );
             // A tab switch closes it.
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::Actions(1100));
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::Popup(EXT_ID.into()));
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::OpenPopup);
             let opened = crate::popup::view(app).is_some();
             app.handle(UserEvent::Shortcut(Shortcut::NewTab));
-            check("ext-popup-closes-on-tab-switch", opened && crate::popup::view(app).is_none(), format!("opened {opened}"));
+            check(
+                "ext-popup-closes-on-tab-switch",
+                opened && crate::popup::view(app).is_none(),
+                format!("opened {opened}"),
+            );
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
         }
         275 => {
@@ -5097,9 +6121,19 @@ pub fn step(app: &mut App, n: u32) {
             }
         }
         276 => {
-            log(&format!("INFO step 276: Taser is the foreground window: {}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 276: Taser is the foreground window: {}",
+                crate::native::is_foreground(&app.window)
+            ));
             eval(crate::popup::view(app), "ext-popup-frame-has-its-link", EXT_FRAME_JS, |r| {
-                check("ext-popup-frame-has-its-link", field(&r, "frame") == "true" && field(&r, "link") == "true" && num(&r, "w") > 0.0 && num(&r, "h") > 0.0, &r);
+                check(
+                    "ext-popup-frame-has-its-link",
+                    field(&r, "frame") == "true"
+                        && field(&r, "link") == "true"
+                        && num(&r, "w") > 0.0
+                        && num(&r, "h") > 0.0,
+                    &r,
+                );
             });
             // A click on the frame's mail link (CDP input into the popup's
             // page, a user gesture there; nothing reaches the desktop).
@@ -5111,14 +6145,19 @@ pub fn step(app: &mut App, n: u32) {
             // The frame's mail link: nothing started, nothing asked, the
             // popup still open. (Whether WebView2 raised its launch event
             // for the frame is only logged: a CDP click did not make it.)
-            let refused = i64::from(crate::native::POPUP_LAUNCHES_REFUSED.load(Ordering::Relaxed)) - recall("ext-launches-refused");
+            let refused = i64::from(crate::native::POPUP_LAUNCHES_REFUSED.load(Ordering::Relaxed))
+                - recall("ext-launches-refused");
             log(&format!("INFO the popup's launch handler refused {refused} launch(es)"));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             let open = crate::popup::view(app).is_some();
             check(
                 "ext-popup-frame-launch-refused",
                 open && !waits && app.overlay.mode == Mode::Hidden && launched().len() == 1,
-                format!("refused {refused}, waits {waits}, mode {:?}, launched {:?}, popup open {open}", app.overlay.mode, launched()),
+                format!(
+                    "refused {refused}, waits {waits}, mode {:?}, launched {:?}, popup open {open}",
+                    app.overlay.mode,
+                    launched()
+                ),
             );
             // Do its scripts still run after the frame's attempt? (Logged
             // only: says whether a refused launch holds up ExecuteScript.)
@@ -5141,10 +6180,14 @@ pub fn step(app: &mut App, n: u32) {
                 recall("ext-popup-reopened") == 1 && crate::popup::view(app).is_none(),
                 format!("reopened {}, maximized {}", recall("ext-popup-reopened"), app.window.is_maximized()),
             );
-            app.window.set_outer_position(tao::dpi::PhysicalPosition::new(recall("ext-win-x") as i32, recall("ext-win-y") as i32));
+            app.window.set_outer_position(tao::dpi::PhysicalPosition::new(
+                recall("ext-win-x") as i32,
+                recall("ext-win-y") as i32,
+            ));
             app.foreground = None;
             // Its page in a tab in the background: removal closes it.
-            let _ = app.open_tab(&format!("chrome-extension://{EXT_ID}/options.html"), crate::tabs::Placement::End, false);
+            let _ =
+                app.open_tab(&format!("chrome-extension://{EXT_ID}/options.html"), crate::tabs::Placement::End, false);
             remember("tabs-before-remove", app.tabs.len() as i64);
             // Removal, from the page: asked first.
             crate::ext_ui::open(app);
@@ -5155,7 +6198,9 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "ext-remove-asks-first", ASK_JS, |r| {
                 check(
                     "ext-remove-asks-first",
-                    field(&r, "ask") == "true" && field(&r, "text").contains("Remove XB Selftest? The extension's settings are deleted too.") && field(&r, "focus") == "no",
+                    field(&r, "ask") == "true"
+                        && field(&r, "text").contains("Remove XB Selftest? The extension's settings are deleted too.")
+                        && field(&r, "focus") == "no",
                     &r,
                 );
             });
@@ -5168,18 +6213,34 @@ pub fn step(app: &mut App, n: u32) {
         }
         280 => {
             // (e) Gone from the list, the file, WebView2 and the disk.
-            let listed = app.extensions.list().iter().any(|l| l.id == EXT_ID) || app.extensions.records().iter().any(|e| e.id == EXT_ID);
+            let listed = app.extensions.list().iter().any(|l| l.id == EXT_ID)
+                || app.extensions.records().iter().any(|e| e.id == EXT_ID);
             crate::store::flush(Duration::from_secs(2));
             let now = read_text(&dir().join("profile").join(crate::extensions::FILE));
             let folder = app.extensions.root().map_or_else(|| PathBuf::from("."), |r| r.join(EXT_ID));
             check(
                 "ext-removed-from-the-list-file-and-disk",
-                app.overlay.mode == Mode::Extensions && !listed && now.contains("\"items\":[]") && !folder.exists() && crate::ext_ui::allowed().is_empty(),
-                format!("mode {:?}, listed {listed}, file {now}, folder {}, allowed {:?}", app.overlay.mode, folder.exists(), crate::ext_ui::allowed()),
+                app.overlay.mode == Mode::Extensions
+                    && !listed
+                    && now.contains("\"items\":[]")
+                    && !folder.exists()
+                    && crate::ext_ui::allowed().is_empty(),
+                format!(
+                    "mode {:?}, listed {listed}, file {now}, folder {}, allowed {:?}",
+                    app.overlay.mode,
+                    folder.exists(),
+                    crate::ext_ui::allowed()
+                ),
             );
             const GONE_JS: &str = "`rows=${document.querySelectorAll('#x-list li').length};empty=${!document.getElementById('x-empty').hidden};status=${document.getElementById('x-status').textContent}`";
             overlay_eval(app, "ext-page-says-removed", GONE_JS, |r| {
-                check("ext-page-says-removed", field(&r, "rows") == "0" && field(&r, "empty") == "true" && field(&r, "status") == "XB Selftest removed.", &r);
+                check(
+                    "ext-page-says-removed",
+                    field(&r, "rows") == "0"
+                        && field(&r, "empty") == "true"
+                        && field(&r, "status") == "XB Selftest removed.",
+                    &r,
+                );
             });
             let of_it = (0..app.tabs.len())
                 .filter_map(|i| app.tabs.nth(i))
@@ -5189,7 +6250,11 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "ext-remove-closes-its-pages",
                 of_it == 0 && app.tabs.len() as i64 == recall("tabs-before-remove") - 1,
-                format!("{of_it} tab(s) with its pages, {} tabs (were {})", app.tabs.len(), recall("tabs-before-remove")),
+                format!(
+                    "{of_it} tab(s) with its pages, {} tabs (were {})",
+                    app.tabs.len(),
+                    recall("tabs-before-remove")
+                ),
             );
             ui_eval(app, "ext-button-hidden-after-remove", "`${document.getElementById('ext-btn').hidden}`", |r| {
                 check("ext-button-hidden-after-remove", r == "true", &r);
@@ -5197,7 +6262,11 @@ pub fn step(app: &mut App, n: u32) {
             if let Some(v) = app.active_view() {
                 crate::native::list_extensions(v, |r| {
                     let ids = r.map(|all| all.into_iter().map(|e| e.id).collect::<Vec<_>>());
-                    check("ext-removed-from-webview2", ids.as_ref().is_ok_and(|ids| !ids.iter().any(|i| i == EXT_ID)), format!("{ids:?}"));
+                    check(
+                        "ext-removed-from-webview2",
+                        ids.as_ref().is_ok_and(|ids| !ids.iter().any(|i| i == EXT_ID)),
+                        format!("{ids:?}"),
+                    );
                 });
             } else {
                 check("ext-removed-from-webview2", false, "no content view");
@@ -5205,7 +6274,11 @@ pub fn step(app: &mut App, n: u32) {
             // Typed, its address is refused, not searched.
             let before = active_url(app);
             app.handle(UserEvent::Ui(UiCommand::Navigate(format!("chrome-extension://{EXT_ID}/options.html"))));
-            check("ext-typed-address-of-a-removed-extension-refused", active_url(app) == before, format!("{} (was {before})", active_url(app)));
+            check(
+                "ext-typed-address-of-a-removed-extension-refused",
+                active_url(app) == before,
+                format!("{} (was {before})", active_url(app)),
+            );
             // Neither the strip nor the overlay may load an extension's
             // page, not even the built-in PDF viewer's, which their profile
             // has. (Last: a failure would leave them without their page.)
@@ -5228,7 +6301,9 @@ pub fn step(app: &mut App, n: u32) {
             let _ = std::fs::remove_dir_all(&folder);
             let _ = write_test_extension(&folder, "1.2", false);
             if let Some(v) = app.active_view() {
-                crate::native::add_extension(v, &folder, |r| log(&format!("INFO the unknown extension added: {:?}", r.map(|i| i.id))));
+                crate::native::add_extension(v, &folder, |r| {
+                    log(&format!("INFO the unknown extension added: {:?}", r.map(|i| i.id)))
+                });
             }
         }
         282 => {
@@ -5249,8 +6324,14 @@ pub fn step(app: &mut App, n: u32) {
             let recorded = app.extensions.records().iter().any(|e| e.id == EXT_ID);
             check(
                 "ext-unknown-turned-off-by-the-reconcile",
-                l.as_ref().is_some_and(|l| l.source.is_none() && !l.enabled && l.installed) && !recorded && crate::ext_ui::allowed().is_empty(),
-                format!("listed {:?}, recorded {recorded}, allowed {:?}", l.map(|l| (l.source, l.enabled, l.installed)), crate::ext_ui::allowed()),
+                l.as_ref().is_some_and(|l| l.source.is_none() && !l.enabled && l.installed)
+                    && !recorded
+                    && crate::ext_ui::allowed().is_empty(),
+                format!(
+                    "listed {:?}, recorded {recorded}, allowed {:?}",
+                    l.map(|l| (l.source, l.enabled, l.installed)),
+                    crate::ext_ui::allowed()
+                ),
             );
             crate::ext_ui::open(app);
         }
@@ -5275,7 +6356,11 @@ pub fn step(app: &mut App, n: u32) {
             check(
                 "ext-unknown-turned-on-not-recorded",
                 on && !recorded && crate::ext_ui::allowed() == [EXT_ID] && app.overlay.mode == Mode::Extensions,
-                format!("on {on}, recorded {recorded}, allowed {:?}, mode {:?}", crate::ext_ui::allowed(), app.overlay.mode),
+                format!(
+                    "on {on}, recorded {recorded}, allowed {:?}, mode {:?}",
+                    crate::ext_ui::allowed(),
+                    app.overlay.mode
+                ),
             );
             overlay_click(app, "#x-list [data-ctl=\"remove\"]");
             overlay_click(app, "#x-list [data-ctl=\"yes\"]");
@@ -5287,13 +6372,26 @@ pub fn step(app: &mut App, n: u32) {
                 !listed && crate::ext_ui::allowed().is_empty() && app.overlay.mode == Mode::Extensions,
                 format!("listed {listed}, allowed {:?}, mode {:?}", crate::ext_ui::allowed(), app.overlay.mode),
             );
-            overlay_eval(app, "ext-unknown-page-says-removed", "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`", |r| {
-                check("ext-unknown-page-says-removed", field(&r, "rows") == "0" && field(&r, "status") == "XB Selftest removed.", &r);
-            });
+            overlay_eval(
+                app,
+                "ext-unknown-page-says-removed",
+                "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`",
+                |r| {
+                    check(
+                        "ext-unknown-page-says-removed",
+                        field(&r, "rows") == "0" && field(&r, "status") == "XB Selftest removed.",
+                        &r,
+                    );
+                },
+            );
             if let Some(v) = app.active_view() {
                 crate::native::list_extensions(v, |r| {
                     let ids = r.map(|all| all.into_iter().map(|e| e.id).collect::<Vec<_>>());
-                    check("ext-unknown-removed-from-webview2", ids.as_ref().is_ok_and(|ids| !ids.iter().any(|i| i == EXT_ID)), format!("{ids:?}"));
+                    check(
+                        "ext-unknown-removed-from-webview2",
+                        ids.as_ref().is_ok_and(|ids| !ids.iter().any(|i| i == EXT_ID)),
+                        format!("{ids:?}"),
+                    );
                 });
             } else {
                 check("ext-unknown-removed-from-webview2", false, "no content view");
@@ -5313,11 +6411,18 @@ pub fn step(app: &mut App, n: u32) {
             let (state, run) = (app.extensions.first_run_ubol(), app.extensions.first_run.run);
             check(
                 "firstrun-offline-leaves-pending",
-                fake::starts() == 1 && state == State::Pending && run == Run::Over && file.contains(r#""first_run_ubol":"pending""#),
+                fake::starts() == 1
+                    && state == State::Pending
+                    && run == Run::Over
+                    && file.contains(r#""first_run_ubol":"pending""#),
                 format!("starts {}, {state:?}, {run:?}, file {file}", fake::starts()),
             );
             crate::firstrun::on_reconcile_done(app);
-            check("firstrun-no-second-try-in-the-same-start", fake::starts() == 1, format!("starts {}", fake::starts()));
+            check(
+                "firstrun-no-second-try-in-the-same-start",
+                fake::starts() == 1,
+                format!("starts {}", fake::starts()),
+            );
             // The next start: busy, then the one more try succeeds.
             fake::next_start(app);
             fake::plan(Err(FailureKind::Busy));
@@ -5343,7 +6448,10 @@ pub fn step(app: &mut App, n: u32) {
             let (state, run) = (app.extensions.first_run_ubol(), app.extensions.first_run.run);
             check(
                 "firstrun-busy-tries-once-more-and-writes-done",
-                fake::starts() == 3 && state == State::Done && run == Run::Over && file.contains(r#""first_run_ubol":"done""#),
+                fake::starts() == 3
+                    && state == State::Done
+                    && run == Run::Over
+                    && file.contains(r#""first_run_ubol":"done""#),
                 format!("starts {}, {state:?}, {run:?}, file {file}", fake::starts()),
             );
             let back = crate::store::Store::<crate::extensions::ExtFile>::new(&profile).load().value.first_run_ubol;
@@ -5362,7 +6470,9 @@ pub fn step(app: &mut App, n: u32) {
             let state = app.extensions.first_run_ubol();
             check(
                 "firstrun-removal-makes-it-user-removed",
-                outcome == Some(Ok(UBOL_ID.to_string())) && state == State::UserRemoved && file.contains(r#""first_run_ubol":"user_removed""#),
+                outcome == Some(Ok(UBOL_ID.to_string()))
+                    && state == State::UserRemoved
+                    && file.contains(r#""first_run_ubol":"user_removed""#),
                 format!("outcome {outcome:?}, {state:?}, file {file}"),
             );
             fake::next_start(app);
@@ -5384,15 +6494,22 @@ pub fn step(app: &mut App, n: u32) {
             // The extension back, for the remove question below.
             let again = dir().join("profile").join(crate::extensions::DIR).join(EXT_ID).join("2.0");
             match write_test_extension(&again, "2.0", false) {
-                Ok(()) => remember("ext-op", crate::extensions::add(app, &again, crate::extensions::Source::Unpacked) as i64),
+                Ok(()) => {
+                    remember("ext-op", crate::extensions::add(app, &again, crate::extensions::Source::Unpacked) as i64)
+                }
                 Err(e) => check("ext-test-extension-written", false, e),
             }
         }
         292 => {
             // Not a store detail page: no store button.
-            eval(Some(&app.ui), "store-button-off-elsewhere", "String(document.getElementById('ext-store').hidden)", |r| {
-                check("store-button-off-elsewhere", r == "true", r);
-            });
+            eval(
+                Some(&app.ui),
+                "store-button-off-elsewhere",
+                "String(document.getElementById('ext-store').hidden)",
+                |r| {
+                    check("store-button-off-elsewhere", r == "true", r);
+                },
+            );
             // Another site's page goes to the sentinel itself: cancelled, never asked.
             let to = crate::cws::sentinel_url(crate::cws::Action::Install, EXT_ID);
             page_js(app, &format!("location.href = '{to}'"));
@@ -5402,8 +6519,16 @@ pub fn step(app: &mut App, n: u32) {
             let loading = app.tabs.get(id).is_some_and(|t| t.loading);
             check(
                 "store-sentinel-from-another-page-is-refused",
-                app.overlay.mode != Mode::Store && app.webstore.busy_with().is_none() && !loading && active_url(app).starts_with("https://example.com/"),
-                format!("{:?}, job {:?}, loading {loading}, url {}", app.overlay.mode, app.webstore.busy_with(), active_url(app)),
+                app.overlay.mode != Mode::Store
+                    && app.webstore.busy_with().is_none()
+                    && !loading
+                    && active_url(app).starts_with("https://example.com/"),
+                format!(
+                    "{:?}, job {:?}, loading {loading}, url {}",
+                    app.overlay.mode,
+                    app.webstore.busy_with(),
+                    active_url(app)
+                ),
             );
             // The question itself, as the button on a detail page opens it.
             crate::webstore::on_store_button(app, id, crate::cws::Action::Remove, EXT_ID);
@@ -5455,10 +6580,14 @@ pub fn step(app: &mut App, n: u32) {
             let id = key.id();
             let mut sums = Vec::new();
             for v in ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"] {
-                let hosts = if v == "1.3" || v == "1.5" { r#","host_permissions":["https://example.com/*"]"# } else { "" };
-                let manifest = format!(r#"{{"manifest_version":3,"name":"XB Update","version":"{v}","permissions":["storage"]{hosts}}}"#);
+                let hosts =
+                    if v == "1.3" || v == "1.5" { r#","host_permissions":["https://example.com/*"]"# } else { "" };
+                let manifest = format!(
+                    r#"{{"manifest_version":3,"name":"XB Update","version":"{v}","permissions":["storage"]{hosts}}}"#
+                );
                 let body = crx(&zip(&[stored("manifest.json", manifest.as_bytes())]), &[&key]);
-                let hex: String = crate::crx::sha256(&[&body]).unwrap_or_default().iter().map(|b| format!("{b:02x}")).collect();
+                let hex: String =
+                    crate::crx::sha256(&[&body]).unwrap_or_default().iter().map(|b| format!("{b:02x}")).collect();
                 sums.push((v.to_owned(), hex, body.len()));
                 if v == "1.0" {
                     fake::serve(&format!("{STORE_URL}?response=redirect"), 200, body.clone());
@@ -5470,10 +6599,16 @@ pub fn step(app: &mut App, n: u32) {
         }
         297 => {
             let id = update_id();
-            let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| (e.version.clone(), e.source, e.dir.clone()));
+            let rec = app
+                .extensions
+                .records()
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| (e.version.clone(), e.source, e.dir.clone()));
             check(
                 "update-fixture-installed-from-the-fake-store",
-                rec.as_ref().is_some_and(|(v, s, d)| v == "1.0" && *s == crate::extensions::Source::Cws && d.ends_with("1.0"))
+                rec.as_ref()
+                    .is_some_and(|(v, s, d)| v == "1.0" && *s == crate::extensions::Source::Cws && d.ends_with("1.0"))
                     && app.overlay.mode != Mode::Store
                     && app.webstore.busy_with().is_none(),
                 format!("record {rec:?}, {:?}, asked {:?}", app.overlay.mode, crate::webstore::fake::asked()),
@@ -5484,7 +6619,11 @@ pub fn step(app: &mut App, n: u32) {
             let id = update_id();
             let outcome = ext_outcome(app, "ext-op");
             let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| e.enabled);
-            check("update-fixture-turned-off", outcome == Some(Ok(id.clone())) && rec == Some(false), format!("outcome {outcome:?}, enabled {rec:?}"));
+            check(
+                "update-fixture-turned-off",
+                outcome == Some(Ok(id.clone())) && rec == Some(false),
+                format!("outcome {outcome:?}, enabled {rec:?}"),
+            );
             // An extension that is off is not checked at all.
             remember("upd-asked", crate::webstore::fake::asked().len() as i64);
             serve_update_check(&id, "1.1", None);
@@ -5530,7 +6669,12 @@ pub fn step(app: &mut App, n: u32) {
             // question, and still on.
             let id = update_id();
             let asked = crate::webstore::fake::asked();
-            let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| (e.version.clone(), e.enabled, e.dir.ends_with("1.1")));
+            let rec = app
+                .extensions
+                .records()
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| (e.version.clone(), e.enabled, e.dir.ends_with("1.1")));
             check(
                 "update-newer-version-goes-in-silently",
                 rec.as_ref().is_some_and(|(v, on, d)| v == "1.1" && *on && *d)
@@ -5567,13 +6711,20 @@ pub fn step(app: &mut App, n: u32) {
             }
             crate::ext_ui::on_changed(app);
             let cleared = app.extensions.last_error().is_none();
-            overlay_eval(app, "ext-page-shows-an-unlisted-last-error-on-top", "`top=${document.getElementById('x-error').textContent};hidden=${document.getElementById('x-error').hidden}`", move |r| {
-                check(
-                    "ext-page-shows-an-unlisted-last-error-on-top",
-                    cleared && field(&r, "top") == format!("Last error ({OTHER}): {EXT_LAST_ERROR}") && field(&r, "hidden") == "false",
-                    format!("{r}, cleared {cleared}"),
-                );
-            });
+            overlay_eval(
+                app,
+                "ext-page-shows-an-unlisted-last-error-on-top",
+                "`top=${document.getElementById('x-error').textContent};hidden=${document.getElementById('x-error').hidden}`",
+                move |r| {
+                    check(
+                        "ext-page-shows-an-unlisted-last-error-on-top",
+                        cleared
+                            && field(&r, "top") == format!("Last error ({OTHER}): {EXT_LAST_ERROR}")
+                            && field(&r, "hidden") == "false",
+                        format!("{r}, cleared {cleared}"),
+                    );
+                },
+            );
             crate::overlay::close(app);
             app.focus_after_switch();
             // The same version offered again: nothing to fetch.
@@ -5633,7 +6784,10 @@ pub fn step(app: &mut App, n: u32) {
             // either.
             app.foreground = Some(true);
             let sc = press(app, vk::F, ALT);
-            log(&format!("INFO step 304: Taser is really the foreground window: {}; Alt+F {sc:?}", crate::native::is_foreground(&app.window)));
+            log(&format!(
+                "INFO step 304: Taser is really the foreground window: {}; Alt+F {sc:?}",
+                crate::native::is_foreground(&app.window)
+            ));
             serve_update_check(&update_id(), "1.3", None);
             crate::webstore::check_updates(app);
         }
@@ -5649,7 +6803,12 @@ pub fn step(app: &mut App, n: u32) {
                     && rec.as_deref() == Some("1.1")
                     && asked.iter().any(|u| *u == update_codebase("1.3"))
                     && !home.join("1.3").exists(),
-                format!("{:?}, job {:?}, record {rec:?}, 1.3 {}, asked {asked:?}", app.overlay.mode, app.webstore.busy_with(), home.join("1.3").exists()),
+                format!(
+                    "{:?}, job {:?}, record {rec:?}, 1.3 {}, asked {asked:?}",
+                    app.overlay.mode,
+                    app.webstore.busy_with(),
+                    home.join("1.3").exists()
+                ),
             );
             overlay_js(app, &key_js("Escape"));
         }
@@ -5691,8 +6850,16 @@ pub fn step(app: &mut App, n: u32) {
             let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| (e.version.clone(), e.enabled));
             check(
                 "update-question-no-keeps-the-old-version",
-                overlay_closed(app) && app.webstore.busy_with().is_none() && rec == Some(("1.1".into(), true)) && !home.join("1.3").exists(),
-                format!("{:?}, job {:?}, record {rec:?}, 1.3 {}", app.overlay.mode, app.webstore.busy_with(), home.join("1.3").exists()),
+                overlay_closed(app)
+                    && app.webstore.busy_with().is_none()
+                    && rec == Some(("1.1".into(), true))
+                    && !home.join("1.3").exists(),
+                format!(
+                    "{:?}, job {:?}, record {rec:?}, 1.3 {}",
+                    app.overlay.mode,
+                    app.webstore.busy_with(),
+                    home.join("1.3").exists()
+                ),
             );
             // The same version with Taser in the background: fetched,
             // but no question, and the job ends.
@@ -5706,7 +6873,8 @@ pub fn step(app: &mut App, n: u32) {
             let id = update_id();
             let home = app.extensions.root().map_or_else(|| PathBuf::from("."), |r| r.join(&id));
             let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| e.version.clone());
-            let fetched = crate::webstore::fake::asked().iter().filter(|u| **u == update_codebase("1.3")).count() as i64;
+            let fetched =
+                crate::webstore::fake::asked().iter().filter(|u| **u == update_codebase("1.3")).count() as i64;
             check(
                 "update-does-not-ask-in-the-background",
                 overlay_closed(app)
@@ -5714,7 +6882,12 @@ pub fn step(app: &mut App, n: u32) {
                     && rec.as_deref() == Some("1.1")
                     && fetched > recall("upd-asked")
                     && !home.join("1.3").exists(),
-                format!("{:?}, job {:?}, record {rec:?}, 1.3 fetched {fetched} times, 1.3 {}", app.overlay.mode, app.webstore.busy_with(), home.join("1.3").exists()),
+                format!(
+                    "{:?}, job {:?}, record {rec:?}, 1.3 fetched {fetched} times, 1.3 {}",
+                    app.overlay.mode,
+                    app.webstore.busy_with(),
+                    home.join("1.3").exists()
+                ),
             );
             app.foreground = None;
             // An update found while the remove question is open waits for it.
@@ -5748,7 +6921,12 @@ pub fn step(app: &mut App, n: u32) {
                     && rec == Some(("1.4".into(), true))
                     && home.join("1.4").join("manifest.json").is_file()
                     && !home.join("1.1").exists(),
-                format!("{:?}, job {:?}, record {rec:?}, 1.1 {}", app.overlay.mode, app.webstore.busy_with(), home.join("1.1").exists()),
+                format!(
+                    "{:?}, job {:?}, record {rec:?}, 1.1 {}",
+                    app.overlay.mode,
+                    app.webstore.busy_with(),
+                    home.join("1.1").exists()
+                ),
             );
             // The daily timer, with the last check long ago.
             app.extensions.set_last_update_check(0);
@@ -5762,7 +6940,9 @@ pub fn step(app: &mut App, n: u32) {
             let last = app.extensions.last_update_check();
             check(
                 "update-timer-checks-when-due",
-                new.len() == 1 && new[0].contains("response=updatecheck") && last.is_some_and(|l| l + 60 >= now && l <= now + 60),
+                new.len() == 1
+                    && new[0].contains("response=updatecheck")
+                    && last.is_some_and(|l| l + 60 >= now && l <= now + 60),
                 format!("asked {new:?}, last {last:?}, now {now}"),
             );
             // A tick right after: not due.
@@ -5772,7 +6952,11 @@ pub fn step(app: &mut App, n: u32) {
         313 => {
             let asked = crate::webstore::fake::asked();
             let new = &asked[(recall("upd-asked") as usize).min(asked.len())..];
-            check("update-timer-waits-a-day", new.is_empty() && app.webstore.busy_with().is_none(), format!("asked {new:?}"));
+            check(
+                "update-timer-waits-a-day",
+                new.is_empty() && app.webstore.busy_with().is_none(),
+                format!("asked {new:?}"),
+            );
             // A version that wants more, found by the page's button with
             // the page open: the question comes over the page. In front to
             // step 318 (`App::in_front`).
@@ -5804,7 +6988,12 @@ pub fn step(app: &mut App, n: u32) {
                     && app.webstore.busy_with().is_none()
                     && rec == Some(("1.4".into(), true))
                     && !home.join("1.5").exists(),
-                format!("{:?}, visible {shown}, job {:?}, record {rec:?}, 1.5 {}", app.overlay.mode, app.webstore.busy_with(), home.join("1.5").exists()),
+                format!(
+                    "{:?}, visible {shown}, job {:?}, record {rec:?}, 1.5 {}",
+                    app.overlay.mode,
+                    app.webstore.busy_with(),
+                    home.join("1.5").exists()
+                ),
             );
             // The same 1.5, found by the daily timer with the page open: it
             // asks over the page too. Every folder name it could unpack to
@@ -5838,16 +7027,30 @@ pub fn step(app: &mut App, n: u32) {
             let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| (e.version.clone(), e.enabled));
             let shown = app.overlay.view().is_some_and(visible);
             let unseen = app.extensions.last_error().cloned();
-            let state = format!("{:?}, visible {shown}, job {:?}, record {rec:?}, unseen {unseen:?}", app.overlay.mode, app.webstore.busy_with());
-            let back = app.overlay.mode == Mode::Extensions && shown && app.webstore.busy_with().is_none() && rec == Some(("1.4".into(), true)) && unseen.is_none();
+            let state = format!(
+                "{:?}, visible {shown}, job {:?}, record {rec:?}, unseen {unseen:?}",
+                app.overlay.mode,
+                app.webstore.busy_with()
+            );
+            let back = app.overlay.mode == Mode::Extensions
+                && shown
+                && app.webstore.busy_with().is_none()
+                && rec == Some(("1.4".into(), true))
+                && unseen.is_none();
             const ROW_JS: &str = "(() => { const row = document.querySelector('#x-list li[data-id=\"__ID__\"] > p.text-danger');                 return `row=${row ? row.textContent : ''};top=${document.getElementById('x-error').hidden}`; })()";
-            overlay_eval(app, "update-install-error-shows-on-the-extensions-page", &ROW_JS.replace("__ID__", &id), move |r| {
-                check(
-                    "update-install-error-shows-on-the-extensions-page",
-                    back && field(&r, "row").starts_with("Last error: The extension could not be added (") && field(&r, "top") == "true",
-                    format!("{r}; {state}"),
-                );
-            });
+            overlay_eval(
+                app,
+                "update-install-error-shows-on-the-extensions-page",
+                &ROW_JS.replace("__ID__", &id),
+                move |r| {
+                    check(
+                        "update-install-error-shows-on-the-extensions-page",
+                        back && field(&r, "row").starts_with("Last error: The extension could not be added (")
+                            && field(&r, "top") == "true",
+                        format!("{r}; {state}"),
+                    );
+                },
+            );
             for name in update_blockers() {
                 let _ = std::fs::remove_file(home.join(name));
             }
@@ -5870,7 +7073,9 @@ pub fn step(app: &mut App, n: u32) {
             page_eval(app, "newtab-fills-a-new-blank-tab", NEWTAB_JS, |r| {
                 check(
                     "newtab-fills-a-new-blank-tab",
-                    field(&r, "main") == "true" && field(&r, "ph") == crate::newtab::SEARCH_LABEL && field(&r, "bad") == "0",
+                    field(&r, "main") == "true"
+                        && field(&r, "ph") == crate::newtab::SEARCH_LABEL
+                        && field(&r, "bad") == "0",
                     &r,
                 );
             });
@@ -5880,7 +7085,11 @@ pub fn step(app: &mut App, n: u32) {
             );
         }
         321 => {
-            check("newtab-search-box-goes-to-an-address", active_url(app).starts_with("https://example.com"), active_url(app));
+            check(
+                "newtab-search-box-goes-to-an-address",
+                active_url(app).starts_with("https://example.com"),
+                active_url(app),
+            );
             // A home address, through the settings page.
             crate::settings::open(app);
             overlay_js(
@@ -5889,9 +7098,17 @@ pub fn step(app: &mut App, n: u32) {
             );
         }
         322 => {
-            check("home-setting-takes-a-web-address", app.settings.home_url() == "https://example.org", app.settings.home_url());
+            check(
+                "home-setting-takes-a-web-address",
+                app.settings.home_url() == "https://example.org",
+                app.settings.home_url(),
+            );
             overlay_eval(app, "home-setting-says-so", HOME_STATUS_JS, |r| {
-                check("home-setting-says-so", field(&r, "s") == "Home page changed." && field(&r, "v") == "https://example.org", &r);
+                check(
+                    "home-setting-says-so",
+                    field(&r, "s") == "Home page changed." && field(&r, "v") == "https://example.org",
+                    &r,
+                );
             });
             overlay_js(
                 app,
@@ -5900,12 +7117,17 @@ pub fn step(app: &mut App, n: u32) {
             );
         }
         323 => {
-            check("home-setting-refuses-a-script", app.settings.home_url() == "https://example.org", app.settings.home_url());
+            check(
+                "home-setting-refuses-a-script",
+                app.settings.home_url() == "https://example.org",
+                app.settings.home_url(),
+            );
             overlay_eval(app, "home-setting-says-it-refused", HOME_STATUS_JS, |r| {
                 // The refused text stays in the box, to be corrected.
                 check(
                     "home-setting-says-it-refused",
-                    field(&r, "s") == "Enter a web address, for example example.com." && field(&r, "v") == "javascript:alert(1)",
+                    field(&r, "s") == "Enter a web address, for example example.com."
+                        && field(&r, "v") == "javascript:alert(1)",
                     &r,
                 );
             });
@@ -5913,19 +7135,31 @@ pub fn step(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('home').click()");
         }
         324 => {
-            check("home-button-goes-to-the-home-address", active_url(app).starts_with("https://example.org"), active_url(app));
+            check(
+                "home-button-goes-to-the-home-address",
+                active_url(app).starts_with("https://example.org"),
+                active_url(app),
+            );
             crate::settings::open(app);
             overlay_js(app, "document.getElementById('s-home-reset').click();");
         }
         325 => {
-            check("home-setting-resets-to-the-new-tab-page", app.settings.home_url() == crate::url::BLANK, app.settings.home_url());
+            check(
+                "home-setting-resets-to-the-new-tab-page",
+                app.settings.home_url() == crate::url::BLANK,
+                app.settings.home_url(),
+            );
             crate::overlay::close(app);
             ui_js(app, "document.getElementById('home').click()");
         }
         326 => {
             check("home-button-opens-the-new-tab-page", active_url(app) == crate::url::BLANK, active_url(app));
             page_eval(app, "newtab-lists-visited-sites", NEWTAB_JS, |r| {
-                check("newtab-lists-visited-sites", field(&r, "main") == "true" && field(&r, "ex") == "true" && field(&r, "bad") == "0", &r);
+                check(
+                    "newtab-lists-visited-sites",
+                    field(&r, "main") == "true" && field(&r, "ex") == "true" && field(&r, "bad") == "0",
+                    &r,
+                );
             });
         }
         // ---- Privacy (src/privacy.rs): tracking parameters, HTTPS-only,
@@ -5936,18 +7170,29 @@ pub fn step(app: &mut App, n: u32) {
             check("privacy-server-started", port.is_ok(), format!("{port:?}"));
             let port = port.unwrap_or(0);
             remember("privacy-port", i64::from(port));
-            app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/gpc?utm_source=x&a=1&fbclid=y#f"))));
+            app.handle(UserEvent::Ui(UiCommand::Navigate(format!(
+                "http://127.0.0.1:{port}/gpc?utm_source=x&a=1&fbclid=y#f"
+            ))));
         }
         328 => {
             let port = recall("privacy-port");
             let want = format!("http://127.0.0.1:{port}/gpc?a=1#f");
-            check("strip-tracking-before-the-load", active_url(app) == want, format!("{} (want {want})", active_url(app)));
-            check("https-only-leaves-loopback-alone", active_url(app).starts_with("http://127.0.0.1:"), active_url(app));
+            check(
+                "strip-tracking-before-the-load",
+                active_url(app) == want,
+                format!("{} (want {want})", active_url(app)),
+            );
+            check(
+                "https-only-leaves-loopback-alone",
+                active_url(app).starts_with("http://127.0.0.1:"),
+                active_url(app),
+            );
             let hits = privacy_hits();
             let ours: Vec<_> = hits.iter().filter(|(p, _)| p.starts_with("/gpc")).collect();
             check(
                 "strip-tracking-server-never-sees-them",
-                ours.iter().any(|(p, _)| p == "/gpc?a=1") && !ours.iter().any(|(p, _)| p.contains("utm_") || p.contains("fbclid")),
+                ours.iter().any(|(p, _)| p == "/gpc?a=1")
+                    && !ours.iter().any(|(p, _)| p.contains("utm_") || p.contains("fbclid")),
                 format!("{hits:?}"),
             );
             check(
@@ -5965,7 +7210,11 @@ pub fn step(app: &mut App, n: u32) {
             // A navigation the page starts itself: its hook rewrites it.
             let port = recall("privacy-port");
             let want = format!("http://127.0.0.1:{port}/gpc?b=2");
-            check("strip-tracking-from-page-links", active_url(app) == want, format!("{} (want {want})", active_url(app)));
+            check(
+                "strip-tracking-from-page-links",
+                active_url(app) == want,
+                format!("{} (want {want})", active_url(app)),
+            );
             let hits = privacy_hits();
             let leaked = hits.iter().any(|(p, _)| p.contains("utm_") || p.contains("gclid"));
             log(&format!("INFO page link, server saw the tracked request first: {leaked} {hits:?}"));
@@ -5974,7 +7223,11 @@ pub fn step(app: &mut App, n: u32) {
         330 => {
             // msftconnecttest.com's https answers with another name's
             // certificate: the upgrade fails.
-            check("https-only-tries-https-first", active_url(app) == HTTPS_ONLY_HTTP.replacen("http:", "https:", 1), active_url(app));
+            check(
+                "https-only-tries-https-first",
+                active_url(app) == HTTPS_ONLY_HTTP.replacen("http:", "https:", 1),
+                active_url(app),
+            );
             page_eval(app, "https-only-failure-offers-http", HTTPS_ONLY_JS, |r| {
                 log(&format!("INFO https-only page: {r}"));
                 check(
@@ -5994,7 +7247,9 @@ pub fn step(app: &mut App, n: u32) {
             page_eval(app, "https-only-http-page-is-the-sites", "`doc=${document.URL}`", |r| {
                 check("https-only-http-page-is-the-sites", field(&r, "doc") == HTTPS_ONLY_HTTP, &r);
             });
-            app.handle(UserEvent::Ui(UiCommand::Navigate("http://www.msftconnecttest.com/connecttest.txt?again".into())));
+            app.handle(UserEvent::Ui(UiCommand::Navigate(
+                "http://www.msftconnecttest.com/connecttest.txt?again".into(),
+            )));
         }
         332 => {
             check(
@@ -6010,7 +7265,9 @@ pub fn step(app: &mut App, n: u32) {
             let loading = app.tabs.get(id).is_some_and(|t| t.loading);
             check(
                 "https-only-sentinel-refused-elsewhere",
-                active_url(app) == "http://www.msftconnecttest.com/connecttest.txt?again" && page_url(app) == active_url(app) && !loading,
+                active_url(app) == "http://www.msftconnecttest.com/connecttest.txt?again"
+                    && page_url(app) == active_url(app)
+                    && !loading,
                 format!("url {}, page {}, loading {loading}", active_url(app), page_url(app)),
             );
             crate::settings::open(app);
@@ -6023,10 +7280,16 @@ pub fn step(app: &mut App, n: u32) {
             let s = &app.settings.value;
             check("privacy-switches-turn-off", !s.https_only && !s.strip_params && !s.gpc, format!("{s:?}"));
             let flushed = crate::store::flush(Duration::from_secs(2));
-            let file = crate::store::data_dir().map(|d| d.join("settings.json")).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            let file = crate::store::data_dir()
+                .map(|d| d.join("settings.json"))
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_default();
             check(
                 "privacy-settings-written-to-settings-json",
-                flushed && file.contains("\"https_only\":false") && file.contains("\"strip_params\":false") && file.contains("\"gpc\":false"),
+                flushed
+                    && file.contains("\"https_only\":false")
+                    && file.contains("\"strip_params\":false")
+                    && file.contains("\"gpc\":false"),
                 &file,
             );
             crate::overlay::close(app);
@@ -6075,9 +7338,14 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "site-info-button-expanded", SITE_BUTTON_JS, |r| {
                 check("site-info-button-expanded", r == "tag=BUTTON;in=true;popup=dialog;expanded=true", &r);
             });
-            page_eval(app, "site-data-stored", "`ls=${localStorage.getItem('xbsite')};ck=${document.cookie.includes('xbsite=1')}`", |r| {
-                check("site-data-stored", field(&r, "ls") == "1" && field(&r, "ck") == "true", &r);
-            });
+            page_eval(
+                app,
+                "site-data-stored",
+                "`ls=${localStorage.getItem('xbsite')};ck=${document.cookie.includes('xbsite=1')}`",
+                |r| {
+                    check("site-data-stored", field(&r, "ls") == "1" && field(&r, "ck") == "true", &r);
+                },
+            );
             overlay_js(app, "document.querySelector('#si-perms input[name=\"si-k-3\"][value=\"2\"]').click()");
         }
         339 => {
@@ -6086,11 +7354,19 @@ pub fn step(app: &mut App, n: u32) {
                 let o = origin.clone();
                 crate::native::site_permissions(v, move |list| {
                     let set = list.as_deref().map(|l| crate::site_info::perms_of(l, &o));
-                    check("site-permission-kept-in-profile", set == Some(vec![(3, crate::site_info::BLOCK)]), format!("{set:?} {list:?}"));
+                    check(
+                        "site-permission-kept-in-profile",
+                        set == Some(vec![(3, crate::site_info::BLOCK)]),
+                        format!("{set:?} {list:?}"),
+                    );
                 });
             }
             overlay_eval(app, "site-permission-panel-says-saved", SITE_JS, |r| {
-                check("site-permission-panel-says-saved", field(&r, "geo") == "2" && field(&r, "status") == crate::site_info::SAID_SAVED, &r);
+                check(
+                    "site-permission-panel-says-saved",
+                    field(&r, "geo") == "2" && field(&r, "status") == crate::site_info::SAID_SAVED,
+                    &r,
+                );
             });
             overlay_js(app, "document.querySelector('#si-perms input[name=\"si-k-3\"][value=\"0\"]').click()");
         }
@@ -6119,7 +7395,11 @@ pub fn step(app: &mut App, n: u32) {
             });
             // The mark again: the panel closes, the button says so.
             app.handle(UserEvent::Ui(UiCommand::Site(SiteCmd::Open(120))));
-            check("site-info-mark-toggles-it-closed", app.overlay.mode == Mode::Hidden, format!("{:?}", app.overlay.mode));
+            check(
+                "site-info-mark-toggles-it-closed",
+                app.overlay.mode == Mode::Hidden,
+                format!("{:?}", app.overlay.mode),
+            );
             ui_eval(app, "site-info-button-collapsed", SITE_BUTTON_JS, |r| {
                 check("site-info-button-collapsed", field(&r, "expanded") == "false", &r);
             });
@@ -6127,9 +7407,14 @@ pub fn step(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
         }
         342 => {
-            page_eval(app, "site-data-gone-after-reload", "`ls=${localStorage.getItem('xbsite')};ck=${document.cookie.includes('xbsite=1')}`", |r| {
-                check("site-data-gone-after-reload", field(&r, "ls") == "null" && field(&r, "ck") == "false", &r);
-            });
+            page_eval(
+                app,
+                "site-data-gone-after-reload",
+                "`ls=${localStorage.getItem('xbsite')};ck=${document.cookie.includes('xbsite=1')}`",
+                |r| {
+                    check("site-data-gone-after-reload", field(&r, "ls") == "null" && field(&r, "ck") == "false", &r);
+                },
+            );
         }
         343 => {
             // Pinned tabs. Two tabs are left: `a` and the active `b` (the loopback
@@ -6149,9 +7434,17 @@ pub fn step(app: &mut App, n: u32) {
                 app.tabs.to_json(),
             );
             press(app, vk::W, CTRL);
-            check("ctrl-w-leaves-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            check(
+                "ctrl-w-leaves-a-pinned-tab-open",
+                app.tabs.get(b).is_some() && app.tabs.len() == 2,
+                app.tabs.to_json(),
+            );
             send_ui(app, &format!("close:{b}"));
-            check("close-command-leaves-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            check(
+                "close-command-leaves-a-pinned-tab-open",
+                app.tabs.get(b).is_some() && app.tabs.len() == 2,
+                app.tabs.to_json(),
+            );
             send_ui(app, &format!("move:{a}:0"));
             send_ui(app, &format!("move:{b}:1"));
             check("moves-never-mix-pinned-and-unpinned", tab_order(app) == [b, a], app.tabs.to_json());
@@ -6182,7 +7475,11 @@ pub fn step(app: &mut App, n: u32) {
         }
         344 => {
             let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
-            check("middle-click-and-delete-leave-a-pinned-tab-open", app.tabs.get(b).is_some() && app.tabs.len() == 2, app.tabs.to_json());
+            check(
+                "middle-click-and-delete-leave-a-pinned-tab-open",
+                app.tabs.get(b).is_some() && app.tabs.len() == 2,
+                app.tabs.to_json(),
+            );
             ui_eval(
                 app,
                 "pinned-tab-is-first-and-marked",
@@ -6208,7 +7505,10 @@ pub fn step(app: &mut App, n: u32) {
                     );
                     check(
                         "pinned-tab-is-narrow-icon-only",
-                        num(&r, "w") < 60.0 && field(&r, "close") == "false" && field(&r, "title") == "false" && field(&r, "fav") == "true",
+                        num(&r, "w") < 60.0
+                            && field(&r, "close") == "false"
+                            && field(&r, "title") == "false"
+                            && field(&r, "fav") == "true",
                         &r,
                     );
                 },
@@ -6225,7 +7525,10 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(app, "tab-context-menu-offers-pin-and-close", TAB_MENU_JS, |r| {
                 check(
                     "tab-context-menu-offers-pin-and-close",
-                    field(&r, "shown") == "true" && field(&r, "pin") == "Pin tab" && field(&r, "close") == "true" && field(&r, "focus") == "true",
+                    field(&r, "shown") == "true"
+                        && field(&r, "pin") == "Pin tab"
+                        && field(&r, "close") == "true"
+                        && field(&r, "focus") == "true",
                     &r,
                 );
             });
@@ -6239,9 +7542,14 @@ pub fn step(app: &mut App, n: u32) {
                 format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
             );
             let want = a.to_string();
-            ui_eval(app, "tab-context-menu-gives-focus-back-to-the-tab", "String(document.activeElement.dataset.id)", move |r| {
-                check("tab-context-menu-gives-focus-back-to-the-tab", r == want, format!("{r}, want {want}"));
-            });
+            ui_eval(
+                app,
+                "tab-context-menu-gives-focus-back-to-the-tab",
+                "String(document.activeElement.dataset.id)",
+                move |r| {
+                    check("tab-context-menu-gives-focus-back-to-the-tab", r == want, format!("{r}, want {want}"));
+                },
+            );
             // The keyboard way, on the pinned tab: Shift+F10 on the focused tab.
             ui_js(
                 app,
@@ -6274,9 +7582,14 @@ pub fn step(app: &mut App, n: u32) {
                 format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
             );
             let want = b.to_string();
-            ui_eval(app, "tab-context-menu-esc-gives-focus-back", "String(document.activeElement.dataset.id)", move |r| {
-                check("tab-context-menu-esc-gives-focus-back", r == want, format!("{r}, want {want}"));
-            });
+            ui_eval(
+                app,
+                "tab-context-menu-esc-gives-focus-back",
+                "String(document.activeElement.dataset.id)",
+                move |r| {
+                    check("tab-context-menu-esc-gives-focus-back", r == want, format!("{r}, want {want}"));
+                },
+            );
             // The main menu's item works on the active tab (`a`, pinned now).
             app.handle(UserEvent::Shortcut(Shortcut::Menu));
             overlay_eval(app, "menu-pin-item-says-unpin", "document.getElementById('m-pin').textContent", |r| {
@@ -6293,7 +7606,11 @@ pub fn step(app: &mut App, n: u32) {
             );
             // Leave a plain strip for the last step, which closes the tabs.
             send_ui(app, &format!("pin:{b}"));
-            check("unpinning-restores-a-plain-strip", app.tabs.pinned_count() == 0 && app.tabs.len() == 2, app.tabs.to_json());
+            check(
+                "unpinning-restores-a-plain-strip",
+                app.tabs.pinned_count() == 0 && app.tabs.len() == 2,
+                app.tabs.to_json(),
+            );
             let saved = saved_tabs(app);
             check(
                 "session-drops-the-pinned-flag-when-unpinned",
@@ -6315,7 +7632,11 @@ pub fn step(app: &mut App, n: u32) {
             crate::settings::open(app);
         }
         355 => {
-            check("exit-clear-is-off-by-default", !app.settings.value.exit_clear && exit_marker(app) == "0,0,0", exit_marker(app));
+            check(
+                "exit-clear-is-off-by-default",
+                !app.settings.value.exit_clear && exit_marker(app) == "0,0,0",
+                exit_marker(app),
+            );
             overlay_eval(app, "exit-clear-switch-drawn-off", EXIT_CLEAR_JS, |r| {
                 check("exit-clear-switch-drawn-off", field(&r, "on") == "false" && field(&r, "kinds") == "false", &r);
             });
@@ -6330,16 +7651,16 @@ pub fn step(app: &mut App, n: u32) {
             );
             check("exit-clear-marker-armed", exit_marker(app) == "1,1,1", exit_marker(app));
             overlay_eval(app, "exit-clear-kinds-drawn", EXIT_CLEAR_JS, |r| {
-                check(
-                    "exit-clear-kinds-drawn",
-                    r == "on=true;kinds=true;h=true;k=true;c=true",
-                    &r,
-                );
+                check("exit-clear-kinds-drawn", r == "on=true;kinds=true;h=true;k=true;c=true", &r);
             });
             overlay_js(app, "document.getElementById('s-exit-cache').click()");
         }
         357 => {
-            check("exit-clear-cache-left-out", !app.settings.value.exit_clear_cache, format!("{:?}", app.settings.value));
+            check(
+                "exit-clear-cache-left-out",
+                !app.settings.value.exit_clear_cache,
+                format!("{:?}", app.settings.value),
+            );
             check("exit-clear-marker-follows-the-kinds", exit_marker(app) == "1,1,0", exit_marker(app));
             page_eval(app, "exit-clear-data-stored", EXIT_DATA_JS, |r| {
                 check("exit-clear-data-stored", field(&r, "ls") == "1" && field(&r, "ck") == "true", &r);
@@ -6359,7 +7680,11 @@ pub fn step(app: &mut App, n: u32) {
                 format!("{} pages, {} closed", app.history.pages(), app.closed.len()),
             );
             check("exit-clear-marker-disarmed", exit_marker(app) == "0,0,0", exit_marker(app));
-            check("exit-clear-forgets-the-tabs", crate::exit_clear::forgets_tabs(&app.settings.value), "history not chosen");
+            check(
+                "exit-clear-forgets-the-tabs",
+                crate::exit_clear::forgets_tabs(&app.settings.value),
+                "history not chosen",
+            );
             let url = active_url(app);
             app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
         }
@@ -6416,14 +7741,26 @@ pub fn step(app: &mut App, n: u32) {
             overlay_click(app, "input[name=s-appearance][value=dark]");
         }
         364 => {
-            let file = crate::store::data_dir().map(|d| d.join("settings.json")).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            let file = crate::store::data_dir()
+                .map(|d| d.join("settings.json"))
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .unwrap_or_default();
             check(
                 "appearance-dark-is-saved",
-                app.settings.value.appearance == crate::settings::Appearance::Dark && file.contains(r#""appearance":"dark""#),
+                app.settings.value.appearance == crate::settings::Appearance::Dark
+                    && file.contains(r#""appearance":"dark""#),
                 format!("{:?} in the app; file: {file}", app.settings.value.appearance),
             );
-            check("appearance-dark-sets-both-profiles", schemes(app) == (Some(2), Some(2)), format!("{:?}", schemes(app)));
-            check("appearance-dark-sets-the-window", app.window.theme() == tao::window::Theme::Dark, format!("{:?}", app.window.theme()));
+            check(
+                "appearance-dark-sets-both-profiles",
+                schemes(app) == (Some(2), Some(2)),
+                format!("{:?}", schemes(app)),
+            );
+            check(
+                "appearance-dark-sets-the-window",
+                app.window.theme() == tao::window::Theme::Dark,
+                format!("{:?}", app.window.theme()),
+            );
             ui_eval(app, "appearance-dark-reaches-the-strip", PREFERS_DARK_JS, |r| {
                 check("appearance-dark-reaches-the-strip", r == "true", &r);
             });
@@ -6436,8 +7773,16 @@ pub fn step(app: &mut App, n: u32) {
             overlay_click(app, "input[name=s-appearance][value=light]");
         }
         365 => {
-            check("appearance-light-sets-both-profiles", schemes(app) == (Some(1), Some(1)), format!("{:?}", schemes(app)));
-            check("appearance-light-sets-the-window", app.window.theme() == tao::window::Theme::Light, format!("{:?}", app.window.theme()));
+            check(
+                "appearance-light-sets-both-profiles",
+                schemes(app) == (Some(1), Some(1)),
+                format!("{:?}", schemes(app)),
+            );
+            check(
+                "appearance-light-sets-the-window",
+                app.window.theme() == tao::window::Theme::Light,
+                format!("{:?}", app.window.theme()),
+            );
             page_eval(app, "appearance-light-reaches-the-page", PREFERS_DARK_JS, |r| {
                 check("appearance-light-reaches-the-page", r == "false", &r);
             });
@@ -6544,8 +7889,11 @@ fn write_test_extension(dir: &std::path::Path, version: &str, popup: bool) -> st
     std::fs::create_dir_all(dir)?;
     let mut manifest = EXT_MANIFEST.replace("\"version\": \"1.0\"", &format!("\"version\": \"{version}\""));
     if !popup {
-        manifest = manifest.replace("  \"action\": { \"default_popup\": \"popup.html\" },
-", "");
+        manifest = manifest.replace(
+            "  \"action\": { \"default_popup\": \"popup.html\" },
+",
+            "",
+        );
     }
     std::fs::write(dir.join("manifest.json"), manifest)?;
     std::fs::write(dir.join("rules.json"), EXT_RULES)?;
@@ -6630,7 +7978,10 @@ fn ext_page_state_check(app: &App, name: &'static str, on: bool) {
     let allowed = crate::ext_ui::allowed();
     check(
         name,
-        rec == Some(on) && listed == Some(on) && allowed.iter().any(|a| a == EXT_ID) == on && app.overlay.mode == Mode::Extensions,
+        rec == Some(on)
+            && listed == Some(on)
+            && allowed.iter().any(|a| a == EXT_ID) == on
+            && app.overlay.mode == Mode::Extensions,
         format!("record {rec:?}, listed {listed:?}, allowed {allowed:?}, mode {:?}", app.overlay.mode),
     );
 }
@@ -6666,7 +8017,14 @@ fn ext_page_check(app: &App, n: u32, on: bool) {
         move |r| {
             let mark = if on { "1" } else { "" };
             let want_ad = if on { "" } else { "1" };
-            check(page, field(&r, "ext") == mark && field(&r, "ok") == "1" && field(&r, "ad") == want_ad && field(&r, "url").ends_with(&format!("n={n}")), &r);
+            check(
+                page,
+                field(&r, "ext") == mark
+                    && field(&r, "ok") == "1"
+                    && field(&r, "ad") == want_ad
+                    && field(&r, "url").ends_with(&format!("n={n}")),
+                &r,
+            );
         },
     );
 }
@@ -6695,7 +8053,12 @@ fn serve_ext_page() -> std::io::Result<u16> {
             EXT_HITS.lock().unwrap().push(path.clone());
             let query = path.split_once('?').map_or("", |(_, q)| q);
             let (kind, body) = if path.starts_with("/ext") {
-                ("text/html", format!("<!doctype html><title>Ext</title><script src=\"/xb-ok.js?{query}\"></script><script src=\"/xb-ad.js?{query}\"></script><body>ext</body>"))
+                (
+                    "text/html",
+                    format!(
+                        "<!doctype html><title>Ext</title><script src=\"/xb-ok.js?{query}\"></script><script src=\"/xb-ad.js?{query}\"></script><body>ext</body>"
+                    ),
+                )
             } else if path.starts_with("/xb-ok.js") {
                 ("text/javascript", "document.documentElement.dataset.ok = '1';".to_string())
             } else if path.starts_with("/xb-ad.js") {
@@ -6745,7 +8108,9 @@ fn serve_attachment() -> Option<u16> {
 
 /// JS that sends a key-down to the overlay page.
 fn key_js(key: &str) -> String {
-    format!("document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}));")
+    format!(
+        "document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}));"
+    )
 }
 
 /// The settings page's checked "Appearance" choice.
@@ -6819,7 +8184,11 @@ fn serve_http_page() -> std::io::Result<u16> {
         for mut stream in listener.incoming().flatten() {
             let _ = stream.read(&mut [0u8; 2048]);
             let body = "<!doctype html><title>Plain</title><body>plain http</body>";
-            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
         }
     });
     Ok(port)
@@ -6989,9 +8358,9 @@ hit=${!!hit && n.contains(hit)};inert=${document.getElementById('strip').inert}`
 /// notice band, the page under it over the whole window, and the band the
 /// topmost of the window's children at its centre (what a click there hits).
 fn notice_on_top(app: &App) -> Result<String, String> {
+    use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::UI::WindowsAndMessaging::{CWP_SKIPINVISIBLE, ChildWindowFromPointEx};
-    use tao::platform::windows::WindowExtWindows;
     let v = app.tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
     let (w, h) = logical_size(app);
     let want = crate::app::notice_rect(LogicalSize::new(w, h));
@@ -7153,7 +8522,11 @@ fn normal_layout(app: &App, maximized: bool) -> Result<String, String> {
         app.window.is_maximized(),
         visible(&app.ui)
     );
-    let size_ok = if maximized { app.window.is_maximized() } else { !app.window.is_maximized() && (w - 1200.0).abs() <= 1.0 && (h - 800.0).abs() <= 1.0 };
+    let size_ok = if maximized {
+        app.window.is_maximized()
+    } else {
+        !app.window.is_maximized() && (w - 1200.0).abs() <= 1.0 && (h - 800.0).abs() <= 1.0
+    };
     let ok = app.window.fullscreen().is_none()
         && visible(&app.ui)
         && visible(v)
@@ -7178,7 +8551,10 @@ static FIND_START: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::
 
 /// Starts WebView2's find (ICoreWebView2_28::Find) for `term` with its own
 /// find bar shown: what Ctrl+F does, opened without any key input.
-fn find_start(v: &wry::WebView, term: &str) -> windows::core::Result<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Find> {
+fn find_start(
+    v: &wry::WebView,
+    term: &str,
+) -> windows::core::Result<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Find> {
     use webview2_com::FindStartCompletedHandler;
     use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_28, ICoreWebView2Environment15};
     use windows::core::{HSTRING, Interface};
@@ -7214,7 +8590,9 @@ fn browser_windows(app: &App) -> Vec<(isize, [i32; 4])> {
 /// Visible top-level windows of process `pid` (0: none).
 fn windows_of(pid: u32) -> Vec<(isize, [i32; 4])> {
     use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    };
     use windows::core::BOOL;
     struct Ctx {
         pid: u32,
@@ -7267,7 +8645,9 @@ fn cdp_click(v: &wry::WebView, x: f64, y: f64) {
 /// A CDP click with `button` ("left", "middle") and CDP `modifiers` (2 = Ctrl).
 fn cdp_click_with(v: &wry::WebView, x: f64, y: f64, button: &str, modifiers: u32) {
     for kind in ["mousePressed", "mouseReleased"] {
-        let params = format!(r#"{{"type":"{kind}","x":{x},"y":{y},"button":"{button}","clickCount":1,"modifiers":{modifiers}}}"#);
+        let params = format!(
+            r#"{{"type":"{kind}","x":{x},"y":{y},"button":"{button}","clickCount":1,"modifiers":{modifiers}}}"#
+        );
         cdp(v, "Input.dispatchMouseEvent", &params);
     }
 }
@@ -7275,7 +8655,8 @@ fn cdp_click_with(v: &wry::WebView, x: f64, y: f64, button: &str, modifiers: u32
 /// A left-button drag from (x0, y) to (x1, y) in a few moves.
 fn cdp_drag(v: &wry::WebView, x0: f64, x1: f64, y: f64) {
     let ev = |kind: &str, x: f64, buttons: u32| {
-        let params = format!(r#"{{"type":"{kind}","x":{x},"y":{y},"button":"left","buttons":{buttons},"clickCount":1}}"#);
+        let params =
+            format!(r#"{{"type":"{kind}","x":{x},"y":{y},"button":"left","buttons":{buttons},"clickCount":1}}"#);
         cdp(v, "Input.dispatchMouseEvent", &params);
     };
     ev("mousePressed", x0, 1);
@@ -7300,7 +8681,9 @@ fn cdp_drag_hold(v: &wry::WebView, x0: f64, x1: f64, y: f64) {
 /// Escape, then the release that ends a `cdp_drag_hold`.
 fn cdp_escape_release(v: &wry::WebView, x: f64, y: f64) {
     for kind in ["rawKeyDown", "keyUp"] {
-        let params = format!(r#"{{"type":"{kind}","key":"Escape","code":"Escape","windowsVirtualKeyCode":27,"nativeVirtualKeyCode":27}}"#);
+        let params = format!(
+            r#"{{"type":"{kind}","key":"Escape","code":"Escape","windowsVirtualKeyCode":27,"nativeVirtualKeyCode":27}}"#
+        );
         cdp(v, "Input.dispatchKeyEvent", &params);
     }
     let params = format!(r#"{{"type":"mouseReleased","x":{x},"y":{y},"button":"left","buttons":0,"clickCount":1}}"#);
