@@ -46,6 +46,7 @@ and clippy are not checked.
 
 ```sh
 cargo build
+cargo fmt --all --check
 cargo clippy --workspace --all-targets
 cargo clippy --workspace --all-targets --features selftest
 cargo test --workspace
@@ -54,7 +55,8 @@ cargo test --workspace
 `--workspace` takes Setup along. Setup's unit tests write and remove a key of
 their own under `HKCU\Software` and a shortcut under `%TEMP%`. GitHub
 Actions (`.github/workflows/ci.yml`) runs the same lint and tests on Windows
-for every push, and fails when `THIRD-PARTY-NOTICES.txt` is out of date:
+for every push, fails on unformatted Rust (`rustfmt.toml`) or a file
+committed with CRLF line endings (`.gitattributes` keeps LF), and fails when `THIRD-PARTY-NOTICES.txt` is out of date:
 after a dependency change, run `python -X utf8 build/make_notices.py`. It
 also fails when `ui/dist/app.css` is not what the Tailwind CLI above makes
 from `ui/input.css` (the CLI's SHA-256 is pinned in the workflow). It
@@ -256,6 +258,7 @@ The README's banner and timing chart, and the architecture picture under
 | `docs/` | the spec (install, features, privacy and security, extensions, this page; index in `docs/README.md`), v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
 | `assets/` | app icon and the script that draws it |
 | `.cargo/config.toml` | links the C runtime into both exes (`+crt-static`) |
+| `rustfmt.toml`, `.gitattributes`, `.git-blame-ignore-revs` | formatting (120 columns), LF line endings, the formatting commit `git blame` skips |
 | `build.rs`, `build/res.rs` | embeds the icon, the version (Properties > Details) and, for Setup, its manifest in the exe; stops a release build without `+crt-static` |
 | `build/make_notices.py`, `build/licenses/` | writes `THIRD-PARTY-NOTICES.txt` from `Cargo.lock`; licence texts two crates do not carry |
 | `THIRD-PARTY-NOTICES.txt` | licences of every crate built into the exes (generated) |

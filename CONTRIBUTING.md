@@ -21,6 +21,7 @@ CI (`.github/workflows/ci.yml`) runs these on Windows for every push and
 pull request, with `RUSTFLAGS=-D warnings`, so any warning fails the build:
 
 ```sh
+cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --locked --features selftest
 cargo test --workspace --locked
@@ -36,6 +37,11 @@ The release builds run with `RUSTFLAGS="-D warnings -C target-feature=+crt-stati
 a `RUSTFLAGS` variable replaces `.cargo/config.toml`, and a release build
 without the static C runtime stops. The `taser-setup.exe` it builds is kept
 on the run's page for a week.
+
+Rust is formatted by `cargo fmt` with `rustfmt.toml` (120 columns), and
+every text file is stored with LF line endings (`.gitattributes`); CI fails
+otherwise. To make `git blame` skip the one big formatting commit, run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` once.
 
 `--workspace` covers Taser and Setup (`installer/`, package `taser-setup`).
 Run them before you open a pull request.
