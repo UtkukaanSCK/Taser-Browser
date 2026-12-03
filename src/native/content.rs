@@ -123,7 +123,9 @@ mod imp {
 
     /// Self-test only: every window under the host, as (class name, has
     /// WS_EX_NOPARENTNOTIFY itself, it or an ancestor below the host has it).
-    /// A real press over a window whose path is quiet never reaches the host.
+    /// Logged, not checked: which windows Chromium keeps there changes with
+    /// the page's visibility (a hidden page's legacy input window,
+    /// Chrome_RenderWidgetHostHWND, is moved to Chromium's hidden window).
     #[cfg(feature = "selftest")]
     pub fn parent_notify_probe(view: &WebView) -> Vec<(String, bool, bool)> {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -153,6 +155,47 @@ mod imp {
                 (class, quiet(hwnd), path)
             })
             .collect()
+    }
+
+    /// Self-test only: the window a real press in the middle of the page
+    /// lands on, found as the system finds it (hidden and disabled windows
+    /// let the press through), as (class name, it or a window between it and
+    /// the host has WS_EX_NOPARENTNOTIFY, so the host would never hear of
+    /// the press). None when the press would land on the host itself.
+    #[cfg(feature = "selftest")]
+    pub fn press_target_probe(view: &WebView) -> Option<(String, bool)> {
+        use windows::Win32::Foundation::{POINT, RECT};
+        use windows::Win32::Graphics::Gdi::MapWindowPoints;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, ChildWindowFromPointEx, GWL_EXSTYLE, GetClassNameW, GetClientRect,
+            GetParent, GetWindowLongPtrW, WS_EX_NOPARENTNOTIFY,
+        };
+        let top = host(view)?;
+        let mut rc = RECT::default();
+        unsafe { GetClientRect(top, &mut rc).ok()? };
+        let mut pt = [POINT { x: rc.right / 2, y: rc.bottom / 2 }];
+        let mut target = top;
+        // Chromium's tree under the host is a few levels deep.
+        for _ in 0..16 {
+            let child = unsafe { ChildWindowFromPointEx(target, pt[0], CWP_SKIPINVISIBLE | CWP_SKIPDISABLED) };
+            if child.is_invalid() || child == target {
+                break;
+            }
+            unsafe { MapWindowPoints(Some(target), Some(child), &mut pt) };
+            target = child;
+        }
+        if target == top {
+            return None;
+        }
+        let mut name = [0u16; 128];
+        let n = unsafe { GetClassNameW(target, &mut name) } as usize;
+        let mut quiet = false;
+        let mut w = target;
+        while w != top && !w.is_invalid() {
+            quiet |= unsafe { GetWindowLongPtrW(w, GWL_EXSTYLE) } as u32 & WS_EX_NOPARENTNOTIFY.0 != 0;
+            w = unsafe { GetParent(w) }.unwrap_or_default();
+        }
+        Some((String::from_utf16_lossy(&name[..n.min(name.len())]), quiet))
     }
 
     fn source(wv: &ICoreWebView2) -> Option<String> {
@@ -414,8 +457,14 @@ mod imp {
                         // The thread's key state, or the key physically down now
                         // (the press may not have reached this thread's queue yet).
                         let down = |vk: u16| GetKeyState(vk as i32) < 0 || GetAsyncKeyState(vk as i32) < 0;
-                        let background =
-                            opens_in_background(down(VK_CONTROL.0), down(VK_SHIFT.0), last_press.get(), Instant::now());
+                        let (ctrl, shift, last) = (down(VK_CONTROL.0), down(VK_SHIFT.0), last_press.get());
+                        let background = opens_in_background(ctrl, shift, last, Instant::now());
+                        // What the choice was made from, for a self-test that fails.
+                        #[cfg(feature = "selftest")]
+                        crate::selftest::trace(&format!(
+                            "new window: ctrl {ctrl} shift {shift} last press {:?} -> background {background}",
+                            last.map(|(middle, at)| (if middle { "middle" } else { "other" }, at.elapsed()))
+                        ));
                         let _ = p.send_event(UserEvent::OpenTab { opener: tab, url, background });
                     }
                     Ok(())

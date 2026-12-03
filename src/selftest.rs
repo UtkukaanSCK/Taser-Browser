@@ -2513,6 +2513,9 @@ pub fn step(app: &mut App, n: u32) {
                 format!("active {:?} opener {opener}: {}", app.tabs.active(), app.tabs.to_json()),
             );
             check("background-tab-stays-hidden", only_active_visible(app), "visibility mismatch");
+            // Back to the opener if the Ctrl+click took it away, so the middle
+            // click below is tested on its own (no-op when it passed).
+            app.activate(opener);
             // Middle click. CDP input goes straight to the renderer, so the host
             // window hears of no press: it is told (the WM_PARENTNOTIFY a real
             // press causes) and must have recorded it. A real middle press is on
@@ -2531,23 +2534,26 @@ pub fn step(app: &mut App, n: u32) {
                 app.tabs.len() as i64 == recall("len") + 2 && mid.len() == 1 && app.tabs.active() == Some(opener),
                 format!("active {:?} opener {opener}: {}", app.tabs.active(), app.tabs.to_json()),
             );
+            // Chromium's windows under a shown and a hidden page, for the log
+            // (class:own:path, WS_EX_NOPARENTNOTIFY on the window / on its way
+            // to the host). A hidden page's legacy input window is elsewhere.
+            let windows = |id: TabId| {
+                let probe = app.view(id).map(crate::native::parent_notify_probe).unwrap_or_default();
+                probe.iter().map(|(c, own, path)| format!("{c}:{}{}", u8::from(*own), u8::from(*path))).collect::<Vec<_>>().join(" ")
+            };
+            let hidden = order(app).into_iter().find(|&id| id != opener && app.tabs.active() != Some(id));
+            log(&format!("INFO parent-notify shown {}", windows(opener)));
+            if let Some(id) = hidden {
+                log(&format!("INFO parent-notify hidden {}", windows(id)));
+            }
             // The audio test runs on the opener alone (a full-width tab).
+            app.activate(opener);
             for id in order(app) {
                 if id != opener {
                     app.close_tab(id, true);
                 }
             }
             if let Some(v) = app.view(opener) {
-                // Whether Chromium's windows under the host would tell it about
-                // real presses: WS_EX_NOPARENTNOTIFY on the window under the
-                // pointer, or on one between it and the host, would not.
-                let probe = crate::native::parent_notify_probe(v);
-                let detail = probe.iter().map(|(c, own, path)| format!("{c}:{}{}", u8::from(*own), u8::from(*path))).collect::<Vec<_>>().join(" ");
-                log(&format!("INFO parent-notify {detail}"));
-                // Chromium's input window, and every window between it and the host,
-                // must let presses through (a compositor helper window may opt out).
-                let input: Vec<_> = probe.iter().filter(|(c, _, _)| c == "Chrome_RenderWidgetHostHWND").collect();
-                check("page-input-window-notifies-host-of-presses", !input.is_empty() && input.iter().all(|(_, _, path)| !path), &detail);
                 let _ = v.load_html(AUDIO_HTML);
             }
             // Mute first (the tab's sound button), so the test tone is never heard.
@@ -2555,6 +2561,15 @@ pub fn step(app: &mut App, n: u32) {
         }
         85 => {
             let opener = recall("opener") as TabId;
+            // Whether a real press on the shown page reaches the host as
+            // WM_PARENTNOTIFY (the middle-click detection): the window the
+            // press lands on, whichever Chromium put there, and every window
+            // between it and the host must not opt out.
+            let target = app.view(opener).and_then(crate::native::press_target_probe);
+            check("page-press-notifies-host", target.as_ref().is_some_and(|(_, quiet)| !quiet), format!("{target:?}"));
+            if let Some((class, _)) = &target {
+                log(&format!("INFO a press on the page lands on {class}"));
+            }
             let native_muted = app.view(opener).is_some_and(is_muted);
             check(
                 "sound-button-mutes-tab",
