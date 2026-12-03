@@ -26,7 +26,14 @@ cargo clippy --workspace --all-targets --locked --features selftest
 cargo test --workspace --locked
 python -X utf8 build/make_notices.py
 git diff --exit-code -- THIRD-PARTY-NOTICES.txt
+cargo build --release --locked
+TASER_EXE=target/release/taser.exe cargo build --release --locked -p taser-setup
 ```
+
+The release builds run with `RUSTFLAGS="-D warnings -C target-feature=+crt-static"`:
+a `RUSTFLAGS` variable replaces `.cargo/config.toml`, and a release build
+without the static C runtime stops. The `taser-setup.exe` it builds is kept
+on the run's page for a week.
 
 `--workspace` covers Taser and Setup (`installer/`, package `taser-setup`).
 Run them before you open a pull request.
