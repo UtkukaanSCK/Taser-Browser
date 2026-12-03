@@ -24,8 +24,16 @@ jobs:
       - name: Rust toolchain
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --component clippy
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
+      - name: Formatted (rustfmt.toml)
+        shell: bash
+        run: cargo fmt --all --check
+      - name: No file committed with CRLF (.gitattributes)
+        shell: bash
+        run: |
+          crlf=$(git ls-files --eol | grep -E 'i/(crlf|mixed)' || true)
+          test -z "$crlf" || { echo "$crlf"; echo "Committed with CRLF: run git add --renormalize ."; exit 1; }
       - name: Clippy
         shell: bash
         run: cargo clippy --workspace --all-targets --locked
