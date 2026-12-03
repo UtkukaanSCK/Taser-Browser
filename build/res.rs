@@ -1,6 +1,7 @@
 //! Compiled resource files (.res) written by hand, shared by the build
 //! scripts of `taser` (build.rs) and `taser-setup` (installer/build.rs):
 //! link.exe takes a .res as an input, so no resource compiler is needed.
+//! Also the check both exes share: a release build links the C runtime in.
 
 const RT_ICON: u16 = 3;
 const RT_VERSION: u16 = 16;
@@ -65,6 +66,18 @@ pub fn to_res(ico: &[u8], manifest: Option<&str>, version: &Version) -> Result<V
     }
     entry(&mut res, RT_VERSION, 1, 0x0030, &version_info(version)?);
     Ok(res)
+}
+
+/// Stops a release build whose C runtime would come from VCRUNTIME140.dll,
+/// which a clean Windows lacks. .cargo/config.toml asks for
+/// `+crt-static`, but a RUSTFLAGS variable replaces that setting. Debug
+/// builds and clippy may go without. Call from a Windows MSVC build only.
+pub fn require_static_crt() {
+    let release = std::env::var("PROFILE").as_deref() == Ok("release");
+    let features = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if release && !features.split(',').any(|f| f == "crt-static") {
+        panic!("a release build needs `-C target-feature=+crt-static` (see .cargo/config.toml): add it to RUSTFLAGS");
+    }
 }
 
 /// The "Copyright (c) ..." line of a LICENSE file.
