@@ -2,7 +2,8 @@
 
 A light desktop browser in Rust on the system WebView (WebView2), built with
 `wry` + `tao` only. **Windows-only**: the crate does not compile for Linux.
-The README is the spec: read the section for what you are changing first.
+The spec lives in `docs/` (index: `docs/README.md`; the keyboard shortcuts
+table is in the README): read the section for what you are changing first.
 
 ## Checking a change
 
@@ -42,7 +43,7 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
   `THIRD-PARTY-NOTICES.txt` (`build/make_notices.py`; rerun after any
   dependency change, CI checks it) are never hand-edited.
 - **Releases** come from a `v*` tag through `.github/workflows/release.yml`,
-  as a draft; README "Releasing".
+  as a draft; `docs/development.md` "Releasing".
 - **Measurements.** Never invent timing or binary sizes, and never claim
   manual checklist steps were done.
 
@@ -54,11 +55,11 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
 | `xb-ui-command` | IPC commands, strip controls, overlay pages, UI text |
 | `xb-settings-field` | settings and any persisted profile data |
 | `xb-selftest` | adding or fixing self-test steps |
-| `xb-commit-and-docs` | commit message style, README sections to update |
+| `xb-commit-and-docs` | commit message style, spec sections in `docs/` to update |
 
 ## Layout
 
 `src/app.rs` owns state and handles IPC; `src/native/` holds WebView2 calls
 `wry` does not expose; `ui/` is the strip (`index.html`) and overlay
-(`overlay.html`); `docs/` has per-version design notes and manual
-checklists. The full file table is the README's "Layout" section.
+(`overlay.html`); `docs/` has the spec pages, per-version design notes and
+manual checklists. The full file table is `docs/development.md` "Layout".

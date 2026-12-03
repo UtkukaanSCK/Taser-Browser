@@ -83,7 +83,7 @@ const CHECK_BATCH: usize = 50;
 
 /// The packages this build accepts: the Web Store's only. The self-test
 /// build also takes the fake store's self-signed ones; it is never
-/// distributed (README).
+/// distributed (docs/development.md "In-app self-test").
 #[cfg(not(feature = "selftest"))]
 const STORE_POLICY: Policy = Policy::WebStore;
 #[cfg(feature = "selftest")]
