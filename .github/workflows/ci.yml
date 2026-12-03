@@ -40,6 +40,19 @@ jobs:
         run: |
           python -X utf8 build/make_notices.py
           git diff --exit-code -- THIRD-PARTY-NOTICES.txt
+      # The Tailwind CLI named in docs/development.md, checked against the
+      # SHA-256 GitHub lists for that release asset.
+      - name: ui/dist/app.css is up to date
+        shell: bash
+        env:
+          TAILWIND_URL: https://github.com/tailwindlabs/tailwindcss/releases/download/v4.3.5/tailwindcss-windows-x64.exe
+          TAILWIND_SHA256: 2803583268c53f4713e89943e211081fddb186c0a4a7d07b5c342c6ae853ec95
+        run: |
+          tw="$(cygpath -u "$RUNNER_TEMP")/tailwindcss.exe"
+          curl -sSfL -o "$tw" "$TAILWIND_URL"
+          test "$(sha256sum < "$tw" | cut -d' ' -f1)" = "$TAILWIND_SHA256" || { echo "tailwindcss.exe: SHA-256 mismatch"; exit 1; }
+          "$tw" -i ui/input.css -o ui/dist/app.css --minify
+          git diff --exit-code -- ui/dist/app.css
       # As release.yml builds them. RUSTFLAGS replaces .cargo/config.toml's
       # flags, so the static C runtime is asked for here again.
       - name: Release build of Taser, then Setup around it
