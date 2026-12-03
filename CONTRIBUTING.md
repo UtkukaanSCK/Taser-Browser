@@ -1,0 +1,96 @@
+# Contributing to Taser
+
+Thank you for helping. This page says what a change needs before it can be
+merged. The spec for what Taser does is in [docs/](docs/README.md); read the
+section for what you are changing first.
+
+## What you need
+
+Taser builds on Windows only: the crate does not compile for Linux.
+
+- Windows with the Microsoft Edge WebView2 Runtime (Windows 11 has it)
+- Rust stable, 1.90 or later, with `clippy`
+- Python 3, to regenerate `THIRD-PARTY-NOTICES.txt` after a dependency change
+- The Tailwind CSS v4.3.5 standalone CLI, only when you change the UI styles
+
+Build and run steps are in [docs/development.md](docs/development.md#build-and-run).
+
+## Checks
+
+CI (`.github/workflows/ci.yml`) runs these on Windows for every push and
+pull request, with `RUSTFLAGS=-D warnings`, so any warning fails the build:
+
+```sh
+cargo clippy --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --locked --features selftest
+cargo test --workspace --locked
+python -X utf8 build/make_notices.py
+git diff --exit-code -- THIRD-PARTY-NOTICES.txt
+```
+
+`--workspace` covers Taser and Setup (`installer/`, package `taser-setup`).
+Run them before you open a pull request.
+
+CI cannot run the in-app self-test: it needs a desktop and the network. Run
+it on Windows when your change touches behaviour, and say in the pull
+request whether you did:
+
+```sh
+XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
+# last line of selftest.log: DONE failures=0 checks=<n>
+```
+
+If you add or remove self-test checks, update `EXPECTED_CHECKS` in
+`src/selftest.rs`. A `--features selftest` build is for testing only and is
+never distributed. See [docs/development.md](docs/development.md#checks).
+
+## Generated files
+
+Never edit these by hand. Change the source and run the generator:
+
+| File | Source and generator |
+| --- | --- |
+| `ui/dist/app.css` | `ui/input.css`, Tailwind v4.3.5; a new JS file needs an `@source` line |
+| `assets/*.ico` | `assets/make_icon.py` |
+| `docs/media/*.svg` | `docs/media/make_media.py` |
+| `THIRD-PARTY-NOTICES.txt` | `build/make_notices.py`; rerun after any dependency change, CI checks it |
+
+## Pull requests
+
+1. Create a branch from `master`. Direct pushes to `master` will be blocked.
+2. Make the change, with its tests and the docs it affects. The spec pages
+   under `docs/` must stay exact.
+3. Open a pull request into `master` and fill in the template.
+4. It is merged once CI is green and a code owner has approved it.
+
+Keep a pull request to one change. Never invent timings or binary sizes,
+and never claim a manual checklist step was done if it was not.
+
+## Commit messages
+
+Match the existing history (`git log`):
+
+- Subject: imperative, plain English, says the user-visible behaviour. No
+  prefix tags, no trailing period. UI words appear as they are on screen.
+  For example: "Pick a site's permissions with buttons, not a dropdown".
+- Body, wrapped at about 72 characters: what was wrong or missing, why it
+  happened, and what it does now. Mention trade-offs and what moved in tests.
+- Self-test changes: "New steps N-M: … EXPECTED_CHECKS <n>."
+
+## Language
+
+Everything is in English: UI text, code, comments, docs and commit messages.
+
+## Security problems
+
+Do not open a public issue for a security problem. Follow
+[SECURITY.md](SECURITY.md) and report it privately.
+
+## AI-assisted contributions
+
+AI-assisted contributions are welcome, as long as you have run the checks
+above and understand every line you send. Taser itself is built this way:
+[CLAUDE.md](CLAUDE.md) holds the project rules an assistant follows, and
+`.claude/skills/` holds its task notes. Do not put model names in commits,
+code or docs. You are responsible for the change, whoever or whatever typed
+it.
