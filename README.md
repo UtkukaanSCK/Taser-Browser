@@ -27,8 +27,8 @@ SmartScreen may warn before it runs.
 <td width="33%" valign="top">
 
 ### ⚡ Small and quick
-One 1.84 MB executable (0.3.0), two crates for the window and the webview, no
-framework. The window is usable about 420 ms after the process starts.
+One 1.85 MB executable (0.3.0), two crates for the window and the webview, no
+framework. The window is usable about 350 ms after the process starts.
 </td>
 <td width="33%" valign="top">
 
@@ -87,7 +87,7 @@ and the "Open" button only works after a short pause.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/timing-dark.svg">
-  <img alt="Start-up to ui-ready: v0.1 308 ms, v0.2 362 ms, v0.3 421 ms; binary 0.68, 1.26 and 1.66 MB" src="docs/media/timing-light.svg" width="100%">
+  <img alt="Start-up to ui-ready, measured 2026-12-04: v0.1 299 ms, v0.2 332 ms, v0.3.0 349 ms; binary 0.68, 1.26 and 1.85 MB" src="docs/media/timing-light.svg" width="100%">
 </picture>
 
 ## Install
