@@ -262,7 +262,7 @@ pub fn ascii_host(url: &str) -> Cow<'_, str> {
 
 /// Shown in place of a non-ASCII host too long to be a real name. `.invalid`
 /// is reserved (RFC 2606): it is no site, whoever reads or submits it.
-const UNSHOWN_HOST: &str = "gecersiz-ad.invalid";
+const UNSHOWN_HOST: &str = "invalid-name.invalid";
 
 /// What the address box shows for a URL: an ASCII host (`ascii_host`), and no
 /// `user:password@`. Text before the `@` is not where the page comes from
@@ -1054,15 +1054,18 @@ mod tests {
     #[test]
     fn overlong_unicode_hosts_are_not_shown() {
         let label = "ü".repeat(64);
-        assert_eq!(ascii_host(&format!("https://{label}.example/a")), "https://gecersiz-ad.invalid/a");
+        assert_eq!(ascii_host(&format!("https://{label}.example/a")), "https://invalid-name.invalid/a");
         assert!(ascii_host(&format!("https://{}.example/", "ü".repeat(63))).starts_with("https://xn--"));
         let long = format!("https://{}.aaaa/", ["ü"; 83].join("."));
         assert_eq!(long.len(), "https://".len() + 253 + 1);
         assert!(ascii_host(&long).starts_with("https://xn--"), "253 bytes");
         let longer = format!("https://{}/x", ["ü"; 85].join("."));
         assert_eq!(longer.len(), "https://".len() + 254 + 2);
-        assert_eq!(ascii_host(&longer), "https://gecersiz-ad.invalid/x");
-        assert_eq!(display(&format!("https://user@{}:8080/x", "ü".repeat(5000))), "https://gecersiz-ad.invalid:8080/x");
+        assert_eq!(ascii_host(&longer), "https://invalid-name.invalid/x");
+        assert_eq!(
+            display(&format!("https://user@{}:8080/x", "ü".repeat(5000))),
+            "https://invalid-name.invalid:8080/x"
+        );
     }
 
     #[test]

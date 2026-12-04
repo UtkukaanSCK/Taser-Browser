@@ -775,7 +775,7 @@ pub fn refresh(app: &mut App) {
     }
 }
 
-/// "Tarama verilerini temizle": the history file, and the profile's cookies
+/// "Clear browsing data": the history file, and the profile's cookies
 /// and DOM storage plus the disk cache, not the extensions' own storage
 /// (see `native::clear_browsing_data`).
 pub fn clear_data(app: &mut App) {

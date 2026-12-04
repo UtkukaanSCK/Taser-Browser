@@ -1,6 +1,6 @@
 ---
 name: xb-commit-and-docs
-description: X-Browser's commit message style and which documentation must move with a change (spec sections in docs/, the README shortcuts table, Data files and Layout tables, known limits, manual checklists, design notes, media). Use when writing a commit message, preparing a PR, or finishing any feature or behaviour change.
+description: Taser's commit message style and which documentation must move with a change (spec sections in docs/, the README shortcuts table, Data files and Layout tables, known limits, manual checklists, design notes, media). Use when writing a commit message, preparing a PR, or finishing any feature or behaviour change.
 ---
 
 # Commits and docs

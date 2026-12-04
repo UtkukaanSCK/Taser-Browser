@@ -1,4 +1,4 @@
-# X-Browser
+# Taser
 
 A light desktop browser in Rust on the system WebView (WebView2), built with
 `wry` + `tao` only. **Windows-only**: the crate does not compile for Linux.
