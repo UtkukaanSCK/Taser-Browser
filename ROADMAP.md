@@ -113,7 +113,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - Dependabot opens grouped weekly pull requests for Cargo and GitHub Actions.
 
 **Candidate work:**
-- [ ] Add `deny.toml` and a `cargo-deny` step.
+- [x] Add `deny.toml` and a `cargo-deny` step.
 - [ ] Add `rust-toolchain.toml` and an MSRV job.
 - [ ] Add `.github/dependabot.yml` for `cargo` and `github-actions`, grouped and weekly so it does not flood the queue.
 
