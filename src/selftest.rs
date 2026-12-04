@@ -74,7 +74,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
     plant_extensions(profile);
 }
 
-/// When the first log line was written: the zero of the `+s` prefix.
+/// When the run started (set in `start`): the zero of the `+s` prefix.
 static LOG_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// Every line starts with the seconds since the run began (`+12.345s `), so
@@ -515,6 +515,8 @@ pub fn start(proxy: Proxy) {
     if reached_in_child("selftest") {
         return;
     }
+    // Zero of the log's `+s` prefix: the whole run, step 0's wait included.
+    LOG_START.get_or_init(std::time::Instant::now);
     let _ = std::fs::create_dir_all(dir());
     let _ = std::fs::remove_file(dir().join("selftest.log"));
     std::thread::spawn(move || {
