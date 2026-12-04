@@ -5,7 +5,7 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
-## [0.3.1] - 2026-12-04
+## [0.3.1] - 2026-12-05
 
 ### Added
 
@@ -21,6 +21,14 @@ version's section into its GitHub release.
   they needed `VCRUNTIME140.dll` from the Visual C++ Redistributable, which
   a clean Windows does not have, and Windows does not start an exe whose
   DLL is missing. `taser.exe` is 119,808 bytes larger.
+- A host name too long to show reads `invalid-name.invalid`, the last
+  Turkish text left in the interface (it was `gecersiz-ad.invalid`).
+
+### Changed
+
+- `url` 2.5.9 and `cookie` 0.18.3, for RUSTSEC-2026-0592 and
+  RUSTSEC-2026-0594. Neither reached Taser: it never calls
+  `Url::origin()`, and does not use private cookies or `fork`.
 
 ### Security
 
