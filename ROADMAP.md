@@ -57,7 +57,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - The README shows at least one screenshot of the real window.
 
 **Candidate work:**
-- [ ] Fix the docs drift above in one pull request: the 1.84 MB size in the README against 1,656,832 B in the timing table, the old project name wherever it remains, the two Turkish strings.
+- [x] Fix the docs drift above in one pull request: the 1.84 MB size in the README against 1,656,832 B in the timing table, the old project name wherever it remains, the two Turkish strings.
 - [ ] Add light and dark screenshots of the main window, with tabs and the overlay open.
 - [ ] Create a label set (`docs`, `security`, `good first issue`, `roadmap`, next to the existing `bug` and `enhancement`) and open one issue per unchecked task on this page.
 

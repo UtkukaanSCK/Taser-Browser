@@ -58,7 +58,7 @@ def banner(t):
     W, H = 1200, 420
     # Browser mock on the right.
     mx, my, mw, mh = 640, 62, 500, 300
-    chips = ["Rust", "WebView2", "1.66 MB", "MIT"]
+    chips = ["Rust", "WebView2", "1.85 MB", "MIT"]
     chip_svg, cx = [], 64
     for i, label in enumerate(chips):
         w = 18 + len(label) * 9.6
@@ -166,10 +166,10 @@ text{{font-family:{SANS}}}
 
 def timing(t):
     """ui-ready and binary size per release, from docs/development.md "Startup timing"."""
-    rows = [  # label, ui-ready ms, binary bytes
-        ("v0.1", 308, 684_544),
-        ("v0.2", 362, 1_260_032),
-        ("v0.3", 421, 1_656_832),
+    rows = [  # label, ui-ready ms, binary bytes: the 2026-12-04 rows, one session
+        ("v0.1", 299, 684_544),
+        ("v0.2", 332, 1_260_032),
+        ("v0.3.0", 349, 1_851_392),
     ]
     W, H = 1200, 300
     x0, bw_max, ms_max = 150, 380, 500
@@ -199,7 +199,7 @@ text{{font-family:{SANS}}}
 @keyframes fade{{from{{opacity:0}}to{{opacity:1}}}}
 {REDUCED}
 """
-    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Start-up to ui-ready: v0.1 308 ms, v0.2 362 ms, v0.3 421 ms. Binary: 0.68, 1.26 and 1.66 MB.">
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-label="Start-up to ui-ready: v0.1 299 ms, v0.2 332 ms, v0.3.0 349 ms. Binary: 0.68, 1.26 and 1.85 MB.">
 <style>{css}</style>
 <defs>
 <linearGradient id="ga" x1="0" x2="1"><stop offset="0" stop-color="{t["accent"]}"/><stop offset="1" stop-color="{t["accent2"]}"/></linearGradient>
@@ -211,7 +211,7 @@ text{{font-family:{SANS}}}
 <text x="{s0}" y="56" font-size="20" font-weight="700" fill="{t["ink"]}">Release binary</text>
 <text x="{s0}" y="80" font-size="14" fill="{t["muted"]}">size of target/release/taser.exe</text>
 {"".join(out)}
-<text x="{x0}" y="{H - 18}" font-size="13" fill="{t["faint"]}">Release builds, scratch profile, one blank tab. v0.1 and v0.2 measured 2026-11-17, v0.3 2026-11-19. Method and every row: docs/development.md "Startup timing".</text>
+<text x="{x0}" y="{H - 18}" font-size="13" fill="{t["faint"]}">Release builds, scratch profile, one blank tab. Measured 2026-12-04 in one session, alternating; v0.3.0 is the released exe. Method and every row: docs/development.md "Startup timing".</text>
 </svg>
 """
 

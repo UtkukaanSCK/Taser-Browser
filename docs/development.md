@@ -158,6 +158,11 @@ blank tab, median (ms since process creation):
 | v0.3 final (75bb7c8), blank profile | 1,656,832 B | 54 | 306 | 421 | 421 |
 | v0.2 final (ce8fd15), 2026-11-19, second session | 1,260,032 B | 57 | 307 | 385 | 390 |
 | v0.3 final (75bb7c8), uBOL installed | 1,656,832 B | 59 | 291 | 428 | 430 |
+| v0.1 (33b478e), 2026-12-04 | 684,544 B | 49 | 267 | 293 | 299 |
+| v0.2 final (ce8fd15), 2026-12-04 | 1,260,032 B | 56 | 275 | 331 | 332 |
+| 0.3.0 release (e244b8a), 2026-12-04 | 1,851,392 B | 58 | 273 | 349 | 349 |
+| 0.3.0 release (e244b8a), 2026-12-04, second session | 1,851,392 B | 56 | 266 | 343 | 344 |
+| static C runtime (9e7a83f), 2026-12-04, second session | 1,964,544 B | 56 | 269 | 342 | 343 |
 
 The first three rows were measured in one session on 2026-11-17 (absolute
 numbers move with machine load: the same builds measured 50–60 ms slower on
@@ -177,6 +182,18 @@ closes the app at ui-ready, before the first-run uBOL download starts, so the
 blank-profile row has no extension; the uBOL row's profile was filled by one
 ordinary start beforehand. The binary is 397 KB larger (CRX3 and manifest
 handling, the Web Store and update code, the Extensions page and popups).
+
+The 2026-12-04 rows were measured on WebView2 Runtime 158.0.4370.45, the
+first three alternating in one session, the last two alternating in another;
+the chart in the README is drawn from the first three. The 0.3.0 row is the
+`taser.exe` inside the released `taser-setup.exe` (built by the release
+workflow); v0.1 and v0.2 were rebuilt from their commits and came out the
+same size as above. Against v0.2, 0.3.0 is +17 ms to ui-ready, again in
+creating the first content tab (56 ms in v0.2, 76 ms in 0.3.0). Linking the
+C runtime in (`+crt-static`) costs nothing measurable at start-up; built on
+the same PC from the same code, it adds 119,808 bytes (1,844,736 →
+1,964,544 B; the release workflow's runner builds 0.3.0 6,656 bytes larger
+than this PC does).
 
 ## Icon
 
