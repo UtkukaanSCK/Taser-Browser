@@ -5,6 +5,8 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-04
+
 ### Added
 
 - Each release carries a signed provenance attestation for
