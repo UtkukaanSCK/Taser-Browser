@@ -29,7 +29,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 
 **Candidate work:**
 - [x] In one pull request: split `release.yml` into a build job (`contents: read`, `persist-credentials: false`) and a release job that only uploads, and add `actions/attest-build-provenance` for `taser-setup.exe` and `taser.exe`.
-- [ ] Turn on private vulnerability reporting in the repository settings (a setting, not a pull request).
+- [x] Turn on private vulnerability reporting in the repository settings (a setting, not a pull request).
 - [x] Start `cmd` by its full system path in `installer/src/uninstall.rs`.
 - [x] Check Setup's imports with `dumpbin /imports` for DLL search-order planting from the Downloads folder; if it applies, link with `/DEPENDENTLOADFLAG:0x800` and call `SetDefaultDllDirectories`.
 
@@ -59,7 +59,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 **Candidate work:**
 - [x] Fix the docs drift above in one pull request: the 1.84 MB size in the README against 1,656,832 B in the timing table, the old project name wherever it remains, the two Turkish strings.
 - [ ] Add light and dark screenshots of the main window, with tabs and the overlay open.
-- [ ] Create a label set (`docs`, `security`, `good first issue`, `roadmap`, next to the existing `bug` and `enhancement`) and open one issue per unchecked task on this page.
+- [x] Create a label set (`security`, `good first issue`, `roadmap`, with GitHub's `documentation` for docs, next to the existing `bug` and `enhancement`) and open one issue per unchecked task on this page (#12 to #36).
 
 ## Next (0.4)
 
