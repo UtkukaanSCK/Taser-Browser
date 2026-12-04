@@ -1,0 +1,28 @@
+# cargo-deny: run by CI (`cargo deny check`) on every pull request.
+# Only the Windows target is checked, since Taser builds for nothing else.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+all-features = true
+
+# Known vulnerabilities, unmaintained and yanked crates, from the RustSec
+# advisory database.
+[advisories]
+yanked = "deny"
+ignore = []
+
+# Every crate's licence must allow MIT-licensed redistribution in a binary.
+# THIRD-PARTY-NOTICES.txt carries their texts (build/make_notices.py).
+[licenses]
+allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+# Crates come from crates.io only.
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

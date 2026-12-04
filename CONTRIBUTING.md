@@ -22,6 +22,7 @@ pull request, with `RUSTFLAGS=-D warnings`, so any warning fails the build:
 
 ```sh
 cargo fmt --all --check
+cargo deny --locked check
 cargo clippy --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --locked --features selftest
 cargo test --workspace --locked
