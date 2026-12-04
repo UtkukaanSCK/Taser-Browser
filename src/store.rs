@@ -151,7 +151,7 @@ fn read_file<T: Stored>(path: &Path) -> Read<T> {
 
 /// Moves an unreadable file out of the way, keeping it for inspection.
 fn set_aside(path: &Path, why: &str) {
-    eprintln!("taser: {} is unreadable ({why}); moved to .corrupt", path.display());
+    log!("{} is unreadable ({why}); moved to .corrupt", path.display());
     let _ = std::fs::rename(path, sibling(path, ".corrupt"));
 }
 
@@ -189,7 +189,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<
     if backup && let Ok(old) = std::fs::read(path) {
         let tmp = sibling(path, ".bak.tmp");
         if let Err(e) = write_synced(&tmp, &old).and_then(|()| rename_retry(&tmp, &sibling(path, ".bak"))) {
-            eprintln!("taser: cannot back up {}: {e}; saving anyway", path.display());
+            log!("cannot back up {}: {e}; saving anyway", path.display());
             let _ = std::fs::remove_file(&tmp);
         }
     }
@@ -307,12 +307,12 @@ impl<T: Stored> Store<T> {
         let bytes = match serde_json::to_vec(&Versioned { v: VERSION, data: value }) {
             Ok(b) => b,
             Err(e) => {
-                eprintln!("taser: cannot encode {}: {e}", T::NAME);
+                log!("cannot encode {}: {e}", T::NAME);
                 return None;
             }
         };
         if bytes.len() as u64 > T::MAX_BYTES {
-            eprintln!("taser: {} would be {} bytes; not written", T::NAME, bytes.len());
+            log!("{} would be {} bytes; not written", T::NAME, bytes.len());
             return None;
         }
         // Against the last queued bytes, not the last written: reverting to
@@ -353,7 +353,7 @@ impl<T: Stored> Store<T> {
 
 fn write_or_log(path: &Path, bytes: &[u8], state: &Shared) {
     if let Err(e) = write_tracked(path, bytes, state) {
-        eprintln!("taser: cannot write {}: {e}", path.display());
+        log!("cannot write {}: {e}", path.display());
     }
 }
 

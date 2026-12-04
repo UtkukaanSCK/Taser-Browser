@@ -231,7 +231,7 @@ fn is_reparse_point(_: &std::fs::Metadata) -> bool {
 /// a plain folder. Returns how many were deleted.
 pub fn sweep(root: &Path) -> usize {
     if !is_plain_folder(root) {
-        eprintln!("taser: {} is a link or cannot be read; not cleaned up", root.display());
+        log!("{} is a link or cannot be read; not cleaned up", root.display());
         return 0;
     }
     fn sweep_level(dir: &Path, deeper: bool) -> usize {
@@ -248,7 +248,7 @@ pub fn sweep(root: &Path) -> usize {
                 let gone = if kind.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
                 match gone {
                     Ok(()) => n += 1,
-                    Err(err) => eprintln!("taser: cannot delete {}: {err}", path.display()),
+                    Err(err) => log!("cannot delete {}: {err}", path.display()),
                 }
             } else if deeper && kind.is_dir() {
                 n += sweep_level(&path, false);
@@ -490,7 +490,7 @@ impl Extensions {
         let root = dir.join(DIR);
         let swept = sweep(&root);
         if swept > 0 {
-            eprintln!("taser: deleted {swept} unfinished extension folder(s)");
+            log!("deleted {swept} unfinished extension folder(s)");
         }
         let mut x = Self { store: Some(store), file, root: Some(root), ..Self::default() };
         x.finish_removals();
@@ -514,7 +514,7 @@ impl Extensions {
             match delete_folder(root, &path) {
                 Ok(()) => false,
                 Err(err) => {
-                    eprintln!("taser: extension {}: {err}", e.id);
+                    log!("extension {}: {err}", e.id);
                     true
                 }
             }
@@ -730,7 +730,7 @@ impl Extensions {
 
     fn finish(&mut self, op: Op, result: Result<String, String>) {
         if let Err(e) = &result {
-            eprintln!("taser: extension operation failed: {e}");
+            log!("extension operation failed: {e}");
         }
         if op == 0 {
             return; // internal (the reconcile)
@@ -770,8 +770,8 @@ fn undo_add(app: &App, id: &str) {
     let Some(view) = content_view(app) else { return };
     let owned = id.to_owned();
     native::remove_extension(view, id, move |r| match r {
-        Ok(_) => eprintln!("taser: extension {owned} taken out again"),
-        Err(e) => eprintln!("taser: extension {owned} could not be taken out again: {e}"),
+        Ok(_) => log!("extension {owned} taken out again"),
+        Err(e) => log!("extension {owned} could not be taken out again: {e}"),
     });
 }
 
@@ -925,7 +925,7 @@ pub fn on_event(app: &mut App, ev: Event) {
     }
     match ev {
         Event::Listed(Err(e)) => {
-            eprintln!("taser: cannot list extensions: {e}");
+            log!("cannot list extensions: {e}");
             app.extensions.reconcile = Reconcile::Done;
             crate::firstrun::on_reconcile_done(app);
         }
@@ -939,7 +939,7 @@ pub fn on_event(app: &mut App, ev: Event) {
                 }
             }
             if !p.drop.is_empty() {
-                eprintln!("taser: {} extension(s) without a folder of Taser's were forgotten", p.drop.len());
+                log!("{} extension(s) without a folder of Taser's were forgotten", p.drop.len());
                 x.file.items.retain(|e| !p.drop.contains(&e.id));
             }
             x.save();
@@ -954,7 +954,7 @@ pub fn on_event(app: &mut App, ev: Event) {
             }
             // The Extensions page lists them; the user may turn them on there.
             for id in unknown_on {
-                eprintln!("taser: extension {id} was not installed by Taser; turned off");
+                log!("extension {id} was not installed by Taser; turned off");
                 set_enabled_as(app, 0, &id, false);
             }
             crate::firstrun::on_reconcile_done(app);
@@ -962,7 +962,7 @@ pub fn on_event(app: &mut App, ev: Event) {
         Event::Added { op, result: Err(e), .. } => app.extensions.finish(op, Err(e)),
         Event::Added { op, dir, source, enabled, manifest, expect, result: Ok(info) } => {
             if manifest.key_id.as_ref().is_some_and(|k| *k != info.id) {
-                eprintln!("taser: extension id {} differs from its manifest key's", info.id);
+                log!("extension id {} differs from its manifest key's", info.id);
             }
             let now = crate::history::now_secs();
             match app.extensions.record_added(&info, dir, source, manifest, expect.as_ref(), now) {

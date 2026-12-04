@@ -460,7 +460,7 @@ impl State {
         let mut store = Store::<Settings>::new(dir);
         let loaded = store.load();
         if loaded.source == store::Source::Backup {
-            eprintln!("taser: {} restored from its backup", Settings::NAME);
+            log!("{} restored from its backup", Settings::NAME);
         }
         set_engine(loaded.value.engine);
         set_appearance(loaded.value.appearance);
@@ -515,7 +515,7 @@ fn apply_tracking(app: &mut App) -> bool {
     let ok = crate::native::set_tracking(v, level);
     app.settings.tracking_pending = false;
     if !ok {
-        eprintln!("taser: tracking prevention level not set");
+        log!("tracking prevention level not set");
     }
     ok
 }
@@ -537,7 +537,7 @@ fn apply_appearance(app: &mut App) -> bool {
         ok &= give_appearance(v);
     }
     if !ok {
-        eprintln!("taser: appearance not set");
+        log!("appearance not set");
     }
     ok
 }

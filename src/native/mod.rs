@@ -275,7 +275,7 @@ mod imp {
                 })
         };
         if let Err(e) = started {
-            eprintln!("taser: cannot clear browsing data: {e}");
+            log!("cannot clear browsing data: {e}");
             if let Some(done) = done.take() {
                 done(false);
             }

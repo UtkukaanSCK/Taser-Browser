@@ -23,6 +23,10 @@ Under "Browsing data", "Clear browsing data on exit" (off by
 default) clears history, cookies and site data, and the cache at each quit,
 or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
+Taser keeps a log, `taser.log`, in its profile folder (see
+["Data files"](features.md#data-files)). It stays on the computer: Taser
+never uploads it or sends it anywhere. Deleting it loses nothing.
+
 Known limits, left as they are:
 
 - A rewritten load (stripped or upgraded) is started again as a plain GET: a

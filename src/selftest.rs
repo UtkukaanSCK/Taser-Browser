@@ -71,6 +71,9 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
         }
     }
+    for name in [crate::log::FILE_NAME, crate::log::OLD_NAME] {
+        let _ = std::fs::remove_file(profile.join(name));
+    }
     plant_extensions(profile);
 }
 

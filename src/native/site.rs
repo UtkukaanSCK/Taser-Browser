@@ -51,7 +51,7 @@ mod imp {
             )))
         });
         if let Err(e) = started {
-            eprintln!("taser: cannot list site permissions: {e}");
+            log!("cannot list site permissions: {e}");
             if let Some(done) = cell.take() {
                 done(None);
             }
@@ -96,7 +96,7 @@ mod imp {
             )
         });
         if let Err(e) = started {
-            eprintln!("taser: cannot set a site permission: {e}");
+            log!("cannot set a site permission: {e}");
             if let Some(done) = cell.take() {
                 done(false);
             }
@@ -121,7 +121,7 @@ mod imp {
             )
         };
         if let Err(e) = started {
-            eprintln!("taser: cannot clear site data: {e}");
+            log!("cannot clear site data: {e}");
             if let Some(done) = cell.take() {
                 done(false);
             }

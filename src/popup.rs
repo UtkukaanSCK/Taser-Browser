@@ -211,7 +211,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     let view = match builder.build_as_child(&app.window) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("taser: cannot create the extension popup: {e}");
+            log!("cannot create the extension popup: {e}");
             app.focus_after_switch();
             return;
         }
@@ -225,7 +225,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
         && native::attach_popup_events(&view, generation, app.proxy()).is_ok()
         && view.load_url(&url).is_ok();
     if !ready {
-        eprintln!("taser: cannot set up the extension popup");
+        log!("cannot set up the extension popup");
         app.focus_after_switch();
         return;
     }
@@ -257,7 +257,7 @@ fn start_measuring(proxy: native::Proxy, generation: u32) -> Arc<AtomicBool> {
         }
     });
     if let Err(e) = spawned {
-        eprintln!("taser: cannot measure the extension popup: {e}");
+        log!("cannot measure the extension popup: {e}");
     }
     alive
 }

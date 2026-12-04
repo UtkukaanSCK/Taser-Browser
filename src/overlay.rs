@@ -284,7 +284,7 @@ fn ensure_view(app: &mut App) -> bool {
     let view = match built {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("taser: cannot create the overlay: {e}");
+            log!("cannot create the overlay: {e}");
             return false;
         }
     };

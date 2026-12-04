@@ -394,7 +394,7 @@ impl App {
                 if let Err(e) =
                     native::attach_privacy(view, id).and_then(|()| native::apply_gpc(view, id, self.settings.value.gpc))
                 {
-                    eprintln!("taser: tab {id}: no Global Privacy Control: {e}");
+                    log!("tab {id}: no Global Privacy Control: {e}");
                 }
             }
             view.load_url(url)
@@ -490,7 +490,7 @@ impl App {
             && self.view(id).is_none()
             && let Err(e) = self.create_view(id)
         {
-            eprintln!("taser: cannot create the webview of tab {id}: {e}");
+            log!("cannot create the webview of tab {id}: {e}");
             if let Some(t) = self.tabs.get_mut(id) {
                 t.loading = false;
             }
@@ -1016,7 +1016,7 @@ impl App {
     /// active tab, shows and focuses it. On failure the tab stays as it was.
     fn revive(&mut self, id: TabId) {
         if let Err(e) = self.create_view(id) {
-            eprintln!("taser: cannot create the webview of tab {id}: {e}");
+            log!("cannot create the webview of tab {id}: {e}");
             self.dirty = true;
             return;
         }

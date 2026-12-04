@@ -99,7 +99,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - The bug report template asks for that file and says where it is.
 
 **Candidate work:**
-- [ ] Write log lines to a size-capped file in `%LOCALAPPDATA%\Taser` as well as stderr.
+- [x] Write log lines to a size-capped file in `%LOCALAPPDATA%\Taser` as well as stderr.
 - [ ] Add a panic hook that writes the message and location before `panic = "abort"` ends the process.
 - [ ] Keep URLs and page titles out of the log by default.
 

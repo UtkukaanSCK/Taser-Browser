@@ -127,7 +127,7 @@ mod imp {
                 true
             }
             Err(e) => {
-                eprintln!("taser: cannot start find: {e}");
+                log!("cannot start find: {e}");
                 false
             }
         }

@@ -5,6 +5,13 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- Taser writes its log to `taser.log` in its profile folder
+  (`%LOCALAPPDATA%\Taser`) as well as to stderr, one line per event with
+  the time in UTC. At 512 KiB the file is renamed to `taser.old.log`, so
+  the two together stay near 1 MiB. The log is never uploaded.
+
 ## [0.3.1] - 2026-12-04
 
 ### Added

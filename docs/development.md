@@ -223,6 +223,7 @@ The README's banner and timing chart, and the architecture picture under
 | Path | Purpose |
 | --- | --- |
 | `src/main.rs` | window, event loop |
+| `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder |
 | `src/app.rs` | owns all state; webview creation, layout, IPC handling |
 | `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
