@@ -121,6 +121,11 @@ The self-test keeps its saved session and window place in
 real `%LOCALAPPDATA%\Taser`, and its single-instance names follow that
 folder, so it runs alongside a normal Taser.
 
+With `XB_SELFTEST_PANIC=1` as well, a self-test build panics on purpose
+right after the log starts, before any window: its line must appear in
+`<XB_SELFTEST_DIR>\profile\taser.log` (see `docs/v0.4-manual-checklist.md`
+"Logs").
+
 A run passes only with `failures=0`. `n` is the number of PASS lines; if it
 differs from `EXPECTED_CHECKS` in `src/selftest.rs` (a check was skipped, e.g.
 a script callback never came back), an `all-expected-checks-ran` FAIL is

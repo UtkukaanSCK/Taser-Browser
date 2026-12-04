@@ -15,6 +15,12 @@ version's section into its GitHub release.
   user folder `%USERPROFILE%`, and no page title, typed text, bookmark or
   history entry is logged, including from a profile file that cannot be
   read.
+- A crash leaves its place in the code and its message in `taser.log`
+  before Taser ends, and the bug report form asks for that file. The file
+  copy of every line, the crash line included, is hidden as above; stderr
+  shows the crash as Rust prints it. A crash message can be any text, and
+  only its addresses and user folder are hidden: read the file before
+  attaching it.
 
 ## [0.3.1] - 2026-12-04
 

@@ -4,12 +4,16 @@
 //! - One line per call: `YYYY-MM-DD HH:MM:SSZ <message>` (UTC) in the file,
 //!   `taser: <message>` on stderr. The message is cut to `MAX_LINE` bytes and
 //!   its line breaks and other control characters become spaces.
-//! - Every line is passed through `redact` first, for the file and stderr
-//!   alike: addresses become `<url>` and the user's folder `%USERPROFILE%`
+//! - Every `log!` line is passed through `redact` first, for the file and
+//!   stderr alike, and so is the file copy of a panic's line (stderr shows a
+//!   panic as Rust prints it): addresses become `<url>` and the user's
+//!   folder `%USERPROFILE%`
 //!   (also in its short 8.3 form; a local app data folder outside it
 //!   becomes `%LOCALAPPDATA%`).
 //!   Page titles cannot be recognised, so no call site passes one (nor typed
 //!   text, a bookmark or a history entry). There is no switch to turn it off.
+//!   A panic's message is arbitrary text: only its addresses and folders are
+//!   hidden.
 //! - The file is opened, appended to and closed for every line, under one
 //!   lock in this process, so threads do not mix their lines and no handle
 //!   stays open (a second start or the self-test may add to or delete it).
@@ -19,6 +23,9 @@
 //!   this process's only: if two processes on one profile rotate at the same
 //!   moment, one old file can be lost. That is accepted.
 //! - Nothing here panics or logs its own failures.
+//! - `install_panic_hook` writes a panic's place, thread and message to the
+//!   file, redacted, before Rust's own hook prints it to stderr and
+//!   `panic = "abort"` ends a release build.
 //!
 //! Without `init` (unit tests, no profile folder) only stderr is written.
 
@@ -65,7 +72,9 @@ pub fn init(dir: Option<&Path>) {
     // First run: the profile folder may not exist yet. If it cannot be
     // made, the appends fail and the lines go to stderr only.
     let _ = std::fs::create_dir_all(dir);
-    // Read the folders to hide now, not first in a panic.
+    // Read the folders to hide now, before `FILE` is set: the panic hook
+    // only reads them once they are there, so a panic while they are first
+    // read (here) cannot re-enter that read and hang.
     let _ = folders();
     if FILE.set(dir.join(FILE_NAME)).is_ok() {
         write(&format!("Taser {} started (pid {})", env!("CARGO_PKG_VERSION"), std::process::id()));
@@ -106,6 +115,47 @@ fn write_to(path: Option<&Path>, secs: u64, line: &str) {
     let _ = append(path, &file_line(secs, line), MAX_FILE);
 }
 
+/// Writes every panic, redacted, to the log file, then runs the hook in
+/// place before (Rust's own: it prints the panic to stderr as it is, with
+/// `RUST_BACKTRACE` honoured). Call it once, right after `init`.
+pub fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // The file first. Should `write_panic` itself panic, Rust stops
+        // with "panicked while processing panic" and `previous` never runs.
+        write_panic(info);
+        previous(info);
+    }));
+}
+
+/// `panic at <file>:<line>:<col> in thread <name>: <message>`.
+fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let place = info.location().map_or_else(|| "an unknown place".to_string(), |l| l.to_string());
+    let thread = std::thread::current();
+    let payload = info.payload();
+    let message = payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("(no message)");
+    format!("panic at {place} in thread {}: {message}", thread.name().unwrap_or("(unnamed)"))
+}
+
+/// Appends a panic's line, redacted, to the log file at once (nothing
+/// without `init`). The lock is taken only if it is free and sound: the
+/// panic may have come from inside `log!`, on this very thread, and must not
+/// wait for itself. If another thread holds it while rotating the file, the
+/// line can be lost; that is accepted.
+fn write_panic(info: &std::panic::PanicHookInfo<'_>) {
+    let Some(path) = FILE.get() else { return };
+    // Never `folders()` here: `init` has read them before setting `FILE`,
+    // and a first read from a panic could re-enter one the panic cut short.
+    let folders = FOLDERS.get().map_or(&[][..], Vec::as_slice);
+    let line = format_line(&panic_message(info), folders);
+    let _held = LOCK.try_lock().ok();
+    let _ = append(path, &file_line(now_secs(), &line), MAX_FILE);
+}
+
 /// `message` cut to `MAX_LINE` bytes, with line breaks and other control
 /// characters as spaces.
 fn one_line(message: &str) -> String {
@@ -119,9 +169,11 @@ fn one_line(message: &str) -> String {
 /// A folder `redact` hides, and what it puts in its place.
 type Folder = (String, &'static str);
 
-/// The folders to hide, read once.
+/// The folders to hide, read once by `folders()`.
+static FOLDERS: OnceLock<Vec<Folder>> = OnceLock::new();
+
+/// The folders to hide, read on the first call.
 fn folders() -> &'static [Folder] {
-    static FOLDERS: OnceLock<Vec<Folder>> = OnceLock::new();
     FOLDERS.get_or_init(|| {
         let var = |name| std::env::var(name).ok();
         known_folders(var("USERPROFILE"), var("LOCALAPPDATA"), short_path)
@@ -644,5 +696,148 @@ mod tests {
     fn without_init_nothing_is_written_to_a_file() {
         write("a line for stderr only");
         assert!(FILE.get().is_none());
+    }
+
+    /// The folder the panicking child process logs to.
+    const PANIC_CHILD_DIR: &str = "XB_TEST_PANIC_CHILD_DIR";
+    /// How the child panics: `text` (the default), `number`, `static`,
+    /// `locked`, `poisoned` or `before-init`.
+    const PANIC_CHILD_KIND: &str = "XB_TEST_PANIC_CHILD_KIND";
+    /// A child that has not ended by then is taken as hung.
+    const PANIC_CHILD_DEADLINE: std::time::Duration = std::time::Duration::from_secs(20);
+
+    /// Run only by the panic tests below, as a child process (so the panic
+    /// hook is never changed in the process running the other tests): it
+    /// sets up the log as `main` does, then panics.
+    #[test]
+    #[ignore = "a child process of the panic tests below"]
+    fn panicking_child() {
+        let Some(dir) = std::env::var_os(PANIC_CHILD_DIR) else { return };
+        let kind = std::env::var(PANIC_CHILD_KIND).unwrap_or_default();
+        if kind != "before-init" {
+            init(Some(Path::new(&dir)));
+        }
+        install_panic_hook();
+        match kind.as_str() {
+            "number" => std::panic::panic_any(7_u32),
+            // A `&'static str` payload, not a `String`.
+            "static" => panic!("child gave up"),
+            // As if `log!` itself panicked: this thread holds the lock.
+            "locked" => {
+                let _held = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+                panic!("child gave up while logging");
+            }
+            "poisoned" => {
+                let _ = std::panic::catch_unwind(|| {
+                    let _held = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+                    panic!("first, under the lock");
+                });
+                panic!("second, after the lock was poisoned: {}", LOCK.is_poisoned());
+            }
+            _ => panic!("child gave up on {}", "https://secret.example/page"),
+        }
+    }
+
+    /// What a panicking child left.
+    struct Child {
+        failed: bool,
+        log: Option<String>,
+        stderr: String,
+    }
+
+    impl Child {
+        /// The log's lines after its "started" line.
+        fn panics(&self) -> Vec<&str> {
+            let log = self.log.as_deref().expect("the child wrote a log");
+            let mut lines = log.lines();
+            assert!(lines.next().is_some_and(|l| l.contains(" Taser ") && l.contains(" started (pid ")), "{log}");
+            lines.collect()
+        }
+    }
+
+    /// Runs `panicking_child` as `kind`; fails if it does not end in time.
+    fn panic_in_a_child(name: &str, kind: &str) -> Child {
+        let dir = temp_dir(name);
+        let stderr_path = dir.join("stderr.txt");
+        let stderr = std::fs::File::create(&stderr_path).expect("a file for the child's stderr");
+        let exe = std::env::current_exe().expect("the test binary's path");
+        let mut child = std::process::Command::new(exe)
+            // `--nocapture`: else the test harness takes Rust's own panic
+            // output, and it never reaches the child's stderr.
+            .args(["log::tests::panicking_child", "--exact", "--ignored", "--test-threads=1", "--nocapture"])
+            .env(PANIC_CHILD_DIR, &dir)
+            .env(PANIC_CHILD_KIND, kind)
+            .stdout(std::process::Stdio::null())
+            .stderr(stderr)
+            .spawn()
+            .expect("the test binary starts again");
+        let deadline = std::time::Instant::now() + PANIC_CHILD_DEADLINE;
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("the child can be waited for") {
+                break Some(status);
+            }
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let log = std::fs::read_to_string(dir.join(FILE_NAME)).ok();
+        let stderr = std::fs::read_to_string(&stderr_path).unwrap_or_default();
+        // Gone before any assertion can stop the test.
+        let _ = std::fs::remove_dir_all(&dir);
+        let status = status.unwrap_or_else(|| panic!("the {kind} child hung for {PANIC_CHILD_DEADLINE:?}"));
+        Child { failed: !status.success(), log, stderr }
+    }
+
+    #[test]
+    fn a_panic_is_logged_before_the_process_ends() {
+        let child = panic_in_a_child("log-panic-text", "text");
+        assert!(child.failed);
+        let panics = child.panics();
+        assert_eq!(panics.len(), 1, "{panics:?}");
+        let panic = panics[0];
+        assert!(panic.contains(" panic at src") && panic.contains("log.rs:"), "{panic}");
+        assert!(panic.contains(" in thread "), "{panic}");
+        assert!(panic.ends_with(": child gave up on <url>"), "{panic}");
+        assert!(!child.log.as_deref().unwrap_or_default().contains("secret"));
+        // Rust's own hook still ran after ours, and printed to stderr.
+        assert!(child.stderr.contains("panicked at"), "{}", child.stderr);
+    }
+
+    #[test]
+    fn a_panic_without_a_text_message_says_so() {
+        let child = panic_in_a_child("log-panic-number", "number");
+        let panics = child.panics();
+        assert_eq!(panics.len(), 1, "{panics:?}");
+        assert!(panics[0].contains(" panic at src") && panics[0].ends_with(": (no message)"), "{panics:?}");
+        let child = panic_in_a_child("log-panic-static", "static");
+        let panics = child.panics();
+        assert_eq!(panics.len(), 1, "{panics:?}");
+        assert!(panics[0].ends_with(": child gave up"), "{panics:?}");
+    }
+
+    #[test]
+    fn a_panic_while_the_log_is_locked_or_poisoned_is_still_logged() {
+        let child = panic_in_a_child("log-panic-locked", "locked");
+        assert!(child.failed);
+        let panics = child.panics();
+        assert_eq!(panics.len(), 1, "{panics:?}");
+        assert!(panics[0].ends_with(": child gave up while logging"), "{panics:?}");
+        let child = panic_in_a_child("log-panic-poisoned", "poisoned");
+        assert!(child.failed);
+        let panics = child.panics();
+        assert_eq!(panics.len(), 2, "{panics:?}");
+        assert!(panics[0].ends_with(": first, under the lock"), "{panics:?}");
+        assert!(panics[1].ends_with(": second, after the lock was poisoned: true"), "{panics:?}");
+    }
+
+    #[test]
+    fn a_panic_before_init_writes_no_file_and_does_not_hang() {
+        let child = panic_in_a_child("log-panic-early", "before-init");
+        assert!(child.failed);
+        assert!(child.log.is_none());
+        assert!(child.stderr.contains("panicked at"), "{}", child.stderr);
     }
 }

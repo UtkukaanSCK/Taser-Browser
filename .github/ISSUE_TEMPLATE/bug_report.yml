@@ -38,6 +38,15 @@ body:
     validations:
       required: true
   - type: textarea
+    id: log
+    attributes:
+      label: Log file
+      description: |
+        If Taser crashed or misbehaved, attach `%LOCALAPPDATA%\Taser\taser.log` (and `taser.old.log` if it is there; a profile from before the rename is in `%LOCALAPPDATA%\X-Browser`). Paste the folder into the Explorer address bar to open it. Taser never uploads the log. Addresses and your user folder's path (which holds your user name) are left out of it, but read it before you attach it.
+      placeholder: Drag the file here, or paste the lines around the problem.
+    validations:
+      required: false
+  - type: textarea
     id: extra
     attributes:
       label: Anything else

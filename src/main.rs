@@ -52,6 +52,13 @@ use tao::window::WindowBuilder;
 fn main() {
     let dir = store::data_dir();
     log::init(dir.as_deref());
+    log::install_panic_hook();
+    // For the manual checklist: a forced panic before any window, whose line
+    // (with the address hidden) must land in the self-test profile's log.
+    #[cfg(feature = "selftest")]
+    if std::env::var_os("XB_SELFTEST_PANIC").is_some_and(|v| v == "1") {
+        panic!("forced by XB_SELFTEST_PANIC=1 (https://example.com/must-not-appear)");
+    }
     // The first argument: an address to open (as typed in the address bar).
     let arg = std::env::args_os().nth(1).and_then(|a| a.into_string().ok());
     // A second start hands its address to the running instance and exits.

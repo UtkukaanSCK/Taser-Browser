@@ -100,7 +100,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 
 **Candidate work:**
 - [x] Write log lines to a size-capped file in `%LOCALAPPDATA%\Taser` as well as stderr.
-- [ ] Add a panic hook that writes the message and location before `panic = "abort"` ends the process.
+- [x] Add a panic hook that writes the message and location before `panic = "abort"` ends the process.
 - [x] Keep URLs and page titles out of the log by default.
 
 ### Builds and dependencies are checked, not trusted

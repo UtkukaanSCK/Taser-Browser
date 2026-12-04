@@ -26,14 +26,19 @@ or after a crash at the next start; see ["Clearing at quit"](features.md#history
 Taser keeps a log, `taser.log`, in its profile folder (see
 ["Data files"](features.md#data-files)). It stays on the computer: Taser
 never uploads it or sends it anywhere. Deleting it loses nothing. It keeps
-out what you browse: every line, in the file and on stderr alike, has its
-addresses (anything with `://`, and `data:`, `javascript:`, `mailto:`,
+out what you browse: every line in the file (a crash's included), and every
+other line on stderr, has its addresses (anything with `://`, and `data:`, `javascript:`, `mailto:`,
 `about:`, `blob:`, `view-source:`, `xb:`, `file:` addresses) replaced by
 `<url>` and your user folder by `%USERPROFILE%` (also in its short 8.3
-form; a local app data folder outside it becomes `%LOCALAPPDATA%`). Page titles, typed text,
-bookmarks and history entries are never written to it, and a profile file
-that cannot be read is logged with its line and column, not its contents.
-This cannot be turned off.
+form; a local app data folder outside it becomes `%LOCALAPPDATA%`). Taser
+never logs page titles, typed text, bookmarks or history entries, and a
+profile file that cannot be read is logged with its line and column, not
+its contents. A crash adds one line to the file, with its place in Taser's
+code and its message; stderr shows the crash as Rust prints it, not
+hidden. That message is whatever the failing code said: in the file only
+its addresses and user folder are hidden, nothing else in it is checked.
+This cannot be turned off. The bug report form asks for the file;
+read it before you attach it.
 
 Known limits, left as they are:
 
