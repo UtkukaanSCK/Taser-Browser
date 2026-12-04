@@ -136,7 +136,7 @@ fn read_file<T: Stored>(path: &Path) -> Read<T> {
     let version = match serde_json::from_slice::<Header>(&bytes) {
         Ok(Header { v: Some(v) }) if v >= 1 => v,
         Ok(_) => return Read::Bad("missing or invalid \"v\"".into()),
-        Err(e) => return Read::Bad(e.to_string()),
+        Err(e) => return Read::Bad(json_error(&e)),
     };
     let newer = version > VERSION;
     match serde_json::from_slice::<T>(&bytes) {
@@ -145,8 +145,22 @@ fn read_file<T: Stored>(path: &Path) -> Read<T> {
             Read::Ok { value, newer }
         }
         Err(_) if newer => Read::NewerUnreadable,
-        Err(e) => Read::Bad(e.to_string()),
+        Err(e) => Read::Bad(json_error(&e)),
     }
+}
+
+/// Why JSON could not be read, without quoting the file: serde_json's own
+/// message can carry a value from it (a page title, say), which the log
+/// must not.
+fn json_error(e: &serde_json::Error) -> String {
+    use serde_json::error::Category;
+    let kind = match e.classify() {
+        Category::Io => "read error",
+        Category::Syntax => "not valid JSON",
+        Category::Data => "unexpected value",
+        Category::Eof => "cut short",
+    };
+    format!("{kind} at line {} column {}", e.line(), e.column())
 }
 
 /// Moves an unreadable file out of the way, keeping it for inspection.
@@ -452,6 +466,39 @@ pub mod tests {
 
     fn read(path: &Path) -> String {
         std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn json_errors_do_not_quote_the_file() {
+        let e = serde_json::from_str::<Demo>(r#"{"v":1,"items":"My bank statement"}"#).unwrap_err();
+        assert!(e.to_string().contains("My bank statement"), "{e}");
+        assert_eq!(json_error(&e), "unexpected value at line 1 column 34");
+        let e = serde_json::from_str::<Demo>(r#"{"v":1,"items":["a""#).unwrap_err();
+        assert_eq!(json_error(&e), "cut short at line 1 column 19");
+    }
+
+    #[test]
+    fn unreadable_files_are_not_quoted_in_the_log() {
+        let dir = temp_dir("bad-quoted");
+        let path = dir.join(Demo::NAME);
+        for (text, expected) in [
+            // Fails at the first parse, of `"v"` alone.
+            (r#"{"v":"My bank"}"#, "unexpected value at line 1 column 14"),
+            // Fails at the second, of the whole type.
+            (r#"{"v":1,"items":"My bank"}"#, "unexpected value at line 1 column 24"),
+            (r#"{"v":1,"items":["My bank"#, "cut short at line 1 column 24"),
+            (r#"{"v":1,"items":[}"#, "not valid JSON at line 1 column 17"),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            match read_file::<Demo>(&path) {
+                Read::Bad(why) => {
+                    assert!(!why.contains("My bank"), "{why}");
+                    assert_eq!(why, expected, "{text}");
+                }
+                _ => panic!("{text} read as good"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

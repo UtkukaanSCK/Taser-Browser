@@ -591,7 +591,7 @@ fn read_package(bytes: &[u8], id: &str, policy: Policy) -> Result<(Info, Vec<u8>
     let manifest = payload
         .file("manifest.json", crate::extensions::MAX_MANIFEST_BYTES)
         .map_err(package_error)?
-        .ok_or_else(|| Failure::Package("manifest.json yok".into()))?;
+        .ok_or_else(|| Failure::Package("manifest.json is missing".into()))?;
     let text = manifest.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&manifest);
     let Ok(serde_json::Value::Object(m)) = serde_json::from_slice::<serde_json::Value>(text) else {
         return Err(Failure::Package("manifest.json could not be read".into()));

@@ -465,7 +465,8 @@ mod imp {
         let level = label_level(sacl);
         unsafe { LocalFree(Some(HLOCAL(sd.0))) };
         if owner.as_deref() != Some(me.user.as_str()) {
-            return Some(format!("owned by {}", owner.as_deref().unwrap_or("nobody")));
+            // Not the SID: it goes to the log, and names an account.
+            return Some(if owner.is_some() { "owned by another user" } else { "owned by nobody" }.to_string());
         }
         label_is_squat(level, me.integrity)
             .then(|| format!("integrity label {level:#x}, too low for ours ({:#x})", me.integrity))

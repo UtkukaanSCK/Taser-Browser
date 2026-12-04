@@ -3,7 +3,13 @@
 //!
 //! - One line per call: `YYYY-MM-DD HH:MM:SSZ <message>` (UTC) in the file,
 //!   `taser: <message>` on stderr. The message is cut to `MAX_LINE` bytes and
-//!   its line breaks become spaces.
+//!   its line breaks and other control characters become spaces.
+//! - Every line is passed through `redact` first, for the file and stderr
+//!   alike: addresses become `<url>` and the user's folder `%USERPROFILE%`
+//!   (also in its short 8.3 form; a local app data folder outside it
+//!   becomes `%LOCALAPPDATA%`).
+//!   Page titles cannot be recognised, so no call site passes one (nor typed
+//!   text, a bookmark or a history entry). There is no switch to turn it off.
 //! - The file is opened, appended to and closed for every line, under one
 //!   lock in this process, so threads do not mix their lines and no handle
 //!   stays open (a second start or the self-test may add to or delete it).
@@ -16,6 +22,7 @@
 //!
 //! Without `init` (unit tests, no profile folder) only stderr is written.
 
+use std::borrow::Cow;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -38,6 +45,14 @@ const MAX_FILE: u64 = 512 * 1024;
 /// Longer messages are cut (at a character boundary).
 const MAX_LINE: usize = 2048;
 
+/// Address prefixes `redact` hides, as well as anything with `://`.
+const URL_PREFIXES: [&str; 8] = ["data:", "javascript:", "mailto:", "about:", "blob:", "view-source:", "xb:", "file:"];
+/// Quotes and punctuation that may follow an address: kept after `<url>`.
+const TRAILING: [char; 8] = ['"', '\'', ',', ';', '.', ':', '!', '?'];
+/// Brackets: a closing one ends an address only when the address does not
+/// open it too (`(https://a/b)` but `javascript:f(1)`).
+const BRACKETS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>')];
+
 /// The log file, set once by `init`.
 static FILE: OnceLock<PathBuf> = OnceLock::new();
 /// Held while a line is appended (and the file maybe rotated).
@@ -50,6 +65,8 @@ pub fn init(dir: Option<&Path>) {
     // First run: the profile folder may not exist yet. If it cannot be
     // made, the appends fail and the lines go to stderr only.
     let _ = std::fs::create_dir_all(dir);
+    // Read the folders to hide now, not first in a panic.
+    let _ = folders();
     if FILE.set(dir.join(FILE_NAME)).is_ok() {
         write(&format!("Taser {} started (pid {})", env!("CARGO_PKG_VERSION"), std::process::id()));
     }
@@ -57,11 +74,18 @@ pub fn init(dir: Option<&Path>) {
 
 /// The body of `log!`.
 pub fn write(message: &str) {
-    let line = one_line(message);
+    let line = format_line(message, folders());
     // One write, so threads do not mix their lines; and not `eprintln!`,
     // which panics when stderr fails.
     let _ = std::io::stderr().write_all(stderr_line(&line).as_bytes());
     write_to(FILE.get().map(PathBuf::as_path), now_secs(), &line);
+}
+
+/// `message` redacted (hiding `folders`), then made one line of at most
+/// `MAX_LINE` bytes: in that order, so a cut never leaves part of an
+/// address behind.
+fn format_line(message: &str, folders: &[Folder]) -> String {
+    one_line(&redact(message, folders))
 }
 
 /// A line as stderr gets it.
@@ -69,21 +93,224 @@ fn stderr_line(line: &str) -> String {
     format!("taser: {line}\n")
 }
 
-/// Appends `line` (already made one line) to the log file, if there is one,
+/// A line as the file gets it.
+fn file_line(secs: u64, line: &str) -> String {
+    format!("{} {line}\n", stamp(secs))
+}
+
+/// Appends `line` (already cleaned) to the log file, if there is one,
 /// stamped with `secs`.
 fn write_to(path: Option<&Path>, secs: u64, line: &str) {
     let Some(path) = path else { return };
     let _held = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-    let _ = append(path, &format!("{} {line}\n", stamp(secs)), MAX_FILE);
+    let _ = append(path, &file_line(secs, line), MAX_FILE);
 }
 
-/// `message` cut to `MAX_LINE` bytes, with line breaks as spaces.
+/// `message` cut to `MAX_LINE` bytes, with line breaks and other control
+/// characters as spaces.
 fn one_line(message: &str) -> String {
     let mut end = message.len().min(MAX_LINE);
     while !message.is_char_boundary(end) {
         end -= 1;
     }
-    message[..end].replace(['\r', '\n'], " ")
+    message[..end].replace(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'), " ")
+}
+
+/// A folder `redact` hides, and what it puts in its place.
+type Folder = (String, &'static str);
+
+/// The folders to hide, read once.
+fn folders() -> &'static [Folder] {
+    static FOLDERS: OnceLock<Vec<Folder>> = OnceLock::new();
+    FOLDERS.get_or_init(|| {
+        let var = |name| std::env::var(name).ok();
+        known_folders(var("USERPROFILE"), var("LOCALAPPDATA"), short_path)
+    })
+}
+
+/// The user's folder and the local app data folder if it is not inside the
+/// user's, each also in its short (8.3) form if it has another.
+fn known_folders(home: Option<String>, local: Option<String>, short: impl Fn(&str) -> Option<String>) -> Vec<Folder> {
+    let mut out = Vec::new();
+    let mut add = |folder: String, mark: &'static str| {
+        if let Some(s) = below_root(short(&folder))
+            && folder_at(&s, &folder) != Some(s.len())
+        {
+            out.push((s, mark));
+        }
+        out.push((folder, mark));
+    };
+    let home = below_root(home);
+    if let Some(home) = &home {
+        add(home.clone(), "%USERPROFILE%");
+    }
+    if let Some(local) = below_root(local)
+        && !home.as_deref().is_some_and(|h| folder_at(&local, h).is_some())
+    {
+        add(local, "%LOCALAPPDATA%");
+    }
+    out
+}
+
+/// A folder without trailing separators; none if it is not below a root
+/// (hiding `C:\` would hide every path).
+fn below_root(value: Option<String>) -> Option<String> {
+    let value = value?;
+    let folder = value.trim_end_matches(['\\', '/']);
+    let below = folder.trim_start_matches(['\\', '/']).contains(['\\', '/']);
+    below.then(|| folder.to_string())
+}
+
+/// The short (8.3) form of an existing path, as Windows gives it.
+fn short_path(long: &str) -> Option<String> {
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+    use windows::core::HSTRING;
+    let long = HSTRING::from(long);
+    let mut buf = vec![0u16; 1024];
+    // SAFETY: `long` is a NUL-terminated wide string that outlives the
+    // call, and the buffer goes in as a slice, so the length Windows is
+    // told is the length it may write.
+    let n = unsafe { GetShortPathNameW(&long, Some(&mut buf)) } as usize;
+    // 0 is a failure; a length at or above the buffer's means it was too
+    // small (the needed size, with its NUL).
+    (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
+}
+
+/// `line` with every address replaced by `<url>` and each of `folders`
+/// (from `folders()`: the user's, and local app data when it is elsewhere)
+/// by its mark. A line with neither is returned as it is.
+fn redact<'a>(line: &'a str, folders: &[Folder]) -> Cow<'a, str> {
+    let homed = replace_folders(line, folders);
+    let text = homed.as_deref().unwrap_or(line);
+    match replace_urls(text) {
+        Some(done) => Cow::Owned(done),
+        None => homed.map_or(Cow::Borrowed(line), Cow::Owned),
+    }
+}
+
+/// `line` with each of `folders` in it (any case, either slash) replaced by
+/// its mark; none if there was none.
+fn replace_folders(line: &str, folders: &[Folder]) -> Option<String> {
+    let mut out = String::new();
+    let (mut at, mut copied, mut found) = (0, 0, false);
+    while let Some(c) = line[at..].chars().next() {
+        let hit = folders.iter().find_map(|(f, mark)| folder_at(&line[at..], f).map(|len| (len, *mark)));
+        if let Some((len, mark)) = hit {
+            out.push_str(&line[copied..at]);
+            out.push_str(mark);
+            at += len;
+            copied = at;
+            found = true;
+        } else {
+            at += c.len_utf8();
+        }
+    }
+    found.then(|| {
+        out.push_str(&line[copied..]);
+        out
+    })
+}
+
+/// The byte length of `home` at the start of `s`, if it is there and not
+/// just the start of a longer name (`C:\Users\pc` in `C:\Users\pcx` or
+/// `C:\Users\pc.old`). Letters are compared upper-cased, as NTFS does.
+fn folder_at(s: &str, home: &str) -> Option<usize> {
+    let fold = |c: char| if c == '/' { '\\' } else { c.to_uppercase().next().unwrap_or(c) };
+    let mut chars = s.char_indices();
+    for h in home.chars() {
+        let (_, c) = chars.next()?;
+        if fold(c) != fold(h) {
+            return None;
+        }
+    }
+    let Some((end, next)) = chars.next() else { return Some(s.len()) };
+    let continues = match next {
+        // A full stop ending a sentence is not part of the name.
+        '.' => chars.next().is_some_and(|(_, c)| !c.is_whitespace()),
+        c => c.is_alphanumeric() || matches!(c, '_' | '-'),
+    };
+    (!continues).then_some(end)
+}
+
+/// `text` with each address in it replaced by `<url>`; none if there was
+/// none. An address runs from its scheme to the end of its space-separated
+/// token, less the closing quotes and punctuation. Control characters
+/// (tabs and line breaks too) do not end a token: one inside an address
+/// must not leave its tail visible.
+fn replace_urls(text: &str) -> Option<String> {
+    let separates = |c: char| c.is_whitespace() && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}');
+    let mut out = String::new();
+    let (mut at, mut copied, mut found) = (0, 0, false);
+    while at < text.len() {
+        let rest = &text[at..];
+        at += rest.len() - rest.trim_start_matches(separates).len();
+        let rest = &text[at..];
+        let len = rest.find(separates).unwrap_or(rest.len());
+        if let Some((from, to)) = url_in(&rest[..len]) {
+            out.push_str(&text[copied..at + from]);
+            out.push_str("<url>");
+            copied = at + to;
+            found = true;
+        }
+        at += len;
+    }
+    found.then(|| {
+        out.push_str(&text[copied..]);
+        out
+    })
+}
+
+/// Where the address in `token` starts and ends, if it has one: at a
+/// scheme followed by `://`, or at one of `URL_PREFIXES` that does not
+/// continue a word and has something after it.
+fn url_in(token: &str) -> Option<(usize, usize)> {
+    let scheme_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+    // ASCII lowercasing keeps every byte offset.
+    let lower = token.to_ascii_lowercase();
+    let mut start = lower.find("://").map(|p| {
+        let before = lower[..p].char_indices().rev().find(|&(_, c)| !scheme_char(c));
+        before.map_or(0, |(q, c)| q + c.len_utf8())
+    });
+    for prefix in URL_PREFIXES {
+        let found = lower.match_indices(prefix).map(|(p, _)| p).find(|&p| {
+            let starts_word = !lower[..p].chars().next_back().is_some_and(scheme_char);
+            starts_word && trim_closers(&token[p..]).len() > prefix.len()
+        });
+        if let Some(p) = found {
+            start = Some(start.map_or(p, |s| s.min(p)));
+        }
+    }
+    let from = start?;
+    let to = from + trim_closers(&token[from..]).len();
+    (to > from).then_some((from, to))
+}
+
+/// `s` without the quotes, punctuation and unmatched closing brackets at
+/// its end.
+fn trim_closers(s: &str) -> &str {
+    let (mut open, mut close) = ([0usize; 4], [0usize; 4]);
+    for c in s.chars() {
+        for (i, &(o, cl)) in BRACKETS.iter().enumerate() {
+            open[i] += usize::from(c == o);
+            close[i] += usize::from(c == cl);
+        }
+    }
+    let mut end = s.len();
+    while let Some(c) = s[..end].chars().next_back() {
+        let trim = match BRACKETS.iter().position(|&(_, cl)| cl == c) {
+            Some(i) if close[i] > open[i] => {
+                close[i] -= 1;
+                true
+            }
+            Some(_) => false,
+            None => TRAILING.contains(&c),
+        };
+        if !trim {
+            break;
+        }
+        end -= c.len_utf8();
+    }
+    &s[..end]
 }
 
 /// Appends `line` to `path`, first renaming a file of `max` bytes or more
@@ -186,16 +413,231 @@ mod tests {
     fn lines_are_stamped_in_the_file_and_prefixed_on_stderr() {
         let dir = temp_dir("log-write");
         let file = dir.join(FILE_NAME);
-        write_to(Some(&file), 0, &one_line("first\nline"));
-        write_to(Some(&file), 951_782_400 + 61, &one_line("second"));
+        write_to(Some(&file), 0, &format_line("first\nline", &pc()));
+        let second = format_line("second (https://example.com/a) in C:\\Users\\Pc\\x", &pc());
+        write_to(Some(&file), 951_782_400 + 61, &second);
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
-            "1970-01-01 00:00:00Z first line\n2000-02-29 00:01:01Z second\n"
+            "1970-01-01 00:00:00Z first line\n2000-02-29 00:01:01Z second (<url>) in %USERPROFILE%\\x\n"
         );
-        assert_eq!(stderr_line(&one_line("second")), "taser: second\n");
+        assert_eq!(file_line(0, "x"), "1970-01-01 00:00:00Z x\n");
+        assert_eq!(stderr_line(&format_line("second http://a.example", &[])), "taser: second <url>\n");
         write_to(None, 0, "nowhere");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn addresses_are_hidden_before_the_line_is_cut() {
+        let url = "https://secret.example/private/path";
+        // The address starts before the cut and ends after it.
+        for pad in [MAX_LINE - 20, MAX_LINE - 8, MAX_LINE - 5, MAX_LINE - 1] {
+            let line = format_line(&format!("{} {url} tail", "x".repeat(pad)), &pc());
+            assert!(line.len() <= MAX_LINE, "{pad}");
+            assert!(!line.contains("https") && !line.contains("secret"), "{pad}: {line}");
+        }
+        let line = format_line(&format!("{} https://secret.example/p", "x".repeat(2040)), &pc());
+        assert!(!line.contains("https") && !line.contains("secret"), "{line}");
+        let line = format_line(&format!("{} {url}", "x".repeat(MAX_LINE - 10)), &pc());
+        assert!(line.ends_with(" <url>"), "{line}");
+    }
+
+    #[test]
+    fn a_control_character_inside_an_address_does_not_split_it() {
+        for c in ['\0', '\x1b', '\x7f', '\u{85}', '\u{2028}'] {
+            let line = format_line(&format!("load https://a.example/{c}secret/path failed"), &[]);
+            assert_eq!(line, "load <url> failed", "{c:?}");
+        }
+    }
+
+    #[test]
+    fn control_characters_become_spaces() {
+        assert_eq!(one_line("a\0b\x1b[31mc\td\u{85}e\u{2028}f\u{2029}g\x7f"), "a b [31mc d e f g ");
+    }
+
+    fn pc() -> Vec<Folder> {
+        vec![("C:\\Users\\Pc".into(), "%USERPROFILE%")]
+    }
+
+    fn urls(line: &str) -> String {
+        redact(line, &[]).into_owned()
+    }
+
+    #[test]
+    fn every_address_form_is_hidden() {
+        for url in [
+            "https://example.com/a?b=c#d",
+            "http://example.com",
+            "HTTPS://EXAMPLE.COM/",
+            "ftp://x.y/z",
+            "chrome-extension://abcdefghijklmnopabcdefghijklmnop/popup.html",
+            "ws://127.0.0.1:9/",
+            "data:text/html,<b>hi</b>",
+            "javascript:alert(1)",
+            "JavaScript:void(0)",
+            "mailto:someone@example.com",
+            "about:blank",
+            "blob:https://example.com/0f1e",
+            "view-source:https://example.com/",
+            "xb:newtab",
+            "file:///C:/secret/notes.txt",
+            "FILE:C:/x",
+        ] {
+            assert_eq!(urls(&format!("could not load {url} now")), "could not load <url> now", "{url}");
+            assert_eq!(urls(url), "<url>", "{url}");
+        }
+    }
+
+    #[test]
+    fn quotes_and_brackets_around_an_address_stay() {
+        assert_eq!(urls(r#"failed: Net("https://a.example/x?y=1")"#), r#"failed: Net("<url>")"#);
+        assert_eq!(urls("(https://a.example/x)."), "(<url>).");
+        assert_eq!(urls("'about:blank',"), "'<url>',");
+        assert_eq!(urls("<https://a.example>"), "<<url>>");
+        assert_eq!(urls("[mailto:a@b.c];"), "[<url>];");
+        assert_eq!(urls("url=https://a.example/x: refused"), "url=<url>: refused");
+        assert_eq!(urls("éhttps://a.example"), "é<url>");
+        assert_eq!(urls("two https://a.example and data:x"), "two <url> and <url>");
+        assert_eq!(urls(r#"Net("data:x")"#), r#"Net("<url>")"#);
+        assert_eq!(urls("https://a.example,https://b.example"), "<url>");
+        assert_eq!(urls("http://[::1]/"), "<url>");
+        assert_eq!(urls("http://[::1]:8080/x]"), "<url>]");
+        assert_eq!(urls("the page at https://a.example/x"), "the page at <url>");
+        assert_eq!(urls("line\nhttps://a.example\tafter"), "line\n<url>");
+    }
+
+    #[test]
+    fn words_that_only_look_like_schemes_stay() {
+        for line in [
+            "cannot clear browsing data: access denied",
+            "file: missing; about: nothing",
+            "data:",
+            "the data: (none)",
+            "metadata:x and roundabout:y",
+            "extension abcdefghijklmnopabcdefghijklmnop 1.2.3 installed from the Chrome Web Store",
+            "tab 3: no zoom events: 0x80004005",
+            "Taser 0.3.1 started (pid 12)",
+            "C:\\Users\\other\\x.json is unreadable (syntax error at line 1 column 2); moved to .corrupt",
+            "",
+            "  spaced   out\ttext ",
+        ] {
+            assert!(matches!(redact(line, &pc()), Cow::Borrowed(s) if s == line), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_user_folder_is_hidden_in_paths() {
+        let home = pc();
+        let hide = |line: &str| redact(line, &home).into_owned();
+        assert_eq!(
+            hide("cannot read c:\\users\\pc\\AppData\\Local\\Taser\\history.jsonl: denied"),
+            "cannot read %USERPROFILE%\\AppData\\Local\\Taser\\history.jsonl: denied"
+        );
+        assert_eq!(hide("C:/Users/PC/Downloads"), "%USERPROFILE%/Downloads");
+        assert_eq!(hide("\\\\?\\C:\\Users\\Pc\\x"), "\\\\?\\%USERPROFILE%\\x");
+        assert_eq!(hide("(C:\\Users\\Pc)"), "(%USERPROFILE%)");
+        assert_eq!(hide("C:\\Users\\Pcx\\a and C:\\Users\\Pc.old"), "C:\\Users\\Pcx\\a and C:\\Users\\Pc.old");
+        assert_eq!(hide("a C:\\Users\\Pc\\1 b C:\\Users\\Pc\\2"), "a %USERPROFILE%\\1 b %USERPROFILE%\\2");
+        let turkish = redact("C:\\USERS\\ÜMIT ŞEN\\x", &[("C:\\Users\\ümit şen".into(), "%USERPROFILE%")]);
+        assert_eq!(turkish, "%USERPROFILE%\\x");
+        // Compared upper-cased, as NTFS does: dotless ı matches I.
+        let dotless = redact("C:\\USERS\\ILIK\\x", &[("C:\\Users\\ılık".into(), "%USERPROFILE%")]);
+        assert_eq!(dotless, "%USERPROFILE%\\x");
+        // A full stop ending a sentence is not part of the name.
+        assert_eq!(hide("saved in C:\\Users\\Pc. Done"), "saved in %USERPROFILE%. Done");
+        assert_eq!(hide("saved in C:\\Users\\Pc."), "saved in %USERPROFILE%.");
+        // Both at once: the path inside a file address is hidden with it.
+        assert_eq!(hide("file:///C:/Users/Pc/a.txt at C:\\Users\\Pc\\b"), "<url> at %USERPROFILE%\\b");
+    }
+
+    #[test]
+    fn the_short_user_folder_and_local_app_data_are_hidden_too() {
+        let short = |long: &str| match long {
+            "C:\\Users\\Utku Kaan" => Some("C:\\Users\\UTKUKA~1".to_string()),
+            "D:\\App Data\\Local" => Some("D:\\APPDAT~1\\Local".to_string()),
+            _ => None,
+        };
+        let folders = known_folders(Some("C:\\Users\\Utku Kaan".into()), Some("D:\\App Data\\Local".into()), short);
+        let hide = |line: &str| redact(line, &folders).into_owned();
+        assert_eq!(hide("C:\\Users\\UTKUKA~1\\AppData\\Local\\Taser"), "%USERPROFILE%\\AppData\\Local\\Taser");
+        assert_eq!(hide("c:\\users\\utkuka~1\\AppData\\Local\\Temp\\x"), "%USERPROFILE%\\AppData\\Local\\Temp\\x");
+        assert_eq!(hide("C:\\Users\\Utku Kaan\\x"), "%USERPROFILE%\\x");
+        assert_eq!(hide("D:\\App Data\\Local\\Taser\\taser.log"), "%LOCALAPPDATA%\\Taser\\taser.log");
+        assert_eq!(hide("D:\\APPDAT~1\\Local\\Taser"), "%LOCALAPPDATA%\\Taser");
+        // Local app data inside the user's folder is hidden as part of it.
+        let inside =
+            known_folders(Some("C:\\Users\\pc".into()), Some("C:\\Users\\pc\\AppData\\Local".into()), |_| None);
+        assert_eq!(inside, vec![("C:\\Users\\pc".to_string(), "%USERPROFILE%")]);
+        // A short form that is the long one (any case) is not listed twice.
+        let same = known_folders(Some("C:\\Users\\pc".into()), None, |_| Some("C:\\USERS\\PC".into()));
+        assert_eq!(same.len(), 1);
+        assert!(known_folders(None, Some("C:\\".into()), |_| None).is_empty());
+    }
+
+    #[test]
+    fn short_paths_come_from_windows() {
+        let temp = std::env::temp_dir();
+        let short = short_path(&temp.to_string_lossy()).expect("the temp folder exists");
+        // 8.3 names may be off on the volume; then the short form is the long one.
+        assert!(std::path::Path::new(&short).is_dir(), "{short}");
+        assert_eq!(short_path("Z:\\no\\such\\folder\\here"), None);
+    }
+
+    #[test]
+    fn only_a_folder_below_a_root_counts_as_the_user_folder() {
+        assert_eq!(below_root(Some("C:\\Users\\pc\\".into())).as_deref(), Some("C:\\Users\\pc"));
+        assert_eq!(below_root(Some("C:\\".into())), None);
+        assert_eq!(below_root(Some("\\\\server\\".into())), None);
+        assert_eq!(below_root(Some(String::new())), None);
+        assert_eq!(below_root(None), None);
+    }
+
+    #[test]
+    fn odd_text_does_not_panic() {
+        let pieces = [
+            "é",
+            "://",
+            "data:",
+            "C:\\Users\\Pc",
+            "\"",
+            ")",
+            "(",
+            " ",
+            "\u{2028}",
+            "\u{85}",
+            "ğ",
+            "x",
+            "file:",
+            ":",
+            "\\",
+            "/",
+            ".",
+            "ı",
+            "\0",
+            "\n",
+            "<url>",
+            "]",
+        ];
+        for a in pieces {
+            for b in pieces {
+                for c in pieces {
+                    let line = format!("{a}{b}{c}{a}");
+                    let _ = format_line(&line, &pc());
+                }
+            }
+        }
+        // And longer mixes, from a fixed xorshift sequence.
+        let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+        for _ in 0..20_000 {
+            let mut line = String::new();
+            for _ in 0..12 {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                line.push_str(pieces[(x % pieces.len() as u64) as usize]);
+            }
+            let _ = format_line(&line, &pc());
+        }
     }
 
     #[test]

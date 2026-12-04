@@ -11,6 +11,10 @@ version's section into its GitHub release.
   (`%LOCALAPPDATA%\Taser`) as well as to stderr, one line per event with
   the time in UTC. At 512 KiB the file is renamed to `taser.old.log`, so
   the two together stay near 1 MiB. The log is never uploaded.
+- The log keeps out what you browse: addresses become `<url>` and your
+  user folder `%USERPROFILE%`, and no page title, typed text, bookmark or
+  history entry is logged, including from a profile file that cannot be
+  read.
 
 ## [0.3.1] - 2026-12-04
 

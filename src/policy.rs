@@ -807,7 +807,7 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
         };
         if let Err(e) = done {
             // Not closed in silence: the user is told that nothing opened.
-            log!("could not open the {} address: {e:?}", p.scheme);
+            log!("tab {}: could not open an external application address: {e:?}", p.tab);
             app.policy.launch.fail(p.tab);
             return crate::overlay::tell_launch(app, "xbo.launchFailed()");
         }

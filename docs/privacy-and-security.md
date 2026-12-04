@@ -25,7 +25,15 @@ or after a crash at the next start; see ["Clearing at quit"](features.md#history
 
 Taser keeps a log, `taser.log`, in its profile folder (see
 ["Data files"](features.md#data-files)). It stays on the computer: Taser
-never uploads it or sends it anywhere. Deleting it loses nothing.
+never uploads it or sends it anywhere. Deleting it loses nothing. It keeps
+out what you browse: every line, in the file and on stderr alike, has its
+addresses (anything with `://`, and `data:`, `javascript:`, `mailto:`,
+`about:`, `blob:`, `view-source:`, `xb:`, `file:` addresses) replaced by
+`<url>` and your user folder by `%USERPROFILE%` (also in its short 8.3
+form; a local app data folder outside it becomes `%LOCALAPPDATA%`). Page titles, typed text,
+bookmarks and history entries are never written to it, and a profile file
+that cannot be read is logged with its line and column, not its contents.
+This cannot be turned off.
 
 Known limits, left as they are:
 
@@ -43,6 +51,17 @@ Known limits, left as they are:
   the tab keeps its previous page until it is loaded again.
 - Only top-level page loads are rewritten; frames and requests a page makes
   itself keep their addresses.
+- In the log, an address is hidden up to the first space in it; addresses
+  normally arrive encoded, without spaces.
+- In the log, only addresses with `://` and the eight schemes above are
+  recognised. Other schemes (`tel:`, `sms:`, `steam:`) and host names with
+  no scheme (`example.com`) are not, so no log line carries them: a failed
+  external-application launch is logged with its tab number, not its
+  scheme.
+- In the log, the user folder and the local app data folder are recognised
+  by their paths (long or 8.3 form, any case, either slash); reached
+  another way (a junction, a mapped drive, the 8.3 form of a folder below
+  them) they are not hidden.
 
 ## Security indicator and external applications
 

@@ -213,6 +213,19 @@ The README's banner and timing chart, and the architecture picture under
 "Layout" below (`docs/media/*.svg`, light and dark), are drawn the same way by
 `docs/media/make_media.py`.
 
+## Logging
+
+Taser logs with `log!` (`src/log.rs`), not `eprintln!` (only the
+self-test's own log and Setup print directly): it writes stderr and
+`taser.log`, and hides addresses and the user folder in both. That hiding
+is a safety net, not the rule. A `log!` line carries only ids (tab,
+extension, process), counts, file names, fixed words and OS error codes;
+never a page title, an address, a site's host, typed text, a bookmark or
+history entry, or an extension's name. Titles cannot be recognised by any
+pattern, so this rule is what keeps them out. An error that can quote
+input (serde_json's can) is logged by its kind and position, as
+`store::json_error` does.
+
 ## Layout
 
 <picture>
@@ -223,7 +236,7 @@ The README's banner and timing chart, and the architecture picture under
 | Path | Purpose |
 | --- | --- |
 | `src/main.rs` | window, event loop |
-| `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder |
+| `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder; hides addresses and the user folder |
 | `src/app.rs` | owns all state; webview creation, layout, IPC handling |
 | `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
