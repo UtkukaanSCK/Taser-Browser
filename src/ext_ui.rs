@@ -670,7 +670,7 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
 }
 
 /// The page's "Chrome Web Store": the store's front page in a new tab,
-/// where an extension's "Chrome'a ekle" installs it (`webstore`).
+/// where an extension's "Add to Chrome" installs it (`webstore`).
 fn open_store(app: &mut App) {
     if app.overlay.mode != Mode::Extensions {
         return;

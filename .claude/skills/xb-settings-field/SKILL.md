@@ -1,12 +1,13 @@
 ---
 name: xb-settings-field
-description: How to add a setting or a field to any persisted X-Browser file (settings.json, session.json, bookmarks.json, extensions.json, history.jsonl) safely. Use when adding a preference, a switch in the settings page, or any new data stored under %LOCALAPPDATA%\X-Browser.
+description: How to add a setting or a field to any persisted Taser file (settings.json, session.json, bookmarks.json, extensions.json, history.jsonl) safely. Use when adding a preference, a switch in the settings page, or any new data stored under %LOCALAPPDATA%\Taser.
 ---
 
 # Persisted data and settings
 
-All profile files live in `%LOCALAPPDATA%\X-Browser` (self-test:
-`<XB_SELFTEST_DIR>\profile`, see `store::data_dir`). Everything read back is
+All profile files live in `%LOCALAPPDATA%\Taser`, or in an older
+`%LOCALAPPDATA%\X-Browser` that already exists (`store::profile_in`); a
+self-test build uses `<XB_SELFTEST_DIR>\profile` (`store::data_dir`). Everything read back is
 **untrusted input**.
 
 ## Rules for every file (`src/store.rs`)

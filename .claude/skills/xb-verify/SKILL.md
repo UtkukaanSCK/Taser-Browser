@@ -1,11 +1,11 @@
 ---
 name: xb-verify
-description: How to build, lint and test X-Browser, and what can and cannot be verified from a Linux cloud container versus Windows. Use before committing any change to src/, ui/, build.rs or Cargo.toml, when asked to "build", "test", "check" or "run clippy", or when a build fails with missing `windows` crate / gdk-3.0 errors.
+description: How to build, lint and test Taser, and what can and cannot be verified from a Linux cloud container versus Windows. Use before committing any change to src/, ui/, build.rs or Cargo.toml, when asked to "build", "test", "check" or "run clippy", or when a build fails with missing `windows` crate / gdk-3.0 errors.
 ---
 
-# Verifying an X-Browser change
+# Verifying a Taser change
 
-X-Browser is Windows-only (WebView2 via wry + tao, `windows`/`webview2-com`
+Taser is Windows-only (WebView2 via wry + tao, `windows`/`webview2-com`
 under `cfg(windows)`). The crate does **not** compile for a Linux target:
 `cargo test` / `cargo build` on Linux fail (missing `gdk-3.0`, then
 unresolved `windows::...`). Do not try to "fix" that; it is by design.

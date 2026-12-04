@@ -1,6 +1,6 @@
 ---
 name: xb-selftest
-description: How X-Browser's in-app self-test (src/selftest.rs, --features selftest) is structured and how to add, change or remove steps and checks, including keeping EXPECTED_CHECKS right. Use when a change adds behaviour a script can drive, when a selftest FAILs, or when editing src/selftest.rs.
+description: How Taser's in-app self-test (src/selftest.rs, --features selftest) is structured and how to add, change or remove steps and checks, including keeping EXPECTED_CHECKS right. Use when a change adds behaviour a script can drive, when a selftest FAILs, or when editing src/selftest.rs.
 ---
 
 # The in-app self-test
