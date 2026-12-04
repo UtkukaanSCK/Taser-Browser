@@ -113,7 +113,7 @@ Needs network access (example.com, duckduckgo.com).
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
-# last line of selftest.log: DONE failures=0 checks=<n>
+# the last line of selftest.log ends with: DONE failures=0 checks=<n>
 ```
 
 The self-test keeps its saved session and window place in
