@@ -19,6 +19,8 @@
 //!   logged by its kind, never with the address, and leaves what was known.
 //! - The self-test build never asks: its ticks come from the self-test.
 
+pub mod download;
+
 use crate::app::{App, UserEvent};
 use crate::settings::lenient_default;
 use crate::store::{self, Store, Stored};
@@ -192,9 +194,11 @@ pub struct State {
 }
 
 impl State {
-    /// Reads `update.json` from `dir` (none: nothing kept, nothing saved).
+    /// Reads `update.json` from `dir` (none: nothing kept, nothing saved),
+    /// and empties the download folder a previous run left.
     pub fn open(dir: Option<&Path>) -> Self {
         let Some(dir) = dir else { return Self::default() };
+        download::clean(Some(dir));
         let mut store = Store::<UpdateFile>::new(dir);
         let loaded = store.load();
         if loaded.source == store::Source::Backup {
@@ -202,6 +206,17 @@ impl State {
         }
         let latest = loaded.value.release(Version::current());
         Self { checking: false, file: loaded.value, store: Some(store), latest }
+    }
+
+    /// The version an update may install: the newer release found by a
+    /// check (this run, or saved in `update.json`), compared with this build
+    /// again right now. Never a version from a page.
+    // Used by the update page (B3).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn offer(&self) -> Option<Version> {
+        let current = Version::current()?;
+        let version = self.latest.as_ref()?.version;
+        (version > current).then_some(version)
     }
 
     /// Whether a check should start now.
@@ -544,6 +559,28 @@ mod tests {
         s.record(false, Checked::Newer(newer), now + 20);
         assert!(!s.checking);
         assert_eq!((s.file.checked, s.latest.as_ref()), (now + 9, None));
+    }
+
+    #[test]
+    fn only_a_version_newer_than_this_build_is_offered() {
+        let current = Version::current().unwrap();
+        let with = |version| State { latest: Some(Release { version, notes: String::new() }), ..Default::default() };
+        assert_eq!(with(v("99999.0.0")).offer(), Some(v("99999.0.0")));
+        assert_eq!(with(current).offer(), None, "the same version");
+        assert_eq!(with(v("0.0.0")).offer(), None, "an older one");
+        assert_eq!(State::default().offer(), None);
+    }
+
+    #[test]
+    fn opening_empties_the_download_folder() {
+        let profile = crate::store::tests::temp_dir("update-open-clean");
+        let folder = profile.join(download::FOLDER);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("taser-setup-0.4.0-1.exe"), b"left from a run").unwrap();
+        let _state = State::open(Some(&profile));
+        assert!(folder.is_dir());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&profile);
     }
 
     #[test]

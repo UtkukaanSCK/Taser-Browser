@@ -74,7 +74,8 @@ Patch releases. About eight small pull requests, so the work fits next to school
 **Candidate work:**
 - [x] Ask the GitHub releases API for the latest tag at most once a day, with a setting to turn it off.
 - [ ] Show the new version and its CHANGELOG section; "Update" downloads `taser-setup.exe` and runs it, since Setup already updates in place.
-- [ ] Check the download's SHA-256 against `SHA256SUMS.txt` before running it; checking the provenance attestation too is to investigate.
+- [x] Check the download's SHA-256 against `SHA256SUMS.txt` before running it.
+- [ ] Check a signature made outside CI, or the provenance attestation, before running the download (to investigate).
 
 ### Tabs, overlay and extension install are tested on every pull request
 

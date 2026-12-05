@@ -26,6 +26,13 @@ version's section into its GitHub release.
   once a day" under "Updates" in Settings turns it off; the same section
   shows the running version. The request goes to `api.github.com` only,
   with the User-Agent `Taser` and no cookie or profile data.
+- A newer `taser-setup.exe` is downloaded from the release (from
+  `github.com` and GitHub's file hosts only) and checked against the
+  release's `SHA256SUMS.txt` before it is written to the profile's
+  `update\` folder, then held open until it starts, so that no other
+  program can write, rename or delete it in between. The folder is
+  emptied at each start. (The "Update" button that uses it comes with the
+  update page.)
 
 ## [0.3.1] - 2026-12-04
 

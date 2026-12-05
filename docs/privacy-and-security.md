@@ -24,9 +24,10 @@ default) clears history, cookies and site data, and the cache at each quit,
 or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
 Apart from the Chrome Web Store requests for extensions (see
-[extensions.md](extensions.md)), Taser makes one request of its own, for
-its updates: while "Check for new versions once a day" (under "Updates",
-on by default) is on, it asks
+[extensions.md](extensions.md)), Taser's own requests are for its
+updates: a daily check, and two downloads only when you choose to update.
+While "Check for new versions once a day" (under "Updates", on by default)
+is on, it asks
 `https://api.github.com/repos/UtkukaanSCK/Taser-Browser/releases/latest`
 at most once a day, the first time about a minute after start-up. Taser
 makes this request only to `api.github.com` (on port 443, redirects
@@ -36,6 +37,22 @@ Windows is set to find a proxy automatically, finding it may fetch the
 network's proxy script first. From the answer Taser reads the version,
 whether it is a draft or pre-release, and the release notes; it follows
 and keeps no address from it. Turning the switch off stops the requests.
+
+Updating to a newer version (only when you choose to) downloads two
+files of that release from
+`github.com` (GitHub's file hosts `objects.githubusercontent.com` and
+`release-assets.githubusercontent.com` may answer the redirect), on port
+443 only: `SHA256SUMS.txt` (at most 4 KiB) and `taser-setup.exe` (at most
+32 MiB). Their addresses are built from the version alone. Setup is
+checked against the SHA-256 that `SHA256SUMS.txt` gives for it before it
+is written to the profile's `update\` folder; the file is then held open,
+so that no other program can write, rename or delete it before it starts,
+read back and compared, and started from there. A download that does not
+match is never written; a mismatch, a missing file or any other failure
+runs nothing and leaves no file behind. No Mark-of-the-Web is added to the
+file, since it was checked here: Windows' warning for downloaded programs
+does not appear, though antivirus still scans it and Smart App Control or
+a company policy may still refuse an unsigned Setup.
 
 Taser keeps a log, `taser.log`, in its profile folder (see
 ["Data files"](features.md#data-files)). It stays on the computer: Taser
@@ -81,6 +98,15 @@ Known limits, left as they are:
   by their paths (long or 8.3 form, any case, either slash); reached
   another way (a junction, a mapped drive, the 8.3 form of a folder below
   them) they are not hidden.
+- `SHA256SUMS.txt` comes from the same release as Setup: it catches a
+  download that is broken or not the one in the release; it does not
+  prove who made the release. Someone with write access to the
+  repository, a tampered build, or anyone who can intercept HTTPS with a
+  certificate this computer trusts can supply both files. Setup is not
+  code-signed yet.
+- Holding the downloaded Setup open stops other programs from changing
+  that file, not the folders above it: a program running as the same user
+  could still move or replace those before Setup starts.
 - Without a profile folder Taser can write to, the time of the last update
   check is not kept, so each start asks again (once).
 
