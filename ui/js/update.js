@@ -25,7 +25,6 @@
   const releasePage = $("u-page");
 
   const STATES = ["idle", "downloading", "cancelling", "ready", "starting", "failed"];
-  const NOTES_MAX = 16384;
   /** A press on "Update" within this long of the page coming up is not meant
       for it: a double click on the menu item must not start the update. */
   const ARM_MS = 400;
@@ -73,7 +72,9 @@
     title.textContent = gone ? NONE_OFFERED : latest ? `Taser ${latest} is available` : "A new version of Taser is available";
     current.textContent = have ? `You have ${have}.` : "";
 
-    const text = str(d.notes).slice(0, NOTES_MAX);
+    // Rust bounds the notes (16,384 characters); a cut here by UTF-16 units
+    // could split a surrogate pair.
+    const text = str(d.notes);
     const shown = text || NO_NOTES;
     if (notes.textContent !== shown) {
       notes.textContent = shown;
