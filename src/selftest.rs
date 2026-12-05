@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 778;
+const EXPECTED_CHECKS: u32 = 779;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -486,7 +486,8 @@ const DELAYS: &[u64] = &[
     900,  // 373 with the switch off the page does not open; on again, a known version; open the page
     900,  // 374 "Update", then the switch off: the update is told to stop
     900,  // 375 it ends cancelled, Taser stays
-    900,  // 376 close the new tab page's tab; last tab close quits
+    900,  // 376 the menu's update row, picked after the offer went, hides the overlay
+    900,  // 377 close the new tab page's tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -7930,6 +7931,20 @@ pub fn step(app: &mut App, n: u32) {
             check("update-switch-off-hides-the-offer", crate::update::page::offered(app).is_none(), "still offered");
         }
         376 => {
+            // The switch is off (step 374): nothing is offered. The menu
+            // still draws its update row if it was drawn before; pick it as
+            // such a stale row would be: no page follows, and the overlay
+            // must be hidden, not left up empty.
+            crate::overlay::close(app);
+            crate::menu::toggle(app);
+            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+            check(
+                "update-row-picked-without-an-offer-hides-the-overlay",
+                overlay_closed(app),
+                format!("mode {:?}", app.overlay.mode),
+            );
+        }
+        377 => {
             crate::overlay::close(app);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));

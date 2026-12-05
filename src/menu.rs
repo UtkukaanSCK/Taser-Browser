@@ -139,6 +139,26 @@ fn active_zoom(app: &App) -> u16 {
     app.tabs.active().and_then(|id| app.tabs.get(id)).map_or(100, |t| t.zoom)
 }
 
+/// Whether `item` draws a page in the overlay's own webview, which then stays
+/// up between the menu and the page (`overlay::hand_over`: the caller must
+/// show something). The update row may be stale (the offer went since the
+/// menu was drawn): then no page follows, and the menu closes as for any
+/// other item, or the overlay would stay up empty.
+fn hands_over(item: Item, update_offered: bool) -> bool {
+    match item {
+        Item::History | Item::Bookmarks | Item::Settings | Item::Extensions => true,
+        Item::Update => update_offered,
+        Item::NewTab
+        | Item::PinTab
+        | Item::Find
+        | Item::ZoomOut
+        | Item::ZoomIn
+        | Item::ZoomReset
+        | Item::Print
+        | Item::Downloads => false,
+    }
+}
+
 /// Runs a menu item. All but the zoom items close the menu first; the zoom
 /// ones leave it open to be pressed again, showing the new percentage.
 pub fn pick(app: &mut App, item: Item) {
@@ -155,7 +175,7 @@ pub fn pick(app: &mut App, item: Item) {
         return;
     }
     // These draw in the overlay's own webview: it stays up between pages.
-    if matches!(item, Item::History | Item::Bookmarks | Item::Settings | Item::Extensions | Item::Update) {
+    if hands_over(item, crate::update::page::offered(app).is_some()) {
         overlay::hand_over(app);
     } else {
         overlay::close(app);
@@ -221,6 +241,19 @@ mod tests {
             ("menu-open", None),
         ] {
             assert_eq!(MenuCmd::parse(n, a), None, "{n} {a:?}");
+        }
+    }
+
+    #[test]
+    fn a_stale_update_row_closes_the_menu_instead_of_handing_over() {
+        assert!(hands_over(Item::Update, true));
+        assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
+        // The other pages in the overlay's webview do not depend on the offer.
+        for item in [Item::History, Item::Bookmarks, Item::Settings, Item::Extensions] {
+            assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
+        }
+        for item in [Item::NewTab, Item::PinTab, Item::Find, Item::Print, Item::Downloads] {
+            assert!(!hands_over(item, true), "{item:?}");
         }
     }
 
