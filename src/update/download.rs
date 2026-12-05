@@ -13,10 +13,12 @@
 //!   sharing, synced and closed. The file is then opened again for reading
 //!   with read-only sharing and read back through that handle, compared with
 //!   the checked bytes. Between that close and that open another program of
-//!   the same user could open it; the read-back is what catches a change.
-//!   `Verified` keeps the handle, so until Setup has started no other
-//!   program can write, rename or delete the file. The folders above it are
-//!   not pinned: a program running as the same user could still move them.
+//!   the same user could open it, or put a link in its place; the open does
+//!   not follow links (a reparse point is refused) and the read-back catches
+//!   a change. `Verified` keeps the handle, so until Setup has started no
+//!   other program can write, rename or delete the file at that name. The
+//!   folders above it are not pinned: a program running as the same user
+//!   could still move them.
 //! - Every failure has a short code (`Failure::code`) and is logged by that
 //!   code and the error's kind or number; never with an address or a path.
 //! - `clean` empties the folder at each start. No Mark-of-the-Web is
@@ -427,10 +429,22 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
-/// `path` opened for reading, sharing read access only.
+/// `FILE_FLAG_OPEN_REPARSE_POINT`: open a link itself, do not follow it.
+const OPEN_REPARSE_POINT: u32 = windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT.0;
+
+/// `path` opened for reading, sharing read access only. A symbolic link or
+/// other reparse point put in the file's place after it was written is
+/// opened as itself, not followed, and refused: the handle returned is the
+/// file at that name, and (read sharing only) nothing can take the name
+/// from it while it is held.
 fn hold(path: &Path) -> std::io::Result<File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    OpenOptions::new().read(true).share_mode(READ_SHARING).open(path)
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    let file = OpenOptions::new().read(true).share_mode(READ_SHARING).custom_flags(OPEN_REPARSE_POINT).open(path)?;
+    // (The attributes of the open handle, not of the name: nothing to race.)
+    if file.metadata()?.file_attributes() & ATTR_REPARSE != 0 {
+        return Err(std::io::Error::other("a link, not the file"));
+    }
+    Ok(file)
 }
 
 /// Whether the file behind `held` holds exactly `bytes`, read from its
@@ -685,6 +699,28 @@ mod tests {
         // write_new never replaces a file, and one being written is not shared for writing.
         assert_eq!(write_new(&path, b"x").unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
         drop(held);
+        let _ = std::fs::remove_dir_all(&profile);
+    }
+
+    #[test]
+    fn a_link_in_the_files_place_is_not_held() {
+        use std::os::windows::fs::symlink_file;
+        let profile = temp_dir("update-link");
+        let target = profile.join("target.exe");
+        std::fs::write(&target, b"not what was checked").unwrap();
+        let link = profile.join("link.exe");
+        // A symbolic link needs a right (or Developer Mode) not every
+        // account has: without it there is nothing to try.
+        if symlink_file(&target, &link).is_err() {
+            eprintln!("skipped: no right to make a symbolic link here");
+            let _ = std::fs::remove_dir_all(&profile);
+            return;
+        }
+        let err = hold(&link).expect_err("a link is refused, not followed");
+        assert_ne!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+        // Its target is as it was, and an ordinary file is still held.
+        assert_eq!(std::fs::read(&target).unwrap(), b"not what was checked");
+        assert!(hold(&target).is_ok());
         let _ = std::fs::remove_dir_all(&profile);
     }
 

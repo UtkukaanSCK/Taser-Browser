@@ -34,8 +34,9 @@ version's section into its GitHub release.
 - A newer `taser-setup.exe` is downloaded from the release (from
   `github.com` and GitHub's file hosts only) and checked against the
   release's `SHA256SUMS.txt` before it is written to the profile's
-  `update\` folder, then held open until it starts, so that no other
-  program can write, rename or delete it in between. The folder is
+  `update\` folder, then opened again (a link in its place is refused)
+  and held open until it starts, so that no other program can write to
+  it, rename it or delete it by its name in between. The folder is
   emptied at each start.
 - When a newer release is known, the menu button carries a dot and the
   menu offers "Update to Taser x.y.z". Its page shows the release notes;

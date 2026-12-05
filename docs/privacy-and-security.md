@@ -49,11 +49,13 @@ release is still the newest, then downloads two files of that release from
 443 only: `SHA256SUMS.txt` (at most 4 KiB) and `taser-setup.exe` (at most
 32 MiB). Their addresses are built from the version alone. Setup is
 checked against the SHA-256 that `SHA256SUMS.txt` gives for it before it
-is written to the profile's `update\` folder; the file is then held open,
-so that no other program can write, rename or delete it before it starts,
-read back and compared, and started from there. A download that does not
-match is never written; a mismatch, a missing file or any other failure
-runs nothing and leaves no file behind. No Mark-of-the-Web is added to the
+is written to the profile's `update\` folder; the file is then opened
+again (a link put in its place is refused, not followed), held open, so
+that no other program can write to it, rename it or delete it under that
+name before it starts, read back and compared, and started from there. A
+download that does not match is never written; a mismatch, a missing
+file or any other failure runs nothing and leaves no file behind. No
+Mark-of-the-Web is added to the
 file, since it was checked here: Windows' warning for downloaded programs
 does not appear, though antivirus still scans it and Smart App Control or
 a company policy may still refuse an unsigned Setup.
@@ -124,8 +126,8 @@ Known limits, left as they are:
   repository are never renamed or deleted without a release that points
   elsewhere first (see "Releasing").
 - Holding the downloaded Setup open stops other programs from changing
-  that file, not the folders above it: a program running as the same user
-  could still move or replace those before Setup starts.
+  that file under its name, not the folders above it: a program running
+  as the same user could still move or replace those before Setup starts.
 - Without a profile folder Taser can write to, the time of the last update
   check is not kept, so each start asks again (once).
 - Only a panic is logged as Taser ends. A stack overflow, running out of
