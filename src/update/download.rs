@@ -1,9 +1,11 @@
 //! Downloading a newer Taser's Setup and checking it before it runs.
 //!
-//! - Both addresses are built from a checked `Version` only:
-//!   `…/releases/download/v<version>/SHA256SUMS.txt` and `…/taser-setup.exe`
-//!   on `github.com`. The requests may reach `DOWNLOAD_HOSTS` only, on port
-//!   443, redirects included (GitHub sends the files from its asset hosts).
+//! - Both addresses are built from a checked `Version` and the checked
+//!   `Repo` the release's by-number answer named (`Repo::file_url`):
+//!   `https://github.com/<owner>/<repo>/releases/download/v<version>/SHA256SUMS.txt`
+//!   and `…/taser-setup.exe`. The requests may reach `DOWNLOAD_HOSTS` only,
+//!   on port 443, redirects included (GitHub sends the files from its asset
+//!   hosts).
 //! - `SHA256SUMS.txt` (at most 4 KiB; missing or larger is `Sums`) must name
 //!   `taser-setup.exe` on exactly one line. Setup (at most `MAX_SETUP`, at
 //!   least `MIN_SETUP`; `.github/workflows/release.yml` refuses to publish
@@ -28,7 +30,7 @@
 //! download that is broken or not the one in the release, not who made the
 //! release.
 
-use super::Version;
+use super::{Repo, Version};
 use crate::net::{Limits, NetError};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -37,20 +39,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// Where the release files are, before the version and the file name. This
-/// names the owner and repository, unlike the check's address (`RELEASES_URL`,
-/// by the repository's number): GitHub serves a release file by number only
-/// through its API, which needs a header the request wrapper does not send
-/// and asset numbers read from the answer. So whoever came to hold these
-/// names could serve a file here, for a version the real repository
-/// announced; the privacy page's known limits say so.
-const RELEASES: &str = "https://github.com/UtkukaanSCK/Taser-Browser/releases/download";
 /// The only hosts the downloads may reach, on port 443, redirects included.
 pub const DOWNLOAD_HOSTS: &[&str] =
     &["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 /// The release's Setup program, as `SHA256SUMS.txt` names it.
 const SETUP: &str = "taser-setup.exe";
 const SUMS: &str = "SHA256SUMS.txt";
+/// The release files the check reads the addresses of (`read_release`).
+pub(super) const FILES: [&str; 2] = [SETUP, SUMS];
 /// The folder in the profile the download is kept in until it runs.
 pub const FOLDER: &str = "update";
 /// Largest sums file read.
@@ -102,11 +98,6 @@ impl Failure {
             Self::Cancelled => "cancelled",
         }
     }
-}
-
-/// `…/v<version>/<file>`.
-fn release_url(version: Version, file: &str) -> String {
-    format!("{RELEASES}/v{version}/{file}")
 }
 
 /// A file of the release.
@@ -205,11 +196,11 @@ fn blocked(os_error: i32) -> bool {
     matches!(os_error, 225 | 1260 | 4551)
 }
 
-/// Downloads Setup for `version` into `<profile>\update\` and checks it
-/// (on a worker thread: it blocks for up to minutes). `cancel` stops it
-/// between and during the requests.
-pub fn fetch(version: Version, cancel: Arc<AtomicBool>, profile: &Path) -> Result<Verified, Failure> {
-    let result = fetch_inner(version, &cancel, profile);
+/// Downloads Setup for `version` from the release in `repo` into
+/// `<profile>\update\` and checks it (on a worker thread: it blocks for up
+/// to minutes). `cancel` stops it between and during the requests.
+pub fn fetch(version: Version, repo: &Repo, cancel: Arc<AtomicBool>, profile: &Path) -> Result<Verified, Failure> {
+    let result = fetch_inner(version, repo, &cancel, profile);
     if let Err(f) = result.as_ref()
         && *f != Failure::Cancelled
     {
@@ -218,8 +209,8 @@ pub fn fetch(version: Version, cancel: Arc<AtomicBool>, profile: &Path) -> Resul
     result
 }
 
-fn fetch_inner(version: Version, cancel: &Arc<AtomicBool>, profile: &Path) -> Result<Verified, Failure> {
-    steps(version, cancel, profile, |asset| get(version, asset, cancel))
+fn fetch_inner(version: Version, repo: &Repo, cancel: &Arc<AtomicBool>, profile: &Path) -> Result<Verified, Failure> {
+    steps(version, cancel, profile, |asset| get(&repo.file_url(version, asset.name()), asset, cancel))
 }
 
 /// The order that matters, with the requests passed in: the sums, then
@@ -240,9 +231,9 @@ fn steps(
     keep(profile, version, &setup)
 }
 
-/// One GET of a release file from an allowed host: the body of a 200, or
-/// why not.
-fn get(version: Version, asset: Asset, cancel: &Arc<AtomicBool>) -> Result<Vec<u8>, Failure> {
+/// One GET of a release file (at `url`) from an allowed host: the body of a
+/// 200, or why not.
+fn get(url: &str, asset: Asset, cancel: &Arc<AtomicBool>) -> Result<Vec<u8>, Failure> {
     let limits = Limits {
         max_body: asset.max_body(),
         deadline: asset.deadline(),
@@ -250,7 +241,7 @@ fn get(version: Version, asset: Asset, cancel: &Arc<AtomicBool>) -> Result<Vec<u
         hosts: Some(DOWNLOAD_HOSTS),
         ..Default::default()
     };
-    let got = crate::net::get(&release_url(version, asset.name()), &limits);
+    let got = crate::net::get(url, &limits);
     answer_to(asset, got.map(|r| (r.status, r.body)))
 }
 
@@ -519,12 +510,16 @@ mod tests {
     }
 
     #[test]
-    fn addresses_come_from_the_version_only() {
-        let sums = release_url(v("0.4.0"), SUMS);
+    fn addresses_come_from_the_repository_and_the_version_only() {
+        let repo = Repo::parse("UtkukaanSCK/Taser-Browser").unwrap();
+        let sums = repo.file_url(v("0.4.0"), Asset::Sums.name());
         assert_eq!(sums, "https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/SHA256SUMS.txt");
-        let setup = release_url(v("10.20.300"), SETUP);
+        let setup = repo.file_url(v("10.20.300"), Asset::Setup.name());
         assert_eq!(setup, "https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v10.20.300/taser-setup.exe");
-        for url in [sums, setup] {
+        let moved = Repo::parse("someone-else/new.name").unwrap().file_url(v("0.4.0"), SETUP);
+        assert_eq!(moved, "https://github.com/someone-else/new.name/releases/download/v0.4.0/taser-setup.exe");
+        assert_eq!(FILES, [SETUP, SUMS]);
+        for url in [sums, setup, moved] {
             let t = crate::net::parse_https(&url).unwrap();
             assert!(DOWNLOAD_HOSTS.contains(&t.host.as_str()) && t.port == 443, "{url}");
         }
@@ -819,20 +814,22 @@ mod tests {
     fn a_cancelled_download_stops_before_any_request() {
         let profile = temp_dir("update-cancel");
         let cancel = Arc::new(AtomicBool::new(true));
-        assert_eq!(fetch(v("0.4.0"), cancel, &profile).unwrap_err(), Failure::Cancelled);
+        let repo = Repo::parse("UtkukaanSCK/Taser-Browser").unwrap();
+        assert_eq!(fetch(v("0.4.0"), &repo, cancel, &profile).unwrap_err(), Failure::Cancelled);
         assert!(!profile.join(FOLDER).exists());
         let _ = std::fs::remove_dir_all(&profile);
     }
 
     /// `cargo test update::download::tests::real_download -- --ignored --nocapture` (network).
     /// `XB_TEST_RELEASE` picks a published release (default 0.3.0, the first
-    /// one with `SHA256SUMS.txt`).
+    /// one with `SHA256SUMS.txt`), from the repository under its present name.
     #[test]
     #[ignore = "downloads a published Setup from GitHub"]
     fn real_download() {
         let profile = temp_dir("update-real");
         let version = v(&std::env::var("XB_TEST_RELEASE").unwrap_or_else(|_| "0.3.0".into()));
-        let verified = fetch(version, Arc::new(AtomicBool::new(false)), &profile).unwrap();
+        let repo = Repo::parse("UtkukaanSCK/Taser-Browser").unwrap();
+        let verified = fetch(version, &repo, Arc::new(AtomicBool::new(false)), &profile).unwrap();
         println!("{} checked at {}", verified.version, verified.path.display());
         drop(verified);
         let _ = std::fs::remove_dir_all(&profile);

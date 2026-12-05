@@ -37,9 +37,12 @@ included), with the User-Agent `Taser`, and no cookie, credentials or
 profile data. GitHub sees your IP address, as any site you visit does; if
 Windows is set to find a proxy automatically, finding it may fetch the
 network's proxy script first. From the answer Taser reads the version,
-whether it is a draft or pre-release, and the release notes; it follows
-and keeps no address from it. Turning the switch off stops the daily
-check and an update under way.
+whether it is a draft or pre-release, the release notes, and the
+addresses of the release page and of its `taser-setup.exe` and
+`SHA256SUMS.txt`. Those addresses are used only in the exact form GitHub
+gives them (see the known limits below), and of them only the
+repository's owner and name are kept; the check follows none of them.
+Turning the switch off stops the daily check and an update under way.
 
 Updating to a newer version (only when you press "Update") asks the same
 address once more (same host, limits and User-Agent), to be sure the
@@ -47,7 +50,8 @@ release is still the newest, then downloads two files of that release from
 `github.com` (GitHub's file hosts `objects.githubusercontent.com` and
 `release-assets.githubusercontent.com` may answer the redirect), on port
 443 only: `SHA256SUMS.txt` (at most 4 KiB) and `taser-setup.exe` (at most
-32 MiB). Their addresses are built from the version alone. Setup is
+32 MiB). Their addresses are built from the version and the repository's
+owner and name that this answer gave. Setup is
 checked against the SHA-256 that `SHA256SUMS.txt` gives for it before it
 is written to the profile's `update\` folder; the file is then opened
 again (a link put in its place is refused, not followed), held open, so
@@ -116,20 +120,28 @@ Known limits, left as they are:
   code-signed yet. Each release carries a provenance attestation (see
   "Releasing" in [development.md](development.md)), but Taser does not
   check it.
-- The files are asked for by the owner and repository names
-  (`github.com/UtkukaanSCK/Taser-Browser/...`). The check for which
-  version is out uses the repository's number, so an account or
-  repository name that was given up and then taken by someone else cannot
-  make Taser offer a version. The files themselves, and the "Release
-  page" button, still go by the name. Whoever took over a name that was
-  given up could put release tags there ahead of time, each with a
-  `taser-setup.exe` and a `SHA256SUMS.txt` that matches it; when the
-  real repository announces one of those versions, Taser would download
-  their Setup, the check would pass (both files come from them) and
-  pressing "Update" would run their program as the user. This is why the
-  account and the repository are never renamed without a release that
-  points elsewhere first (see "Releasing"). Deleting the repository does
-  not open this: the check by number then finds nothing to offer.
+- The check finds the latest release by the repository's number, which
+  GitHub never gives to another. The addresses of `taser-setup.exe`,
+  `SHA256SUMS.txt` and the release page come from that same answer, so
+  they carry the repository's present owner and name. They are taken only
+  in the exact form
+  `https://github.com/<owner>/<repo>/releases/download/v<version>/<file>`
+  (and `…/releases/tag/v<version>` for the page), with the same owner and
+  repository in all three and the version the answer announces; anything
+  else (another host, path, file name or version, a query or fragment, a
+  name outside GitHub's rules) means no update is offered. So an account
+  or repository name that was given up and then taken by someone else can
+  neither make Taser offer a version nor serve the files.
+  "Update" downloads from the names in the answer it gets when it is
+  pressed. "Release page" opens the names from the last answer kept in
+  `update.json`: until the next check (or longer, if checks fail or are
+  off), a page under a name given up since could be opened, but nothing
+  from it is downloaded or run. Deleting the repository does not open
+  this either: the check by number then finds nothing to offer. This does
+  not change who controls updates: whoever controls the repository (its
+  owner's account, or anyone with write access to it) still decides what
+  Taser installs, and the attestation is still not checked (see the point
+  above).
 - Taser does not offer "Update" while it runs elevated (as administrator),
   or when Windows does not say: Setup would start elevated from the
   `update\` folder in the user's profile, whose parent folders a program
