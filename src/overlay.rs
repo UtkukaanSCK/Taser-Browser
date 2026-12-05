@@ -161,6 +161,8 @@ pub enum Mode {
     SiteInfo,
     /// The context menu of a tab in the strip (see `strip`).
     TabMenu,
+    /// The update page (see `update::page`).
+    Update,
 }
 
 impl Mode {
@@ -180,6 +182,7 @@ impl Mode {
                 | Mode::ExtActions
                 | Mode::SiteInfo
                 | Mode::TabMenu
+                | Mode::Update
         )
     }
 }
@@ -284,7 +287,7 @@ fn ensure_view(app: &mut App) -> bool {
     let view = match built {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("taser: cannot create the overlay: {e}");
+            log!("cannot create the overlay: {e}");
             return false;
         }
     };
@@ -698,6 +701,8 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::Esc if app.overlay.mode == Mode::TabMenu => crate::strip::leave_menu(app),
+        // While it downloads, Esc is "Cancel"; else it closes the page.
+        OverlayCmd::Esc if app.overlay.mode == Mode::Update => crate::update::page::on_esc(app),
         OverlayCmd::Esc => {
             close(app);
             app.focus_after_switch();
@@ -771,7 +776,8 @@ pub fn refresh(app: &mut App) {
         | Mode::Extensions
         | Mode::ExtActions
         | Mode::SiteInfo
-        | Mode::TabMenu => {}
+        | Mode::TabMenu
+        | Mode::Update => {}
     }
 }
 
@@ -812,6 +818,7 @@ mod tests {
             Mode::ExtActions,
             Mode::SiteInfo,
             Mode::TabMenu,
+            Mode::Update,
         ] {
             assert!(m.owns_keyboard());
         }

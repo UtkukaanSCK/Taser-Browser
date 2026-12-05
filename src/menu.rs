@@ -16,11 +16,15 @@ use wry::Rect;
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
 const MENU_H: f64 = 356.0;
+/// The "Update to Taser x.y.z" row, first while one is offered.
+const UPDATE_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
 const EDGE: f64 = 8.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Item {
+    /// "Update to Taser x.y.z": the update page (`update::page`).
+    Update,
     NewTab,
     /// Pins the active tab, or unpins it.
     PinTab,
@@ -37,7 +41,8 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 12] = [
+    const ALL: [(&'static str, Item); 13] = [
+        ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("pin-tab", Item::PinTab),
         ("find", Item::Find),
@@ -87,11 +92,13 @@ pub fn on_command(app: &mut App, cmd: MenuCmd) {
     }
 }
 
-/// Where the list goes: at the right, under the strip, inside the window.
-fn menu_rect(size: tao::dpi::LogicalSize<f64>) -> Rect {
+/// Where the list goes: at the right, under the strip, inside the window;
+/// a row taller with the update item.
+fn menu_rect(size: tao::dpi::LogicalSize<f64>, update: bool) -> Rect {
     let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
     let y = UI_HEIGHT + 2.0;
-    let h = MENU_H.min((size.height - y - EDGE).max(1.0));
+    let full = if update { MENU_H + UPDATE_ROW_H } else { MENU_H };
+    let h = full.min((size.height - y - EDGE).max(1.0));
     overlay::rect((size.width - w - EDGE).max(0.0), y, w, h)
 }
 
@@ -119,14 +126,37 @@ fn toggle_from(app: &mut App, strip: bool) {
     if app.fullscreen.on() {
         page_tools::leave_fullscreen(app);
     }
-    let bounds = menu_rect(overlay::win_size(app));
+    // The newer version on offer, if any, as a JSON string ("" for none).
+    let update = crate::update::page::menu_version(app);
+    let bounds = menu_rect(overlay::win_size(app), !update.is_empty());
+    let update = serde_json::to_string(&update).unwrap_or_else(|_| "\"\"".into());
     let pinned = app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| t.pinned());
-    overlay::show(app, Mode::Menu, format!("xbm.show({},{pinned})", active_zoom(app)), bounds);
+    overlay::show(app, Mode::Menu, format!("xbm.show({},{pinned},{update})", active_zoom(app)), bounds);
 }
 
 /// The active tab's zoom in whole percent.
 fn active_zoom(app: &App) -> u16 {
     app.tabs.active().and_then(|id| app.tabs.get(id)).map_or(100, |t| t.zoom)
+}
+
+/// Whether `item` draws a page in the overlay's own webview, which then stays
+/// up between the menu and the page (`overlay::hand_over`: the caller must
+/// show something). The update row may be stale (the offer went since the
+/// menu was drawn): then no page follows, and the menu closes as for any
+/// other item, or the overlay would stay up empty.
+fn hands_over(item: Item, update_offered: bool) -> bool {
+    match item {
+        Item::History | Item::Bookmarks | Item::Settings | Item::Extensions => true,
+        Item::Update => update_offered,
+        Item::NewTab
+        | Item::PinTab
+        | Item::Find
+        | Item::ZoomOut
+        | Item::ZoomIn
+        | Item::ZoomReset
+        | Item::Print
+        | Item::Downloads => false,
+    }
 }
 
 /// Runs a menu item. All but the zoom items close the menu first; the zoom
@@ -145,12 +175,13 @@ pub fn pick(app: &mut App, item: Item) {
         return;
     }
     // These draw in the overlay's own webview: it stays up between pages.
-    if matches!(item, Item::History | Item::Bookmarks | Item::Settings | Item::Extensions) {
+    if hands_over(item, crate::update::page::offered(app).is_some()) {
         overlay::hand_over(app);
     } else {
         overlay::close(app);
     }
     match item {
+        Item::Update => crate::update::page::open(app),
         Item::NewTab => app.on_shortcut(Shortcut::NewTab),
         Item::PinTab => {
             if let Some(id) = app.tabs.active() {
@@ -214,6 +245,19 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_update_row_closes_the_menu_instead_of_handing_over() {
+        assert!(hands_over(Item::Update, true));
+        assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
+        // The other pages in the overlay's webview do not depend on the offer.
+        for item in [Item::History, Item::Bookmarks, Item::Settings, Item::Extensions] {
+            assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
+        }
+        for item in [Item::NewTab, Item::PinTab, Item::Find, Item::Print, Item::Downloads] {
+            assert!(!hands_over(item, true), "{item:?}");
+        }
+    }
+
+    #[test]
     fn names_cover_every_command() {
         for n in MenuCmd::NAMES {
             assert!(MenuCmd::parse(n, Some("find")).is_some() || MenuCmd::parse(n, None).is_some(), "{n}");
@@ -222,14 +266,19 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0))), (928.0, 78.0, 264.0, 356.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 356.0));
+        // The update row makes it a row taller.
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 388.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
-        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0))), (208.0, 78.0, 264.0, 154.0));
-        assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0))), (8.0, 78.0, 184.0, 154.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0), false)), (8.0, 78.0, 184.0, 154.0));
         // Windows at least as large as the app's minimum (480x240) hold it.
         for (w, h) in [(480.0, 240.0), (500.0, 300.0), (1920.0, 1080.0)] {
-            let (x, y, mw, mh) = parts(menu_rect(LogicalSize::new(w, h)));
-            assert!(x >= 0.0 && y >= 0.0 && x + mw <= w && y + mh <= h, "{w}x{h}");
+            for update in [false, true] {
+                let (x, y, mw, mh) = parts(menu_rect(LogicalSize::new(w, h), update));
+                assert!(x >= 0.0 && y >= 0.0 && x + mw <= w && y + mh <= h, "{w}x{h}");
+            }
         }
     }
 }

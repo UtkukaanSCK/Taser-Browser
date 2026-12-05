@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 764;
+const EXPECTED_CHECKS: u32 = 779;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -66,10 +66,14 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "settings.json",
         "extensions.json",
         "exit-clear.json",
+        "update.json",
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
         }
+    }
+    for name in [crate::log::FILE_NAME, crate::log::OLD_NAME] {
+        let _ = std::fs::remove_file(profile.join(name));
     }
     plant_extensions(profile);
 }
@@ -473,7 +477,17 @@ const DELAYS: &[u64] = &[
     900,  // 364 check dark everywhere; pick Light
     900,  // 365 check light; back to Same as Windows
     900,  // 366 check it follows Windows again; close the settings
-    900,  // 367 close the new tab page's tab; last tab close quits
+    900,  // 367 Taser's update: a known newer version puts the dot on; open the menu
+    900,  // 368 the menu offers it; pick it
+    900,  // 369 the update page shows it; "Update" (the self-test's fails at once)
+    900,  // 370 the failure is drawn, Taser stays; "Not now"
+    900,  // 371 the page closed; the switch off takes the dot
+    900,  // 372 ... and the menu item
+    900,  // 373 with the switch off the page does not open; on again, a known version; open the page
+    900,  // 374 "Update", then the switch off: the update is told to stop
+    900,  // 375 it ends cancelled, Taser stays
+    900,  // 376 the menu's update row, picked after the offer went, hides the overlay
+    900,  // 377 close the new tab page's tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4794,13 +4808,14 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(
                 app,
                 "settings-privacy-switches-shown-on",
-                "['s-https', 's-strip', 's-gpc'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')",
+                "['s-https', 's-strip', 's-gpc', 's-updates'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')",
                 |r| {
                     check(
                         "settings-privacy-switches-shown-on",
                         field(&r, "s-https") == "true"
                             && field(&r, "s-strip") == "true"
-                            && field(&r, "s-gpc") == "true",
+                            && field(&r, "s-gpc") == "true"
+                            && field(&r, "s-updates") == "true",
                         &r,
                     );
                 },
@@ -4871,7 +4886,7 @@ pub fn step(app: &mut App, n: u32) {
             app.overlay.cleared = None;
             page_js(
                 app,
-                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','ov-clear-data']) \
+                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','up-start','ov-clear-data']) \
                  { try { window.ipc.postMessage(m); } catch (e) {} }",
             );
         }
@@ -4889,6 +4904,7 @@ pub fn step(app: &mut App, n: u32) {
                     && s.strip_params
                     && s.gpc
                     && s.appearance == crate::settings::Appearance::System
+                    && s.update_check
                     && app.overlay.cleared.is_none(),
                 format!("{:?} {s:?} {:?}", app.overlay.mode, app.overlay.cleared),
             );
@@ -7813,6 +7829,122 @@ pub fn step(app: &mut App, n: u32) {
             crate::overlay::close(app);
         }
         367 => {
+            // Taser's own update, as a check that found 99.0.0 leaves it
+            // (the self-test build never asks GitHub, nor downloads).
+            crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
+            ui_eval(app, "update-dot-on-the-menu-button", MENU_BUTTON_LABEL_JS, |r| {
+                check("update-dot-on-the-menu-button", r == "Menu, update available", &r);
+            });
+            crate::menu::toggle(app);
+        }
+        368 => {
+            overlay_eval(app, "menu-offers-the-update", MENU_UPDATE_ITEM_JS, |r| {
+                check(
+                    "menu-offers-the-update",
+                    field(&r, "hidden") == "false" && field(&r, "text") == "Update to Taser 99.0.0",
+                    &r,
+                );
+            });
+            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+        }
+        369 => {
+            check(
+                "update-page-opens-from-the-menu",
+                app.overlay.mode == Mode::Update,
+                format!("{:?}", app.overlay.mode),
+            );
+            overlay_eval(app, "update-page-shows-the-release", UPDATE_PAGE_JS, |r| {
+                let current = format!("You have {}.", env!("CARGO_PKG_VERSION"));
+                check(
+                    "update-page-shows-the-release",
+                    field(&r, "title") == "Taser 99.0.0 is available"
+                        && field(&r, "current") == current
+                        && field(&r, "notes") == "Selftest release notes."
+                        && field(&r, "state") == "idle",
+                    &r,
+                );
+            });
+            app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Start)));
+        }
+        370 => {
+            check(
+                "update-failure-keeps-taser-open",
+                !app.quit && app.overlay.mode == Mode::Update,
+                format!("quit {} mode {:?}", app.quit, app.overlay.mode),
+            );
+            overlay_eval(app, "update-failure-is-drawn", UPDATE_PAGE_JS, |r| {
+                check(
+                    "update-failure-is-drawn",
+                    field(&r, "state") == "failed" && field(&r, "error") == "The download failed. Try again later.",
+                    &r,
+                );
+            });
+            app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Later)));
+        }
+        371 => {
+            check("update-later-closes-the-page", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            crate::settings::open(app);
+            app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
+            check("update-switch-off-is-kept", !app.settings.value.update_check, "still on");
+            ui_eval(app, "update-dot-goes-with-the-switch", MENU_BUTTON_LABEL_JS, |r| {
+                check("update-dot-goes-with-the-switch", r == "Menu", &r);
+            });
+        }
+        372 => {
+            crate::overlay::close(app);
+            crate::menu::toggle(app);
+            overlay_eval(app, "menu-has-no-update-when-switched-off", MENU_UPDATE_ITEM_JS, |r| {
+                check("menu-has-no-update-when-switched-off", field(&r, "hidden") == "true", &r);
+            });
+        }
+        373 => {
+            // The switch is off (step 371): the page has nothing to offer.
+            crate::overlay::close(app);
+            crate::update::page::open(app);
+            check("update-page-needs-an-offer", app.overlay.mode != Mode::Update, format!("{:?}", app.overlay.mode));
+            crate::settings::open(app);
+            app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(true))));
+            crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
+            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+        }
+        374 => {
+            // "Update", then the switch off before the (stand-in) download
+            // ends: the update is told to stop.
+            app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Start)));
+            let running = crate::update::page::view_state(app);
+            crate::settings::open(app);
+            app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
+            let after = crate::update::page::view_state(app);
+            check(
+                "update-switch-off-stops-the-update",
+                running == ("downloading", "") && after == ("cancelling", ""),
+                format!("{running:?} then {after:?}"),
+            );
+        }
+        375 => {
+            let state = crate::update::page::view_state(app);
+            check(
+                "update-stopped-by-the-switch-ends-cancelled",
+                state == ("failed", "cancelled") && !app.quit,
+                format!("{state:?} quit {}", app.quit),
+            );
+            check("update-switch-off-hides-the-offer", crate::update::page::offered(app).is_none(), "still offered");
+        }
+        376 => {
+            // The switch is off (step 374): nothing is offered. The menu
+            // still draws its update row if it was drawn before; pick it as
+            // such a stale row would be: no page follows, and the overlay
+            // must be hidden, not left up empty.
+            crate::overlay::close(app);
+            crate::menu::toggle(app);
+            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+            check(
+                "update-row-picked-without-an-offer-hides-the-overlay",
+                overlay_closed(app),
+                format!("mode {:?}", app.overlay.mode),
+            );
+        }
+        377 => {
             crate::overlay::close(app);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
@@ -7832,6 +7964,19 @@ pub fn step(app: &mut App, n: u32) {
         _ => {}
     }
 }
+
+/// The menu button's accessible name (it says when an update is out).
+const MENU_BUTTON_LABEL_JS: &str = "document.getElementById('menu-btn').getAttribute('aria-label')";
+
+/// The menu's update row: `hidden` and its `text`.
+const MENU_UPDATE_ITEM_JS: &str =
+    "(() => { const b = document.getElementById('m-update'); return `hidden=${b.hidden};text=${b.textContent}`; })()";
+
+/// The update page: its `title`, `current` line, `notes`, `state` and the
+/// failure line (`error`).
+const UPDATE_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id); \
+    return `title=${g('u-title').textContent};current=${g('u-current').textContent};notes=${g('u-notes').textContent};\
+state=${g('update').dataset.state};error=${g('u-error').textContent}`; })()";
 
 /// The update service, as the fake store answers it (`cws::UPDATE_SERVICE`).
 const STORE_URL: &str = "https://clients2.google.com/service/update2/crx";
