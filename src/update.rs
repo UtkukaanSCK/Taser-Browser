@@ -157,12 +157,14 @@ pub fn clean_notes(text: &str) -> String {
     out
 }
 
-/// Zero-width, direction and line/paragraph separator characters: they
-/// would reorder or hide text where the notes are shown.
+/// Zero-width, direction (also the Arabic letter mark) and line/paragraph
+/// separator characters: they would reorder or hide text where the notes
+/// are shown.
 fn hidden(c: char) -> bool {
     matches!(
         c,
-        '\u{200B}'..='\u{200F}'
+        '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
             | '\u{2028}'..='\u{202E}'
             | '\u{2060}'..='\u{2064}'
             | '\u{2066}'..='\u{2069}'
@@ -530,8 +532,10 @@ mod tests {
         assert_eq!(clean_notes(&"é".repeat(MAX_NOTES + 10)).chars().count(), MAX_NOTES);
         assert_eq!(clean_notes("## 0.4.0\n- **Added** `x`"), "## 0.4.0\n- **Added** `x`");
         // Invisible format and direction characters go; letters stay.
-        let sly = "a\u{200B}b\u{200E}c\u{200F}d\u{202A}e\u{202E}f\u{2066}g\u{2069}h\u{2060}i\u{2064}j\u{FEFF}k\u{2028}l\u{2029}m";
-        assert_eq!(clean_notes(sly), "abcdefghijklm");
+        let sly = "a\u{200B}b\u{200E}c\u{200F}d\u{202A}e\u{202E}f\u{2066}g\u{2069}h\u{2060}i\u{2064}j\u{FEFF}k\u{2028}l\u{2029}m\u{061C}n";
+        assert_eq!(clean_notes(sly), "abcdefghijklmn");
+        // Arabic letters stay; only the letter mark goes.
+        assert_eq!(clean_notes("\u{0627}\u{061C}\u{0628}"), "\u{0627}\u{0628}");
         assert_eq!(clean_notes("ğüşİöç → ✓ 😀"), "ğüşİöç → ✓ 😀");
         // Four-byte characters are cut by bytes, and the file still fits.
         let wide = clean_notes(&"\u{1F600}".repeat(MAX_NOTES));
