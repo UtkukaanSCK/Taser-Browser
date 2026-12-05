@@ -188,8 +188,9 @@ pub enum Event {
     /// The update's own check found the release it was asked for, still
     /// newer: it downloads.
     Confirmed(Release),
-    /// The update's own check found a newer release than the one asked
-    /// for: nothing downloads; the page shows it, to be asked for again.
+    /// The update's own check found another release than the one asked for
+    /// (still newer than this build): nothing downloads; the page shows it,
+    /// to be asked for again.
     Superseded(Release),
     /// The update's own check found nothing newer.
     Gone,

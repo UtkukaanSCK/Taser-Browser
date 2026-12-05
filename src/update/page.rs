@@ -6,8 +6,8 @@
 //!   (`offered`). The page opens only then.
 //! - "Update" (`up-start`) asks GitHub again on a thread of its own, with the
 //!   daily check's request and limits (and the update's cancel flag): a
-//!   release that is no longer newer is forgotten ("gone"); a newer one than
-//!   the page showed is shown instead and waits for another "Update"; the
+//!   release that is no longer newer is forgotten ("gone"); another release
+//!   than the page showed is shown instead and waits for another "Update"; the
 //!   one shown is downloaded and checked (`download::fetch`).
 //! - Back on this thread: with the page up, Setup starts (its wizard) and
 //!   Taser quits the way closing the window does. With the page closed in
@@ -420,8 +420,9 @@ pub(super) fn on_confirmed(app: &mut App, release: Release) {
     }
 }
 
-/// The update's own check found a newer release than the one shown: it is
-/// shown now, and "Update" is pressed for it again.
+/// The update's own check found another release than the one shown (still
+/// newer than this build): it is shown now, and "Update" is pressed for it
+/// again.
 pub(super) fn on_superseded(app: &mut App, release: Release) {
     if !app.update.job.running() {
         return;
