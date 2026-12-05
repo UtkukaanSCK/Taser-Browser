@@ -111,7 +111,8 @@ mod tests {
         assert!(script.contains(r#"@("C:\Windows\System32\PING.EXE" -n 2 "#), "{script}");
         assert!(script.contains(r#"del /f /q "C:\Users\a\Taser\uninstall.exe" "#), "{script}");
         assert!(script.contains(r#"(rmdir "C:\Users\a\Taser" "#), "{script}");
-        for bad in [r"C:\100%", r"C:\a&b", r#"C:\a"b"#, r"C:\a!b"] {
+        let bad_paths = [r"C:\100%", r#"C:\a"b"#, r"C:\a^b", r"C:\a&b", r"C:\a|b", r"C:\a<b", r"C:\a>b", r"C:\a!b"];
+        for bad in bad_paths {
             let bad = Path::new(bad);
             assert!(cleanup_command(bad, file, dir).is_none(), "{bad:?}");
             assert!(cleanup_command(system, bad, dir).is_none(), "{bad:?}");
