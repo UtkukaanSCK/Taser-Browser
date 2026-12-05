@@ -2,8 +2,9 @@
 //! default; `update.json` keeps what it found).
 //!
 //! - One request, to GitHub's "latest release" API for the repository's
-//!   number (`RELEASES_URL`, not its name), at most once a day: on the update timer's tick (`webstore::start_update_timer`,
-//!   every minute) once a day has passed since the last check started (its
+//!   number (`RELEASES_URL`, not its name), at most once a day: on the
+//!   update timer's tick (`webstore::start_update_timer`, every minute)
+//!   once a day has passed since the last check started (its
 //!   time is saved then, whatever comes of it). Turning the switch on does
 //!   not check at once; the next tick does if one is due. An answer that
 //!   arrives after the switch was turned off is dropped.

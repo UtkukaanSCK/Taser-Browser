@@ -258,8 +258,8 @@ version, the one installed, the release notes as plain text, and "Update",
 "Update" first asks GitHub again: a release that is no longer newer is
 forgotten (the page says it is no longer offered; the dot and the row go),
 and another release than the one shown (still newer than this build) is
-shown instead, for "Update" to be pressed again. Otherwise Taser downloads that release's
-`taser-setup.exe` and checks it against the release's `SHA256SUMS.txt` (see
+shown instead, for "Update" to be pressed again. Otherwise Taser
+downloads that release's `taser-setup.exe` and checks it against the release's `SHA256SUMS.txt` (see
 ["Privacy"](privacy-and-security.md#privacy)). With the page still up,
 Setup's wizard starts and Taser closes as the window's close button does
 (the session is saved, clearing at quit runs); Setup updates Taser in

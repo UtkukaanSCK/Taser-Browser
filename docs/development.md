@@ -117,7 +117,9 @@ target/setup-st/debug/taser-setup.exe --quiet --engine=google
 Drives the real app (tabs, navigation, history, blocked schemes, content-IPC
 rejection, popups, resize, shortcuts, tab-switch timing) and writes
 `selftest.log` plus screenshots to `XB_SELFTEST_DIR` (default: current dir).
-Needs network access (example.com, duckduckgo.com).
+Needs network access (example.com, duckduckgo.com). Run it from a normal
+(not elevated) terminal: an elevated Taser does not offer "Update", so the
+update steps would fail.
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest

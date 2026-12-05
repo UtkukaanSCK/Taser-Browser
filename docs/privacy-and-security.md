@@ -120,11 +120,16 @@ Known limits, left as they are:
   (`github.com/UtkukaanSCK/Taser-Browser/...`). The check for which
   version is out uses the repository's number, so an account or
   repository name that was given up and then taken by someone else cannot
-  make Taser offer a version. It could still serve the files for the
-  version the real repository announces, if that name were theirs, and
-  they published that version first. This is why the account and the
-  repository are never renamed or deleted without a release that points
-  elsewhere first (see "Releasing").
+  make Taser offer a version. The files themselves, and the "Release
+  page" button, still go by the name. Whoever took over a name that was
+  given up could put release tags there ahead of time, each with a
+  `taser-setup.exe` and a `SHA256SUMS.txt` that matches it; when the
+  real repository announces one of those versions, Taser would download
+  their Setup, the check would pass (both files come from them) and
+  pressing "Update" would run their program as the user. This is why the
+  account and the repository are never renamed without a release that
+  points elsewhere first (see "Releasing"). Deleting the repository does
+  not open this: the check by number then finds nothing to offer.
 - Taser does not offer "Update" while it runs elevated (as administrator),
   or when Windows does not say: Setup would start elevated from the
   `update\` folder in the user's profile, whose parent folders a program

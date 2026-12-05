@@ -402,7 +402,7 @@ mod imp {
         None
     }
     pub fn is_elevated() -> Option<bool> {
-        Some(false)
+        None
     }
     pub fn is_foreground(_: &tao::window::Window) -> bool {
         true
