@@ -40,8 +40,6 @@ use wry::Rect;
 /// The page's size (logical px); must match `ui/overlay.html`.
 const PAGE_W: f64 = 460.0;
 const PAGE_H: f64 = 420.0;
-/// A release's page, before `/v<version>`.
-const RELEASE_PAGE: &str = "https://github.com/UtkukaanSCK/Taser-Browser/releases/tag";
 
 /// Messages from the update page: closed, without arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -435,8 +433,10 @@ fn run(shown: Version, cancel: &Arc<AtomicBool>, profile: &Path, send: &dyn Fn(E
     if release.version != shown {
         return send(Event::Superseded(release));
     }
+    // From where this answer, not the one the page was drawn from, says.
+    let repo = release.repo.clone();
     send(Event::Confirmed(release));
-    send(Event::Downloaded(download::fetch(shown, cancel.clone(), profile)));
+    send(Event::Downloaded(download::fetch(shown, &repo, cancel.clone(), profile)));
 }
 
 /// The update's own check found the release shown, still newer (its notes
@@ -530,29 +530,29 @@ fn start_setup(app: &mut App, setup: Verified) {
     }
 }
 
-/// "Release page": the release's page on GitHub, in a new tab.
+/// "Release page": the release's page on GitHub, in a new tab, in the
+/// repository the check's answer named (`Repo::release_page`).
 fn open_release_page(app: &mut App) {
-    let version = app.update.latest.as_ref().map(|r| r.version);
+    let page = app.update.latest.as_ref().map(|r| r.repo.release_page(r.version));
     overlay::close(app);
-    let Some(version) = version else { return app.focus_after_switch() };
+    let Some(page) = page else { return app.focus_after_switch() };
     if app.fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    if app.open_tab(&release_page(version), Placement::End, true).is_ok()
+    if app.open_tab(&page, Placement::End, true).is_ok()
         && let Some(v) = app.active_view()
     {
         let _ = v.focus();
     }
 }
 
-fn release_page(version: Version) -> String {
-    format!("{RELEASE_PAGE}/v{version}")
-}
-
-/// The self-test's stand-in for a check that found `version`.
+/// The self-test's stand-in for a check that found `version` (in Taser's
+/// own repository).
 #[cfg(feature = "selftest")]
 pub fn pretend_newer(app: &mut App, version: &str, notes: &str) {
-    app.update.latest = Version::parse(version).map(|version| Release { version, notes: notes.to_string() });
+    let repo = super::Repo::parse("UtkukaanSCK/Taser-Browser");
+    app.update.latest =
+        Version::parse(version).zip(repo).map(|(version, repo)| Release { version, notes: notes.to_string(), repo });
     app.update.job.stop();
     app.update.job = Job::default();
     sync_ui(app);
@@ -755,9 +755,15 @@ mod tests {
     }
 
     #[test]
-    fn the_release_page_is_built_from_the_version() {
+    fn the_release_page_is_built_from_the_repository_and_the_version() {
         let v = Version::parse("0.4.0").unwrap();
-        assert_eq!(release_page(v), "https://github.com/UtkukaanSCK/Taser-Browser/releases/tag/v0.4.0");
-        assert!(crate::url::is_tab_url(&release_page(v)));
+        for (repo, want) in [
+            ("UtkukaanSCK/Taser-Browser", "https://github.com/UtkukaanSCK/Taser-Browser/releases/tag/v0.4.0"),
+            ("someone-else/new.name", "https://github.com/someone-else/new.name/releases/tag/v0.4.0"),
+        ] {
+            let page = super::super::Repo::parse(repo).unwrap().release_page(v);
+            assert_eq!(page, want);
+            assert!(crate::url::is_tab_url(&page));
+        }
     }
 }

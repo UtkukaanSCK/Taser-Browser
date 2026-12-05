@@ -89,13 +89,21 @@ artifact.
    taser-setup.exe --repo UtkukaanSCK/Taser-Browser`, then press "Publish
    release".
 
-Never rename or delete the GitHub account or the repository without first
-shipping a build that points elsewhere. Taser's update downloads are
-addressed by owner and repository name (`src/update/download.rs`), and a
-name that is given up can be taken by someone else, who could then serve
-files to every installed Taser that still asks for it. Only the version
-check asks by the repository's number (`src/update.rs`), which is never
-reused.
+Never delete the GitHub account or the repository without first shipping a
+build that points elsewhere: Taser's update check asks for the repository
+by its number (`src/update.rs`), so a deleted repository leaves every
+installed Taser with nothing to offer. Renaming either is safe for
+Taser's update check and download: they take the owner and repository
+names from the check's answer (`Repo` in `src/update.rs`), not from
+Taser, so whoever takes a name that was given up cannot serve files to an
+installed Taser. Other things still go by the name and must move the same
+day: the README's release links and badge, `gh attestation verify --repo`
+in the README and above (`--repo` matches by name, so a workflow in a
+taken-over name can pass it), the security advisory link in
+`.github/ISSUE_TEMPLATE/config.yml`, and "Release page", which opens the
+name from the last check until the next one. Before publishing a release,
+`cargo test update::tests::real_check -- --ignored` shows that GitHub's
+answer still has the form the check accepts.
 
 ### Setup's self-test install
 

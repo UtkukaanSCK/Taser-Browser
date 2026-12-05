@@ -37,7 +37,12 @@ version's section into its GitHub release.
   `update\` folder, then opened again (a link in its place is refused)
   and held open until it starts, so that no other program can write to
   it, rename it or delete it by its name in between. The folder is
-  emptied at each start.
+  emptied at each start. Setup's and the checksum file's addresses, and
+  the page "Release page" opens, are the ones GitHub's answer gives for
+  the repository it finds by its number, taken only in the exact form
+  `https://github.com/<owner>/<repo>/releases/...` for that version; any
+  other form means no update is offered. So if the account or repository
+  were ever renamed, whoever took the old name could not serve these files.
 - When a newer release is known, the menu button carries a dot and the
   menu offers "Update to Taser x.y.z". Its page shows the release notes;
   "Update" asks GitHub again, downloads and checks Setup as above, starts
