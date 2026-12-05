@@ -278,6 +278,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |
 | `src/ext_ui.rs` | the Extensions page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
 | `src/popup.rs`, `src/native/popup.rs` | an extension's popup: its webview, placement, what closes it, what it may not do |
+| `src/update.rs` | the daily check for a newer Taser: `update.json`, GitHub's latest release, versions |
 | `src/webstore.rs` | Web Store install, removal and update jobs, the question, the daily check |
 | `src/firstrun.rs` | first-run uBlock Origin Lite: state, one install, never again after removal |
 | `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |

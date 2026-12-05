@@ -36,11 +36,25 @@ pub struct Limits {
     /// before connecting and before each read, so a stopped call ends within
     /// one read; a read already waiting ends at `receive_timeout` at worst.
     pub cancel: Option<Arc<AtomicBool>>,
+    /// The only hosts the call may reach (lower case, matched exactly), on
+    /// the first request and on every redirect hop, and only on port 443;
+    /// `None` allows any host and port. A host or port not allowed ends the
+    /// call before connecting to it.
+    pub hosts: Option<&'static [&'static str]>,
 }
 
 impl Limits {
     fn check_cancel(&self) -> Result<(), NetError> {
         if self.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) { Err(NetError::Cancelled) } else { Ok(()) }
+    }
+
+    /// Whether `target`'s host and port may be reached (see `hosts`).
+    fn check_host(&self, target: &Target) -> Result<(), NetError> {
+        if self.hosts.is_none_or(|hosts| target.port == 443 && hosts.contains(&target.host.as_str())) {
+            Ok(())
+        } else {
+            Err(NetError::HostNotAllowed)
+        }
     }
 }
 
@@ -52,6 +66,7 @@ impl Default for Limits {
             receive_timeout: Duration::from_secs(30),
             deadline: Duration::from_secs(300),
             cancel: None,
+            hosts: None,
         }
     }
 }
@@ -78,6 +93,8 @@ pub enum NetError {
     Timeout,
     /// [`Limits::cancel`] was set.
     Cancelled,
+    /// The URL, or a redirect, names a host [`Limits::hosts`] does not list.
+    HostNotAllowed,
     /// A WinHTTP or Win32 error code and the step that failed.
     Os {
         stage: &'static str,
@@ -96,6 +113,7 @@ impl fmt::Display for NetError {
             Self::Truncated => write!(f, "response was cut short"),
             Self::Timeout => write!(f, "timed out"),
             Self::Cancelled => write!(f, "cancelled"),
+            Self::HostNotAllowed => write!(f, "host not allowed"),
             Self::Os { stage, code } => write!(f, "{stage} failed ({code})"),
         }
     }
@@ -273,6 +291,7 @@ fn is_redirect(status: u16) -> bool {
 pub fn get(url: &str, limits: &Limits) -> Result<Response, NetError> {
     let start = Instant::now();
     let mut target = parse_https(url)?;
+    limits.check_host(&target)?;
     limits.check_cancel()?;
     let session = Session::open()?;
     for _ in 0..=MAX_REDIRECTS {
@@ -283,6 +302,7 @@ pub fn get(url: &str, limits: &Limits) -> Result<Response, NetError> {
                     NetError::NotHttps => NetError::NotHttps,
                     _ => NetError::BadRedirect,
                 })?;
+                limits.check_host(&target)?;
             }
             Fetched::Done(status, body) => return Ok(Response { final_url: target.url(), status, body }),
         }
@@ -672,6 +692,42 @@ mod tests {
         assert_eq!(stopped.check_cancel(), Ok(()));
         let spent_too = Limits { deadline: Duration::ZERO, ..stopped };
         assert_eq!(get("https://example.invalid/", &spent_too).unwrap_err(), NetError::Timeout);
+        // A host off the list is refused before the deadline or a connection.
+        let listed = Limits { hosts: Some(&["a.example"]), deadline: Duration::ZERO, ..Limits::default() };
+        assert_eq!(get("https://b.example/", &listed).unwrap_err(), NetError::HostNotAllowed);
+        assert_eq!(get("https://a.example:8443/", &listed).unwrap_err(), NetError::HostNotAllowed);
+        assert_eq!(get("https://a.example/", &listed).unwrap_err(), NetError::Timeout);
+        assert_eq!(NetError::HostNotAllowed.to_string(), "host not allowed");
+    }
+
+    #[test]
+    fn only_listed_hosts_are_reached() {
+        let any = Limits::default();
+        let listed = Limits { hosts: Some(&["api.example", "cdn.example"]), ..Limits::default() };
+        let none = Limits { hosts: Some(&[]), ..Limits::default() };
+        let base = t("https://api.example/repos/x");
+        assert_eq!(listed.check_host(&base), Ok(()));
+        assert_eq!(listed.check_host(&t("https://API.Example/x")), Ok(()));
+        for hop in ["/elsewhere", "https://cdn.example/file", "//cdn.example/f"] {
+            assert_eq!(listed.check_host(&resolve(&base, hop).unwrap()), Ok(()), "{hop}");
+        }
+        for hop in [
+            "https://evil.example/",
+            "//evil.example/",
+            "https://api.example.evil.example/",
+            "https://sub.api.example/",
+            "https://example/",
+            // A listed host on another port is not allowed.
+            "https://api.example:8443/x",
+            "//cdn.example:444/f",
+        ] {
+            let Ok(target) = resolve(&base, hop) else { continue };
+            assert_eq!(listed.check_host(&target), Err(NetError::HostNotAllowed), "{hop}");
+        }
+        assert_eq!(listed.check_host(&t("https://api.example:443/x")), Ok(()));
+        assert_eq!(any.check_host(&t("https://evil.example/")), Ok(()));
+        assert_eq!(any.check_host(&t("https://evil.example:8443/")), Ok(()));
+        assert_eq!(none.check_host(&base), Err(NetError::HostNotAllowed));
     }
 
     // --- the real store ---------------------------------------------------------

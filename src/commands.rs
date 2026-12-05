@@ -261,6 +261,8 @@ mod tests {
             UiCommand::parse("st-appearance:dark"),
             Some(UiCommand::Settings(SettingsCmd::Appearance(crate::settings::Appearance::Dark)))
         );
+        assert_eq!(UiCommand::parse("st-updates:0"), Some(UiCommand::Settings(SettingsCmd::Updates(false))));
+        assert_eq!(UiCommand::parse("st-updates:1"), Some(UiCommand::Settings(SettingsCmd::Updates(true))));
         assert_eq!(UiCommand::parse("ext-actions:900"), Some(UiCommand::Ext(ExtCmd::Actions(900))));
         assert_eq!(UiCommand::parse("ext-check-updates"), Some(UiCommand::Ext(ExtCmd::CheckUpdates)));
         assert_eq!(UiCommand::parse("ext-check-updates:x"), None);
@@ -330,6 +332,10 @@ mod tests {
             "st-appearance:",
             "st-appearance:black",
             "st-appearance:dark:1",
+            "st-updates",
+            "st-updates:",
+            "st-updates:on",
+            "st-updates:1:1",
             "home:1",
             "Home",
             "st-home",

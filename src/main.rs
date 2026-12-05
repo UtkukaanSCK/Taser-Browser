@@ -37,6 +37,7 @@ mod strip;
 mod tabs;
 mod timing;
 mod ui;
+mod update;
 mod url;
 mod url_clean;
 mod webstore;
@@ -177,6 +178,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     app.bookmarks = bookmarks::Bookmarks::new(dir);
     app.settings = settings;
     app.extensions = extensions::Extensions::open(dir);
+    app.update = update::State::open(dir);
     session::track_window(&mut app);
     timing::mark("ui-webview-created");
 
@@ -204,7 +206,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
 
     #[cfg(feature = "selftest")]
     selftest::start(event_loop.create_proxy());
-    // The daily extension update check (the self-test sends its ticks).
+    // The daily extension update check and Taser's own (the self-test
+    // sends its ticks, and Taser's check never asks from it).
     #[cfg(not(feature = "selftest"))]
     webstore::start_update_timer(event_loop.create_proxy());
 

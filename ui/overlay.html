@@ -233,6 +233,21 @@
         </fieldset>
       </div>
     </div>
+    <div>
+      <h2 class="set-title">Updates</h2>
+      <div class="set-card">
+        <div class="set-row">
+          <div class="set-text">
+            <label for="s-updates">Check for new versions once a day</label>
+            <p id="s-updates-hint" class="set-hint">Asks GitHub for the latest release. GitHub sees your IP address, as any site does.</p>
+          </div>
+          <input id="s-updates" type="checkbox" role="switch" aria-describedby="s-updates-hint" class="switch">
+        </div>
+        <div id="s-version-row" class="set-row" hidden>
+          <p id="s-version" class="text-muted"></p>
+        </div>
+      </div>
+    </div>
   </div>
   <footer class="border-t border-line px-4 py-2">
     <p id="s-status" role="status" class="min-h-4 leading-snug text-muted"></p>

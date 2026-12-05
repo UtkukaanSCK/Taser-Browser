@@ -21,6 +21,11 @@ version's section into its GitHub release.
   shows the crash as Rust prints it. A crash message can be any text, and
   only its addresses and user folder are hidden: read the file before
   attaching it.
+- Taser asks GitHub once a day whether a newer release exists, and keeps
+  the newer version and its notes in `update.json`. "Check for new versions
+  once a day" under "Updates" in Settings turns it off; the same section
+  shows the running version. The request goes to `api.github.com` only,
+  with the User-Agent `Taser` and no cookie or profile data.
 
 ## [0.3.1] - 2026-12-04
 

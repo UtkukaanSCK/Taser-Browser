@@ -52,6 +52,8 @@ pub enum UserEvent {
     /// The update timer's tick (`webstore::start_update_timer`): a check
     /// may be due.
     UpdateTimer,
+    /// The check for a newer Taser has answered (see `update`).
+    Update(crate::update::Event),
     #[cfg(feature = "selftest")]
     Test(u32),
 }
@@ -188,6 +190,8 @@ pub struct App {
     pub ext_ui: crate::ext_ui::ExtUi,
     /// The site information panel (see `site_info`).
     pub site: crate::site_info::SiteInfo,
+    /// update.json and the check for a newer Taser (see `update`).
+    pub update: crate::update::State,
     /// Addresses from other starts, to drop a late duplicate.
     handovers: crate::instance::Repeats,
     pub quit: bool,
@@ -268,6 +272,7 @@ impl App {
             webstore: Default::default(),
             ext_ui: Default::default(),
             site: Default::default(),
+            update: Default::default(),
             quit: false,
         })
     }
@@ -705,7 +710,11 @@ impl App {
             }
             UserEvent::Store(ev) => crate::webstore::on_event(self, ev),
             UserEvent::StoreInstalled { id, result } => crate::webstore::on_installed(self, &id, &result),
-            UserEvent::UpdateTimer => crate::webstore::on_update_timer(self),
+            UserEvent::UpdateTimer => {
+                crate::webstore::on_update_timer(self);
+                crate::update::on_timer(self);
+            }
+            UserEvent::Update(ev) => crate::update::on_event(self, ev),
             #[cfg(feature = "selftest")]
             UserEvent::Test(step) => crate::selftest::step(self, step),
         }

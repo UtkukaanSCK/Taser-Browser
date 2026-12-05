@@ -23,6 +23,20 @@ Under "Browsing data", "Clear browsing data on exit" (off by
 default) clears history, cookies and site data, and the cache at each quit,
 or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
+Apart from the Chrome Web Store requests for extensions (see
+[extensions.md](extensions.md)), Taser makes one request of its own, for
+its updates: while "Check for new versions once a day" (under "Updates",
+on by default) is on, it asks
+`https://api.github.com/repos/UtkukaanSCK/Taser-Browser/releases/latest`
+at most once a day, the first time about a minute after start-up. Taser
+makes this request only to `api.github.com` (on port 443, redirects
+included), with the User-Agent `Taser`, and no cookie, credentials or
+profile data. GitHub sees your IP address, as any site you visit does; if
+Windows is set to find a proxy automatically, finding it may fetch the
+network's proxy script first. From the answer Taser reads the version,
+whether it is a draft or pre-release, and the release notes; it follows
+and keeps no address from it. Turning the switch off stops the requests.
+
 Taser keeps a log, `taser.log`, in its profile folder (see
 ["Data files"](features.md#data-files)). It stays on the computer: Taser
 never uploads it or sends it anywhere. Deleting it loses nothing. It keeps
@@ -67,6 +81,8 @@ Known limits, left as they are:
   by their paths (long or 8.3 form, any case, either slash); reached
   another way (a junction, a mapped drive, the 8.3 form of a folder below
   them) they are not hidden.
+- Without a profile folder Taser can write to, the time of the last update
+  check is not kept, so each start asks again (once).
 
 ## Security indicator and external applications
 

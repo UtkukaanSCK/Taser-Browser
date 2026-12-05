@@ -66,6 +66,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "settings.json",
         "extensions.json",
         "exit-clear.json",
+        "update.json",
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
@@ -4783,13 +4784,14 @@ pub fn step(app: &mut App, n: u32) {
             overlay_eval(
                 app,
                 "settings-privacy-switches-shown-on",
-                "['s-https', 's-strip', 's-gpc'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')",
+                "['s-https', 's-strip', 's-gpc', 's-updates'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')",
                 |r| {
                     check(
                         "settings-privacy-switches-shown-on",
                         field(&r, "s-https") == "true"
                             && field(&r, "s-strip") == "true"
-                            && field(&r, "s-gpc") == "true",
+                            && field(&r, "s-gpc") == "true"
+                            && field(&r, "s-updates") == "true",
                         &r,
                     );
                 },
@@ -4860,7 +4862,7 @@ pub fn step(app: &mut App, n: u32) {
             app.overlay.cleared = None;
             page_js(
                 app,
-                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','ov-clear-data']) \
+                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','ov-clear-data']) \
                  { try { window.ipc.postMessage(m); } catch (e) {} }",
             );
         }
@@ -4878,6 +4880,7 @@ pub fn step(app: &mut App, n: u32) {
                     && s.strip_params
                     && s.gpc
                     && s.appearance == crate::settings::Appearance::System
+                    && s.update_check
                     && app.overlay.cleared.is_none(),
                 format!("{:?} {s:?} {:?}", app.overlay.mode, app.overlay.cleared),
             );
