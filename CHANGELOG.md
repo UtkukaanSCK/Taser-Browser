@@ -26,6 +26,24 @@ version's section into its GitHub release.
   it. The log names extensions by their ID (when one is installed, when an
   install or removal fails, or when Taser turns one off because it did not
   install it), so it can show which ones are installed.
+- Taser asks GitHub once a day whether a newer release exists, and keeps
+  the newer version and its notes in `update.json`. "Check for new versions
+  once a day" under "Updates" in Settings turns it off; the same section
+  shows the running version. The request goes to `api.github.com` only,
+  with the User-Agent `Taser` and no cookie or profile data.
+- A newer `taser-setup.exe` is downloaded from the release (from
+  `github.com` and GitHub's file hosts only) and checked against the
+  release's `SHA256SUMS.txt` before it is written to the profile's
+  `update\` folder, then held open until it starts, so that no other
+  program can write, rename or delete it in between. The folder is
+  emptied at each start.
+- When a newer release is known, the menu button carries a dot and the
+  menu offers "Update to Taser x.y.z". Its page shows the release notes;
+  "Update" asks GitHub again, downloads and checks Setup as above, starts
+  its wizard and closes Taser, so Setup can update it in place. If the
+  page was closed meanwhile, Taser does not close on its own: Setup waits
+  for "Update" on the page. "Cancel", turning the check off or closing
+  Taser stops the download; a failure is said on the page.
 
 ## [0.3.1] - 2026-12-05
 

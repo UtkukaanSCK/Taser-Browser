@@ -171,7 +171,9 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `window.json` | normal rect (physical px), maximized | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `updates` (on/off, default on; see "Updates" below); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
+| `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
+| `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`); a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
 | `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
@@ -189,15 +191,17 @@ download cannot land where Windows runs it at sign-in.
 
 ## Menu, downloads and settings
 
-The strip's ⋮ button, Alt+F or Alt+E opens the main menu: new tab, pin or unpin the active tab, find, zoom
-(−, +, reset), print, history, bookmarks, downloads, settings and "Extensions"
-(see ["Extensions"](extensions.md)). Each item calls what its own shortcut calls. Downloads use
-WebView2's own flyout (progress, pause/cancel, "open file", "open folder");
-SmartScreen stays on. The strip's downloads button appears once the session has
-had a download. Settings (search engine, startup, home page, autofill,
-download folder, tracker blocking, the three privacy switches, clearing at
-quit, appearance) are saved on each change and take effect at once. The page
-groups them in cards under headings; on/off settings are switches, the three
+The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
+x.y.z" (first, only while a newer version is offered; see "Updating"
+below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
+print, history, bookmarks, downloads, settings and "Extensions" (see
+["Extensions"](extensions.md)). Each item calls what its own shortcut
+calls. Downloads use WebView2's own flyout (progress, pause/cancel, "open
+file", "open folder"); SmartScreen stays on. The strip's downloads button
+appears once the session has had a download. Settings (search engine,
+startup, home page, autofill, download folder, tracker blocking, the three
+privacy switches, clearing at quit, appearance, the update check) are saved
+on each change and take effect at once. The page groups them in cards under headings; on/off settings are switches, the three
 kinds to clear at quit are checkboxes under their switch, and the rest radio
 buttons or a text field with its own buttons.
 
@@ -235,4 +239,43 @@ The strip and the overlay are built with a chosen theme, and each tab gets it
 before its first page loads, so nothing flashes in the other theme at start.
 A profile that already has the scheme is not written again. `settings.json`
 stores it as system, light or dark.
+
+"Updates" shows the running version and "Check for new versions once a
+day" (on by default, `updates` in `settings.json`). While it is on, Taser
+asks GitHub for its latest release at most once a day, starting about a
+minute after start-up (see ["Privacy"](privacy-and-security.md#privacy)).
+A release newer than the running one is kept in `update.json` with its
+notes; one that is not newer, or a failed check, changes nothing shown, and
+the next check comes a day later either way. Turning it on does not check
+at once; turning it off drops an answer still on its way.
+
+**Updating.** While the check is on and a newer release is known (and
+Taser has its profile folder), the strip's menu button carries a dot (its
+name and tooltip say "update available"), and the menu's first row is
+"Update to Taser x.y.z"; the update page opens only then. It shows the new
+version, the one installed, the release notes as plain text, and "Update",
+"Not now" and "Release page" (the release on GitHub, in a new tab).
+"Update" first asks GitHub again: a release that is no longer newer is
+forgotten (the page says it is no longer offered; the dot and the row go),
+and a release newer than the one shown is shown instead, for "Update" to
+be pressed again. Otherwise Taser downloads that release's
+`taser-setup.exe` and checks it against the release's `SHA256SUMS.txt` (see
+["Privacy"](privacy-and-security.md#privacy)). With the page still up,
+Setup's wizard starts and Taser closes as the window's close button does
+(the session is saved, clearing at quit runs); Setup updates Taser in
+place. If the page was closed meanwhile, Taser does not close on its own:
+the checked Setup waits, the dot and the row stay, and "Update" on the
+page starts it. The page also closes while it downloads when it loses the
+focus (a click in the web page or the strip, in another program, another
+tab): the download goes on, and Setup then waits for "Update" the same
+way. While it downloads, "Cancel" (or Esc) stops it ("Cancelling…" until it
+has). Turning "Check for new versions" off, or closing Taser, stops it too
+and deletes a Setup still waiting. A daily check that finds the release
+withdrawn says so on an open page. A failure is
+said on the page: the download failed, the release has no checksum for
+Setup, the download did not match its checksum and was deleted, it could
+not be saved, Setup could not be started (or Windows blocked it: get it
+from the release page then), or the download was cancelled; "Update" tries
+again, and the page starts afresh the next time it opens. One update runs
+at a time.
 

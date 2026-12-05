@@ -28,7 +28,9 @@ file Setup cannot read is left alone. Windows lets only the user change the
 default browser, so the last page has a button that opens Settings > Default
 apps at Taser instead of changing it.
 
-Running a newer `taser-setup.exe` updates Taser in place. The questions start
+Running a newer `taser-setup.exe` updates Taser in place; Taser's own
+"Update to Taser x.y.z" menu row downloads it, checks it and starts it
+(see ["Updating"](features.md#menu-downloads-and-settings)). The questions start
 from the answers in the current `settings.json` and from the shortcuts and
 registration as they are now (a shortcut the user deleted is not made again),
 and bookmarks, history, sessions and extensions are not touched. Setup
