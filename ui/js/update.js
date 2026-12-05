@@ -146,11 +146,14 @@
 
   // Whatever else the overlay shows, or its clearing, hides the page.
   document.addEventListener("xb-clear", hide);
-  // Focus went elsewhere (the strip, the page): the page closes, unless the
-  // update is under way, which goes on and which the menu dot points back to.
+  // Focus went elsewhere (the strip, the page): the page closes, so it never
+  // stays up over a page being used. A download goes on without it (Rust keeps
+  // it, and Setup waits as "ready"); the menu dot points back. Only "starting"
+  // stays: Taser is about to close anyway. (A redraw moves focus inside this
+  // page only, which is no blur: Rust does not focus the webview again for
+  // the same mode, overlay.rs `present`.)
   window.addEventListener("blur", () => {
-    const s = box.dataset.state;
-    if (!box.hidden && (s === "idle" || s === "ready" || s === "failed")) send("ov-close");
+    if (!box.hidden && box.dataset.state !== "starting") send("ov-close");
   });
 
   window.xbUpdate = Object.freeze({ show });

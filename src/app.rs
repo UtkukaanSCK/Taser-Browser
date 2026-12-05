@@ -796,10 +796,13 @@ impl App {
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
             UiCommand::Menu(cmd) => crate::menu::on_command(self, cmd),
             UiCommand::Settings(cmd) => {
+                let updates = matches!(cmd, crate::settings::SettingsCmd::Updates(_));
                 crate::settings::on_command(self, cmd);
                 // "Check for new versions" takes the dot with it, and off
                 // it stops an update under way.
-                crate::update::page::on_switch(self);
+                if updates {
+                    crate::update::page::on_switch(self);
+                }
             }
             UiCommand::Launch(cmd) => crate::policy::on_command(self, cmd),
             UiCommand::Store(cmd) => crate::webstore::on_command(self, cmd),

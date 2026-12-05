@@ -408,7 +408,6 @@ fn attributes(m: &std::fs::Metadata) -> u32 {
     m.file_attributes()
 }
 
-/// A new file (never an existing one) with `bytes`, synced and closed.
 /// Sharing read access only: while a handle with it is open, no other
 /// handle may write, delete or rename the file (nor map it for writing).
 const READ_SHARING: u32 = windows::Win32::Storage::FileSystem::FILE_SHARE_READ.0;

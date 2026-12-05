@@ -131,7 +131,9 @@ differs from `EXPECTED_CHECKS` in `src/selftest.rs` (a check was skipped, e.g.
 a script callback never came back), an `all-expected-checks-ran` FAIL is
 logged first. Update the constant when adding or removing checks.
 
-The self-test build never reaches the Chrome Web Store: its store and update
+The self-test build never reaches the Chrome Web Store, nor GitHub (Taser's
+own daily check never asks, and its update fails as a network failure at
+once): its store and update
 service are a fake that answers from a table (`webstore::fake`), and it accepts
 packages signed only by their own developer key (`crx::Policy::SelfSigned`),
 so it can install and update test extensions. That makes it unsafe as a

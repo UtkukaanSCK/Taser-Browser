@@ -96,7 +96,7 @@ pub struct Release {
 #[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq, Eq)]
 #[serde(default)]
 pub struct UpdateFile {
-    /// When the last check ended (seconds since 1970); 0: never.
+    /// When the last check started (seconds since 1970); 0: never.
     #[serde(deserialize_with = "lenient_default")]
     pub checked: u64,
     /// The newer version it found (`x.y.z`), or empty.
@@ -260,13 +260,13 @@ impl State {
         self.save();
     }
 
-    /// Takes in a check's outcome at `now`; dropped while the switch is off.
-    fn record(&mut self, enabled: bool, checked: Checked, now: u64) {
+    /// Takes in a check's outcome; dropped while the switch is off. The
+    /// check's time was kept as it started (`started`).
+    fn record(&mut self, enabled: bool, checked: Checked) {
         self.checking = false;
         if !enabled {
             return;
         }
-        self.file.checked = now;
         match checked {
             Checked::Newer(release) => {
                 self.file.latest = release.version.to_string();
@@ -333,13 +333,17 @@ pub fn on_event(app: &mut App, event: Event) {
         Event::Checked(checked) => {
             let enabled = app.settings.value.update_check;
             let before = app.update.latest.as_ref().map(|r| r.version);
-            app.update.record(enabled, checked, crate::history::now_secs());
+            app.update.record(enabled, checked);
             // The release the last update failed on, or holds a Setup of, is
             // not this one: the page starts over for it.
             if app.update.latest.as_ref().map(|r| r.version) != before {
                 app.update.job.release_changed();
+                if app.update.latest.is_none() {
+                    app.update.job.withdrawn();
+                }
             }
             page::sync_ui(app);
+            page::redraw(app);
         }
         Event::Confirmed(release) => page::on_confirmed(app, release),
         Event::Superseded(release) => page::on_superseded(app, release),
@@ -604,21 +608,25 @@ mod tests {
     fn an_answer_is_recorded_unless_switched_off() {
         let now = 1_800_000_000;
         let newer = Release { version: v("9.0.0"), notes: "n".into() };
-        let mut s = State { checking: true, ..Default::default() };
-        s.record(true, Checked::Newer(newer.clone()), now);
+        let mut s = State::default();
+        s.started(true, now);
+        s.record(true, Checked::Newer(newer.clone()));
         assert!(!s.checking);
         assert_eq!(s.latest.as_ref(), Some(&newer));
+        // The time is the one the check started at.
         assert_eq!(s.file, UpdateFile { checked: now, latest: "9.0.0".into(), notes: "n".into() });
-        // A failure keeps what was known, and still waits a day.
-        s.record(true, Checked::Failed, now + 5);
+        // A failure keeps what was known.
+        s.started(true, now + 5);
+        s.record(true, Checked::Failed);
         assert_eq!((s.file.checked, s.latest.as_ref()), (now + 5, Some(&newer)));
-        s.record(true, Checked::NotNewer, now + 9);
+        s.started(true, now + 9);
+        s.record(true, Checked::NotNewer);
         assert_eq!((s.file.checked, s.latest.as_ref(), s.file.latest.as_str()), (now + 9, None, ""));
         // Turned off while it ran: nothing taken in.
-        s.checking = true;
-        s.record(false, Checked::Newer(newer), now + 20);
+        s.started(true, now + 20);
+        s.record(false, Checked::Newer(newer));
         assert!(!s.checking);
-        assert_eq!((s.file.checked, s.latest.as_ref()), (now + 9, None));
+        assert_eq!((s.file.checked, s.latest.as_ref()), (now + 20, None));
     }
 
     #[test]

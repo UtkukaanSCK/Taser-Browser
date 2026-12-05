@@ -129,6 +129,14 @@ impl Job {
         }
     }
 
+    /// The daily check found the release withdrawn: a page that offered it
+    /// says so (an update under way or held is left to its own end).
+    pub(super) fn withdrawn(&mut self) {
+        if matches!(self.phase, Phase::Idle | Phase::Failed(_)) {
+            self.end(Phase::Failed("gone"));
+        }
+    }
+
     /// An update's thread is running: its events are taken.
     fn running(&self) -> bool {
         self.phase == Phase::Downloading && self.cancel.is_some()
@@ -285,7 +293,7 @@ fn render(app: &mut App) {
 }
 
 /// Draws the page again if it is up.
-fn redraw(app: &mut App) {
+pub(super) fn redraw(app: &mut App) {
     if app.overlay.mode == Mode::Update {
         render(app);
     }
@@ -598,6 +606,25 @@ mod tests {
         assert!(j.ready.is_none() && j.phase == Phase::Idle);
         assert!(!path.exists(), "the old Setup is gone");
         let _ = std::fs::remove_dir_all(&profile);
+    }
+
+    #[test]
+    fn a_withdrawn_release_is_said_unless_an_update_runs() {
+        for (from, to) in [
+            (Phase::Idle, Phase::Failed("gone")),
+            (Phase::Failed("network"), Phase::Failed("gone")),
+            (Phase::Downloading, Phase::Downloading),
+            (Phase::Ready, Phase::Ready),
+            (Phase::Starting, Phase::Starting),
+        ] {
+            let mut j = job(from);
+            j.withdrawn();
+            assert_eq!(j.phase, to, "{from:?}");
+        }
+        assert_eq!(job(Phase::Idle).view(), ("idle", ""));
+        let mut j = job(Phase::Idle);
+        j.withdrawn();
+        assert_eq!(j.view(), ("failed", "gone"), "what an open page draws");
     }
 
     #[test]
