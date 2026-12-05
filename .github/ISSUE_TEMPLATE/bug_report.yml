@@ -42,7 +42,7 @@ body:
     attributes:
       label: Log file
       description: |
-        If Taser crashed or misbehaved, attach `%LOCALAPPDATA%\Taser\taser.log` (and `taser.old.log` if it is there; a profile from before the rename is in `%LOCALAPPDATA%\X-Browser`). Paste the folder into the Explorer address bar to open it. Taser never uploads the log. Addresses and your user folder's path (which holds your user name) are left out of it, but read it before you attach it.
+        If Taser closed unexpectedly or misbehaved, attach `%LOCALAPPDATA%\Taser\taser.log` (and `taser.old.log` if it is there; a profile from before the rename is in `%LOCALAPPDATA%\X-Browser`). Paste the folder into the Explorer address bar to open it. Taser never uploads the log. Addresses and your user folder's path (which holds your user name) are left out of it, but read it before you attach it. An error in Taser or a library it uses leaves a "panic at" line; a crash elsewhere (in WebView2) may leave nothing after "started".
       placeholder: Drag the file here, or paste the lines around the problem.
     validations:
       required: false

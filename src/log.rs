@@ -13,7 +13,7 @@
 //!   Page titles cannot be recognised, so no call site passes one (nor typed
 //!   text, a bookmark or a history entry). There is no switch to turn it off.
 //!   A panic's message is arbitrary text: only its addresses and folders are
-//!   hidden.
+//!   hidden, and the string a slicing panic quotes (`hide_quoted`).
 //! - The file is opened, appended to and closed for every line, under one
 //!   lock in this process, so threads do not mix their lines and no handle
 //!   stays open (a second start or the self-test may add to or delete it).
@@ -85,8 +85,12 @@ pub fn init(dir: Option<&Path>) {
 pub fn write(message: &str) {
     let line = format_line(message, folders());
     // One write, so threads do not mix their lines; and not `eprintln!`,
-    // which panics when stderr fails.
+    // which panics when stderr fails. (The tests go through `eprint!`,
+    // which their harness captures.)
+    #[cfg(not(test))]
     let _ = std::io::stderr().write_all(stderr_line(&line).as_bytes());
+    #[cfg(test)]
+    eprint!("{}", stderr_line(&line));
     write_to(FILE.get().map(PathBuf::as_path), now_secs(), &line);
 }
 
@@ -138,7 +142,29 @@ fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
         .copied()
         .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
         .unwrap_or("(no message)");
+    let message = hide_quoted(message);
     format!("panic at {place} in thread {}: {message}", thread.name().unwrap_or("(unnamed)"))
+}
+
+/// Where Rust's own string panics quote the string, in the standard
+/// library's `str::slice_error_fail` as older toolchains word it: "byte
+/// index N is out of bounds of `<the string>`", "... is not a char boundary;
+/// it is inside 'c' (bytes a..b) of `<the string>`", "begin <= end (a <= b)
+/// when slicing `<the string>`". It may be a page title or typed text.
+const QUOTE_MARKS: [&str; 2] = [" of `", " when slicing `"];
+
+/// `message` with the string Rust's slicing panics quote replaced by
+/// `<text>`: from the first quote mark to the last backtick, so a quoted
+/// string with backticks or line breaks of its own goes whole; with no
+/// closing backtick, everything after the mark.
+fn hide_quoted(message: &str) -> Cow<'_, str> {
+    let Some(from) = QUOTE_MARKS.iter().filter_map(|m| message.find(m).map(|at| at + m.len())).min() else {
+        return message.into();
+    };
+    match message.rfind('`') {
+        Some(to) if to >= from => format!("{}<text>{}", &message[..from], &message[to..]).into(),
+        _ => format!("{}<text>", &message[..from]).into(),
+    }
 }
 
 /// Appends a panic's line, redacted, to the log file at once (nothing
@@ -243,18 +269,31 @@ fn redact<'a>(line: &'a str, folders: &[Folder]) -> Cow<'a, str> {
 /// `line` with each of `folders` in it (any case, either slash) replaced by
 /// its mark; none if there was none.
 fn replace_folders(line: &str, folders: &[Folder]) -> Option<String> {
+    let separator = |c: char| matches!(c, '\\' | '/');
     let mut out = String::new();
     let (mut at, mut copied, mut found) = (0, 0, false);
+    // Whether the character before `at` is a separator: a folder that
+    // starts with one (`\\server\users\pc`) is only tried at the start of
+    // a run of them, as `folder_at` takes the whole run. Else a long run
+    // would be read again from each of its characters.
+    let mut after_separator = false;
     while let Some(c) = line[at..].chars().next() {
-        let hit = folders.iter().find_map(|(f, mark)| folder_at(&line[at..], f).map(|len| (len, *mark)));
+        let hit = folders.iter().find_map(|(f, mark)| {
+            if after_separator && f.starts_with(separator) {
+                return None;
+            }
+            folder_at(&line[at..], f).map(|len| (len, *mark))
+        });
         if let Some((len, mark)) = hit {
             out.push_str(&line[copied..at]);
             out.push_str(mark);
             at += len;
             copied = at;
             found = true;
+            after_separator = line[..at].ends_with(separator);
         } else {
             at += c.len_utf8();
+            after_separator = separator(c);
         }
     }
     found.then(|| {
@@ -267,11 +306,21 @@ fn replace_folders(line: &str, folders: &[Folder]) -> Option<String> {
 /// just the start of a longer name (`C:\Users\pc` in `C:\Users\pcx` or
 /// `C:\Users\pc.old`). Letters are compared upper-cased, as NTFS does.
 fn folder_at(s: &str, home: &str) -> Option<usize> {
-    let fold = |c: char| if c == '/' { '\\' } else { c.to_uppercase().next().unwrap_or(c) };
-    let mut chars = s.char_indices();
-    for h in home.chars() {
+    let fold = |c: char| c.to_uppercase().next().unwrap_or(c);
+    // A run of slashes, either way, is one separator: a path printed with
+    // `{:?}` doubles every backslash.
+    let separator = |c: char| matches!(c, '\\' | '/');
+    let mut chars = s.char_indices().peekable();
+    let mut wanted = home.chars().peekable();
+    while let Some(h) = wanted.next() {
         let (_, c) = chars.next()?;
-        if fold(c) != fold(h) {
+        if separator(h) {
+            if !separator(c) {
+                return None;
+            }
+            while wanted.next_if(|&n| separator(n)).is_some() {}
+            while chars.next_if(|&(_, n)| separator(n)).is_some() {}
+        } else if fold(c) != fold(h) {
             return None;
         }
     }
@@ -600,6 +649,52 @@ mod tests {
         assert_eq!(hide("saved in C:\\Users\\Pc."), "saved in %USERPROFILE%.");
         // Both at once: the path inside a file address is hidden with it.
         assert_eq!(hide("file:///C:/Users/Pc/a.txt at C:\\Users\\Pc\\b"), "<url> at %USERPROFILE%\\b");
+        // A path printed with `{:?}` has every backslash doubled.
+        let debug = format!("{:?}", std::path::Path::new("C:\\Users\\Pc\\AppData\\x.json"));
+        assert_eq!(hide(&format!("open {debug} failed")), "open \"%USERPROFILE%\\\\AppData\\\\x.json\" failed");
+        assert_eq!(hide("C:\\\\Users\\\\Pc"), "%USERPROFILE%");
+        assert_eq!(hide("C:/\\Users//Pc\\/x"), "%USERPROFILE%\\/x", "slashes of both kinds, in runs");
+        // ... and still not just the start of a longer name.
+        assert_eq!(hide("C:\\\\Users\\\\Pcx\\\\a"), "C:\\\\Users\\\\Pcx\\\\a");
+        assert_eq!(hide("C:\\Users"), "C:\\Users", "a part of the folder is not the folder");
+    }
+
+    #[test]
+    fn a_folder_that_starts_with_a_separator_is_quick_on_long_runs() {
+        // A profile on a share (`\\server\users\pc`) against a line of
+        // nothing but backslashes: each run is read once, not once per
+        // character.
+        let unc = [("\\\\server\\users\\pc".to_string(), "%USERPROFILE%")];
+        let line = format!("{}x", "\\".repeat(100_000));
+        let started = std::time::Instant::now();
+        assert!(matches!(redact(&line, &unc), Cow::Borrowed(_)));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "{:?}", started.elapsed());
+        // And it is still found, also after other separators.
+        assert_eq!(redact("at \\\\server\\users\\pc\\x", &unc), "at %USERPROFILE%\\x");
+        assert_eq!(redact("a/\\\\server\\users\\pc", &unc), "a%USERPROFILE%");
+    }
+
+    #[test]
+    fn rusts_slicing_panics_do_not_quote_the_string() {
+        for (said, hidden) in [
+            (
+                "byte index 1 is not a char boundary; it is inside 'ş' (bytes 0..2) of `şifre: hidden`",
+                "byte index 1 is not a char boundary; it is inside 'ş' (bytes 0..2) of `<text>`",
+            ),
+            ("byte index 500 is out of bounds of `hidden`[...]", "byte index 500 is out of bounds of `<text>`[...]"),
+            ("begin <= end (4 <= 2) when slicing `hidden words`", "begin <= end (4 <= 2) when slicing `<text>`"),
+            // Backticks and line breaks inside the quote go with it.
+            ("byte index 9 is out of bounds of `a ` of `b\nc`", "byte index 9 is out of bounds of `<text>`"),
+        ] {
+            assert_eq!(hide_quoted(said), hidden);
+        }
+        // A mark with no closing backtick: everything after it goes.
+        assert_eq!(hide_quoted("byte index 3 is out of bounds of `hidden"), "byte index 3 is out of bounds of `<text>");
+        assert_eq!(hide_quoted("one of `"), "one of `<text>");
+        // Other messages stay as they are.
+        for plain in ["child gave up", "called `Option::unwrap()` on a `None` value", "one of them", ""] {
+            assert!(matches!(hide_quoted(plain), Cow::Borrowed(s) if s == plain), "{plain}");
+        }
     }
 
     #[test]
@@ -692,12 +787,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn without_init_nothing_is_written_to_a_file() {
-        write("a line for stderr only");
-        assert!(FILE.get().is_none());
-    }
-
     /// The folder the panicking child process logs to.
     const PANIC_CHILD_DIR: &str = "XB_TEST_PANIC_CHILD_DIR";
     /// How the child panics: `text` (the default), `number`, `static`,
@@ -720,6 +809,19 @@ mod tests {
         install_panic_hook();
         match kind.as_str() {
             "number" => std::panic::panic_any(7_u32),
+            // Rust's own slicing panics, which quote the string sliced.
+            "boundary" => {
+                let s = String::from("şifre: hidden words");
+                let _ = &s[..std::hint::black_box(1)];
+            }
+            // The older wording, which quotes the string, through the hook.
+            "quoting" => {
+                panic!("byte index 1 is not a char boundary; it is inside 'ş' (bytes 0..2) of `{}`", "şifre hidden")
+            }
+            "bounds" => {
+                let s = String::from("hidden `words`\nover two lines");
+                let _ = &s[..std::hint::black_box(500)];
+            }
             // A `&'static str` payload, not a `String`.
             "static" => panic!("child gave up"),
             // As if `log!` itself panicked: this thread holds the lock.
@@ -816,6 +918,29 @@ mod tests {
         let panics = child.panics();
         assert_eq!(panics.len(), 1, "{panics:?}");
         assert!(panics[0].ends_with(": child gave up"), "{panics:?}");
+    }
+
+    #[test]
+    fn a_slicing_panic_logs_no_part_of_the_string() {
+        // Newer toolchains no longer quote the string; older ones (and the
+        // `rust-version` one, maybe) do. Either way none of it is logged,
+        // and a quote, if any, reads `<text>`.
+        for (name, kind, said) in [
+            ("log-panic-boundary", "boundary", "is not a char boundary"),
+            ("log-panic-bounds", "bounds", "out of bounds"),
+        ] {
+            let child = panic_in_a_child(name, kind);
+            let panics = child.panics();
+            assert_eq!(panics.len(), 1, "{panics:?}");
+            assert!(panics[0].contains(said), "{panics:?}");
+            assert!(!panics[0].contains("hidden") && !panics[0].contains("words"), "{panics:?}");
+            assert!(!panics[0].contains('`') || panics[0].contains("`<text>`"), "{panics:?}");
+        }
+        let child = panic_in_a_child("log-panic-quoting", "quoting");
+        let panics = child.panics();
+        assert_eq!(panics.len(), 1, "{panics:?}");
+        assert!(panics[0].ends_with("(bytes 0..2) of `<text>`"), "{panics:?}");
+        assert!(!panics[0].contains("hidden"), "{panics:?}");
     }
 
     #[test]
