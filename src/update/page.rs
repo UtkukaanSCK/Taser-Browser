@@ -19,6 +19,10 @@
 //!   Setup is deleted when the switch goes off or Taser quits.
 //! - The page sends only `up-*` commands without arguments: the version is
 //!   always this side's, never the page's.
+//! - A Taser that runs elevated (or cannot tell) never starts Setup: the page
+//!   has no "Update" (`View::install`), `up-start` is ignored, and "Release
+//!   page" is what is left. Setup would run elevated from a folder a program
+//!   at the user's normal level can change.
 //! - The self-test build never reaches the network: its update fails as a
 //!   network failure at once.
 
@@ -29,8 +33,8 @@ use crate::overlay::{self, Mode};
 use crate::tabs::Placement;
 use serde::Serialize;
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use wry::Rect;
 
 /// The page's size (logical px); must match `ui/overlay.html`.
@@ -238,6 +242,30 @@ struct View<'a> {
     notes: &'a str,
     state: &'static str,
     error: &'static str,
+    /// Whether this Taser may start Setup (`installable`): the page draws
+    /// "Update" only then.
+    install: bool,
+}
+
+/// Whether this Taser may download and start Setup. Not when it runs
+/// elevated: Setup would start elevated from `<profile>\update\`, a folder a
+/// program at the user's normal level can change (the folders above the
+/// held file are not pinned). Not when Windows would not say, either. Asked
+/// once.
+fn installable() -> bool {
+    static ALLOWED: OnceLock<bool> = OnceLock::new();
+    *ALLOWED.get_or_init(|| {
+        let elevated = crate::native::is_elevated();
+        if elevated != Some(false) {
+            log!("update: Taser runs elevated (or that is unknown); Setup is not offered");
+        }
+        installable_when(elevated)
+    })
+}
+
+/// `installable` for what Windows said (`None`: nothing).
+fn installable_when(elevated: Option<bool>) -> bool {
+    elevated == Some(false)
 }
 
 /// The version the menu item, the dot and the page offer, if any.
@@ -284,7 +312,7 @@ fn render(app: &mut App) {
         let u = &app.update;
         let (latest, notes) = u.latest.as_ref().map_or((String::new(), ""), |r| (r.version.to_string(), &r.notes));
         let (state, error) = u.job.view();
-        let view = View { current: env!("CARGO_PKG_VERSION"), latest, notes, state, error };
+        let view = View { current: env!("CARGO_PKG_VERSION"), latest, notes, state, error, install: installable() };
         let Ok(json) = serde_json::to_string(&view) else { return };
         json
     };
@@ -348,6 +376,10 @@ fn cancel(app: &mut App) {
 
 /// "Update": asks again and downloads; or starts the Setup held ready.
 fn press(app: &mut App) {
+    // The page draws no "Update" then; a press that comes anyway is not heard.
+    if !installable() {
+        return;
+    }
     match press_for(app.update.job.phase) {
         Press::Download => download(app),
         Press::StartHeld => {
@@ -656,6 +688,17 @@ mod tests {
         for p in [Phase::Idle, Phase::Ready, Phase::Starting, Phase::Failed("hash")] {
             assert_eq!(esc_for(p), Esc::Close, "{p:?}");
         }
+    }
+
+    #[test]
+    fn an_elevated_taser_does_not_install() {
+        assert!(installable_when(Some(false)));
+        assert!(!installable_when(Some(true)));
+        assert!(!installable_when(None), "unknown counts as elevated");
+        // The page is told, and only `true` shows "Update".
+        let view =
+            View { current: "0.3.1", latest: "0.4.0".into(), notes: "", state: "idle", error: "", install: false };
+        assert!(serde_json::to_string(&view).unwrap().ends_with(r#""install":false}"#));
     }
 
     #[test]

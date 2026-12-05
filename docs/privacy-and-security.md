@@ -125,6 +125,13 @@ Known limits, left as they are:
   they published that version first. This is why the account and the
   repository are never renamed or deleted without a release that points
   elsewhere first (see "Releasing").
+- Taser does not offer "Update" while it runs elevated (as administrator),
+  or when Windows does not say: Setup would start elevated from the
+  `update\` folder in the user's profile, whose parent folders a program
+  at the user's normal level can move (see the next point). The page then
+  offers the release page only. (With
+  User Account Control off every administrator is elevated, so there
+  "Update" is never offered.)
 - Holding the downloaded Setup open stops other programs from changing
   that file under its name, not the folders above it: a program running
   as the same user could still move or replace those before Setup starts.

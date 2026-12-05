@@ -277,5 +277,8 @@ Setup, the download did not match its checksum and was deleted, it could
 not be saved, Setup could not be started (or Windows blocked it: get it
 from the release page then), or the download was cancelled; "Update" tries
 again, and the page starts afresh the next time it opens. One update runs
-at a time.
+at a time. A Taser that runs elevated (as administrator) does not start
+Setup: its page has no "Update" and says so, and "Release page" is what
+is left (Setup would run elevated from a folder a program at the normal
+level can change). The same when Windows does not say how Taser runs.
 

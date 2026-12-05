@@ -49,10 +49,15 @@
   const GENERIC_ERROR = "The update could not be installed. Try again later.";
   const NO_NOTES = "No release notes were published.";
   const NONE_OFFERED = "No new version is offered.";
+  const NOTE_INSTALL = "Taser closes and Setup opens.";
+  const NOTE_ELEVATED =
+    "Taser is running as administrator and will not start Setup. Start it normally to update, or get Setup from the release page.";
 
   const str = (v) => (typeof v === "string" ? v : "");
 
-  /** Draws `view` ({ current, latest, notes, state, error }). Called again
+  /** Draws `view` ({ current, latest, notes, state, error, install }).
+      `install` is true when Taser may start Setup; otherwise there is no
+      "Update" and only the release page is left. Called again
       while the update goes on: the page keeps the keyboard where it is unless
       that control went away. */
   function show(view) {
@@ -63,6 +68,7 @@
     const busy = state === "downloading" || state === "cancelling";
     // The release is gone: nothing to read or install, only "Not now".
     const gone = state === "failed" && d.error === "gone";
+    const install = d.install === true;
     const latest = str(d.latest);
     const have = str(d.current);
     box.dataset.state = state;
@@ -82,6 +88,8 @@
     }
     notes.toggleAttribute("data-empty", !text);
     notes.hidden = gone;
+    const noted = install ? NOTE_INSTALL : NOTE_ELEVATED;
+    if (note.textContent !== noted) note.textContent = noted;
     note.hidden = gone;
 
     // Only a changed text is announced (both are live regions).
@@ -90,7 +98,7 @@
     const failed = state === "failed" ? (Object.hasOwn(ERRORS, d.error) ? ERRORS[d.error] : GENERIC_ERROR) : "";
     if (failure.textContent !== failed) failure.textContent = failed;
 
-    start.hidden = state === "starting" || gone;
+    start.hidden = state === "starting" || gone || !install;
     start.disabled = busy;
     cancel.hidden = !busy;
     // Not `disabled`: the focus on it stays while it is heard and waits.
