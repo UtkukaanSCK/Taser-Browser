@@ -89,6 +89,14 @@ artifact.
    taser-setup.exe --repo UtkukaanSCK/Taser-Browser`, then press "Publish
    release".
 
+Never rename or delete the GitHub account or the repository without first
+shipping a build that points elsewhere. Taser's update downloads are
+addressed by owner and repository name (`src/update/download.rs`), and a
+name that is given up can be taken by someone else, who could then serve
+files to every installed Taser that still asks for it. Only the version
+check asks by the repository's number (`src/update.rs`), which is never
+reused.
+
 ### Setup's self-test install
 
 A `--features selftest` build of Setup installs under `XB_SELFTEST_DIR`

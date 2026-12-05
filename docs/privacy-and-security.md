@@ -29,8 +29,9 @@ updates: a daily check and, only when you press "Update", that check once
 more and two downloads.
 While "Check for new versions once a day" (under "Updates", on by default)
 is on, it asks
-`https://api.github.com/repos/UtkukaanSCK/Taser-Browser/releases/latest`
-at most once a day, the first time about a minute after start-up. Taser
+`https://api.github.com/repositories/1455381198/releases/latest` (the
+repository by its number, which GitHub never gives to another, not by
+name) at most once a day, the first time about a minute after start-up. Taser
 makes this request only to `api.github.com` (on port 443, redirects
 included), with the User-Agent `Taser`, and no cookie, credentials or
 profile data. GitHub sees your IP address, as any site you visit does; if
@@ -110,7 +111,18 @@ Known limits, left as they are:
   prove who made the release. Someone with write access to the
   repository, a tampered build, or anyone who can intercept HTTPS with a
   certificate this computer trusts can supply both files. Setup is not
-  code-signed yet.
+  code-signed yet. Each release carries a provenance attestation (see
+  "Releasing" in [development.md](development.md)), but Taser does not
+  check it.
+- The files are asked for by the owner and repository names
+  (`github.com/UtkukaanSCK/Taser-Browser/...`). The check for which
+  version is out uses the repository's number, so an account or
+  repository name that was given up and then taken by someone else cannot
+  make Taser offer a version. It could still serve the files for the
+  version the real repository announces, if that name were theirs, and
+  they published that version first. This is why the account and the
+  repository are never renamed or deleted without a release that points
+  elsewhere first (see "Releasing").
 - Holding the downloaded Setup open stops other programs from changing
   that file, not the folders above it: a program running as the same user
   could still move or replace those before Setup starts.

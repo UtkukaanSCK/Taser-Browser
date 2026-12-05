@@ -35,7 +35,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-/// Where the release files are, before the version and the file name.
+/// Where the release files are, before the version and the file name. This
+/// names the owner and repository, unlike the check's address (`RELEASES_URL`,
+/// by the repository's number): GitHub serves a release file by number only
+/// through its API, which needs a header the request wrapper does not send
+/// and asset numbers read from the answer. So whoever came to hold these
+/// names could serve a file here, for a version the real repository
+/// announced; the privacy page's known limits say so.
 const RELEASES: &str = "https://github.com/UtkukaanSCK/Taser-Browser/releases/download";
 /// The only hosts the downloads may reach, on port 443, redirects included.
 pub const DOWNLOAD_HOSTS: &[&str] =

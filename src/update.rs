@@ -1,8 +1,8 @@
 //! The daily check for a newer Taser (`settings.json` `updates`, on by
 //! default; `update.json` keeps what it found).
 //!
-//! - One request, to GitHub's "latest release" API (`RELEASES_URL`), at most
-//!   once a day: on the update timer's tick (`webstore::start_update_timer`,
+//! - One request, to GitHub's "latest release" API for the repository's
+//!   number (`RELEASES_URL`, not its name), at most once a day: on the update timer's tick (`webstore::start_update_timer`,
 //!   every minute) once a day has passed since the last check started (its
 //!   time is saved then, whatever comes of it). Turning the switch on does
 //!   not check at once; the next tick does if one is due. An answer that
@@ -32,8 +32,12 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The one address asked.
-pub const RELEASES_URL: &str = "https://api.github.com/repos/UtkukaanSCK/Taser-Browser/releases/latest";
+/// The one address asked. It names the repository by its number on GitHub
+/// (`gh api repos/UtkukaanSCK/Taser-Browser --jq .id`), not by owner and
+/// name: those can be given up and taken by someone else, a number is never
+/// reused, so a squatter of the old names cannot become the source of "the
+/// latest release".
+pub const RELEASES_URL: &str = "https://api.github.com/repositories/1455381198/releases/latest";
 /// The only host the check may reach, redirects included.
 pub const API_HOSTS: &[&str] = &["api.github.com"];
 /// Largest answer read.
@@ -678,6 +682,9 @@ mod tests {
     fn only_github_api_is_asked() {
         let t = crate::net::parse_https(RELEASES_URL).unwrap();
         assert_eq!(t.host, "api.github.com");
+        // By the repository's number, which is never reused, not by names.
+        let id = t.path.strip_prefix("/repositories/").and_then(|p| p.strip_suffix("/releases/latest"));
+        assert!(id.is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())), "{}", t.path);
         assert!(API_HOSTS.contains(&t.host.as_str()));
         assert_eq!(API_HOSTS.len(), 1);
     }
