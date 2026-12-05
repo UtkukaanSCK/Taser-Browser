@@ -78,7 +78,15 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
     plant_extensions(profile);
 }
 
+/// When the run started (set in `start`): the zero of the `+s` prefix.
+static LOG_START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Every line starts with the seconds since the run began (`+12.345s `), so
+/// a slow step shows in the log. The last line, `DONE failures=N checks=M`,
+/// keeps its text after the prefix.
 fn log(line: &str) {
+    let elapsed = LOG_START.get_or_init(std::time::Instant::now).elapsed().as_secs_f64();
+    let line = format!("+{elapsed:.3}s {line}");
     eprintln!("{line}");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir().join("selftest.log")) {
         let _ = writeln!(f, "{line}");
@@ -335,13 +343,13 @@ const DELAYS: &[u64] = &[
     2000, // 230 check that host is clean; an address with a Unicode host
     2500, // 231 check the address box shows it in ASCII; a page to crash
     2000, // 232 crash its renderer
-    1500, // 233 check the crashed mark; reload with its button
+    4000, // 233 check the crashed mark (a busy machine can take >1.5 s to report the crash); reload with its button
     2500, // 234 check the page is back
     900,  // 235 crash again
-    1500, // 236 reload with Ctrl+R
+    4000, // 236 reload with Ctrl+R (the crash mark can come late, as at step 233)
     2500, // 237 check the page is back
     900,  // 238 crash a third time
-    1500, // 239 go to an address that cannot load
+    4000, // 239 go to an address that cannot load (the crash mark can come late, as at step 233)
     2500, // 240 check the crashed mark went with the navigation
     900,  // 241 error page: a page on example.org first
     2500, // 242 check it; an address that cannot load
@@ -423,7 +431,7 @@ const DELAYS: &[u64] = &[
     1500, // 318 check the install error is on the page; close it
     1500, // 319 new tab page: Ctrl+T
     3500, // 320 check the page; search for an address from its box
-    900,  // 321 check it went; set a home address on the settings page
+    2500, // 321 check it went (the box's search waits on a real example.com response); set a home address on the settings page
     900,  // 322 check it took; a script address, with Enter
     3500, // 323 check it was refused; the home button
     900,  // 324 check it went home; reset the home address
@@ -520,6 +528,8 @@ pub fn start(proxy: Proxy) {
     if reached_in_child("selftest") {
         return;
     }
+    // Zero of the log's `+s` prefix: the whole run, step 0's wait included.
+    LOG_START.get_or_init(std::time::Instant::now);
     let _ = std::fs::create_dir_all(dir());
     let _ = std::fs::remove_file(dir().join("selftest.log"));
     std::thread::spawn(move || {
@@ -4664,6 +4674,10 @@ pub fn step(app: &mut App, n: u32) {
             let port = serve_attachment();
             check("download-server-started", port.is_some(), "no local port");
             remember("dl-port", port.map_or(0, i64::from));
+            // Taser counts as in front from here to step 211 whoever uses
+            // the desktop (`App::in_front`): the menu and the settings page
+            // close on a focus loss, and only these steps should close them.
+            app.foreground = Some(true);
             let sc = press(app, vk::F, ALT);
             check("alt-f-is-the-menu-shortcut", sc == Some(Shortcut::Menu), format!("{sc:?}"));
         }
@@ -5034,6 +5048,7 @@ pub fn step(app: &mut App, n: u32) {
         }
         211 => {
             check("menu-print-closes-the-menu", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            app.foreground = None;
             let shown = app.active_view().is_some_and(crate::native::print);
             check("print-preview-opens", shown, "ShowPrintUI failed");
         }

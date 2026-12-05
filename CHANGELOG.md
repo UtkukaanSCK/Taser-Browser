@@ -15,12 +15,17 @@ version's section into its GitHub release.
   user folder `%USERPROFILE%`, and no page title, typed text, bookmark or
   history entry is logged, including from a profile file that cannot be
   read.
-- A crash leaves its place in the code and its message in `taser.log`
-  before Taser ends, and the bug report form asks for that file. The file
-  copy of every line, the crash line included, is hidden as above; stderr
-  shows the crash as Rust prints it. A crash message can be any text, and
-  only its addresses and user folder are hidden: read the file before
-  attaching it.
+- A panic (how Rust stops on an error in Taser, or in a library it uses,
+  that the code cannot go on from) leaves its place in the code and its
+  message in `taser.log` before Taser ends, and the bug report form asks
+  for that file. The file copy of every line, the panic line included, is
+  hidden as above, and the string a slicing error quotes becomes `<text>`;
+  stderr shows the panic as Rust prints it. A panic message can be any
+  other text: read the file before attaching it. A stack overflow, running
+  out of memory or a fault in native code ends Taser with no line about
+  it. The log names extensions by their ID (when one is installed, when an
+  install or removal fails, or when Taser turns one off because it did not
+  install it), so it can show which ones are installed.
 - Taser asks GitHub once a day whether a newer release exists, and keeps
   the newer version and its notes in `update.json`. "Check for new versions
   once a day" under "Updates" in Settings turns it off; the same section
@@ -40,7 +45,7 @@ version's section into its GitHub release.
   for "Update" on the page. "Cancel", turning the check off or closing
   Taser stops the download; a failure is said on the page.
 
-## [0.3.1] - 2026-12-04
+## [0.3.1] - 2026-12-05
 
 ### Added
 
@@ -56,6 +61,14 @@ version's section into its GitHub release.
   they needed `VCRUNTIME140.dll` from the Visual C++ Redistributable, which
   a clean Windows does not have, and Windows does not start an exe whose
   DLL is missing. `taser.exe` is 119,808 bytes larger.
+- A host name too long to show reads `invalid-name.invalid`, the last
+  Turkish text left in the interface (it was `gecersiz-ad.invalid`).
+
+### Changed
+
+- `url` 2.5.9 and `cookie` 0.18.3, for RUSTSEC-2026-0592 and
+  RUSTSEC-2026-0594. Neither reached Taser: it never calls
+  `Url::origin()`, and does not use private cookies or `fork`.
 
 ### Security
 

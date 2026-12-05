@@ -60,18 +60,22 @@ a company policy may still refuse an unsigned Setup.
 Taser keeps a log, `taser.log`, in its profile folder (see
 ["Data files"](features.md#data-files)). It stays on the computer: Taser
 never uploads it or sends it anywhere. Deleting it loses nothing. It keeps
-out what you browse: every line in the file (a crash's included), and every
+out what you browse: every line in the file (a panic's included), and every
 other line on stderr, has its addresses (anything with `://`, and `data:`, `javascript:`, `mailto:`,
 `about:`, `blob:`, `view-source:`, `xb:`, `file:` addresses) replaced by
 `<url>` and your user folder by `%USERPROFILE%` (also in its short 8.3
 form; a local app data folder outside it becomes `%LOCALAPPDATA%`). Taser
 never logs page titles, typed text, bookmarks or history entries, and a
 profile file that cannot be read is logged with its line and column, not
-its contents. A crash adds one line to the file, with its place in Taser's
-code and its message; stderr shows the crash as Rust prints it, not
-hidden. That message is whatever the failing code said: in the file only
-its addresses and user folder are hidden, nothing else in it is checked.
-This cannot be turned off. The bug report form asks for the file;
+its contents. It does name extensions by their ID (when one is installed,
+when an install or removal fails, or when Taser turns one off because it
+did not install it), so it can show which extensions you have. A panic (how Rust stops on an error in Taser, or in a
+library it uses, that the code cannot go on from) adds one line to the
+file, with its place in the code and its message; stderr shows the panic
+as Rust prints it, not hidden. That message is whatever the failing code
+said: in the file its addresses and user folder are hidden, and so is the
+string Rust's slicing errors quote (as `<text>`); nothing else in it is
+checked. This cannot be turned off. The bug report form asks for the file;
 read it before you attach it.
 
 Known limits, left as they are:
@@ -112,6 +116,9 @@ Known limits, left as they are:
   could still move or replace those before Setup starts.
 - Without a profile folder Taser can write to, the time of the last update
   check is not kept, so each start asks again (once).
+- Only a panic is logged as Taser ends. A stack overflow, running out of
+  memory, or a fault in native code (WebView2's own, or Windows') ends Taser
+  without a line about it: the log then stops after its last ordinary line.
 
 ## Security indicator and external applications
 

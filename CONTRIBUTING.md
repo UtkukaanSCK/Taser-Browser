@@ -53,7 +53,7 @@ request whether you did:
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
-# last line of selftest.log: DONE failures=0 checks=<n>
+# the last line of selftest.log ends with: DONE failures=0 checks=<n>
 ```
 
 If you add or remove self-test checks, update `EXPECTED_CHECKS` in
