@@ -33,14 +33,15 @@ other line on stderr, has its addresses (anything with `://`, and `data:`, `java
 form; a local app data folder outside it becomes `%LOCALAPPDATA%`). Taser
 never logs page titles, typed text, bookmarks or history entries, and a
 profile file that cannot be read is logged with its line and column, not
-its contents. A panic (an error in Taser or a library it uses) adds one
-line to the file, with its place in the code and its message; stderr shows
-the panic as Rust prints it, not hidden. That message is whatever the
-failing code said: in the file its addresses and user folder are hidden,
-and so is the string Rust's slicing errors quote (as `<text>`); nothing
-else in it is checked. A crash outside that code (WebView2's own, the
-stack or memory running out) adds nothing.
-This cannot be turned off. The bug report form asks for the file;
+its contents. It does name extensions by their ID (when one is installed,
+when an install or removal fails, or when Taser turns one off because it
+did not install it), so it can show which extensions you have. A panic (how Rust stops on an error in Taser, or in a
+library it uses, that the code cannot go on from) adds one line to the
+file, with its place in the code and its message; stderr shows the panic
+as Rust prints it, not hidden. That message is whatever the failing code
+said: in the file its addresses and user folder are hidden, and so is the
+string Rust's slicing errors quote (as `<text>`); nothing else in it is
+checked. This cannot be turned off. The bug report form asks for the file;
 read it before you attach it.
 
 Known limits, left as they are:
@@ -70,6 +71,9 @@ Known limits, left as they are:
   by their paths (long or 8.3 form, any case, either slash); reached
   another way (a junction, a mapped drive, the 8.3 form of a folder below
   them) they are not hidden.
+- Only a panic is logged as Taser ends. A stack overflow, running out of
+  memory, or a fault in native code (WebView2's own, or Windows') ends Taser
+  without a line about it: the log then stops after its last ordinary line.
 
 ## Security indicator and external applications
 

@@ -15,14 +15,17 @@ version's section into its GitHub release.
   user folder `%USERPROFILE%`, and no page title, typed text, bookmark or
   history entry is logged, including from a profile file that cannot be
   read.
-- A panic (an error in Taser or a library it uses) leaves its place in the
-  code and its message in `taser.log` before Taser ends, and the bug
-  report form asks for that file. The file copy of every line, the panic
-  line included, is hidden as above, and the string a slicing error quotes
-  becomes `<text>`; stderr shows the panic as Rust prints it. A panic
-  message can be any other text: read the file before attaching it. A
-  crash outside that code (WebView2's own, the stack or memory running
-  out) leaves only the start line.
+- A panic (how Rust stops on an error in Taser, or in a library it uses,
+  that the code cannot go on from) leaves its place in the code and its
+  message in `taser.log` before Taser ends, and the bug report form asks
+  for that file. The file copy of every line, the panic line included, is
+  hidden as above, and the string a slicing error quotes becomes `<text>`;
+  stderr shows the panic as Rust prints it. A panic message can be any
+  other text: read the file before attaching it. A stack overflow, running
+  out of memory or a fault in native code ends Taser with no line about
+  it. The log names extensions by their ID (when one is installed, when an
+  install or removal fails, or when Taser turns one off because it did not
+  install it), so it can show which ones are installed.
 
 ## [0.3.1] - 2026-12-05
 

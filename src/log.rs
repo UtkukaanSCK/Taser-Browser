@@ -789,6 +789,10 @@ mod tests {
 
     /// The folder the panicking child process logs to.
     const PANIC_CHILD_DIR: &str = "XB_TEST_PANIC_CHILD_DIR";
+    /// The user folder (and local app data in it) the child processes are
+    /// given: the test's own, not this machine's.
+    const CHILD_HOME: &str = "C:\\Users\\zzsecretuser";
+    const CHILD_LOCAL: &str = "C:\\Users\\zzsecretuser\\AppData\\Local";
     /// How the child panics: `text` (the default), `number`, `static`,
     /// `locked`, `poisoned` or `before-init`.
     const PANIC_CHILD_KIND: &str = "XB_TEST_PANIC_CHILD_KIND";
@@ -809,6 +813,10 @@ mod tests {
         install_panic_hook();
         match kind.as_str() {
             "number" => std::panic::panic_any(7_u32),
+            // No panic: `log!` itself, as every call site uses it.
+            "logged" => {
+                log!("could not open https://secret.example/page?q=zzsecretquery from {CHILD_HOME}\\AppData\\x.json")
+            }
             // Rust's own slicing panics, which quote the string sliced.
             "boundary" => {
                 let s = String::from("şifre: hidden words");
@@ -849,7 +857,7 @@ mod tests {
 
     impl Child {
         /// The log's lines after its "started" line.
-        fn panics(&self) -> Vec<&str> {
+        fn lines(&self) -> Vec<&str> {
             let log = self.log.as_deref().expect("the child wrote a log");
             let mut lines = log.lines();
             assert!(lines.next().is_some_and(|l| l.contains(" Taser ") && l.contains(" started (pid ")), "{log}");
@@ -869,6 +877,10 @@ mod tests {
             .args(["log::tests::panicking_child", "--exact", "--ignored", "--test-threads=1", "--nocapture"])
             .env(PANIC_CHILD_DIR, &dir)
             .env(PANIC_CHILD_KIND, kind)
+            // A user folder of the test's own, not this machine's: `init`
+            // reads it before the first line.
+            .env("USERPROFILE", CHILD_HOME)
+            .env("LOCALAPPDATA", CHILD_LOCAL)
             .stdout(std::process::Stdio::null())
             .stderr(stderr)
             .spawn()
@@ -894,10 +906,25 @@ mod tests {
     }
 
     #[test]
+    fn log_lines_are_redacted_in_the_file_and_on_stderr() {
+        let child = panic_in_a_child("log-written", "logged");
+        assert!(!child.failed, "{}", child.stderr);
+        let lines = child.lines();
+        let want = "could not open <url> from %USERPROFILE%\\AppData\\x.json";
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].ends_with(&format!("Z {want}")), "{lines:?}");
+        assert!(child.stderr.contains(&format!("taser: {want}\n")), "{}", child.stderr);
+        let file = child.log.as_deref().unwrap_or_default();
+        for text in [file, child.stderr.as_str()] {
+            assert!(!text.contains("secret.example") && !text.contains("zzsecret"), "{text}");
+        }
+    }
+
+    #[test]
     fn a_panic_is_logged_before_the_process_ends() {
         let child = panic_in_a_child("log-panic-text", "text");
         assert!(child.failed);
-        let panics = child.panics();
+        let panics = child.lines();
         assert_eq!(panics.len(), 1, "{panics:?}");
         let panic = panics[0];
         assert!(panic.contains(" panic at src") && panic.contains("log.rs:"), "{panic}");
@@ -911,11 +938,11 @@ mod tests {
     #[test]
     fn a_panic_without_a_text_message_says_so() {
         let child = panic_in_a_child("log-panic-number", "number");
-        let panics = child.panics();
+        let panics = child.lines();
         assert_eq!(panics.len(), 1, "{panics:?}");
         assert!(panics[0].contains(" panic at src") && panics[0].ends_with(": (no message)"), "{panics:?}");
         let child = panic_in_a_child("log-panic-static", "static");
-        let panics = child.panics();
+        let panics = child.lines();
         assert_eq!(panics.len(), 1, "{panics:?}");
         assert!(panics[0].ends_with(": child gave up"), "{panics:?}");
     }
@@ -930,14 +957,14 @@ mod tests {
             ("log-panic-bounds", "bounds", "out of bounds"),
         ] {
             let child = panic_in_a_child(name, kind);
-            let panics = child.panics();
+            let panics = child.lines();
             assert_eq!(panics.len(), 1, "{panics:?}");
             assert!(panics[0].contains(said), "{panics:?}");
             assert!(!panics[0].contains("hidden") && !panics[0].contains("words"), "{panics:?}");
             assert!(!panics[0].contains('`') || panics[0].contains("`<text>`"), "{panics:?}");
         }
         let child = panic_in_a_child("log-panic-quoting", "quoting");
-        let panics = child.panics();
+        let panics = child.lines();
         assert_eq!(panics.len(), 1, "{panics:?}");
         assert!(panics[0].ends_with("(bytes 0..2) of `<text>`"), "{panics:?}");
         assert!(!panics[0].contains("hidden"), "{panics:?}");
@@ -947,12 +974,12 @@ mod tests {
     fn a_panic_while_the_log_is_locked_or_poisoned_is_still_logged() {
         let child = panic_in_a_child("log-panic-locked", "locked");
         assert!(child.failed);
-        let panics = child.panics();
+        let panics = child.lines();
         assert_eq!(panics.len(), 1, "{panics:?}");
         assert!(panics[0].ends_with(": child gave up while logging"), "{panics:?}");
         let child = panic_in_a_child("log-panic-poisoned", "poisoned");
         assert!(child.failed);
-        let panics = child.panics();
+        let panics = child.lines();
         assert_eq!(panics.len(), 2, "{panics:?}");
         assert!(panics[0].ends_with(": first, under the lock"), "{panics:?}");
         assert!(panics[1].ends_with(": second, after the lock was poisoned: true"), "{panics:?}");
