@@ -743,6 +743,7 @@ impl App {
                 crate::timing::mark("ui-ready");
                 crate::extensions::on_ui_ready(self);
                 crate::ext_ui::on_ui_ready(self);
+                crate::update::page::sync_ui(self);
                 if crate::timing::quit_when_ready() {
                     self.quit = true;
                 }
@@ -794,11 +795,17 @@ impl App {
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
             UiCommand::Menu(cmd) => crate::menu::on_command(self, cmd),
-            UiCommand::Settings(cmd) => crate::settings::on_command(self, cmd),
+            UiCommand::Settings(cmd) => {
+                crate::settings::on_command(self, cmd);
+                // "Check for new versions" takes the dot with it, and off
+                // it stops an update under way.
+                crate::update::page::on_switch(self);
+            }
             UiCommand::Launch(cmd) => crate::policy::on_command(self, cmd),
             UiCommand::Store(cmd) => crate::webstore::on_command(self, cmd),
             UiCommand::Ext(cmd) => crate::ext_ui::on_command(self, cmd),
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
+            UiCommand::Update(cmd) => crate::update::page::on_command(self, cmd),
         }
     }
 

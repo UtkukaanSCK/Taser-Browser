@@ -29,6 +29,7 @@ const EXTASK_JS: &str = include_str!("../ui/js/extask.js");
 const EXTENSIONS_JS: &str = include_str!("../ui/js/extensions.js");
 const EXT_BUTTON_JS: &str = include_str!("../ui/js/ext-button.js");
 const SITE_JS: &str = include_str!("../ui/js/site.js");
+const UPDATE_JS: &str = include_str!("../ui/js/update.js");
 const APP_CSS: &str = include_str!("../ui/dist/app.css");
 
 /// No network, no inline script, no eval, no frames, no forms, no plugins.
@@ -97,6 +98,7 @@ fn asset(path: &str) -> Option<(&'static str, &'static str)> {
         "/js/extensions.js" => (EXTENSIONS_JS, "text/javascript; charset=utf-8"),
         "/js/ext-button.js" => (EXT_BUTTON_JS, "text/javascript; charset=utf-8"),
         "/js/site.js" => (SITE_JS, "text/javascript; charset=utf-8"),
+        "/js/update.js" => (UPDATE_JS, "text/javascript; charset=utf-8"),
         "/app.css" => (APP_CSS, "text/css; charset=utf-8"),
         _ => return None,
     })
@@ -123,11 +125,11 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
     if !is_ui_origin(origin) {
         return None;
     }
-    // The launch answer, the Web Store question's answers and the
-    // extensions page's own commands come from the overlay only; the
-    // strip sends the store button's and its extensions button's.
+    // The launch answer, the Web Store question's answers, the extensions
+    // page's own commands and the update page's come from the overlay only;
+    // the strip sends the store button's and its extensions button's.
     UiCommand::parse(body).filter(|cmd| match cmd {
-        UiCommand::Launch(_) => overlay,
+        UiCommand::Launch(_) | UiCommand::Update(_) => overlay,
         UiCommand::Store(c) => overlay == c.is_answer(),
         UiCommand::Ext(x) => overlay || x.strip_may_send(),
         _ => true,
@@ -311,6 +313,12 @@ mod tests {
         assert!(ipc_command(ui, "ext-actions:900", false).is_some());
         assert!(ipc_command(ui, "ext-actions:900", true).is_some());
         assert_eq!(ipc_command("chrome-extension://mmbkafeccnpmgicaldnppdljpaogpjdm/", "ext-actions:9", false), None);
+        // The update page's buttons: the overlay only.
+        for body in ["up-start", "up-cancel", "up-later", "up-page"] {
+            assert!(matches!(ipc_command(ui, body, true), Some(UiCommand::Update(_))), "{body}");
+            assert_eq!(ipc_command(ui, body, false), None, "not from the strip: {body}");
+            assert_eq!(ipc_command("https://example.com/", body, true), None, "{body}");
+        }
     }
 
     #[test]
@@ -353,6 +361,7 @@ mod tests {
         assert_eq!(get("/js/extensions.js").status(), 200);
         assert_eq!(get("/js/ext-button.js").status(), 200);
         assert_eq!(get("/js/site.js").status(), 200);
+        assert_eq!(get("/js/update.js").status(), 200);
         let r = get("/overlay.html");
         assert_eq!(r.status(), 200);
         assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);

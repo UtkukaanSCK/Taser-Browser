@@ -25,7 +25,8 @@ or after a crash at the next start; see ["Clearing at quit"](features.md#history
 
 Apart from the Chrome Web Store requests for extensions (see
 [extensions.md](extensions.md)), Taser's own requests are for its
-updates: a daily check, and two downloads only when you choose to update.
+updates: a daily check and, only when you press "Update", that check once
+more and two downloads.
 While "Check for new versions once a day" (under "Updates", on by default)
 is on, it asks
 `https://api.github.com/repos/UtkukaanSCK/Taser-Browser/releases/latest`
@@ -36,10 +37,12 @@ profile data. GitHub sees your IP address, as any site you visit does; if
 Windows is set to find a proxy automatically, finding it may fetch the
 network's proxy script first. From the answer Taser reads the version,
 whether it is a draft or pre-release, and the release notes; it follows
-and keeps no address from it. Turning the switch off stops the requests.
+and keeps no address from it. Turning the switch off stops the daily
+check and an update under way.
 
-Updating to a newer version (only when you choose to) downloads two
-files of that release from
+Updating to a newer version (only when you press "Update") asks the same
+address once more (same host, limits and User-Agent), to be sure the
+release is still the newest, then downloads two files of that release from
 `github.com` (GitHub's file hosts `objects.githubusercontent.com` and
 `release-assets.githubusercontent.com` may answer the redirect), on port
 443 only: `SHA256SUMS.txt` (at most 4 KiB) and `taser-setup.exe` (at most

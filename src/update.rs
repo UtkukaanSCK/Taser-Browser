@@ -18,14 +18,18 @@
 //! - A failure (network, status, an answer that does not read as above) is
 //!   logged by its kind, never with the address, and leaves what was known.
 //! - The self-test build never asks: its ticks come from the self-test.
+//!
+//! The update page and the update itself are in `page`; the download and
+//! its checks in `download`.
 
 pub mod download;
+pub mod page;
 
 use crate::app::{App, UserEvent};
 use crate::settings::lenient_default;
 use crate::store::{self, Store, Stored};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// The one address asked.
@@ -176,10 +180,21 @@ pub enum Checked {
     Failed,
 }
 
-/// From the check's thread.
+/// From the check's and the update's threads.
 #[derive(Debug)]
 pub enum Event {
+    /// The daily check's outcome.
     Checked(Checked),
+    /// The update's own check found the release it was asked for, still
+    /// newer: it downloads.
+    Confirmed(Release),
+    /// The update's own check found a newer release than the one asked
+    /// for: nothing downloads; the page shows it, to be asked for again.
+    Superseded(Release),
+    /// The update's own check found nothing newer.
+    Gone,
+    /// The update's download ended: Setup checked and held, or why not.
+    Downloaded(Result<download::Verified, download::Failure>),
 }
 
 /// The update check's state, in `App`.
@@ -189,8 +204,12 @@ pub struct State {
     checking: bool,
     file: UpdateFile,
     store: Option<Store<UpdateFile>>,
-    /// The newer release last found; shown by the menu (B3).
+    /// The newer release last found (the menu item, the dot, the page).
     pub latest: Option<Release>,
+    /// The profile folder Setup is downloaded into; none: no update.
+    profile: Option<PathBuf>,
+    /// The update under way, or how the last one ended (`page`).
+    job: page::Job,
 }
 
 impl State {
@@ -205,15 +224,22 @@ impl State {
             log!("{} restored from its backup", UpdateFile::NAME);
         }
         let latest = loaded.value.release(Version::current());
-        Self { checking: false, file: loaded.value, store: Some(store), latest }
+        Self {
+            checking: false,
+            file: loaded.value,
+            store: Some(store),
+            latest,
+            profile: Some(dir.to_path_buf()),
+            job: page::Job::default(),
+        }
     }
 
     /// The version an update may install: the newer release found by a
     /// check (this run, or saved in `update.json`), compared with this build
-    /// again right now. Never a version from a page.
-    // Used by the update page (B3).
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// again right now. Never a version from a page; none without a profile
+    /// folder to download into.
     pub fn offer(&self) -> Option<Version> {
+        self.profile.as_ref()?;
         let current = Version::current()?;
         let version = self.latest.as_ref()?.version;
         (version > current).then_some(version)
@@ -257,6 +283,23 @@ impl State {
         self.save();
     }
 
+    /// Keeps `release` (or none) as the newer release known, without
+    /// touching the time of the last check.
+    fn remember(&mut self, release: Option<Release>) {
+        match &release {
+            Some(r) => {
+                self.file.latest = r.version.to_string();
+                self.file.notes = r.notes.clone();
+            }
+            None => {
+                self.file.latest.clear();
+                self.file.notes.clear();
+            }
+        }
+        self.latest = release;
+        self.save();
+    }
+
     fn save(&mut self) {
         if let Some(s) = &mut self.store {
             s.save(&self.file);
@@ -276,7 +319,7 @@ pub fn on_timer(app: &mut App) {
     }
     let proxy = app.proxy().clone();
     let spawned = std::thread::Builder::new().name("xb-taser-check".into()).spawn(move || {
-        let checked = outcome(Version::current(), ask());
+        let checked = outcome(Version::current(), ask(None));
         let _ = proxy.send_event(UserEvent::Update(Event::Checked(checked)));
     });
     if let Err(e) = &spawned {
@@ -289,15 +332,32 @@ pub fn on_event(app: &mut App, event: Event) {
     match event {
         Event::Checked(checked) => {
             let enabled = app.settings.value.update_check;
+            let before = app.update.latest.as_ref().map(|r| r.version);
             app.update.record(enabled, checked, crate::history::now_secs());
+            // The release the last update failed on, or holds a Setup of, is
+            // not this one: the page starts over for it.
+            if app.update.latest.as_ref().map(|r| r.version) != before {
+                app.update.job.release_changed();
+            }
+            page::sync_ui(app);
         }
+        Event::Confirmed(release) => page::on_confirmed(app, release),
+        Event::Superseded(release) => page::on_superseded(app, release),
+        Event::Gone => page::on_gone(app),
+        Event::Downloaded(result) => page::on_downloaded(app, result),
     }
 }
 
-/// The request itself (on the check's thread): status and body.
-fn ask() -> Result<(u16, Vec<u8>), crate::net::NetError> {
-    let limits =
-        crate::net::Limits { max_body: MAX_ANSWER, deadline: DEADLINE, hosts: Some(API_HOSTS), ..Default::default() };
+/// The request itself (on the check's or the update's thread): status and
+/// body. `cancel` stops it (the update's; the daily check has none).
+fn ask(cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) -> Result<(u16, Vec<u8>), crate::net::NetError> {
+    let limits = crate::net::Limits {
+        max_body: MAX_ANSWER,
+        deadline: DEADLINE,
+        hosts: Some(API_HOSTS),
+        cancel,
+        ..Default::default()
+    };
     crate::net::get(RELEASES_URL, &limits).map(|r| (r.status, r.body))
 }
 
@@ -564,11 +624,29 @@ mod tests {
     #[test]
     fn only_a_version_newer_than_this_build_is_offered() {
         let current = Version::current().unwrap();
-        let with = |version| State { latest: Some(Release { version, notes: String::new() }), ..Default::default() };
+        let with = |version| State {
+            latest: Some(Release { version, notes: String::new() }),
+            profile: Some(PathBuf::from("C:\\profile")),
+            ..Default::default()
+        };
         assert_eq!(with(v("99999.0.0")).offer(), Some(v("99999.0.0")));
         assert_eq!(with(current).offer(), None, "the same version");
         assert_eq!(with(v("0.0.0")).offer(), None, "an older one");
         assert_eq!(State::default().offer(), None);
+        // No profile folder to download into: nothing is offered.
+        let nowhere = State { profile: None, ..with(v("99999.0.0")) };
+        assert_eq!(nowhere.offer(), None);
+    }
+
+    #[test]
+    fn remembering_a_release_keeps_the_check_time() {
+        let mut s = State { file: UpdateFile { checked: 42, ..Default::default() }, ..Default::default() };
+        s.remember(Some(Release { version: v("9.0.0"), notes: "n".into() }));
+        assert_eq!(s.file, UpdateFile { checked: 42, latest: "9.0.0".into(), notes: "n".into() });
+        assert!(s.latest.is_some());
+        s.remember(None);
+        assert_eq!(s.file, UpdateFile { checked: 42, ..Default::default() });
+        assert!(s.latest.is_none());
     }
 
     #[test]

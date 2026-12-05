@@ -249,6 +249,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             _ => {}
         }
         if app.quit {
+            // An update under way stops; its download is not run.
+            update::page::on_quit(&mut app);
             // Last save, while every tab is still there.
             session::save_at_exit(&mut app);
             exit_clear::at_exit(&mut app);

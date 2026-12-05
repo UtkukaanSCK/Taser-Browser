@@ -264,7 +264,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
-| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions); placement and closing |
+| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
@@ -279,6 +279,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `src/ext_ui.rs` | the Extensions page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
 | `src/popup.rs`, `src/native/popup.rs` | an extension's popup: its webview, placement, what closes it, what it may not do |
 | `src/update.rs` | the daily check for a newer Taser: `update.json`, GitHub's latest release, versions |
+| `src/update/page.rs` | the update page, the menu's update row and the menu button's dot; asking again, downloading, holding or starting Setup |
 | `src/update/download.rs` | a newer Setup: download, `SHA256SUMS.txt` check, the `update\` folder, a held-open checked file, starting it |
 | `src/webstore.rs` | Web Store install, removal and update jobs, the question, the daily check |
 | `src/firstrun.rs` | first-run uBlock Origin Lite: state, one install, never again after removal |
@@ -298,6 +299,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `ui/js/menu.js`, `ui/js/settings.js` | menu and settings pages in the overlay; draw and report only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |
 | `ui/js/site.js` | the site information panel (overlay); draws and reports only |
+| `ui/js/update.js` | the update page (overlay): the versions, the release notes as text, progress and failures; reports its buttons only |
 | `ui/js/extensions.js`, `ui/js/ext-button.js` | Extensions page and the extensions button's list (overlay), the button (strip) |
 | `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | the spec (install, features, privacy and security, extensions, this page; index in `docs/README.md`), v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |

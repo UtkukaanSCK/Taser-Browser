@@ -26,9 +26,6 @@
 //! download that is broken or not the one in the release, not who made the
 //! release.
 
-// Called from the update page (B3); until then only the tests use it.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use super::Version;
 use crate::net::{Limits, NetError};
 use std::fs::{File, OpenOptions};
@@ -78,6 +75,9 @@ pub enum Failure {
     Disk,
     /// Windows did not start Setup.
     Start,
+    /// Windows refused to start Setup by policy or antivirus (Smart App
+    /// Control, WDAC, a virus warning).
+    Blocked,
     Cancelled,
 }
 
@@ -90,6 +90,7 @@ impl Failure {
             Self::Hash => "hash",
             Self::Disk => "disk",
             Self::Start => "start",
+            Self::Blocked => "blocked",
             Self::Cancelled => "cancelled",
         }
     }
@@ -164,16 +165,36 @@ impl Verified {
         match started {
             Ok(_child) => Ok(()),
             Err(e) => {
-                // The number tells a policy block (Smart App Control,
-                // WDAC: 1260, 4551) or an antivirus (225) from the rest.
-                let code = e.raw_os_error().map_or_else(|| "none".to_string(), |c| c.to_string());
-                log!("update: Setup did not start ({}, os error {code})", e.kind());
+                let code = e.raw_os_error();
+                log!("update: Setup did not start ({}, os error {})", e.kind(), code.map_or(-1, i64::from));
                 drop(held);
                 let _ = std::fs::remove_file(&path);
-                Err(Failure::Start)
+                Err(if code.is_some_and(blocked) { Failure::Blocked } else { Failure::Start })
             }
         }
     }
+
+    /// Where the checked Setup is (the tests).
+    #[cfg(test)]
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Lets the file go and deletes it (an update cancelled after the
+    /// download).
+    pub fn discard(self) {
+        let Verified { path, _held: held, .. } = self;
+        drop(held);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Windows' errors for a program refused by an antivirus (225,
+/// `ERROR_VIRUS_INFECTED`), a policy (1260, `ERROR_ACCESS_DISABLED_BY_POLICY`)
+/// or code integrity (4551, `ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION`, as
+/// Smart App Control and WDAC report it).
+fn blocked(os_error: i32) -> bool {
+    matches!(os_error, 225 | 1260 | 4551)
 }
 
 /// Downloads Setup for `version` into `<profile>\update\` and checks it
@@ -287,7 +308,7 @@ fn check_bytes(bytes: &[u8], want: &[u8; 32], min: usize) -> Result<(), Failure>
 /// open read-only (read sharing only) and reads it back through that handle
 /// to be sure it holds exactly those bytes. On any failure the file is
 /// deleted again.
-fn keep(profile: &Path, version: Version, bytes: &[u8]) -> Result<Verified, Failure> {
+pub(super) fn keep(profile: &Path, version: Version, bytes: &[u8]) -> Result<Verified, Failure> {
     // Setup is started by this path; a relative one would be taken from
     // Taser's own working folder.
     if !profile.is_absolute() {
@@ -506,9 +527,23 @@ mod tests {
 
     #[test]
     fn failures_have_short_codes() {
-        let all = [Failure::Network, Failure::Sums, Failure::Hash, Failure::Disk, Failure::Start, Failure::Cancelled];
+        let all = [
+            Failure::Network,
+            Failure::Sums,
+            Failure::Hash,
+            Failure::Disk,
+            Failure::Start,
+            Failure::Blocked,
+            Failure::Cancelled,
+        ];
         let codes: Vec<_> = all.iter().map(|f| f.code()).collect();
-        assert_eq!(codes, ["network", "sums", "hash", "disk", "start", "cancelled"]);
+        assert_eq!(codes, ["network", "sums", "hash", "disk", "start", "blocked", "cancelled"]);
+        for code in [225, 1260, 4551] {
+            assert!(blocked(code), "{code}");
+        }
+        for code in [0, 2, 5, 193, 740] {
+            assert!(!blocked(code), "{code}");
+        }
     }
 
     #[test]
@@ -645,6 +680,16 @@ mod tests {
         // write_new never replaces a file, and one being written is not shared for writing.
         assert_eq!(write_new(&path, b"x").unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
         drop(held);
+        let _ = std::fs::remove_dir_all(&profile);
+    }
+
+    #[test]
+    fn a_discarded_setup_is_deleted() {
+        let profile = temp_dir("update-discard");
+        let verified = keep(&profile, v("0.4.0"), b"pretend setup").unwrap();
+        let path = verified.path.clone();
+        verified.discard();
+        assert!(!path.exists());
         let _ = std::fs::remove_dir_all(&profile);
     }
 

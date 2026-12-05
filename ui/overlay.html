@@ -11,6 +11,7 @@
 <script src="/js/extask.js" defer></script>
 <script src="/js/extensions.js" defer></script>
 <script src="/js/site.js" defer></script>
+<script src="/js/update.js" defer></script>
 </head>
 <body class="bg-surface text-ink font-sans text-[13px] leading-none border border-line">
 <!-- Address-bar suggestions: 30px rows (ROW_H in overlay.rs), 4px padding. -->
@@ -74,10 +75,13 @@
   </footer>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 356): 32px rows,
-     a 36px zoom row, two separators. The zoom row is one stop for ↑/↓: ←/→ zoom,
-     Enter resets; the − and + buttons are for the mouse. -->
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 356, or 388 with
+     the update row): 32px rows, a 36px zoom row, two separators. The zoom row
+     is one stop for ↑/↓: ←/→ zoom, Enter resets; the − and + buttons are for
+     the mouse. The update row is first and there only while Rust knows of a
+     newer version (xbm.show's third argument). -->
 <section id="menu" role="menu" aria-label="Main menu" class="h-full overflow-y-auto py-1" hidden>
+  <button id="m-update" type="button" role="menuitem" data-item="update" data-stop class="mi font-semibold" hidden></button>
   <button type="button" role="menuitem" data-item="new-tab" data-stop class="mi">New tab<kbd>Ctrl+T</kbd></button>
   <button id="m-pin" type="button" role="menuitem" data-item="pin-tab" data-stop class="mi">Pin tab</button>
   <button type="button" role="menuitem" data-item="find" data-stop class="mi">Find on page<kbd>Ctrl+F</kbd></button>
@@ -341,6 +345,35 @@
     <button id="x-yes" type="button" aria-disabled="true" class="btn btn-primary">Add</button>
     <button id="x-no" type="button" class="btn btn-secondary">Cancel</button>
   </div>
+</section>
+
+<!-- The update page (update.js, src/update.rs): 460 x 420. The new version and
+     its release notes (a CHANGELOG section, raw text from the network) with
+     the one action it is for. While it downloads, "Not now" and "Release page"
+     give way to "Cancel". -->
+<section id="update" role="dialog" aria-labelledby="u-title" aria-describedby="u-current u-status u-error u-note" class="flex h-full flex-col" hidden>
+  <header class="panel-head">
+    <h1 id="u-title" class="panel-title truncate"></h1>
+  </header>
+  <div class="flex min-h-0 flex-1 flex-col gap-2 px-4 pt-3 pb-2">
+    <p id="u-current" class="text-muted empty:hidden"></p>
+    <div id="u-notes" role="region" tabindex="0" dir="auto" aria-label="What's new"
+      class="min-h-0 flex-1 select-text overflow-y-auto rounded-md border border-line px-3 py-2 leading-snug break-words whitespace-pre-wrap [unicode-bidi:plaintext] focus-visible:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent data-[empty]:text-muted"></div>
+  </div>
+  <footer class="flex flex-col gap-2 border-t border-line px-4 py-3">
+    <!-- One line is kept for either, so the notes do not jump. -->
+    <div class="min-h-[18px]">
+      <p id="u-status" role="status" class="leading-snug"></p>
+      <p id="u-error" role="alert" class="leading-snug"></p>
+    </div>
+    <p id="u-note" class="text-[12px] leading-snug text-muted">Taser closes and Setup opens.</p>
+    <div class="flex items-center justify-end gap-2">
+      <button id="u-page" type="button" class="btn btn-secondary mr-auto">Release page</button>
+      <button id="u-later" type="button" class="btn btn-secondary">Not now</button>
+      <button id="u-start" type="button" class="btn btn-primary">Update</button>
+      <button id="u-cancel" type="button" class="btn btn-secondary" hidden>Cancel</button>
+    </div>
+  </footer>
 </section>
 </body>
 </html>
