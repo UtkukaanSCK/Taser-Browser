@@ -4,7 +4,7 @@
 # unless the log ends `DONE failures=0 checks=<EXPECTED_CHECKS>`.
 #
 # A workflow of its own, not a job in ci.yml: it runs on pushes to master
-# and on pull requests only, takes about ten minutes, and is not a required
+# and on pull requests only, takes about twelve minutes, and is not a required
 # check yet (docs/development.md "The self-test on a hosted runner" says
 # when it becomes one). In its own workflow a slow or failing run cannot
 # hold up the "CI" checks.
