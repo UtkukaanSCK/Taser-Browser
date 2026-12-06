@@ -20,6 +20,34 @@ pub fn opens_in_background(ctrl: bool, shift: bool, last_press: Option<(bool, In
     !shift && (ctrl || middle)
 }
 
+/// Self-test only: what the new-window handler takes as Ctrl's state instead
+/// of asking Windows (0 = ask Windows, 1 = up, 2 = down). The thread's key
+/// state the test could set is shared with WebView2's input queue, and real
+/// input or a foreground change puts it back to the real (up) state.
+#[cfg(feature = "selftest")]
+static CTRL_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Self-test only: fixes Ctrl's state for the new-window handler
+/// (`None` = ask Windows again).
+#[cfg(feature = "selftest")]
+pub fn override_ctrl(down: Option<bool>) {
+    let value = match down {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    CTRL_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(feature = "selftest")]
+fn ctrl_override() -> Option<bool> {
+    match CTRL_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -460,11 +488,18 @@ mod imp {
                         // (the press may not have reached this thread's queue yet).
                         let down = |vk: u16| GetKeyState(vk as i32) < 0 || GetAsyncKeyState(vk as i32) < 0;
                         let (ctrl, shift, last) = (down(VK_CONTROL.0), down(VK_SHIFT.0), last_press.get());
+                        // The self-test fixes Ctrl here, not in the key state.
+                        #[cfg(feature = "selftest")]
+                        let (ctrl, fixed) = match ctrl_override() {
+                            Some(down) => (down, true),
+                            None => (ctrl, false),
+                        };
                         let background = opens_in_background(ctrl, shift, last, Instant::now());
                         // What the choice was made from, for a self-test that fails.
                         #[cfg(feature = "selftest")]
                         crate::selftest::trace(&format!(
-                            "new window: ctrl {ctrl} shift {shift} last press {:?} -> background {background}",
+                            "new window: ctrl {ctrl} (fixed by the test: {fixed}) shift {shift} last press {:?} \
+                             -> background {background}",
                             last.map(|(middle, at)| (if middle { "middle" } else { "other" }, at.elapsed()))
                         ));
                         let _ = p.send_event(UserEvent::OpenTab { opener: tab, url, background });
