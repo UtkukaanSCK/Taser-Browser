@@ -21,10 +21,10 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
   action, then starts the next action.
 - `gate(n)` — optional: what step `n` must see before it runs (a condition
   on the app, or a script's answer in a view). The clock thread asks again
-  every 150 ms and runs the step anyway after 25 s. Give a gate to a step
-  whose first check reads state that changes by itself (a resize, a page
-  load, a local server being asked), not a longer `DELAYS` entry: a fixed
-  wait only fits one machine's speed, and CI runners are slow and uneven.
+  every 150 ms and runs the step anyway after 25 s (30 s if a script
+  never answers). Give a gate to a step whose first check reads state
+  that changes by itself (a resize, a page load, a local server being
+  asked), not a longer `DELAYS` entry: a fixed wait only fits one machine's speed, and CI runners are slow and uneven.
 - The local servers (`serve_*`) serve each connection on its own thread
   (`serve_each`): WebView2 opens spare connections it sends nothing on.
 - A session's elevation: `update::page::override_elevated` makes the update

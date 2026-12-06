@@ -179,10 +179,11 @@ right after the log starts, before any window: its line must appear in
 Each step has a wait before it (`DELAYS`), and some have a gate as well
 (`gate` in `src/selftest.rs`): a condition on the app or a script's answer
 in a view that must hold before the step runs. The clock thread asks again
-every 150 ms until it does, and runs the step anyway after 25 s so the
-check reports what it saw. Steps whose first check reads state that changes
-by itself (a resize reaching the strip, a page loading, a server being
-asked) get a gate; the other steps still use their fixed wait.
+every 150 ms until it does, and runs the step anyway after 25 s (30 s
+for a script that never answers) so the check reports what it saw. Steps
+whose first check reads state that changes by itself (a resize reaching
+the strip, a page loading, a server being asked) get a gate; the other
+steps still use their fixed wait.
 
 A run passes only with `failures=0`. `n` is the number of PASS lines; if it
 differs from `EXPECTED_CHECKS` in `src/selftest.rs` (a check was skipped, e.g.
