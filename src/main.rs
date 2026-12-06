@@ -35,6 +35,8 @@ mod site_info;
 mod store;
 mod strip;
 mod tabs;
+#[cfg(feature = "selftest")]
+mod testhosts;
 mod timing;
 mod ui;
 mod update;
