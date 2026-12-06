@@ -71,7 +71,33 @@ fails when `ui/dist/app.css` is not what the Tailwind CLI above makes
 from `ui/input.css` (the CLI's SHA-256 is pinned in the workflow). It
 then builds Taser and Setup in release as `release.yml` does, and keeps
 that `taser-setup.exe` for a week as the run's `taser-setup-<commit>`
-artifact.
+artifact. A second job, `msrv`, runs
+`cargo check --workspace --all-targets --locked` (also with
+`--features selftest`) with the `rust-version` in `Cargo.toml`, so code or a
+dependency update that needs a newer Rust fails there.
+
+### The Rust toolchain
+
+`rust-toolchain.toml` names one exact release (`channel`) with
+`clippy`, `rustfmt` and the `x86_64-pc-windows-msvc` target. `rustup` uses
+it in this folder, and `ci.yml` and `release.yml` install it with `rustup
+toolchain install` and stop if `rustc` is not that release, so the release
+build does not change when a new stable comes out, and a new Rust's lints
+never reach a pull request by surprise. `Cargo.toml` and
+`installer/Cargo.toml` have `rust-version` (1.90 today), the oldest release
+the code must build with;
+the `msrv` job installs exactly that, read from `Cargo.toml` (it fails if
+the two files differ) and sets `RUSTUP_TOOLCHAIN` for the job, which wins
+over `rust-toolchain.toml`.
+
+To move to a newer Rust, change `channel` in `rust-toolchain.toml` in a
+pull request of its own, with whatever clippy or rustc now report fixed
+there. Run `rustup toolchain install` and the checks above first. To raise
+`rust-version` (a dependency update or the code needs it), change it in both
+`Cargo.toml` files and say in the comment above it what needs that release.
+`rust-version` stays at or below `channel`. To check the oldest release on
+your PC: `cargo +1.90 check --workspace --all-targets --locked` (also with
+`--features selftest`).
 
 ### Releasing
 
@@ -335,7 +361,8 @@ input (serde_json's can) is logged by its kind and position, as
 | `CHANGELOG.md`, `SECURITY.md` | what each release changed; how to report a security problem |
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
-| `.github/workflows/` | `ci.yml` lint and tests on Windows; `release.yml` a draft release for a `v*` tag |
+| `rust-toolchain.toml` | the exact Rust release CI and releases build with, its components and target; `rust-version` in `Cargo.toml` is the oldest one the `msrv` job still builds with |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows, and the `msrv` build with the oldest Rust; `release.yml` a draft release for a `v*` tag |
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
