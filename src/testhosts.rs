@@ -95,12 +95,18 @@ fn start_servers() -> Result<Servers, String> {
         let what = what.to_owned();
         move |err: std::io::Error| format!("test hosts: {what}: {err}")
     };
-    let trusted = Arc::new(tls::Identity::new("taser-selftest").map_err(e("certificate"))?);
-    let untrusted = Arc::new(tls::Identity::new("taser-selftest-untrusted").map_err(e("certificate"))?);
+    // Each is kept as soon as it exists, so `finish` removes its key even
+    // when something later fails.
+    let identity = |name: &str| -> Result<Arc<tls::Identity>, String> {
+        let made = Arc::new(tls::Identity::new(name).map_err(e("certificate"))?);
+        if let Ok(mut keep) = IDENTITIES.lock() {
+            keep.push(made.clone());
+        }
+        Ok(made)
+    };
+    let trusted = identity("taser-selftest")?;
+    let untrusted = identity("taser-selftest-untrusted")?;
     let spki = trusted.spki_sha256;
-    if let Ok(mut keep) = IDENTITIES.lock() {
-        keep.extend([trusted.clone(), untrusted.clone()]);
-    }
     Ok(Servers {
         http: listen("http", None).map_err(e("http server"))?,
         https: listen("https", Some(trusted)).map_err(e("https server"))?,

@@ -84,6 +84,32 @@ impl Identity {
             .map_err(|e| win("NCryptCreatePersistedKey", e))?;
             NCryptFinalizeKey(key, NCRYPT_FLAGS(0)).map_err(|e| win("NCryptFinalizeKey", e))?;
 
+            match Self::certificate(key, &subject_name, &mut key_name, &mut provider_name) {
+                Ok((cred, spki_sha256)) => Ok(Self { cred, key, spki_sha256 }),
+                Err(e) => {
+                    // Not left in the key store (this frees the handle too).
+                    let _ = NCryptDeleteKey(key, 0);
+                    Err(e)
+                }
+            }
+        }
+    }
+
+    /// The certificate for `key`, which is named `key_name` in the provider
+    /// `provider_name`, and the credential that serves it, with the hash of
+    /// its public key.
+    ///
+    /// # Safety
+    /// `key` is a finalized key of that name.
+    unsafe fn certificate(
+        key: NCRYPT_KEY_HANDLE,
+        subject_name: &[u16],
+        key_name: &mut [u16],
+        provider_name: &mut [u16],
+    ) -> io::Result<(SecHandle, [u8; 32])> {
+        // SAFETY: as in `new`: pointers to locals or to the arguments, which
+        // outlive each call; the certificate lives as long as the process.
+        unsafe {
             let mut len = 0u32;
             CertStrToNameW(
                 X509_ASN_ENCODING,
@@ -172,7 +198,7 @@ impl Identity {
                 None,
             )
             .map_err(|e| win("AcquireCredentialsHandleW", e))?;
-            Ok(Self { cred, key, spki_sha256 })
+            Ok((cred, spki_sha256))
         }
     }
 
