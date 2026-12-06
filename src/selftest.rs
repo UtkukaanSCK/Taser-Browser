@@ -6025,8 +6025,12 @@ pub fn step(app: &mut App, n: u32) {
             // to step 278 whoever uses the desktop (`App::in_front`): the
             // list and the popup close only for what these steps do.
             app.foreground = Some(true);
+            // The click waits: the closed tab's page takes the keyboard at
+            // the end of this pass (WebView2 moves it asynchronously) and the
+            // load's start dismisses the overlay; either landing after the
+            // list opened closed it.
             let _ = app.ui.focus();
-            ui_js(app, "document.getElementById('ext-btn').click()");
+            ui_js(app, "setTimeout(() => document.getElementById('ext-btn').click(), 700)");
         }
         272 => {
             check(
@@ -7831,6 +7835,10 @@ pub fn step(app: &mut App, n: u32) {
         367 => {
             // Taser's own update, as a check that found 99.0.0 leaves it
             // (the self-test build never asks GitHub, nor downloads).
+            // Taser counts as in front to step 377 whoever uses the desktop
+            // (`App::in_front`): the menu and the update page close on a
+            // focus loss, and only these steps should close them.
+            app.foreground = Some(true);
             crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
             ui_eval(app, "update-dot-on-the-menu-button", MENU_BUTTON_LABEL_JS, |r| {
                 check("update-dot-on-the-menu-button", r == "Menu, update available", &r);
@@ -7838,6 +7846,11 @@ pub fn step(app: &mut App, n: u32) {
             crate::menu::toggle(app);
         }
         368 => {
+            log(&format!(
+                "INFO step 368: mode {:?} before the pick; Taser is the foreground window: {}",
+                app.overlay.mode,
+                crate::native::is_foreground(&app.window)
+            ));
             overlay_eval(app, "menu-offers-the-update", MENU_UPDATE_ITEM_JS, |r| {
                 check(
                     "menu-offers-the-update",
@@ -7946,6 +7959,7 @@ pub fn step(app: &mut App, n: u32) {
         }
         377 => {
             crate::overlay::close(app);
+            app.foreground = None;
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());

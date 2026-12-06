@@ -453,9 +453,10 @@ pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
 #[track_caller]
 pub fn close(app: &mut App) {
     #[cfg(feature = "selftest")]
-    if app.overlay.mode == Mode::Extensions {
+    if matches!(app.overlay.mode, Mode::Extensions | Mode::ExtActions | Mode::Update) {
         crate::selftest::trace(&format!(
-            "Extensions page closed from {} (focus {})",
+            "{:?} page closed from {} (focus {})",
+            app.overlay.mode,
             std::panic::Location::caller(),
             native::focus_class()
         ));
