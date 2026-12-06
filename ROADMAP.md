@@ -72,9 +72,10 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - The check can be turned off in Settings, and `docs/privacy-and-security.md` names the one request it makes.
 
 **Candidate work:**
-- [ ] Ask the GitHub releases API for the latest tag at most once a day, with a setting to turn it off.
-- [ ] Show the new version and its CHANGELOG section; "Update" downloads `taser-setup.exe` and runs it, since Setup already updates in place.
-- [ ] Check the download's SHA-256 against `SHA256SUMS.txt` before running it; checking the provenance attestation too is to investigate.
+- [x] Ask the GitHub releases API for the latest tag at most once a day, with a setting to turn it off.
+- [x] Show the new version and its CHANGELOG section; "Update" downloads `taser-setup.exe` and runs it, since Setup already updates in place.
+- [x] Check the download's SHA-256 against `SHA256SUMS.txt` before running it.
+- [ ] Check a signature made outside CI, or the provenance attestation, before running the download (to investigate).
 
 ### Tabs, overlay and extension install are tested on every pull request
 
@@ -99,9 +100,9 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - The bug report template asks for that file and says where it is.
 
 **Candidate work:**
-- [ ] Write log lines to a size-capped file in `%LOCALAPPDATA%\Taser` as well as stderr.
-- [ ] Add a panic hook that writes the message and location before `panic = "abort"` ends the process.
-- [ ] Keep URLs and page titles out of the log by default.
+- [x] Write log lines to a size-capped file in `%LOCALAPPDATA%\Taser` as well as stderr.
+- [x] Add a panic hook that writes the message and location before `panic = "abort"` ends the process.
+- [x] Keep URLs and page titles out of the log by default.
 
 ### Builds and dependencies are checked, not trusted
 

@@ -7,6 +7,14 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+/// Taser's `log!` (src/log.rs), which the shared store module calls. Setup
+/// keeps no log file: its lines go to stderr only.
+macro_rules! log {
+    ($($arg:tt)*) => {
+        eprintln!("taser: {}", format_args!($($arg)*))
+    };
+}
+
 #[path = "../../src/store.rs"]
 #[allow(dead_code)]
 mod store;

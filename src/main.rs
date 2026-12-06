@@ -1,6 +1,9 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// First: its `log!` macro is used by every module below.
+#[macro_use]
+mod log;
 mod app;
 mod bookmarks;
 mod bookmarks_html;
@@ -34,6 +37,7 @@ mod strip;
 mod tabs;
 mod timing;
 mod ui;
+mod update;
 mod url;
 mod url_clean;
 mod webstore;
@@ -48,6 +52,14 @@ use tao::window::WindowBuilder;
 
 fn main() {
     let dir = store::data_dir();
+    log::init(dir.as_deref());
+    log::install_panic_hook();
+    // For the manual checklist: a forced panic before any window, whose line
+    // (with the address hidden) must land in the self-test profile's log.
+    #[cfg(feature = "selftest")]
+    if std::env::var_os("XB_SELFTEST_PANIC").is_some_and(|v| v == "1") {
+        panic!("forced by XB_SELFTEST_PANIC=1 (https://example.com/must-not-appear)");
+    }
     // The first argument: an address to open (as typed in the address bar).
     let arg = std::env::args_os().nth(1).and_then(|a| a.into_string().ok());
     // A second start hands its address to the running instance and exits.
@@ -61,11 +73,11 @@ fn main() {
     // the first instance, stop before any window, profile or test code.
     #[cfg(feature = "selftest")]
     if std::env::var_os("XB_SELFTEST_CHILD").is_some() {
-        eprintln!("taser: self-test child found no instance to hand over to");
+        log!("self-test child found no instance to hand over to");
         std::process::exit(3);
     }
     if let Err(e) = run(dir.as_deref(), arg.as_deref()) {
-        eprintln!("taser: {e}");
+        log!("{e}");
         if !timing::quit_when_ready() {
             native::fatal(&startup_error_message(&e));
         }
@@ -116,7 +128,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     if let Some(dir) = dir
         && let Err(e) = instance::listen(dir, event_loop.create_proxy())
     {
-        eprintln!("taser: later starts cannot reach this one: {e}");
+        log!("later starts cannot reach this one: {e}");
     }
     #[cfg(feature = "selftest")]
     selftest::prepare_profile(dir);
@@ -166,6 +178,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     app.bookmarks = bookmarks::Bookmarks::new(dir);
     app.settings = settings;
     app.extensions = extensions::Extensions::open(dir);
+    app.update = update::State::open(dir);
     session::track_window(&mut app);
     timing::mark("ui-webview-created");
 
@@ -193,7 +206,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
 
     #[cfg(feature = "selftest")]
     selftest::start(event_loop.create_proxy());
-    // The daily extension update check (the self-test sends its ticks).
+    // The daily extension update check and Taser's own (the self-test
+    // sends its ticks, and Taser's check never asks from it).
     #[cfg(not(feature = "selftest"))]
     webstore::start_update_timer(event_loop.create_proxy());
 
@@ -235,11 +249,13 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             _ => {}
         }
         if app.quit {
+            // An update under way stops; its download is not run.
+            update::page::on_quit(&mut app);
             // Last save, while every tab is still there.
             session::save_at_exit(&mut app);
             exit_clear::at_exit(&mut app);
             if !app.history.flush_now(std::time::Duration::from_secs(2)) {
-                eprintln!("taser: history not fully written at exit");
+                log!("history not fully written at exit");
             }
             *flow = ControlFlow::Exit;
         } else if let Some(due) = [app.persist.due, app.history.due].into_iter().flatten().min() {

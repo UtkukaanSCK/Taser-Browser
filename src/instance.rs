@@ -244,7 +244,7 @@ mod imp {
             if let Some(v) = verify(hwnd, pid) {
                 return Some((hwnd, pid, v));
             }
-            eprintln!("taser: skipped the IPC windows of process {pid}: not this Taser");
+            log!("skipped the IPC windows of process {pid}: not this Taser");
             refused.push(pid);
             if refused.len() >= MAX_REFUSED {
                 return None;
@@ -465,7 +465,8 @@ mod imp {
         let level = label_level(sacl);
         unsafe { LocalFree(Some(HLOCAL(sd.0))) };
         if owner.as_deref() != Some(me.user.as_str()) {
-            return Some(format!("owned by {}", owner.as_deref().unwrap_or("nobody")));
+            // Not the SID: it goes to the log, and names an account.
+            return Some(if owner.is_some() { "owned by another user" } else { "owned by nobody" }.to_string());
         }
         label_is_squat(level, me.integrity)
             .then(|| format!("integrity label {level:#x}, too low for ours ({:#x})", me.integrity))
@@ -665,8 +666,8 @@ mod imp {
                 // around, someone holds the name to keep us out: run
                 // unguarded rather than not at all.
                 if at_deadline(state, seen.get()) == AtDeadline::Unguarded {
-                    eprintln!(
-                        "taser: the profile's mutex is not ours ({why}) and no Taser window was seen; \
+                    log!(
+                        "the profile's mutex is not ours ({why}) and no Taser window was seen; \
                          starting unguarded"
                     );
                     return Start::First(Guard(HANDLE::default()));
@@ -759,7 +760,7 @@ mod imp {
                 p.borrow().as_ref().is_some_and(|p| p.send_event(UserEvent::OpenFromOtherInstance(url)).is_ok())
             }),
             Err(why) => {
-                eprintln!("taser: ignored a message from another start ({why:?})");
+                log!("ignored a message from another start ({why:?})");
                 false
             }
         }

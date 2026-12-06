@@ -52,6 +52,8 @@ pub enum UserEvent {
     /// The update timer's tick (`webstore::start_update_timer`): a check
     /// may be due.
     UpdateTimer,
+    /// The check for a newer Taser has answered (see `update`).
+    Update(crate::update::Event),
     #[cfg(feature = "selftest")]
     Test(u32),
 }
@@ -188,6 +190,8 @@ pub struct App {
     pub ext_ui: crate::ext_ui::ExtUi,
     /// The site information panel (see `site_info`).
     pub site: crate::site_info::SiteInfo,
+    /// update.json and the check for a newer Taser (see `update`).
+    pub update: crate::update::State,
     /// Addresses from other starts, to drop a late duplicate.
     handovers: crate::instance::Repeats,
     pub quit: bool,
@@ -268,6 +272,7 @@ impl App {
             webstore: Default::default(),
             ext_ui: Default::default(),
             site: Default::default(),
+            update: Default::default(),
             quit: false,
         })
     }
@@ -394,7 +399,7 @@ impl App {
                 if let Err(e) =
                     native::attach_privacy(view, id).and_then(|()| native::apply_gpc(view, id, self.settings.value.gpc))
                 {
-                    eprintln!("taser: tab {id}: no Global Privacy Control: {e}");
+                    log!("tab {id}: no Global Privacy Control: {e}");
                 }
             }
             view.load_url(url)
@@ -490,7 +495,7 @@ impl App {
             && self.view(id).is_none()
             && let Err(e) = self.create_view(id)
         {
-            eprintln!("taser: cannot create the webview of tab {id}: {e}");
+            log!("cannot create the webview of tab {id}: {e}");
             if let Some(t) = self.tabs.get_mut(id) {
                 t.loading = false;
             }
@@ -705,7 +710,11 @@ impl App {
             }
             UserEvent::Store(ev) => crate::webstore::on_event(self, ev),
             UserEvent::StoreInstalled { id, result } => crate::webstore::on_installed(self, &id, &result),
-            UserEvent::UpdateTimer => crate::webstore::on_update_timer(self),
+            UserEvent::UpdateTimer => {
+                crate::webstore::on_update_timer(self);
+                crate::update::on_timer(self);
+            }
+            UserEvent::Update(ev) => crate::update::on_event(self, ev),
             #[cfg(feature = "selftest")]
             UserEvent::Test(step) => crate::selftest::step(self, step),
         }
@@ -734,6 +743,7 @@ impl App {
                 crate::timing::mark("ui-ready");
                 crate::extensions::on_ui_ready(self);
                 crate::ext_ui::on_ui_ready(self);
+                crate::update::page::sync_ui(self);
                 if crate::timing::quit_when_ready() {
                     self.quit = true;
                 }
@@ -785,11 +795,20 @@ impl App {
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
             UiCommand::Menu(cmd) => crate::menu::on_command(self, cmd),
-            UiCommand::Settings(cmd) => crate::settings::on_command(self, cmd),
+            UiCommand::Settings(cmd) => {
+                let updates = matches!(cmd, crate::settings::SettingsCmd::Updates(_));
+                crate::settings::on_command(self, cmd);
+                // "Check for new versions" takes the dot with it, and off
+                // it stops an update under way.
+                if updates {
+                    crate::update::page::on_switch(self);
+                }
+            }
             UiCommand::Launch(cmd) => crate::policy::on_command(self, cmd),
             UiCommand::Store(cmd) => crate::webstore::on_command(self, cmd),
             UiCommand::Ext(cmd) => crate::ext_ui::on_command(self, cmd),
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
+            UiCommand::Update(cmd) => crate::update::page::on_command(self, cmd),
         }
     }
 
@@ -1016,7 +1035,7 @@ impl App {
     /// active tab, shows and focuses it. On failure the tab stays as it was.
     fn revive(&mut self, id: TabId) {
         if let Err(e) = self.create_view(id) {
-            eprintln!("taser: cannot create the webview of tab {id}: {e}");
+            log!("cannot create the webview of tab {id}: {e}");
             self.dirty = true;
             return;
         }

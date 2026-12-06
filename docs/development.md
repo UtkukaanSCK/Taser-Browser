@@ -89,6 +89,22 @@ artifact.
    taser-setup.exe --repo UtkukaanSCK/Taser-Browser`, then press "Publish
    release".
 
+Never delete the GitHub account or the repository without first shipping a
+build that points elsewhere: Taser's update check asks for the repository
+by its number (`src/update.rs`), so a deleted repository leaves every
+installed Taser with nothing to offer. Renaming either is safe for
+Taser's update check and download: they take the owner and repository
+names from the check's answer (`Repo` in `src/update.rs`), not from
+Taser, so whoever takes a name that was given up cannot serve files to an
+installed Taser. Other things still go by the name and must move the same
+day: the README's release links and badge, `gh attestation verify --repo`
+in the README and above (`--repo` matches by name, so a workflow in a
+taken-over name can pass it), the security advisory link in
+`.github/ISSUE_TEMPLATE/config.yml`, and "Release page", which opens the
+name from the last check until the next one. Before publishing a release,
+`cargo test update::tests::real_check -- --ignored` shows that GitHub's
+answer still has the form the check accepts.
+
 ### Setup's self-test install
 
 A `--features selftest` build of Setup installs under `XB_SELFTEST_DIR`
@@ -109,7 +125,9 @@ target/setup-st/debug/taser-setup.exe --quiet --engine=google
 Drives the real app (tabs, navigation, history, blocked schemes, content-IPC
 rejection, popups, resize, shortcuts, tab-switch timing) and writes
 `selftest.log` plus screenshots to `XB_SELFTEST_DIR` (default: current dir).
-Needs network access (example.com, duckduckgo.com).
+Needs network access (example.com, duckduckgo.com). Run it from a normal
+(not elevated) terminal: an elevated Taser does not offer "Update", so the
+update steps would fail.
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
@@ -121,12 +139,19 @@ The self-test keeps its saved session and window place in
 real `%LOCALAPPDATA%\Taser`, and its single-instance names follow that
 folder, so it runs alongside a normal Taser.
 
+With `XB_SELFTEST_PANIC=1` as well, a self-test build panics on purpose
+right after the log starts, before any window: its line must appear in
+`<XB_SELFTEST_DIR>\profile\taser.log` (see `docs/v0.4-manual-checklist.md`
+"Logs").
+
 A run passes only with `failures=0`. `n` is the number of PASS lines; if it
 differs from `EXPECTED_CHECKS` in `src/selftest.rs` (a check was skipped, e.g.
 a script callback never came back), an `all-expected-checks-ran` FAIL is
 logged first. Update the constant when adding or removing checks.
 
-The self-test build never reaches the Chrome Web Store: its store and update
+The self-test build never reaches the Chrome Web Store, nor GitHub (Taser's
+own daily check never asks, and its update fails as a network failure at
+once): its store and update
 service are a fake that answers from a table (`webstore::fake`), and it accepts
 packages signed only by their own developer key (`crx::Policy::SelfSigned`),
 so it can install and update test extensions. That makes it unsafe as a
@@ -213,6 +238,19 @@ The README's banner and timing chart, and the architecture picture under
 "Layout" below (`docs/media/*.svg`, light and dark), are drawn the same way by
 `docs/media/make_media.py`.
 
+## Logging
+
+Taser logs with `log!` (`src/log.rs`), not `eprintln!` (only the
+self-test's own log and Setup print directly): it writes stderr and
+`taser.log`, and hides addresses and the user folder in both. That hiding
+is a safety net, not the rule. A `log!` line carries only ids (tab,
+extension, process), counts, file names, fixed words and OS error codes;
+never a page title, an address, a site's host, typed text, a bookmark or
+history entry, or an extension's name. Titles cannot be recognised by any
+pattern, so this rule is what keeps them out. An error that can quote
+input (serde_json's can) is logged by its kind and position, as
+`store::json_error` does.
+
 ## Layout
 
 <picture>
@@ -223,6 +261,7 @@ The README's banner and timing chart, and the architecture picture under
 | Path | Purpose |
 | --- | --- |
 | `src/main.rs` | window, event loop |
+| `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder; hides addresses and the user folder |
 | `src/app.rs` | owns all state; webview creation, layout, IPC handling |
 | `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
@@ -245,7 +284,7 @@ The README's banner and timing chart, and the architecture picture under
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
-| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions); placement and closing |
+| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
@@ -259,6 +298,9 @@ The README's banner and timing chart, and the architecture picture under
 | `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |
 | `src/ext_ui.rs` | the Extensions page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
 | `src/popup.rs`, `src/native/popup.rs` | an extension's popup: its webview, placement, what closes it, what it may not do |
+| `src/update.rs` | the daily check for a newer Taser: `update.json`, GitHub's latest release, versions |
+| `src/update/page.rs` | the update page, the menu's update row and the menu button's dot; asking again, downloading, holding or starting Setup |
+| `src/update/download.rs` | a newer Setup: download, `SHA256SUMS.txt` check, the `update\` folder, a held-open checked file, starting it |
 | `src/webstore.rs` | Web Store install, removal and update jobs, the question, the daily check |
 | `src/firstrun.rs` | first-run uBlock Origin Lite: state, one install, never again after removal |
 | `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |
@@ -277,6 +319,7 @@ The README's banner and timing chart, and the architecture picture under
 | `ui/js/menu.js`, `ui/js/settings.js` | menu and settings pages in the overlay; draw and report only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |
 | `ui/js/site.js` | the site information panel (overlay); draws and reports only |
+| `ui/js/update.js` | the update page (overlay): the versions, the release notes as text, progress and failures; reports its buttons only |
 | `ui/js/extensions.js`, `ui/js/ext-button.js` | Extensions page and the extensions button's list (overlay), the button (strip) |
 | `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | the spec (install, features, privacy and security, extensions, this page; index in `docs/README.md`), v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
