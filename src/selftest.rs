@@ -7843,7 +7843,11 @@ pub fn step(app: &mut App, n: u32) {
             ui_eval(app, "update-dot-on-the-menu-button", MENU_BUTTON_LABEL_JS, |r| {
                 check("update-dot-on-the-menu-button", r == "Menu, update available", &r);
             });
-            crate::menu::toggle(app);
+            // Opened by its button, as people do: the menu then has the
+            // keyboard. (Opened from Rust after step 366 hid the Settings
+            // page, it lost it to the page and closed before step 368.)
+            let _ = app.ui.focus();
+            ui_js(app, "document.getElementById('menu-btn').click()");
         }
         368 => {
             log(&format!(
