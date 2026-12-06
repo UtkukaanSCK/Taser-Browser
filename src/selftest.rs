@@ -526,6 +526,15 @@ fn exit_marker(app: &App) -> String {
 const HOME_STATUS_JS: &str =
     "'s=' + document.getElementById('s-status').textContent + ';v=' + document.getElementById('s-home').value";
 
+/// The test hosts could not be started, so the run stops before it begins:
+/// `selftest.log` says why (the workflow shows it), as the first and only
+/// line.
+pub fn test_hosts_failed(why: &str) {
+    let _ = std::fs::create_dir_all(dir());
+    let _ = std::fs::remove_file(dir().join("selftest.log"));
+    log(&format!("FAIL test-hosts-start -- {why}"));
+}
+
 pub fn start(proxy: Proxy) {
     if reached_in_child("selftest") {
         return;
@@ -1298,6 +1307,13 @@ fn gate(n: u32) -> Option<Gate> {
             app: Some(|app| app.tabs.active() == Some(recall("click") as TabId)),
             script: Some(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
         },
+        // The fetch step 6 started has settled (it is blocked, if the test
+        // hosts hold): `live-host-is-unreachable` reads its answer.
+        7 => Gate::script(Script {
+            view: |app| app.tabs.active().and_then(|id| app.view(id)),
+            js: || "String(window.__live)".to_string(),
+            ok: |r| r == "blocked" || r == "reached",
+        }),
         // The local page of step 212 has loaded.
         213 => Gate::app(|app| active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain"),
         // The ad page of step 271 has loaded, for the popup's tabs.query.
@@ -8219,6 +8235,7 @@ fn log_test_host_requests() {
         *counts.entry(key).or_default() += 1;
     }
     log(&format!("INFO test host requests (scheme host: count): {counts:?}"));
+    log(&format!("INFO test host connections refused at the limit: {}", crate::testhosts::refused()));
 }
 
 /// The menu button's accessible name (it says when an update is out).

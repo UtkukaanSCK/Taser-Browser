@@ -1,7 +1,13 @@
 //! The self-test's test hosts (`--features selftest` only). The steps open
 //! example.com, duckduckgo.com and a few other real names; here those names
 //! are mapped, inside the browser, to servers of this process, and every
-//! name not listed does not resolve. A run makes no request to a live host.
+//! name not listed does not resolve, which is what keeps the steps off the
+//! live hosts, within limits. The rules are the browser's own: a request that
+//! does not come from the WebView2 browser the run starts is not covered
+//! (Taser's own go through WinHTTP, and the self-test build makes none), and
+//! neither is a literal IP address, which needs no name (no step opens one).
+//! A proxy resolves names itself and would skip the rules, so the browser is
+//! started with `--no-proxy-server`.
 //!
 //! The mapping is Chromium's `--host-resolver-rules`, given to the one
 //! WebView2 environment the UI webview creates (content tabs, the overlay,
@@ -24,10 +30,11 @@
 
 mod tls;
 
-use std::io::{Read, Write};
-use std::net::TcpListener;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
+use std::time::{Duration, Instant};
 
 /// Names served by this process over both `http` and `https`.
 const SERVED: &[&str] =
@@ -43,9 +50,21 @@ static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Entries kept in `SEEN`.
 const SEEN_MAX: usize = 4000;
 
-/// The longest a request's head may be, and how long one is waited for.
+/// The longest a request's head may be.
 const HEAD_MAX: usize = 16 * 1024;
-const READ_WAIT: Duration = Duration::from_secs(10);
+/// How long a connection has, from accepted to its request read (the TLS
+/// handshake included), and then to be answered. A delayed answer
+/// (`DELAY_MAX`) is waited out in between, so a connection lives for at
+/// most `REQUEST_WAIT + DELAY_MAX + WRITE_WAIT`.
+const REQUEST_WAIT: Duration = Duration::from_secs(10);
+const WRITE_WAIT: Duration = Duration::from_secs(10);
+
+/// The most connections one server serves at once; the next ones are
+/// closed unanswered (a browser opens spare ones that send nothing, and a
+/// loop of requests must not grow threads without end).
+const CONNECTIONS_MAX: usize = 128;
+/// Connections closed because a server had `CONNECTIONS_MAX` open.
+static REFUSED: AtomicUsize = AtomicUsize::new(0);
 
 /// The browser arguments that map the test hosts, started on first use: the
 /// servers are bound here, because the arguments name their ports and the
@@ -61,13 +80,41 @@ static IDENTITIES: Mutex<Vec<Arc<tls::Identity>>> = Mutex::new(Vec::new());
 
 /// Removes the keys the servers made from the user's key store. A run that
 /// ends without it (a killed process) leaves two small key files, which the
-/// next run overwrites.
+/// next start finds by the process id in their names and removes.
 pub fn finish() {
-    if let Ok(mut keep) = IDENTITIES.lock() {
-        for identity in keep.drain(..) {
-            identity.delete_key();
-        }
+    delete_keys(IDENTITIES.lock().unwrap_or_else(PoisonError::into_inner));
+}
+
+/// `finish` for a panic hook: a panic that came while the list was locked
+/// (the lock is only held to add or remove an entry) must not hang the
+/// process, so then the keys are left to the next start's sweep.
+fn finish_after_panic() {
+    match IDENTITIES.try_lock() {
+        Ok(keep) => delete_keys(keep),
+        Err(TryLockError::Poisoned(e)) => delete_keys(e.into_inner()),
+        Err(TryLockError::WouldBlock) => {}
     }
+}
+
+fn delete_keys(mut keep: std::sync::MutexGuard<'_, Vec<Arc<tls::Identity>>>) {
+    for identity in keep.drain(..) {
+        identity.delete_key();
+    }
+}
+
+/// Makes a panic remove the keys too, after whatever hook there is (a
+/// release build aborts once the hook returns, and would leave them).
+pub fn install_panic_hook() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        previous(info);
+        finish_after_panic();
+    }));
+}
+
+/// How many connections the servers closed unanswered, at their limit.
+pub fn refused() -> usize {
+    REFUSED.load(Ordering::Relaxed)
 }
 
 /// One line per request the servers answered: `scheme host target`, in the
@@ -91,6 +138,8 @@ fn start() -> Result<String, String> {
 }
 
 fn start_servers() -> Result<Servers, String> {
+    // Keys that killed runs left; those of running processes stay.
+    tls::remove_stale_keys();
     let e = |what: &str| {
         let what = what.to_owned();
         move |err: std::io::Error| format!("test hosts: {what}: {err}")
@@ -130,42 +179,114 @@ fn arguments(http: u16, https: u16, untrusted: u16, spki: &str) -> String {
     rules.push("MAP * ~NOTFOUND".to_owned());
     rules.push("EXCLUDE 127.0.0.1".to_owned());
     rules.push("EXCLUDE localhost".to_owned());
-    format!("--host-resolver-rules=\"{}\" --ignore-certificate-errors-spki-list={spki}", rules.join(", "))
+    format!(
+        "--no-proxy-server --host-resolver-rules=\"{}\" --ignore-certificate-errors-spki-list={spki}",
+        rules.join(", ")
+    )
+}
+
+/// A connection of the plain or the TLS server, with the time it has left.
+trait Conn: Read + Write {
+    /// What the reads and writes that follow must be done by.
+    fn arm(&mut self, deadline: Instant) -> io::Result<()>;
+}
+
+impl Conn for TcpStream {
+    fn arm(&mut self, deadline: Instant) -> io::Result<()> {
+        arm(self, deadline)
+    }
+}
+
+impl Conn for tls::TlsStream {
+    fn arm(&mut self, deadline: Instant) -> io::Result<()> {
+        self.set_deadline(deadline)
+    }
+}
+
+/// Makes the next read or write on `stream` give up at `deadline`.
+fn arm(stream: &TcpStream, deadline: Instant) -> io::Result<()> {
+    let left = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or_else(|| io::Error::from(io::ErrorKind::TimedOut))?;
+    stream.set_read_timeout(Some(left))?;
+    stream.set_write_timeout(Some(left))
+}
+
+/// One of at most `CONNECTIONS_MAX` places of a server, given back when
+/// dropped.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    fn take(open: &Arc<AtomicUsize>) -> Option<Self> {
+        if open.fetch_add(1, Ordering::SeqCst) >= CONNECTIONS_MAX {
+            open.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Self(open.clone()))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Serves each connection to a free loopback port on a thread of its own,
 /// until the process ends (a browser opens spare connections that send
-/// nothing; one at a time, they would hold the real requests up).
-fn listen(scheme: &'static str, identity: Option<Arc<tls::Identity>>) -> std::io::Result<u16> {
+/// nothing; one at a time, they would hold the real requests up). A
+/// server has at most `CONNECTIONS_MAX` at once, and a connection at most
+/// `REQUEST_WAIT` to be read, so a flood or a stalled client ends.
+fn listen(scheme: &'static str, identity: Option<Arc<tls::Identity>>) -> io::Result<u16> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
+    let open = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else {
+                // Not a loop that spins on an error that does not go away.
+                std::thread::sleep(Duration::from_millis(50));
+                continue;
+            };
+            let Some(place) = Place::take(&open) else {
+                REFUSED.fetch_add(1, Ordering::Relaxed);
+                continue;
+            };
             let identity = identity.clone();
-            std::thread::spawn(move || {
-                let _ = stream.set_read_timeout(Some(READ_WAIT));
-                let _ = stream.set_write_timeout(Some(READ_WAIT));
+            let served = std::thread::Builder::new().name(format!("test-host-{scheme}")).spawn(move || {
+                let _place = place;
+                let accepted = Instant::now();
+                let by = accepted + REQUEST_WAIT;
                 match identity {
-                    None => serve(scheme, stream),
+                    None => serve(scheme, stream, by),
                     // A handshake the browser walks away from (the
                     // untrusted certificate) fails here, by design.
                     Some(identity) => {
-                        if let Ok(secure) = identity.accept(stream) {
-                            serve(scheme, secure);
+                        if let Ok(secure) = identity.accept(stream, by) {
+                            serve(scheme, secure, by);
                         }
                     }
                 }
             });
+            if served.is_err() {
+                // No thread to serve it: the closure, and with it the
+                // connection and its place, is gone.
+                REFUSED.fetch_add(1, Ordering::Relaxed);
+            }
         }
     });
     Ok(port)
 }
 
-/// Reads one request from `conn` and answers it, then closes.
-fn serve(scheme: &str, mut conn: impl Read + Write) {
+/// Reads one request from `conn` (by `by`) and answers it, then closes.
+fn serve(scheme: &str, mut conn: impl Conn, by: Instant) {
     let mut head = Vec::new();
     let mut chunk = [0u8; 2048];
     while !head.windows(4).any(|w| w == b"\r\n\r\n") && head.len() < HEAD_MAX {
+        if conn.arm(by).is_err() {
+            break;
+        }
         match conn.read(&mut chunk) {
             Ok(0) | Err(_) => break,
             Ok(n) => head.extend_from_slice(&chunk[..n]),
@@ -186,8 +307,8 @@ fn serve(scheme: &str, mut conn: impl Read + Write) {
     if let Some(wait) = reply.wait {
         std::thread::sleep(wait);
     }
-    let _ = write!(
-        conn,
+    // One write: on the TLS server every write is a record of its own.
+    let response = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         reply.status,
         if reply.status == 200 { "OK" } else { "Not Found" },
@@ -195,7 +316,10 @@ fn serve(scheme: &str, mut conn: impl Read + Write) {
         reply.body.len(),
         reply.body
     );
-    let _ = conn.flush();
+    if conn.arm(Instant::now() + WRITE_WAIT).is_ok() {
+        let _ = conn.write_all(response.as_bytes());
+        let _ = conn.flush();
+    }
 }
 
 /// What a request gets.
@@ -314,15 +438,31 @@ mod tests {
         );
         assert!(args.contains(", MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost\""));
         assert!(args.ends_with(" --ignore-certificate-errors-spki-list=SPKI="));
+        // A proxy would resolve the names itself and skip the rules.
+        assert!(args.starts_with("--no-proxy-server --host-resolver-rules=\""));
         // The catch-all comes after every name it must not shadow.
         assert!(args.rfind("MAP www.msftconnecttest.com:443").unwrap() < args.find("MAP * ~NOTFOUND").unwrap());
     }
+
+    /// Removes the servers' keys when a test ends, an assertion that failed
+    /// included.
+    struct Keys;
+
+    impl Drop for Keys {
+        fn drop(&mut self) {
+            finish();
+        }
+    }
+
+    /// curl's exit code for a public key that is not the pinned one.
+    const CURLE_SSL_PINNEDPUBKEYNOTMATCH: i32 = 90;
 
     /// `curl.exe` (it ships with Windows 10 and later) against the servers:
     /// the TLS one speaks to a client that is not SChannel-in-this-process,
     /// and the public key hash is the one the client sees.
     #[test]
     fn the_servers_answer_curl() {
+        let _keys = Keys;
         let s = start_servers().expect("the servers start");
         let curl = |args: &[String]| {
             let out = std::process::Command::new("curl.exe")
@@ -331,29 +471,29 @@ mod tests {
                 .output()
                 .expect("curl.exe runs");
             (
-                out.status.success(),
+                out.status.code(),
                 String::from_utf8_lossy(&out.stdout).into_owned(),
                 String::from_utf8_lossy(&out.stderr).into_owned(),
             )
         };
         let pin = format!("sha256//{}", base64(&s.spki));
-        let (ok, body, err) =
+        let (code, body, err) =
             curl(&["-H".into(), "Host: example.org".into(), format!("http://127.0.0.1:{}/x", s.http)]);
-        assert!(ok && body.contains("data-xb-test-host=\"example.org\""), "http: {err} {body}");
-        let (ok, body, err) = curl(&[
+        assert!(code == Some(0) && body.contains("data-xb-test-host=\"example.org\""), "http: {code:?} {err} {body}");
+        let (code, body, err) = curl(&[
             "--pinnedpubkey".into(),
             pin.clone(),
             "-H".into(),
             "Host: example.com".into(),
             format!("https://127.0.0.1:{}/y", s.https),
         ]);
-        assert!(ok && body.contains("data-xb-test-host=\"example.com\""), "https: {err} {body}");
-        // The other certificate has another key.
-        let (ok, _, _) = curl(&["--pinnedpubkey".into(), pin, format!("https://127.0.0.1:{}/", s.untrusted)]);
-        assert!(!ok, "the untrusted server's key must not match the trusted one's hash");
-        let (ok, _, _) = curl(&[format!("https://127.0.0.1:{}/", s.untrusted)]);
-        assert!(ok, "without a pin it answers: only the browser's check refuses it");
-        finish();
+        assert!(code == Some(0) && body.contains("data-xb-test-host=\"example.com\""), "https: {code:?} {err} {body}");
+        // The other certificate has another key: the pin is what refuses it
+        // (not a failed handshake or a missing server).
+        let (code, _, err) = curl(&["--pinnedpubkey".into(), pin, format!("https://127.0.0.1:{}/", s.untrusted)]);
+        assert_eq!(code, Some(CURLE_SSL_PINNEDPUBKEYNOTMATCH), "the untrusted server's key must not match: {err}");
+        let (code, _, err) = curl(&[format!("https://127.0.0.1:{}/", s.untrusted)]);
+        assert_eq!(code, Some(0), "without a pin it answers: only the browser's check refuses it: {err}");
         let seen = seen();
         assert!(
             seen.contains(&"http example.org /x".to_owned()) && seen.contains(&"https example.com /y".to_owned()),

@@ -51,9 +51,12 @@ cargo deny check        # cargo install cargo-deny --locked
 cargo clippy --workspace --all-targets
 cargo clippy --workspace --all-targets --features selftest
 cargo test --workspace
+cargo test --workspace --features selftest   # the self-test's own unit tests
 ```
 
-`--workspace` takes Setup along. Setup's unit tests write and remove a key of
+`--workspace` takes Setup along. The last line adds the unit tests of the
+self-test build (the test hosts' servers, asked by `curl.exe`, and the keys
+they keep in the user's key store); CI runs it too. Setup's unit tests write and remove a key of
 their own under `HKCU\Software` and a shortcut under `%TEMP%`. GitHub
 Actions (`.github/workflows/ci.yml`) runs the same lint and tests on Windows
 for every push, fails on unformatted Rust (`rustfmt.toml`) or a file
@@ -236,17 +239,37 @@ first and no other. The second is "a certificate nobody trusts": the HTTPS-only
 steps need www.msftconnecttest.com's https to fail, as the real one does (it
 answers with another name's certificate), while its http answers. SChannel
 does not find an unnamed key held only in memory, so the keys are saved in
-the user's key store under `TaserSelftest-<name>` and removed at the end of the
-run (step 377); a run that is killed leaves two small files that the next run
-overwrites. The names are fixed, so two self-test runs of one user must not
-overlap (they would not: both need the desktop). The certificates are in no
-certificate store.
+the user's key store under `TaserSelftest-<process id>-<name>`, not exportable,
+and removed at the end of the run (step 377), by a failed start and by a
+panic. The process id keeps a unit test that runs during a self-test (or two
+self-tests) from overwriting and deleting each other's keys. A run that is
+killed leaves two small files; the next start removes the keys of processes
+that have ended, and none of a running one. A key whose process id has been
+reused by another process stays until that one ends. The credential SChannel
+holds is freed when the last connection that uses it is gone, not when the key
+is deleted. The certificates are in no certificate store.
 
-Nothing else is reachable: step 6 fetches www.iana.org, a real host no step
-needs, and step 7's `live-host-is-unreachable` must see the fetch fail. The
-rules cover the WebView2 browser the run starts. Taser's own requests (the
-update check, the Web Store) go through WinHTTP, which the rules do not touch;
-the self-test build never makes them (the store is `webstore::fake`).
+Each server serves at most 128 connections at once (the next ones are closed
+unanswered, and `INFO test host connections refused at the limit` in the log
+counts them), and a connection has 10 seconds to finish its handshake and send
+its request and 10 more to take the answer, besides the delay a `/delay/`
+page asks for.
+
+A step that opens a name no rule lists sees it fail, and the run stays off the
+live hosts within limits: step 6 fetches www.iana.org, a real host no step
+needs, and step 7's `live-host-is-unreachable` must see the fetch fail (it
+waits for the fetch to settle). The rules are the browser's own, so they cover
+the WebView2 browser the run starts and nothing else. A literal IP address
+needs no name and is not covered (no step opens one). A proxy would resolve
+names itself, so the browser is started with `--no-proxy-server`. Taser's own
+requests (the update check, the Web Store) go through WinHTTP, which the rules
+do not touch; the self-test build never makes them (the store is
+`webstore::fake`).
+
+If the servers cannot be started, the run stops before any window with exit
+code 2 and `selftest.log` holds one `FAIL test-hosts-start` line with the
+reason; the workflow prints it, or the end of `profile/taser.log` when there is
+no `selftest.log`.
 
 A step that needs a new name adds it to `SERVED` (or `HTTP_ONLY`) in
 `src/testhosts.rs`; a name that is not there does not resolve. `INFO test host

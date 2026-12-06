@@ -195,6 +195,7 @@ fn browser_args() -> String {
         Ok(hosts) => format!("{BROWSER_ARGS} {hosts}"),
         Err(e) => {
             log!("{e}");
+            crate::selftest::test_hosts_failed(&e);
             crate::testhosts::finish();
             std::process::exit(2)
         }
