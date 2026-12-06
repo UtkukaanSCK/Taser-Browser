@@ -51,10 +51,13 @@ otherwise. To make `git blame` skip the one big formatting commit, run
 `--workspace` covers Taser and Setup (`installer/`, package `taser-setup`).
 Run them before you open a pull request.
 
-CI does not run the in-app self-test yet: a hosted Windows runner can run
-it, but not without failures (docs/development.md "The self-test on a
-hosted runner"). Run it on Windows when your change touches behaviour, and
-say in the pull request whether you did:
+CI runs the in-app self-test too, in a workflow of its own
+(`.github/workflows/selftest.yml`, about ten minutes, on every pull request
+and push to `master`). It is not a required check yet, so a red run does not
+block a merge, but read it: its log is kept on the run's page for a week
+(docs/development.md "The self-test on a hosted runner"). Run it on your
+Windows PC too when your change touches behaviour, and say in the pull
+request whether you did:
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
