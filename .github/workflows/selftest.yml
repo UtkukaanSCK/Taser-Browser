@@ -19,6 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
+        # `tweaks` tries what the first run's failures point at: a mailto
+        # handler, a larger display, and a token that is not elevated.
+        variant: [plain, tweaks]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -60,6 +63,63 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           foreach ($s in [System.Windows.Forms.Screen]::AllScreens) { "screen $($s.DeviceName) $($s.Bounds) primary=$($s.Primary)" }
           Get-CimInstance Win32_VideoController | ForEach-Object { "video: $($_.Name) $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }
+          "--- elevation and UAC"
+          "administrator role: $(([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+          whoami /groups | Select-String 'Mandatory Level'
+          $pol = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+          "EnableLUA=$($pol.EnableLUA) ConsentPromptBehaviorAdmin=$($pol.ConsentPromptBehaviorAdmin) FilterAdministratorToken=$($pol.FilterAdministratorToken)"
+          "--- mailto handler"
+          foreach ($k in 'Registry::HKEY_CLASSES_ROOT\mailto\shell\open\command','HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\mailto\UserChoice','HKLM:\SOFTWARE\Clients\Mail') {
+            "$k exists=$(Test-Path $k)"
+          }
+          "--- printers"
+          Get-CimInstance Win32_Printer | ForEach-Object { "printer: $($_.Name)" }
+          exit 0
+      - name: Tweaks (variant tweaks only)
+        if: matrix.variant == 'tweaks'
+        shell: pwsh
+        run: |
+          # A mailto handler, as a PC with a mail client has one. The
+          # self-test only records launches; nothing is ever started.
+          $k = 'HKCU:\Software\Classes\mailto'
+          New-Item -Path "$k\shell\open\command" -Force | Out-Null
+          Set-ItemProperty -Path $k -Name '(default)' -Value 'URL:MailTo Protocol'
+          New-ItemProperty -Path $k -Name 'URL Protocol' -Value '' -Force | Out-Null
+          Set-ItemProperty -Path "$k\shell\open\command" -Name '(default)' -Value '"C:\Windows\System32\cmd.exe" /c exit'
+          "mailto handler registered: $(Test-Path 'Registry::HKEY_CLASSES_ROOT\mailto\shell\open\command')"
+          # The largest display mode up to 1920x1080.
+          Add-Type @'
+          using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class Disp {
+            [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)] public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra; public int dmFields;
+              public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+              public short dmLogPixels; public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+              public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight; }
+            [DllImport("user32.dll", CharSet=CharSet.Ansi)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll", CharSet=CharSet.Ansi)] static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+            public static string Run() {
+              var seen = new SortedSet<string>(); DEVMODE best = new DEVMODE(); bool have = false; DEVMODE dm = new DEVMODE();
+              dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              for (int i = 0; EnumDisplaySettings(null, i, ref dm); i++) {
+                seen.Add(dm.dmPelsWidth + "x" + dm.dmPelsHeight);
+                if (dm.dmBitsPerPel == 32 && dm.dmPelsWidth <= 1920 && dm.dmPelsHeight <= 1080
+                    && (!have || dm.dmPelsWidth > best.dmPelsWidth || (dm.dmPelsWidth == best.dmPelsWidth && dm.dmPelsHeight > best.dmPelsHeight))) { best = dm; have = true; }
+              }
+              string r = "modes: " + string.Join(" ", seen);
+              if (!have) return r + "; no mode to pick";
+              int rc = ChangeDisplaySettings(ref best, 0);
+              return r + "; set " + best.dmPelsWidth + "x" + best.dmPelsHeight + " -> " + rc + " (0 = DISP_CHANGE_SUCCESSFUL)";
+            }
+          }
+          '@
+          [Disp]::Run()
+          Start-Sleep -Seconds 3
+          Add-Type -AssemblyName System.Windows.Forms
+          foreach ($s in [System.Windows.Forms.Screen]::AllScreens) { "screen now $($s.Bounds)" }
           exit 0
       - name: Build the self-test binary
         shell: bash
@@ -96,7 +156,18 @@ jobs:
             } catch { "screenshot failed: $_"; Add-Content -Path "$env:XB_OUT\desktop.txt" -Value "screenshot $name failed: $_" }
           }
           $limit = 25 * 60
-          $p = Start-Process -FilePath "$PWD\target\release\taser.exe" -PassThru
+          $exe = "$PWD\target\release\taser.exe"
+          if ('${{ matrix.variant }}' -eq 'tweaks') {
+            # Basic User trust level (SAFER): the token is not elevated.
+            runas /trustlevel:0x20000 "$exe"
+            "runas exit code: $LASTEXITCODE"
+            Start-Sleep -Seconds 3
+            $p = Get-Process -Name taser -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $p) { "runas started no taser.exe: starting it as the runner user"; $p = Start-Process -FilePath $exe -PassThru }
+          } else {
+            $p = Start-Process -FilePath $exe -PassThru
+          }
+          "taser pid $($p.Id)"
           $t0 = Get-Date; $n = 0
           while (-not $p.HasExited -and ((Get-Date) - $t0).TotalSeconds -lt $limit) {
             if ($n -lt 3 -or $n % 6 -eq 0) { Snap ("{0:D2}" -f $n) $p.Id }
@@ -109,6 +180,7 @@ jobs:
             taskkill /T /F /PID $p.Id
           } else { "taser exited with code $($p.ExitCode) after $([int]((Get-Date) - $t0).TotalSeconds) s" }
           "wall seconds: $([int]((Get-Date) - $t0).TotalSeconds)"
+          exit 0
       - name: The log must end DONE failures=0
         shell: bash
         run: |
@@ -116,12 +188,13 @@ jobs:
           test -f "$log" || { echo "no selftest.log"; exit 1; }
           echo "lines: $(wc -l < "$log")  PASS: $(grep -c ' PASS ' "$log" || true)  FAIL: $(grep -c ' FAIL ' "$log" || true)"
           grep ' FAIL ' "$log" | head -150 || true
+          grep 'elevated' "$XB_OUT/profile/taser.log" || echo "taser.log: no 'elevated' line"
           tail -n 3 "$log"
           tail -n 1 "$log" | grep -Eq 'DONE failures=0( |$)' || { echo "the self-test did not end with DONE failures=0"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: selftest-${{ matrix.os }}-${{ github.run_id }}
+          name: selftest-${{ matrix.os }}-${{ matrix.variant }}-${{ github.run_id }}
           path: |
             ${{ runner.temp }}\selftest-out\*.log
             ${{ runner.temp }}\selftest-out\*.txt
