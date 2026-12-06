@@ -1321,9 +1321,24 @@ fn gate(n: u32) -> Option<Gate> {
         329 => Gate::app(|app| active_url(app) == format!("http://127.0.0.1:{}/gpc?b=2", recall("privacy-port"))),
         // The server was asked for the address as typed (step 335).
         336 => Gate::app(|_| privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
+        // PROBE (throwaway branch): a sync gate that opens on the 5th look.
+        10 => Gate::app(|_| PROBE.fetch_add(1, Ordering::SeqCst) >= 4),
+        // PROBE: a script gate that opens on the 4th answer.
+        11 => Gate::script(Script {
+            view: |app| Some(&app.ui),
+            js: || "1".to_string(),
+            ok: |_| PROBE2.fetch_add(1, Ordering::SeqCst) >= 3,
+        }),
+        // PROBE: a script gate whose script throws, then never opens.
+        12 => Gate::script(Script { view: |app| Some(&app.ui), js: || "nosuchthing.x".to_string(), ok: |_| true }),
+        // PROBE: a gate that never opens (forced after GATE_MAX).
+        13 => Gate::app(|_| false),
         _ => return None,
     })
 }
+
+static PROBE: AtomicU32 = AtomicU32::new(0);
+static PROBE2: AtomicU32 = AtomicU32::new(0);
 
 /// Whether step `n`'s gate is open now. If not, tells the clock thread
 /// (`ANSWER`), now, or when the gate's script answers.
