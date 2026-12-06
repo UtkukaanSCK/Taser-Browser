@@ -190,7 +190,7 @@ distributed.** A normal build has neither the fake nor that policy.
 
 Issue 18, looked into on 6 Dec 2026: can a GitHub-hosted Windows runner show
 the windows the self-test needs? The `--features selftest` build was run
-unchanged in 8 jobs (5 workflow runs) on `windows-latest`, which is Windows
+unchanged in 8 jobs (4 workflow runs) on `windows-latest`, which is Windows
 Server 2025 10.0.26100, image `win25-vs2026` 20261129.326.1 (`windows-2025`
 is the same image). The throwaway workflow is in the history of the branch
 `spike/hosted-selftest`; it is not kept.
