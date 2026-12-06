@@ -64,8 +64,10 @@ Unicode-3.0, or a source other than crates.io. A new advisory fails every
 pull request until the crate is updated or the advisory is listed, with a
 reason, under `[advisories] ignore`. It also fails when
 `THIRD-PARTY-NOTICES.txt` is out of date:
-after a dependency change, run `python -X utf8 build/make_notices.py`. It
-also fails when `ui/dist/app.css` is not what the Tailwind CLI above makes
+after a dependency change, run `python -X utf8 build/make_notices.py`
+(Dependabot's weekly Cargo pull requests need this before they can pass;
+a maintainer pushes the regenerated file to the pull request). It also
+fails when `ui/dist/app.css` is not what the Tailwind CLI above makes
 from `ui/input.css` (the CLI's SHA-256 is pinned in the workflow). It
 then builds Taser and Setup in release as `release.yml` does, and keeps
 that `taser-setup.exe` for a week as the run's `taser-setup-<commit>`
@@ -334,6 +336,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
 | `.github/workflows/` | `ci.yml` lint and tests on Windows; `release.yml` a draft release for a `v*` tag |
+| `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
 | `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
