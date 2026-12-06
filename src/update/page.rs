@@ -24,7 +24,9 @@
 //!   page" is what is left. Setup would run elevated from a folder a program
 //!   at the user's normal level can change.
 //! - The self-test build never reaches the network: its update fails as a
-//!   network failure at once.
+//!   network failure at once. It can also fix the elevation `installable`
+//!   goes by (`override_elevated`), so a run on an elevated CI session still
+//!   presses "Update".
 
 use super::download::{self, Failure, Verified};
 use super::{Checked, Event, Release, Version};
@@ -251,6 +253,10 @@ struct View<'a> {
 /// held file are not pinned). Not when Windows would not say, either. Asked
 /// once.
 fn installable() -> bool {
+    #[cfg(feature = "selftest")]
+    if let Some(elevated) = elevated_override() {
+        return installable_when(Some(elevated));
+    }
     static ALLOWED: OnceLock<bool> = OnceLock::new();
     *ALLOWED.get_or_init(|| {
         let elevated = crate::native::is_elevated();
@@ -259,6 +265,35 @@ fn installable() -> bool {
         }
         installable_when(elevated)
     })
+}
+
+/// Self-test only: what `installable` takes as the session's elevation
+/// instead of asking Windows (0 = ask Windows, 1 = not elevated, 2 =
+/// elevated). A hosted CI runner's session is always elevated, which would
+/// otherwise hide "Update" from the steps that press it.
+#[cfg(feature = "selftest")]
+static ELEVATED_OVERRIDE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Self-test only: fixes the elevation `installable` goes by (`None` = ask
+/// Windows again). Asked before the answer `installable` keeps, so it works
+/// whenever it is set.
+#[cfg(feature = "selftest")]
+pub fn override_elevated(elevated: Option<bool>) {
+    let value = match elevated {
+        None => 0,
+        Some(false) => 1,
+        Some(true) => 2,
+    };
+    ELEVATED_OVERRIDE.store(value, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(feature = "selftest")]
+fn elevated_override() -> Option<bool> {
+    match ELEVATED_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => Some(false),
+        2 => Some(true),
+        _ => None,
+    }
 }
 
 /// `installable` for what Windows said (`None`: nothing).

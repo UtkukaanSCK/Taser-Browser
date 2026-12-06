@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 779;
+const EXPECTED_CHECKS: u32 = 780;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -7884,6 +7884,20 @@ pub fn step(app: &mut App, n: u32) {
                     &r,
                 );
             });
+            // The page as the real session draws it: "Update" is there only
+            // when this process does not run elevated (a CI runner does).
+            let elevated = crate::native::is_elevated();
+            overlay_eval(app, "update-button-follows-the-sessions-elevation", UPDATE_PAGE_JS, move |r| {
+                let hidden = (elevated != Some(false)).to_string();
+                check(
+                    "update-button-follows-the-sessions-elevation",
+                    field(&r, "start_hidden") == hidden,
+                    format!("elevated {elevated:?}, {r}"),
+                );
+            });
+            // From here the session counts as not elevated, whatever it is:
+            // the steps below press "Update" (see `override_elevated`).
+            crate::update::page::override_elevated(Some(false));
             app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Start)));
         }
         370 => {
@@ -7967,6 +7981,7 @@ pub fn step(app: &mut App, n: u32) {
         377 => {
             crate::overlay::close(app);
             app.foreground = None;
+            crate::update::page::override_elevated(None);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());
@@ -7993,11 +8008,11 @@ const MENU_BUTTON_LABEL_JS: &str = "document.getElementById('menu-btn').getAttri
 const MENU_UPDATE_ITEM_JS: &str =
     "(() => { const b = document.getElementById('m-update'); return `hidden=${b.hidden};text=${b.textContent}`; })()";
 
-/// The update page: its `title`, `current` line, `notes`, `state` and the
-/// failure line (`error`).
+/// The update page: its `title`, `current` line, `notes`, `state`, the
+/// failure line (`error`) and whether "Update" is hidden (`start_hidden`).
 const UPDATE_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id); \
     return `title=${g('u-title').textContent};current=${g('u-current').textContent};notes=${g('u-notes').textContent};\
-state=${g('update').dataset.state};error=${g('u-error').textContent}`; })()";
+state=${g('update').dataset.state};error=${g('u-error').textContent};start_hidden=${g('u-start').hidden}`; })()";
 
 /// The update service, as the fake store answers it (`cws::UPDATE_SERVICE`).
 const STORE_URL: &str = "https://clients2.google.com/service/update2/crx";
