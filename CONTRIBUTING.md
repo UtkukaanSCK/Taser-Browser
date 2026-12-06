@@ -51,9 +51,10 @@ otherwise. To make `git blame` skip the one big formatting commit, run
 `--workspace` covers Taser and Setup (`installer/`, package `taser-setup`).
 Run them before you open a pull request.
 
-CI cannot run the in-app self-test: it needs a desktop and the network. Run
-it on Windows when your change touches behaviour, and say in the pull
-request whether you did:
+CI does not run the in-app self-test yet: a hosted Windows runner can run
+it, but not without failures (docs/development.md "The self-test on a
+hosted runner"). Run it on Windows when your change touches behaviour, and
+say in the pull request whether you did:
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest

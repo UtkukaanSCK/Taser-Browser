@@ -186,6 +186,74 @@ so it can install and update test extensions. That makes it unsafe as a
 browser: **a `--features selftest` build is for testing only and is never
 distributed.** A normal build has neither the fake nor that policy.
 
+### The self-test on a hosted runner
+
+Issue 18, looked into on 6 Dec 2026: can a GitHub-hosted Windows runner show
+the windows the self-test needs? The `--features selftest` build was run
+unchanged in 8 jobs (4 workflow runs) on `windows-latest`, which is Windows
+Server 2025 10.0.26100, image `win25-vs2026` 20261129.326.1 (`windows-2025`
+is the same image). The throwaway workflow is in the history of the branch
+`spike/hosted-selftest`; it is not kept.
+
+**Yes, it can.** A job runs in the interactive console session (session 2,
+user `runneradmin`, `UserInteractive` true), so Taser's windows are created
+and drawn.
+
+- WebView2 Runtime 158.0.4370.45 is installed on the image.
+- The display is 1024x768 (Hyper-V video). Switching it to 1920x1080 with
+  `ChangeDisplaySettings` works and changed nothing in the results.
+- Of 12 desktop snapshots per plain job (the first three 10 seconds apart,
+  then one a minute), Taser's window was in front in 10; in the other two,
+  about two minutes into the run, the runner agent's own console window
+  was, and no check fails then. All 80 `Taser is the foreground window`
+  lines in the 8 logs say `true`, so the self-test's `App::foreground`
+  override is not needed.
+- The page and strip screenshots have real pixels, and example.com and
+  duckduckgo.com were reachable. `19-restored.png` was 0 bytes in all 8
+  runs; no check reads the captures.
+- No clipboard, CDP, foreground, screenshot or network check failed.
+- Time: the log's last line comes at +549 s (process 551 to 556 s), the
+  build takes 1 min 39 s to 2 min 42 s, and a whole job 11 min 19 s to
+  12 min 38 s.
+
+**Not yet without failures.** 756 to 774 of the 779 checks passed; no job
+ended `failures=0`. The failures fall into three groups:
+
+| Cause | Checks | Seen in | Fix |
+| --- | --- | --- | --- |
+| The image has no `mailto` handler, and the launch question never opens | 14: `external-launch-*`, `launch-*`, `menu-click-answers-the-launch-question-no`, `ext-popup-frame-launch-refused` | all 3 jobs without a handler, none of the 5 with one | Register a handler under `HKCU\Software\Classes\mailto` (`shell\open\command`) before the run. The self-test only records launches |
+| Taser runs elevated, so it offers no Update (`taser.log`: "Taser runs elevated"): `update-failure-is-drawn`, `update-switch-off-stops-the-update`, `update-stopped-by-the-switch-ends-cancelled`, and then `all-expected-checks-ran` | 3 (+1) | all 8 jobs | Not by how the program is started: `whoami /groups` says `High Mandatory Level` in the job's own step, in a scheduled task with a limited run level and in a program started through `explorer.exe`, and Taser started from that task or with `runas /trustlevel:0x20000` still logged "runs elevated". It takes a change in the self-test (see below) |
+| Timing: the check ran before the state it reads had changed | 10 distinct checks, 1 to 8 of them per job, a different set from job to job: `ui-tab-click-activates`, `many-tabs-820px-window-buttons-visible`, `many-tabs-820px-active-tab-identifiable`, `many-tabs-min-width-active-tab-identifiable`, `policy-loopback-page-loaded`, `ext-popup-tabs-query`, `strip-tracking-server-never-sees-them`, `gpc-header-on-page-and-subresource`, `strip-tracking-from-page-links`, `gpc-off-sends-no-header` | all 8 jobs | Waits on the event the step expects (roadmap, 0.4) |
+
+Every failure in every job belongs to one of the three. Why WebView2 skips
+the launch question without a handler was not traced; only the handler's
+presence was shown to decide it. The timing
+group is read from the values in the log (the UI still 1200 px wide two
+seconds after the resize, the test server not yet asked, the popup page not
+yet filled in), not proven; the same build gave a different set from job to
+job.
+
+**Decision.** A hosted runner can run the self-test, so it is worth putting
+in CI, but not yet as a check that fails pull requests. The order:
+
+1. Replace the fixed sleeps with waits (the timing group above is the list
+   to start from). Without that, three green runs in a row on `master`
+   (the roadmap's bar) will not happen.
+2. Make the self-test cope with an elevated session: in the test build only,
+   either answer "not elevated" (as `App::foreground` can be fixed) or skip
+   those three checks and lower the count it expects. The unit tests in
+   `src/update/page.rs` keep covering the elevated path.
+3. Add the CI job: register the `mailto` handler, build with
+   `--features selftest`, run with `XB_SELFTEST_DIR` and a time limit,
+   upload `selftest.log` and the screenshots, and fail unless the last line
+   is `DONE failures=0`. Leave it out of the required checks until it has
+   passed three runs on `master`.
+
+Mapping test hosts to a local server and splitting the self-test into
+suites are not needed for a hosted runner to work (the whole run is about
+nine minutes and the network was fine); they stay for the roadmap's "no
+request to a live host" and for a faster run.
+
 ### Startup timing
 
 `XB_TIMING=<file>` appends `<milestone> <ms since the OS created the process>`
