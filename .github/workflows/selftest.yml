@@ -25,7 +25,6 @@ jobs:
     timeout-minutes: 35
     env:
       CARGO_TERM_COLOR: always
-      XB_OUT: ${{ runner.temp }}\selftest-out
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,6 +71,8 @@ jobs:
           }
       - name: The log must end DONE failures=0
         shell: bash
+        env:
+          XB_OUT: ${{ runner.temp }}\selftest-out
         run: |
           expected=$(sed -n 's/^const EXPECTED_CHECKS: u32 = \([0-9][0-9]*\);.*/\1/p' src/selftest.rs)
           test -n "$expected" || { echo "no EXPECTED_CHECKS in src/selftest.rs"; exit 1; }
