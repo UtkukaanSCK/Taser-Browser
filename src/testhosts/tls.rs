@@ -190,8 +190,7 @@ impl Identity {
     /// Runs the server side of the handshake on `stream`. Fails if the
     /// client gives up (a browser that does not trust the certificate does).
     pub fn accept(&self, mut stream: TcpStream) -> io::Result<TlsStream> {
-        let mut ctx = SecHandle::default();
-        let mut have_ctx = false;
+        let mut ctx = Context { handle: SecHandle::default(), made: false };
         let mut raw: Vec<u8> = Vec::new();
         let mut chunk = [0u8; 8192];
         let mut need_more = true;
@@ -219,16 +218,16 @@ impl Identity {
             let mut output_desc =
                 SecBufferDesc { ulVersion: SECBUFFER_VERSION, cBuffers: 1, pBuffers: output.as_mut_ptr() };
             let mut attrs = 0u32;
-            let ctx_ptr: *mut SecHandle = &raw mut ctx;
+            let ctx_ptr: *mut SecHandle = &raw mut ctx.handle;
             // SAFETY: the credential is valid for the process; both buffer
             // descriptions point at locals that outlive the call; `ctx` is
             // only passed as the existing context once an earlier call
-            // created it (`have_ctx`). With ASC_REQ_ALLOCATE_MEMORY the
+            // created it (`made`). With ASC_REQ_ALLOCATE_MEMORY the
             // output token is SChannel's: it is freed below.
             let status = unsafe {
                 AcceptSecurityContext(
                     Some(&self.cred),
-                    have_ctx.then_some(ctx_ptr.cast_const()),
+                    ctx.made.then_some(ctx_ptr.cast_const()),
                     Some(&input_desc),
                     ASC_REQ_ALLOCATE_MEMORY
                         | ASC_REQ_CONFIDENTIALITY
@@ -256,24 +255,15 @@ impl Identity {
                 Ok(())
             };
             if status == SEC_E_OK || status == SEC_I_CONTINUE_NEEDED {
-                have_ctx = true;
+                ctx.made = true;
             }
-            let fail = |ctx: &mut SecHandle, have: bool, e: io::Error| {
-                if have {
-                    // SAFETY: `ctx` was made by AcceptSecurityContext.
-                    let _ = unsafe { DeleteSecurityContext(ctx) };
-                }
-                e
-            };
-            if let Err(e) = sent {
-                return Err(fail(&mut ctx, have_ctx, e));
-            }
+            sent?;
             if status == SEC_E_INCOMPLETE_MESSAGE {
                 need_more = true;
                 continue;
             }
             if status != SEC_E_OK && status != SEC_I_CONTINUE_NEEDED {
-                return Err(fail(&mut ctx, have_ctx, io::Error::other(format!("AcceptSecurityContext: {status:?}"))));
+                return Err(io::Error::other(format!("AcceptSecurityContext: {status:?}")));
             }
             // Bytes the handshake did not take belong to what follows.
             let extra = if input[1].BufferType == SECBUFFER_EXTRA { input[1].cbBuffer as usize } else { 0 };
@@ -282,10 +272,9 @@ impl Identity {
                 let mut sizes = SecPkgContext_StreamSizes::default();
                 // SAFETY: `ctx` is an established context and `sizes` is the
                 // structure this attribute fills.
-                let sized = unsafe { QueryContextAttributesW(&ctx, SECPKG_ATTR_STREAM_SIZES, (&raw mut sizes).cast()) };
-                if let Err(e) = sized {
-                    return Err(fail(&mut ctx, true, win("QueryContextAttributesW", e)));
-                }
+                let sized =
+                    unsafe { QueryContextAttributesW(&ctx.handle, SECPKG_ATTR_STREAM_SIZES, (&raw mut sizes).cast()) };
+                sized.map_err(|e| win("QueryContextAttributesW", e))?;
                 return Ok(TlsStream {
                     stream,
                     cred: self.cred,
@@ -302,12 +291,28 @@ impl Identity {
     }
 }
 
+/// An SChannel security context, deleted when dropped (once it was made).
+struct Context {
+    handle: SecHandle,
+    made: bool,
+}
+
+impl Drop for Context {
+    fn drop(&mut self) {
+        if self.made {
+            // SAFETY: `handle` was made by AcceptSecurityContext and is
+            // deleted here once.
+            let _ = unsafe { DeleteSecurityContext(&self.handle) };
+        }
+    }
+}
+
 /// An accepted connection: reads and writes plain bytes, sends them
 /// encrypted. One thread uses one stream.
 pub struct TlsStream {
     stream: TcpStream,
     cred: SecHandle,
-    ctx: SecHandle,
+    ctx: Context,
     sizes: SecPkgContext_StreamSizes,
     /// Received and not decrypted yet.
     raw: Vec<u8>,
@@ -329,14 +334,14 @@ impl TlsStream {
         }];
         let desc = SecBufferDesc { ulVersion: SECBUFFER_VERSION, cBuffers: 1, pBuffers: token.as_mut_ptr() };
         // SAFETY: `ctx` is established; the description points at locals.
-        if unsafe { ApplyControlToken(&self.ctx, &desc) }.is_err() {
+        if unsafe { ApplyControlToken(&self.ctx.handle, &desc) }.is_err() {
             return;
         }
         let mut output = [SecBuffer { cbBuffer: 0, BufferType: SECBUFFER_TOKEN, pvBuffer: std::ptr::null_mut() }];
         let mut output_desc =
             SecBufferDesc { ulVersion: SECBUFFER_VERSION, cBuffers: 1, pBuffers: output.as_mut_ptr() };
         let mut attrs = 0u32;
-        let ctx: *mut SecHandle = &raw mut self.ctx;
+        let ctx: *mut SecHandle = &raw mut self.ctx.handle;
         // SAFETY: as in `Identity::accept`; the context is the one made there.
         let _ = unsafe {
             AcceptSecurityContext(
@@ -364,9 +369,8 @@ impl TlsStream {
 
 impl Drop for TlsStream {
     fn drop(&mut self) {
+        // (`ctx` deletes the context after this.)
         self.close_notify();
-        // SAFETY: `ctx` is an established context, deleted once.
-        let _ = unsafe { DeleteSecurityContext(&self.ctx) };
     }
 }
 
@@ -412,7 +416,7 @@ impl Read for TlsStream {
             // SAFETY: `ctx` is established; `raw` outlives the call and
             // SChannel decrypts inside it, leaving the buffer descriptions
             // pointing into it.
-            let status = unsafe { DecryptMessage(&self.ctx, &desc, 0, None) };
+            let status = unsafe { DecryptMessage(&self.ctx.handle, &desc, 0, None) };
             if status == SEC_E_INCOMPLETE_MESSAGE {
                 need_more = true;
                 continue;
@@ -456,7 +460,7 @@ impl Write for TlsStream {
         let mut record = vec![0u8; header + n + trailer];
         record[header..header + n].copy_from_slice(&data[..n]);
         let base = record.as_mut_ptr();
-        // SAFETY (pointers): the three parts lie inside `record`, which is
+        // SAFETY: the three parts lie inside `record`, which is
         // `header + n + trailer` long.
         let mut buffers = unsafe {
             [
@@ -473,7 +477,7 @@ impl Write for TlsStream {
         let desc = SecBufferDesc { ulVersion: SECBUFFER_VERSION, cBuffers: 4, pBuffers: buffers.as_mut_ptr() };
         // SAFETY: `ctx` is established; the buffers describe `record`, which
         // is encrypted in place.
-        let status = unsafe { EncryptMessage(&self.ctx, 0, &desc, 0) };
+        let status = unsafe { EncryptMessage(&self.ctx.handle, 0, &desc, 0) };
         if status != SEC_E_OK {
             return Err(io::Error::other(format!("EncryptMessage: {status:?}")));
         }

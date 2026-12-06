@@ -165,6 +165,11 @@ fn serve(scheme: &str, mut conn: impl Read + Write) {
             Ok(n) => head.extend_from_slice(&chunk[..n]),
         }
     }
+    // A connection that sent nothing (the browser opens spare ones) gets
+    // nothing, and is not a request.
+    if head.is_empty() {
+        return;
+    }
     let head = String::from_utf8_lossy(&head);
     let reply = answer(&head);
     if let Ok(mut seen) = SEEN.lock()

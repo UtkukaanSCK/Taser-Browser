@@ -49,7 +49,7 @@ cargo clippy --workspace --all-targets --features selftest
 cargo test --workspace
 ```
 
-In-app self-test (needs network; writes `selftest.log` + PNGs):
+In-app self-test (Windows only, no network needed; writes `selftest.log` + PNGs):
 
 ```bash
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
