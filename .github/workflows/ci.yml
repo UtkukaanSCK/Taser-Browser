@@ -1,7 +1,8 @@
 # Lint, unit tests and the release build of Taser and Setup, on Windows for
 # every push and pull request; the built taser-setup.exe is kept as a
-# workflow artifact for a week. The in-app self-test needs a desktop and
-# the network, so it stays a local check (docs/development.md "Checks").
+# workflow artifact for a week. The in-app self-test stays a local check for
+# now: a hosted runner can run it but not without failures (docs/development.md
+# "The self-test on a hosted runner").
 name: CI
 
 on:
