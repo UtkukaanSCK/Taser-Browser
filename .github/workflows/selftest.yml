@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-2025]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -60,6 +60,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           foreach ($s in [System.Windows.Forms.Screen]::AllScreens) { "screen $($s.DeviceName) $($s.Bounds) primary=$($s.Primary)" }
           Get-CimInstance Win32_VideoController | ForEach-Object { "video: $($_.Name) $($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution)" }
+          exit 0
       - name: Build the self-test binary
         shell: bash
         run: |
