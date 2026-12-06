@@ -19,9 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        # `tweaks` tries what the first run's failures point at: a mailto
-        # handler, a larger display, and a token that is not elevated.
-        variant: [plain, tweaks]
+        # `fixed`: a mailto handler registered, and Taser started with the
+        # user's limited (not elevated) token. `fixed1080`: that and a
+        # 1920x1080 display instead of the image's 1024x768.
+        variant: [plain, fixed, fixed1080]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     env:
@@ -75,8 +76,8 @@ jobs:
           "--- printers"
           Get-CimInstance Win32_Printer | ForEach-Object { "printer: $($_.Name)" }
           exit 0
-      - name: Tweaks (variant tweaks only)
-        if: matrix.variant == 'tweaks'
+      - name: A mailto handler (not the plain variant)
+        if: matrix.variant != 'plain'
         shell: pwsh
         run: |
           # A mailto handler, as a PC with a mail client has one. The
@@ -87,6 +88,11 @@ jobs:
           New-ItemProperty -Path $k -Name 'URL Protocol' -Value '' -Force | Out-Null
           Set-ItemProperty -Path "$k\shell\open\command" -Name '(default)' -Value '"C:\Windows\System32\cmd.exe" /c exit'
           "mailto handler registered: $(Test-Path 'Registry::HKEY_CLASSES_ROOT\mailto\shell\open\command')"
+          exit 0
+      - name: A 1920x1080 display (variant fixed1080)
+        if: matrix.variant == 'fixed1080'
+        shell: pwsh
+        run: |
           # The largest display mode up to 1920x1080.
           Add-Type @'
           using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -157,13 +163,19 @@ jobs:
           }
           $limit = 25 * 60
           $exe = "$PWD\target\release\taser.exe"
-          if ('${{ matrix.variant }}' -eq 'tweaks') {
-            # Basic User trust level (SAFER): the token is not elevated.
-            runas /trustlevel:0x20000 "$exe"
-            "runas exit code: $LASTEXITCODE"
-            Start-Sleep -Seconds 3
-            $p = Get-Process -Name taser -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $p) { "runas started no taser.exe: starting it as the runner user"; $p = Start-Process -FilePath $exe -PassThru }
+          if ('${{ matrix.variant }}' -ne 'plain') {
+            # The runner user is an administrator whose session token is
+            # elevated, and Taser does not offer its update then. A scheduled
+            # task for the same user, in the same session, with a limited
+            # run level, gets the filtered token.
+            $user = "$env:COMPUTERNAME\$env:USERNAME"
+            $act = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c set XB_SELFTEST_DIR=$env:XB_SELFTEST_DIR&& `"$exe`""
+            $pr = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+            Register-ScheduledTask -TaskName TaserSelftest -Action $act -Principal $pr -Force | Out-Null
+            Start-ScheduledTask -TaskName TaserSelftest
+            $p = $null
+            for ($i = 0; $i -lt 30 -and -not $p; $i++) { Start-Sleep -Seconds 1; $p = Get-Process -Name taser -ErrorAction SilentlyContinue | Select-Object -First 1 }
+            if (-not $p) { "the task started no taser.exe: starting it as the runner user"; $p = Start-Process -FilePath $exe -PassThru }
           } else {
             $p = Start-Process -FilePath $exe -PassThru
           }
