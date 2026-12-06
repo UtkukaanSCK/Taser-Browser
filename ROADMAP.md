@@ -115,7 +115,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 
 **Candidate work:**
 - [x] Add `deny.toml` and a `cargo-deny` step.
-- [ ] Add `rust-toolchain.toml` and an MSRV job.
+- [x] Add `rust-toolchain.toml` and an MSRV job.
 - [x] Add `.github/dependabot.yml` for `cargo` and `github-actions`, grouped and weekly so it does not flood the queue.
 
 ## Later

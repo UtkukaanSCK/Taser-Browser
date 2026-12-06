@@ -9,7 +9,10 @@ section for what you are changing first.
 Taser builds on Windows only: the crate does not compile for Linux.
 
 - Windows with the Microsoft Edge WebView2 Runtime (Windows 11 has it)
-- Rust stable, 1.90 or later, with `clippy`
+- Rust, with `clippy` and `rustfmt`: run `rustup toolchain install` in the
+  folder to get the release `rust-toolchain.toml` names. The code must also
+  build with 1.90, the `rust-version` in `Cargo.toml`, so use nothing newer
+  (CI's `msrv` job checks that)
 - Python 3, to regenerate `THIRD-PARTY-NOTICES.txt` after a dependency change
 - The Tailwind CSS v4.3.5 standalone CLI, only when you change the UI styles
 
@@ -18,7 +21,8 @@ Build and run steps are in [docs/development.md](docs/development.md#build-and-r
 ## Checks
 
 CI (`.github/workflows/ci.yml`) runs these on Windows for every push and
-pull request, with `RUSTFLAGS=-D warnings`, so any warning fails the build:
+pull request, with the toolchain `rust-toolchain.toml` names and with
+`RUSTFLAGS=-D warnings`, so any warning fails the build:
 
 ```sh
 cargo fmt --all --check

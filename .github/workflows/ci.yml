@@ -21,11 +21,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust toolchain
+      # rust-toolchain.toml names the exact release, its components and
+      # target; `rustup toolchain install` with no argument installs that.
+      - name: Rust toolchain (rust-toolchain.toml)
         shell: bash
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
+          rustup toolchain install
+          pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
       - name: Formatted (rustfmt.toml)
         shell: bash
         run: cargo fmt --all --check
@@ -86,3 +90,37 @@ jobs:
           path: target/release/taser-setup.exe
           if-no-files-found: error
           retention-days: 7
+
+  # Taser must build with the oldest Rust its Cargo.toml promises. The
+  # version is read from `rust-version` there (both packages must agree), so
+  # the two cannot drift. RUSTUP_TOOLCHAIN beats rust-toolchain.toml, and
+  # reaches the cargo and rustc that build scripts start too. No -D warnings:
+  # which warnings an old compiler has is not what this job is about, and
+  # the `check` job already holds the code to the pinned one.
+  msrv:
+    runs-on: windows-latest
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (rust-version in Cargo.toml)
+        shell: bash
+        run: |
+          versions=$(sed -n 's/^rust-version *= *"\(.*\)"$/\1/p' Cargo.toml installer/Cargo.toml)
+          test "$(echo "$versions" | wc -l)" = 2 -a "$(echo "$versions" | sort -u | wc -l)" = 1 || { echo "Cargo.toml and installer/Cargo.toml need one and the same rust-version, got: $versions"; exit 1; }
+          msrv=$(echo "$versions" | head -1)
+          rustup toolchain install "$msrv" --profile minimal --target x86_64-pc-windows-msvc
+          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+      - name: Which Rust is this
+        shell: bash
+        run: |
+          rustc --version
+          rustc --version | grep -q "^rustc $RUSTUP_TOOLCHAIN\." || { echo "rustc is not $RUSTUP_TOOLCHAIN"; exit 1; }
+      - name: Check (rust-version)
+        shell: bash
+        run: cargo check --workspace --all-targets --locked
+      - name: Check (rust-version, selftest)
+        shell: bash
+        run: cargo check --workspace --all-targets --locked --features selftest

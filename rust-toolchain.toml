@@ -1,0 +1,10 @@
+# The exact Rust release that CI and release.yml build with, so that a new
+# stable (and the lints it brings) reaches the builds only through a change
+# to this file. Cargo.toml's `rust-version` is the oldest release Taser
+# still builds with; the "msrv" job in ci.yml checks that one.
+# To move to a newer release: docs/development.md "The Rust toolchain".
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc"]

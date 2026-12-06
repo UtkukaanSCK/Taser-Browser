@@ -128,7 +128,8 @@ questions, updates, uninstalling and command line are in
 
 To build from source, also:
 
-- Rust (stable, edition 2024; `Cargo.toml` asks for 1.90 or later)
+- Rust (edition 2024; `rust-toolchain.toml` names the release the project
+  builds with, and `Cargo.toml` asks for 1.90 or later)
 - Tailwind CSS v4 standalone CLI, only when changing the UI styles
 
 ## Build from source
