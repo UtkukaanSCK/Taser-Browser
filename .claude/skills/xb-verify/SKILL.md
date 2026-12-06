@@ -47,6 +47,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets
 cargo clippy --workspace --all-targets --features selftest
 cargo test --workspace
+cargo test --workspace --features selftest   # unit tests of the self-test build
 ```
 
 In-app self-test (Windows only, no network needed; writes `selftest.log` + PNGs):
