@@ -2855,14 +2855,17 @@ pub fn step(app: &mut App, n: u32) {
         }
         82 => {
             remember("len", app.tabs.len() as i64);
-            // Ctrl held (as the new-window handler reads it) and a Ctrl+click.
-            set_ctrl_state(true);
+            // A Ctrl+click, with Ctrl fixed as down for the new-window handler:
+            // the thread's key state is shared with WebView2's input queue and
+            // goes back to the real state on real input (issue #41). Holding
+            // Ctrl for real is on the manual checklist.
+            crate::native::override_ctrl(Some(true));
             if let Some(v) = app.view(recall("opener") as TabId) {
                 cdp_click_with(v, 100.0, 100.0, "left", 2);
             }
         }
         83 => {
-            set_ctrl_state(false);
+            crate::native::override_ctrl(None);
             let opener = recall("opener") as TabId;
             let bg: Vec<TabId> = order(app).into_iter().filter(|&id| tab_url(app, id).contains("bg=ctrl")).collect();
             check(
@@ -8871,22 +8874,6 @@ fn cdp_escape_release(v: &wry::WebView, x: f64, y: f64) {
 fn cdp_wheel(v: &wry::WebView, x: f64, y: f64, dy: f64) {
     let params = format!(r#"{{"type":"mouseWheel","x":{x},"y":{y},"deltaX":0,"deltaY":{dy}}}"#);
     cdp(v, "Input.dispatchMouseEvent", &params);
-}
-
-/// Sets or clears the Ctrl key in this thread's keyboard state, which is what
-/// `GetKeyState` in the new-window handler reads (no input is sent anywhere).
-fn set_ctrl_state(down: bool) {
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, SetKeyboardState, VK_CONTROL, VK_LCONTROL};
-    let mut keys = [0u8; 256];
-    unsafe {
-        if GetKeyboardState(&mut keys).is_err() {
-            return;
-        }
-        for k in [VK_CONTROL, VK_LCONTROL] {
-            keys[usize::from(k.0)] = if down { 0x80 } else { 0 };
-        }
-        let _ = SetKeyboardState(&keys);
-    }
 }
 
 /// WebView2's own mute state for this view (ICoreWebView2_8::IsMuted).
