@@ -74,7 +74,9 @@ that `taser-setup.exe` for a week as the run's `taser-setup-<commit>`
 artifact. A second job, `msrv`, runs
 `cargo check --workspace --all-targets --locked` (also with
 `--features selftest`) with the `rust-version` in `Cargo.toml`, so code or a
-dependency update that needs a newer Rust fails there.
+dependency update that needs a newer Rust fails there. The in-app self-test
+runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
+runner" below).
 
 ### The Rust toolchain
 
@@ -153,9 +155,11 @@ target/setup-st/debug/taser-setup.exe --quiet --engine=google
 Drives the real app (tabs, navigation, history, blocked schemes, content-IPC
 rejection, popups, resize, shortcuts, tab-switch timing) and writes
 `selftest.log` plus screenshots to `XB_SELFTEST_DIR` (default: current dir).
-Needs network access (example.com, duckduckgo.com). Run it from a normal
-(not elevated) terminal: an elevated Taser does not offer "Update", so the
-update steps would fail.
+Needs network access (example.com, duckduckgo.com). It runs in an elevated
+terminal too: an elevated Taser offers no "Update", so the self-test build
+answers "not elevated" to the update steps (and step 369 checks that the
+page hides "Update" exactly when the real session is not known to be
+not elevated).
 
 ```sh
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
@@ -171,6 +175,15 @@ With `XB_SELFTEST_PANIC=1` as well, a self-test build panics on purpose
 right after the log starts, before any window: its line must appear in
 `<XB_SELFTEST_DIR>\profile\taser.log` (see `docs/v0.4-manual-checklist.md`
 "Logs").
+
+Each step has a wait before it (`DELAYS`), and some have a gate as well
+(`gate` in `src/selftest.rs`): a condition on the app or a script's answer
+in a view that must hold before the step runs. The clock thread asks again
+every 150 ms until it does, and runs the step anyway after 25 s (30 s
+for a script that never answers) so the check reports what it saw. Steps
+whose first check reads state that changes by itself (a resize reaching
+the strip, a page loading, a server being asked) get a gate; the other
+steps still use their fixed wait.
 
 A run passes only with `failures=0`. `n` is the number of PASS lines; if it
 differs from `EXPECTED_CHECKS` in `src/selftest.rs` (a check was skipped, e.g.
@@ -216,43 +229,46 @@ and drawn.
   build takes 1 min 39 s to 2 min 42 s, and a whole job 11 min 19 s to
   12 min 38 s.
 
-**Not yet without failures.** 756 to 774 of the 779 checks passed; no job
-ended `failures=0`. The failures fall into three groups:
+**Not without failures at first.** 756 to 774 of the 779 checks passed; no
+spike job ended `failures=0`. The failures fell into three groups, and each
+has been dealt with:
 
-| Cause | Checks | Seen in | Fix |
+| Cause | Checks | Seen in | What was done |
 | --- | --- | --- | --- |
-| The image has no `mailto` handler, and the launch question never opens | 14: `external-launch-*`, `launch-*`, `menu-click-answers-the-launch-question-no`, `ext-popup-frame-launch-refused` | all 3 jobs without a handler, none of the 5 with one | Register a handler under `HKCU\Software\Classes\mailto` (`shell\open\command`) before the run. The self-test only records launches |
-| Taser runs elevated, so it offers no Update (`taser.log`: "Taser runs elevated"): `update-failure-is-drawn`, `update-switch-off-stops-the-update`, `update-stopped-by-the-switch-ends-cancelled`, and then `all-expected-checks-ran` | 3 (+1) | all 8 jobs | Not by how the program is started: `whoami /groups` says `High Mandatory Level` in the job's own step, in a scheduled task with a limited run level and in a program started through `explorer.exe`, and Taser started from that task or with `runas /trustlevel:0x20000` still logged "runs elevated". It takes a change in the self-test (see below) |
-| Timing: the check ran before the state it reads had changed | 10 distinct checks, 1 to 8 of them per job, a different set from job to job: `ui-tab-click-activates`, `many-tabs-820px-window-buttons-visible`, `many-tabs-820px-active-tab-identifiable`, `many-tabs-min-width-active-tab-identifiable`, `policy-loopback-page-loaded`, `ext-popup-tabs-query`, `strip-tracking-server-never-sees-them`, `gpc-header-on-page-and-subresource`, `strip-tracking-from-page-links`, `gpc-off-sends-no-header` | all 8 jobs | Waits on the event the step expects (roadmap, 0.4) |
+| The image has no `mailto` handler, and the launch question never opens | 14: `external-launch-*`, `launch-*`, `menu-click-answers-the-launch-question-no`, `ext-popup-frame-launch-refused` | all 3 jobs without a handler, none of the 5 with one | The CI job registers a handler under `HKCU\Software\Classes\mailto` (`shell\open\command`) first. The self-test only records launches |
+| Taser runs elevated, so it offers no Update (`taser.log`: "Taser runs elevated"): `update-failure-is-drawn`, `update-switch-off-stops-the-update`, `update-stopped-by-the-switch-ends-cancelled`, and then `all-expected-checks-ran` | 3 (+1) | all 8 jobs | Not by how the program is started: `whoami /groups` says `High Mandatory Level` in the job's own step, in a scheduled task with a limited run level and in a program started through `explorer.exe`, and Taser started from that task or with `runas /trustlevel:0x20000` still logged "runs elevated". The self-test build now answers "not elevated" to the update steps (`update::page::override_elevated`, set in step 369, cleared in step 377). Step 369 first checks the page as the real session draws it: "Update" is hidden exactly when the process is not known to be not elevated. `src/update/page.rs`'s unit tests keep covering the elevated path |
+| Timing: the check ran before the state it reads had changed | 10 distinct checks, 1 to 8 of them per job, a different set from job to job: `ui-tab-click-activates`, `many-tabs-820px-window-buttons-visible`, `many-tabs-820px-active-tab-identifiable`, `many-tabs-min-width-active-tab-identifiable`, `policy-loopback-page-loaded`, `ext-popup-tabs-query`, `strip-tracking-server-never-sees-them`, `gpc-header-on-page-and-subresource`, `strip-tracking-from-page-links`, `gpc-off-sends-no-header` | all 8 jobs | The test's local servers answered one connection at a time, and WebView2's spare connections, which send nothing, held the real request up for seconds (the privacy server's log showed a request about 20 s late): each connection now has a thread of its own. The steps that read such state also got a gate (below) |
 
-Every failure in every job belongs to one of the three. Why WebView2 skips
+Every failure in every job belonged to one of the three. Why WebView2 skips
 the launch question without a handler was not traced; only the handler's
-presence was shown to decide it. The timing
-group is read from the values in the log (the UI still 1200 px wide two
-seconds after the resize, the test server not yet asked, the popup page not
-yet filled in), not proven; the same build gave a different set from job to
-job.
+presence was shown to decide it. The timing group was read from the values
+in the log (the UI still 1200 px wide two seconds after the resize, the
+test server not yet asked, the popup page not yet filled in), not proven;
+the server that took one connection at a time is the cause that fits the
+server-side ones, and it is not shown for the strip's resize and the click
+on a tab. In the first three runs of the job (the same commit) no gate had
+to wait: the state was there when the step was asked.
 
-**Decision.** A hosted runner can run the self-test, so it is worth putting
-in CI, but not yet as a check that fails pull requests. The order:
+**The job.** `.github/workflows/selftest.yml` is a workflow of its own, not a
+job in `ci.yml`: it runs on pushes to `master`, on pull requests and by
+hand, takes about 12 minutes, and keeps a slow or failing run away from the
+"CI" checks. On `windows-latest` it installs the toolchain `rust-toolchain.toml`
+names, registers the `mailto` handler, builds with `--features selftest`,
+runs `taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and
+fails unless the last line of `selftest.log` ends `DONE failures=0
+checks=<EXPECTED_CHECKS>`. `selftest.log`, the screenshots and Taser's own
+`taser.log` are kept for 7 days as the run's `selftest-<run id>-<attempt>`
+artifact, and the failing lines are in the run's summary. The build took
+1 min 53 s to 2 min 43 s, the run 9 min 31 s to 9 min 35 s (the log's last
+line at +564 to +568 s), the whole job 11 min 55 s to 12 min 43 s.
 
-1. Replace the fixed sleeps with waits (the timing group above is the list
-   to start from). Without that, three green runs in a row on `master`
-   (the roadmap's bar) will not happen.
-2. Make the self-test cope with an elevated session: in the test build only,
-   either answer "not elevated" (as `App::foreground` can be fixed) or skip
-   those three checks and lower the count it expects. The unit tests in
-   `src/update/page.rs` keep covering the elevated path.
-3. Add the CI job: register the `mailto` handler, build with
-   `--features selftest`, run with `XB_SELFTEST_DIR` and a time limit,
-   upload `selftest.log` and the screenshots, and fail unless the last line
-   is `DONE failures=0`. Leave it out of the required checks until it has
-   passed three runs on `master`.
-
-Mapping test hosts to a local server and splitting the self-test into
-suites are not needed for a hosted runner to work (the whole run is about
-nine minutes and the network was fine); they stay for the roadmap's "no
-request to a live host" and for a faster run.
+**Not required yet.** The job is not among the required checks. It becomes
+one after three green runs in a row on `master`, the roadmap's bar; a
+maintainer then adds it to the ruleset. Until then a red run is a reason to
+read its log, not to block a merge. Mapping test hosts to a local server and
+splitting the self-test into suites are not needed for a hosted runner to
+work (the network was fine); they stay for the roadmap's "no request to a
+live host" and for a faster run.
 
 ### Startup timing
 

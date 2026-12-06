@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 779;
+const EXPECTED_CHECKS: u32 = 780;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -108,7 +108,8 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
     ));
 }
 
-/// Delay before each step, in ms. Network steps get more time.
+/// Delay before each step, in ms. Network steps get more time. A step with
+/// a `gate` waits for more than this if its state is not there yet.
 const DELAYS: &[u64] = &[
     1500, // 0 initial state
     300,  // 1 UI "+" button
@@ -536,11 +537,73 @@ pub fn start(proxy: Proxy) {
     std::thread::spawn(move || {
         for (i, d) in DELAYS.iter().enumerate() {
             std::thread::sleep(Duration::from_millis(*d));
-            if proxy.send_event(UserEvent::Test(i as u32)).is_err() {
+            if !drive(&proxy, i as u32) {
                 return;
             }
         }
     });
+}
+
+/// What the UI thread tells the clock thread about the step it was asked to
+/// run (`ANSWER`).
+const ASKED: u8 = 0;
+/// The step ran.
+const RAN: u8 = 1;
+/// The step's gate is not open yet.
+const NOT_READY: u8 = 2;
+/// A script the gate waited on said it is open.
+const READY: u8 = 3;
+
+static ANSWER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(ASKED);
+/// Counts the asks, so a script's late answer to an old one is ignored.
+static ASK: AtomicU32 = AtomicU32::new(0);
+/// The step (plus one) whose gate is open: its condition held, or it was
+/// waited for too long.
+static OPEN: AtomicU32 = AtomicU32::new(0);
+
+/// How long the clock thread waits for a step's gate, and between two looks.
+const GATE_MAX: Duration = Duration::from_secs(25);
+const GATE_POLL: Duration = Duration::from_millis(150);
+/// How long it waits for the UI thread to answer one ask (a script that
+/// never answers is asked again).
+const ANSWER_MAX: Duration = Duration::from_secs(30);
+
+/// Sends step `n` to the UI thread, again and again while its gate (`gate`)
+/// is closed, and returns once it has run. `false`: the app is gone.
+fn drive(proxy: &Proxy, n: u32) -> bool {
+    let began = std::time::Instant::now();
+    let mut waited = false;
+    loop {
+        ASK.fetch_add(1, Ordering::SeqCst);
+        ANSWER.store(ASKED, Ordering::SeqCst);
+        if proxy.send_event(UserEvent::Test(n)).is_err() {
+            return false;
+        }
+        let asked = std::time::Instant::now();
+        let mut answer = ASKED;
+        while answer == ASKED && asked.elapsed() < ANSWER_MAX {
+            std::thread::sleep(Duration::from_millis(5));
+            answer = ANSWER.load(Ordering::SeqCst);
+        }
+        match answer {
+            RAN => {
+                if waited {
+                    log(&format!(
+                        "INFO step {n} ran {} ms after it was first asked for (its gate)",
+                        began.elapsed().as_millis()
+                    ));
+                }
+                return true;
+            }
+            READY => OPEN.store(n + 1, Ordering::SeqCst),
+            _ if began.elapsed() >= GATE_MAX => {
+                log(&format!("INFO step {n}: its gate did not open in {} ms, running it anyway", GATE_MAX.as_millis()));
+                OPEN.store(n + 1, Ordering::SeqCst);
+            }
+            _ => std::thread::sleep(GATE_POLL),
+        }
+        waited = true;
+    }
 }
 
 fn capture(app: &App, name: &str) {
@@ -1187,7 +1250,125 @@ const CSP_READ_JS: &str = "(() => { const r = window.__cspProbe; const d = docum
   if (d) d.remove(); \
   return `attr=${r.attr};script=${r.script};eval=${r.evalr};fetch=${r.fetchr};viol=${r.viol.join(',')}`; })()";
 
+/// What a step waits for before it runs: the state its first check reads
+/// has to be there, or the answer is as late as the machine is slow (a
+/// fixed wait either fails a busy runner or wastes time on a quick PC). The
+/// clock thread asks again every `GATE_POLL` until the gate opens, and runs
+/// the step anyway after `GATE_MAX`, so the check reports what it saw.
+#[derive(Clone, Copy, Default)]
+struct Gate {
+    /// A condition on the app's own state.
+    app: Option<fn(&App) -> bool>,
+    /// A script's answer, asked once the condition above holds.
+    script: Option<Script>,
+}
+
+/// A script run in a view and the answer it must give.
+#[derive(Clone, Copy)]
+struct Script {
+    view: for<'a> fn(&'a App) -> Option<&'a wry::WebView>,
+    js: fn() -> String,
+    ok: fn(&str) -> bool,
+}
+
+impl Gate {
+    fn app(f: fn(&App) -> bool) -> Self {
+        Self { app: Some(f), script: None }
+    }
+
+    fn script(script: Script) -> Self {
+        Self { app: None, script: Some(script) }
+    }
+}
+
+/// The strip's tab list (`tab_strip_js`) after a resize to `width`: the
+/// window's size has reached the page and the active tab is in view.
+fn strip_settled(r: &str, width: f64) -> bool {
+    num(r, "iw") == width && field(r, "sel_vis") == "true" && num(r, "sel_w") >= 24.0
+}
+
+/// The gate of step `n`: the event the step's first check expects.
+fn gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // The resize to 820 px (step 43) has reached the strip.
+        44 => Gate::script(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, 820.0) }),
+        // The click on a tab (step 44) was heard, and the resize to the
+        // narrowest window has reached the strip.
+        45 => Gate {
+            app: Some(|app| app.tabs.active() == Some(recall("click") as TabId)),
+            script: Some(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
+        },
+        // The local page of step 212 has loaded.
+        213 => Gate::app(|app| active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain"),
+        // The ad page of step 271 has loaded, for the popup's tabs.query.
+        272 => Gate::app(|app| {
+            let want = format!("http://127.0.0.1:{}/ext?n=9", recall("ext-port"));
+            let loading = app.tabs.active().and_then(|id| app.tabs.get(id)).is_none_or(|t| t.loading);
+            active_url(app) == want && !loading
+        }),
+        // The popup has asked for its tab and been answered.
+        273 => Gate::script(Script {
+            view: crate::popup::view,
+            js: || "`n=${document.body && document.body.dataset.n}`".to_string(),
+            ok: |r| field(r, "n").parse::<u32>().is_ok(),
+        }),
+        // The server was asked for the page and its image (step 327).
+        328 => Gate::app(|_| {
+            let hits = privacy_hits();
+            hits.iter().any(|(p, _)| p == "/gpc?a=1") && hits.iter().any(|(p, _)| p == "/gpc-img")
+        }),
+        // The page's own navigation (step 328) is done.
+        329 => Gate::app(|app| active_url(app) == format!("http://127.0.0.1:{}/gpc?b=2", recall("privacy-port"))),
+        // The server was asked for the address as typed (step 335).
+        336 => Gate::app(|_| privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
+        _ => return None,
+    })
+}
+
+/// Whether step `n`'s gate is open now. If not, tells the clock thread
+/// (`ANSWER`), now, or when the gate's script answers.
+fn gate_open(app: &App, n: u32) -> bool {
+    if OPEN.load(Ordering::SeqCst) == n + 1 {
+        return true;
+    }
+    let Some(gate) = gate(n) else { return true };
+    if gate.app.is_some_and(|holds| !holds(app)) {
+        ANSWER.store(NOT_READY, Ordering::SeqCst);
+        return false;
+    }
+    let Some(script) = gate.script else { return true };
+    let ask = ASK.load(Ordering::SeqCst);
+    let started = (script.view)(app).map(|v| {
+        v.evaluate_script_with_callback(&(script.js)(), move |r| {
+            // Every real result is JSON; wry passes "" when the script threw
+            // (the view is not ready yet).
+            let open = !r.is_empty() && (script.ok)(&decode(&r));
+            if ASK.load(Ordering::SeqCst) == ask {
+                ANSWER.store(if open { READY } else { NOT_READY }, Ordering::SeqCst);
+            }
+        })
+    });
+    if !matches!(started, Some(Ok(()))) {
+        ANSWER.store(NOT_READY, Ordering::SeqCst);
+    }
+    false
+}
+
+/// The step (plus one) that ran last: one asked for twice runs once.
+static LAST_RUN: AtomicU32 = AtomicU32::new(0);
+
 pub fn step(app: &mut App, n: u32) {
+    if LAST_RUN.load(Ordering::SeqCst) > n {
+        return ANSWER.store(RAN, Ordering::SeqCst);
+    }
+    if gate_open(app, n) {
+        LAST_RUN.store(n + 1, Ordering::SeqCst);
+        run(app, n);
+        ANSWER.store(RAN, Ordering::SeqCst);
+    }
+}
+
+fn run(app: &mut App, n: u32) {
     match n {
         0 => {
             log(&format!("state {}", app.tabs.to_json()));
@@ -7884,6 +8065,20 @@ pub fn step(app: &mut App, n: u32) {
                     &r,
                 );
             });
+            // The page as the real session draws it: "Update" is there only
+            // when this process does not run elevated (a CI runner does).
+            let elevated = crate::native::is_elevated();
+            overlay_eval(app, "update-button-follows-the-sessions-elevation", UPDATE_PAGE_JS, move |r| {
+                let hidden = (elevated != Some(false)).to_string();
+                check(
+                    "update-button-follows-the-sessions-elevation",
+                    field(&r, "start_hidden") == hidden,
+                    format!("elevated {elevated:?}, {r}"),
+                );
+            });
+            // From here the session counts as not elevated, whatever it is:
+            // the steps below press "Update" (see `override_elevated`).
+            crate::update::page::override_elevated(Some(false));
             app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Start)));
         }
         370 => {
@@ -7967,6 +8162,7 @@ pub fn step(app: &mut App, n: u32) {
         377 => {
             crate::overlay::close(app);
             app.foreground = None;
+            crate::update::page::override_elevated(None);
             // The new tab page's tab (the privacy steps ran in it), then the last one.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());
@@ -7993,11 +8189,11 @@ const MENU_BUTTON_LABEL_JS: &str = "document.getElementById('menu-btn').getAttri
 const MENU_UPDATE_ITEM_JS: &str =
     "(() => { const b = document.getElementById('m-update'); return `hidden=${b.hidden};text=${b.textContent}`; })()";
 
-/// The update page: its `title`, `current` line, `notes`, `state` and the
-/// failure line (`error`).
+/// The update page: its `title`, `current` line, `notes`, `state`, the
+/// failure line (`error`) and whether "Update" is hidden (`start_hidden`).
 const UPDATE_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id); \
     return `title=${g('u-title').textContent};current=${g('u-current').textContent};notes=${g('u-notes').textContent};\
-state=${g('update').dataset.state};error=${g('u-error').textContent}`; })()";
+state=${g('update').dataset.state};error=${g('u-error').textContent};start_hidden=${g('u-start').hidden}`; })()";
 
 /// The update service, as the fake store answers it (`cws::UPDATE_SERVICE`).
 const STORE_URL: &str = "https://clients2.google.com/service/update2/crx";
@@ -8221,39 +8417,37 @@ fn ext_hits() -> Vec<String> {
 /// `/ext?<q>` loads `/xb-ok.js?<q>` and `/xb-ad.js?<q>`, each of which marks
 /// the page; every request path is recorded. Nothing is cached.
 fn serve_ext_page() -> std::io::Result<u16> {
-    use std::io::Read;
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-            let mut buf = [0u8; 4096];
-            let n = stream.read(&mut buf).unwrap_or(0);
-            let head = String::from_utf8_lossy(&buf[..n]);
-            let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
-            EXT_HITS.lock().unwrap().push(path.clone());
-            let query = path.split_once('?').map_or("", |(_, q)| q);
-            let (kind, body) = if path.starts_with("/ext") {
-                (
-                    "text/html",
-                    format!(
-                        "<!doctype html><title>Ext</title><script src=\"/xb-ok.js?{query}\"></script><script src=\"/xb-ad.js?{query}\"></script><body>ext</body>"
-                    ),
-                )
-            } else if path.starts_with("/xb-ok.js") {
-                ("text/javascript", "document.documentElement.dataset.ok = '1';".to_string())
-            } else if path.starts_with("/xb-ad.js") {
-                ("text/javascript", "document.documentElement.dataset.ad = '1';".to_string())
-            } else {
-                ("text/plain", String::new())
-            };
-            let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut buf = [0u8; 4096];
+        let n = stream.read(&mut buf).unwrap_or(0);
+        let head = String::from_utf8_lossy(&buf[..n]);
+        let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+        EXT_HITS.lock().unwrap().push(path.clone());
+        let query = path.split_once('?').map_or("", |(_, q)| q);
+        let (kind, body) = if path.starts_with("/ext") {
+            (
+                "text/html",
+                format!(
+                    "<!doctype html><title>Ext</title><script src=\"/xb-ok.js?{query}\"></script><script src=\"/xb-ad.js?{query}\"></script><body>ext</body>"
+                ),
+            )
+        } else if path.starts_with("/xb-ok.js") {
+            ("text/javascript", "document.documentElement.dataset.ok = '1';".to_string())
+        } else if path.starts_with("/xb-ad.js") {
+            ("text/javascript", "document.documentElement.dataset.ad = '1';".to_string())
+        } else {
+            ("text/plain", String::new())
+        };
+        let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
     });
     Ok(port)
 }
@@ -8266,23 +8460,20 @@ const DOWNLOAD_BODY: &str = "taser download test
 /// as an attachment (the only download the self-test makes; nothing is
 /// fetched from the internet and the file is never opened). Returns its port.
 fn serve_attachment() -> Option<u16> {
-    use std::io::Read as _;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming() {
-            let Ok(mut s) = stream else { continue };
-            let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-            let _ = s.read(&mut [0u8; 2048]);
-            let head = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
-                 Content-Disposition: attachment; filename=\"xb-test.txt\"\r\n\
-                 Content-Length: {}\r\nConnection: close\r\n\r\n",
-                DOWNLOAD_BODY.len()
-            );
-            let _ = s.write_all(head.as_bytes());
-            let _ = s.write_all(DOWNLOAD_BODY.as_bytes());
-        }
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = s.read(&mut [0u8; 2048]);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"xb-test.txt\"\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            DOWNLOAD_BODY.len()
+        );
+        let _ = s.write_all(head.as_bytes());
+        let _ = s.write_all(DOWNLOAD_BODY.as_bytes());
     });
     Some(port)
 }
@@ -8355,22 +8546,34 @@ fn launched() -> Vec<String> {
     LAUNCHED.lock().unwrap().clone()
 }
 
+/// Runs `handle` for each connection to `listener` on a thread of its own,
+/// until the process ends. WebView2 opens spare connections it sends nothing
+/// on (the handlers' read timeouts end those): served one at a time, an idle
+/// one held up the real request behind it for seconds, and the steps that
+/// read what the server saw ran before it saw anything.
+fn serve_each(listener: std::net::TcpListener, handle: fn(std::net::TcpStream)) {
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || handle(stream));
+        }
+    });
+}
+
 /// Serves one plain page over http on a free loopback port, until the
 /// process ends. Returns the port.
 fn serve_http_page() -> std::io::Result<u16> {
-    use std::io::Read;
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let _ = stream.read(&mut [0u8; 2048]);
-            let body = "<!doctype html><title>Plain</title><body>plain http</body>";
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-        }
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.read(&mut [0u8; 2048]);
+        let body = "<!doctype html><title>Plain</title><body>plain http</body>";
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
     });
     Ok(port)
 }
@@ -8394,34 +8597,33 @@ fn privacy_hits() -> Vec<(String, bool)> {
 
 /// A loopback page with an image, recording each request's headers.
 fn serve_privacy_page() -> std::io::Result<u16> {
-    use std::io::Read;
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut buf = Vec::new();
-            let mut chunk = [0u8; 2048];
-            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
-                match stream.read(&mut chunk) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                }
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
             }
-            let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
-            let target = String::from_utf8_lossy(&buf).split(' ').nth(1).unwrap_or("").to_string();
-            let gpc = head.lines().any(|l| l.trim() == "sec-gpc: 1");
-            PRIVACY_HITS.lock().unwrap().push((target.clone(), gpc));
-            let (kind, body) = if target.starts_with("/gpc-img") {
-                ("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")
-            } else {
-                ("text/html", "<!doctype html><title>Privacy</title><body>privacy<img src=\"/gpc-img\"></body>")
-            };
-            let _ = write!(
-                stream,
-                "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
         }
+        let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
+        let target = String::from_utf8_lossy(&buf).split(' ').nth(1).unwrap_or("").to_string();
+        let gpc = head.lines().any(|l| l.trim() == "sec-gpc: 1");
+        PRIVACY_HITS.lock().unwrap().push((target.clone(), gpc));
+        let (kind, body) = if target.starts_with("/gpc-img") {
+            ("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")
+        } else {
+            ("text/html", "<!doctype html><title>Privacy</title><body>privacy<img src=\"/gpc-img\"></body>")
+        };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
     });
     Ok(port)
 }

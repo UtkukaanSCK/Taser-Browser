@@ -16,8 +16,20 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
 - `DELAYS: &[u64]` — one entry per step, the wait *before* that step, with a
   `// N description` comment. Network steps get ~2.5–3.5 s, local ones
   300–800 ms.
-- `pub fn step(app, n)` — a big `match n { ... }`. A step usually checks the
-  result of the previous step's action, then starts the next action.
+- `pub fn step(app, n)` asks `gate(n)` and then runs `run(app, n)`, a big
+  `match n { ... }`. A step usually checks the result of the previous step's
+  action, then starts the next action.
+- `gate(n)` — optional: what step `n` must see before it runs (a condition
+  on the app, or a script's answer in a view). The clock thread asks again
+  every 150 ms and runs the step anyway after 25 s (30 s if a script
+  never answers). Give a gate to a step whose first check reads state
+  that changes by itself (a resize, a page load, a local server being
+  asked), not a longer `DELAYS` entry: a fixed wait only fits one
+  machine's speed, and CI runners are slow and uneven.
+- The local servers (`serve_*`) serve each connection on its own thread
+  (`serve_each`): WebView2 opens spare connections it sends nothing on.
+- A session's elevation: `update::page::override_elevated` makes the update
+  steps independent of it (a CI runner is elevated).
 - `check(name, ok, detail)` logs `PASS name` or `FAIL name -- detail`. Names
   are kebab-case, unique and say the expected behaviour
   (`ext-disabled-lets-the-ad-script-through`).

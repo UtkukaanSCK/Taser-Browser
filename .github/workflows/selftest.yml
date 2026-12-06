@@ -1,0 +1,105 @@
+# The in-app self-test (src/selftest.rs, `--features selftest`) on a hosted
+# Windows runner: builds the test binary, runs it with a time limit, keeps
+# selftest.log, the screenshots and Taser's own log for a week, and fails
+# unless the log ends `DONE failures=0 checks=<EXPECTED_CHECKS>`.
+#
+# A workflow of its own, not a job in ci.yml: it runs on pushes to master
+# and on pull requests only, takes about twelve minutes, and is not a required
+# check yet (docs/development.md "The self-test on a hosted runner" says
+# when it becomes one). In its own workflow a slow or failing run cannot
+# hold up the "CI" checks.
+name: Self-test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces its run; pushes to master
+# and manual runs each keep their own.
+concurrency:
+  group: selftest-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  selftest:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rust-toolchain.toml names the exact release, its components and
+      # target; `rustup toolchain install` with no argument installs that.
+      - name: Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup toolchain install
+          pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+      # The runner image has no handler for `mailto:`, and without one
+      # WebView2 never asks the question the launch steps answer. The
+      # self-test only records the launches; this command is never run.
+      - name: Register a mailto handler
+        shell: pwsh
+        run: |
+          $k = 'HKCU:\Software\Classes\mailto'
+          New-Item -Path "$k\shell\open\command" -Force | Out-Null
+          Set-ItemProperty -Path $k -Name '(default)' -Value 'URL:MailTo Protocol'
+          New-ItemProperty -Path $k -Name 'URL Protocol' -Value '' -Force | Out-Null
+          Set-ItemProperty -Path "$k\shell\open\command" -Name '(default)' -Value '"C:\Windows\System32\cmd.exe" /c exit'
+          if (-not (Test-Path 'Registry::HKEY_CLASSES_ROOT\mailto\shell\open\command')) { throw 'the mailto handler is not registered' }
+      - name: Build the self-test binary
+        shell: bash
+        run: |
+          cargo build --release --locked --features selftest
+          ls -l target/release/taser.exe
+      - name: Run the self-test
+        shell: pwsh
+        env:
+          XB_SELFTEST_DIR: ${{ runner.temp }}\selftest-out
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:XB_SELFTEST_DIR | Out-Null
+          $limit = 20 * 60
+          $p = Start-Process -FilePath "$PWD\target\release\taser.exe" -PassThru
+          if (-not $p.WaitForExit($limit * 1000)) {
+            "TIMEOUT after $limit s: killing the process tree"
+            taskkill /T /F /PID $p.Id
+          } else {
+            "taser exited with code $($p.ExitCode)"
+          }
+      - name: The log must end DONE failures=0
+        shell: bash
+        env:
+          XB_OUT: ${{ runner.temp }}\selftest-out
+        run: |
+          expected=$(sed -n 's/^const EXPECTED_CHECKS: u32 = \([0-9][0-9]*\);.*/\1/p' src/selftest.rs)
+          test -n "$expected" || { echo "no EXPECTED_CHECKS in src/selftest.rs"; exit 1; }
+          log="$XB_OUT/selftest.log"
+          test -f "$log" || { echo "no selftest.log"; exit 1; }
+          {
+            echo "### Self-test"
+            echo "lines: $(wc -l < "$log"), PASS: $(grep -c ' PASS ' "$log" || true), FAIL: $(grep -c ' FAIL ' "$log" || true), expected checks: $expected"
+            echo '```'
+            grep ' FAIL ' "$log" | head -60 || true
+            tail -n 3 "$log"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          tail -n 1 "$log" | grep -Eq " DONE failures=0 checks=$expected\$" || { echo "the self-test did not end with DONE failures=0 checks=$expected"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: selftest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}\selftest-out\*.log
+            ${{ runner.temp }}\selftest-out\*.png
+            ${{ runner.temp }}\selftest-out\profile\taser.log
+          if-no-files-found: warn
+          retention-days: 7
