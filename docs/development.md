@@ -336,7 +336,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
 | `.github/workflows/` | `ci.yml` lint and tests on Windows; `release.yml` a draft release for a `v*` tag |
-| `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release |
+| `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
 | `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |

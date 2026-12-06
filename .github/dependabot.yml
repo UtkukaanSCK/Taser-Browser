@@ -1,6 +1,7 @@
 # Weekly, grouped update pull requests. A release must have been public for
 # a week before it is offered (cooldown), so a bad or compromised one has
-# time to be caught. The WebView stack (0.x crates that usually move
+# time to be caught. (Version updates only: security updates are not
+# delayed.) The WebView stack (0.x crates that usually move
 # together and can break the API) has a group of its own, so one breaking
 # bump does not hold back the other updates.
 version: 2
