@@ -33,6 +33,7 @@ const ui = {
   const zoomBtn = $("zoom");
   const zoomLevel = $("zoom-level");
   const downloadsBtn = $("downloads-btn");
+  const menuBtn = $("menu-btn");
   const notice = $("fs-notice");
   const noticeSite = $("fs-notice-site");
   const noticeText = $("fs-notice-text");
@@ -125,7 +126,7 @@ const ui = {
   reload.addEventListener("click", () => send(reload.hasAttribute("data-loading") ? "stop" : "reload"));
   newTab.addEventListener("click", () => send("new"));
   $("home").addEventListener("click", () => send("home"));
-  $("menu-btn").addEventListener("click", () => send("menu-toggle"));
+  menuBtn.addEventListener("click", () => send("menu-toggle"));
   downloadsBtn.addEventListener("click", () => send("menu-pick:downloads"));
   zoomBtn.addEventListener("click", () => {
     if (ui.state.active != null) send("zoom-reset:" + ui.state.active);
@@ -177,6 +178,13 @@ const ui = {
       downloadsBtn.hidden = show !== true;
       downloadsBtn.toggleAttribute("data-busy", busy === true);
       downloadsBtn.title = busy === true ? "Downloads: downloading (Ctrl+J)" : "Downloads (Ctrl+J)";
+    },
+    /** The menu button's dot: `on` while a newer version of Taser is out. */
+    update(on) {
+      const dot = on === true;
+      menuBtn.toggleAttribute("data-update", dot);
+      menuBtn.title = dot ? "Menu (Alt+F), update available" : "Menu (Alt+F)";
+      menuBtn.setAttribute("aria-label", dot ? "Menu, update available" : "Menu");
     },
     /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it. */
     notice(site, text) {

@@ -23,6 +23,68 @@ Under "Browsing data", "Clear browsing data on exit" (off by
 default) clears history, cookies and site data, and the cache at each quit,
 or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
+Apart from the Chrome Web Store requests for extensions (see
+[extensions.md](extensions.md)), Taser's own requests are for its
+updates: a daily check and, only when you press "Update", that check once
+more and two downloads.
+While "Check for new versions once a day" (under "Updates", on by default)
+is on, it asks
+`https://api.github.com/repositories/1455381198/releases/latest` (the
+repository by its number, which GitHub never gives to another, not by
+name) at most once a day, the first time about a minute after start-up. Taser
+makes this request only to `api.github.com` (on port 443, redirects
+included), with the User-Agent `Taser`, and no cookie, credentials or
+profile data. GitHub sees your IP address, as any site you visit does; if
+Windows is set to find a proxy automatically, finding it may fetch the
+network's proxy script first. From the answer Taser reads the version,
+whether it is a draft or pre-release, the release notes, and the
+addresses of the release page and of its `taser-setup.exe` and
+`SHA256SUMS.txt`. Those addresses are used only in the exact form GitHub
+gives them (see the known limits below), and of them only the
+repository's owner and name are kept; the check follows none of them.
+Turning the switch off stops the daily check and an update under way.
+
+Updating to a newer version (only when you press "Update") asks the same
+address once more (same host, limits and User-Agent), to be sure the
+release is still the newest, then downloads two files of that release from
+`github.com` (GitHub's file hosts `objects.githubusercontent.com` and
+`release-assets.githubusercontent.com` may answer the redirect), on port
+443 only: `SHA256SUMS.txt` (at most 4 KiB) and `taser-setup.exe` (at most
+32 MiB). Their addresses are built from the version and the repository's
+owner and name that this answer gave. Setup is
+checked against the SHA-256 that `SHA256SUMS.txt` gives for it before it
+is written to the profile's `update\` folder; the file is then opened
+again (a link put in its place is refused, not followed), held open, so
+that no other program can write to it, rename it or delete it under that
+name before it starts, read back and compared, and started from there. A
+download that does not match is never written; a mismatch, a missing
+file or any other failure runs nothing and leaves no file behind. No
+Mark-of-the-Web is added to the
+file, since it was checked here: Windows' warning for downloaded programs
+does not appear, though antivirus still scans it and Smart App Control or
+a company policy may still refuse an unsigned Setup.
+
+Taser keeps a log, `taser.log`, in its profile folder (see
+["Data files"](features.md#data-files)). It stays on the computer: Taser
+never uploads it or sends it anywhere. Deleting it loses nothing. It keeps
+out what you browse: every line in the file (a panic's included), and every
+other line on stderr, has its addresses (anything with `://`, and `data:`, `javascript:`, `mailto:`,
+`about:`, `blob:`, `view-source:`, `xb:`, `file:` addresses) replaced by
+`<url>` and your user folder by `%USERPROFILE%` (also in its short 8.3
+form; a local app data folder outside it becomes `%LOCALAPPDATA%`). Taser
+never logs page titles, typed text, bookmarks or history entries, and a
+profile file that cannot be read is logged with its line and column, not
+its contents. It does name extensions by their ID (when one is installed,
+when an install or removal fails, or when Taser turns one off because it
+did not install it), so it can show which extensions you have. A panic (how Rust stops on an error in Taser, or in a
+library it uses, that the code cannot go on from) adds one line to the
+file, with its place in the code and its message; stderr shows the panic
+as Rust prints it, not hidden. That message is whatever the failing code
+said: in the file its addresses and user folder are hidden, and so is the
+string Rust's slicing errors quote (as `<text>`); nothing else in it is
+checked. This cannot be turned off. The bug report form asks for the file;
+read it before you attach it.
+
 Known limits, left as they are:
 
 - A rewritten load (stripped or upgraded) is started again as a plain GET: a
@@ -39,6 +101,62 @@ Known limits, left as they are:
   the tab keeps its previous page until it is loaded again.
 - Only top-level page loads are rewritten; frames and requests a page makes
   itself keep their addresses.
+- In the log, an address is hidden up to the first space in it; addresses
+  normally arrive encoded, without spaces.
+- In the log, only addresses with `://` and the eight schemes above are
+  recognised. Other schemes (`tel:`, `sms:`, `steam:`) and host names with
+  no scheme (`example.com`) are not, so no log line carries them: a failed
+  external-application launch is logged with its tab number, not its
+  scheme.
+- In the log, the user folder and the local app data folder are recognised
+  by their paths (long or 8.3 form, any case, either slash); reached
+  another way (a junction, a mapped drive, the 8.3 form of a folder below
+  them) they are not hidden.
+- `SHA256SUMS.txt` comes from the same release as Setup: it catches a
+  download that is broken or not the one in the release; it does not
+  prove who made the release. Someone with write access to the
+  repository, a tampered build, or anyone who can intercept HTTPS with a
+  certificate this computer trusts can supply both files. Setup is not
+  code-signed yet. Each release carries a provenance attestation (see
+  "Releasing" in [development.md](development.md)), but Taser does not
+  check it.
+- The check finds the latest release by the repository's number, which
+  GitHub never gives to another. The addresses of `taser-setup.exe`,
+  `SHA256SUMS.txt` and the release page come from that same answer, so
+  they carry the repository's present owner and name. They are taken only
+  in the exact form
+  `https://github.com/<owner>/<repo>/releases/download/v<version>/<file>`
+  (and `…/releases/tag/v<version>` for the page), with the same owner and
+  repository in all three and the version the answer announces; anything
+  else (another host, path, file name or version, a query or fragment, a
+  name outside GitHub's rules) means no update is offered. So an account
+  or repository name that was given up and then taken by someone else can
+  neither make Taser offer a version nor serve the files.
+  "Update" downloads from the names in the answer it gets when it is
+  pressed. "Release page" opens the names from the last answer kept in
+  `update.json`: until the next check (or longer, if checks fail or are
+  off), a page under a name given up since could be opened, but nothing
+  from it is downloaded or run. Deleting the repository does not open
+  this either: the check by number then finds nothing to offer. This does
+  not change who controls updates: whoever controls the repository (its
+  owner's account, or anyone with write access to it) still decides what
+  Taser installs, and the attestation is still not checked (see the point
+  above).
+- Taser does not offer "Update" while it runs elevated (as administrator),
+  or when Windows does not say: Setup would start elevated from the
+  `update\` folder in the user's profile, whose parent folders a program
+  at the user's normal level can move (see the next point). The page then
+  offers the release page only. (With
+  User Account Control off every administrator is elevated, so there
+  "Update" is never offered.)
+- Holding the downloaded Setup open stops other programs from changing
+  that file under its name, not the folders above it: a program running
+  as the same user could still move or replace those before Setup starts.
+- Without a profile folder Taser can write to, the time of the last update
+  check is not kept, so each start asks again (once).
+- Only a panic is logged as Taser ends. A stack overflow, running out of
+  memory, or a fault in native code (WebView2's own, or Windows') ends Taser
+  without a line about it: the log then stops after its last ordinary line.
 
 ## Security indicator and external applications
 

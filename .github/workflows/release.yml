@@ -56,6 +56,16 @@ jobs:
           cp target/release/taser.exe out/
           cd out/release && sha256sum taser-setup.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
           ls -l . ..
+      # Taser's in-app update refuses a Setup outside these bounds
+      # (MIN_SETUP and MAX_SETUP in src/update/download.rs; keep them equal),
+      # so a release outside them could never be installed from older builds.
+      - name: Check the Setup size
+        shell: bash
+        run: |
+          size=$(stat -c %s out/release/taser-setup.exe)
+          min=$((256 * 1024)); max=$((32 * 1024 * 1024))
+          echo "taser-setup.exe: $size bytes (allowed $min to $max)"
+          test "$size" -ge "$min" -a "$size" -le "$max" || { echo "taser-setup.exe is outside what Taser's updater accepts"; exit 1; }
       - name: Release notes from CHANGELOG.md
         shell: bash
         env:

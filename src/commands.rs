@@ -59,6 +59,8 @@ pub enum UiCommand {
     Ext(ExtCmd),
     /// The site information panel (see `site_info`).
     Site(SiteCmd),
+    /// The update page (see `update::page`).
+    Update(crate::update::page::UpdateCmd),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,6 +109,9 @@ impl UiCommand {
             }
             (n, a) if ExtCmd::NAMES.contains(&n) => Self::Ext(ExtCmd::parse(n, a)?),
             (n, a) if SiteCmd::NAMES.contains(&n) => Self::Site(SiteCmd::parse(n, a)?),
+            (n, a) if crate::update::page::UpdateCmd::NAMES.contains(&n) => {
+                Self::Update(crate::update::page::UpdateCmd::parse(n, a)?)
+            }
             _ => return None,
         };
         Some(cmd)
@@ -261,6 +266,19 @@ mod tests {
             UiCommand::parse("st-appearance:dark"),
             Some(UiCommand::Settings(SettingsCmd::Appearance(crate::settings::Appearance::Dark)))
         );
+        assert_eq!(UiCommand::parse("st-updates:0"), Some(UiCommand::Settings(SettingsCmd::Updates(false))));
+        {
+            use crate::update::page::UpdateCmd;
+            assert_eq!(UiCommand::parse("up-start"), Some(UiCommand::Update(UpdateCmd::Start)));
+            assert_eq!(UiCommand::parse("up-cancel"), Some(UiCommand::Update(UpdateCmd::Cancel)));
+            assert_eq!(UiCommand::parse("up-later"), Some(UiCommand::Update(UpdateCmd::Later)));
+            assert_eq!(UiCommand::parse("up-page"), Some(UiCommand::Update(UpdateCmd::Page)));
+            assert_eq!(
+                UiCommand::parse("menu-pick:update"),
+                Some(UiCommand::Menu(MenuCmd::Pick(crate::menu::Item::Update)))
+            );
+        }
+        assert_eq!(UiCommand::parse("st-updates:1"), Some(UiCommand::Settings(SettingsCmd::Updates(true))));
         assert_eq!(UiCommand::parse("ext-actions:900"), Some(UiCommand::Ext(ExtCmd::Actions(900))));
         assert_eq!(UiCommand::parse("ext-check-updates"), Some(UiCommand::Ext(ExtCmd::CheckUpdates)));
         assert_eq!(UiCommand::parse("ext-check-updates:x"), None);
@@ -330,6 +348,19 @@ mod tests {
             "st-appearance:",
             "st-appearance:black",
             "st-appearance:dark:1",
+            "st-updates",
+            "st-updates:",
+            "st-updates:on",
+            "st-updates:1:1",
+            "up-start:",
+            "up-start:99.0.0",
+            "up-start:1",
+            "up-cancel:x",
+            "up-later:",
+            "up-page:https://evil.example/",
+            "up-go",
+            "up-",
+            "menu-pick:Update",
             "home:1",
             "Home",
             "st-home",

@@ -20,6 +20,8 @@
 //!   `exit_clear_cache` (all on by default; see `exit_clear`).
 //! - `appearance`: light or dark for the window, the UI and what sites are
 //!   told (system, light or dark; default system, which follows Windows).
+//! - `updates`: ask GitHub once a day whether a newer Taser exists (`update`;
+//!   default on).
 //!
 //! The page is drawn by the overlay (`ui/js/settings.js`), never in a content
 //! tab, and talks over the same origin-checked IPC as the rest of the UI.
@@ -231,9 +233,12 @@ pub struct Settings {
     pub exit_clear_cache: bool,
     #[serde(deserialize_with = "lenient_default")]
     pub appearance: Appearance,
+    /// The daily check for a new version (`update`).
+    #[serde(rename = "updates", deserialize_with = "lenient_on")]
+    pub update_check: bool,
 }
 
-fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
+pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned + Default,
@@ -269,6 +274,7 @@ impl Default for Settings {
             exit_clear_cookies: true,
             exit_clear_cache: true,
             appearance: Appearance::default(),
+            update_check: true,
         }
     }
 }
@@ -460,7 +466,7 @@ impl State {
         let mut store = Store::<Settings>::new(dir);
         let loaded = store.load();
         if loaded.source == store::Source::Backup {
-            eprintln!("taser: {} restored from its backup", Settings::NAME);
+            log!("{} restored from its backup", Settings::NAME);
         }
         set_engine(loaded.value.engine);
         set_appearance(loaded.value.appearance);
@@ -515,7 +521,7 @@ fn apply_tracking(app: &mut App) -> bool {
     let ok = crate::native::set_tracking(v, level);
     app.settings.tracking_pending = false;
     if !ok {
-        eprintln!("taser: tracking prevention level not set");
+        log!("tracking prevention level not set");
     }
     ok
 }
@@ -537,7 +543,7 @@ fn apply_appearance(app: &mut App) -> bool {
         ok &= give_appearance(v);
     }
     if !ok {
-        eprintln!("taser: appearance not set");
+        log!("appearance not set");
     }
     ok
 }
@@ -619,6 +625,9 @@ struct View<'a> {
     exit_cookies: bool,
     exit_cache: bool,
     appearance: &'a str,
+    updates: bool,
+    /// The running version, shown under "Updates".
+    version: &'a str,
     /// WebView2's own folder, shown when `folder` is empty.
     default_folder: &'a str,
     /// A short code for the page to word (never text from here).
@@ -642,6 +651,8 @@ fn render(app: &mut App, keep: bool, status: &str) {
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
         appearance: s.value.appearance.id(),
+        updates: s.value.update_check,
+        version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         status,
     };
@@ -681,6 +692,8 @@ pub enum SettingsCmd {
     ExitCache(bool),
     /// "Appearance".
     Appearance(Appearance),
+    /// "Check for new versions once a day".
+    Updates(bool),
 }
 
 impl SettingsCmd {
@@ -699,6 +712,7 @@ impl SettingsCmd {
         "st-exitcookies",
         "st-exitcache",
         "st-appearance",
+        "st-updates",
     ];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
@@ -718,6 +732,7 @@ impl SettingsCmd {
             ("st-exitcookies", a) => Self::ExitCookies(switch(a)?),
             ("st-exitcache", a) => Self::ExitCache(switch(a)?),
             ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
+            ("st-updates", a) => Self::Updates(switch(a)?),
             _ => return None,
         })
     }
@@ -812,6 +827,9 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
                 status = "appearance-failed";
             }
         }
+        // Off: a check under way has its answer dropped (`update`); on:
+        // the timer's next tick checks if one is due.
+        SettingsCmd::Updates(on) => app.settings.value.update_check = on,
     }
     if exit_changed {
         crate::exit_clear::on_settings_changed(app);
@@ -924,6 +942,7 @@ mod tests {
         assert_eq!(s.download_dir, "");
         assert_eq!(s.tracking, Tracking::Balanced);
         assert_eq!(s.appearance, Appearance::System);
+        assert!(s.update_check, "the daily update check is on");
         // Clearing at quit is off, with every kind chosen for when it is on.
         assert!(!s.exit_clear);
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (true, true, true));
@@ -934,9 +953,11 @@ mod tests {
     #[test]
     fn reads_what_was_saved() {
         let s = read(
-            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark"}"#,
+            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","updates":false}"#,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
+        assert!(!s.update_check);
+        assert!(serde_json::to_string(&s).unwrap().contains(r#""updates":false"#), "saved under its file name");
         assert_eq!(s.appearance, Appearance::Dark);
         assert_eq!((s.https_only, s.strip_params, s.gpc), (false, false, false));
         assert!(s.exit_clear);
@@ -950,9 +971,14 @@ mod tests {
     #[test]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark"}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","updates":"off"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
+        for bad in ["0", r#""false""#, "null", "[]", "{}"] {
+            let s = read(&format!(r#"{{"updates":{bad},"engine":"bing"}}"#));
+            assert!(s.update_check && s.engine == Engine::Bing, "{bad}: only a boolean turns the check off");
+        }
+        assert!(read(r#"{"update_check":false}"#).update_check, "only the file's own name counts");
         let s = read(r#"{"engine":"google","startup":[],"autofill":false,"download_dir":{"a":1}}"#);
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Google, Startup::Last, false));
         assert_eq!(s.download_dir, "");
@@ -1041,7 +1067,14 @@ mod tests {
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
         assert_eq!(p("st-appearance", Some("dark")), Some(SettingsCmd::Appearance(Appearance::Dark)));
         assert_eq!(p("st-appearance", Some("light")), Some(SettingsCmd::Appearance(Appearance::Light)));
+        assert_eq!(p("st-updates", Some("0")), Some(SettingsCmd::Updates(false)));
+        assert_eq!(p("st-updates", Some("1")), Some(SettingsCmd::Updates(true)));
         for (n, a) in [
+            ("st-updates", None),
+            ("st-updates", Some("")),
+            ("st-updates", Some("true")),
+            ("st-updates", Some("1 ")),
+            ("st-update", Some("1")),
             ("st-engine", None),
             ("st-engine", Some("")),
             ("st-engine", Some("yahoo")),

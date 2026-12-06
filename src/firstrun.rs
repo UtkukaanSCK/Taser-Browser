@@ -148,7 +148,7 @@ fn finish(x: &mut Extensions, result: &Result<String, FailureKind>) {
             s.run = Run::AfterNoView;
         }
         // Stays pending: the next start tries again.
-        Err(e) => eprintln!("taser: uBlock Origin Lite not installed, tried again at the next start: {e:?}"),
+        Err(e) => log!("uBlock Origin Lite not installed, tried again at the next start: {e:?}"),
     }
     match (result.is_ok(), x.first_run_ubol()) {
         (true, State::Pending) => x.set_first_run_ubol(State::Done),

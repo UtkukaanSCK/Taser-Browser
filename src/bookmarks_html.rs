@@ -330,7 +330,7 @@ pub fn write_export(path: &Path, items: &[Bookmark]) -> Transfer {
     match store::write_atomic(path, write(items).as_bytes(), false) {
         Ok(()) => Transfer::Written(items.len()),
         Err(e) => {
-            eprintln!("taser: cannot export bookmarks: {e}");
+            log!("cannot export bookmarks: {e}");
             let _ = std::fs::remove_file(store::sibling(path, ".tmp"));
             Transfer::WriteFailed
         }

@@ -215,6 +215,38 @@ mod imp {
         }
     }
 
+    /// Whether this process runs elevated (an administrator's full token, or
+    /// an administrator with UAC off); `None` if Windows would not say.
+    pub fn is_elevated() -> Option<bool> {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+        let mut token = HANDLE::default();
+        // SAFETY: GetCurrentProcess is the always-valid pseudo handle;
+        // `token` is a valid out pointer, closed below on every path after
+        // it is filled.
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
+        let mut info = TOKEN_ELEVATION::default();
+        let mut returned = 0u32;
+        // SAFETY: `token` is the open token above (TOKEN_QUERY is the right
+        // GetTokenInformation needs); the buffer is a TOKEN_ELEVATION of the
+        // size passed, which TokenElevation fills; `returned` is a valid
+        // out pointer.
+        let got = unsafe {
+            GetTokenInformation(
+                token,
+                TokenElevation,
+                Some((&raw mut info).cast()),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut returned,
+            )
+        };
+        // SAFETY: `token` was opened above and is closed only here.
+        let _ = unsafe { CloseHandle(token) };
+        got.ok()?;
+        Some(info.TokenIsElevated != 0)
+    }
+
     /// Whether `window` is the foreground window (not some other program's).
     pub fn is_foreground(window: &tao::window::Window) -> bool {
         use tao::platform::windows::WindowExtWindows;
@@ -275,7 +307,7 @@ mod imp {
                 })
         };
         if let Err(e) = started {
-            eprintln!("taser: cannot clear browsing data: {e}");
+            log!("cannot clear browsing data: {e}");
             if let Some(done) = done.take() {
                 done(false);
             }
@@ -367,6 +399,9 @@ mod imp {
     pub fn destroy_children(_: &tao::window::Window) {}
     pub fn fatal(_: &str) {}
     pub fn process_uptime() -> Option<std::time::Duration> {
+        None
+    }
+    pub fn is_elevated() -> Option<bool> {
         None
     }
     pub fn is_foreground(_: &tao::window::Window) -> bool {

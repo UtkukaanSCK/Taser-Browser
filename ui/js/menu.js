@@ -8,7 +8,9 @@
   const menu = document.getElementById("menu");
   const zoom = document.getElementById("m-zoom");
   const pin = document.getElementById("m-pin");
-  const stops = [...menu.querySelectorAll("[data-stop]")];
+  const updateItem = document.getElementById("m-update");
+  // The keyboard stops, in order: the update row is one only while it shows.
+  const stops = () => [...menu.querySelectorAll("[data-stop]")].filter((b) => !b.hidden);
   const tabMenu = document.getElementById("tab-menu");
   const tabPin = document.getElementById("t-pin");
   const tabClose = document.getElementById("t-close");
@@ -18,11 +20,17 @@
   const pinText = (pinned) => (pinned ? "Unpin tab" : "Pin tab");
 
   // `pinned`: whether the active tab is pinned (the pin item's wording).
-  function show(percent, pinned) {
+  // `update`: the newer version Rust knows of, or "" for none (no first row).
+  function show(percent, pinned, update) {
     menu.hidden = false;
     setZoom(percent);
     pin.textContent = pinText(pinned === true);
-    stops[0].focus();
+    const version = typeof update === "string" ? update : "";
+    updateItem.hidden = version === "";
+    updateItem.textContent = version ? "Update to Taser " + version : "";
+    // The first regular row, so Alt+F then Enter still opens a new tab; the
+    // update row is one press of the up arrow (or Home) away.
+    stops().find((b) => b !== updateItem).focus();
   }
 
   function setZoom(percent) {
@@ -36,9 +44,10 @@
   }
 
   function move(delta) {
-    const at = stops.indexOf(document.activeElement);
-    const next = at < 0 ? (delta > 0 ? 0 : stops.length - 1) : (at + delta + stops.length) % stops.length;
-    stops[next].focus();
+    const list = stops();
+    const at = list.indexOf(document.activeElement);
+    const next = at < 0 ? (delta > 0 ? 0 : list.length - 1) : (at + delta + list.length) % list.length;
+    list[next].focus();
   }
 
   for (const b of menu.querySelectorAll("button[data-item]")) {
@@ -51,8 +60,8 @@
     let handled = true;
     if (plain && e.key === "ArrowDown") move(1);
     else if (plain && e.key === "ArrowUp") move(-1);
-    else if (plain && e.key === "Home") stops[0].focus();
-    else if (plain && e.key === "End") stops[stops.length - 1].focus();
+    else if (plain && e.key === "Home") stops()[0].focus();
+    else if (plain && e.key === "End") stops().at(-1).focus();
     else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) move(e.shiftKey ? -1 : 1);
     else if (plain && document.activeElement === zoom && e.key === "ArrowLeft") send("menu-pick:zoom-out");
     else if (plain && document.activeElement === zoom && e.key === "ArrowRight") send("menu-pick:zoom-in");

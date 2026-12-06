@@ -431,7 +431,7 @@ fn load(path: &Path, now: u64) -> Loaded {
         Ok(read) => read,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::default(),
         Err(e) => {
-            eprintln!("taser: cannot read {}: {e}", path.display());
+            log!("cannot read {}: {e}", path.display());
             return Loaded::default();
         }
     };
@@ -441,10 +441,10 @@ fn load(path: &Path, now: u64) -> Loaded {
         let out = encode(&parsed.visits);
         size = out.len() as u64;
         if parsed.skipped > 0 {
-            eprintln!("taser: {}: skipped {} unreadable line(s)", path.display(), parsed.skipped);
+            log!("{}: skipped {} unreadable line(s)", path.display(), parsed.skipped);
         }
         if let Err(e) = store::write_atomic(path, &out, false) {
-            eprintln!("taser: cannot rewrite {}: {e}", path.display());
+            log!("cannot rewrite {}: {e}", path.display());
         }
     }
     Loaded { visits: parsed.visits, bytes: size, skipped: parsed.skipped }
@@ -471,7 +471,7 @@ fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
     };
     if let Err(e) = result {
         failed.store(true, Ordering::Relaxed);
-        eprintln!("taser: cannot write {}: {e}", path.display());
+        log!("cannot write {}: {e}", path.display());
     }
 }
 
@@ -580,7 +580,7 @@ impl History {
                 self.loading = Some(loaded_rx);
             }
             Err(e) => {
-                eprintln!("taser: no history thread ({e}); working inline");
+                log!("no history thread ({e}); working inline");
                 let loaded = load(&path, now_secs());
                 self.merge(loaded);
             }

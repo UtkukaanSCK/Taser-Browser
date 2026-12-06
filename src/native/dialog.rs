@@ -47,7 +47,7 @@ mod imp {
         let picked = match unsafe { show(owner, kind) } {
             Ok(p) => p,
             Err(e) => {
-                eprintln!("taser: file dialog failed: {e}");
+                log!("file dialog failed: {e}");
                 None
             }
         };

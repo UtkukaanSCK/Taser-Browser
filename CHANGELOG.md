@@ -5,6 +5,52 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- Taser writes its log to `taser.log` in its profile folder
+  (`%LOCALAPPDATA%\Taser`) as well as to stderr, one line per event with
+  the time in UTC. At 512 KiB the file is renamed to `taser.old.log`, so
+  the two together stay near 1 MiB. The log is never uploaded.
+- The log keeps out what you browse: addresses become `<url>` and your
+  user folder `%USERPROFILE%`, and no page title, typed text, bookmark or
+  history entry is logged, including from a profile file that cannot be
+  read.
+- A panic (how Rust stops on an error in Taser, or in a library it uses,
+  that the code cannot go on from) leaves its place in the code and its
+  message in `taser.log` before Taser ends, and the bug report form asks
+  for that file. The file copy of every line, the panic line included, is
+  hidden as above, and the string a slicing error quotes becomes `<text>`;
+  stderr shows the panic as Rust prints it. A panic message can be any
+  other text: read the file before attaching it. A stack overflow, running
+  out of memory or a fault in native code ends Taser with no line about
+  it. The log names extensions by their ID (when one is installed, when an
+  install or removal fails, or when Taser turns one off because it did not
+  install it), so it can show which ones are installed.
+- Taser asks GitHub once a day whether a newer release exists, and keeps
+  the newer version and its notes in `update.json`. "Check for new versions
+  once a day" under "Updates" in Settings turns it off; the same section
+  shows the running version. The request goes to `api.github.com` only,
+  with the User-Agent `Taser` and no cookie or profile data.
+- A newer `taser-setup.exe` is downloaded from the release (from
+  `github.com` and GitHub's file hosts only) and checked against the
+  release's `SHA256SUMS.txt` before it is written to the profile's
+  `update\` folder, then opened again (a link in its place is refused)
+  and held open until it starts, so that no other program can write to
+  it, rename it or delete it by its name in between. The folder is
+  emptied at each start. Setup's and the checksum file's addresses, and
+  the page "Release page" opens, are the ones GitHub's answer gives for
+  the repository it finds by its number, taken only in the exact form
+  `https://github.com/<owner>/<repo>/releases/...` for that version; any
+  other form means no update is offered. So if the account or repository
+  were ever renamed, whoever took the old name could not serve these files.
+- When a newer release is known, the menu button carries a dot and the
+  menu offers "Update to Taser x.y.z". Its page shows the release notes;
+  "Update" asks GitHub again, downloads and checks Setup as above, starts
+  its wizard and closes Taser, so Setup can update it in place. If the
+  page was closed meanwhile, Taser does not close on its own: Setup waits
+  for "Update" on the page. "Cancel", turning the check off or closing
+  Taser stops the download; a failure is said on the page.
+
 ## [0.3.1] - 2026-12-05
 
 ### Added

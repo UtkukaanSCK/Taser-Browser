@@ -591,7 +591,7 @@ fn read_package(bytes: &[u8], id: &str, policy: Policy) -> Result<(Info, Vec<u8>
     let manifest = payload
         .file("manifest.json", crate::extensions::MAX_MANIFEST_BYTES)
         .map_err(package_error)?
-        .ok_or_else(|| Failure::Package("manifest.json yok".into()))?;
+        .ok_or_else(|| Failure::Package("manifest.json is missing".into()))?;
     let text = manifest.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&manifest);
     let Ok(serde_json::Value::Object(m)) = serde_json::from_slice::<serde_json::Value>(text) else {
         return Err(Failure::Package("manifest.json could not be read".into()));
@@ -858,7 +858,7 @@ fn job_progress(app: &mut App) {
                     }
                 }
                 Err(e) => {
-                    eprintln!("taser: extension {} could not be removed: {e}", job.id);
+                    log!("extension {} could not be removed: {e}", job.id);
                     show_error(app, &format!("The extension could not be removed ({e})."), job.spot);
                 }
             }
@@ -890,7 +890,7 @@ fn discard(app: &App, dir: PathBuf) {
     }
     let _ = std::thread::Builder::new().name("xb-store-discard".into()).spawn(move || {
         if let Err(e) = std::fs::remove_dir_all(&dir) {
-            eprintln!("taser: cannot delete {}: {e}", dir.display());
+            log!("cannot delete {}: {e}", dir.display());
         }
     });
 }
@@ -909,10 +909,10 @@ fn retire(app: &App, id: &str, old: PathBuf, new: &Path) {
     let _ = std::thread::Builder::new().name("xb-store-retire".into()).spawn(move || {
         // Checked again here: the folders may have changed since.
         if !crate::extensions::is_plain_folder(&home) || !crate::extensions::is_plain_folder(&old) {
-            return eprintln!("taser: old version {} not deleted: a link or unreadable", old.display());
+            return log!("old version {} not deleted: a link or unreadable", old.display());
         }
         if let Err(e) = crate::extensions::delete_folder(&root, &old) {
-            eprintln!("taser: old version {} not deleted: {e}", old.display());
+            log!("old version {} not deleted: {e}", old.display());
         }
     });
 }
@@ -959,7 +959,7 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
         }
         Err(Failure::Cancelled) => {}
         Err(f) => {
-            eprintln!("taser: extension {} not installed: {f:?}", job.id);
+            log!("extension {} not installed: {f:?}", job.id);
             // Asked over the Extensions page: not said in the question, whose
             // "Close" would leave the page gone, but under the extension's
             // row on the page, which comes back (below). The question goes.
@@ -1003,9 +1003,9 @@ fn report(app: &App, id: &str, result: Result<String, Failure>) {
 /// here once, whoever started it.
 pub fn on_installed(app: &mut App, id: &str, result: &Result<String, Failure>) {
     match result {
-        Ok(version) => eprintln!("taser: extension {id} {version} installed from the Chrome Web Store"),
+        Ok(version) => log!("extension {id} {version} installed from the Chrome Web Store"),
         Err(Failure::Cancelled) => {}
-        Err(f) => eprintln!("taser: extension {id} install ended: {f:?}"),
+        Err(f) => log!("extension {id} install ended: {f:?}"),
     }
     // First-run uBOL waits on every install's result, not only its own.
     crate::firstrun::on_install_result(app, id, result.clone());
@@ -1038,7 +1038,7 @@ pub fn check_updates(app: &mut App) {
     });
     match spawned {
         Ok(_) => app.webstore.checking = true,
-        Err(e) => eprintln!("taser: update check not started: {e}"),
+        Err(e) => log!("update check not started: {e}"),
     }
 }
 
@@ -1062,7 +1062,7 @@ pub fn start_update_timer(proxy: crate::native::Proxy) {
         }
     });
     if let Err(e) = spawned {
-        eprintln!("taser: update timer not started: {e}");
+        log!("update timer not started: {e}");
     }
 }
 
@@ -1141,7 +1141,7 @@ fn check(installed: &[(String, String)], prodversion: &str) -> Result<Vec<cws::U
                 out.extend(updates);
             }
             Err(f) => {
-                eprintln!("taser: update check of {} extension(s) failed: {f:?}", batch.len());
+                log!("update check of {} extension(s) failed: {f:?}", batch.len());
                 failure = Some(f);
             }
         }
@@ -1216,7 +1216,7 @@ fn checked(app: &mut App, result: Result<Vec<cws::Update>, Failure>) {
                 }
             }
         }
-        Err(f) => eprintln!("taser: update check failed: {f:?}"),
+        Err(f) => log!("update check failed: {f:?}"),
     }
     job_ended(app);
     crate::ext_ui::on_update_checked(app, found);

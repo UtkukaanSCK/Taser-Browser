@@ -12,8 +12,10 @@
   const trackings = [...page.querySelectorAll('input[name="s-tracking"]')];
   const appearances = [...page.querySelectorAll('input[name="s-appearance"]')];
   const autofill = $("s-autofill");
-  // Privacy switches: element id -> command.
-  const switches = [["s-https", "st-https", "https_only"], ["s-strip", "st-strip", "strip_params"], ["s-gpc", "st-gpc", "gpc"]].map(
+  const versionRow = $("s-version-row");
+  const version = $("s-version");
+  // Privacy and update switches: element id -> command.
+  const switches = [["s-https", "st-https", "https_only"], ["s-strip", "st-strip", "strip_params"], ["s-gpc", "st-gpc", "gpc"], ["s-updates", "st-updates", "updates"]].map(
     ([id, cmd, key]) => ({ el: $(id), cmd, key }),
   );
   // Clearing at quit: off unless told on; its kinds show only while it is on.
@@ -58,6 +60,10 @@
     for (const r of appearances) r.checked = r.value === d.appearance;
     autofill.checked = d.autofill !== false;
     for (const s of switches) s.el.checked = d[s.key] !== false;
+    // The running version is data from Rust: text only, and no row without it.
+    const ver = str(d.version);
+    version.textContent = ver ? "Taser " + ver : "";
+    versionRow.hidden = !ver;
     exitClear.checked = d.exit_clear === true;
     exitKinds.hidden = !exitClear.checked;
     for (const k of kinds) k.el.checked = d[k.key] !== false;

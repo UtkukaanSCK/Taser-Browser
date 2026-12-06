@@ -183,7 +183,7 @@ fn scratch_view(app: &mut App) -> Option<wry::WebView> {
     match builder.build_as_child(&app.window) {
         Ok(v) => Some(v),
         Err(e) => {
-            eprintln!("taser: no webview to clear browsing data through: {e}");
+            log!("no webview to clear browsing data through: {e}");
             None
         }
     }
@@ -206,7 +206,7 @@ pub fn at_start(app: &mut App) -> bool {
         }
         let failed = run(app, owed, START_WAIT);
         if failed.any() {
-            eprintln!("taser: browsing data not cleared at start ({}); tried again at quit", failed.names());
+            log!("browsing data not cleared at start ({}); tried again at quit", failed.names());
         }
         app.settings.exit_marker.left = failed;
     }
@@ -233,13 +233,13 @@ pub fn at_exit(app: &mut App) {
 pub fn clear_for_quit(app: &mut App, want: Kinds) -> Kinds {
     let failed = run(app, want, EXIT_WAIT);
     if failed.any() {
-        eprintln!("taser: browsing data not cleared at quit ({}); cleared at the next start", failed.names());
+        log!("browsing data not cleared at quit ({}); cleared at the next start", failed.names());
     }
     let m = &mut app.settings.exit_marker;
     m.left = failed;
     m.arm(Kinds::default());
     if !store::flush(MARKER_FLUSH) {
-        eprintln!("taser: {} not written at quit; the next start clears again", Kinds::NAME);
+        log!("{} not written at quit; the next start clears again", Kinds::NAME);
     }
     failed
 }
