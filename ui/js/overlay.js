@@ -67,6 +67,8 @@
         const title = str(it && it.t);
         row.append(el("span", "min-w-0 shrink truncate", url));
         if (title) row.append(el("span", "min-w-0 flex-1 truncate text-muted", "– " + title));
+        // An open tab: picking the row switches to it instead of loading.
+        if (it && it.s === true) row.append(el("span", "ml-auto shrink-0 text-accent-text", "Switch to tab"));
         if (window.xbBm) xbBm.mark(row, it);
         // The address input keeps focus: a pick is reported on press.
         row.addEventListener("mousedown", (e) => {

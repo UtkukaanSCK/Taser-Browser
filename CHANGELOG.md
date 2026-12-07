@@ -50,6 +50,9 @@ version's section into its GitHub release.
   page was closed meanwhile, Taser does not close on its own: Setup waits
   for "Update" on the page. "Cancel", turning the check off or closing
   Taser stops the download; a failure is said on the page.
+- Typing in the address bar also offers up to 3 other open tabs whose
+  address or title matches, first in the list and marked "Switch to tab".
+  Picking one selects that tab instead of loading its address again.
 
 ### Changed
 
