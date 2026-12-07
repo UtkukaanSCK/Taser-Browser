@@ -7,6 +7,7 @@
   const { $, send } = ui;
   const addr = $("address");
   const box = $("address-box");
+  const status = $("suggest-status");
   /** Longer text gets no suggestions (Rust refuses over 8 KiB). */
   const MAX_BYTES = 8000;
   const utf8 = new TextEncoder();
@@ -17,6 +18,7 @@
 
   function close() {
     open = false;
+    status.textContent = "";
     send("suggest-close");
   }
 
@@ -59,10 +61,14 @@
   });
 
   window.xbSuggest = Object.freeze({
-    /** The list is open (`on`); `text`, if a string, goes into the input. */
-    set(on, text) {
+    /**
+     * The list is open (`on`); `text`, if a string, goes into the input.
+     * `tab`, if a string, names the open tab the chosen row switches to.
+     */
+    set(on, text, tab) {
       open = !!on;
       if (typeof text === "string") addr.value = text;
+      status.textContent = open && typeof tab === "string" ? `Switch to tab: ${tab}` : "";
     },
   });
 })();

@@ -10,9 +10,11 @@
 //! renderer failure.
 
 use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::history::Entry;
 use crate::native;
+use crate::tabs::TabId;
 use crate::ui;
 use serde::Serialize;
 use std::time::{Duration, Instant};
@@ -196,6 +198,9 @@ pub struct Overlay {
     serial: u32,
     /// The addresses of the list drawn as `serial`.
     items: Vec<String>,
+    /// For the suggestions: the open tab each row switches to (None: the
+    /// row's address is loaded). Empty for other lists.
+    switch: Vec<Option<crate::tabs::TabId>>,
     /// Suggestion row chosen with ↑/↓.
     sel: Option<usize>,
     /// The text typed in the address bar.
@@ -234,7 +239,7 @@ impl Overlay {
 #[derive(Serialize)]
 struct SuggestView<'a> {
     serial: u32,
-    items: &'a [crate::bookmarks::Marked],
+    items: &'a [Marked],
 }
 
 #[derive(Serialize)]
@@ -597,6 +602,7 @@ fn render_history(app: &mut App, keep: bool) {
     let o = &mut app.overlay;
     o.serial = o.serial.wrapping_add(1);
     o.items = items.iter().map(|e| e.u.clone()).collect();
+    o.switch.clear();
     let view = HistoryView { serial: o.serial, items: &items, total, filter: &o.filter };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let js = format!("xbo.history({json},{keep})");
@@ -610,7 +616,19 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     if app.fullscreen.on() || app.overlay.mode.owns_keyboard() {
         return;
     }
-    let found = crate::bookmarks::suggest(app, &text);
+    // First: it loads the bookmarks the tab rows' stars are read from.
+    let others = crate::bookmarks::suggest(app, &text);
+    let tabs: Vec<(TabId, Marked)> = app
+        .tabs
+        .matching(&text, crate::tabs::MAX_TAB_SUGGESTIONS)
+        .into_iter()
+        .map(|m| {
+            let raw = app.tabs.get(m.id).map_or(m.url.as_str(), |t| t.url.as_str());
+            let b = app.bookmarks.contains(raw) || app.bookmarks.contains(&m.url);
+            (m.id, Marked { u: m.url, t: m.title, b, s: true })
+        })
+        .collect();
+    let (found, switch) = with_open_tabs(tabs, others, crate::history::SUGGESTIONS);
     app.overlay.anchor = (x, w);
     app.overlay.query = text;
     app.overlay.sel = None;
@@ -621,11 +639,50 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     let o = &mut app.overlay;
     o.serial = o.serial.wrapping_add(1);
     o.items = found.iter().map(|s| s.u.clone()).collect();
+    o.switch = switch;
     let Ok(json) = serde_json::to_string(&SuggestView { serial: o.serial, items: &found }) else { return };
     let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), found.len());
     show(app, Mode::Suggest, format!("xbo.suggest({json})"), bounds);
     if app.overlay.mode == Mode::Suggest {
         let _ = app.ui.evaluate_script("xbSuggest.set(true,null)");
+    }
+}
+
+/// The suggestion rows: the open tabs that match first ("Switch to tab"),
+/// then history and bookmarks without the addresses those tabs already
+/// show (compared as `tabs::shown_address` gives them, so a bookmark with a
+/// `#fragment` is the same page), at most `limit` in all; and the tab each
+/// row switches to.
+fn with_open_tabs(tabs: Vec<(TabId, Marked)>, others: Vec<Marked>, limit: usize) -> (Vec<Marked>, Vec<Option<TabId>>) {
+    let mut rows = Vec::with_capacity(limit);
+    let mut switch = Vec::with_capacity(limit);
+    let mut open = Vec::new();
+    for (id, row) in tabs.into_iter().take(limit) {
+        open.push(crate::tabs::shown_address(&row.u));
+        rows.push(row);
+        switch.push(Some(id));
+    }
+    for row in others {
+        if rows.len() >= limit {
+            break;
+        }
+        if !open.contains(&crate::tabs::shown_address(&row.u)) {
+            rows.push(row);
+            switch.push(None);
+        }
+    }
+    (rows, switch)
+}
+
+/// Row `i` of the suggestions was picked: its tab comes to the front, or
+/// its address loads (also when that tab has closed since).
+fn pick_suggestion(app: &mut App, i: usize, url: String) {
+    let tab = app.overlay.switch.get(i).copied().flatten().filter(|id| app.tabs.get(*id).is_some());
+    app.overlay.query.clear();
+    close(app);
+    match tab {
+        Some(id) => app.activate(id),
+        None => app.navigate(&url),
     }
 }
 
@@ -643,8 +700,12 @@ fn on_key(app: &mut App, key: Key) {
     let n = o.items.len();
     if key == Key::Enter {
         // Karar: Enter goes through here, so a ↓ just before it is never lost.
-        let target = o.sel.and_then(|i| o.items.get(i).cloned()).unwrap_or_else(|| o.query.clone());
-        o.query.clear();
+        if let Some(i) = o.sel
+            && let Some(url) = o.items.get(i).cloned()
+        {
+            return pick_suggestion(app, i, url);
+        }
+        let target = std::mem::take(&mut o.query);
         close(app);
         app.navigate(&target);
         return;
@@ -658,11 +719,16 @@ fn on_key(app: &mut App, key: Key) {
     };
     let shown = o.sel.and_then(|i| o.items.get(i)).unwrap_or(&o.query);
     let text = serde_json::to_string(shown).unwrap_or_else(|_| "null".into());
+    // A row that switches tabs is announced as such (the list never takes
+    // focus, so a screen reader hears only the address box): its tab's title.
+    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|id| app.tabs.get(id));
+    let tab = tab.map(|t| if t.title.trim().is_empty() { shown.clone() } else { t.title.clone() });
+    let tab = serde_json::to_string(&tab).unwrap_or_else(|_| "null".into());
     let sel = o.sel.map_or(-1, |i| i as i64);
     if let Some(view) = &o.view {
         let _ = view.evaluate_script(&format!("xbo.select({sel})"));
     }
-    let _ = app.ui.evaluate_script(&format!("xbSuggest.set(true,{text})"));
+    let _ = app.ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab})"));
 }
 
 pub fn on_command(app: &mut App, cmd: OverlayCmd) {
@@ -687,9 +753,13 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             if serial == o.serial
                 && let Some(url) = o.items.get(i).cloned()
             {
-                o.query.clear();
-                close(app);
-                app.navigate(&url);
+                if o.mode == Mode::Suggest {
+                    pick_suggestion(app, i, url);
+                } else {
+                    o.query.clear();
+                    close(app);
+                    app.navigate(&url);
+                }
             }
         }
         OverlayCmd::Close => {
@@ -829,6 +899,48 @@ mod tests {
         ] {
             assert!(m.owns_keyboard());
         }
+    }
+
+    fn row(u: &str, s: bool) -> Marked {
+        Marked { u: u.into(), t: String::new(), b: false, s }
+    }
+
+    #[test]
+    fn open_tabs_come_first_and_their_addresses_once() {
+        let tabs = vec![(7, row("https://a.example/", true)), (9, row("https://b.example/", true))];
+        let others: Vec<Marked> = [
+            "https://b.example/",
+            "https://a.example/#part",
+            "https://c.example/",
+            "https://a.example/",
+            "https://d.example/",
+            "https://e.example/",
+        ]
+        .iter()
+        .map(|u| row(u, false))
+        .collect();
+        let (rows, switch) = with_open_tabs(tabs.clone(), others.clone(), 4);
+        let urls: Vec<&str> = rows.iter().map(|r| r.u.as_str()).collect();
+        assert_eq!(urls, ["https://a.example/", "https://b.example/", "https://c.example/", "https://d.example/"]);
+        assert_eq!(switch, [Some(7), Some(9), None, None]);
+        assert_eq!(rows.iter().map(|r| r.s).collect::<Vec<_>>(), [true, true, false, false]);
+        // No open tab matches: the list is history and bookmarks as before.
+        let (rows, switch) = with_open_tabs(Vec::new(), others.clone(), 8);
+        assert_eq!(rows, others);
+        assert_eq!(switch, [None; 6]);
+        // Never more than the limit, tabs included.
+        let (rows, switch) = with_open_tabs(tabs, others, 1);
+        assert_eq!((rows.len(), switch), (1, vec![Some(7)]));
+        assert!(with_open_tabs(Vec::new(), Vec::new(), 8).0.is_empty());
+    }
+
+    #[test]
+    fn only_a_tab_row_says_it_switches() {
+        let json = serde_json::to_string(&[row("https://a.example/", true), row("https://b.example/", false)]).unwrap();
+        assert_eq!(
+            json,
+            r#"[{"u":"https://a.example/","t":"","b":false,"s":true},{"u":"https://b.example/","t":"","b":false}]"#
+        );
     }
 
     fn parts(r: Rect) -> (f64, f64, f64, f64) {
