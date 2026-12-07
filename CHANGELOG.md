@@ -56,6 +56,11 @@ version's section into its GitHub release.
 
 ### Changed
 
+- Bookmark import keeps each bookmark's folders, and export writes them
+  again: a Chrome, Edge or Firefox export imported into Taser and exported
+  again keeps its folder tree (up to 16 levels and 512 characters of
+  folder names per bookmark). The bookmark list itself
+  is still one list.
 - `wry` 0.57.4 and `tao` 0.37.3.
 
 ### Security

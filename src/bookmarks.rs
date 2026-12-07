@@ -2,9 +2,12 @@
 //! the Ctrl+D editor, the Ctrl+Shift+O list and the bookmarks among the
 //! address-bar suggestions.
 //!
-//! - The file is `{"v":1,"items":[{"url","title","added"}]}` (see `store`).
-//!   What is read back is untrusted: every item is re-checked on load and a
-//!   bad or repeated one is dropped (`BookmarkFile::sanitize`).
+//! - The file is `{"v":1,"items":[{"url","title","added","folder"}]}` (see
+//!   `store`). What is read back is untrusted: every item is re-checked on
+//!   load and a bad or repeated one is dropped (`BookmarkFile::sanitize`).
+//! - `folder` is the folder path an import found a bookmark in, kept only so
+//!   an export writes the same tree (`bookmarks_html`). Taser shows its
+//!   bookmarks as one list; nothing else reads the path.
 //! - Only the trusted UI (and its overlay) can reach any of this: every
 //!   command arrives as a `UiCommand` after the `is_ui_origin` check, and the
 //!   address an editor or list row acts on is held here, never taken from the
@@ -25,7 +28,7 @@ use crate::tabs::Placement;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
 use wry::Rect;
@@ -44,6 +47,13 @@ const FILE_OVERHEAD: usize = 64;
 /// Source weight in the suggestions (history is 1.0): a bookmarked address
 /// ranks above an equally good history match.
 const WEIGHT: f32 = 1.5;
+/// Most folder levels kept in a bookmark's path (see `subfolder` for what
+/// happens to a folder that does not fit).
+pub const MAX_FOLDER_DEPTH: usize = 16;
+/// Longest folder name kept (characters).
+pub const MAX_FOLDER_NAME: usize = 128;
+/// Most characters of folder names a path holds in all.
+pub const MAX_FOLDER_CHARS: usize = 512;
 /// Longest editor title accepted over IPC (bytes): `MAX_TITLE` characters.
 const MAX_TITLE_ARG: usize = MAX_TITLE * 4;
 /// The editor popup (logical px); must fit overlay.html's `#bm-edit`.
@@ -65,6 +75,95 @@ pub struct Bookmark {
     /// Unix seconds.
     #[serde(default)]
     pub added: u64,
+    /// The folders it is in, outermost first; empty at the top (and left out
+    /// of the file then).
+    #[serde(
+        default,
+        skip_serializing_if = "at_top",
+        serialize_with = "write_folder",
+        deserialize_with = "read_folder"
+    )]
+    pub folder: Folder,
+}
+
+/// A folder path, outermost first. Shared: the links of one folder that an
+/// import reads point at one path instead of a copy each.
+pub type Folder = Arc<[String]>;
+
+fn at_top(f: &Folder) -> bool {
+    f.is_empty()
+}
+
+fn write_folder<S: serde::Serializer>(f: &Folder, s: S) -> Result<S::Ok, S::Error> {
+    f.as_ref().serialize(s)
+}
+
+/// An array of strings; anything else (a string, a number, an array with a
+/// non-string in it) reads as the top, not as a bad bookmark.
+fn read_folder<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Folder, D::Error> {
+    let names: Option<Vec<String>> = match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(a) => {
+            a.into_iter().map(|v| if let serde_json::Value::String(s) = v { Some(s) } else { None }).collect()
+        }
+        _ => None,
+    };
+    Ok(names.map(Folder::from).unwrap_or_default())
+}
+
+/// A folder name as kept: no control characters, trimmed, at most
+/// `MAX_FOLDER_NAME` characters.
+pub fn folder_name(name: &str) -> String {
+    let name = history::clean_title(name);
+    match name.char_indices().nth(MAX_FOLDER_NAME) {
+        Some((cut, _)) => name[..cut].trim_end().to_string(),
+        None => name,
+    }
+}
+
+/// Whether a folder named `name` (as `folder_name` keeps it) fits in a path
+/// of `depth` folders whose names take `chars` characters.
+fn fits(depth: usize, chars: usize, name: &str) -> bool {
+    depth < MAX_FOLDER_DEPTH && chars + name.chars().count() <= MAX_FOLDER_CHARS
+}
+
+/// The path of folder `name` (as `folder_name` keeps it) in `parent`, a
+/// path within the limits; `parent` itself (shared) when it does not fit:
+/// that folder is left out of the path, so its own links go into the one
+/// above it (and a subfolder of it that does fit comes right after
+/// `parent`).
+pub fn subfolder(parent: &Folder, name: String) -> Folder {
+    let chars = parent.iter().map(|n| n.chars().count()).sum();
+    if !fits(parent.len(), chars, &name) {
+        return parent.clone();
+    }
+    parent.iter().cloned().chain(std::iter::once(name)).collect()
+}
+
+/// `f` within the limits: names as `folder_name` keeps them, at most
+/// `MAX_FOLDER_DEPTH` of them and `MAX_FOLDER_CHARS` characters in all (a
+/// name that does not fit is left out, as `subfolder` does). The same path
+/// (shared, not copied) when it already is.
+pub fn clean_folder(f: &Folder) -> Folder {
+    let mut chars = 0;
+    let clean = f.len() <= MAX_FOLDER_DEPTH
+        && f.iter().all(|n| {
+            chars += n.chars().count();
+            folder_name(n) == *n
+        })
+        && chars <= MAX_FOLDER_CHARS;
+    if clean {
+        return f.clone();
+    }
+    let mut kept: Vec<String> = Vec::new();
+    let mut chars = 0;
+    for n in f.iter() {
+        let n = folder_name(n);
+        if fits(kept.len(), chars, &n) {
+            chars += n.chars().count();
+            kept.push(n);
+        }
+    }
+    kept.into()
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -97,7 +196,12 @@ const BUDGET: usize = MAX_FILE_BYTES as usize - FILE_OVERHEAD;
 /// in the future. The star looks pages up by the same rule (`page_key`).
 fn clean(b: Bookmark, now: u64) -> Option<Bookmark> {
     let url = history::without_userinfo(&b.url);
-    history::recordable(&url).then(|| Bookmark { url, title: history::clean_title(&b.title), added: b.added.min(now) })
+    history::recordable(&url).then(|| Bookmark {
+        url,
+        title: history::clean_title(&b.title),
+        added: b.added.min(now),
+        folder: clean_folder(&b.folder),
+    })
 }
 
 impl Stored for BookmarkFile {
@@ -294,8 +398,9 @@ impl Bookmarks {
     /// address, or the file is full.
     pub fn add(&mut self, url: &str, title: &str) -> bool {
         self.ensure_loaded();
+        let now = history::now_secs();
         let Some(b) =
-            clean(Bookmark { url: url.into(), title: title.into(), added: history::now_secs() }, history::now_secs())
+            clean(Bookmark { url: url.into(), title: title.into(), added: now, folder: Folder::default() }, now)
         else {
             return false;
         };
@@ -313,9 +418,9 @@ impl Bookmarks {
         true
     }
 
-    /// Adds an import's bookmarks after those already there, in their order,
-    /// each made fit to keep first (one without a date gets today's) and
-    /// saved once. (added, skipped): skipped are those not fit to keep,
+    /// Adds an import's bookmarks after those already there, in their order
+    /// and with their folders, each made fit to keep first (one without a
+    /// date gets today's) and saved once. (added, skipped): skipped are those not fit to keep,
     /// already bookmarked, repeated, or over the file's limits.
     pub fn import(&mut self, items: Vec<Bookmark>) -> (usize, usize) {
         self.ensure_loaded();
@@ -895,7 +1000,7 @@ mod tests {
     const CTRL: Mods = Mods { ctrl: true, ..NO };
 
     fn bm(url: &str, title: &str, added: u64) -> Bookmark {
-        Bookmark { url: url.into(), title: title.into(), added }
+        Bookmark { url: url.into(), title: title.into(), added, folder: Folder::default() }
     }
 
     fn cleaned(items: Vec<Bookmark>) -> Vec<Bookmark> {
@@ -1062,10 +1167,61 @@ mod tests {
         assert_eq!(v["items"][0]["url"], "https://b.example/x");
         assert_eq!(v["items"][0]["title"], "Bee");
         assert!(v["items"][0]["added"].is_u64());
+        assert!(v["items"][0].get("folder").is_none(), "a bookmark at the top writes no folder");
         let mut again = Bookmarks::new(Some(&dir));
         again.ensure_loaded();
         assert_eq!(again.items(), b.items());
         assert!(again.contains("https://b.example/x"));
+    }
+
+    fn path(names: &[&str]) -> Folder {
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn keeps_an_imports_folders_through_saves_and_renames() {
+        let dir = temp_dir("bm-folders");
+        let mut b = Bookmarks::new(Some(&dir));
+        let news = Bookmark { folder: path(&["Bar", "News"]), ..bm("https://n.example/", "N", 1) };
+        assert_eq!(b.import(vec![news, bm("https://top.example/", "T", 1)]), (2, 0));
+        assert!(b.rename("https://n.example/", "Renamed"));
+        assert!(b.add("https://added.example/", "A"));
+        assert!(crate::store::flush(Duration::from_secs(5)));
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        assert_eq!(v["items"][0]["folder"], serde_json::json!(["Bar", "News"]));
+        assert!(v["items"][1].get("folder").is_none() && v["items"][2].get("folder").is_none());
+        let mut again = Bookmarks::new(Some(&dir));
+        again.ensure_loaded();
+        assert_eq!(again.items(), b.items());
+        assert_eq!(&*again.items()[0].folder, ["Bar", "News"]);
+        assert_eq!(again.items()[0].title, "Renamed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn folder_paths_are_capped_and_shared_when_already_clean() {
+        let clean = path(&["Bar", "News"]);
+        assert!(Arc::ptr_eq(&clean_folder(&clean), &clean), "nothing to change: the same path");
+        let deep: Folder = (0..MAX_FOLDER_DEPTH + 9).map(|i| format!("f{i}")).collect();
+        let cut = clean_folder(&deep);
+        assert_eq!(cut.len(), MAX_FOLDER_DEPTH);
+        assert_eq!(cut[..], deep[..MAX_FOLDER_DEPTH]);
+        let long = "ş".repeat(MAX_FOLDER_NAME + 5);
+        let odd = clean_folder(&path(&["  a\u{7}b\n ", &long, ""]));
+        assert_eq!(odd[0], "ab");
+        assert_eq!(odd[1].chars().count(), MAX_FOLDER_NAME);
+        assert_eq!(odd[2], "", "an unnamed folder stays a folder");
+        assert_eq!(clean_folder(&odd), odd, "cleaning twice changes nothing");
+        // At most MAX_FOLDER_CHARS of names: one that does not fit is left
+        // out, a shorter one after it may still fit.
+        let n = |c: &str, len| c.repeat(len);
+        let names = [n("a", 120), n("b", 120), n("c", 120), n("d", 120), n("e", 100), n("f", 30)];
+        let kept = clean_folder(&names.iter().cloned().collect());
+        assert_eq!(kept[..], [&names[..4], &names[5..]].concat(), "480 + 100 is too many, 480 + 30 is not");
+        assert!(Arc::ptr_eq(&subfolder(&kept, n("g", 3)), &kept), "too long: links stay above");
+        assert_eq!(subfolder(&kept, n("g", 2)).len(), 6, "exactly MAX_FOLDER_CHARS");
+        let deepest: Folder = (0..MAX_FOLDER_DEPTH).map(|i| i.to_string()).collect();
+        assert!(Arc::ptr_eq(&subfolder(&deepest, "x".into()), &deepest), "too deep: links stay above");
     }
 
     #[test]
@@ -1118,6 +1274,13 @@ mod tests {
                 "https://string.example/",
                 {"url": "https://nots.example/", "added": -1},
                 {"url": "https://noextras.example/", "extra": {"deep": [1, 2, 3]}},
+                {"url": "https://f1.example/", "folder": "Bar"},
+                {"url": "https://f2.example/", "folder": ["Bar", 5]},
+                {"url": "https://f3.example/", "folder": {"name": "Bar"}},
+                {"url": "https://f4.example/", "folder": null},
+                {"url": "https://f5.example/", "folder": ["Bar", "  </H3><script>\u{1}  "]},
+                {"url": "https://f6.example/", "folder": vec!["deep"; 1000]},
+                {"url": "https://f7.example/", "folder": ["N".repeat(100_000)]},
             ],
             "unknown": true
         });
@@ -1125,10 +1288,20 @@ mod tests {
         let mut b = Bookmarks::new(Some(&dir));
         b.ensure_loaded();
         let urls: Vec<&str> = b.items().iter().map(|b| b.url.as_str()).collect();
-        assert_eq!(urls, ["https://ok.example/", "https://big.example/", "https://noextras.example/"]);
+        assert_eq!(&urls[..3], ["https://ok.example/", "https://big.example/", "https://noextras.example/"]);
         assert_eq!(b.items()[0].title, "ok", "the first of the repeats stays");
         assert_eq!(b.items()[1].title.chars().count(), MAX_TITLE);
         assert!(b.contains("https://ok.example/") && !b.contains("javascript:alert(document.cookie)"));
+        // A folder that is not a list of names puts the bookmark at the top;
+        // one that is gets cleaned and capped.
+        let folder = |u: &str| b.items().iter().find(|i| i.url == u).map(|i| i.folder.to_vec());
+        for u in ["https://f1.example/", "https://f2.example/", "https://f3.example/", "https://f4.example/"] {
+            assert_eq!(folder(u), Some(Vec::new()), "{u}");
+        }
+        assert_eq!(folder("https://f5.example/"), Some(vec!["Bar".to_string(), "</H3><script>".to_string()]));
+        assert_eq!(folder("https://f6.example/").map(|f| f.len()), Some(MAX_FOLDER_DEPTH));
+        assert_eq!(folder("https://f7.example/").map(|f| f[0].chars().count()), Some(MAX_FOLDER_NAME));
+        assert_eq!(urls.len(), 10);
     }
 
     #[test]
