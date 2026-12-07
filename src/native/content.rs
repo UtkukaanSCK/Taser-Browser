@@ -75,6 +75,7 @@ mod imp {
     /// wry's per-webview host window; the page's own windows are its children.
     fn host(view: &WebView) -> Option<HWND> {
         let mut hwnd = HWND::default();
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe { view.controller().ParentWindow(&mut hwnd).ok()? };
         (!hwnd.is_invalid()).then_some(hwnd)
     }
@@ -83,6 +84,13 @@ mod imp {
     /// WM_PARENTNOTIFY (the page's windows live in the WebView2 browser
     /// process; the message still arrives here). Only which button and when
     /// is kept, nothing about the page.
+    ///
+    /// # Safety
+    ///
+    /// Only Windows calls it, as the subclass `watch_window` installed:
+    /// `data` is then the `Rc<LastPress>` that `Rc::into_raw` gave, and the
+    /// call comes on the window's thread, the one that holds the `Rc`'s
+    /// other references.
     unsafe extern "system" fn press_proc(
         hwnd: HWND,
         msg: u32,
@@ -91,38 +99,71 @@ mod imp {
         id: usize,
         data: usize,
     ) -> LRESULT {
-        unsafe {
-            let last = &*(data as *const LastPress);
-            match msg {
-                WM_PARENTNOTIFY => match (wparam.0 & 0xFFFF) as u32 {
+        match msg {
+            WM_PARENTNOTIFY => {
+                // SAFETY: until WM_NCDESTROY, `data` holds a strong
+                // reference (the contract above), so it points at a live
+                // LastPress; a Cell, used on this thread only.
+                let last = unsafe { &*(data as *const LastPress) };
+                match (wparam.0 & 0xFFFF) as u32 {
                     WM_MBUTTONDOWN => last.set(Some((true, Instant::now()))),
                     WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONDOWN => last.set(Some((false, Instant::now()))),
                     _ => {}
-                },
-                WM_NCDESTROY => {
+                }
+            }
+            WM_NCDESTROY => {
+                // SAFETY: the window's last message: the subclass comes off
+                // first, so no later call sees `data`, then the reference
+                // `watch_window` gave it is taken back, once.
+                unsafe {
                     let _ = RemoveWindowSubclass(hwnd, Some(press_proc), id);
                     drop(Rc::from_raw(data as *const LastPress));
                 }
-                _ => {}
             }
-            DefSubclassProc(hwnd, msg, wparam, lparam)
+            _ => {}
         }
+        // SAFETY: this call's own arguments, passed on to the next
+        // procedure in the window's chain.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
     }
 
     /// Starts recording button presses over the tab's page. Without it (no
     /// host window) middle-clicked links simply open in front.
     fn watch_presses(view: &WebView) -> Rc<LastPress> {
+        let Some(hwnd) = host(view) else { return Rc::new(LastPress::new(None)) };
+        let last = watch_window(hwnd);
+        #[cfg(feature = "selftest")]
+        WATCHED.with_borrow_mut(|w| {
+            w.retain(|(_, l)| l.strong_count() > 0);
+            w.push((hwnd.0 as isize, Rc::downgrade(&last)));
+        });
+        last
+    }
+
+    /// Records the button presses `hwnd` hears of until it is destroyed. The
+    /// subclass holds one reference to the record and gives it back on
+    /// WM_NCDESTROY. A window of another thread is not watched: its
+    /// procedure would run there, and the record is not `Send`. Once per
+    /// window: a second call would replace the first record, whose
+    /// reference would then never be given back.
+    fn watch_window(hwnd: HWND) -> Rc<LastPress> {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
         let last = Rc::new(LastPress::new(None));
-        if let Some(hwnd) = host(view) {
-            let data = Rc::into_raw(last.clone());
-            if !unsafe { SetWindowSubclass(hwnd, Some(press_proc), PRESS_SUBCLASS_ID, data as usize) }.as_bool() {
-                drop(unsafe { Rc::from_raw(data) });
-            }
-            #[cfg(feature = "selftest")]
-            WATCHED.with_borrow_mut(|w| {
-                w.retain(|(_, l)| l.strong_count() > 0);
-                w.push((hwnd.0 as isize, Rc::downgrade(&last)));
-            });
+        // SAFETY: both only read; no process id is asked for. A handle that
+        // is no window gives thread 0, never this thread's id.
+        if unsafe { GetWindowThreadProcessId(hwnd, None) != GetCurrentThreadId() } {
+            return last;
+        }
+        let data = Rc::into_raw(last.clone());
+        // SAFETY: `press_proc`'s contract: `data` is the `Rc::into_raw` just
+        // above, and `hwnd` is this thread's (checked above), so the
+        // subclass runs here, where the record's other references are.
+        let set = unsafe { SetWindowSubclass(hwnd, Some(press_proc), PRESS_SUBCLASS_ID, data as usize) };
+        if !set.as_bool() {
+            // SAFETY: not installed, so the reference is still ours, given
+            // back once.
+            drop(unsafe { Rc::from_raw(data) });
         }
         last
     }
@@ -136,6 +177,8 @@ mod imp {
         use windows::Win32::UI::WindowsAndMessaging::SendMessageW;
         let hwnd = host(view)?;
         let button = if middle { WM_MBUTTONDOWN } else { WM_LBUTTONDOWN };
+        // SAFETY: a message with plain numbers for arguments, to this
+        // thread's host window, handled at once by `press_proc`.
         unsafe { SendMessageW(hwnd, WM_PARENTNOTIFY, Some(WPARAM(button as usize)), Some(LPARAM(0))) };
         let last =
             WATCHED.with_borrow(|w| w.iter().find(|(h, _)| *h == hwnd.0 as isize).and_then(|(_, l)| l.upgrade()))?;
@@ -160,25 +203,39 @@ mod imp {
         use windows::Win32::UI::WindowsAndMessaging::{
             EnumChildWindows, GWL_EXSTYLE, GetClassNameW, GetParent, GetWindowLongPtrW, WS_EX_NOPARENTNOTIFY,
         };
-        let quiet = |hwnd: HWND| unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32 & WS_EX_NOPARENTNOTIFY.0 != 0;
+        let quiet = |hwnd: HWND| {
+            // SAFETY: reads a style; a stale handle gives 0.
+            let style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+            style as u32 & WS_EX_NOPARENTNOTIFY.0 != 0
+        };
+        /// # Safety
+        ///
+        /// `data` is a `*mut Vec<HWND>` no one else uses during the call, as
+        /// the EnumChildWindows below passes it.
         unsafe extern "system" fn each(hwnd: HWND, data: LPARAM) -> BOOL {
+            // SAFETY: the function's contract.
             unsafe { (*(data.0 as *mut Vec<HWND>)).push(hwnd) };
             BOOL(1)
         }
         let Some(top) = host(view) else { return Vec::new() };
         let mut all: Vec<HWND> = Vec::new();
+        // SAFETY: `each`'s contract: EnumChildWindows calls it only before
+        // it returns, while `all` is borrowed for nothing else.
         unsafe {
             let _ = EnumChildWindows(Some(top), Some(each), LPARAM(&mut all as *mut _ as isize));
         }
         all.into_iter()
             .map(|hwnd| {
                 let mut name = [0u16; 128];
+                // SAFETY: writes at most the slice's length (128), passed
+                // with it.
                 let n = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
                 let class = String::from_utf16_lossy(&name[..n.min(name.len())]);
                 let mut path = false;
                 let mut w = hwnd;
                 while w != top && !w.is_invalid() {
                     path |= quiet(w);
+                    // SAFETY: reads the window tree; a stale handle fails.
                     w = unsafe { GetParent(w) }.unwrap_or_default();
                 }
                 (class, quiet(hwnd), path)
@@ -201,15 +258,19 @@ mod imp {
         };
         let top = host(view)?;
         let mut rc = RECT::default();
+        // SAFETY: `rc` is a RECT local, the out parameter it writes.
         unsafe { GetClientRect(top, &mut rc).ok()? };
         let mut pt = [POINT { x: rc.right / 2, y: rc.bottom / 2 }];
         let mut target = top;
         // Chromium's tree under the host is a few levels deep.
         for _ in 0..16 {
+            // SAFETY: handle and point by value; a stale handle fails.
             let child = unsafe { ChildWindowFromPointEx(target, pt[0], CWP_SKIPINVISIBLE | CWP_SKIPDISABLED) };
             if child.is_invalid() || child == target {
                 break;
             }
+            // SAFETY: maps the points of `pt` in place, as many as its
+            // length, which the slice passes.
             unsafe { MapWindowPoints(Some(target), Some(child), &mut pt) };
             target = child;
         }
@@ -217,11 +278,14 @@ mod imp {
             return None;
         }
         let mut name = [0u16; 128];
+        // SAFETY: writes at most the slice's length (128), passed with it.
         let n = unsafe { GetClassNameW(target, &mut name) } as usize;
         let mut quiet = false;
         let mut w = target;
         while w != top && !w.is_invalid() {
+            // SAFETY: reads a style; a stale handle gives 0.
             quiet |= unsafe { GetWindowLongPtrW(w, GWL_EXSTYLE) } as u32 & WS_EX_NOPARENTNOTIFY.0 != 0;
+            // SAFETY: reads the window tree; a stale handle fails.
             w = unsafe { GetParent(w) }.unwrap_or_default();
         }
         Some((String::from_utf16_lossy(&name[..n.min(name.len())]), quiet))
@@ -229,6 +293,7 @@ mod imp {
 
     fn source(wv: &ICoreWebView2) -> Option<String> {
         let mut uri = PWSTR::null();
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe { wv.Source(&mut uri).ok()? };
         Some(take_pwstr(uri))
     }
@@ -238,6 +303,7 @@ mod imp {
     /// failed load gets Taser's (`attach_error_page`). Call before the
     /// first navigation.
     pub fn harden_content(view: &WebView) -> windows::core::Result<()> {
+        // SAFETY: UI thread, owned interfaces (module docs); plain booleans.
         unsafe {
             let settings = view.webview().Settings()?;
             settings.SetIsWebMessageEnabled(false)?;
@@ -253,6 +319,7 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn host_bridge(view: &WebView) -> Option<(bool, bool)> {
         let (mut messages, mut objects) = (BOOL(0), BOOL(0));
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let settings = view.webview().Settings().ok()?;
             settings.IsWebMessageEnabled(&mut messages).ok()?;
@@ -263,6 +330,8 @@ mod imp {
 
     fn nav_uri(args: &ICoreWebView2NavigationStartingEventArgs) -> windows::core::Result<String> {
         let mut uri = PWSTR::null();
+        // SAFETY: a handler's argument, used during its call; out
+        // parameters (module docs).
         unsafe { args.Uri(&mut uri)? };
         Ok(take_pwstr(uri))
     }
@@ -292,6 +361,9 @@ mod imp {
             log!("tab {tab}: no fullscreen events: {e}");
         }
         let last_press = watch_presses(view);
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs); GetKeyState and GetAsyncKeyState only read key
+        // states.
         unsafe {
             // Fires for new documents *and* same-document changes (pushState,
             // #fragment), which NavigationStarting/Completed do not report.
@@ -510,6 +582,84 @@ mod imp {
             )?;
         }
         Ok(())
+    }
+
+    // The press subclass on a plain window. The rest (the hooks, the host
+    // bridge, which tab a click opens) is the in-app self-test's.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, HWND_MESSAGE, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CREATE,
+        };
+        use windows::core::w;
+
+        /// A message-only window of this thread.
+        fn message_window() -> HWND {
+            // SAFETY: a system class, static NUL-terminated name, no
+            // creation data.
+            unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    w!("STATIC"),
+                    None,
+                    WINDOW_STYLE(0),
+                    0,
+                    0,
+                    0,
+                    0,
+                    Some(HWND_MESSAGE),
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("a message-only window")
+        }
+
+        fn notify(hwnd: HWND, msg: u32) {
+            // SAFETY: plain numbers to a window of this thread.
+            unsafe { SendMessageW(hwnd, WM_PARENTNOTIFY, Some(WPARAM(msg as usize)), Some(LPARAM(0))) };
+        }
+
+        #[test]
+        fn records_presses_and_lets_go_when_the_window_goes() {
+            let hwnd = message_window();
+            let last = watch_window(hwnd);
+            assert_eq!(Rc::strong_count(&last), 2, "the subclass holds one");
+            notify(hwnd, WM_CREATE);
+            assert_eq!(last.get(), None, "a child created is no press");
+            notify(hwnd, WM_MBUTTONDOWN);
+            assert_eq!(last.get().map(|(middle, _)| middle), Some(true));
+            notify(hwnd, WM_LBUTTONDOWN);
+            assert_eq!(last.get().map(|(middle, _)| middle), Some(false));
+            notify(hwnd, WM_MBUTTONDOWN);
+            notify(hwnd, WM_RBUTTONDOWN);
+            assert_eq!(last.get().map(|(middle, _)| middle), Some(false));
+            // SAFETY: this thread's window, destroyed once.
+            unsafe { DestroyWindow(hwnd) }.expect("destroyed");
+            assert_eq!(Rc::strong_count(&last), 1, "WM_NCDESTROY gave its reference back");
+        }
+
+        // SetWindowSubclass may refuse another thread's window by itself;
+        // this holds the outcome either way.
+        #[test]
+        fn never_watches_a_window_of_another_thread() {
+            let (made, hwnd) = std::sync::mpsc::channel();
+            let (finish, finished) = std::sync::mpsc::channel::<()>();
+            let other = std::thread::spawn(move || {
+                let hwnd = message_window();
+                made.send(hwnd.0 as isize).unwrap();
+                let _ = finished.recv();
+                // SAFETY: this thread's window, destroyed once.
+                unsafe { DestroyWindow(hwnd) }.expect("destroyed");
+            });
+            let hwnd = HWND(hwnd.recv().unwrap() as _);
+            let last = watch_window(hwnd);
+            assert_eq!(Rc::strong_count(&last), 1, "no subclass holds it");
+            finish.send(()).unwrap();
+            other.join().unwrap();
+        }
     }
 }
 

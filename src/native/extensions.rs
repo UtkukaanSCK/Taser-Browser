@@ -20,6 +20,13 @@ pub struct ExtensionInfo {
     pub enabled: bool,
 }
 
+/// The version in WebView2's version string: `131.0.2903.70`, or
+/// `89.0.774.18 dev` with its channel name, which is left out.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn version_of(text: &str) -> Option<String> {
+    text.split_whitespace().next().map(str::to_owned)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -48,11 +55,14 @@ mod imp {
     }
 
     fn profile(view: &WebView) -> windows::core::Result<ICoreWebView2Profile7> {
+        // SAFETY: UI thread, owned interfaces (module docs).
         unsafe { view.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile7>() }
     }
 
     fn describe(ext: &ICoreWebView2BrowserExtension) -> windows::core::Result<ExtensionInfo> {
         let (mut id, mut name, mut enabled) = (PWSTR::null(), PWSTR::null(), BOOL(0));
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs);
+        // each PWSTR is taken right after the call that filled it.
         unsafe {
             ext.Id(&mut id)?;
             let id = take_pwstr(id);
@@ -65,6 +75,8 @@ mod imp {
 
     fn items(list: &ICoreWebView2BrowserExtensionList) -> windows::core::Result<Vec<ICoreWebView2BrowserExtension>> {
         let mut n = 0u32;
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs);
+        // the indices asked for are below the count the list gave.
         unsafe {
             list.Count(&mut n)?;
             (0..n).map(|i| list.GetValueAtIndex(i)).collect()
@@ -75,6 +87,7 @@ mod imp {
     fn get_all(view: &WebView, done: impl FnOnce(Result<Vec<ICoreWebView2BrowserExtension>, String>) + 'static) {
         let done = Once::new(done);
         let later = done.share();
+        // SAFETY: UI thread, owned interfaces and handlers (module docs).
         let started = profile(view).and_then(|p| unsafe {
             p.GetBrowserExtensions(&ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |hr, list| {
                 if let Some(done) = later.take() {
@@ -107,6 +120,8 @@ mod imp {
         let done = Once::new(done);
         let later = done.share();
         let path = HSTRING::from(dir.as_os_str());
+        // SAFETY: UI thread, owned interfaces and handlers (module docs);
+        // `path` outlives the call.
         let started = profile(view).and_then(|p| unsafe {
             p.AddBrowserExtension(
                 &path,
@@ -155,6 +170,8 @@ mod imp {
         with_extension(view, id, done, move |ext, done| {
             let done = Once::new(done);
             let later = done.share();
+            // SAFETY: UI thread (the list's handler calls this), owned
+            // interfaces and handlers (module docs).
             let started = unsafe {
                 ext.Enable(
                     on,
@@ -178,9 +195,11 @@ mod imp {
     /// channel name after it, as in `89.0.774.18 dev`, is left out).
     pub fn runtime_version() -> Option<String> {
         let mut out = PWSTR::null();
+        // SAFETY: a null folder asks for the installed runtime; `out` is a
+        // PWSTR local the call fills with a CoTaskMemAlloc string, which
+        // `take_pwstr` frees (module docs).
         unsafe { GetAvailableCoreWebView2BrowserVersionString(windows::core::PCWSTR::null(), &mut out).ok()? };
-        let text = take_pwstr(out);
-        text.split_whitespace().next().map(str::to_owned)
+        version_of(&take_pwstr(out))
     }
 
     /// Uninstalls extension `id` (WebView2 also drops its storage; the
@@ -189,6 +208,8 @@ mod imp {
         with_extension(view, id, done, move |ext, done| {
             let done = Once::new(done);
             let later = done.share();
+            // SAFETY: UI thread (the list's handler calls this), owned
+            // interfaces and handlers (module docs).
             let started = unsafe {
                 ext.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(move |hr| {
                     if let Some(done) = later.take() {
@@ -203,6 +224,32 @@ mod imp {
                 done(Err(e.to_string()));
             }
         });
+    }
+
+    // What runs without a profile. Adding, listing, turning off and removing
+    // extensions are the in-app self-test's.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_done_runs_once_whoever_takes_it() {
+            let runs = Rc::new(Cell::new(0));
+            let r = runs.clone();
+            let done = Once::new(move || r.set(r.get() + 1));
+            let later = done.share();
+            later.take().expect("first taker")();
+            assert!(done.take().is_none(), "the other taker finds nothing");
+            assert!(later.take().is_none());
+            assert_eq!(runs.get(), 1);
+        }
+
+        #[test]
+        fn reads_the_installed_runtime_version() {
+            // The machine running the tests has WebView2 (Taser needs it).
+            let v = runtime_version().expect("an installed WebView2 runtime");
+            assert!(v.split('.').count() == 4 && v.split('.').all(|n| n.parse::<u32>().is_ok()), "{v}");
+        }
     }
 }
 
@@ -230,3 +277,17 @@ mod imp {
 }
 
 pub use imp::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_the_version_and_drops_the_channel() {
+        assert_eq!(version_of("131.0.2903.70").as_deref(), Some("131.0.2903.70"));
+        assert_eq!(version_of("89.0.774.18 dev").as_deref(), Some("89.0.774.18"));
+        assert_eq!(version_of("  89.0.774.18  canary ").as_deref(), Some("89.0.774.18"));
+        assert_eq!(version_of(""), None);
+        assert_eq!(version_of("   "), None);
+    }
+}

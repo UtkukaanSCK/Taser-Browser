@@ -81,6 +81,15 @@ dependency update that needs a newer Rust fails there. The in-app self-test
 runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
 runner" below).
 
+Every `unsafe` block in `src/native/` has a `// SAFETY:` comment saying
+why it is sound, and every `unsafe fn` a `# Safety` section; the module
+denies `clippy::undocumented_unsafe_blocks`, `clippy::missing_safety_doc`
+and `clippy::unnecessary_safety_comment`, so clippy fails without them (a
+private `unsafe fn` keeps its section by hand). The facts most of them rest on (the UI
+thread, owned interfaces, out parameters, handlers) are named once at the
+top of `src/native/mod.rs`. What runs without a webview has unit tests
+there; the WebView2 calls are the in-app self-test's.
+
 ### The Rust toolchain
 
 `rust-toolchain.toml` names one exact release (`channel`) with

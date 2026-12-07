@@ -17,6 +17,8 @@ mod imp {
     pub fn attach_fullscreen(view: &WebView, tab: TabId, proxy: &Proxy) -> windows::core::Result<()> {
         let mut token = 0i64;
         let p = proxy.clone();
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             view.webview().add_ContainsFullScreenElementChanged(
                 &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |wv, _| {

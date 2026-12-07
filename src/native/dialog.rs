@@ -43,8 +43,10 @@ mod imp {
     /// or None when the user cancelled or the dialog failed. Call it on a
     /// thread of its own: it sets up and tears down that thread's COM.
     pub fn pick_file(owner: isize, kind: FileDialog) -> Option<PathBuf> {
+        // SAFETY: no reserved pointer; joins this thread to an apartment,
+        // left below only if this call joined it.
         let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let picked = match unsafe { show(owner, kind) } {
+        let picked = match show(owner, kind) {
             Ok(p) => p,
             Err(e) => {
                 log!("file dialog failed: {e}");
@@ -52,12 +54,22 @@ mod imp {
             }
         };
         if init.is_ok() {
+            // SAFETY: balances the CoInitializeEx above (S_FALSE included);
+            // `show` has released every COM object it made by now.
             unsafe { CoUninitialize() };
         }
         picked
     }
 
-    unsafe fn show(owner: isize, kind: FileDialog) -> windows::core::Result<Option<PathBuf>> {
+    /// The dialog itself, on a thread `pick_file` set up. (Without COM it
+    /// fails with an error.)
+    fn show(owner: isize, kind: FileDialog) -> windows::core::Result<Option<PathBuf>> {
+        // SAFETY: the dialog is an owned interface on this thread; the `w!`
+        // strings are static and NUL-terminated, and the filter array
+        // outlives SetFileTypes, which takes its length from the slice.
+        // `owner` goes by value: a handle that is no longer a window fails
+        // Show. GetDisplayName's string is the caller's, read once to a
+        // String and then freed with CoTaskMemFree.
         unsafe {
             let (dialog, title, extra): (IFileDialog, _, _) = match kind {
                 FileDialog::OpenBookmarks => (

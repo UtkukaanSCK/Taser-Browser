@@ -26,6 +26,8 @@ mod imp {
         // main navigation started: only then is there one to fill (a failure
         // that showed nothing leaves the page as it was).
         let error_shown = Rc::new(Cell::new(false));
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs); the script's HSTRING outlives ExecuteScript.
         unsafe {
             let shown = error_shown.clone();
             wv.add_NavigationStarting(

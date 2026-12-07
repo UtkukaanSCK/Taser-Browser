@@ -67,6 +67,8 @@ mod imp {
         use tao::platform::windows::WindowExtWindows;
         let main = HWND(window.hwnd() as _);
         let host = view.hwnd();
+        // SAFETY: these only read window state; the handles go by value,
+        // and a stale one makes a call fail or answer no.
         unsafe {
             let focus = GetFocus();
             let inside = !focus.is_invalid() && (focus == host || IsChild(host, focus).as_bool());
@@ -80,7 +82,10 @@ mod imp {
     pub fn focus_class() -> String {
         use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
         let mut name = [0u16; 64];
+        // SAFETY: takes nothing; the handle is only read.
         let focus = unsafe { GetFocus() };
+        // SAFETY: writes at most the slice's length (64), passed with it;
+        // no focus gives 0.
         let n = unsafe { GetClassNameW(focus, &mut name) } as usize;
         format!("{:?} {}", focus.0, String::from_utf16_lossy(&name[..n.min(64)]))
     }
@@ -95,6 +100,8 @@ mod imp {
         use windows::core::{Interface, PWSTR};
         let wv = view.webview();
         let mut token = 0i64;
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             wv.cast::<ICoreWebView2_18>()?.add_LaunchingExternalUriScheme(
                 &LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, args| {
@@ -129,6 +136,8 @@ mod imp {
         let closed = move |refocus| UserEvent::Ui(UiCommand::Ext(ExtCmd::PopupClosed { generation, refocus }));
         let controller = view.controller();
         let mut token = 0i64;
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             let p = proxy.clone();
             controller.add_AcceleratorKeyPressed(

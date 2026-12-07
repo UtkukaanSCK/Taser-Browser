@@ -17,6 +17,8 @@ mod imp {
     fn report(wv: Option<ICoreWebView2>, tab: TabId, proxy: &Proxy) -> windows::core::Result<()> {
         let Some(wv) = wv.and_then(|w| w.cast::<ICoreWebView2_8>().ok()) else { return Ok(()) };
         let (mut playing, mut muted) = (BOOL(0), BOOL(0));
+        // SAFETY: UI thread (a handler calls it), owned interfaces, out
+        // parameters (module docs).
         unsafe {
             wv.IsDocumentPlayingAudio(&mut playing)?;
             wv.IsMuted(&mut muted)?;
@@ -29,6 +31,8 @@ mod imp {
     pub fn attach_audio(view: &WebView, tab: TabId, proxy: &Proxy) -> windows::core::Result<()> {
         let Ok(wv) = view.webview().cast::<ICoreWebView2_8>() else { return Ok(()) };
         let mut token = 0i64;
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             let p = proxy.clone();
             wv.add_IsDocumentPlayingAudioChanged(
@@ -47,6 +51,7 @@ mod imp {
     /// Mutes or unmutes the tab. False if this runtime cannot.
     pub fn set_muted(view: &WebView, muted: bool) -> bool {
         let Ok(wv) = view.webview().cast::<ICoreWebView2_8>() else { return false };
+        // SAFETY: UI thread, owned interfaces (module docs).
         unsafe { wv.SetIsMuted(muted).is_ok() }
     }
 }
