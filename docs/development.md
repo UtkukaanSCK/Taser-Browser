@@ -267,9 +267,10 @@ do not touch; the self-test build never makes them (the store is
 `webstore::fake`).
 
 If the servers cannot be started, the run stops before its first step with
-exit code 2 (the main window is already up and shows briefly) and `selftest.log` holds one `FAIL test-hosts-start` line with the
-reason; the workflow prints it, or the end of `profile/taser.log` when there is
-no `selftest.log`.
+exit code 2 (the main window is already up and shows briefly) and
+`selftest.log` holds one `FAIL test-hosts-start` line with the reason; the
+workflow prints it, or the end of `profile/taser.log` when there is no
+`selftest.log`.
 
 A step that needs a new name adds it to `SERVED` (or `HTTP_ONLY`) in
 `src/testhosts.rs`; a name that is not there does not resolve. `INFO test host
