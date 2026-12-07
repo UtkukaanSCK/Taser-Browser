@@ -34,7 +34,7 @@ use crate::site_info::SiteCmd;
 use crate::tabs::TabId;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tao::dpi::LogicalSize;
 use wry::WebViewExtWindows;
@@ -42,9 +42,139 @@ use wry::WebViewExtWindows;
 static FAILS: AtomicU32 = AtomicU32::new(0);
 static PASSES: AtomicU32 = AtomicU32::new(0);
 
-/// PASS lines of a complete, passing run. Fewer means a check was skipped
-/// (e.g. a script callback that never came). Update it with the checks.
+/// PASS lines of a complete, passing run of every suite. Fewer means a check
+/// was skipped (e.g. a script callback that never came). Update it, and the
+/// `checks` of the suite the new check is in, with the checks. A unit test
+/// keeps it the sum of the suites'.
 const EXPECTED_CHECKS: u32 = 782;
+
+/// The last step: it closes the last tab and ends a full run.
+const FINAL_STEP: u32 = 377;
+
+/// A run of consecutive steps that starts from a state of its own and can run
+/// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
+/// one tab and a window of 1200x800, with no overlay open (`policy` after
+/// step 211, which leaves a second tab with the print preview that its first
+/// step closes), and `enter` makes that state, with a page loaded, for a
+/// suite that does not follow the one before it. The workflow reads these
+/// lines with `sed` (one `Suite` per line, the format below, kept by a unit
+/// test): `docs/development.md` "Suites".
+#[derive(Debug)]
+struct Suite {
+    name: &'static str,
+    first: u32,
+    last: u32,
+    /// Whether `enter` builds the overlay (its host window and its page)
+    /// first. The steps of the suites without it never use it; in a full run
+    /// it is built, at the earliest, by step 147.
+    needs_overlay: bool,
+    /// PASS lines of the suite's steps in a passing run.
+    checks: u32,
+}
+
+/// In the order they run in a full run: together they cover steps 0 to
+/// `FINAL_STEP` once.
+const SUITES: &[Suite] = &[
+    Suite { name: "navigation", first: 0, last: 20, needs_overlay: false, checks: 40 },
+    Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 186 },
+    Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 89 },
+    Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
+    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 129 },
+    Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
+    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
+    Suite { name: "settings", first: 319, last: 377, needs_overlay: true, checks: 127 },
+];
+
+/// Not a step: puts the app in the state a suite starts from, before a suite
+/// that does not follow the one before it in the table (and is not the one at
+/// step 0, which starts from the start of the process).
+const ENTER: u32 = 10_000;
+/// Not a step: right after `ENTER`, waits (its gate) until that state is there.
+const SETTLED: u32 = 10_001;
+/// Not a step: ends a run whose last suite is not the final one (step
+/// `FINAL_STEP` ends the others itself).
+const FINISH: u32 = 10_002;
+/// The waits before them: the window settles after `enter`; the last
+/// callbacks of the final step come in before `finish_run` counts.
+const ENTER_DELAY: u64 = 1000;
+const SETTLED_DELAY: u64 = 300;
+const FINISH_DELAY: u64 = 1500;
+
+/// What one run does: the steps to ask for, each with the wait before it
+/// (ms), and the PASS lines it must end with.
+struct Plan {
+    items: Vec<(u32, u64)>,
+    expected: u32,
+    /// The suites of `XB_SELFTEST_SUITES`, or none for a full run.
+    chosen: Option<Vec<&'static str>>,
+}
+
+/// The suites `value` (the `XB_SELFTEST_SUITES` text: names, comma
+/// separated, no spaces) names, in the order of `SUITES`. No value is every
+/// suite. Anything else is an error: an empty value, a name that is not a
+/// suite (case counts), a name twice.
+fn parse_suites(value: Option<&str>) -> Result<Vec<&'static Suite>, String> {
+    let known = || SUITES.iter().map(|s| s.name).collect::<Vec<_>>().join(", ");
+    let Some(value) = value else { return Ok(SUITES.iter().collect()) };
+    let mut taken = [false; SUITES.len()];
+    for name in value.split(',') {
+        let Some(i) = SUITES.iter().position(|s| s.name == name) else {
+            let what = if name.is_empty() { "an empty name".to_string() } else { format!("{name:?}") };
+            return Err(format!("XB_SELFTEST_SUITES names {what}, which is not a suite (suites: {})", known()));
+        };
+        if std::mem::replace(&mut taken[i], true) {
+            return Err(format!("XB_SELFTEST_SUITES names {name:?} twice"));
+        }
+    }
+    Ok(SUITES.iter().zip(taken).filter(|(_, t)| *t).map(|(s, _)| s).collect())
+}
+
+/// The steps of `suites` (from `parse_suites`): a suite that does not follow
+/// the one before it in `SUITES` is entered first (so is the first of a run,
+/// unless it is the one at step 0, which checks the state of the start), and a
+/// run that does not end with the last suite is finished by hand. All suites
+/// make today's run, step by step.
+fn plan_for(suites: &[&'static Suite], chosen: bool) -> Plan {
+    let mut items = Vec::new();
+    let mut previous = None;
+    for suite in suites {
+        let at = SUITES.iter().position(|s| s.name == suite.name);
+        let follows = previous.is_some() && previous.map(|p| p + 1) == at;
+        if suite.first != 0 && !follows {
+            items.extend([(ENTER, ENTER_DELAY), (SETTLED, SETTLED_DELAY)]);
+        }
+        items.extend((suite.first..=suite.last).map(|n| (n, DELAYS[n as usize])));
+        previous = at;
+    }
+    if suites.last().is_none_or(|s| s.last != FINAL_STEP) {
+        items.push((FINISH, FINISH_DELAY));
+    }
+    Plan {
+        items,
+        expected: if suites.len() == SUITES.len() { EXPECTED_CHECKS } else { suites.iter().map(|s| s.checks).sum() },
+        chosen: chosen.then(|| suites.iter().map(|s| s.name).collect()),
+    }
+}
+
+static PLAN: std::sync::OnceLock<Plan> = std::sync::OnceLock::new();
+
+/// This run's plan: what `choose_suites` set, else the full run.
+fn plan() -> &'static Plan {
+    PLAN.get_or_init(|| plan_for(&parse_suites(None).unwrap_or_default(), false))
+}
+
+/// Reads `XB_SELFTEST_SUITES` (unset: every suite) once, before anything
+/// starts. An error is for `startup_failed`: the run must not start on a
+/// misspelt name and pass with fewer steps than its author thought.
+pub fn choose_suites() -> Result<(), String> {
+    let value = match std::env::var("XB_SELFTEST_SUITES") {
+        Ok(v) => Some(v),
+        Err(std::env::VarError::NotPresent) => None,
+        Err(std::env::VarError::NotUnicode(_)) => return Err("XB_SELFTEST_SUITES is not text".into()),
+    };
+    let suites = parse_suites(value.as_deref())?;
+    PLAN.set(plan_for(&suites, value.is_some())).map_err(|_| "the suites were chosen twice".to_string())
+}
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -526,13 +656,22 @@ fn exit_marker(app: &App) -> String {
 const HOME_STATUS_JS: &str =
     "'s=' + document.getElementById('s-status').textContent + ';v=' + document.getElementById('s-home').value";
 
-/// The test hosts could not be started, so the run stops before it begins:
-/// `selftest.log` says why (the workflow shows it), as the first and only
-/// line.
-pub fn test_hosts_failed(why: &str) {
+/// The run cannot start, so it stops before it begins: `selftest.log` says
+/// why (the workflow shows it), as the first and only line.
+fn startup_failed(name: &str, why: &str) {
     let _ = std::fs::create_dir_all(dir());
     let _ = std::fs::remove_file(dir().join("selftest.log"));
-    log(&format!("FAIL test-hosts-start -- {why}"));
+    log(&format!("FAIL {name} -- {why}"));
+}
+
+/// The test hosts could not be started.
+pub fn test_hosts_failed(why: &str) {
+    startup_failed("test-hosts-start", why);
+}
+
+/// `XB_SELFTEST_SUITES` (see `choose_suites`) is not a list of suites.
+pub fn suites_failed(why: &str) {
+    startup_failed("selftest-suites", why);
 }
 
 pub fn start(proxy: Proxy) {
@@ -543,10 +682,14 @@ pub fn start(proxy: Proxy) {
     LOG_START.get_or_init(std::time::Instant::now);
     let _ = std::fs::create_dir_all(dir());
     let _ = std::fs::remove_file(dir().join("selftest.log"));
+    let plan = plan();
+    if let Some(chosen) = &plan.chosen {
+        log(&format!("INFO suites chosen: {} (expecting {} checks)", chosen.join(","), plan.expected));
+    }
     std::thread::spawn(move || {
-        for (i, d) in DELAYS.iter().enumerate() {
-            std::thread::sleep(Duration::from_millis(*d));
-            if !drive(&proxy, i as u32) {
+        for (n, wait) in &plan.items {
+            std::thread::sleep(Duration::from_millis(*wait));
+            if !drive(&proxy, *n) {
                 return;
             }
         }
@@ -1299,6 +1442,8 @@ fn strip_settled(r: &str, width: f64) -> bool {
 /// The gate of step `n`: the event the step's first check expects.
 fn gate(n: u32) -> Option<Gate> {
     Some(match n {
+        // What `enter` did has happened.
+        SETTLED => Gate::app(entered),
         // The resize to 820 px (step 43) has reached the strip.
         44 => Gate::script(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, 820.0) }),
         // The click on a tab (step 44) was heard, and the resize to the
@@ -1316,6 +1461,10 @@ fn gate(n: u32) -> Option<Gate> {
         }),
         // The local page of step 212 has loaded.
         213 => Gate::app(|app| active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain"),
+        // The start-up reconcile is over and WebView2 has answered its
+        // re-adds: step 258 reads what it left (a suite that starts here is
+        // asked for ~3.5 s after the start, and the reconcile may not be done).
+        258 => Gate::app(|app| app.extensions.settled()),
         // The ad page of step 271 has loaded, for the popup's tabs.query.
         272 => Gate::app(|app| {
             let want = format!("http://127.0.0.1:{}/ext?n=9", recall("ext-port"));
@@ -1372,16 +1521,138 @@ fn gate_open(app: &App, n: u32) -> bool {
 
 /// The step (plus one) that ran last: one asked for twice runs once.
 static LAST_RUN: AtomicU32 = AtomicU32::new(0);
+/// How many `ENTER`s, and `SETTLED`s after them, have run: the same guard for
+/// the items that are not steps. A re-send after `ANSWER_MAX` leaves two
+/// copies in the event queue, and the second must not enter the suite again
+/// in the middle of its steps.
+static ENTERED: AtomicU32 = AtomicU32::new(0);
+static SETTLED_RUNS: AtomicU32 = AtomicU32::new(0);
+static FINISHED: AtomicBool = AtomicBool::new(false);
+/// Whether the `enter` that ran last built the overlay (`entered` waits for
+/// its page only then).
+static ENTERED_OVERLAY: AtomicBool = AtomicBool::new(false);
+
+/// The `k`th (counting from 0) `ENTER` of `items`: the `LAST_RUN` it is due
+/// at (the step before it, plus one; 0 at the start of the run) and the suite
+/// it enters. A copy of `ENTER` that is not due (an earlier one ran twice) is
+/// asked for when `LAST_RUN` is something else, or there is no such `ENTER`.
+fn enter_at(items: &[(u32, u64)], k: usize) -> Option<(u32, &'static Suite)> {
+    let at = items.iter().enumerate().filter(|(_, (n, _))| *n == ENTER).map(|(i, _)| i).nth(k)?;
+    let before = items[..at].iter().rev().map(|(n, _)| *n).find(|n| *n < ENTER).map_or(0, |n| n + 1);
+    let first = items[at..].iter().map(|(n, _)| *n).find(|n| *n < ENTER)?;
+    Some((before, SUITES.iter().find(|s| s.first == first)?))
+}
 
 pub fn step(app: &mut App, n: u32) {
+    if n >= ENTER {
+        // Not steps: no place among their numbers.
+        if n == ENTER {
+            let k = ENTERED.load(Ordering::SeqCst);
+            if let Some((due, suite)) = enter_at(&plan().items, k as usize)
+                && LAST_RUN.load(Ordering::SeqCst) == due
+            {
+                ENTERED.store(k + 1, Ordering::SeqCst);
+                ENTERED_OVERLAY.store(suite.needs_overlay, Ordering::SeqCst);
+                enter(app, suite);
+            }
+        } else if n == FINISH {
+            if !FINISHED.swap(true, Ordering::SeqCst) {
+                finish_run();
+                app.quit = true;
+            }
+        } else if !gate_open(app, n) {
+            return;
+        } else if SETTLED_RUNS.load(Ordering::SeqCst) < ENTERED.load(Ordering::SeqCst) {
+            SETTLED_RUNS.fetch_add(1, Ordering::SeqCst);
+            settled(app);
+        }
+        return ANSWER.store(RAN, Ordering::SeqCst);
+    }
     if LAST_RUN.load(Ordering::SeqCst) > n {
         return ANSWER.store(RAN, Ordering::SeqCst);
     }
     if gate_open(app, n) {
         LAST_RUN.store(n + 1, Ordering::SeqCst);
+        if let Some(suite) = SUITES.iter().find(|s| s.first == n) {
+            log(&format!(
+                "INFO suite {} begins at step {n} ({} PASS so far)",
+                suite.name,
+                PASSES.load(Ordering::Relaxed)
+            ));
+        }
         run(app, n);
         ANSWER.store(RAN, Ordering::SeqCst);
     }
+}
+
+/// The state a suite starts from when it does not follow the one before it
+/// in the run: one tab with a web page (example.net) loaded, a window of
+/// 1200x800 that is neither minimized nor maximized, no overlay open, launches
+/// going to the recorder, nothing else asked or pretended. A suite that
+/// `needs_overlay` also has the overlay built and its page loaded (the steps
+/// send it scripts at once; before its first page loads they are lost).
+///
+/// A full run is in this state where each suite starts, with these
+/// differences: `policy` starts with a second tab (its first step closes it),
+/// a suite entered with the overlay has it built before its steps (the full
+/// run builds it at step 147 at the earliest), and an overlay built by an
+/// earlier suite of the same run stays built for a suite that does not need
+/// one. The first part is here, the rest waits in `settled`.
+fn enter(app: &mut App, suite: &Suite) {
+    log(&format!(
+        "INFO entering suite {}: one tab, 1200x800{}",
+        suite.name,
+        if suite.needs_overlay { ", the overlay built" } else { "" }
+    ));
+    crate::overlay::close(app);
+    app.foreground = None;
+    crate::update::page::override_elevated(None);
+    LAUNCHED.lock().unwrap().clear();
+    app.policy.launch.set_launcher(record_launch);
+    close_extra_tabs(app);
+    app.window.set_minimized(false);
+    app.window.set_maximized(false);
+    app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+    app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.net/".into())));
+    if suite.needs_overlay {
+        // Builds the overlay and loads its page.
+        crate::menu::toggle(app);
+    }
+}
+
+/// What `enter` waited for is there: closes the overlay (it stays built).
+fn settled(app: &mut App) {
+    crate::overlay::close(app);
+    app.focus_after_switch();
+}
+
+/// `enter`'s state: the page is loaded, the window has its size, and the
+/// overlay's page is, if `enter` built the overlay.
+fn entered(app: &App) -> bool {
+    let (w, h) = logical_size(app);
+    let loading = app.tabs.active().and_then(|id| app.tabs.get(id)).is_none_or(|t| t.loading);
+    active_url(app).starts_with("https://example.net/")
+        && !loading
+        && (w - 1200.0).abs() <= 1.0
+        && (h - 800.0).abs() <= 1.0
+        && (!ENTERED_OVERLAY.load(Ordering::SeqCst) || app.overlay.is_ready())
+}
+
+/// The end of every run: what the test hosts answered, their keys removed,
+/// the count of PASS lines against what the suites run add up to, and the
+/// line the workflow reads.
+fn finish_run() {
+    log_test_host_requests();
+    crate::testhosts::finish();
+    let (passes, expected) = (PASSES.load(Ordering::Relaxed), plan().expected);
+    if passes != expected {
+        check(
+            "all-expected-checks-ran",
+            false,
+            format!("{passes} PASS, want {expected} (a check failed, never ran, or was added)"),
+        );
+    }
+    log(&format!("DONE failures={} checks={passes}", FAILS.load(Ordering::Relaxed)));
 }
 
 fn run(app: &mut App, n: u32) {
@@ -2667,11 +2938,13 @@ fn run(app: &mut App, n: u32) {
                 !app.quit && app.tabs.active() == Some(recall("ap") as TabId) && only_active_visible(app),
                 format!("quit {} active {:?}", app.quit, app.tabs.active()),
             );
+            // The strip's, the tabs' and, once it is built, the overlay's.
             let hosts = host_windows(app);
+            let overlay = usize::from(app.overlay.view().is_some());
             check(
                 "window-close-leaves-no-stray-host-window",
-                hosts == app.views.len() + 1,
-                format!("{hosts} child windows, {} views + UI", app.views.len()),
+                hosts == app.views.len() + 1 + overlay,
+                format!("{hosts} child windows, {} views + UI + {overlay} overlay", app.views.len()),
             );
             app.handle(UserEvent::Ui(UiCommand::Navigate("http://xb.ui/index.html".into())));
         }
@@ -4410,6 +4683,15 @@ fn run(app: &mut App, n: u32) {
                 format!("{pages} pages (were {was}), mode {:?}", app.overlay.mode),
             );
             page_js(app, "document.cookie = 'xbtest=1; max-age=3600; path=/'");
+            let planted = app.closed.len() == 0;
+            if planted {
+                // A suite that starts at step 145 has closed no page yet. The
+                // check at 162 then only proves that the list is emptied, not
+                // that a page the user closed is forgotten: the log says so.
+                log("INFO step 161: no page was closed before it, so one closed tab is planted");
+                app.closed.push("https://example.com/?closed=1", 0);
+            }
+            remember("closed-planted", i64::from(planted));
             remember("closed-before-delete", app.closed.len() as i64);
             overlay_js(
                 app,
@@ -4428,7 +4710,11 @@ fn run(app: &mut App, n: u32) {
             check(
                 "history-delete-all-forgets-closed-tabs",
                 was > 0 && app.closed.len() == 0,
-                format!("{} closed tabs remembered (were {was})", app.closed.len()),
+                format!(
+                    "{} closed tabs remembered (were {was}{})",
+                    app.closed.len(),
+                    if recall("closed-planted") == 1 { ", the one planted by step 161" } else { "" }
+                ),
             );
             page_eval(app, "clear-data-cookie-set-first", "document.cookie", |r| {
                 check("clear-data-cookie-set-first", r.contains("xbtest=1"), &r);
@@ -5281,8 +5567,11 @@ fn run(app: &mut App, n: u32) {
         // ever started here: launches go to a recorder.
         212 => {
             // The menu block opened a second tab (Ctrl+T, the print preview
-            // is up in it): back to one tab.
-            app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+            // is up in it): back to one tab. (Not when the suite starts here:
+            // the last tab closing would quit.)
+            if app.tabs.len() > 1 {
+                app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+            }
             LAUNCHED.lock().unwrap().clear();
             app.policy.launch.set_launcher(record_launch);
             // Served from this process: WebView2 moves a public http address
@@ -6375,6 +6664,7 @@ fn run(app: &mut App, n: u32) {
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::Popup(EXT_ID.into()));
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::OpenPopup);
             remember("ext-launches-refused", i64::from(crate::native::POPUP_LAUNCHES_REFUSED.load(Ordering::Relaxed)));
+            remember("ext-launched", launched().len() as i64);
             if let Some(v) = crate::popup::view(app) {
                 let _ = v.evaluate_script(EXT_FRAME_ADD_JS);
             }
@@ -6411,7 +6701,7 @@ fn run(app: &mut App, n: u32) {
             let open = crate::popup::view(app).is_some();
             check(
                 "ext-popup-frame-launch-refused",
-                open && !waits && app.overlay.mode == Mode::Hidden && launched().len() == 1,
+                open && !waits && app.overlay.mode == Mode::Hidden && launched().len() as i64 == recall("ext-launched"),
                 format!(
                     "refused {refused}, waits {waits}, mode {:?}, launched {:?}, popup open {open}",
                     app.overlay.mode,
@@ -8209,17 +8499,7 @@ fn run(app: &mut App, n: u32) {
             check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("last-tab-close-quits", app.quit, "app still running");
-            log_test_host_requests();
-            crate::testhosts::finish();
-            let passes = PASSES.load(Ordering::Relaxed);
-            if passes != EXPECTED_CHECKS {
-                check(
-                    "all-expected-checks-ran",
-                    false,
-                    format!("{passes} PASS, want {EXPECTED_CHECKS} (a check failed, never ran, or was added)"),
-                );
-            }
-            log(&format!("DONE failures={} checks={passes}", FAILS.load(Ordering::Relaxed)));
+            finish_run();
         }
         _ => {}
     }
@@ -9262,3 +9542,139 @@ for (let i = 0; i < n; i++) d.setUint8(44 + i, 128);
 const a = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
 a.play().then(() => { window.__ap = 'played'; }, (e) => { window.__ap = e.name; });
 </script>"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(suites: &[&Suite]) -> Vec<&'static str> {
+        suites.iter().map(|s| s.name).collect()
+    }
+
+    fn steps(plan: &Plan) -> Vec<u32> {
+        plan.items.iter().map(|(n, _)| *n).collect()
+    }
+
+    #[test]
+    fn suites_cover_every_step_once_in_order() {
+        assert_eq!(DELAYS.len() as u32, FINAL_STEP + 1);
+        assert_eq!(SUITES[0].first, 0);
+        assert_eq!(SUITES.last().map(|s| s.last), Some(FINAL_STEP));
+        for pair in SUITES.windows(2) {
+            assert_eq!(pair[0].last + 1, pair[1].first, "{} then {}", pair[0].name, pair[1].name);
+        }
+        for s in SUITES {
+            assert!(s.first <= s.last, "{}", s.name);
+            assert!(s.name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'), "{}", s.name);
+        }
+    }
+
+    /// The three are sent as steps but are not: they must not be a step
+    /// number, nor each other (`step` tells them apart by value).
+    #[test]
+    fn the_items_that_are_not_steps_have_numbers_of_their_own() {
+        const {
+            assert!(ENTER > FINAL_STEP);
+            assert!(ENTER != SETTLED && SETTLED != FINISH && ENTER != FINISH);
+            // `step` tests `n >= ENTER` first.
+            assert!(ENTER < SETTLED && SETTLED < FINISH);
+        }
+        // `settled` is asked for until its gate opens.
+        assert!(gate(SETTLED).is_some());
+        assert!(gate(ENTER).is_none() && gate(FINISH).is_none());
+        // The start-up reconcile is waited for, not guessed with a delay.
+        assert!(gate(SUITES.iter().find(|s| s.name == "extensions").unwrap().first).is_some());
+    }
+
+    #[test]
+    fn only_the_suites_that_use_the_overlay_have_it_built() {
+        let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
+        assert_eq!(with, ["overlay", "policy", "extensions", "settings"]);
+    }
+
+    /// An `ENTER` is due once, after the step before it: a copy of it that
+    /// the clock thread sent again after `ANSWER_MAX` finds `LAST_RUN` or the
+    /// count of `ENTER`s moved on and does not enter the suite again.
+    #[test]
+    fn an_enter_is_due_after_the_step_before_it() {
+        let plan = plan_for(&parse_suites(Some("tabs,overlay,settings")).unwrap(), true);
+        let at = |k| enter_at(&plan.items, k).map(|(due, s)| (due, s.name));
+        assert_eq!(at(0), Some((0, "tabs")));
+        assert_eq!(at(1), Some((88, "overlay")));
+        assert_eq!(at(2), Some((212, "settings")));
+        assert_eq!(at(3), None);
+        // Nothing to enter in a run from step 0.
+        assert!(enter_at(&plan_for(&parse_suites(None).unwrap(), false).items, 0).is_none());
+    }
+
+    #[test]
+    fn suite_checks_add_up_to_the_expected_checks() {
+        assert_eq!(SUITES.iter().map(|s| s.checks).sum::<u32>(), EXPECTED_CHECKS);
+    }
+
+    /// The workflow finds the suites and their counts with `sed` on these lines.
+    #[test]
+    fn each_suite_is_one_line_the_workflow_can_read() {
+        let source = include_str!("selftest.rs");
+        for s in SUITES {
+            let line = format!(
+                "    Suite {{ name: \"{}\", first: {}, last: {}, needs_overlay: {}, checks: {} }},",
+                s.name, s.first, s.last, s.needs_overlay, s.checks
+            );
+            assert_eq!(source.lines().filter(|l| *l == line).count(), 1, "{line}");
+        }
+    }
+
+    #[test]
+    fn no_choice_is_today_s_run() {
+        let plan = plan_for(&parse_suites(None).unwrap(), false);
+        assert_eq!(steps(&plan), (0..=FINAL_STEP).collect::<Vec<_>>());
+        assert!(plan.items.iter().all(|(n, wait)| *wait == DELAYS[*n as usize]));
+        assert_eq!((plan.expected, plan.chosen), (EXPECTED_CHECKS, None));
+    }
+
+    #[test]
+    fn suites_that_follow_each_other_run_as_one() {
+        let chosen = parse_suites(Some("tabs,page-tools")).unwrap();
+        let plan = plan_for(&chosen, true);
+        // Entered once, not between them; the run is not at the last step, so it is finished.
+        assert_eq!(steps(&plan), [ENTER, SETTLED].into_iter().chain(21..=136).chain([FINISH]).collect::<Vec<_>>());
+        assert_eq!(plan.expected, SUITES[1].checks + SUITES[2].checks);
+        assert_eq!(plan.chosen, Some(vec!["tabs", "page-tools"]));
+    }
+
+    #[test]
+    fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
+        let plan = plan_for(&parse_suites(Some("settings,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(319..=FINAL_STEP).collect();
+        assert_eq!(steps(&plan), want);
+        assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
+    }
+
+    #[test]
+    fn one_suite_alone_is_entered_unless_it_starts_at_step_0() {
+        for s in SUITES {
+            let plan = plan_for(&parse_suites(Some(s.name)).unwrap(), true);
+            let entered = s.first != 0;
+            let (before, after) = (2 * u32::from(entered), u32::from(s.last != FINAL_STEP));
+            assert_eq!(steps(&plan).len() as u32, before + s.last - s.first + 1 + after, "{}", s.name);
+            assert_eq!(steps(&plan)[before as usize], s.first, "{}", s.name);
+            assert_eq!(steps(&plan)[0] == ENTER, entered, "{}", s.name);
+            assert_eq!(plan.expected, s.checks, "{}", s.name);
+        }
+    }
+
+    #[test]
+    fn the_names_are_checked_strictly() {
+        for bad in
+            ["", "tab", "Tabs", "tabs,", ",tabs", "tabs, page-tools", " tabs", "tabs;page-tools", "all", "tabs,tabs"]
+        {
+            assert!(parse_suites(Some(bad)).is_err(), "{bad:?} was accepted");
+        }
+        let err = parse_suites(Some("tabs,nope")).unwrap_err();
+        assert!(err.contains("\"nope\"") && err.contains("navigation, tabs, page-tools"), "{err}");
+        assert!(parse_suites(Some("tabs,tabs")).unwrap_err().contains("twice"));
+        let all = SUITES.iter().map(|s| s.name).collect::<Vec<_>>().join(",");
+        assert_eq!(names(&parse_suites(Some(&all)).unwrap()), names(&parse_suites(None).unwrap()));
+    }
+}

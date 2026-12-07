@@ -223,6 +223,12 @@ impl Overlay {
     pub fn view(&self) -> Option<&WebView> {
         self.view.as_ref()
     }
+
+    /// The overlay's page has loaded (it said `ov-ready`).
+    #[cfg(feature = "selftest")]
+    pub fn is_ready(&self) -> bool {
+        self.view.is_some() && self.ready
+    }
 }
 
 #[derive(Serialize)]
