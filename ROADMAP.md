@@ -144,7 +144,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - A user can open a private window and search open tabs from the keyboard.
 
 **Candidate work:**
-- [ ] Keep bookmark folders on import and export.
+- [x] Keep bookmark folders on import and export.
 - [ ] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
 - [ ] Tab search from the address bar.
 - [ ] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
