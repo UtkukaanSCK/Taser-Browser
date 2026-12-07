@@ -236,7 +236,7 @@ sum of the `checks`, which a unit test keeps.
 | `overlay` | 145-211 | suggestions, history, bookmarks, the main menu, the settings page, downloads, Print | 129 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
-| `settings` | 319-377 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update, then the last tab closes | 127 | +87 s |
+| `settings` | 319-377 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update, then the last tab closes | 128 | +87 s |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
