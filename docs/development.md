@@ -219,8 +219,8 @@ keeps.
 | Suite | Steps | Covers | Checks | Last log line at |
 | --- | --- | --- | --- | --- |
 | `navigation` | 0-20 | the first tab, the "+" button, address bar, back and forward, `pushState`, blocked schemes, content IPC, popups, `target=_blank`, tab cycling, resize, search, stop, closing | 40 | +31 s |
-| `tabs` | 21-87 | the strip's facts, CSP, reload, address focus, shortcuts, `window.open`, hostile titles, 30 tabs at three widths, maximize and minimize, popups, renderer crashes, dragging, audio | 186 | +105 s |
-| `page-tools` | 88-136 | zoom, F11 and element full screen, the find bar | 89 | +78 s |
+| `tabs` | 21-87 | the strip's facts, CSP, reload, address focus, shortcuts, `window.open`, hostile titles, 30 tabs at three widths, maximize and minimize, popups, renderer crashes, dragging, audio | 186 | +108 s |
+| `page-tools` | 88-136 | zoom, F11 and element full screen, the find bar | 89 | +79 s |
 | `session` | 137-144 | the saved session and window, the single-instance IPC, restoring tabs, a real second start | 38 | +20 s |
 | `overlay` | 145-211 | suggestions, history, bookmarks, the main menu, the settings page, downloads, Print | 129 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
@@ -228,7 +228,8 @@ keeps.
 | `settings` | 319-377 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update, then the last tab closes | 127 | +87 s |
 
 The times are when the log's last line came in a run of each suite alone on a
-hosted runner (the whole self-test's: +563 s). A suite that is entered (below)
+hosted runner, the same to within a second in two runs (the whole self-test's:
++561 and +563 s). A suite that is entered (below)
 starts its first step about 2.3 to 2.9 s in.
 
 `XB_SELFTEST_SUITES` runs just some, as a comma-separated list with no
@@ -407,20 +408,20 @@ parallel (`fail-fast: false`, so one failure does not hide the others). A push
 to `master` and a manual run have one job, `Self-test (all)`, the whole
 self-test with `XB_SELFTEST_SUITES` unset. Every job builds its own binary:
 the self-test build is never distributed, and an artifact would be a way to
-get it. The hosted runners cost nothing for this public repository, so
-eight builds instead of one are not a cost; they are why a pull request's
-time is the build plus the longest suite, not the sum. Measured on the first
-pull request run of all eight: the whole run 5 min 3 s from the first job
-starting to the last ending, the jobs 3 min 16 s (`navigation`) to 4 min 54 s
-(`extensions`), against 12 min 4 s for the whole self-test in one job (the
-log's last line at +563 s). The suites alone passed what the full run passed,
-suite by suite: the `PASS` count at each `INFO suite ... begins` line of the
-full run is the sum of the suites before it.
+get it. Hosted runners are free for a public repository, and the eight builds
+are why a pull request's time is the build plus the longest suite, not the sum. Measured on two pull
+request runs with all eight green: 5 min 7 s and 5 min 12 s from the first job
+starting to the last ending, the jobs 2 min 55 s (`session`) to 5 min 5 s
+(`tabs`), against 11 min 41 s and 12 min 4 s for the whole self-test in one
+job. The counts agree: the `PASS` count at each `INFO suite ... begins` line
+of the full run is the sum of the `checks` of the suites before it.
 
 **Not required yet.** The job is not among the required checks. It becomes
 one after three green runs in a row on `master`, the roadmap's bar; a
-maintainer then adds it to the ruleset. Until then a red run is a reason to
-read its log, not to block a merge. Mapping the test hosts to a local server ("Test hosts" above) was not needed
+maintainer then adds it to the ruleset (the jobs' names, `Self-test (<suite>)`
+on a pull request and `Self-test (all)` on `master`; a new suite is a new
+name). Until then a red run is a reason to read its log, not to block a merge.
+Mapping the test hosts to a local server ("Test hosts" above) was not needed
 for a hosted runner to work (the network was fine); it was done for the
 roadmap's "no request to a live host". Splitting the self-test into suites
 ("Suites" above) was done for a faster pull request.
