@@ -102,6 +102,24 @@ jobs:
         run: |
           cargo build --release --locked --features selftest
           ls -l target/release/taser.exe
+      # A name that is not a suite must stop the run before any window, with
+      # exit code 2 and the reason in selftest.log, not pass with fewer steps.
+      - name: A misspelt suite stops the run
+        shell: pwsh
+        env:
+          XB_SELFTEST_DIR: ${{ runner.temp }}\selftest-bad
+          XB_SELFTEST_SUITES: tabs,nope
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:XB_SELFTEST_DIR | Out-Null
+          $p = Start-Process -FilePath "$PWD\target\release\taser.exe" -PassThru
+          if (-not $p.WaitForExit(60 * 1000)) {
+            taskkill /T /F /PID $p.Id
+            throw 'the run with a misspelt suite did not stop'
+          }
+          if ($p.ExitCode -ne 2) { throw "exit code $($p.ExitCode), want 2" }
+          $log = Get-Content -Raw "$env:XB_SELFTEST_DIR\selftest.log"
+          $log
+          if ($log -notmatch 'FAIL selftest-suites -- .*"nope"') { throw 'selftest.log does not name the suite' }
       - name: Run the self-test
         shell: pwsh
         env:

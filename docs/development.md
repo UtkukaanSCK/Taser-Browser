@@ -391,8 +391,9 @@ to wait: the state was there when the step was asked.
 job in `ci.yml`: it runs on pushes to `master`, on pull requests and by
 hand, and keeps a slow or failing run away from the "CI" checks. A job runs on
 `windows-latest`: it installs the toolchain `rust-toolchain.toml` names,
-registers the `mailto` handler, builds with `--features selftest`, runs
-`taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and fails unless
+registers the `mailto` handler, builds with `--features selftest`, checks that
+a misspelt suite name stops the run (exit code 2, the reason in a log of its
+own), runs `taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and fails unless
 the last line of `selftest.log` ends `DONE failures=0 checks=<n>`, with `<n>`
 read from `src/selftest.rs`: `EXPECTED_CHECKS`, or the `checks` of the job's
 suite. `selftest.log`, the screenshots and Taser's own `taser.log` are kept for
