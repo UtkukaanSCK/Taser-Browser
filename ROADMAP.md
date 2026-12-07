@@ -87,7 +87,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 
 **Candidate work:**
 - [ ] Replace fixed sleeps in `src/selftest.rs` with waits on the event the step expects.
-- [ ] Map test hosts to a local server with `--host-resolver-rules`, as the v0.3 design spike did.
+- [x] Map test hosts to a local server with `--host-resolver-rules`, as the v0.3 design spike did.
 - [ ] Split the self-test into suites (tabs, overlay, extensions, settings) so CI can run the fast ones.
 - [x] Find out whether a hosted Windows runner can show the WebView2 windows the self-test needs (to investigate).
 

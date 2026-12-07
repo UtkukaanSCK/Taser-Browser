@@ -35,6 +35,8 @@ mod site_info;
 mod store;
 mod strip;
 mod tabs;
+#[cfg(feature = "selftest")]
+mod testhosts;
 mod timing;
 mod ui;
 mod update;
@@ -54,6 +56,9 @@ fn main() {
     let dir = store::data_dir();
     log::init(dir.as_deref());
     log::install_panic_hook();
+    // A panic removes the test hosts' keys too.
+    #[cfg(feature = "selftest")]
+    testhosts::install_panic_hook();
     // For the manual checklist: a forced panic before any window, whose line
     // (with the address hidden) must land in the self-test profile's log.
     #[cfg(feature = "selftest")]
@@ -78,6 +83,8 @@ fn main() {
     }
     if let Err(e) = run(dir.as_deref(), arg.as_deref()) {
         log!("{e}");
+        #[cfg(feature = "selftest")]
+        testhosts::finish();
         if !timing::quit_when_ready() {
             native::fatal(&startup_error_message(&e));
         }
@@ -239,6 +246,9 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             },
             Event::MainEventsCleared => app.flush(),
             Event::LoopDestroyed => {
+                // However the run ended, the keys do not stay.
+                #[cfg(feature = "selftest")]
+                testhosts::finish();
                 if let Some(message) = app.fatal.take() {
                     app.window.set_visible(false);
                     if !timing::quit_when_ready() {

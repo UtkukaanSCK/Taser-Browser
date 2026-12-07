@@ -51,9 +51,12 @@ cargo deny check        # cargo install cargo-deny --locked
 cargo clippy --workspace --all-targets
 cargo clippy --workspace --all-targets --features selftest
 cargo test --workspace
+cargo test --workspace --features selftest   # the self-test's own unit tests
 ```
 
-`--workspace` takes Setup along. Setup's unit tests write and remove a key of
+`--workspace` takes Setup along. The last line adds the unit tests of the
+self-test build (the test hosts' servers, asked by `curl.exe`, and the keys
+they keep in the user's key store); CI runs it too. Setup's unit tests write and remove a key of
 their own under `HKCU\Software` and a shortcut under `%TEMP%`. GitHub
 Actions (`.github/workflows/ci.yml`) runs the same lint and tests on Windows
 for every push, fails on unformatted Rust (`rustfmt.toml`) or a file
@@ -155,8 +158,9 @@ target/setup-st/debug/taser-setup.exe --quiet --engine=google
 Drives the real app (tabs, navigation, history, blocked schemes, content-IPC
 rejection, popups, resize, shortcuts, tab-switch timing) and writes
 `selftest.log` plus screenshots to `XB_SELFTEST_DIR` (default: current dir).
-Needs network access (example.com, duckduckgo.com). It runs in an elevated
-terminal too: an elevated Taser offers no "Update", so the self-test build
+Needs no network: the real names its steps open (example.com,
+duckduckgo.com and the others) are served by the run itself (see "Test hosts"
+below). It runs in an elevated terminal too: an elevated Taser offers no "Update", so the self-test build
 answers "not elevated" to the update steps (and step 369 checks that the
 page hides "Update" exactly when the real session is not known to be
 not elevated).
@@ -198,6 +202,79 @@ packages signed only by their own developer key (`crx::Policy::SelfSigned`),
 so it can install and update test extensions. That makes it unsafe as a
 browser: **a `--features selftest` build is for testing only and is never
 distributed.** A normal build has neither the fake nor that policy.
+
+#### Test hosts
+
+The steps open real names: example.com, example.org, example.net,
+duckduckgo.com, www.google.com, www.bing.com, httpbin.org and
+www.msftconnecttest.com. A self-test build maps them, inside the browser, to
+servers of its own process (`src/testhosts.rs`), so no step's page comes from
+a live host. This is Chromium's `--host-resolver-rules`, as the v0.3 design
+spike used it (`docs/v0.3-design.md`), with `--ignore-certificate-errors-spki-list`
+beside it. `ui::build` adds both to the WebView2 environment's arguments in a
+self-test build only; the release build's arguments are `ui::BROWSER_ARGS`
+alone. The UI webview creates the one environment that content tabs, the
+overlay, popups and extension pages reuse (one browser process per user data
+folder), so those arguments reach all of them. The servers are bound before
+that webview is made, because the arguments name their ports.
+
+| Rule | Goes to |
+| --- | --- |
+| a listed name, port 80 | the plain http server |
+| a listed name, port 443 | the TLS server whose certificate the browser trusts |
+| `www.msftconnecttest.com`, port 443 | a TLS server whose certificate nobody trusts |
+| every other name (`MAP * ~NOTFOUND`) | nothing: the name does not resolve. Loopback is excluded, for the self-test's other servers |
+
+The port is part of a rule, which is how the `http://` and `https://` forms of
+one name reach different servers. A page says whose it is: its `<html>` has
+`data-xb-test-host`, and example.com, example.org and example.net answer with
+the title "Example Domain". `/delay/<seconds>` waits that long (10 at most),
+as httpbin.org does for the step that needs a slow load. Everything else is a
+small page; `/favicon.ico` is a 404.
+
+The TLS server uses Windows' SChannel (`src/testhosts/tls.rs`), since the
+project takes no TLS crate. At start-up it makes two P-256 keys with
+self-signed certificates; the browser is told to trust the public key of the
+first and no other. The second is "a certificate nobody trusts": the HTTPS-only
+steps need www.msftconnecttest.com's https to fail, as the real one does (it
+answers with another name's certificate), while its http answers. SChannel
+does not find an unnamed key held only in memory, so the keys are saved in
+the user's key store under `TaserSelftest-<process id>-<name>`, not exportable,
+and removed at the end of the run (step 377), by a failed start and by a
+panic. The process id keeps a unit test that runs during a self-test (or two
+self-tests) from overwriting and deleting each other's keys. A run that is
+killed leaves two small files; the next start removes the keys of processes
+that have ended, and none of a running one. A key whose process id has been
+reused by another process stays until that one ends. The credential SChannel
+holds lives as long as the process (each server's thread keeps it), not only
+until the key is deleted. The certificates are in no certificate store.
+
+Each server serves at most 128 connections at once (the next ones are closed
+unanswered, and `INFO test host connections refused at the limit` in the log
+counts them), and a connection has 10 seconds to finish its handshake and send
+its request and 10 more to take the answer, besides the delay a `/delay/`
+page asks for.
+
+A step that opens a name no rule lists sees it fail, and the run stays off the
+live hosts within limits: step 6 fetches www.iana.org, a real host no step
+needs, and step 7's `live-host-is-unreachable` must see the fetch fail (it
+waits for the fetch to settle). The rules are the browser's own, so they cover
+the WebView2 browser the run starts and nothing else. A literal IP address
+needs no name and is not covered (no step opens one). A proxy would resolve
+names itself, so the browser is started with `--no-proxy-server`. Taser's own
+requests (the update check, the Web Store) go through WinHTTP, which the rules
+do not touch; the self-test build never makes them (the store is
+`webstore::fake`).
+
+If the servers cannot be started, the run stops before its first step with
+exit code 2 (the main window is already up and shows briefly) and
+`selftest.log` holds one `FAIL test-hosts-start` line with the reason; the
+workflow prints it, or the end of `profile/taser.log` when there is no
+`selftest.log`.
+
+A step that needs a new name adds it to `SERVED` (or `HTTP_ONLY`) in
+`src/testhosts.rs`; a name that is not there does not resolve. `INFO test host
+requests` in the log's last lines counts what each server answered.
 
 ### The self-test on a hosted runner
 
@@ -265,10 +342,10 @@ line at +564 to +568 s), the whole job 11 min 55 s to 12 min 43 s.
 **Not required yet.** The job is not among the required checks. It becomes
 one after three green runs in a row on `master`, the roadmap's bar; a
 maintainer then adds it to the ruleset. Until then a red run is a reason to
-read its log, not to block a merge. Mapping test hosts to a local server and
-splitting the self-test into suites are not needed for a hosted runner to
-work (the network was fine); they stay for the roadmap's "no request to a
-live host" and for a faster run.
+read its log, not to block a merge. Mapping the test hosts to a local server ("Test hosts" above) was not needed
+for a hosted runner to work (the network was fine); it was done for the
+roadmap's "no request to a live host". Splitting the self-test into suites
+stays for a faster run.
 
 ### Startup timing
 
@@ -424,6 +501,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
 | `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
+| `src/testhosts.rs`, `src/testhosts/tls.rs` | the self-test's test hosts: the browser arguments that map them, the http server, the TLS server on SChannel (`--features selftest` only) |
 | `ui/` | UI strip (HTML, vanilla JS, Tailwind source + build) |
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |

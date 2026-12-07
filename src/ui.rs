@@ -181,6 +181,27 @@ fn ui_builder<'a>(
     builder
 }
 
+/// `BROWSER_ARGS`, and in a self-test build the arguments that map the test
+/// hosts to servers of this process (`testhosts`). A run that cannot map
+/// them stops: it would reach live hosts.
+#[cfg(not(feature = "selftest"))]
+fn browser_args() -> &'static str {
+    BROWSER_ARGS
+}
+
+#[cfg(feature = "selftest")]
+fn browser_args() -> String {
+    match crate::testhosts::browser_args() {
+        Ok(hosts) => format!("{BROWSER_ARGS} {hosts}"),
+        Err(e) => {
+            log!("{e}");
+            crate::selftest::test_hosts_failed(&e);
+            crate::testhosts::finish();
+            std::process::exit(2)
+        }
+    }
+}
+
 pub fn build(
     window: &Window,
     context: &mut WebContext,
@@ -195,7 +216,7 @@ pub fn build(
         // This builder creates the environment (content tabs reuse it), so
         // its arguments are the ones every webview runs with. Extensions are
         // an environment option too; only the content profile gets any.
-        builder.with_additional_browser_args(BROWSER_ARGS).with_browser_extensions_enabled(true)
+        builder.with_additional_browser_args(browser_args()).with_browser_extensions_enabled(true)
     };
     builder.build_as_child(window)
 }

@@ -14,8 +14,8 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
 ## Structure
 
 - `DELAYS: &[u64]` — one entry per step, the wait *before* that step, with a
-  `// N description` comment. Network steps get ~2.5–3.5 s, local ones
-  300–800 ms.
+  `// N description` comment. Steps that load a page get ~2.5–3.5 s, UI-only
+  ones 300–800 ms.
 - `pub fn step(app, n)` asks `gate(n)` and then runs `run(app, n)`, a big
   `match n { ... }`. A step usually checks the result of the previous step's
   action, then starts the next action.
@@ -26,6 +26,12 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
   that changes by itself (a resize, a page load, a local server being
   asked), not a longer `DELAYS` entry: a fixed wait only fits one
   machine's speed, and CI runners are slow and uneven.
+- Test hosts: example.com, duckduckgo.com and the other real names the steps
+  open are mapped to servers of the process (`src/testhosts.rs`), and every
+  other name does not resolve, so a step never reaches a live host. A step
+  that needs a new name adds it to `SERVED` there (a name not listed fails
+  to load, as it would offline); `docs/development.md` "Test hosts" has the
+  rules. Do not weaken the mapping to make a step pass.
 - The local servers (`serve_*`) serve each connection on its own thread
   (`serve_each`): WebView2 opens spare connections it sends nothing on.
 - A session's elevation: `update::page::override_elevated` makes the update
@@ -50,7 +56,7 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
    native dialogs; things that need a human go to
    `docs/v0.*-manual-checklist.md` instead.
 5. Type-check with `cargo clippy --target x86_64-pc-windows-msvc --all-targets --features selftest`
-   (see `xb-verify`). The run itself needs Windows + network; if you could not
-   run it, say so.
+   (see `xb-verify`). The run itself needs Windows (no network); if you could not
+   run it, say so. On a pull request the "Self-test" workflow runs it.
 6. In the commit message name the new steps and the new count, e.g.
    "New steps 315-318: … EXPECTED_CHECKS 697."
