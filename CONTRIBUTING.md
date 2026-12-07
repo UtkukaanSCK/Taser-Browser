@@ -52,8 +52,9 @@ otherwise. To make `git blame` skip the one big formatting commit, run
 Run them before you open a pull request.
 
 CI runs the in-app self-test too, in a workflow of its own
-(`.github/workflows/selftest.yml`, about twelve minutes, on every pull request
-and push to `master`). It is not a required check yet, so a red run does not
+(`.github/workflows/selftest.yml`: on a pull request one job per suite, in
+parallel, about five minutes; on a push to `master` the whole self-test in one
+job, about twelve). It is not a required check yet, so a red run does not
 block a merge, but read it: its log is kept on the run's page for a week
 (docs/development.md "The self-test on a hosted runner"). Run it on your
 Windows PC too when your change touches behaviour, and say in the pull
@@ -64,8 +65,9 @@ XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
 # the last line of selftest.log ends with: DONE failures=0 checks=<n>
 ```
 
-If you add or remove self-test checks, update `EXPECTED_CHECKS` in
-`src/selftest.rs`. A `--features selftest` build is for testing only and is
+To run one suite, set `XB_SELFTEST_SUITES=<name>` (docs/development.md
+"Suites"). If you add or remove self-test checks, update `EXPECTED_CHECKS` and
+the `checks` of their suite in `src/selftest.rs`. A `--features selftest` build is for testing only and is
 never distributed. See [docs/development.md](docs/development.md#checks).
 
 ## Generated files

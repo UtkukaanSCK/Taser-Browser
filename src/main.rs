@@ -67,6 +67,14 @@ fn main() {
     }
     // The first argument: an address to open (as typed in the address bar).
     let arg = std::env::args_os().nth(1).and_then(|a| a.into_string().ok());
+    // Which suites a self-test runs: a misspelt name stops it here, before it
+    // can hand over to a running instance or pass with fewer steps.
+    #[cfg(feature = "selftest")]
+    if let Err(why) = selftest::choose_suites() {
+        log!("{why}");
+        selftest::suites_failed(&why);
+        std::process::exit(2);
+    }
     // A second start hands its address to the running instance and exits.
     let _instance = match dir.as_deref().map(|d| instance::start(d, arg.as_deref())) {
         Some(instance::Start::HandedOver) => return,

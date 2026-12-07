@@ -56,8 +56,10 @@ In-app self-test (Windows only, no network needed; writes `selftest.log` + PNGs)
 XB_SELFTEST_DIR=selftest-out cargo run --release --features selftest
 ```
 
-Pass = last line `DONE failures=0 checks=<EXPECTED_CHECKS>`. See the
-`xb-selftest` skill for adding steps.
+Pass = last line `DONE failures=0 checks=<EXPECTED_CHECKS>`. One suite or a
+few: `XB_SELFTEST_SUITES=overlay` (names in `docs/development.md` "Suites";
+the line then ends with those suites' sum). See the `xb-selftest` skill for
+adding steps.
 
 ## UI stylesheet
 
