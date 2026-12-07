@@ -34,7 +34,7 @@ use crate::site_info::SiteCmd;
 use crate::tabs::TabId;
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tao::dpi::LogicalSize;
 use wry::WebViewExtWindows;
@@ -53,16 +53,21 @@ const FINAL_STEP: u32 = 377;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
-/// one tab, the window at 1200x800 and no overlay, and `enter` makes that
-/// state (with a page loaded and the overlay built) for a suite that does not
-/// follow the one before it. The workflow reads these lines with `sed` (one
-/// `Suite` per line, the format below, kept by a unit test):
-/// `docs/development.md` "Suites".
+/// one tab and a window of 1200x800, with no overlay open (`policy` after
+/// step 211, which leaves a second tab with the print preview that its first
+/// step closes), and `enter` makes that state, with a page loaded, for a
+/// suite that does not follow the one before it. The workflow reads these
+/// lines with `sed` (one `Suite` per line, the format below, kept by a unit
+/// test): `docs/development.md` "Suites".
 #[derive(Debug)]
 struct Suite {
     name: &'static str,
     first: u32,
     last: u32,
+    /// Whether `enter` builds the overlay (its host window and its page)
+    /// first. The steps of the suites without it never use it; in a full run
+    /// it is built, at the earliest, by step 147.
+    needs_overlay: bool,
     /// PASS lines of the suite's steps in a passing run.
     checks: u32,
 }
@@ -70,14 +75,14 @@ struct Suite {
 /// In the order they run in a full run: together they cover steps 0 to
 /// `FINAL_STEP` once.
 const SUITES: &[Suite] = &[
-    Suite { name: "navigation", first: 0, last: 20, checks: 40 },
-    Suite { name: "tabs", first: 21, last: 87, checks: 186 },
-    Suite { name: "page-tools", first: 88, last: 136, checks: 89 },
-    Suite { name: "session", first: 137, last: 144, checks: 38 },
-    Suite { name: "overlay", first: 145, last: 211, checks: 129 },
-    Suite { name: "policy", first: 212, last: 257, checks: 71 },
-    Suite { name: "extensions", first: 258, last: 318, checks: 102 },
-    Suite { name: "settings", first: 319, last: 377, checks: 127 },
+    Suite { name: "navigation", first: 0, last: 20, needs_overlay: false, checks: 40 },
+    Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 186 },
+    Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 89 },
+    Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
+    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 129 },
+    Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
+    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
+    Suite { name: "settings", first: 319, last: 377, needs_overlay: true, checks: 127 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1456,6 +1461,10 @@ fn gate(n: u32) -> Option<Gate> {
         }),
         // The local page of step 212 has loaded.
         213 => Gate::app(|app| active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain"),
+        // The start-up reconcile is over and WebView2 has answered its
+        // re-adds: step 258 reads what it left (a suite that starts here is
+        // asked for ~3.5 s after the start, and the reconcile may not be done).
+        258 => Gate::app(|app| app.extensions.settled()),
         // The ad page of step 271 has loaded, for the popup's tabs.query.
         272 => Gate::app(|app| {
             let want = format!("http://127.0.0.1:{}/ext?n=9", recall("ext-port"));
@@ -1512,18 +1521,49 @@ fn gate_open(app: &App, n: u32) -> bool {
 
 /// The step (plus one) that ran last: one asked for twice runs once.
 static LAST_RUN: AtomicU32 = AtomicU32::new(0);
+/// How many `ENTER`s, and `SETTLED`s after them, have run: the same guard for
+/// the items that are not steps. A re-send after `ANSWER_MAX` leaves two
+/// copies in the event queue, and the second must not enter the suite again
+/// in the middle of its steps.
+static ENTERED: AtomicU32 = AtomicU32::new(0);
+static SETTLED_RUNS: AtomicU32 = AtomicU32::new(0);
+static FINISHED: AtomicBool = AtomicBool::new(false);
+/// Whether the `enter` that ran last built the overlay (`entered` waits for
+/// its page only then).
+static ENTERED_OVERLAY: AtomicBool = AtomicBool::new(false);
+
+/// The `k`th (counting from 0) `ENTER` of `items`: the `LAST_RUN` it is due
+/// at (the step before it, plus one; 0 at the start of the run) and the suite
+/// it enters. A copy of `ENTER` that is not due (an earlier one ran twice) is
+/// asked for when `LAST_RUN` is something else, or there is no such `ENTER`.
+fn enter_at(items: &[(u32, u64)], k: usize) -> Option<(u32, &'static Suite)> {
+    let at = items.iter().enumerate().filter(|(_, (n, _))| *n == ENTER).map(|(i, _)| i).nth(k)?;
+    let before = items[..at].iter().rev().map(|(n, _)| *n).find(|n| *n < ENTER).map_or(0, |n| n + 1);
+    let first = items[at..].iter().map(|(n, _)| *n).find(|n| *n < ENTER)?;
+    Some((before, SUITES.iter().find(|s| s.first == first)?))
+}
 
 pub fn step(app: &mut App, n: u32) {
     if n >= ENTER {
-        // Not steps: no place among their numbers (and no `LAST_RUN`).
+        // Not steps: no place among their numbers.
         if n == ENTER {
-            enter(app);
+            let k = ENTERED.load(Ordering::SeqCst);
+            if let Some((due, suite)) = enter_at(&plan().items, k as usize)
+                && LAST_RUN.load(Ordering::SeqCst) == due
+            {
+                ENTERED.store(k + 1, Ordering::SeqCst);
+                ENTERED_OVERLAY.store(suite.needs_overlay, Ordering::SeqCst);
+                enter(app, suite);
+            }
         } else if n == FINISH {
-            finish_run();
-            app.quit = true;
+            if !FINISHED.swap(true, Ordering::SeqCst) {
+                finish_run();
+                app.quit = true;
+            }
         } else if !gate_open(app, n) {
             return;
-        } else {
+        } else if SETTLED_RUNS.load(Ordering::SeqCst) < ENTERED.load(Ordering::SeqCst) {
+            SETTLED_RUNS.fetch_add(1, Ordering::SeqCst);
             settled(app);
         }
         return ANSWER.store(RAN, Ordering::SeqCst);
@@ -1547,13 +1587,23 @@ pub fn step(app: &mut App, n: u32) {
 
 /// The state a suite starts from when it does not follow the one before it
 /// in the run: one tab with a web page (example.net) loaded, a window of
-/// 1200x800 that is neither minimized nor maximized, the overlay built and its
-/// page loaded (the steps send it scripts at once; before its first page loads
-/// they are lost) and then closed, launches going to the recorder, nothing
-/// else asked or pretended. A full run is in it where each suite starts: the
-/// suites before leave it. The first part is here, the rest waits in `settled`.
-fn enter(app: &mut App) {
-    log("INFO entering the next suite: one tab, 1200x800, the overlay built");
+/// 1200x800 that is neither minimized nor maximized, no overlay open, launches
+/// going to the recorder, nothing else asked or pretended. A suite that
+/// `needs_overlay` also has the overlay built and its page loaded (the steps
+/// send it scripts at once; before its first page loads they are lost).
+///
+/// A full run is in this state where each suite starts, with these
+/// differences: `policy` starts with a second tab (its first step closes it),
+/// a suite entered with the overlay has it built before its steps (the full
+/// run builds it at step 147 at the earliest), and an overlay built by an
+/// earlier suite of the same run stays built for a suite that does not need
+/// one. The first part is here, the rest waits in `settled`.
+fn enter(app: &mut App, suite: &Suite) {
+    log(&format!(
+        "INFO entering suite {}: one tab, 1200x800{}",
+        suite.name,
+        if suite.needs_overlay { ", the overlay built" } else { "" }
+    ));
     crate::overlay::close(app);
     app.foreground = None;
     crate::update::page::override_elevated(None);
@@ -1564,8 +1614,10 @@ fn enter(app: &mut App) {
     app.window.set_maximized(false);
     app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
     app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.net/".into())));
-    // Builds the overlay and loads its page.
-    crate::menu::toggle(app);
+    if suite.needs_overlay {
+        // Builds the overlay and loads its page.
+        crate::menu::toggle(app);
+    }
 }
 
 /// What `enter` waited for is there: closes the overlay (it stays built).
@@ -1574,8 +1626,8 @@ fn settled(app: &mut App) {
     app.focus_after_switch();
 }
 
-/// `enter`'s state: the page is loaded, the window has its size, the overlay's
-/// page is.
+/// `enter`'s state: the page is loaded, the window has its size, and the
+/// overlay's page is, if `enter` built the overlay.
 fn entered(app: &App) -> bool {
     let (w, h) = logical_size(app);
     let loading = app.tabs.active().and_then(|id| app.tabs.get(id)).is_none_or(|t| t.loading);
@@ -1583,7 +1635,7 @@ fn entered(app: &App) -> bool {
         && !loading
         && (w - 1200.0).abs() <= 1.0
         && (h - 800.0).abs() <= 1.0
-        && app.overlay.is_ready()
+        && (!ENTERED_OVERLAY.load(Ordering::SeqCst) || app.overlay.is_ready())
 }
 
 /// The end of every run: what the test hosts answered, their keys removed,
@@ -4631,10 +4683,15 @@ fn run(app: &mut App, n: u32) {
                 format!("{pages} pages (were {was}), mode {:?}", app.overlay.mode),
             );
             page_js(app, "document.cookie = 'xbtest=1; max-age=3600; path=/'");
-            if app.closed.len() == 0 {
-                // A suite that starts at step 145 has closed no page yet.
+            let planted = app.closed.len() == 0;
+            if planted {
+                // A suite that starts at step 145 has closed no page yet. The
+                // check at 162 then only proves that the list is emptied, not
+                // that a page the user closed is forgotten: the log says so.
+                log("INFO step 161: no page was closed before it, so one closed tab is planted");
                 app.closed.push("https://example.com/?closed=1", 0);
             }
+            remember("closed-planted", i64::from(planted));
             remember("closed-before-delete", app.closed.len() as i64);
             overlay_js(
                 app,
@@ -4653,7 +4710,11 @@ fn run(app: &mut App, n: u32) {
             check(
                 "history-delete-all-forgets-closed-tabs",
                 was > 0 && app.closed.len() == 0,
-                format!("{} closed tabs remembered (were {was})", app.closed.len()),
+                format!(
+                    "{} closed tabs remembered (were {was}{})",
+                    app.closed.len(),
+                    if recall("closed-planted") == 1 { ", the one planted by step 161" } else { "" }
+                ),
             );
             page_eval(app, "clear-data-cookie-set-first", "document.cookie", |r| {
                 check("clear-data-cookie-set-first", r.contains("xbtest=1"), &r);
@@ -9508,6 +9569,44 @@ mod tests {
         }
     }
 
+    /// The three are sent as steps but are not: they must not be a step
+    /// number, nor each other (`step` tells them apart by value).
+    #[test]
+    fn the_items_that_are_not_steps_have_numbers_of_their_own() {
+        const {
+            assert!(ENTER > FINAL_STEP);
+            assert!(ENTER != SETTLED && SETTLED != FINISH && ENTER != FINISH);
+            // `step` tests `n >= ENTER` first.
+            assert!(ENTER < SETTLED && SETTLED < FINISH);
+        }
+        // `settled` is asked for until its gate opens.
+        assert!(gate(SETTLED).is_some());
+        assert!(gate(ENTER).is_none() && gate(FINISH).is_none());
+        // The start-up reconcile is waited for, not guessed with a delay.
+        assert!(gate(SUITES.iter().find(|s| s.name == "extensions").unwrap().first).is_some());
+    }
+
+    #[test]
+    fn only_the_suites_that_use_the_overlay_have_it_built() {
+        let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
+        assert_eq!(with, ["overlay", "policy", "extensions", "settings"]);
+    }
+
+    /// An `ENTER` is due once, after the step before it: a copy of it that
+    /// the clock thread sent again after `ANSWER_MAX` finds `LAST_RUN` or the
+    /// count of `ENTER`s moved on and does not enter the suite again.
+    #[test]
+    fn an_enter_is_due_after_the_step_before_it() {
+        let plan = plan_for(&parse_suites(Some("tabs,overlay,settings")).unwrap(), true);
+        let at = |k| enter_at(&plan.items, k).map(|(due, s)| (due, s.name));
+        assert_eq!(at(0), Some((0, "tabs")));
+        assert_eq!(at(1), Some((88, "overlay")));
+        assert_eq!(at(2), Some((212, "settings")));
+        assert_eq!(at(3), None);
+        // Nothing to enter in a run from step 0.
+        assert!(enter_at(&plan_for(&parse_suites(None).unwrap(), false).items, 0).is_none());
+    }
+
     #[test]
     fn suite_checks_add_up_to_the_expected_checks() {
         assert_eq!(SUITES.iter().map(|s| s.checks).sum::<u32>(), EXPECTED_CHECKS);
@@ -9519,8 +9618,8 @@ mod tests {
         let source = include_str!("selftest.rs");
         for s in SUITES {
             let line = format!(
-                "    Suite {{ name: \"{}\", first: {}, last: {}, checks: {} }},",
-                s.name, s.first, s.last, s.checks
+                "    Suite {{ name: \"{}\", first: {}, last: {}, needs_overlay: {}, checks: {} }},",
+                s.name, s.first, s.last, s.needs_overlay, s.checks
             );
             assert_eq!(source.lines().filter(|l| *l == line).count(), 1, "{line}");
         }
