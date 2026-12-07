@@ -9,7 +9,11 @@
 # are read from the SUITES table in src/selftest.rs, so a new suite needs no
 # change here). A push to master and a manual run run the whole self-test in
 # one job. A pull request takes the build plus the longest suite, not the sum
-# of the suites.
+# of the suites. A pull request that changes the self-test itself (its steps,
+# the test hosts or its extensions) or this workflow runs the whole self-test
+# as well, in a job of its own, `Self-test (all)`: a suite run alone never
+# sees a step that leaves something behind for a later suite, only the full
+# run does, and without this that would show first on master.
 #
 # A workflow of its own, not a job in ci.yml: it runs on pushes to master
 # and on pull requests only, and is not a required check yet
@@ -34,8 +38,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The jobs to run: the suites of the SUITES table on a pull request, "all"
-  # (no XB_SELFTEST_SUITES: the whole self-test) otherwise.
+  # The jobs to run: the suites of the SUITES table on a pull request, plus
+  # "all" (no XB_SELFTEST_SUITES: the whole self-test) when the pull request
+  # touches the self-test; "all" alone otherwise.
   plan:
     name: Plan
     runs-on: ubuntu-latest
@@ -46,12 +51,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # A pull request is checked out as its merge with the base: the
+          # first parent is the base, so two commits show what the pull
+          # request changes.
+          fetch-depth: 2
       - id: suites
         shell: bash
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             names=$(sed -n 's/^ *Suite { name: "\([a-z-][a-z-]*\)", first: .*/\1/p' src/selftest.rs)
             test -n "$names" || { echo "no Suite lines in src/selftest.rs"; exit 1; }
+            # The whole self-test too when this pull request changes it. If
+            # the changed files cannot be read, it runs: a skipped run is the
+            # worse mistake.
+            if changed=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then
+              echo "changed files:"; echo "$changed"
+              if grep -Eq '^(src/selftest\.rs|src/testhosts[./]|test-assets/selftest-ext/|\.github/workflows/selftest\.yml$)' <<< "$changed"; then
+                names="$names all"
+              fi
+            else
+              echo "the changed files are not readable: running the whole self-test too"
+              names="$names all"
+            fi
             json=$(printf '"%s",' $names)
             json="[${json%,}]"
           else
@@ -146,7 +167,7 @@ jobs:
           if [ "$SUITE" = all ]; then
             expected=$(sed -n 's/^const EXPECTED_CHECKS: u32 = \([0-9][0-9]*\);.*/\1/p' src/selftest.rs)
           else
-            expected=$(sed -n "s/^ *Suite { name: \"$SUITE\", first: [0-9]*, last: [0-9]*, checks: \([0-9][0-9]*\) },.*/\1/p" src/selftest.rs)
+            expected=$(sed -n "s/^ *Suite { name: \"$SUITE\", first: [0-9]*, last: [0-9]*, needs_overlay: [a-z]*, checks: \([0-9][0-9]*\) },.*/\1/p" src/selftest.rs)
           fi
           test -n "$expected" || { echo "no expected check count for '$SUITE' in src/selftest.rs"; exit 1; }
           log="$XB_OUT/selftest.log"
