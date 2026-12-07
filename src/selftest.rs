@@ -46,7 +46,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 782;
+const EXPECTED_CHECKS: u32 = 783;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 377;
@@ -82,7 +82,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 129 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
-    Suite { name: "settings", first: 319, last: 377, needs_overlay: true, checks: 127 },
+    Suite { name: "settings", first: 319, last: 377, needs_overlay: true, checks: 128 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -226,6 +226,57 @@ fn log(line: &str) {
 /// A line for finding out why something happened (not a check).
 pub fn trace(line: &str) {
     log(&format!("TRACE {line}"));
+}
+
+/// The most failed addresses `NAV_ERRORS` keeps.
+const MAX_NAV_ERRORS: usize = 32;
+
+/// Each failed main navigation's address and `WebErrorStatus`, the latest
+/// per address, as `native::attach_error_page` saw them.
+static NAV_ERRORS: std::sync::Mutex<Vec<(String, i32)>> = std::sync::Mutex::new(Vec::new());
+
+/// Records why the navigation to `url` failed (called by the tab's
+/// NavigationCompleted hook, before it fills the error page).
+pub fn note_navigation_error(url: &str, status: i32) {
+    let Ok(mut errors) = NAV_ERRORS.lock() else { return };
+    errors.retain(|(u, _)| u != url);
+    if errors.len() >= MAX_NAV_ERRORS {
+        errors.remove(0);
+    }
+    errors.push((url.to_owned(), status));
+    log(&format!("INFO navigation failed: {url} -> {} ({status})", status_name(status)));
+}
+
+/// The status recorded for `url`, if its navigation failed.
+fn navigation_error(url: &str) -> Option<i32> {
+    NAV_ERRORS.lock().ok()?.iter().find(|(u, _)| u == url).map(|(_, s)| *s)
+}
+
+/// `COREWEBVIEW2_WEB_ERROR_STATUS` as WebView2.h names it, for the log.
+fn status_name(status: i32) -> &'static str {
+    use crate::error_page::status as s;
+    match status {
+        s::UNKNOWN => "UNKNOWN",
+        s::CERTIFICATE_COMMON_NAME_IS_INCORRECT => "CERTIFICATE_COMMON_NAME_IS_INCORRECT",
+        s::CERTIFICATE_EXPIRED => "CERTIFICATE_EXPIRED",
+        s::CLIENT_CERTIFICATE_CONTAINS_ERRORS => "CLIENT_CERTIFICATE_CONTAINS_ERRORS",
+        s::CERTIFICATE_REVOKED => "CERTIFICATE_REVOKED",
+        s::CERTIFICATE_IS_INVALID => "CERTIFICATE_IS_INVALID",
+        s::SERVER_UNREACHABLE => "SERVER_UNREACHABLE",
+        s::TIMEOUT => "TIMEOUT",
+        s::ERROR_HTTP_INVALID_SERVER_RESPONSE => "ERROR_HTTP_INVALID_SERVER_RESPONSE",
+        s::CONNECTION_ABORTED => "CONNECTION_ABORTED",
+        s::CONNECTION_RESET => "CONNECTION_RESET",
+        s::DISCONNECTED => "DISCONNECTED",
+        s::CANNOT_CONNECT => "CANNOT_CONNECT",
+        s::HOST_NAME_NOT_RESOLVED => "HOST_NAME_NOT_RESOLVED",
+        s::OPERATION_CANCELED => "OPERATION_CANCELED",
+        s::REDIRECT_FAILED => "REDIRECT_FAILED",
+        s::UNEXPECTED_ERROR => "UNEXPECTED_ERROR",
+        s::VALID_AUTHENTICATION_CREDENTIALS_REQUIRED => "VALID_AUTHENTICATION_CREDENTIALS_REQUIRED",
+        s::VALID_PROXY_AUTHENTICATION_REQUIRED => "VALID_PROXY_AUTHENTICATION_REQUIRED",
+        _ => "a status newer than this list",
+    }
 }
 
 fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
@@ -7788,6 +7839,19 @@ fn run(app: &mut App, n: u32) {
                         && field(&r, "open") == crate::error_page::OPEN_HTTP
                         && field(&r, "retry") == "Try again",
                     &r,
+                );
+                // Any failure shows the page; only a certificate error says
+                // the upgrade failed for the reason the test hosts set up (the
+                // hook records it before it fills the page, so it is here).
+                let https = HTTPS_ONLY_HTTP.replacen("http:", "https:", 1);
+                let seen = navigation_error(&https);
+                check(
+                    "https-only-failure-is-a-certificate-error",
+                    seen.is_some_and(|s| crate::error_page::kind(s) == Some(crate::error_page::Kind::Certificate)),
+                    match seen {
+                        Some(s) => format!("{https} failed with {} ({s}), not a certificate error", status_name(s)),
+                        None => format!("no failed navigation to {https} was seen"),
+                    },
                 );
             });
             page_js(app, "document.getElementById('xb-error-open').click()");

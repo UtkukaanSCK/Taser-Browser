@@ -68,6 +68,8 @@ mod imp {
                     // entry, and so the address bar, has.
                     let mut uri = PWSTR::null();
                     let url = if wv.Source(&mut uri).is_ok() { take_pwstr(uri) } else { String::new() };
+                    #[cfg(feature = "selftest")]
+                    crate::selftest::note_navigation_error(&url, status.0);
                     let js = match crate::privacy::on_failed(tab, &url, status.0) {
                         Some(http) => Some(crate::error_page::https_only_script(&http, crate::privacy::HTTP_SENTINEL)),
                         None => crate::error_page::script(status.0, &url),
