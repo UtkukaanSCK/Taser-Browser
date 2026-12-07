@@ -24,6 +24,7 @@ mod imp {
     /// Autofill of addresses and the like follows the setting. Saving
     /// passwords is always off: this browser never offers to.
     pub fn apply_content_settings(view: &WebView, autofill: bool) -> windows::core::Result<()> {
+        // SAFETY: UI thread, owned interfaces (module docs); plain booleans.
         unsafe {
             let s = view.webview().Settings()?.cast::<ICoreWebView2Settings4>()?;
             s.SetIsGeneralAutofillEnabled(autofill)?;
@@ -36,6 +37,7 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn content_settings(view: &WebView) -> Option<(bool, bool)> {
         use windows::core::BOOL;
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let s = view.webview().Settings().ok()?.cast::<ICoreWebView2Settings4>().ok()?;
             let (mut a, mut p) = (BOOL(0), BOOL(0));
@@ -46,12 +48,14 @@ mod imp {
     }
 
     fn profile(view: &WebView) -> windows::core::Result<ICoreWebView2Profile> {
+        // SAFETY: UI thread, owned interfaces (module docs).
         unsafe { view.webview().cast::<ICoreWebView2_13>()?.Profile() }
     }
 
     /// Where the profile saves downloads right now (the selftest reads it).
     #[cfg_attr(not(feature = "selftest"), allow(dead_code))]
     pub fn download_folder(view: &WebView) -> Option<String> {
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let mut path = PWSTR::null();
             profile(view).ok()?.DefaultDownloadFolderPath(&mut path).ok()?;
@@ -62,12 +66,16 @@ mod imp {
     /// Makes `dir` (an existing folder, checked by the caller) the profile's
     /// download folder.
     pub fn set_download_folder(view: &WebView, dir: &str) -> bool {
+        // SAFETY: UI thread, owned interfaces (module docs); the HSTRING
+        // outlives the call.
         unsafe { profile(view).and_then(|p| p.SetDefaultDownloadFolderPath(&HSTRING::from(dir))).is_ok() }
     }
 
     /// Sets the profile's tracking prevention level
     /// (`COREWEBVIEW2_TRACKING_PREVENTION_LEVEL`: 0 none, 1 basic, 2 balanced, 3 strict).
     pub fn set_tracking(view: &WebView, level: i32) -> bool {
+        // SAFETY: UI thread, owned interfaces (module docs); the level goes
+        // by value.
         unsafe {
             profile(view)
                 .and_then(|p| p.cast::<ICoreWebView2Profile3>())
@@ -79,6 +87,7 @@ mod imp {
     /// The profile's tracking prevention level as WebView2 reports it.
     #[cfg(feature = "selftest")]
     pub fn tracking(view: &WebView) -> Option<i32> {
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let p = profile(view).ok()?.cast::<ICoreWebView2Profile3>().ok()?;
             let mut level = COREWEBVIEW2_TRACKING_PREVENTION_LEVEL(-1);
@@ -90,6 +99,7 @@ mod imp {
     /// The profile's preferred colour scheme as WebView2 reports it
     /// (`COREWEBVIEW2_PREFERRED_COLOR_SCHEME`: 0 auto, 1 light, 2 dark).
     pub fn color_scheme(view: &WebView) -> Option<i32> {
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let mut scheme = COREWEBVIEW2_PREFERRED_COLOR_SCHEME(-1);
             profile(view).ok()?.PreferredColorScheme(&mut scheme).ok()?;
@@ -99,6 +109,8 @@ mod imp {
 
     /// Opens WebView2's find bar on `view` (what Ctrl+F does in a page).
     pub fn find(view: &WebView) -> bool {
+        // SAFETY: UI thread, owned interfaces and handlers (module docs); the
+        // empty HSTRING outlives the call.
         let started = (|| unsafe {
             let find = view.webview().cast::<ICoreWebView2_28>()?.Find()?;
             let options = view.environment().cast::<ICoreWebView2Environment15>()?.CreateFindOptions()?;
@@ -119,6 +131,7 @@ mod imp {
                 FIND.with(|f| {
                     if let Some(old) = f.borrow_mut().replace(find) {
                         // A search of another page ends.
+                        // SAFETY: UI thread, owned interfaces (module docs).
                         unsafe {
                             let _ = old.Stop();
                         }
@@ -135,6 +148,7 @@ mod imp {
 
     /// Opens WebView2's print preview for `view` (what Ctrl+P does in a page).
     pub fn print(view: &WebView) -> bool {
+        // SAFETY: UI thread, owned interfaces (module docs).
         unsafe {
             view.webview()
                 .cast::<ICoreWebView2_16>()

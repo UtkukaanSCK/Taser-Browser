@@ -1,5 +1,37 @@
 //! WebView2 features wry does not expose. On other platforms these are no-ops
 //! (and shortcuts only work while the UI webview has focus).
+//!
+//! # Unsafe code
+//!
+//! Every `unsafe` block here has a `// SAFETY:` comment, and every
+//! `unsafe fn` a `# Safety` section: the lints below fail clippy otherwise
+//! (for a private `unsafe fn` the section is kept by hand).
+//! Most blocks are WebView2 COM calls, which rest on the same few facts.
+//! Their comments name them by these words:
+//!
+//! - **UI thread.** A `wry::WebView` is neither `Send` nor `Sync` (it holds
+//!   WebView2 interfaces, which are not), so code given `&WebView` runs on
+//!   the thread that made it, the one WebView2 must be called on. WebView2
+//!   calls every handler back on that thread too, so handlers may hold `Rc`
+//!   and `Cell`.
+//! - **Owned interfaces.** `controller()`, `webview()` and `environment()`
+//!   return a reference of their own (AddRef'd), as does every `cast` and
+//!   getter; each is valid while the Rust value lives, after its webview
+//!   closed as well (calls then fail with an error).
+//! - **Out parameters.** Each points at a local of exactly the type the
+//!   method writes, alive for the call. A `PWSTR` WebView2 fills is the
+//!   caller's, from `CoTaskMemAlloc`; `take_pwstr` copies it and frees it
+//!   with `CoTaskMemFree`, once (a null one, left by a failed call, reads as
+//!   empty and is not freed). In-parameters (`&HSTRING`, `w!` literals) are
+//!   NUL-terminated and outlive the call.
+//! - **Handlers.** `*Handler::create` makes a reference-counted COM object
+//!   that owns its closure; WebView2 keeps a reference while it may call it,
+//!   so the closure and what it captured live through every call. The
+//!   arguments a handler gets are WebView2's, valid for that call. That
+//!   WebView2 also lets go of a handler on the UI thread (so captured `Rc`s
+//!   are dropped there) is taken from its being apartment-threaded; its
+//!   documentation names no other thread.
+#![deny(clippy::undocumented_unsafe_blocks, clippy::missing_safety_doc, clippy::unnecessary_safety_comment)]
 
 use crate::app::UserEvent;
 use crate::tabs::TabId;
@@ -77,6 +109,8 @@ mod imp {
         let controller = view.controller();
         let mut token = 0i64;
         let p = proxy.clone();
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs); GetKeyState only reads this thread's key state.
         unsafe {
             controller.add_AcceleratorKeyPressed(
                 &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
@@ -119,6 +153,8 @@ mod imp {
     pub fn attach_process_failed(view: &WebView, tab: Option<TabId>, proxy: &Proxy) -> windows::core::Result<()> {
         let mut token = 0i64;
         let p = proxy.clone();
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             view.webview().add_ProcessFailed(
                 &ProcessFailedEventHandler::create(Box::new(move |_, args| {
@@ -143,6 +179,8 @@ mod imp {
     }
 
     pub fn stop(view: &WebView) {
+        // SAFETY: UI thread, owned interfaces (module docs); Stop takes no
+        // arguments.
         unsafe {
             let _ = view.webview().Stop();
         }
@@ -152,6 +190,9 @@ mod imp {
     /// before the previous tab is hidden (hiding is the slow part).
     pub fn raise(view: &WebView) {
         use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
+        // SetWindowPos only takes a window handle: one that is no longer a
+        // window makes it fail, nothing more.
         unsafe {
             // The controller is parented to wry's per-webview host window.
             let mut host = windows::Win32::Foundation::HWND::default();
@@ -185,7 +226,12 @@ mod imp {
         use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, GW_CHILD, GetWindow};
         let parent = HWND(window.hwnd() as _);
         for _ in 0..64 {
+            // SAFETY: GetWindow only reads the window tree; a stale handle
+            // makes it fail.
             let Ok(child) = (unsafe { GetWindow(parent, GW_CHILD) }) else { break };
+            // SAFETY: DestroyWindow takes a handle by value and fails for a
+            // window that is gone or belongs to another thread; the host
+            // windows wry made on this thread hold no Rust state.
             if child.is_invalid() || unsafe { DestroyWindow(child) }.is_err() {
                 break;
             }
@@ -196,6 +242,8 @@ mod imp {
     pub fn fatal(message: &str) {
         use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
         use windows::core::HSTRING;
+        // SAFETY: both HSTRINGs are NUL-terminated and live until the call
+        // returns; no owner window.
         unsafe {
             MessageBoxW(None, &HSTRING::from(message), &HSTRING::from("Taser"), MB_OK | MB_ICONERROR);
         }
@@ -208,6 +256,8 @@ mod imp {
         use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
         let ft = |f: FILETIME| ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64;
         let (mut created, mut exit, mut kernel, mut user) = Default::default();
+        // SAFETY: GetCurrentProcess is the always-valid pseudo handle; the
+        // four out pointers are FILETIME locals alive for the call.
         unsafe {
             GetProcessTimes(GetCurrentProcess(), &mut created, &mut exit, &mut kernel, &mut user).ok()?;
             let now = GetSystemTimeAsFileTime();
@@ -228,8 +278,8 @@ mod imp {
         unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) }.ok()?;
         let mut info = TOKEN_ELEVATION::default();
         let mut returned = 0u32;
-        // SAFETY: `token` is the open token above (TOKEN_QUERY is the right
-        // GetTokenInformation needs); the buffer is a TOKEN_ELEVATION of the
+        // SAFETY: `token` is the open token above (TOKEN_QUERY is the access
+        // right GetTokenInformation needs); the buffer is a TOKEN_ELEVATION of the
         // size passed, which TokenElevation fills; `returned` is a valid
         // out pointer.
         let got = unsafe {
@@ -251,6 +301,8 @@ mod imp {
     pub fn is_foreground(window: &tao::window::Window) -> bool {
         use tao::platform::windows::WindowExtWindows;
         use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        // SAFETY: GetForegroundWindow takes nothing and returns a handle
+        // that is only compared.
         unsafe { GetForegroundWindow().0 as isize == window.hwnd() }
     }
 
@@ -272,23 +324,14 @@ mod imp {
     pub fn clear_browsing_data_of(view: &WebView, what: ClearKinds, done: impl FnOnce(bool) + 'static) {
         use std::{cell::Cell, rc::Rc};
         use windows::core::Interface;
-        let mut bits = 0;
-        if what.site_data {
-            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0;
-        }
-        if what.cache {
-            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0;
-        }
-        if what.history {
-            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0;
-        }
-        if bits == 0 {
+        let kinds = data_kinds(what);
+        if kinds.0 == 0 {
             done(true);
             return;
         }
-        let kinds = COREWEBVIEW2_BROWSING_DATA_KINDS(bits);
         let done = Rc::new(Cell::new(Some(done)));
         let later = done.clone();
+        // SAFETY: UI thread, owned interfaces and handlers (module docs).
         let started = unsafe {
             view.webview()
                 .cast::<ICoreWebView2_13>()
@@ -314,6 +357,22 @@ mod imp {
         }
     }
 
+    /// WebView2's kinds for `what`: the named ones only, never ALL_SITE or
+    /// ALL_PROFILE.
+    fn data_kinds(what: ClearKinds) -> COREWEBVIEW2_BROWSING_DATA_KINDS {
+        let mut bits = 0;
+        if what.site_data {
+            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE.0 | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0;
+        }
+        if what.cache {
+            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0;
+        }
+        if what.history {
+            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0;
+        }
+        COREWEBVIEW2_BROWSING_DATA_KINDS(bits)
+    }
+
     /// Runs this thread's messages (WebView2 answers through them) until
     /// `done()` or `timeout`; true if `done()`. For the few places that must
     /// wait for WebView2 before going on (clearing data at exit and start);
@@ -332,6 +391,9 @@ mod imp {
             if left.is_zero() {
                 return false;
             }
+            // SAFETY: `msg` is a MSG local, filled by PeekMessageW before it
+            // is read; the calls run this thread's own queue, as its event
+            // loop does, and the wait passes no handles.
             unsafe {
                 let mut msg = MSG::default();
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -358,6 +420,9 @@ mod imp {
         use windows::Win32::System::Com::{STGM_CREATE, STGM_WRITE};
         use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
         use windows::core::HSTRING;
+        // SAFETY: UI thread, owned interfaces and handlers (module docs); the
+        // path HSTRING outlives the call. The completion handler holds a
+        // reference to the stream until WebView2 is done writing to it.
         unsafe {
             let stream = SHCreateStreamOnFileEx(
                 &HSTRING::from(path.as_os_str()),
@@ -375,6 +440,87 @@ mod imp {
                     Ok(())
                 })),
             )
+        }
+    }
+
+    // What runs without a webview. The rest (shortcuts, crashes, clearing,
+    // raising, the foreground check, capture) is the in-app self-test's.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::cell::Cell;
+        use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, WM_QUIT};
+        use windows::core::HRESULT;
+
+        #[test]
+        fn clears_only_the_named_kinds() {
+            let none = ClearKinds { site_data: false, cache: false, history: false };
+            assert_eq!(data_kinds(none).0, 0, "nothing chosen asks for nothing");
+            let all = data_kinds(ClearKinds::ALL).0;
+            let named = COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE.0
+                | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES.0
+                | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0
+                | COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0;
+            assert_eq!(all, named);
+            assert_ne!(
+                all & COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE.0,
+                COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE.0
+            );
+            assert_ne!(all & COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0);
+            let cache = data_kinds(ClearKinds { cache: true, ..none }).0;
+            assert_eq!(cache, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0);
+            let history = data_kinds(ClearKinds { history: true, ..none }).0;
+            assert_eq!(history, COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0);
+            let site = data_kinds(ClearKinds { site_data: true, ..none }).0;
+            assert_eq!(site & (COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | history), 0, "site data only");
+        }
+
+        fn wry_error(hr: u32) -> wry::Error {
+            let e = windows::core::Error::from_hresult(HRESULT(hr as i32));
+            wry::Error::WebView2Error(webview2_com::Error::WindowsError(e))
+        }
+
+        #[test]
+        fn tells_a_busy_profile_by_its_hresult() {
+            assert_eq!(profile_busy(&wry_error(0x8007_00AA)), Some(ProfileBusy::ShuttingDown));
+            assert_eq!(profile_busy(&wry_error(0x8007_139F)), Some(ProfileBusy::OtherOptions));
+            assert_eq!(profile_busy(&wry_error(0x8007_0005)), None, "access denied is not busy");
+            assert_eq!(profile_busy(&wry_error(0x8000_4005)), None);
+        }
+
+        #[test]
+        fn windows_answers_process_questions() {
+            assert!(is_elevated().is_some(), "a process may always read its own token");
+            let up = process_uptime().expect("creation time of this process");
+            assert!(up < std::time::Duration::from_secs(24 * 3600), "{up:?}");
+        }
+
+        #[test]
+        fn pumping_stops_when_done_or_out_of_time() {
+            let calls = Cell::new(0);
+            let third = || {
+                calls.set(calls.get() + 1);
+                calls.get() >= 3
+            };
+            assert!(pump_until(std::time::Duration::from_secs(5), &third));
+            assert_eq!(calls.get(), 3);
+            let start = std::time::Instant::now();
+            assert!(!pump_until(std::time::Duration::from_millis(30), &|| false));
+            assert!(start.elapsed() >= std::time::Duration::from_millis(30));
+        }
+
+        #[test]
+        fn pumping_leaves_wm_quit_for_the_event_loop() {
+            // SAFETY: posts to this test thread's own queue.
+            unsafe { PostQuitMessage(7) };
+            let start = std::time::Instant::now();
+            assert!(!pump_until(std::time::Duration::from_secs(5), &|| false));
+            assert!(start.elapsed() < std::time::Duration::from_secs(5), "WM_QUIT ends the wait");
+            let mut msg = MSG::default();
+            // SAFETY: `msg` is a MSG local; this thread's own queue.
+            let quit = unsafe { PeekMessageW(&mut msg, None, WM_QUIT, WM_QUIT, PM_REMOVE) };
+            assert!(quit.as_bool(), "WM_QUIT is back in the queue");
+            assert_eq!(msg.wParam.0, 7, "with its exit code");
         }
     }
 }
