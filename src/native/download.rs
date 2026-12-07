@@ -23,11 +23,24 @@ mod imp {
     /// in from the edges, under the strip's downloads button.
     const MARGIN: POINT = POINT { x: 12, y: 6 };
 
+    /// Whether a download in `state` has ended: `Some(true)` complete,
+    /// `Some(false)` interrupted, None still going.
+    fn finished(state: COREWEBVIEW2_DOWNLOAD_STATE) -> Option<bool> {
+        match state {
+            COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Some(true),
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => Some(false),
+            _ => None,
+        }
+    }
+
     pub fn attach_downloads(view: &WebView, proxy: &Proxy) -> windows::core::Result<()> {
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
         let mut token = 0i64;
         let p = proxy.clone();
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs); the token of the per-download handler is a local
+        // too.
         unsafe {
             wv9.SetDefaultDownloadDialogCornerAlignment(
                 COREWEBVIEW2_DEFAULT_DOWNLOAD_DIALOG_CORNER_ALIGNMENT_TOP_RIGHT,
@@ -46,11 +59,7 @@ mod imp {
                                 let Some(op) = sender else { return Ok(()) };
                                 let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
                                 op.State(&mut state)?;
-                                let ok = match state {
-                                    COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => true,
-                                    COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => false,
-                                    _ => return Ok(()),
-                                };
+                                let Some(ok) = finished(state) else { return Ok(()) };
                                 let mut path = windows::core::PWSTR::null();
                                 let file = op
                                     .ResultFilePath(&mut path)
@@ -74,6 +83,7 @@ mod imp {
     /// open. False if it could not be asked.
     pub fn toggle_downloads(view: &WebView) -> bool {
         let Ok(wv9) = view.webview().cast::<ICoreWebView2_9>() else { return false };
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let mut open = BOOL(0);
             let _ = wv9.IsDefaultDownloadDialogOpen(&mut open);
@@ -90,10 +100,25 @@ mod imp {
     pub fn downloads_open(view: &WebView) -> bool {
         let Ok(wv9) = view.webview().cast::<ICoreWebView2_9>() else { return false };
         let mut open = BOOL(0);
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let _ = wv9.IsDefaultDownloadDialogOpen(&mut open);
         }
         open.as_bool()
+    }
+
+    // The flyout and a real download are the in-app self-test's.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn only_completed_and_interrupted_end_a_download() {
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED), Some(true));
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED), Some(false));
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS), None);
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE(99)), None, "a state this build does not know");
+        }
     }
 }
 

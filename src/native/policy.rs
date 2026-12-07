@@ -45,6 +45,8 @@ mod imp {
         // the last one started.
         let nav: Rc<RefCell<Vec<(u64, String)>>> = Rc::new(RefCell::new(Vec::new()));
         let committed = Rc::new(Cell::new(false));
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             // WebView2 never starts another application by itself: every
             // launch is cancelled, before anything else can fail. One the
@@ -196,6 +198,9 @@ mod imp {
             return false;
         }
         // "If the function succeeds, it returns a value greater than 32."
+        // SAFETY: the verb and the HSTRING are NUL-terminated and outlive
+        // the call; no window, parameters or folder. What it may open is
+        // checked above (the shell, not memory, is the risk).
         let r = unsafe {
             ShellExecuteW(None, w!("open"), &HSTRING::from(uri), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
         };

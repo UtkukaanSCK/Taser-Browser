@@ -22,6 +22,8 @@ mod imp {
     pub fn attach_zoom(view: &WebView, tab: TabId, proxy: &Proxy) -> windows::core::Result<()> {
         let controller = view.controller();
         let mut token = 0i64;
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             view.webview().Settings()?.SetIsZoomControlEnabled(true)?;
             let p = proxy.clone();
@@ -42,11 +44,14 @@ mod imp {
     /// The tab's current zoom factor (1.0 = 100%).
     pub fn zoom_factor(view: &WebView) -> Option<f64> {
         let mut factor = 0.0;
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe { view.controller().ZoomFactor(&mut factor).ok()? };
         Some(factor)
     }
 
     pub fn set_zoom_factor(view: &WebView, factor: f64) {
+        // SAFETY: UI thread, owned interfaces (module docs); the factor goes
+        // by value.
         unsafe {
             let _ = view.controller().SetZoomFactor(factor);
         }

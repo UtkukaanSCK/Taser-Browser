@@ -148,16 +148,30 @@ foot. Both use the system's Open and Save dialogs, shown by Rust on a thread
 of its own, so no path or file content ever reaches the UI page: only a short
 result code and counts come back, shown under the list ("3 bookmarks added, 1 skipped.").
 
-- **Export** writes every bookmark as one flat list in the Netscape bookmark
-  HTML format that Chrome, Edge and Firefox import. Titles and addresses are
-  HTML-escaped; the file is written atomically (tmp → rename).
+- **Export** writes every bookmark in the Netscape bookmark HTML format that
+  Chrome, Edge and Firefox import, each in the folder it was imported from
+  (bookmarks added in Taser at the top). A folder's links and subfolders
+  keep their order; a folder is written once, where its first link is.
+  Titles, folder names and addresses are HTML-escaped; the file is written
+  atomically (tmp → rename).
 - **Import** reads such a file (Chrome, Edge and Firefox exports included) as
   untrusted input (`src/bookmarks_html.rs`): at most 8 MiB, 50,000 links and
-  32 folder levels are read, folders are flattened, only `http`/`https`
+  32 folder levels are read, only `http`/`https`
   addresses are kept (user name and password removed), titles are trimmed
   and cut to the same length as the editor's. Addresses already bookmarked,
   repeats within the file and links past the 10,000-bookmark limit are
   skipped and counted. Bytes that are not UTF-8 are read as `�`.
+- **Folders.** Each imported bookmark keeps the path of folders it was in,
+  so a file imported and exported again keeps its folder tree. The
+  bookmark list itself stays one list, without folders. A path holds at
+  most 16 folders and 512 characters of names (each name cut to 128); a
+  folder that does not fit is left out of the path, so its own links go
+  into the folder above it. Folders of the same name in the same folder become one.
+  Empty folders, folder dates, the bookmarks bar's mark and separators are
+  not kept; a link that is in two folders is kept once, in the first. The
+  paths count toward the 4 MiB of `bookmarks.json`, so a file of long
+  paths reaches that limit with fewer bookmarks (those over it are
+  skipped and counted).
 
 ## Data files
 
@@ -170,7 +184,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs | ~1.5 s after a change and at exit |
 | `window.json` | normal rect (physical px), maximized | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
-| `bookmarks.json` | `{"v":1,"items":[{"url","title","added"}]}`, at most 10,000 items, file at most 4 MiB | on each change |
+| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `updates` (on/off, default on; see "Updates" below); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
