@@ -51,6 +51,16 @@ version's section into its GitHub release.
   for "Update" on the page. "Cancel", turning the check off or closing
   Taser stops the download; a failure is said on the page.
 
+### Changed
+
+- `wry` 0.57.4 and `tao` 0.37.3.
+
+### Security
+
+- `serde_json` 1.0.157, for RUSTSEC-2026-0649 and RUSTSEC-2026-0650.
+  Taser parses JSON from files and pages it does not control (imported
+  bookmarks, extension manifests, GitHub's release answer).
+
 ## [0.3.1] - 2026-12-05
 
 ### Added
