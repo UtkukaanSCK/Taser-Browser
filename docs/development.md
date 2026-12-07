@@ -246,8 +246,8 @@ self-tests) from overwriting and deleting each other's keys. A run that is
 killed leaves two small files; the next start removes the keys of processes
 that have ended, and none of a running one. A key whose process id has been
 reused by another process stays until that one ends. The credential SChannel
-holds is freed when the last connection that uses it is gone, not when the key
-is deleted. The certificates are in no certificate store.
+holds lives as long as the process (each server's thread keeps it), not only
+until the key is deleted. The certificates are in no certificate store.
 
 Each server serves at most 128 connections at once (the next ones are closed
 unanswered, and `INFO test host connections refused at the limit` in the log
@@ -266,8 +266,8 @@ requests (the update check, the Web Store) go through WinHTTP, which the rules
 do not touch; the self-test build never makes them (the store is
 `webstore::fake`).
 
-If the servers cannot be started, the run stops before any window with exit
-code 2 and `selftest.log` holds one `FAIL test-hosts-start` line with the
+If the servers cannot be started, the run stops before its first step with
+exit code 2 (the main window is already up and shows briefly) and `selftest.log` holds one `FAIL test-hosts-start` line with the
 reason; the workflow prints it, or the end of `profile/taser.log` when there is
 no `selftest.log`.
 
