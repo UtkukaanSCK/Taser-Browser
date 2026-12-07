@@ -2886,11 +2886,13 @@ fn run(app: &mut App, n: u32) {
                 !app.quit && app.tabs.active() == Some(recall("ap") as TabId) && only_active_visible(app),
                 format!("quit {} active {:?}", app.quit, app.tabs.active()),
             );
+            // The strip's, the tabs' and, once it is built, the overlay's.
             let hosts = host_windows(app);
+            let overlay = usize::from(app.overlay.view().is_some());
             check(
                 "window-close-leaves-no-stray-host-window",
-                hosts == app.views.len() + 1,
-                format!("{hosts} child windows, {} views + UI", app.views.len()),
+                hosts == app.views.len() + 1 + overlay,
+                format!("{hosts} child windows, {} views + UI + {overlay} overlay", app.views.len()),
             );
             app.handle(UserEvent::Ui(UiCommand::Navigate("http://xb.ui/index.html".into())));
         }
