@@ -81,6 +81,10 @@ mod imp {
     fn read_capped(stream: &IStream) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; MAX_ICON_BYTES + 1];
         let mut total = 0usize;
+        // SAFETY: UI thread, owned interfaces (module docs); Read writes at
+        // most `rest.len()` bytes into `rest` (a u32: at most
+        // MAX_ICON_BYTES + 1), and a count it claims beyond that is refused
+        // before it is used. Seek's new-position out parameter is left out.
         unsafe {
             let _ = stream.Seek(0, STREAM_SEEK_SET, None);
             loop {
@@ -113,7 +117,10 @@ mod imp {
             let mut s = PWSTR::null();
             get(&mut s).map(|_| take_pwstr(s)).unwrap_or_default()
         };
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs):
+        // `read` passes a PWSTR local and hands it to `take_pwstr` once.
         let source = read(&|s| unsafe { wv.Source(s) });
+        // SAFETY: as for Source just above.
         let icon = read(&|s| unsafe { wv.FaviconUri(s) });
         is_web_url(&source) && !icon.is_empty()
     }
@@ -146,6 +153,8 @@ mod imp {
             let _ = p.send_event(UserEvent::Page(tab, PageEvent::Favicon(icon)));
             Ok(())
         }));
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             let _ = wv.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done);
         }
@@ -161,6 +170,8 @@ mod imp {
         let Ok(wv15) = wv.cast::<ICoreWebView2_15>() else { return Ok(()) };
         let latest = Rc::new(Cell::new(0u64));
         let mut token = 0i64;
+        // SAFETY: UI thread, owned interfaces, out parameters and handlers
+        // (module docs).
         unsafe {
             let (p, l) = (proxy.clone(), latest.clone());
             wv15.add_FaviconChanged(
@@ -202,6 +213,38 @@ mod imp {
             )?;
         }
         Ok(())
+    }
+
+    // Reading WebView2's stream, on an in-memory one. Asking WebView2 for
+    // the icon is the in-app self-test's.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::UI::Shell::SHCreateMemStream;
+
+        fn stream(bytes: &[u8]) -> IStream {
+            // SAFETY: the bytes are copied into the new stream.
+            unsafe { SHCreateMemStream(Some(bytes)) }.expect("a memory stream")
+        }
+
+        #[test]
+        fn reads_a_whole_stream_up_to_the_cap() {
+            assert_eq!(read_capped(&stream(&[])), Some(Vec::new()));
+            let full: Vec<u8> = (0..MAX_ICON_BYTES).map(|i| i as u8).collect();
+            assert_eq!(read_capped(&stream(&full)), Some(full.clone()), "exactly at the cap");
+            let over = vec![7u8; MAX_ICON_BYTES + 1];
+            assert_eq!(read_capped(&stream(&over)), None, "one byte over");
+            assert_eq!(read_capped(&stream(&vec![7u8; 4 * MAX_ICON_BYTES])), None);
+        }
+
+        #[test]
+        fn reads_from_the_start_wherever_the_stream_was() {
+            let s = stream(b"0123456789");
+            // SAFETY: an owned stream; the new-position out parameter is
+            // left out.
+            unsafe { s.Seek(4, STREAM_SEEK_SET, None) }.expect("seek");
+            assert_eq!(read_capped(&s).as_deref(), Some(&b"0123456789"[..]));
+        }
     }
 }
 

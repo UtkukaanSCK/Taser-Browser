@@ -20,6 +20,7 @@ mod imp {
     use wry::WebViewExtWindows;
 
     fn profile4(view: &WebView) -> windows::core::Result<ICoreWebView2Profile4> {
+        // SAFETY: UI thread, owned interfaces (module docs).
         unsafe { view.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile4>() }
     }
 
@@ -42,6 +43,7 @@ mod imp {
     /// default); `None` if WebView2 could not list them.
     pub fn site_permissions(view: &WebView, done: impl FnOnce(Option<Vec<PermissionSetting>>) + 'static) {
         let (cell, finish) = once(done);
+        // SAFETY: UI thread, owned interfaces and handlers (module docs).
         let started = profile4(view).and_then(|p| unsafe {
             p.GetNonDefaultPermissionSettings(&GetNonDefaultPermissionSettingsCompletedHandler::create(Box::new(
                 move |r, list| {
@@ -60,6 +62,9 @@ mod imp {
 
     fn read(list: &ICoreWebView2PermissionSettingCollectionView) -> Vec<PermissionSetting> {
         let mut out = Vec::new();
+        // SAFETY: UI thread (a handler calls it), owned interfaces, out
+        // parameters (module docs); the indices asked for are below the
+        // count the list gave.
         unsafe {
             let mut n = 0u32;
             if list.Count(&mut n).is_err() {
@@ -84,6 +89,8 @@ mod imp {
     /// (0 ask, 1 allow, 2 block); `done(true)` once WebView2 did.
     pub fn set_site_permission(view: &WebView, kind: i32, origin: &str, state: i32, done: impl FnOnce(bool) + 'static) {
         let (cell, finish) = once(done);
+        // SAFETY: UI thread, owned interfaces and handlers (module docs); the
+        // origin's HSTRING outlives the call, kind and state go by value.
         let started = profile4(view).and_then(|p| unsafe {
             p.SetPermissionState(
                 COREWEBVIEW2_PERMISSION_KIND(kind),
@@ -103,13 +110,20 @@ mod imp {
         }
     }
 
+    /// The DevTools parameters for clearing `origin`'s data, every kind.
+    fn clear_params(origin: &str) -> String {
+        serde_json::json!({ "origin": origin, "storageTypes": "all" }).to_string()
+    }
+
     /// Deletes what `origin` stored in the profile: its cookies, local and
     /// session storage, IndexedDB, cache storage, service workers and the
     /// rest (DevTools `Storage.clearDataForOrigin`, every storage type).
     /// Other sites' data and the extensions' storage stay.
     pub fn clear_site_data(view: &WebView, origin: &str, done: impl FnOnce(bool) + 'static) {
         let (cell, finish) = once(done);
-        let params = serde_json::json!({ "origin": origin, "storageTypes": "all" }).to_string();
+        let params = clear_params(origin);
+        // SAFETY: UI thread, owned interfaces and handlers (module docs); both
+        // HSTRINGs outlive the call.
         let started = unsafe {
             view.webview().CallDevToolsProtocolMethod(
                 &HSTRING::from("Storage.clearDataForOrigin"),
@@ -125,6 +139,41 @@ mod imp {
             if let Some(done) = cell.take() {
                 done(false);
             }
+        }
+    }
+
+    // What runs without a profile. Reading and setting permissions and
+    // clearing a site are the in-app self-test's.
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_completion_runs_once() {
+            let got = Rc::new(Cell::new(Vec::new()));
+            let g = got.clone();
+            let (cell, finish) = once(move |v: u32| {
+                let mut all = g.take();
+                all.push(v);
+                g.set(all);
+            });
+            finish(1);
+            finish(2);
+            assert!(cell.take().is_none(), "the handler took it");
+            assert_eq!(got.take(), [1]);
+            let (cell, finish) = once(|_: u32| panic!("not started: run through the cell"));
+            assert!(cell.take().is_some());
+            finish(3);
+        }
+
+        #[test]
+        fn clears_one_origin_with_its_text_kept_as_data() {
+            let v: serde_json::Value = serde_json::from_str(&clear_params("https://a.example")).unwrap();
+            assert_eq!(v, serde_json::json!({ "origin": "https://a.example", "storageTypes": "all" }));
+            let odd = r#"https://x", "storageTypes": "cookies"#;
+            let v: serde_json::Value = serde_json::from_str(&clear_params(odd)).unwrap();
+            assert_eq!(v["origin"], odd);
+            assert_eq!(v["storageTypes"], "all");
         }
     }
 }
