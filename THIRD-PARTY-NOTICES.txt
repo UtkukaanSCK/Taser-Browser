@@ -47,10 +47,10 @@ Crates:
   scopeguard 1.2.0  (MIT OR Apache-2.0)
   serde 1.0.229  (MIT OR Apache-2.0)
   serde_core 1.0.229  (MIT OR Apache-2.0)
-  serde_json 1.0.154  (MIT OR Apache-2.0)
+  serde_json 1.0.157  (MIT OR Apache-2.0)
   smallvec 1.16.5  (MIT OR Apache-2.0)
   stable_deref_trait 1.2.1  (MIT OR Apache-2.0)
-  tao 0.37.2  (Apache-2.0)
+  tao 0.37.3  (Apache-2.0)
   thiserror 2.0.21  (MIT OR Apache-2.0)
   time 0.3.55  (MIT OR Apache-2.0)
   time-core 0.1.9  (MIT OR Apache-2.0)
@@ -72,7 +72,7 @@ Crates:
   windows-threading 0.2.1  (MIT OR Apache-2.0)
   windows-version 0.1.7  (MIT OR Apache-2.0)
   writeable 0.6.4  (Unicode-3.0)
-  wry 0.57.2  (Apache-2.0 OR MIT)
+  wry 0.57.4  (Apache-2.0 OR MIT)
   yoke 0.8.4  (Unicode-3.0)
   zerofrom 0.1.8  (Unicode-3.0)
   zerotrie 0.2.5  (Unicode-3.0)
@@ -7448,7 +7448,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-serde_json 1.0.154
+serde_json 1.0.157
 https://github.com/serde-rs/json
 License: MIT OR Apache-2.0
 
@@ -8132,7 +8132,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
-tao 0.37.2
+tao 0.37.3
 https://github.com/tauri-apps/tao
 License: Apache-2.0
 
@@ -12546,7 +12546,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 
 ==============================================================================
-wry 0.57.2
+wry 0.57.4
 https://github.com/tauri-apps/wry
 License: Apache-2.0 OR MIT
 
