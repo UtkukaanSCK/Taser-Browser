@@ -220,10 +220,12 @@ distributed.** A normal build has neither the fake nor that policy.
 
 The steps are one script: most check what the step before did. They are cut
 into eight suites, runs of consecutive steps that each start right after a step
-that leaves one tab, a window of 1200x800 and no overlay. `SUITES` in
-`src/selftest.rs` lists them, each with the number of PASS lines it makes
-(`checks`); the full run's `EXPECTED_CHECKS` is their sum, which a unit test
-keeps.
+that leaves one tab and a window of 1200x800, with no overlay open, except
+`policy`: step 211 leaves a second tab with the print preview up, and
+`policy`'s first step (212) closes it. `SUITES` in `src/selftest.rs` lists
+them, each with the number of PASS lines it makes (`checks`) and whether it
+needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
+sum of the `checks`, which a unit test keeps.
 
 | Suite | Steps | Covers | Checks | Last log line at |
 | --- | --- | --- | --- | --- |
@@ -255,15 +257,42 @@ A suite that does not follow the one before it in the run (the first of a run
 too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
-of the update steps' stand-ins, launches going to the recorder, and the
-overlay's page built and loaded (a step sends it scripts at once, and before
-its first page has loaded they are lost). A step of its own, with a gate,
-waits until all of that is there. Suites that follow each other run as they
-do in the full run, with nothing between them. Two suites in one process share
-the profile (history, bookmarks, settings), as the full run's suites do; the
-checks that a suite alone passes are those of the full run's state at its
-start, which the steps before it leave, so CI runs each suite alone and the
-full self-test, nothing between.
+of the update steps' stand-ins, launches going to the recorder. A suite with
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`: their steps
+open the overlay's pages) also gets the overlay built and its page loaded, as
+a step sends the overlay scripts at once, and before its first page has loaded
+they are lost. The other four (`navigation`, `tabs`, `page-tools`, `session`)
+never use the overlay, and are entered without one, as the full run has none at
+that point. A step of its own, with a gate, waits until all of that is there.
+`enter` and that step run once each, whatever the clock thread sends again
+after a slow answer. Suites that follow each other run as they do in the full
+run, with nothing between them. Two suites in one process share the profile
+(history, bookmarks, settings), as the full run's suites do; the checks that a
+suite alone passes are those of the full run's state at its start, which the
+steps before it leave, so CI runs each suite alone and the full self-test,
+nothing between ("The job" below says when).
+
+What an entered suite starts with is not exactly what the full run leaves:
+
+- `policy` starts, in the full run, with the second tab of step 211 and its
+  print preview; entered, with one tab. Its first step closes a second tab if
+  there is one, so both reach the same state.
+- A suite with `needs_overlay` has the overlay built before its first step.
+  The full run builds it at step 147 at the earliest (`overlay`, entered, has
+  it from the start, so its first-show time at step 148 is not the full run's)
+  and has no overlay for `policy` to start without.
+- When two suites that do not follow each other run in one process, an
+  overlay the first built stays built for the second, whether it needs one or
+  not (the window count at step 64 allows both).
+- Step 161 (`overlay`) plants a closed tab when no page was closed before it,
+  which is the case when `overlay` starts the run, so
+  `history-delete-all-forgets-closed-tabs` proves only that the list is
+  emptied, not that a page the user closed is forgotten; the log says so
+  (`INFO step 161: no page was closed before it ...`). The full run closes
+  tabs well before it.
+- Step 258 (`extensions`) reads the start-up reconcile of the extensions,
+  which can still be running a few seconds after the start; its gate waits for
+  it to be over.
 
 A run that does not end with the last suite is ended by a step of its own
 (`finish_run`, after 1.5 s for the last callbacks): it does what the last step
@@ -403,27 +432,40 @@ hand, and keeps a slow or failing run away from the "CI" checks. A job runs on
 `windows-latest`: it installs the toolchain `rust-toolchain.toml` names,
 registers the `mailto` handler, builds with `--features selftest`, checks that
 a misspelt suite name stops the run (exit code 2, the reason in a log of its
-own), runs `taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and fails unless
-the last line of `selftest.log` ends `DONE failures=0 checks=<n>`, with `<n>`
-read from `src/selftest.rs`: `EXPECTED_CHECKS`, or the `checks` of the job's
-suite. `selftest.log`, the screenshots and Taser's own `taser.log` are kept for
-7 days as the job's `selftest-<suite>-<run id>-<attempt>` artifact (`all` for
-the whole self-test), and the failing lines are in the job's summary.
+own), runs `taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and
+fails unless the last line of `selftest.log` ends `DONE failures=0 checks=<n>`,
+with `<n>` read from `src/selftest.rs`: `EXPECTED_CHECKS`, or the `checks` of
+the job's suite. `selftest.log`, the screenshots and Taser's own `taser.log` are
+kept for 7 days as the job's `selftest-<suite>-<run id>-<attempt>` artifact
+(`all` for the whole self-test), and the failing lines are in the job's summary.
 
 **One job per suite on a pull request.** A first job (`Plan`) reads the suite
 names from the `SUITES` table, so a new suite needs no change to the workflow,
-and the pull request gets one `Self-test (<suite>)` job for each, in
-parallel (`fail-fast: false`, so one failure does not hide the others). A push
-to `master` and a manual run have one job, `Self-test (all)`, the whole
-self-test with `XB_SELFTEST_SUITES` unset. Every job builds its own binary:
-the self-test build is never distributed, and an artifact would be a way to
-get it. Hosted runners are free for a public repository, and the eight builds
-are why a pull request's time is the build plus the longest suite, not the sum. Measured on two pull
-request runs with all eight green: 5 min 7 s and 5 min 12 s from the first job
-starting to the last ending, the jobs 2 min 55 s (`session`) to 5 min 5 s
+and the pull request gets one `Self-test (<suite>)` job for each, in parallel
+(`fail-fast: false`, so one failure does not hide the others). A push to
+`master` and a manual run have one job, `Self-test (all)`, the whole self-test
+with `XB_SELFTEST_SUITES` unset. Every job builds its own binary: the
+self-test build is never distributed, and an artifact would be a way to get it.
+Hosted runners are free for a public repository, and the eight builds are why a
+pull request's time is the build plus the longest suite, not the sum. Measured
+on two pull request runs with all eight suites green (before the whole
+self-test was added to them, below): 5 min 7 s and 5 min 12 s from the first
+job starting to the last ending, the jobs 2 min 55 s (`session`) to 5 min 5 s
 (`tabs`), against 11 min 41 s and 12 min 4 s for the whole self-test in one
-job. The counts agree: the `PASS` count at each `INFO suite ... begins` line
-of the full run is the sum of the `checks` of the suites before it.
+job. The counts agree: the `PASS` count at each `INFO suite ... begins` line of
+the full run is the sum of the `checks` of the suites before it.
+
+**The whole self-test on a pull request that changes it.** A suite run alone
+never meets what an earlier suite leaves behind, so a step that breaks a later
+suite only in the full run would show first on `master`. When a pull request
+changes `src/selftest.rs`, `src/testhosts.rs` or the `src/testhosts/` folder,
+`test-assets/selftest-ext/` or `.github/workflows/selftest.yml`, `Plan` adds
+`all` to the suites, and the pull request also gets `Self-test (all)`, the same
+job a push to `master` runs. `Plan` finds the files with `git diff --name-only`
+between the two parents of the pull request's merge commit (a checkout of depth
+2, no third-party action); if it cannot read them, it adds `all` too. Any other
+pull request (a change to the browser itself) runs the suites only, as the
+whole self-test takes 11 to 12 minutes of a hosted runner (measured above).
 
 **Not required yet.** The job is not among the required checks. It becomes
 one after three green runs in a row on `master`, the roadmap's bar; a

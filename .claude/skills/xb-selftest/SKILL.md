@@ -43,12 +43,18 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
   never returns is caught because the PASS count falls short.
 - `SUITES` — the steps cut into runs of consecutive steps that can run alone
   (`XB_SELFTEST_SUITES=overlay`, or `tabs,overlay`; unset runs all). Each
-  `Suite { name, first, last, checks }` is one line (CI reads it with `sed`; a
-  unit test keeps the format, the coverage of every step once and the sum).
-  A suite starts right after a step that leaves one tab, a window of
-  1200x800 and no overlay, so its first step needs nothing from an earlier
-  step; `enter` makes that state when the suite does not follow the one
-  before it. What a step needs that no suite before it may have left: set it
+  `Suite { name, first, last, needs_overlay, checks }` is one line (CI reads
+  it with `sed`; a unit test keeps the format, the coverage of every step once
+  and the sum). A suite starts right after a step that leaves one tab and a
+  window of 1200x800 with no overlay open (`policy` after step 211, which
+  leaves a second tab that its first step closes), so its first step needs
+  nothing from an earlier step; `enter` makes that state when the suite does
+  not follow the one before it, and builds the overlay first only for a suite
+  with `needs_overlay` (set it when the suite's steps open an overlay page).
+  `ENTER`, `SETTLED` and `FINISH` are not steps and run once each (a
+  re-send after `ANSWER_MAX` is ignored). A pull request that changes
+  `src/selftest.rs` also runs the whole self-test in CI, which is where a
+  step that leaves something for a later suite shows. What a step needs that no suite before it may have left: set it
   up in the step, or make the check compare with what was there (step 161
   adds a closed tab if there is none; step 277 compares the launches with the
   count at step 275). `docs/development.md` "Suites" has the list.
@@ -70,7 +76,8 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
    `settings` steps open the second tab the finale closes). A step of a new
    topic that needs nothing from the steps before it can be a suite of its
    own: one more `Suite` line (the workflow reads the table, so it needs no
-   change) with its first step starting from `enter`'s state.
+   change; set `needs_overlay`) with its first step starting from `enter`'s
+   state.
 2. Each check: one behaviour, a detail string that says what was seen.
 3. Count the new `check(...)` calls that run on a passing path and update
    `EXPECTED_CHECKS` and the `checks` of the suite they are in. Conditional
