@@ -57,6 +57,11 @@ jobs:
       - name: Tests
         shell: bash
         run: cargo test --workspace --locked
+      # The self-test's own unit tests (the test hosts' servers against
+      # curl.exe, the key store) exist in that build only.
+      - name: Tests (selftest)
+        shell: bash
+        run: cargo test --workspace --locked --features selftest
       - name: THIRD-PARTY-NOTICES.txt is up to date
         shell: bash
         run: |

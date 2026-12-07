@@ -44,7 +44,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 
 /// PASS lines of a complete, passing run. Fewer means a check was skipped
 /// (e.g. a script callback that never came). Update it with the checks.
-const EXPECTED_CHECKS: u32 = 780;
+const EXPECTED_CHECKS: u32 = 782;
 
 /// The self-test's folder, the same one `store::data_dir` puts the profile in.
 fn dir() -> PathBuf {
@@ -525,6 +525,15 @@ fn exit_marker(app: &App) -> String {
 
 const HOME_STATUS_JS: &str =
     "'s=' + document.getElementById('s-status').textContent + ';v=' + document.getElementById('s-home').value";
+
+/// The test hosts could not be started, so the run stops before it begins:
+/// `selftest.log` says why (the workflow shows it), as the first and only
+/// line.
+pub fn test_hosts_failed(why: &str) {
+    let _ = std::fs::create_dir_all(dir());
+    let _ = std::fs::remove_file(dir().join("selftest.log"));
+    log(&format!("FAIL test-hosts-start -- {why}"));
+}
 
 pub fn start(proxy: Proxy) {
     if reached_in_child("selftest") {
@@ -1298,6 +1307,13 @@ fn gate(n: u32) -> Option<Gate> {
             app: Some(|app| app.tabs.active() == Some(recall("click") as TabId)),
             script: Some(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
         },
+        // The fetch step 6 started has settled (it is blocked, if the test
+        // hosts hold): `live-host-is-unreachable` reads its answer.
+        7 => Gate::script(Script {
+            view: |app| app.tabs.active().and_then(|id| app.view(id)),
+            js: || "String(window.__live)".to_string(),
+            ok: |r| r == "blocked" || r == "reached",
+        }),
         // The local page of step 212 has loaded.
         213 => Gate::app(|app| active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain"),
         // The ad page of step 271 has loaded, for the popup's tabs.query.
@@ -1372,6 +1388,9 @@ fn run(app: &mut App, n: u32) {
     match n {
         0 => {
             log(&format!("state {}", app.tabs.to_json()));
+            // Where the test hosts are (`testhosts`): every step that opens
+            // example.com and the like is served by this process.
+            log(&format!("INFO test hosts: {:?}", crate::testhosts::browser_args()));
             check("ui-ready", app.ui_ready, "UI never sent 'ready'");
             check("one-tab-at-start", app.tabs.len() == 1, app.tabs.len());
             check("first-tab-visible", only_active_visible(app), "visibility mismatch");
@@ -1409,9 +1428,30 @@ fn run(app: &mut App, n: u32) {
         }
         6 => {
             check("forward-shortcut", active_url(app).starts_with("https://example.org"), active_url(app));
-            page_js(app, "history.pushState({}, '', '/pushed'); document.title = 'Pushed';");
+            // A real host the self-test has no use for: where the test hosts
+            // are mapped, no name but those resolves, so this must fail.
+            // (Step 7 reads the answer from the same document, which the
+            // pushState below does not replace.)
+            page_js(
+                app,
+                &format!(
+                    "window.__live = 'pending'; \
+                     fetch('{LIVE_HOST_URL}', {{ mode: 'no-cors', cache: 'no-store' }}).then(\
+                     () => {{ window.__live = 'reached'; }}, () => {{ window.__live = 'blocked'; }}); \
+                     history.pushState({{}}, '', '/pushed'); document.title = 'Pushed';"
+                ),
+            );
         }
         7 => {
+            page_eval(
+                app,
+                "test-host-is-served-by-the-self-test",
+                "document.documentElement.dataset.xbTestHost || 'none'",
+                |r| check("test-host-is-served-by-the-self-test", r == "example.org", &r),
+            );
+            page_eval(app, "live-host-is-unreachable", "window.__live", |r| {
+                check("live-host-is-unreachable", r == "blocked", format!("{r}: the fetch of {LIVE_HOST_URL}"));
+            });
             check("pushstate-updates-url", active_url(app) == "https://example.org/pushed", active_url(app));
             check("script-title-updates", active_title(app) == "Pushed", active_title(app));
             page_js(app, "location.hash = 'frag';");
@@ -7440,8 +7480,9 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate(HTTPS_ONLY_HTTP.into())));
         }
         330 => {
-            // msftconnecttest.com's https answers with another name's
-            // certificate: the upgrade fails.
+            // msftconnecttest.com's https answers with a certificate the
+            // browser does not trust (the test hosts' untrusted server, as
+            // the real one answers with another name's): the upgrade fails.
             check(
                 "https-only-tries-https-first",
                 active_url(app) == HTTPS_ONLY_HTTP.replacen("http:", "https:", 1),
@@ -8168,6 +8209,8 @@ fn run(app: &mut App, n: u32) {
             check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("last-tab-close-quits", app.quit, "app still running");
+            log_test_host_requests();
+            crate::testhosts::finish();
             let passes = PASSES.load(Ordering::Relaxed);
             if passes != EXPECTED_CHECKS {
                 check(
@@ -8180,6 +8223,19 @@ fn run(app: &mut App, n: u32) {
         }
         _ => {}
     }
+}
+
+/// What the test hosts' servers answered, counted by scheme and name (the
+/// log's way to show that the pages came from them).
+fn log_test_host_requests() {
+    let mut counts = std::collections::BTreeMap::<String, u32>::new();
+    for line in crate::testhosts::seen() {
+        let mut parts = line.split(' ');
+        let key = format!("{} {}", parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        *counts.entry(key).or_default() += 1;
+    }
+    log(&format!("INFO test host requests (scheme host: count): {counts:?}"));
+    log(&format!("INFO test host connections refused at the limit: {}", crate::testhosts::refused()));
 }
 
 /// The menu button's accessible name (it says when an update is out).
@@ -8578,8 +8634,12 @@ fn serve_http_page() -> std::io::Result<u16> {
     Ok(port)
 }
 
+/// A host that exists on the internet and that no step needs: step 6 asks for
+/// it, and the test hosts' rules (`testhosts`) must stop the request.
+const LIVE_HOST_URL: &str = "https://www.iana.org/";
+
 /// The HTTPS-only steps' address: public, plain http, and its https has the
-/// wrong certificate.
+/// wrong certificate (`testhosts` serves one nobody trusts).
 const HTTPS_ONLY_HTTP: &str = "http://www.msftconnecttest.com/connecttest.txt?https-only";
 
 /// The HTTPS-only page as the tab's document has it.

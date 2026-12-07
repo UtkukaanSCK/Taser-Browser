@@ -55,7 +55,11 @@ windows = { version = "0.62.2", features = [
 [features]
 # Automated in-app scenario test (`cargo run --features selftest`). Never part
 # of the release binary.
-selftest = []
+#
+# `src/testhosts/tls.rs` serves the test hosts over TLS with Windows' own
+# SChannel, so the self-test needs no TLS crate. The `windows` crate's SSPI
+# bindings it uses are switched on by this feature only.
+selftest = ["windows/Win32_Security_Authentication_Identity", "windows/Win32_Security_Credentials"]
 
 # Shared by every member (profiles are workspace-wide).
 [profile.release]

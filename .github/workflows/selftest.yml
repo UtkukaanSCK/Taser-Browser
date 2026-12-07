@@ -83,7 +83,11 @@ jobs:
           expected=$(sed -n 's/^const EXPECTED_CHECKS: u32 = \([0-9][0-9]*\);.*/\1/p' src/selftest.rs)
           test -n "$expected" || { echo "no EXPECTED_CHECKS in src/selftest.rs"; exit 1; }
           log="$XB_OUT/selftest.log"
-          test -f "$log" || { echo "no selftest.log"; exit 1; }
+          if ! test -f "$log"; then
+            echo "no selftest.log: the run did not get as far as its first step; Taser's own log ends:"
+            tail -n 40 "$XB_OUT/profile/taser.log" 2>/dev/null || echo "(no profile/taser.log either)"
+            exit 1
+          fi
           {
             echo "### Self-test"
             echo "lines: $(wc -l < "$log"), PASS: $(grep -c ' PASS ' "$log" || true), FAIL: $(grep -c ' FAIL ' "$log" || true), expected checks: $expected"
