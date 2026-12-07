@@ -1,6 +1,13 @@
 //! Tab list state. Rust is the only owner; the UI just renders `to_json()`.
 
+use crate::history::{self, Candidate, SuggestSource};
 use crate::url::display_url;
+
+/// Most open tabs the address bar offers to switch to.
+pub const MAX_TAB_SUGGESTIONS: usize = 3;
+/// Most tabs looked at for those (in strip order); a window with more is
+/// searched in its first ones only.
+pub const MAX_TABS_SEARCHED: usize = 1000;
 
 pub type TabId = u32;
 
@@ -162,6 +169,25 @@ impl Tabs {
             self.active = Some(id);
         }
         id
+    }
+
+    /// The tabs, other than the active one, whose web address or title
+    /// matches typed `text`, best first, at most `limit`: what the address
+    /// bar offers to switch to. Ranked as history is (`history::rank`), from
+    /// the address and title Taser already holds for each tab, nothing from
+    /// the page. A tab without a web address (a blank one, an extension's
+    /// page) is never offered. Addresses are matched and shown as
+    /// `shown_address` gives them; of two tabs on the same one, the first.
+    pub fn matching(&self, text: &str, limit: usize) -> Vec<TabMatch> {
+        let open = OpenTabs::new(&self.tabs, self.active);
+        let found = history::rank(text, &[&open], history::now_secs(), limit);
+        found
+            .into_iter()
+            .filter_map(|s| {
+                let id = open.offers.iter().find(|o| o.url == s.u)?.id;
+                Some(TabMatch { id, url: s.u, title: s.t })
+            })
+            .collect()
     }
 
     /// Makes `id` the active tab. Returns false if no such tab.
@@ -344,12 +370,155 @@ pub fn push_json_str(out: &mut String, v: &str) {
     out.push('"');
 }
 
+/// An open tab the address bar offers to switch to (`Tabs::matching`).
+#[derive(Debug, PartialEq)]
+pub struct TabMatch {
+    pub id: TabId,
+    /// The tab's address as `shown_address` gives it.
+    pub url: String,
+    pub title: String,
+}
+
+/// A tab's address as a suggestion shows and matches it: as kept in
+/// history (no `#fragment`, no `user:password@`) and as the address box
+/// shows it (an ASCII host). Never the raw address, so a row cannot show
+/// `https://bank.example@evil.example/` or a password, nor match on them.
+pub fn shown_address(url: &str) -> String {
+    crate::policy::display(&history::normalize(url)).into_owned()
+}
+
+/// One tab `matching` may offer.
+struct Offer<'a> {
+    id: TabId,
+    url: String,
+    title: &'a str,
+}
+
+/// The tabs `matching` may offer, as a source for `history::rank`: one per
+/// shown address, so tabs on the same page leave room for others. Each
+/// counts as visited once, now, so only how well it matches orders them.
+struct OpenTabs<'a> {
+    offers: Vec<Offer<'a>>,
+}
+
+impl<'a> OpenTabs<'a> {
+    fn new(tabs: &'a [Tab], skip: Option<TabId>) -> Self {
+        let mut seen = std::collections::HashSet::new();
+        let offers = tabs
+            .iter()
+            .take(MAX_TABS_SEARCHED)
+            .filter(|t| Some(t.id) != skip && history::recordable(&t.url))
+            .filter_map(|t| {
+                let url = shown_address(&t.url);
+                seen.insert(url.clone()).then_some(Offer { id: t.id, url, title: &t.title })
+            })
+            .collect();
+        OpenTabs { offers }
+    }
+}
+
+impl SuggestSource for OpenTabs<'_> {
+    fn each<'s>(&'s self, f: &mut dyn FnMut(Candidate<'s, '_>)) {
+        let now = history::now_secs();
+        for o in &self.offers {
+            let key = history::url_key(&o.url);
+            let tkey = o.title.to_lowercase();
+            f(Candidate { url: &o.url, title: o.title, key: &key, tkey: &tkey, last: now, count: 1, weight: 1.0 });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn order(t: &Tabs) -> Vec<TabId> {
         t.ids().collect()
+    }
+
+    fn titled(t: &mut Tabs, url: &str, title: &str) -> TabId {
+        let id = t.add(url, Placement::End);
+        if let Some(tab) = t.get_mut(id) {
+            tab.title = title.into();
+        }
+        id
+    }
+
+    /// The tabs `matching` finds, by id.
+    fn found(t: &Tabs, text: &str, limit: usize) -> Vec<TabId> {
+        t.matching(text, limit).into_iter().map(|m| m.id).collect()
+    }
+
+    #[test]
+    fn offers_other_tabs_whose_address_or_title_matches() {
+        let mut t = Tabs::new();
+        let active = titled(&mut t, "https://news.example/", "Daily news");
+        let docs = titled(&mut t, "https://docs.example.org/guide", "The guide");
+        let mail = titled(&mut t, "https://mail.example.com/inbox", "Inbox (3) - news letters");
+        titled(&mut t, "about:blank", "news");
+        titled(&mut t, "chrome-extension://abcdefghijklmnopabcdefghijklmnop/page.html", "news");
+        assert_eq!(t.active(), Some(active));
+        assert_eq!(found(&t, "docs", 3), [docs], "by address");
+        assert_eq!(found(&t, "guide", 3), [docs], "by title (3 characters or more)");
+        assert_eq!(found(&t, "news", 3), [mail], "not the active tab, a blank one or an extension's page");
+        assert!(found(&t, "th", 3).is_empty(), "short text matches addresses only");
+        assert_eq!(found(&t, "the", 3), [docs]);
+        assert!(found(&t, "nothing", 3).is_empty());
+        assert!(found(&t, "   ", 3).is_empty());
+        assert!(found(&t, "docs", 0).is_empty());
+        let row = &t.matching("docs", 3)[0];
+        assert_eq!((row.url.as_str(), row.title.as_str()), ("https://docs.example.org/guide", "The guide"));
+        // Once another tab is active, the first one is offered too.
+        assert!(t.activate(docs));
+        assert_eq!(found(&t, "news.example", 3), [active]);
+    }
+
+    #[test]
+    fn shows_and_matches_no_userinfo_or_fragment() {
+        let mut t = Tabs::new();
+        titled(&mut t, "about:blank", "");
+        let spoof = titled(&mut t, "https://bank.example:secret@evil.example/login#top", "Log in");
+        assert!(found(&t, "bank", 3).is_empty(), "text before the @ is not the address");
+        assert!(found(&t, "secret", 3).is_empty(), "nor is a password");
+        assert!(found(&t, "top", 3).is_empty(), "nor the fragment");
+        let rows = t.matching("evil", 3);
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].id, rows[0].url.as_str()), (spoof, "https://evil.example/login"));
+    }
+
+    #[test]
+    fn offers_each_address_once_and_at_most_the_limit() {
+        let mut t = Tabs::new();
+        titled(&mut t, "about:blank", "");
+        let first = titled(&mut t, "https://same.example/", "Same");
+        titled(&mut t, "https://same.example/", "Same again");
+        titled(&mut t, "https://same.example/#part", "Same, further down");
+        assert_eq!(found(&t, "same", 3), [first], "the first of the tabs on one page");
+        // Tabs on one page take one place, leaving the others theirs.
+        let other = titled(&mut t, "https://same.example/other", "Other");
+        assert_eq!(found(&t, "same", 3), [first, other]);
+        for i in 0..10 {
+            titled(&mut t, &format!("https://many{i}.example/"), "Many");
+        }
+        assert_eq!(t.matching("many", MAX_TAB_SUGGESTIONS).len(), MAX_TAB_SUGGESTIONS);
+        // The best match first: an address that starts with the text.
+        let exact = titled(&mut t, "https://manyx.example/", "Other");
+        assert_eq!(found(&t, "manyx", 3), [exact]);
+    }
+
+    #[test]
+    fn searches_the_first_tabs_only() {
+        let mut t = Tabs::new();
+        titled(&mut t, "about:blank", "");
+        for i in 1..MAX_TABS_SEARCHED - 1 {
+            titled(&mut t, &format!("https://filler{i}.example/"), "");
+        }
+        let last = titled(&mut t, "https://last.example/", "Last");
+        let late = titled(&mut t, "https://late.example/", "Late");
+        assert_eq!(t.ids().position(|id| id == last), Some(MAX_TABS_SEARCHED - 1));
+        assert_eq!(t.ids().position(|id| id == late), Some(MAX_TABS_SEARCHED));
+        assert_eq!(found(&t, "last", 3), [last], "the last tab searched");
+        assert!(found(&t, "late", 3).is_empty(), "the first tab past the bound");
     }
 
     #[test]

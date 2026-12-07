@@ -413,12 +413,16 @@ impl SuggestSource for Bookmarks {
 
 // ----------------------------------------------------------- suggestions
 
-/// A suggestion row: `b` marks a bookmarked address (a star in the list).
+/// A suggestion row: `b` marks a bookmarked address (a star in the list),
+/// `s` an open tab the row switches to ("Switch to tab"; left out when
+/// false).
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Marked {
     pub u: String,
     pub t: String,
     pub b: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub s: bool,
 }
 
 /// Suggestions for typed text: history and bookmarks together, best first,
@@ -426,7 +430,7 @@ pub struct Marked {
 pub fn suggest(app: &mut App, text: &str) -> Vec<Marked> {
     app.bookmarks.ensure_loaded();
     let found = app.history.suggest_with(text, &app.bookmarks);
-    found.into_iter().map(|s| Marked { b: app.bookmarks.contains(&s.u), u: s.u, t: s.t }).collect()
+    found.into_iter().map(|s| Marked { b: app.bookmarks.contains(&s.u), u: s.u, t: s.t, s: false }).collect()
 }
 
 // -------------------------------------------------------------- commands

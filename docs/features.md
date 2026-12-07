@@ -110,6 +110,23 @@ takes focus from the address bar, and closes when focus or the window moves,
 the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
 
+**Open tabs.** The list also offers up to 3 other open tabs whose address or
+title matches, first and marked "Switch to tab"; picking one (Enter after ↑/↓,
+or a click) selects that tab instead of loading its address, so nothing is
+added to history. The active tab is never offered, and neither are tabs on
+the browser's own or an extension's pages. A tab's address is matched and
+shown as history keeps it and the address box shows it: without
+`#fragment` or `user:password@`, with an ASCII host; tabs on the same page
+count once (the first in the strip). Titles count from 3 typed characters,
+as for history; only the first 1000 tabs in strip order are searched. A
+history or bookmark row for the same page as a tab row is left out. The
+list is what the tabs were when it was drawn: if a row's tab was closed
+meanwhile, picking it loads that address in the current tab instead.
+Choosing a tab row with ↑/↓ tells a screen reader "Switch to tab:" and the
+tab's title. Enter without a chosen row still loads what was typed. There
+is no prefix or shortcut for it: Ctrl+L then typing searches the open tabs
+too.
+
 Ctrl+H opens the history list (one row per address, newest first, with a
 search box). × then "Delete?" removes every visit to that address; "Delete
 all history" removes all history. "Clear browsing data" removes history plus
