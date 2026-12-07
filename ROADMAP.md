@@ -159,7 +159,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 
 **Candidate work:**
 - [ ] Apply for free OSS code signing, for example SignPath Foundation (to investigate).
-- [ ] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
+- [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
 - [ ] A Windows on ARM build (to investigate).
 - [x] SAFETY comments and tests for `src/native/`.
 - [ ] Multiple windows (to investigate).

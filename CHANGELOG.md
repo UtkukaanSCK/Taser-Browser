@@ -61,6 +61,11 @@ version's section into its GitHub release.
   again keeps its folder tree (up to 16 levels and 512 characters of
   folder names per bookmark). The bookmark list itself
   is still one list.
+- Setup looks for the WebView2 Runtime before its window opens. Where it
+  is missing or does not work, Setup says so and offers to open
+  Microsoft's download (about 2 MB, signed by Microsoft, usually no
+  administrator rights) in the browser. Setup still downloads and runs
+  nothing itself.
 - `wry` 0.57.4 and `tao` 0.37.3.
 
 ### Security

@@ -84,8 +84,45 @@ fn data_dir() -> PathBuf {
     std::env::temp_dir().join(format!("TaserSetup-{}", std::process::id()))
 }
 
+/// Microsoft's link to the WebView2 Runtime's Evergreen Bootstrapper (about
+/// 2 MB, signed by Microsoft), the one its download page gives. Setup never
+/// fetches it: it is opened in the browser only when the user says Yes.
+const RUNTIME_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+/// Whether `version`, from `GetAvailableCoreWebView2BrowserVersionString`
+/// (through `wry::webview_version`), names an installed WebView2 Runtime.
+/// Microsoft: no version, an empty one or 0.0.0.0 means it is not installed.
+fn runtime_found<E>(version: &Result<String, E>) -> bool {
+    version.as_ref().is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0.0.0.0")
+}
+
+/// The WebView2 Runtime is or may be missing (`why` says what showed it):
+/// says so and offers Microsoft's download in the browser.
+fn offer_runtime(why: &str) {
+    let text = format!(
+        "{why}\n\nTaser needs the Microsoft Edge WebView2 Runtime. Windows 11 includes it; \
+         on Windows 10 it is a free download from Microsoft (about 2 MB, signed by Microsoft, \
+         usually no administrator rights needed).\n\nOpen Microsoft's download in your browser? \
+         Run the file it downloads, then run Taser Setup again."
+    );
+    if system::ask(&text, false) {
+        system::open(RUNTIME_DOWNLOAD);
+    }
+}
+
 /// Runs the wizard until it closes; the process exit code.
 pub fn run(paths: Paths) -> i32 {
+    // Before any window: the wizard's pages need the runtime too.
+    let version = wry::webview_version();
+    if !runtime_found(&version) {
+        let why = match version {
+            Err(e) => format!("Taser Setup found no WebView2 Runtime on this PC.\n\n{e}"),
+            Ok(_) => "Taser Setup found no WebView2 Runtime on this PC.".to_string(),
+        };
+        log!("no WebView2 Runtime: {why}");
+        offer_runtime(&why);
+        return 5;
+    }
     let mut wizard = Wizard::new(install::current_choices(&paths), install::installed(&paths));
     let dir = paths.dir.display().to_string();
 
@@ -113,9 +150,8 @@ pub fn run(paths: Paths) -> i32 {
     let webview = match build_webview(&window, &mut context, &proxy) {
         Ok(w) => w,
         Err(e) => {
-            system::tell_error(&format!(
-                "Taser Setup could not show its pages: the WebView2 Runtime is missing or not working. \
-                 Install it from Microsoft (Windows 11 has it built in), then run setup again.\n\n{e}"
+            offer_runtime(&format!(
+                "Taser Setup could not show its pages: the WebView2 Runtime may be missing or not working.\n\n{e}"
             ));
             return 5;
         }
@@ -253,6 +289,18 @@ fn center(window: &Window) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_runtime_is_found_only_by_a_real_version() {
+        assert!(runtime_found::<()>(&Ok("158.0.4370.61".into())));
+        for none in ["", "  ", "0.0.0.0"] {
+            assert!(!runtime_found::<()>(&Ok(none.into())), "{none:?}");
+        }
+        assert!(!runtime_found(&Err(())));
+        // The machine running the tests has one, as Taser's do.
+        let here = wry::webview_version();
+        assert!(runtime_found(&here), "this machine has no WebView2 Runtime: {here:?}");
+    }
 
     #[test]
     fn serves_its_assets_with_the_csp_only() {

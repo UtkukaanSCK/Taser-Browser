@@ -66,11 +66,16 @@ it closes.
 | `uninstall.exe [--uninstall] [--quiet] [--delete-data]` | removes Taser (never installs); `--quiet` asks nothing and keeps the data unless `--delete-data` is given |
 
 Exit codes: 0 done, 1 cancelled, 2 unknown command line, 3 Taser is open
-(uninstall), 4 something could not be removed, 5 install failed, 6 another
-Setup is running.
+(uninstall), 4 something could not be removed, 5 install failed or no
+WebView2 Runtime (wizard), 6 another Setup is running.
 
 Known limits, left as they are:
 
-- Setup does not install the WebView2 Runtime. Windows 11 ships it; on a
-  Windows 10 PC without it the wizard says so and stops.
+- Setup does not install the WebView2 Runtime. Windows 11 ships it. On a
+  PC without it (or with one that does not work) the wizard says so before
+  its window opens, offers to open Microsoft's download (the Evergreen
+  Bootstrapper, about 2 MB, signed by Microsoft) in the browser, and
+  stops with exit code 5; run the download, then Setup again. Setup itself
+  downloads and runs nothing. `--quiet` does not look for the runtime.
+  Why: [v0.4-design.md](v0.4-design.md#webview2-runtime-on-pcs-without-it-33).
 - Per-user only: there is no install for all users of a PC.
