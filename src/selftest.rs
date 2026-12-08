@@ -298,10 +298,10 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// other view's last paint, a focus move that WebView2 makes a moment later):
 /// 300 where the gate is the state itself, 500 to 600 where it reads one
 /// view and the step reads another (the overlay and the strip) or something
-/// that must not change again. A few gated steps keep a longer settle (steps
-/// 9, 38, 66, 225, 227, 251, 305, 310), because what they check is that
-/// something stayed away after the event. Entries above that are fixed
-/// waits, kept where nothing can be observed:
+/// that must not change again. A few gated steps keep a longer settle, up to
+/// 900 (steps 9, 38, 66, 138, 140, 225, 227, 251, 302 to 305, 310), because
+/// what they check is that something stayed away after the event. Entries
+/// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
 ///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344;
@@ -409,8 +409,8 @@ const DELAYS: &[u64] = &[
     300,  // 90 check one zoom step and the indicator; Keyboard Lock result; same-origin second tab
     300,  // 91 zoom scope (per tab?); indicator follows tabs; navigate to example.org
     300,  // 92 zoom after a cross-origin navigation; Ctrl+0
-    700,  // 93 check reset and hidden indicator; Ctrl+NumPad-
-    700,  // 94 check zoom out; click the indicator
+    300,  // 93 check reset and hidden indicator; Ctrl+NumPad-
+    300,  // 94 check zoom out; click the indicator
     300,  // 95 check reset by indicator; CDP Ctrl+wheel
     900,  // 96 note wheel; Ctrl+0; F11
     1500, // 97 check F11 covers the screen, the notice over it
@@ -454,9 +454,9 @@ const DELAYS: &[u64] = &[
     900,  // 135 note bar back on the tab; stop find
     900,  // 136 check bar closed; close extras
     900,  // 137 save session + window, check files; IPC: a web URL
-    300,  // 138 check IPC tab; minimize; IPC: empty payload
+    900,  // 138 check IPC tab; minimize; IPC: empty payload
     300,  // 139 check window shown; IPC: malformed / non-web payloads
-    300,  // 140 check nothing opened; debounced save; restore a prepared session
+    900,  // 140 check nothing opened; debounced save; restore a prepared session
     300,  // 141 check restored tabs, lazy views, zoom, titles; next tab
     300,  // 142 check the lazy tab loaded; close extras
     900,  // 143 start a second process with an address
@@ -618,9 +618,9 @@ const DELAYS: &[u64] = &[
     1500, // 299 check nothing was asked; turn it on
     300,  // 300 check it is on; the check offers 1.1, from the page's button
     300,  // 301 check 1.1 is in and the page; the check offers 1.1 again
-    500,  // 302 check the old folder is gone and nothing was fetched; a bad hash
-    500,  // 303 check nothing changed; the bad 1.2 again
-    500,  // 304 check it was not fetched; in front; open the menu; 1.3 wants more
+    900,  // 302 check the old folder is gone and nothing was fetched; a bad hash
+    900,  // 303 check nothing changed; the bad 1.2 again
+    900,  // 304 check it was not fetched; in front; open the menu; 1.3 wants more
     600,  // 305 check no question over the menu; Escape
     300,  // 306 check the menu closed; 1.3 again
     600,  // 307 check the question lists only the new; answer "no"
@@ -637,62 +637,62 @@ const DELAYS: &[u64] = &[
     600,  // 318 check the install error is on the page; close it
     600,  // 319 new tab page: Ctrl+T
     300,  // 320 check the page; search for an address from its box
-    300, // 321 check it went (the box's search waits on a real example.com response); set a home address on the settings page
-    600, // 322 check it took; a script address, with Enter
-    600, // 323 check it was refused; the home button
-    300, // 324 check it went home; reset the home address
-    300, // 325 check it reset; the home button
-    300, // 326 check the new tab page lists the visited sites
-    900, // 327 privacy: a loopback page with tracking parameters
-    300, // 328 check stripped, not upgraded, GPC; a page's own link
-    300, // 329 check it was stripped too; a public http address
-    300, // 330 check https was tried and the page offers http; take it
-    300, // 331 check http opened; the same host again
-    300, // 332 check it is remembered; the sentinel from a plain page
+    300,  // 321 check it went (a real example.com response); set a home address on the settings page
+    600,  // 322 check it took; a script address, with Enter
+    600,  // 323 check it was refused; the home button
+    300,  // 324 check it went home; reset the home address
+    300,  // 325 check it reset; the home button
+    300,  // 326 check the new tab page lists the visited sites
+    900,  // 327 privacy: a loopback page with tracking parameters
+    300,  // 328 check stripped, not upgraded, GPC; a page's own link
+    300,  // 329 check it was stripped too; a public http address
+    300,  // 330 check https was tried and the page offers http; take it
+    300,  // 331 check http opened; the same host again
+    300,  // 332 check it is remembered; the sentinel from a plain page
     1500, // 333 check it was refused; open the settings
-    600, // 334 check the switches; turn all three off
-    300, // 335 check them saved; the loopback page again
-    300, // 336 check nothing stripped and no GPC
-    300, // 337 site info: store data on the loopback page; open the panel
-    600, // 338 check the panel; block the location permission
-    600, // 339 check it is kept in the profile; back to ask
+    600,  // 334 check the switches; turn all three off
+    300,  // 335 check them saved; the loopback page again
+    300,  // 336 check nothing stripped and no GPC
+    300,  // 337 site info: store data on the loopback page; open the panel
+    600,  // 338 check the panel; block the location permission
+    600,  // 339 check it is kept in the profile; back to ask
     2000, // 340 check it is gone; delete the site's data
-    600, // 341 check it was deleted; close the panel; reload the page
-    300, // 342 check the page's data is gone
-    900, // 343 pin a tab: refused closes and moves, session; middle-click and Delete
-    900, // 344 check them and the strip's look; open a tab's context menu
-    600, // 345 check the menu; pin from it
-    600, // 346 check it pinned and gave focus back; Shift+F10 on the pinned tab
-    600, // 347 check it offers unpin only; Esc
-    600, // 348 check focus is back; unpin from the main menu
-    300, // 349 check it unpinned; unpin the last pinned tab, session
+    600,  // 341 check it was deleted; close the panel; reload the page
+    300,  // 342 check the page's data is gone
+    900,  // 343 pin a tab: refused closes and moves, session; middle-click and Delete
+    900,  // 344 check them and the strip's look; open a tab's context menu
+    600,  // 345 check the menu; pin from it
+    600,  // 346 check it pinned and gave focus back; Shift+F10 on the pinned tab
+    600,  // 347 check it offers unpin only; Esc
+    600,  // 348 check focus is back; unpin from the main menu
+    300,  // 349 check it unpinned; unpin the last pinned tab, session
     1500, // 350 bookmark import: a known bookmark, the file, the list's button
-    300, // 351 check the import; export
-    300, // 352 check the export and its note
-    300, // 353 stray results and closed-list clicks do nothing
+    300,  // 351 check the import; export
+    300,  // 352 check the export and its note
+    300,  // 353 stray results and closed-list clicks do nothing
     1500, // 354 clear at quit: store data on the loopback page; open the settings
-    600, // 355 check the switch is off; turn it on
-    600, // 356 check it and the marker; leave the cache out
-    300, // 357 check the marker follows; the cache back in
-    300, // 358 check it; clear as a quit does; reload the page
-    300, // 359 check the page's data is gone; store it again
-    900, // 360 check it is stored; start as after a crash
-    1500, // 361 check the start cleared it; reload the page
-    300, // 362 check the page's data is gone
-    600, // 363 appearance: check the default; pick Koyu
-    600, // 364 check dark everywhere; pick Light
-    600, // 365 check light; back to Same as Windows
-    300, // 366 check it follows Windows again; close the settings
-    900, // 367 Taser's update: a known newer version puts the dot on; open the menu
-    600, // 368 the menu offers it; pick it
-    600, // 369 the update page shows it; "Update" (the self-test's fails at once)
-    600, // 370 the failure is drawn, Taser stays; "Not now"
-    300, // 371 the page closed; the switch off takes the dot
-    900, // 372 ... and the menu item
-    900, // 373 with the switch off the page does not open; on again, a known version; open the page
-    600, // 374 "Update", then the switch off: the update is told to stop
-    300, // 375 it ends cancelled, Taser stays
-    900, // 376 the menu's update row, picked after the offer went, hides the overlay
+    600,  // 355 check the switch is off; turn it on
+    600,  // 356 check it and the marker; leave the cache out
+    300,  // 357 check the marker follows; the cache back in
+    300,  // 358 check it; clear as a quit does; reload the page
+    300,  // 359 check the page's data is gone; store it again
+    300,  // 360 check it is stored; start as after a crash
+    300,  // 361 check the start cleared it; reload the page
+    300,  // 362 check the page's data is gone
+    600,  // 363 appearance: check the default; pick Koyu
+    600,  // 364 check dark everywhere; pick Light
+    600,  // 365 check light; back to Same as Windows
+    300,  // 366 check it follows Windows again; close the settings
+    900,  // 367 Taser's update: a known newer version puts the dot on; open the menu
+    600,  // 368 the menu offers it; pick it
+    600,  // 369 the update page shows it; "Update" (the self-test's fails at once)
+    600,  // 370 the failure is drawn, Taser stays; "Not now"
+    300,  // 371 the page closed; the switch off takes the dot
+    900,  // 372 ... and the menu item
+    900,  // 373 with the switch off the page does not open; on again, a known version; open the page
+    600,  // 374 "Update", then the switch off: the update is told to stop
+    300,  // 375 it ends cancelled, Taser stays
+    900,  // 376 the menu's update row, picked after the offer went, hides the overlay
     900, // 377 tab search: back to one tab; open eight pages (two on one address, one with user:pw@), the last stays active
     600, // 378 check the pages are open (gate: loaded and titled); mark each document
     600, // 379 type part of the second page's address from the last one
@@ -847,7 +847,11 @@ fn drive(proxy: &Proxy, n: u32) -> bool {
             }
             READY => OPEN.store(n + 1, Ordering::SeqCst),
             _ if began.elapsed() >= GATE_MAX => {
-                log(&format!("INFO step {n}: its gate did not open in {} ms, running it anyway", GATE_MAX.as_millis()));
+                log(&format!(
+                    "INFO step {n}: its gate did not open in {} ms, running it anyway{}",
+                    GATE_MAX.as_millis(),
+                    unanswered_note()
+                ));
                 OPEN.store(n + 1, Ordering::SeqCst);
             }
             _ => std::thread::sleep(GATE_POLL),
@@ -1193,7 +1197,7 @@ fn press(app: &mut App, key: u32, mods: Mods) -> Option<Shortcut> {
 /// instead. (A callback WebView2 never calls is caught by `EXPECTED_CHECKS`.)
 fn eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
     let Some(v) = v else { return check(name, false, "no webview to run the script in") };
-    EVALS_OPEN.fetch_add(1, Ordering::SeqCst);
+    eval_started(name);
     let started = v.evaluate_script_with_callback(js, move |r| {
         // Every real result is JSON; wry passes "" when the script threw.
         if r.is_empty() {
@@ -1201,23 +1205,46 @@ fn eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(St
         } else {
             then(decode(&r));
         }
-        EVALS_OPEN.fetch_sub(1, Ordering::SeqCst);
+        eval_answered(name);
     });
     if let Err(e) = started {
-        EVALS_OPEN.fetch_sub(1, Ordering::SeqCst);
+        eval_answered(name);
         check(name, false, format!("script not started: {e}"));
     }
 }
 
-/// Scripts started by `eval` whose answer (and the check made from it) has
-/// not come yet: a step whose action would end the view they run in (a
-/// crash, a navigation away) waits until it is 0 (`answered`). An answer that
-/// never comes is a failed run anyway (its PASS line is missing).
-static EVALS_OPEN: AtomicU32 = AtomicU32::new(0);
+/// The names of the scripts started by `eval` whose answer (and the check
+/// made from it) has not come yet: a step whose action would end the view
+/// they run in (a crash, a navigation away) waits until there are none
+/// (`answered`). An answer that never comes is a failed run anyway (its PASS
+/// line is missing), and the names say which one it was.
+static EVALS_OPEN: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+fn open_evals() -> std::sync::MutexGuard<'static, Vec<&'static str>> {
+    // A panic elsewhere must not hide the list: the data is just names.
+    EVALS_OPEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn eval_started(name: &'static str) {
+    open_evals().push(name);
+}
+
+fn eval_answered(name: &'static str) {
+    let mut open = open_evals();
+    if let Some(i) = open.iter().position(|n| *n == name) {
+        open.remove(i);
+    }
+}
 
 /// Every script `eval` started has been answered.
 fn answered() -> bool {
-    EVALS_OPEN.load(Ordering::SeqCst) == 0
+    open_evals().is_empty()
+}
+
+/// What the log says about the scripts still unanswered when a gate gives up.
+fn unanswered_note() -> String {
+    let open = open_evals();
+    if open.is_empty() { String::new() } else { format!("; unanswered scripts: {}", open.join(", ")) }
 }
 
 fn ui_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
@@ -1946,6 +1973,9 @@ fn page_gate(n: u32) -> Option<Gate> {
             tab_titled(app, recall("zoom-b") as TabId, "https://example.com/?second-tab", "Example Domain")
         }),
         92 => Gate::app(|app| tab_loaded(app, recall("zoom-a") as TabId, "https://example.org/")),
+        // Ctrl+0 (step 92) reached the page, and so did Ctrl+NumPad- (step 93).
+        93 => Gate::app(|app| zoomed(app, "zoom-a", 100)),
+        94 => Gate::app(|app| zoomed(app, "zoom-a", 90)),
         // The click on the indicator (step 94) reset the zoom.
         95 => Gate::app(|app| zoomed(app, "zoom-a", 100)),
         // What the second tab's session wrote has landed (step 138).
@@ -2495,8 +2525,10 @@ fn extension_gate(n: u32) -> Option<Gate> {
                 && overlay_closed(app)
                 && app.webstore.busy_with().is_none()
         }),
-        // The remove question is up (step 309), holding the update back.
-        310 => Gate::app(question_up),
+        // The remove question is up (step 309), and the update check it ran
+        // alongside has reached the store: it is that check the question
+        // holds back, so the step's "not asked" proves something.
+        310 => Gate::app(|app| question_up(app) && store_asked_since()),
         // "No" (step 310) closed it, and the update that waited is in.
         311 => Gate::app(|app| {
             let home = app.extensions.root().map(|r| r.join(update_id()));
@@ -2505,7 +2537,7 @@ fn extension_gate(n: u32) -> Option<Gate> {
                 && home.is_some_and(|h| h.join("1.4").join("manifest.json").is_file() && !h.join("1.1").exists())
         }),
         // The timer's check (step 311) was asked, and has been noted.
-        312 => Gate::app(|app| store_asked_since() && app.extensions.last_update_check().is_some()),
+        312 => Gate::app(|app| store_asked_since() && app.extensions.last_update_check().is_some_and(|l| l > 0)),
         // The question comes over the page.
         314 | 316 => Gate::app(question_up),
         // "No" (step 314) closed it and the page is back.
@@ -2838,6 +2870,9 @@ fn settings_gate(n: u32) -> Option<Gate> {
         358 => Gate::app(|app| app.settings.value.exit_clear_cache),
         // The page has loaded again (step 358 reloaded it).
         359 | 362 => Gate::app(idle),
+        // The reads of the steps before are answered: step 361 navigates
+        // away from the page they run in.
+        360 | 361 => Gate::app(|_| answered()),
         // The page of the appearance steps shows the choice made.
         363 => Gate::app(|app| overlay_shows(app, Mode::Settings))
             .and(in_overlay(|| APPEARANCE_JS.to_string(), |r| r == "system")),
@@ -8916,6 +8951,8 @@ fn run(app: &mut App, n: u32) {
             );
             app.foreground = None;
             // An update found while the remove question is open waits for it.
+            // Step 310's gate waits for the store to be asked after this.
+            remember("upd-asked", crate::webstore::fake::asked().len() as i64);
             let tab = app.tabs.active().unwrap();
             crate::webstore::on_store_button(app, tab, crate::cws::Action::Remove, &id);
             serve_update_check(&id, "1.4", None);
@@ -11517,6 +11554,24 @@ mod tests {
                 assert!(DELAYS[n as usize] <= 900, "step {n} has a gate and waits {} ms", DELAYS[n as usize]);
             }
         }
+    }
+
+    /// A script with no answer is named in the line a gate gives up with, and
+    /// two scripts of one name are answered one at a time.
+    #[test]
+    fn an_unanswered_script_is_named() {
+        assert!(answered() && unanswered_note().is_empty());
+        eval_started("a-check");
+        eval_started("a-check");
+        eval_started("b-check");
+        assert!(!answered());
+        assert_eq!(unanswered_note(), "; unanswered scripts: a-check, a-check, b-check");
+        eval_answered("a-check");
+        eval_answered("b-check");
+        assert_eq!(unanswered_note(), "; unanswered scripts: a-check");
+        eval_answered("a-check");
+        eval_answered("a-check");
+        assert!(answered());
     }
 
     /// An answer to a question counts only `ANSWER_DELAY` after it came on

@@ -203,10 +203,11 @@ reports what it saw. Before a gated step runs, the app is flushed as the event
 loop does after each pass, so the strip it reads is current. The wait of a
 gated step is only a short settle after its event: 300 ms where the gate is
 the state the step reads, 500 to 600 ms where it reads another view (the
-overlay's page, the strip) or something that must not change again. A gate
-that opens too early is a flaky step, and a longer wait is not the fix: make
-the gate say what the step reads (the `INFO ... its gate did not open` line in
-the log names the step whose gate never opened).
+overlay's page, the strip) or something that must not change again, and up to
+900 ms where the step checks that something stayed away. A gate that opens too
+early is a flaky step, and a longer wait is not the fix: make the gate say what
+the step reads (the `INFO ... its gate did not open` line in the log names the
+step whose gate never opened, and the scripts still unanswered).
 
 A step keeps a fixed wait where nothing can be observed, and `DELAYS`
 says which and why: a refusal that leaves no trace ("nothing should happen":
@@ -214,8 +215,8 @@ the wait is the proof), a focus move WebView2 makes by itself, a time that is
 the point of the step (a notice's timeout, the answer delay of a question) and
 steps that only act. `answered()` is a gate for a step that uses what an
 earlier step's script measured, or would end the view such a script runs in (a
-crash): every `eval` is counted until its answer has come. A unit test keeps
-the wait of every gated step short.
+crash): every `eval` is listed by name until its answer has come. A unit test
+keeps the wait of every gated step at 900 ms or less.
 
 A run passes only with `failures=0`. `n` is the number of PASS lines; if it
 differs from what the run expects (a check was skipped, e.g. a script callback
