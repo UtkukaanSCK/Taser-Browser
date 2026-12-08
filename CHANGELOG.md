@@ -5,6 +5,8 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-08
+
 ### Added
 
 - Taser writes its log to `taser.log` in its profile folder
