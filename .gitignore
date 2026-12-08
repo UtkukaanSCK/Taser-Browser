@@ -3,3 +3,14 @@
 /tools/
 # Local git worktrees.
 /.claude/worktrees/
+# Claude Code's per-user settings (they can hold local paths and tokens).
+/.claude/settings.local.json
+# The self-test's output when it is run as docs/development.md shows.
+/selftest-out/
+# Python byte code from the generator scripts (build/, assets/, docs/media/).
+__pycache__/
+# Editor folders and Windows folder files.
+/.vscode/
+/.idea/
+Thumbs.db
+desktop.ini
