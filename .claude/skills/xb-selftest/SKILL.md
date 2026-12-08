@@ -14,18 +14,33 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
 ## Structure
 
 - `DELAYS: &[u64]` — one entry per step, the wait *before* that step, with a
-  `// N description` comment. Steps that load a page get ~2.5–3.5 s, UI-only
-  ones 300–800 ms.
-- `pub fn step(app, n)` asks `gate(n)` and then runs `run(app, n)`, a big
-  `match n { ... }`. A step usually checks the result of the previous step's
-  action, then starts the next action.
-- `gate(n)` — optional: what step `n` must see before it runs (a condition
-  on the app, or a script's answer in a view). The clock thread asks again
-  every 150 ms and runs the step anyway after 25 s (30 s if a script
-  never answers). Give a gate to a step whose first check reads state
-  that changes by itself (a resize, a page load, a local server being
-  asked), not a longer `DELAYS` entry: a fixed wait only fits one
-  machine's speed, and CI runners are slow and uneven.
+  `// N description` comment. For a step with a gate (below) it is only the
+  short settle after the event: 300 ms where the gate is the state the step
+  reads, 500 to 600 ms where it reads another view or something that must
+  not change again, at most 900 ms for a step that checks something stayed
+  away (a unit test fails above 900 ms for any gated step). A step without a
+  gate keeps a fixed wait only where nothing can be observed; the comment above
+  `DELAYS` lists those steps and why (a refusal that leaves no trace, a focus
+  move, a time that is the point of the step, a step that only acts).
+- `pub fn step(app, n)` asks `gate(n)` (flushing the app first when there is
+  one) and then runs
+  `run(app, n)`, a big `match n { ... }`. A step usually checks the result of
+  the previous step's action, then starts the next action.
+- `gate(n)` — what step `n` must see before it runs (a condition on the app,
+  or a script's answer in a view): the event its first check reads, such as a
+  load, a script's answer, a view drawn, a tab or window state, an install
+  settled, a download, a question shown. The clock thread asks again every
+  150 ms and runs the step anyway after 25 s (30 s if a script never
+  answers), logging `its gate did not open` with the names of the scripts
+  still unanswered. A new step gets a gate whenever its first check reads
+  state that changes by itself, not a longer `DELAYS` entry: a fixed wait only
+  fits one machine's speed, and CI runners are slow and uneven. A gate that
+  opens before the state is final makes a flaky step, so make it say what the
+  step reads. `answered()` is the gate for a step that would end the view an
+  earlier script runs in. Gates are plain `fn` pointers: keep state in
+  `remember`/`recall`, not in captures. The first matching arm wins (`gate`'s
+  own, then `page_gate`, `overlay_gate`, `policy_gate`, `settings_gate`,
+  `extension_gate`), so a number must not appear in two of them.
 - Test hosts: example.com, duckduckgo.com and the other real names the steps
   open are mapped to servers of the process (`src/testhosts.rs`), and every
   other name does not resolve, so a step never reaches a live host. A step
