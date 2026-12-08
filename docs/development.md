@@ -192,14 +192,30 @@ right after the log starts, before any window: its line must appear in
 `<XB_SELFTEST_DIR>\profile\taser.log` (see `docs/v0.4-manual-checklist.md`
 "Logs").
 
-Each step has a wait before it (`DELAYS`), and some have a gate as well
-(`gate` in `src/selftest.rs`): a condition on the app or a script's answer
-in a view that must hold before the step runs. The clock thread asks again
-every 150 ms until it does, and runs the step anyway after 25 s (30 s
-for a script that never answers) so the check reports what it saw. Steps
-whose first check reads state that changes by itself (a resize reaching
-the strip, a page loading, a server being asked) get a gate; the other
-steps still use their fixed wait.
+Each step has a wait before it (`DELAYS`), and most have a gate as well
+(`gate` in `src/selftest.rs`): the event its first check expects, as a
+condition on the app (a page loaded and titled, a tab or window state, an
+install settled, a download done, a question or an overlay shown) or a
+script's answer in a view (the strip drawn, a page's marker, the overlay's
+list). The clock thread asks again every 150 ms until it holds, and runs the
+step anyway after 25 s (30 s for a script that never answers) so the check
+reports what it saw. Before a gated step runs, the app is flushed as the event
+loop does after each pass, so the strip it reads is current. The wait of a
+gated step is only a short settle after its event: 300 ms where the gate is
+the state the step reads, 500 to 600 ms where it reads another view (the
+overlay's page, the strip) or something that must not change again. A gate
+that opens too early is a flaky step, and a longer wait is not the fix: make
+the gate say what the step reads (the `INFO ... its gate did not open` line in
+the log names the step whose gate never opened).
+
+A step keeps a fixed wait where nothing can be observed, and `DELAYS`
+says which and why: a refusal that leaves no trace ("nothing should happen":
+the wait is the proof), a focus move WebView2 makes by itself, a time that is
+the point of the step (a notice's timeout, the answer delay of a question) and
+steps that only act. `answered()` is a gate for a step that uses what an
+earlier step's script measured, or would end the view such a script runs in (a
+crash): every `eval` is counted until its answer has come. A unit test keeps
+the wait of every gated step short.
 
 A run passes only with `failures=0`. `n` is the number of PASS lines; if it
 differs from what the run expects (a check was skipped, e.g. a script callback

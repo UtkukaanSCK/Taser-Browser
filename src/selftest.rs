@@ -290,105 +290,127 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
     ));
 }
 
-/// Delay before each step, in ms. Network steps get more time. A step with
-/// a `gate` waits for more than this if its state is not there yet.
+/// Delay before each step, in ms: how long the clock thread waits after the
+/// step before. A step with a `gate` waits for the event its first check
+/// expects (a load, a script's answer, a view drawn, a window or tab state, an
+/// install settling, a download, a question shown), and its entry here is only
+/// the short settle after that event, for what has no event of its own (the
+/// other view's last paint, a focus move that WebView2 makes a moment later):
+/// 300 where the gate is the state itself, 500 to 600 where it reads one
+/// view and the step reads another (the overlay and the strip) or something
+/// that must not change again. Entries above that are fixed waits, kept
+/// where nothing can be observed:
+///
+/// - nothing should happen (a refusal leaves no trace; the wait is the proof):
+///   steps 9, 38, 42, 65, 66, 224, 225, 228, 268, 277, 281, 293, 299, 305,
+///   310, 313, 333, 344;
+/// - focus moves that WebView2 makes on its own after a tab or page change:
+///   steps 154, 275;
+/// - a time that is the point of the step (a notice's timeout, the answer
+///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317;
+/// - an action whose answer is only logged or cannot be seen: steps 96, 133
+///   to 135;
+/// - the step only acts, and what it acts on was waited for by the step
+///   before.
+///
+/// A unit test keeps every gated step's entry short.
 const DELAYS: &[u64] = &[
     1500, // 0 initial state
     300,  // 1 UI "+" button
-    600,  // 2 address bar navigate (schemeless)
-    3500, // 3 check page loaded, open second page in same tab
-    3500, // 4 back
-    2000, // 5 forward
-    2000, // 6 pushState + hash
-    800,  // 7 blocked schemes
-    600,  // 8 untrusted IPC from content + script popup
-    1200, // 9 load link page
-    1500, // 10 click target=_blank (CDP mouse, user-initiated)
-    3000, // 11 check new tab
-    500,  // 12 cycle tabs
+    300,  // 2 address bar navigate (schemeless)
+    300,  // 3 check page loaded, open second page in same tab
+    300,  // 4 back
+    300,  // 5 forward
+    300,  // 6 pushState + hash
+    300,  // 7 blocked schemes
+    300,  // 8 untrusted IPC from content + script popup
+    600,  // 9 load link page
+    500,  // 10 click target=_blank (CDP mouse, user-initiated)
+    300,  // 11 check new tab
+    300,  // 12 cycle tabs
     500,  // 13 resize
-    800,  // 14 check resize, capture
+    300,  // 14 check resize, capture
     500,  // 15 search
-    3000, // 16 check search, start slow load
-    600,  // 17 stop
-    1500, // 18 check stop
+    300,  // 16 check search, start slow load
+    300,  // 17 stop
+    300,  // 18 check stop
     500,  // 19 close via UI x
-    500,  // 20 shortcuts close down to 1 tab; window back to 1200x800
-    1000, // 21 static UI facts (layout, chrome, theme); navigate to example.com
-    3500, // 22 check load; CSP probe in UI + page; page theme; set reload marker
-    800,  // 23 read CSP probe + marker setup
+    300,  // 20 shortcuts close down to 1 tab; window back to 1200x800
+    300,  // 21 static UI facts (layout, chrome, theme); navigate to example.com
+    300,  // 22 check load; CSP probe in UI + page; page theme; set reload marker
+    300,  // 23 read CSP probe + marker setup
     300,  // 24 UI reload button
-    2500, // 25 check reload; set marker again
+    300,  // 25 check reload; set marker again
     500,  // 26 Ctrl+R
-    2500, // 27 check reload; navigate to example.org
-    3500, // 28 check; Alt+Left
-    2500, // 29 check back; Alt+Right
-    2500, // 30 check forward; type in address bar + pushState
-    800,  // 31 typed text survives; Escape
+    300,  // 27 check reload; navigate to example.org
+    300,  // 28 check; Alt+Left
+    300,  // 29 check back; Alt+Right
+    300,  // 30 check forward; type in address bar + pushState
+    300,  // 31 typed text survives; Escape
     500,  // 32 Escape restores URL; refused navigation with a page update right after
-    500,  // 33 refused text kept; unfocus address; Ctrl+T twice
-    600,  // 34 address focused; Ctrl+Shift+Tab / Ctrl+Tab cycle
+    300,  // 33 refused text kept; unfocus address; Ctrl+T twice
+    300,  // 34 address focused; Ctrl+Shift+Tab / Ctrl+Tab cycle
     600,  // 35 Ctrl+L, then the page changes its URL
-    500,  // 36 selection survives the URL change; AltGr ignored; close extras; load window.open page
-    1200, // 37 click: window.open(file:)
-    1500, // 38 check blocked; click: window.open(https:)
-    3000, // 39 check new tab
+    300,  // 36 selection survives the URL change; AltGr ignored; close extras; load window.open page
+    300,  // 37 click: window.open(file:)
+    500,  // 38 check blocked; click: window.open(https:)
+    300,  // 39 check new tab
     900,  // 40 load page with hostile title
-    1200, // 41 title shown as text; UI navigate-away / window.open attempts
+    300,  // 41 title shown as text; UI navigate-away / window.open attempts
     1500, // 42 check; open 29 more tabs
-    1500, // 43 tab strip at 1200px; shrink window
-    2000, // 44 tab strip at 820px (UI needs a moment to see the new width); UI tab click
-    1500, // 45 check switch; tab keys, tab strip at the minimum width; keyboard + middle-click close
-    600,  // 46 check closes; Delete key on two inactive tabs (one repeated, one real)
-    600,  // 47 check those; Delete key on the active tab
-    600,  // 48 check it; scroll the list to its far end (still at the minimum width)
-    600,  // 49 real click on the far tab
-    600,  // 50 check far tab active; wheel over the list
-    800,  // 51 check wheel scroll; close extras; window back to 1200x800
-    1200, // 52 check closed down; click UI maximize
-    1000, // 53 check maximized; click UI restore
-    1000, // 54 check restored; double-click strip
-    1000, // 55 check maximized; restore
-    1000, // 56 check restored; click UI minimize
-    1000, // 57 check minimized; restore window
-    1000, // 58 check restored; minimum window size
-    1500, // 59 chrome at minimum size; window back to 1200x800
+    300,  // 43 tab strip at 1200px; shrink window
+    500,  // 44 tab strip at 820px (UI needs a moment to see the new width); UI tab click
+    500,  // 45 check switch; tab keys, tab strip at the minimum width; keyboard + middle-click close
+    300,  // 46 check closes; Delete key on two inactive tabs (one repeated, one real)
+    300,  // 47 check those; Delete key on the active tab
+    300,  // 48 check it; scroll the list to its far end (still at the minimum width)
+    300,  // 49 real click on the far tab
+    300,  // 50 check far tab active; wheel over the list
+    300,  // 51 check wheel scroll; close extras; window back to 1200x800
+    300,  // 52 check closed down; click UI maximize
+    300,  // 53 check maximized; click UI restore
+    300,  // 54 check restored; double-click strip
+    300,  // 55 check maximized; restore
+    300,  // 56 check restored; click UI minimize
+    300,  // 57 check minimized; restore window
+    300,  // 58 check restored; minimum window size
+    300,  // 59 chrome at minimum size; window back to 1200x800
     700,  // 60 window title of a blank tab; fresh tab plays audio without a gesture
-    1200, // 61 check autoplay refused; window.open (script, gesture)
-    3000, // 62 check popup; window title follows tab switch; page renames itself
-    700,  // 63 check title; popup calls window.close()
-    1000, // 64 check tab closed cleanly; address bar to http://xb.ui/
+    300,  // 61 check autoplay refused; window.open (script, gesture)
+    300,  // 62 check popup; window title follows tab switch; page renames itself
+    300,  // 63 check title; popup calls window.close()
+    300,  // 64 check tab closed cleanly; address bar to http://xb.ui/
     1500, // 65 check refused; page frames / navigates to xb.ui itself
-    1500, // 66 check refused; crash a content renderer
-    4000, // 67 check tab survives (a busy machine can take >1.5 s to report the crash); crash the UI renderer
-    3000, // 68 check UI reloaded and re-rendered; close extras
-    3500, // 69 four tabs; Ctrl+1/3/8/9; last tab loads a page
-    1500, // 70 check load; page icon; Ctrl+Shift+PgUp/PgDn; UI move message
-    800,  // 71 check moves, favicon in state and UI; measure drag points
-    800,  // 72 real drag of a tab in the UI
-    3500, // 73 check drag; 820 px window, two more tabs (narrow, the icon tab inactive)
-    1200, // 74 measure a drag that starts on the icon tab's icon
-    800,  // 75 real drag from the icon
-    800,  // 76 check it moved; measure a drag to cancel
-    800,  // 77 real drag, held
-    800,  // 78 check it is being dragged; Escape, then the release
-    800,  // 79 check order kept; close the two tabs; the icon tab loads a page without an icon
-    3500, // 80 check its icon is gone; close that tab, Ctrl+Shift+T reopens it
-    900,  // 81 check restored URL; load link page
-    1500, // 82 Ctrl+click a link
-    1500, // 83 check background tab; middle-click a link
-    900,  // 84 check background tab; input window notifies the host; load audio page; mute
-    1500, // 85 check muted; click starts a tone
-    900,  // 86 check audio indicator; 30 tabs at the minimum width
-    1500, // 87 check the playing tab is marked there (inactive, then active); close extras
-    1000, // 88 page tools: find/print/F12 keys, settings; navigate to example.com
-    3500, // 89 check load; Keyboard Lock probe; Ctrl+=
-    700,  // 90 check one zoom step and the indicator; Keyboard Lock result; same-origin second tab
-    3500, // 91 zoom scope (per tab?); indicator follows tabs; navigate to example.org
-    3500, // 92 zoom after a cross-origin navigation; Ctrl+0
+    900,  // 66 check refused; crash a content renderer
+    300,  // 67 check tab survives (a busy machine can take >1.5 s to report the crash); crash the UI renderer
+    300,  // 68 check UI reloaded and re-rendered; close extras
+    600,  // 69 four tabs; Ctrl+1/3/8/9; last tab loads a page
+    300,  // 70 check load; page icon; Ctrl+Shift+PgUp/PgDn; UI move message
+    300,  // 71 check moves, favicon in state and UI; measure drag points
+    300,  // 72 real drag of a tab in the UI
+    300,  // 73 check drag; 820 px window, two more tabs (narrow, the icon tab inactive)
+    500,  // 74 measure a drag that starts on the icon tab's icon
+    300,  // 75 real drag from the icon
+    300,  // 76 check it moved; measure a drag to cancel
+    300,  // 77 real drag, held
+    300,  // 78 check it is being dragged; Escape, then the release
+    300,  // 79 check order kept; close the two tabs; the icon tab loads a page without an icon
+    300,  // 80 check its icon is gone; close that tab, Ctrl+Shift+T reopens it
+    300,  // 81 check restored URL; load link page
+    300,  // 82 Ctrl+click a link
+    300,  // 83 check background tab; middle-click a link
+    300,  // 84 check background tab; input window notifies the host; load audio page; mute
+    300,  // 85 check muted; click starts a tone
+    300,  // 86 check audio indicator; 30 tabs at the minimum width
+    500,  // 87 check the playing tab is marked there (inactive, then active); close extras
+    300,  // 88 page tools: find/print/F12 keys, settings; navigate to example.com
+    300,  // 89 check load; Keyboard Lock probe; Ctrl+=
+    300,  // 90 check one zoom step and the indicator; Keyboard Lock result; same-origin second tab
+    300,  // 91 zoom scope (per tab?); indicator follows tabs; navigate to example.org
+    300,  // 92 zoom after a cross-origin navigation; Ctrl+0
     700,  // 93 check reset and hidden indicator; Ctrl+NumPad-
     700,  // 94 check zoom out; click the indicator
-    700,  // 95 check reset by indicator; CDP Ctrl+wheel
+    300,  // 95 check reset by indicator; CDP Ctrl+wheel
     900,  // 96 note wheel; Ctrl+0; F11
     1500, // 97 check F11 covers the screen, the notice over it
     2600, // 98 check the notice timed out; Esc
@@ -431,82 +453,82 @@ const DELAYS: &[u64] = &[
     900,  // 135 note bar back on the tab; stop find
     900,  // 136 check bar closed; close extras
     900,  // 137 save session + window, check files; IPC: a web URL
-    1500, // 138 check IPC tab; minimize; IPC: empty payload
-    1000, // 139 check window shown; IPC: malformed / non-web payloads
-    1500, // 140 check nothing opened; debounced save; restore a prepared session
-    3500, // 141 check restored tabs, lazy views, zoom, titles; next tab
-    3500, // 142 check the lazy tab loaded; close extras
+    300,  // 138 check IPC tab; minimize; IPC: empty payload
+    300,  // 139 check window shown; IPC: malformed / non-web payloads
+    300,  // 140 check nothing opened; debounced save; restore a prepared session
+    300,  // 141 check restored tabs, lazy views, zoom, titles; next tab
+    300,  // 142 check the lazy tab loaded; close extras
     900,  // 143 start a second process with an address
-    3500, // 144 check it handed over and exited, tab opened; close extras
+    300,  // 144 check it handed over and exited, tab opened; close extras
     900,  // 145 history: visit https://example.com/?h=1
-    3500, // 146 visit ?h=2
-    3500, // 147 check visits recorded, on disk, bad lines skipped; type a prefix
-    2000, // 148 check suggestions (first overlay show), focus stays; ↓
-    900,  // 149 check ↓ filled the address; Enter
-    3500, // 150 check Enter navigated, list closed; type
-    900,  // 151 Esc
-    900,  // 152 check Esc closed it; type
-    900,  // 153 Ctrl+T closes it; close the tab
+    300,  // 146 visit ?h=2
+    300,  // 147 check visits recorded, on disk, bad lines skipped; type a prefix
+    600,  // 148 check suggestions (first overlay show), focus stays; ↓
+    600,  // 149 check ↓ filled the address; Enter
+    300,  // 150 check Enter navigated, list closed; type
+    600,  // 151 Esc
+    600,  // 152 check Esc closed it; type
+    600,  // 153 Ctrl+T closes it; close the tab
     900,  // 154 type
-    900,  // 155 navigation closes it
-    3500, // 156 type
-    900,  // 157 resize
-    900,  // 158 check the resize closed it; size back; F11
-    900,  // 159 Ctrl+H (leaves F11)
-    900,  // 160 check the history list; delete one
-    900,  // 161 check delete one; set a cookie; delete all
-    900,  // 162 check delete all, cookie set; clear browsing data
-    1500, // 163 check cleared; Esc; reload the page
-    3500, // 164 check closed, cookie gone
-    900,  // 165 bookmarks: star state, Ctrl+D adds (editor opens)
-    900,  // 166 editor shown, star filled; rename + Enter
-    900,  // 167 rename on disk; Ctrl+D again
-    900,  // 168 Remove focused; remove
-    900,  // 169 removed, star empty; star click
-    900,  // 170 star adds + editor under the star; Esc
-    900,  // 171 Esc closed; Ctrl+Shift+O
-    900,  // 172 list; filter
-    900,  // 173 filter; Ctrl+click
-    3000, // 174 new tab; reopen list
-    900,  // 175 unfiltered; filter by title
-    900,  // 176 filter; click row
-    3000, // 177 opened in the tab; reopen list
-    900,  // 178 delete a row
-    900,  // 179 deleted, on disk; Esc
-    900,  // 180 closed; type for suggestions
-    900,  // 181 check the marked suggestion; Esc
-    900,  // 182 closed; hostile file; Ctrl+D, then the page tries bm-* IPC
-    900,  // 183 content page could not reach it; Esc
-    900,  // 184 serve the file; Alt+F
-    900,  // 185 check the menu, focus; Down
+    600,  // 155 navigation closes it
+    300,  // 156 type
+    600,  // 157 resize
+    600,  // 158 check the resize closed it; size back; F11
+    600,  // 159 Ctrl+H (leaves F11)
+    600,  // 160 check the history list; delete one
+    300,  // 161 check delete one; set a cookie; delete all
+    300,  // 162 check delete all, cookie set; clear browsing data
+    300,  // 163 check cleared; Esc; reload the page
+    300,  // 164 check closed, cookie gone
+    300,  // 165 bookmarks: star state, Ctrl+D adds (editor opens)
+    600,  // 166 editor shown, star filled; rename + Enter
+    300,  // 167 rename on disk; Ctrl+D again
+    600,  // 168 Remove focused; remove
+    300,  // 169 removed, star empty; star click
+    600,  // 170 star adds + editor under the star; Esc
+    300,  // 171 Esc closed; Ctrl+Shift+O
+    600,  // 172 list; filter
+    600,  // 173 filter; Ctrl+click
+    300,  // 174 new tab; reopen list
+    600,  // 175 unfiltered; filter by title
+    600,  // 176 filter; click row
+    300,  // 177 opened in the tab; reopen list
+    600,  // 178 delete a row
+    600,  // 179 deleted, on disk; Esc
+    300,  // 180 closed; type for suggestions
+    600,  // 181 check the marked suggestion; Esc
+    300,  // 182 closed; hostile file; Ctrl+D, then the page tries bm-* IPC
+    600,  // 183 content page could not reach it; Esc
+    600,  // 184 serve the file; Alt+F
+    600,  // 185 check the menu, focus; Down
     600,  // 186 check Down; Up twice
     600,  // 187 check wrap; Esc
-    900,  // 188 check Esc, focus; Alt+E
-    900,  // 189 check Alt+E; zoom in
-    900,  // 190 check zoom; zoom reset
-    900,  // 191 check reset; Find
-    900,  // 192 check Find; the menu button
-    900,  // 193 check the button; History
-    900,  // 194 check History; Esc
-    900,  // 195 check closed; Alt+F
-    900,  // 196 check the menu; Bookmarks
-    900,  // 197 check the hook; Alt+F
-    900,  // 198 check the menu; Settings
-    900,  // 199 check the page; change the settings
-    900,  // 200 check the changes; content IPC
+    600,  // 188 check Esc, focus; Alt+E
+    600,  // 189 check Alt+E; zoom in
+    600,  // 190 check zoom; zoom reset
+    300,  // 191 check reset; Find
+    300,  // 192 check Find; the menu button
+    600,  // 193 check the button; History
+    600,  // 194 check History; Esc
+    300,  // 195 check closed; Alt+F
+    600,  // 196 check the menu; Bookmarks
+    600,  // 197 check the hook; Alt+F
+    600,  // 198 check the menu; Settings
+    600,  // 199 check the page; change the settings
+    300,  // 200 check the changes; content IPC
     900,  // 201 check IPC ignored; Esc; Ctrl+T
-    900,  // 202 check closed, new tab; download
-    3500, // 203 check the download; Ctrl+J
-    1200, // 204 check open; Ctrl+J
-    1200, // 205 check closed; menu Downloads
-    1200, // 206 check open; Ctrl+J
-    1200, // 207 check closed; open Settings
-    900,  // 208 defaults back; clear data
-    2500, // 209 check; hostile file; Esc
-    900,  // 210 check closed; Print
-    1500, // 211 check Print; ShowPrintUI
+    300,  // 202 check closed, new tab; download
+    300,  // 203 check the download; Ctrl+J
+    300,  // 204 check open; Ctrl+J
+    300,  // 205 check closed; menu Downloads
+    300,  // 206 check open; Ctrl+J
+    300,  // 207 check closed; open Settings
+    600,  // 208 defaults back; clear data
+    300,  // 209 check; hostile file; Esc
+    300,  // 210 check closed; Print
+    300,  // 211 check Print; ShowPrintUI
     900,  // 212 close the menu block's tab; policy: recording launcher; open an http page served here
-    2000, // 213 check this machine has no mark; open a public http page
+    300,  // 213 check this machine has no mark; open a public http page
     4000, // 214 check "not secure"; open an https page
     2000, // 215 check the lock; ask permission states; put a mailto link on the page
     700,  // 216 check permissions still ask; click the link (a user gesture)
@@ -551,67 +573,67 @@ const DELAYS: &[u64] = &[
     900,  // 255 the launch question
     1200, // 256 click the ⋮ button from the strip
     1000, // 257 check the menu has the keyboard; Esc
-    900,  // 258 extensions: the start's reconcile; UI profile; add v1.1
-    2500, // 259 check (a) the id; load the ad page
-    2500, // 260 check (b) the block and (c) the UI; disable
-    1500, // 261 check disabled; load the ad page
-    2500, // 262 check (d) it loads; enable
-    1500, // 263 check enabled; load the ad page
-    2500, // 264 check (d) blocked again; click ⋮
-    1000, // 265 check the menu; Extensions
-    1000, // 266 check the page and the button; switch off
-    1500, // 267 check off; a disabled extension's page in the tab
+    300,  // 258 extensions: the start's reconcile; UI profile; add v1.1
+    300,  // 259 check (a) the id; load the ad page
+    300,  // 260 check (b) the block and (c) the UI; disable
+    300,  // 261 check disabled; load the ad page
+    300,  // 262 check (d) it loads; enable
+    300,  // 263 check enabled; load the ad page
+    300,  // 264 check (d) blocked again; click ⋮
+    600,  // 265 check the menu; Extensions
+    600,  // 266 check the page and the button; switch off
+    600,  // 267 check off; a disabled extension's page in the tab
     1000, // 268 check refused; switch on
-    1500, // 269 check on; Options
-    2000, // 270 check the options tab
-    1000, // 271 close the options tab; a web page under it; the strip's button
-    1000, // 272 check its list; pick the popup
-    2000, // 273 check the popup and its tabs.query; window.close()
-    1000, // 274 check closed; tab switch
+    600,  // 269 check on; Options
+    300,  // 270 check the options tab
+    600,  // 271 close the options tab; a web page under it; the strip's button
+    600,  // 272 check its list; pick the popup
+    600,  // 273 check the popup and its tabs.query; window.close()
+    600,  // 274 check closed; tab switch
     1500, // 275 the popup again; a frame in it
-    1500, // 276 check the frame; click its mail link
+    300,  // 276 check the frame; click its mail link
     1000, // 277 check the launch refused; window move
-    1200, // 278 check closed by the move; the page; Remove
-    1000, // 279 check the question; Esc; Remove, yes
-    2500, // 280 check (e) removed; typed address refused; the UI and overlay try an extension page
+    300,  // 278 check closed by the move; the page; Remove
+    600,  // 279 check the question; Esc; Remove, yes
+    500,  // 280 check (e) removed; typed address refused; the UI and overlay try an extension page
     1000, // 281 check those refused; an extension Taser did not install
-    2000, // 282 WebView2 lists it: the reconcile
-    1500, // 283 check it is off; the page
-    1500, // 284 check its row; switch on
-    1500, // 285 check on, not recorded; Remove, yes
-    2500, // 286 check removed
+    300,  // 282 WebView2 lists it: the reconcile
+    300,  // 283 check it is off; the page
+    600,  // 284 check its row; switch on
+    300,  // 285 check on, not recorded; Remove, yes
+    300,  // 286 check removed
     600,  // 287 first-run uBOL: offline at the start; a next start, busy
-    600,  // 288 check busy waits; another install finishes
-    1500, // 289 check done; a start after it; remove uBOL
-    600,  // 290 check user_removed; a start after it; load an ordinary page
-    2500, // 291 Web Store: add the extension again
-    1500, // 292 check the store button is off; the page goes to the sentinel
+    300,  // 288 check busy waits; another install finishes
+    300,  // 289 check done; a start after it; remove uBOL
+    300,  // 290 check user_removed; a start after it; load an ordinary page
+    300,  // 291 Web Store: add the extension again
+    300,  // 292 check the store button is off; the page goes to the sentinel
     900,  // 293 check it was refused; open the remove question
-    900,  // 294 check the question; answer "no"
-    900,  // 295 check it closed
+    600,  // 294 check the question; answer "no"
+    300,  // 295 check it closed
     300,  // 296 store updates: install 1.0 from the fake store
-    2500, // 297 check it; turn it off
-    900,  // 298 check it is off; the check offers 1.1
+    300,  // 297 check it; turn it off
+    300,  // 298 check it is off; the check offers 1.1
     1500, // 299 check nothing was asked; turn it on
-    900,  // 300 check it is on; the check offers 1.1, from the page's button
-    3000, // 301 check 1.1 is in and the page; the check offers 1.1 again
-    1500, // 302 check the old folder is gone and nothing was fetched; a bad hash
-    1500, // 303 check nothing changed; the bad 1.2 again
-    1500, // 304 check it was not fetched; in front; open the menu; 1.3 wants more
-    1500, // 305 check no question over the menu; Escape
-    900,  // 306 check the menu closed; 1.3 again
-    1500, // 307 check the question lists only the new; answer "no"
-    1500, // 308 check 1.1 stays; in the background; 1.3 again
-    900,  // 309 check no question in the background; open the remove question; 1.4
-    1500, // 310 check 1.4 waits; answer "no"
-    3000, // 311 check 1.4 is in; a timer tick, last check long ago
-    1500, // 312 check the tick checked; another tick
+    300,  // 300 check it is on; the check offers 1.1, from the page's button
+    300,  // 301 check 1.1 is in and the page; the check offers 1.1 again
+    500,  // 302 check the old folder is gone and nothing was fetched; a bad hash
+    500,  // 303 check nothing changed; the bad 1.2 again
+    500,  // 304 check it was not fetched; in front; open the menu; 1.3 wants more
+    600,  // 305 check no question over the menu; Escape
+    300,  // 306 check the menu closed; 1.3 again
+    600,  // 307 check the question lists only the new; answer "no"
+    300,  // 308 check 1.1 stays; in the background; 1.3 again
+    500,  // 309 check no question in the background; open the remove question; 1.4
+    900,  // 310 check 1.4 waits; answer "no"
+    300,  // 311 check 1.4 is in; a timer tick, last check long ago
+    500,  // 312 check the tick checked; another tick
     900,  // 313 check it asked nothing; the page open, its button: 1.5 wants more
-    1500, // 314 check the question is over the page; answer "no"
-    1500, // 315 check the page is back and 1.4 stays; the timer finds 1.5 too
-    900,  // 316 check the question is over the page
-    1500, // 317 answer "Update"
-    1500, // 318 check the install error is on the page; close it
+    300,  // 314 check the question is over the page; answer "no"
+    600,  // 315 check the page is back and 1.4 stays; the timer finds 1.5 too
+    300,  // 316 check the question is over the page
+    900,  // 317 answer "Update"
+    600,  // 318 check the install error is on the page; close it
     1500, // 319 new tab page: Ctrl+T
     3500, // 320 check the page; search for an address from its box
     2500, // 321 check it went (the box's search waits on a real example.com response); set a home address on the settings page
@@ -621,15 +643,15 @@ const DELAYS: &[u64] = &[
     2500, // 325 check it reset; the home button
     900,  // 326 check the new tab page lists the visited sites
     900,  // 327 privacy: a loopback page with tracking parameters
-    2500, // 328 check stripped, not upgraded, GPC; a page's own link
-    2500, // 329 check it was stripped too; a public http address
+    300,  // 328 check stripped, not upgraded, GPC; a page's own link
+    300,  // 329 check it was stripped too; a public http address
     6000, // 330 check https was tried and the page offers http; take it
     4000, // 331 check http opened; the same host again
     3000, // 332 check it is remembered; the sentinel from a plain page
     1500, // 333 check it was refused; open the settings
     900,  // 334 check the switches; turn all three off
     900,  // 335 check them saved; the loopback page again
-    2500, // 336 check nothing stripped and no GPC
+    300,  // 336 check nothing stripped and no GPC
     1500, // 337 site info: store data on the loopback page; open the panel
     1500, // 338 check the panel; block the location permission
     1500, // 339 check it is kept in the profile; back to ask
@@ -671,7 +693,7 @@ const DELAYS: &[u64] = &[
     900,  // 375 it ends cancelled, Taser stays
     900,  // 376 the menu's update row, picked after the offer went, hides the overlay
     900, // 377 tab search: back to one tab; open eight pages (two on one address, one with user:pw@), the last stays active
-    1500, // 378 check the pages are open (gate: loaded and titled); mark each document
+    600, // 378 check the pages are open (gate: loaded and titled); mark each document
     600, // 379 type part of the second page's address from the last one
     600, // 380 check its row (gate: drawn): marked, its address, no history row beside it; Down
     600, // 381 check the address box and the live region (gate: Down heard); Enter
@@ -1170,6 +1192,7 @@ fn press(app: &mut App, key: u32, mods: Mods) -> Option<Shortcut> {
 /// instead. (A callback WebView2 never calls is caught by `EXPECTED_CHECKS`.)
 fn eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
     let Some(v) = v else { return check(name, false, "no webview to run the script in") };
+    EVALS_OPEN.fetch_add(1, Ordering::SeqCst);
     let started = v.evaluate_script_with_callback(js, move |r| {
         // Every real result is JSON; wry passes "" when the script threw.
         if r.is_empty() {
@@ -1177,10 +1200,23 @@ fn eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(St
         } else {
             then(decode(&r));
         }
+        EVALS_OPEN.fetch_sub(1, Ordering::SeqCst);
     });
     if let Err(e) = started {
+        EVALS_OPEN.fetch_sub(1, Ordering::SeqCst);
         check(name, false, format!("script not started: {e}"));
     }
+}
+
+/// Scripts started by `eval` whose answer (and the check made from it) has
+/// not come yet: a step whose action would end the view they run in (a
+/// crash, a navigation away) waits until it is 0 (`answered`). An answer that
+/// never comes is a failed run anyway (its PASS line is missing).
+static EVALS_OPEN: AtomicU32 = AtomicU32::new(0);
+
+/// Every script `eval` started has been answered.
+fn answered() -> bool {
+    EVALS_OPEN.load(Ordering::SeqCst) == 0
 }
 
 fn ui_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
@@ -1506,6 +1542,87 @@ impl Gate {
     fn script(script: Script) -> Self {
         Self { app: None, script: Some(script) }
     }
+
+    /// The same condition on the app, and a script's answer as well.
+    fn and(self, script: Script) -> Self {
+        Self { script: Some(script), ..self }
+    }
+}
+
+fn page_view(app: &App) -> Option<&wry::WebView> {
+    app.tabs.active().and_then(|id| app.view(id))
+}
+
+fn ui_view(app: &App) -> Option<&wry::WebView> {
+    Some(&app.ui)
+}
+
+fn overlay_view(app: &App) -> Option<&wry::WebView> {
+    app.overlay.view()
+}
+
+/// A script for a gate: `js` is run in the active page, and `ok` says
+/// whether its answer is the one the step waits for.
+fn in_page(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
+    Script { view: page_view, js, ok }
+}
+
+/// The same, in the strip.
+fn in_ui(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
+    Script { view: ui_view, js, ok }
+}
+
+/// The same, in the overlay's page.
+fn in_overlay(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
+    Script { view: overlay_view, js, ok }
+}
+
+/// Tab `id` is on an address that starts with `prefix`, and its load is over.
+fn tab_loaded(app: &App, id: TabId, prefix: &str) -> bool {
+    app.tabs.get(id).is_some_and(|t| t.url.starts_with(prefix) && !t.loading)
+}
+
+/// The active tab is on an address that starts with `prefix`, and its load
+/// is over (`Loading(false)` came after the navigation's start, which set
+/// the address).
+fn loaded(app: &App, prefix: &str) -> bool {
+    app.tabs.active().is_some_and(|id| tab_loaded(app, id, prefix))
+}
+
+/// The active tab's load is over.
+fn idle(app: &App) -> bool {
+    app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| !t.loading)
+}
+
+/// The overlay is showing `mode`, and its webview is on screen.
+fn overlay_shows(app: &App, mode: Mode) -> bool {
+    app.overlay.mode == mode && app.overlay.view().is_some_and(visible)
+}
+
+/// The window's (logical) size is `w` by `h`.
+fn window_is(app: &App, w: f64, h: f64) -> bool {
+    let (ww, wh) = logical_size(app);
+    (ww - w).abs() <= 1.0 && (wh - h).abs() <= 1.0
+}
+
+/// The active page and the strip have the bounds of a window `w` wide and
+/// `h` high (after a resize, once the app has laid its webviews out).
+fn laid_out(app: &App, w: f64, h: f64) -> bool {
+    let (_, _, uw, uh) = bounds_of(app, &app.ui);
+    let Some(v) = page_view(app) else { return false };
+    let (_, _, cw, ch) = bounds_of(app, v);
+    let ui_h = crate::app::UI_HEIGHT;
+    window_is(app, w, h)
+        && (uw - w).abs() <= 1.0
+        && (uh - ui_h).abs() <= 1.0
+        && (cw - w).abs() <= 1.0
+        && (ch - (h - ui_h)).abs() <= 1.0
+}
+
+/// The active page and the strip fit the window as it is now.
+fn laid_out_now(app: &App) -> bool {
+    let (w, h) = logical_size(app);
+    laid_out(app, w, h)
 }
 
 /// The strip's tab list (`tab_strip_js`) after a resize to `width`: the
@@ -1513,6 +1630,904 @@ impl Gate {
 fn strip_settled(r: &str, width: f64) -> bool {
     num(r, "iw") == width && field(r, "sel_vis") == "true" && num(r, "sel_w") >= 24.0
 }
+
+/// The active tab.
+fn active_tab(app: &App) -> Option<&crate::tabs::Tab> {
+    app.tabs.active().and_then(|id| app.tabs.get(id))
+}
+
+/// The active tab is on an address that starts with `prefix`, with `title`,
+/// and its load is over. (A new tab starts as not loading and untitled, so
+/// the title is what tells its load has been through.)
+fn titled(app: &App, prefix: &str, title: &str) -> bool {
+    active_tab(app).is_some_and(|t| t.url.starts_with(prefix) && t.title == title && !t.loading)
+}
+
+/// Tab `id` is on an address that starts with `prefix`, with `title`, and
+/// its load is over.
+fn tab_titled(app: &App, id: TabId, prefix: &str, title: &str) -> bool {
+    app.tabs.get(id).is_some_and(|t| t.url.starts_with(prefix) && t.title == title && !t.loading)
+}
+
+/// The `n`th value `SAVED` holds (a count a step took before its action).
+fn saved(n: usize) -> Option<u32> {
+    SAVED.with(|s| s.borrow().get(n).copied())
+}
+
+/// Some tab's address contains `part`.
+fn has_tab_with(app: &App, part: &str) -> bool {
+    app.tabs.ids().any(|id| tab_url(app, id).contains(part))
+}
+
+/// The tab `key` names (see `remember`) has `zoom` percent, in the state and
+/// in WebView2.
+fn zoomed(app: &App, key: &'static str, zoom: u16) -> bool {
+    let id = recall(key) as TabId;
+    app.tabs.get(id).is_some_and(|t| t.zoom == zoom) && (native_zoom(app, id) - f64::from(zoom) / 100.0).abs() < 0.001
+}
+
+/// The page's answer to a script that reports `m=` (a marker the step before
+/// set in the old document) and `nav=` (how this one was loaded): it is a
+/// reload.
+const RELOAD_JS: &str = "`m=${window.__m};nav=${performance.getEntriesByType('navigation')[0].type}`";
+
+fn reloaded(r: &str) -> bool {
+    field(r, "m") == "undefined" && field(r, "nav") == "reload"
+}
+
+/// The sound button's state in the strip: `max` attribute and resize handle.
+const MAX_STATE_JS: &str =
+    "`${document.getElementById('max').hasAttribute('data-max')};${document.getElementById('resizer').hidden}`";
+
+/// How many tabs the strip draws.
+const UI_TAB_COUNT_JS: &str = "String(document.querySelectorAll('[role=tab]').length)";
+
+/// The Keyboard Lock probe's answers and the page's width.
+const KEYBOARD_LOCK_READ_JS: &str = "`kl=${window.__kl};iframe=${window.__kl2};w=${innerWidth}`";
+
+/// A script's answer that is not "not there yet" (`undefined`, `pending`).
+fn answered_with(r: &str) -> bool {
+    !r.is_empty() && r != "undefined" && r != "pending"
+}
+
+/// The gates of the page-level suites: navigation, tabs, page tools, session.
+fn page_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // The "+" button's tab (step 1) is there.
+        2 => Gate::app(|app| app.tabs.len() == 2),
+        // The typed address has loaded, title and all.
+        3 => Gate::app(|app| titled(app, "https://example.com", "Example Domain")),
+        4 => Gate::app(|app| {
+            loaded(app, "https://example.org") && active_tab(app).is_some_and(|t| t.can_back && !t.can_forward)
+        }),
+        5 => Gate::app(|app| loaded(app, "https://example.com") && active_tab(app).is_some_and(|t| t.can_forward)),
+        6 => Gate::app(|app| loaded(app, "https://example.org")),
+        8 => Gate::app(|app| active_url(app) == "https://example.org/pushed#frag"),
+        // The page of step 8 has loaded, and its own script has run.
+        9 => Gate::app(|app| active_title(app) == "Hostile" && idle(app)),
+        // The page of step 9 is written: its link is there to click.
+        10 => Gate::script(in_page(|| "String(!!document.getElementById('l'))".to_string(), |r| r == "true")),
+        // The click (step 10) opened a tab.
+        11 => Gate::app(|app| active_url(app).contains("from=blank")),
+        // The tab step 11 saw has loaded (the switches below are timed).
+        12 => Gate::app(idle),
+        // The resize (step 13) has reached the strip and the pages.
+        14 => Gate::app(|app| laid_out(app, 820.0, 520.0)),
+        16 => Gate::app(|app| loaded(app, "https://duckduckgo.com/") && active_url(app).contains("rust")),
+        // The slow load of step 16 has started: the page is still loading.
+        17 => Gate::app(|app| {
+            active_url(app).starts_with("https://httpbin.org/delay/8") && active_tab(app).is_some_and(|t| t.loading)
+        }),
+        // The stop (step 17) has been heard.
+        18 => Gate::app(idle),
+        // The click on the tab's x (step 19) closed it.
+        20 => Gate::app(|app| saved(2).is_some_and(|n| app.tabs.len() as u32 + 1 == n)),
+        // The window is back at 1200x800 and the strip knows it.
+        21 => Gate::app(|app| app.tabs.len() == 1 && laid_out(app, 1200.0, 800.0))
+            .and(in_ui(|| "String(innerWidth)".to_string(), |r| r == "1200")),
+        22 => Gate::app(|app| titled(app, "https://example.com", "Example Domain")),
+        // The probe's image has failed (its `onerror` ran) and its fetch is
+        // answered, in the page that has no CSP.
+        23 => Gate::script(in_page(
+            || "(() => { const r = window.__cspProbe; return r ? `${r.attr};${r.fetchr}` : 'none'; })()".to_string(),
+            |r| r == "ran;allowed",
+        )),
+        // The reload (steps 24, 26) has made a new document.
+        25 | 27 => Gate::app(idle).and(in_page(|| RELOAD_JS.to_string(), reloaded)),
+        28 => Gate::app(|app| loaded(app, "https://example.org") && active_tab(app).is_some_and(|t| t.can_back)),
+        29 => Gate::app(|app| loaded(app, "https://example.com") && active_tab(app).is_some_and(|t| t.can_forward)),
+        30 => Gate::app(|app| loaded(app, "https://example.org")),
+        31 => Gate::app(|app| active_url(app) == "https://example.org/p2"),
+        // The refused navigation (step 32) has been refused, and the page's
+        // update has arrived.
+        33 => Gate::app(|app| active_url(app) == "https://example.org/p2b")
+            .and(in_ui(|| "String(window.__blocked)".to_string(), |r| r == "true")),
+        // The strip has heard that the address is wanted.
+        34 => Gate::script(in_ui(
+            || "document.activeElement ? document.activeElement.id : 'none'".to_string(),
+            |r| r == "address",
+        )),
+        36 => Gate::app(|app| active_url(app).ends_with("/p3")),
+        // The page with six buttons is up.
+        37 => Gate::app(idle)
+            .and(in_page(|| "String(document.querySelectorAll('button').length)".to_string(), |r| r == "6")),
+        // The five clicks reached the page.
+        38 => Gate::script(in_page(|| "String(window.__c)".to_string(), |r| r == "5")),
+        // The sixth click opened its tab.
+        39 => Gate::app(|app| active_url(app).contains("from=window-open")),
+        41 => Gate::app(|app| active_title(app).starts_with("<img")),
+        // The strip lists the 30 tabs and has the active one in view.
+        43 => Gate::script(in_ui(tab_strip_js, |r| {
+            strip_settled(r, 1200.0) && num(r, "n") == 30.0 && num(r, "selected") == 1.0
+        })),
+        // The three UI messages of step 45 (middle click, Enter, Delete) were
+        // heard: 30 tabs, one closed by each of two.
+        46 => Gate::app(|app| {
+            app.tabs.len() == 28 && app.views.len() == 28 && app.tabs.active() == Some(recall("enter") as TabId)
+        }),
+        // The Delete on an inactive tab closed it, and the strip has drawn it.
+        47 => Gate::app(|app| app.tabs.len() == 27 && app.views.len() == 27)
+            .and(in_ui(|| UI_TAB_COUNT_JS.to_string(), |r| r == "27")),
+        // The Delete on the active tab closed it, and the strip has drawn it.
+        48 => Gate::app(|app| app.tabs.len() == 26 && app.views.len() == 26)
+            .and(in_ui(|| UI_TAB_COUNT_JS.to_string(), |r| r == "26")),
+        // The points the step before measured (its script has answered) are there.
+        49 | 72 | 75 | 77 => Gate::app(|_| answered()),
+        // The click on the far tab (step 49) was heard.
+        50 => Gate::app(|app| app.tabs.active() == Some(recall("far") as TabId)),
+        // The wheel (step 50) scrolled the list back from its end.
+        51 => Gate::script(in_ui(
+            || {
+                "(() => { const l = document.getElementById('tablist'); return `sl=${l.scrollLeft};max=${l.scrollWidth - l.clientWidth}`; })()"
+                    .to_string()
+            },
+            |r| num(r, "max") > 0.0 && num(r, "sl") < num(r, "max") - 100.0,
+        )),
+        // The window is 1200x800 again with one tab, and the strip shows it.
+        52 => Gate::app(|app| app.tabs.len() == 1 && app.views.len() == 1 && laid_out(app, 1200.0, 800.0))
+            .and(in_ui(tab_strip_js, |r| {
+                num(r, "n") == 1.0 && num(r, "selected") == 1.0 && num(r, "over") <= 0.0 && num(r, "iw") == 1200.0
+            })),
+        // The button (step 52) maximized the window, and the strip shows it.
+        53 => Gate::app(|app| app.window.is_maximized() && laid_out_now(app))
+            .and(in_ui(|| MAX_STATE_JS.to_string(), |r| r == "true;true")),
+        // The button (step 53) restored the window, to the size it had.
+        54 => Gate::app(|app| {
+            let size = app.window.inner_size();
+            !app.window.is_maximized()
+                && laid_out_now(app)
+                && (i64::from(size.width) - recall("w")).abs() <= 2
+                && (i64::from(size.height) - recall("h")).abs() <= 2
+        })
+        .and(in_ui(|| MAX_STATE_JS.to_string(), |r| r == "false;false")),
+        55 => Gate::app(|app| app.window.is_maximized()),
+        56 => Gate::app(|app| !app.window.is_maximized()),
+        57 => Gate::app(|app| app.window.is_minimized()),
+        58 => Gate::app(|app| !app.window.is_minimized()),
+        // The strip is at the minimum width, with everything in it.
+        59 => Gate::script(in_ui(ui_static_js, |r| {
+            num(r, "iw") == MIN_W
+                && field(r, "chrome") == "ok"
+                && field(r, "sel_vis") == "true"
+                && num(r, "sel_w") >= 24.0
+                && num(r, "addr_w") >= 100.0
+        })),
+        // The page's `play()` has been answered.
+        61 => Gate::script(in_page(|| "String(window.__ap)".to_string(), answered_with)),
+        // The popup (step 61) is open and has its title.
+        62 => Gate::app(|app| active_url(app).contains("from=close") && active_title(app) == "Example Domain"),
+        63 => Gate::app(|app| active_title(app) == "Renamed page"),
+        // `window.close()` (step 63) closed the popup, its window with it.
+        64 => Gate::app(|app| {
+            let popup = recall("popup") as TabId;
+            app.tabs.get(popup).is_none()
+                && app.view(popup).is_none()
+                && host_windows(app) == app.views.len() + 1 + usize::from(app.overlay.view().is_some())
+        }),
+        // The page of step 65 has loaded; its timer (300 ms) is the wait.
+        66 => Gate::app(|app| active_title(app) == "Frames" && idle(app)),
+        // The renderer's crash (step 66) was reported, and every script
+        // that was asked of it has answered.
+        67 => Gate::app(|app| answered() && app.tabs.get(recall("crashed") as TabId).is_some_and(|t| !t.loading)),
+        // The UI's crash (step 67) was reported, it has loaded again and
+        // drawn the tabs.
+        68 => Gate::app(|app| app.ui_ready).and(in_ui(tab_strip_js, |r| {
+            num(r, "n") == recall("ui-tabs") as f64 && field(r, "sel_id") == recall("ui-active").to_string()
+        })),
+        // The page of step 69 has loaded.
+        70 => {
+            Gate::app(|app| tab_titled(app, recall("sd") as TabId, "https://example.com/?reopen=1", "Example Domain"))
+        }
+        // The page's icon has reached the tab and the strip has drawn it, in
+        // the order step 70 moved the tabs to.
+        71 => Gate::app(|app| {
+            let [a, b, c, d] = ["sa", "sb", "sc", "sd"].map(|k| recall(k) as TabId);
+            order(app) == [b, c, d, a] && app.tabs.get(d).is_some_and(|t| t.favicon.is_some())
+        })
+        .and(in_ui(
+            || {
+                format!(
+                    "[{UI_ORDER_JS}, (() => {{ const i = document.querySelector('[data-id=\"{}\"] img.icon'); \
+                     return !!i && !!i.getAttribute('src') && i.naturalWidth > 0; }})()].join('|')",
+                    recall("sd")
+                )
+            },
+            |r| {
+                let [a, b, c, d] = ["sa", "sb", "sc", "sd"].map(|k| recall(k) as TabId);
+                r == format!("{}|true", ids_csv(&[b, c, d, a]))
+            },
+        )),
+        // The drag (step 72) dropped the tab.
+        73 => Gate::app(|app| {
+            let [a, b, c, d] = ["sa", "sb", "sc", "sd"].map(|k| recall(k) as TabId);
+            order(app) == [c, d, a, b]
+        }),
+        // The 570 px window has reached the strip, with eight narrow tabs.
+        74 => Gate::script(in_ui(
+            || {
+                format!(
+                    "(() => {{ const d = document.querySelector('[data-id=\"{}\"]'), l = document.getElementById('tablist'); \
+                     return `iw=${{innerWidth}};n=${{document.querySelectorAll('[role=tab]').length}};\
+                     w=${{d ? d.getBoundingClientRect().width : 999}};fits=${{l.scrollWidth <= l.clientWidth}}`; }})()",
+                    recall("sd")
+                )
+            },
+            |r| num(r, "iw") == 570.0 && num(r, "n") == 8.0 && num(r, "w") < 52.0 && field(r, "fits") == "true",
+        )),
+        // The drag from the icon (step 75) dropped the tab.
+        76 => Gate::app(|app| {
+            let [a, b, c, d, e, f, g, h] = ["sa", "sb", "sc", "sd", "se", "sf", "sg", "sh"].map(|k| recall(k) as TabId);
+            order(app) == [c, a, b, d, e, f, g, h]
+        }),
+        // The strip shows the held drag: the tab first, marked.
+        78 => Gate::script(in_ui(
+            || format!("`order=${{{UI_ORDER_JS}}};dragging=${{document.querySelectorAll('[data-dragging]').length}}`"),
+            |r| {
+                let [a, c] = ["sa", "sc"].map(|k| recall(k) as TabId);
+                field(r, "order").starts_with(&format!("{a},{c},")) && field(r, "dragging") == "1"
+            },
+        )),
+        // The Escape (step 78) cancelled the drag: the strip is as it was.
+        79 => Gate::script(in_ui(
+            || format!("`order=${{{UI_ORDER_JS}}};dragging=${{document.querySelectorAll('[data-dragging]').length}}`"),
+            |r| {
+                let [a, b, c, d, e, f, g, h] =
+                    ["sa", "sb", "sc", "sd", "se", "sf", "sg", "sh"].map(|k| recall(k) as TabId);
+                field(r, "order") == ids_csv(&[c, a, b, d, e, f, g, h]) && field(r, "dragging") == "0"
+            },
+        )),
+        // The next page of the tab (step 79) has loaded, with no icon.
+        80 => Gate::app(|app| {
+            let d = recall("sd") as TabId;
+            app.tabs.get(d).is_some_and(|t| t.url.contains("icon=none") && !t.loading && t.favicon.is_none())
+        }),
+        // The reopened tab has loaded.
+        81 => Gate::app(|app| {
+            let back = recall("reopened") as TabId;
+            app.tabs.active() == Some(back) && tab_titled(app, back, "https://example.com/", "Example Domain")
+        }),
+        // The page of step 81 has loaded.
+        82 => Gate::app(|app| active_title(app) == "Links" && idle(app)),
+        // The Ctrl+click and the middle click opened their tabs.
+        83 => Gate::app(|app| has_tab_with(app, "bg=ctrl")),
+        84 => Gate::app(|app| has_tab_with(app, "bg=middle")),
+        // The sound button's click (step 84) muted the tab, and the page
+        // of step 84 has loaded.
+        85 => Gate::app(|app| {
+            let opener = recall("opener") as TabId;
+            tab_titled(app, opener, "", "Audio")
+                && app.tabs.get(opener).is_some_and(|t| t.muted)
+                && app.view(opener).is_some_and(is_muted)
+        }),
+        // The page's tone is playing: WebView2 has said so.
+        86 => Gate::app(|app| app.tabs.get(recall("opener") as TabId).is_some_and(|t| t.audible && t.muted)),
+        // The narrowest strip has 30 tabs, and has marked the playing one.
+        87 => Gate::app(|app| {
+            let opener = recall("opener") as TabId;
+            app.tabs.len() == 30 && app.tabs.active() != Some(opener) && app.tabs.get(opener).is_some_and(|t| t.audible)
+        })
+        .and(in_ui(tab_strip_js, |r| strip_settled(r, MIN_W) && num(r, "n") == 30.0)),
+        // Page tools: one tab, in a window of 1200x800.
+        88 => Gate::app(|app| app.tabs.len() == 1 && laid_out(app, 1200.0, 800.0)),
+        89 => Gate::app(|app| titled(app, "https://example.com/", "Example Domain")),
+        // The zoom (step 89) has reached the page, and the Keyboard Lock
+        // probe has been answered.
+        90 => Gate::app(|app| zoomed(app, "zoom-a", 110)).and(in_page(
+            || KEYBOARD_LOCK_READ_JS.to_string(),
+            |r| {
+                answered_with(field(r, "kl"))
+                    && answered_with(field(r, "iframe"))
+                    && (num(r, "w") - 1200.0 / 1.1).abs() <= 2.0
+            },
+        )),
+        // The second tab has loaded.
+        91 => Gate::app(|app| {
+            tab_titled(app, recall("zoom-b") as TabId, "https://example.com/?second-tab", "Example Domain")
+        }),
+        92 => Gate::app(|app| tab_loaded(app, recall("zoom-a") as TabId, "https://example.org/")),
+        // The click on the indicator (step 94) reset the zoom.
+        95 => Gate::app(|app| zoomed(app, "zoom-a", 100)),
+        // What the second tab's session wrote has landed (step 138).
+        138 => Gate::app(|app| {
+            let before = recall("tabs-before-ipc");
+            app.tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1")
+        }),
+        // The empty payload (step 138) brought the window back.
+        139 => Gate::app(|app| !app.window.is_minimized() && app.window.is_visible()),
+        // The debounced save has written the IPC tab.
+        140 => Gate::app(|app| {
+            let (session, _) = app.persist.paths().unwrap_or_default();
+            std::fs::read_to_string(session).is_ok_and(|s| s.contains("ipc=1"))
+        }),
+        // The restored tab, and what the page says it is.
+        141 => Gate::app(|app| {
+            let id = recall("restored-1") as TabId;
+            app.tabs.get(id).is_some_and(|t| t.url.starts_with("https://example.com/?r=1") && !t.loading)
+        })
+        .and(in_page(
+            || "`${document.readyState};${location.href}`".to_string(),
+            |r| r.starts_with("complete;https://example.com/?r=1"),
+        )),
+        // The lazy tab has its view now, and has loaded.
+        142 => Gate::app(|app| {
+            let id = recall("restored-2") as TabId;
+            app.tabs.get(id).is_some_and(|t| t.url.starts_with("https://example.com/?r=2") && !t.loading)
+        })
+        .and(in_page(
+            || "`${document.readyState};${location.href}`".to_string(),
+            |r| r.starts_with("complete;https://example.com/?r=2"),
+        )),
+        // The second process has ended, and its address is open here.
+        144 => Gate::app(|app| second_start_done() && active_url(app).starts_with("https://example.com/?second=1")),
+        _ => return None,
+    })
+}
+
+/// The second start's watchdog has ended (step 143 started it).
+fn second_start_done() -> bool {
+    SECOND_START.with(|c| {
+        let h = c.take();
+        let done = h.as_ref().is_none_or(|h| h.is_finished());
+        c.set(h);
+        done
+    })
+}
+
+/// What the overlay's suggestion list shows: its row count and first row.
+const SUGGEST_FIRST_JS: &str = "(() => { const s = document.querySelector('#suggest li span'); \
+    return `rows=${document.querySelectorAll('#suggest li').length};first=${s ? s.textContent : ''}`; })()";
+
+/// A bookmark list as the overlay has it drawn.
+const BM_LIST_JS: &str = "`rows=${document.querySelectorAll('#bm-rows li').length};el=${document.activeElement.id};\
+    focus=${document.hasFocus()};edit=${document.getElementById('bm-edit').hidden};q=${document.getElementById('bm-search').value}`";
+
+/// The bookmark editor as the overlay has it drawn.
+const BM_EDITOR_JS: &str = "`shown=${!document.getElementById('bm-edit').hidden};el=${document.activeElement.id};\
+    focus=${document.hasFocus()};edit=${document.getElementById('bm-heading').textContent.includes('Edit')}`";
+
+/// The menu item that has the focus.
+const MENU_ACTIVE_JS: &str = "document.activeElement.dataset.item || 'none'";
+
+/// What the settings page shows of the settings it was opened with.
+const SETTINGS_SHOWN_JS: &str = "(() => { const e = document.querySelector('input[name=s-engine]:checked'); \
+    return e ? e.value : 'none'; })()";
+
+/// The settings of step 199's changes have reached the app and WebView2:
+/// the engine, the start-up page, autofill in every view, the tracking
+/// level and the download folder.
+fn settings_changed(app: &App) -> bool {
+    use crate::settings::{Engine, Startup, Tracking};
+    let s = &app.settings.value;
+    let folder = app.views.first().and_then(|(_, v)| crate::native::download_folder(v)).unwrap_or_default();
+    s.engine == Engine::Google
+        && s.startup == Startup::Blank
+        && s.tracking == Tracking::Strict
+        && s.download_dir == dir().join("dl").to_string_lossy()
+        && app.content_view().and_then(crate::native::tracking) == Some(3)
+        && app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false)))
+        && std::path::Path::new(&folder).ends_with("dl")
+}
+
+/// The settings are the defaults again (step 208), in WebView2 too, and the
+/// clearing of browsing data it asked for is done.
+fn settings_default(app: &App) -> bool {
+    use crate::settings::{Engine, Startup, Tracking};
+    let s = &app.settings.value;
+    s.engine == Engine::DuckDuckGo
+        && s.startup == Startup::Last
+        && s.autofill
+        && s.download_dir.is_empty()
+        && s.tracking == Tracking::Balanced
+        && app.content_view().and_then(crate::native::tracking) == Some(2)
+        && app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)))
+        && app.overlay.cleared == Some(true)
+}
+
+/// The downloads flyout of the active tab is open.
+fn flyout_open(app: &App) -> bool {
+    app.active_view().is_some_and(crate::native::downloads_open)
+}
+
+/// The gates of the overlay suite: history, bookmarks, menu, settings,
+/// downloads.
+fn overlay_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // The first visit (step 145) has loaded.
+        146 => Gate::app(|app| titled(app, "https://example.com/?h=1", "Example Domain")),
+        // Both visits are in the history, with their titles.
+        147 => Gate::app(|app| {
+            let (rows, _) = app.history.list("example.com/?h=");
+            let has = |q: &str| rows.iter().any(|e| e.u.starts_with(q) && e.t == "Example Domain");
+            titled(app, "https://example.com/?h=2", "Example Domain")
+                && has("https://example.com/?h=1")
+                && has("https://example.com/?h=2")
+        }),
+        // The overlay is up with the one row (the first show builds it).
+        148 => Gate::app(|app| overlay_shows(app, Mode::Suggest)).and(in_overlay(
+            || SUGGEST_FIRST_JS.to_string(),
+            |r| field(r, "rows") == "1" && field(r, "first").starts_with("https://example.com/?h=1"),
+        )),
+        // The Down (step 148) was heard: the row is marked.
+        149 => Gate::script(in_overlay(
+            || "`${document.querySelector('#suggest li').hasAttribute('data-sel')}`".to_string(),
+            |r| r == "true",
+        )),
+        // The Enter (step 149) loaded the address, and closed the list.
+        150 => Gate::app(|app| titled(app, "https://example.com/?h=1", "Example Domain") && overlay_closed(app)),
+        151 | 153 | 155 | 157 => Gate::app(|app| overlay_shows(app, Mode::Suggest)),
+        152 | 158 => Gate::app(overlay_closed),
+        // The address of step 155 has loaded.
+        156 => Gate::app(|app| titled(app, "https://example.com/?h=3", "Example Domain")),
+        // Fullscreen (step 158) is on: the window has the screen.
+        159 => Gate::app(|app| app.fullscreen.on() && fullscreen_layout(app).is_ok()),
+        // The history list is up, drawn, focused, and the window is back.
+        160 => Gate::app(|app| {
+            !app.fullscreen.on() && app.window.fullscreen().is_none() && overlay_shows(app, Mode::History) && laid_out_now(app)
+        })
+        .and(in_overlay(
+            || {
+                "`rows=${document.querySelectorAll('#h-list li').length};el=${document.activeElement.id};focus=${document.hasFocus()}`"
+                    .to_string()
+            },
+            |r| num(r, "rows") >= 3.0 && field(r, "el") == "h-search" && field(r, "focus") == "true",
+        )),
+        // The delete (step 160) was heard.
+        161 => Gate::app(|app| app.history.pages() as i64 == recall("history-pages") - 1),
+        162 => Gate::app(|app| app.history.pages() == 0 && app.closed.len() == 0),
+        // The clearing of browsing data (step 162) is done.
+        163 => Gate::app(|app| app.overlay.cleared == Some(true)),
+        // The list is closed and the page, reloaded, is a new document.
+        164 => Gate::app(|app| overlay_closed(app) && idle(app))
+            .and(in_page(|| "String(window.__r)".to_string(), |r| r == "undefined")),
+        165 => Gate::app(idle),
+        // The editor (Ctrl+D) is up, drawn, with the title focused.
+        166 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)).and(in_overlay(
+            || BM_EDITOR_JS.to_string(),
+            |r| field(r, "shown") == "true" && field(r, "el") == "bm-title" && field(r, "focus") == "true",
+        )),
+        // The Enter (step 166) saved the title and closed the editor.
+        167 => Gate::app(|app| overlay_closed(app) && app.bookmarks.items().iter().any(|b| b.title == "Zebra Corner")),
+        // The editor for a bookmarked page: Remove has the focus.
+        168 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)).and(in_overlay(
+            || BM_EDITOR_JS.to_string(),
+            |r| field(r, "el") == "bm-remove" && field(r, "edit") == "true" && field(r, "focus") == "true",
+        )),
+        169 => Gate::app(|app| overlay_closed(app) && !app.bookmarks.contains(&page_url(app))),
+        // The star (step 169) added the page and the editor is up.
+        170 => Gate::app(|app| app.bookmarks.contains(&page_url(app)) && overlay_shows(app, Mode::Bookmarks))
+            .and(in_overlay(|| BM_EDITOR_JS.to_string(), |r| field(r, "shown") == "true" && field(r, "el") == "bm-title")),
+        171 => Gate::app(overlay_closed),
+        // The list is up: three rows, the search box focused.
+        172 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)).and(in_overlay(
+            || BM_LIST_JS.to_string(),
+            |r| num(r, "rows") == 3.0 && field(r, "el") == "bm-search" && field(r, "focus") == "true" && field(r, "edit") == "true",
+        )),
+        // The filter (step 172) is applied.
+        173 => Gate::script(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 1.0 && field(r, "q") == "zebra")),
+        // The Ctrl+click (step 173) opened the bookmark in a new tab.
+        174 => Gate::app(|app| {
+            app.tabs.len() as i64 == recall("bm-tabs") + 1
+                && active_url(app).starts_with("https://example.com/?bm=zebra")
+                && overlay_closed(app)
+        }),
+        // The list is open again, unfiltered.
+        175 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks))
+            .and(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 3.0 && field(r, "q").is_empty())),
+        176 => Gate::script(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 1.0 && field(r, "q") == "alpha")),
+        // The click (step 176) opened it in the active tab.
+        177 => Gate::app(|app| {
+            app.tabs.len() as i64 == recall("bm-tabs") + 1
+                && active_url(app).starts_with("https://example.com/?bm=alpha")
+                && overlay_closed(app)
+        }),
+        // The list is open again, with its three rows.
+        178 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks))
+            .and(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 3.0)),
+        // The delete (step 178) was heard, and the list is drawn again.
+        179 => Gate::app(|app| !app.bookmarks.contains("https://example.com/?bm=alpha") && app.overlay.mode == Mode::Bookmarks)
+            .and(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 2.0 && field(r, "el") == "bm-search")),
+        180 => Gate::app(overlay_closed),
+        // The suggestion for the bookmark is drawn.
+        181 => Gate::app(|app| overlay_shows(app, Mode::Suggest)).and(in_overlay(
+            || {
+                "(() => { const s = document.querySelector('#suggest li span:not([role])'); \
+                 return `rows=${document.querySelectorAll('#suggest li').length};star=${document.querySelectorAll('#suggest li span[role=img]').length};\
+                 first=${s ? s.textContent : ''}`; })()"
+                    .to_string()
+            },
+            |r| field(r, "rows") == "1" && field(r, "star") == "1" && field(r, "first").ends_with("?bm=zebra"),
+        )),
+        182 => Gate::app(overlay_closed),
+        // The editor (Ctrl+D) is up; the page's messages come to nothing.
+        183 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)),
+        // The extra tab is closed and the page is the only one.
+        184 => Gate::app(|app| overlay_closed(app) && app.tabs.len() == 1 && idle(app)),
+        // The menu is up, with the focus on its first item.
+        185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
+        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "pin-tab")),
+        187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "extensions")),
+        // The menu is closed and the page has the keys again.
+        188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
+        189 | 193 | 196 | 198 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
+        // The menu's zoom (step 189) has reached the tab, and the menu says so.
+        190 => Gate::app(|app| i64::from(tab_zoom(app)) > recall("zoom-before") && app.overlay.mode == Mode::Menu)
+            .and(in_overlay(|| "document.getElementById('m-zoom').textContent".to_string(), |r| r != "100%")),
+        191 => Gate::app(|app| tab_zoom(app) == 100 && app.overlay.mode == Mode::Menu),
+        // The menu's item (Find, Downloads, Print, Esc) closed the menu.
+        192 | 195 | 210 | 211 => Gate::app(overlay_closed),
+        194 => Gate::app(|app| overlay_shows(app, Mode::History)),
+        197 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)),
+        // The settings page is up, with the settings it was opened with.
+        199 => Gate::app(|app| overlay_shows(app, Mode::Settings)).and(in_overlay(
+            || {
+                "['s-https', 's-strip', 's-gpc', 's-updates'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')"
+                    .to_string()
+            },
+            |r| ["s-https", "s-strip", "s-gpc", "s-updates"].iter().all(|k| field(r, k) == "true"),
+        )),
+        // The page's changes (step 199) have reached the app and WebView2.
+        200 => Gate::app(settings_changed),
+        // The page is closed, the new tab is up, and the tracking level has
+        // reached the profile.
+        202 => Gate::app(|app| {
+            overlay_closed(app)
+                && app.tabs.len() == 2
+                && app.settings.value.tracking == crate::settings::Tracking::Off
+                && app.content_view().and_then(crate::native::tracking) == Some(0)
+        }),
+        // The download (step 202) is done, the strip shows its button and
+        // WebView2 has opened its flyout.
+        203 => Gate::app(|app| app.downloads.completed == 1 && app.downloads.active == 0 && flyout_open(app))
+            .and(in_ui(|| "String(!document.getElementById('downloads-btn').hidden)".to_string(), |r| r == "true")),
+        204 => Gate::app(|app| !flyout_open(app)),
+        // The flyout is closed and the settings page shows the settings it was
+        // opened with (its choices are clicked next).
+        208 => Gate::app(|app| !flyout_open(app) && overlay_shows(app, Mode::Settings))
+            .and(in_overlay(|| SETTINGS_SHOWN_JS.to_string(), |r| r == "google")),
+        205 | 207 => Gate::app(flyout_open),
+        206 => Gate::app(|app| !flyout_open(app) && overlay_closed(app)),
+        209 => Gate::app(settings_default),
+        _ => return None,
+    })
+}
+
+/// What the Extensions page says after a check from its button: its title,
+/// the status line, the button, and the last error under the row of
+/// extension `__ID__` and on top. (The status's `;` comes back as `|`, as
+/// `field` splits on `;`.)
+const CHECK_PAGE_JS: &str = "(() => { const g = (i) => document.getElementById(i), row = document.querySelector('#x-list li[data-id=\"__ID__\"] > p.text-danger'); \
+    return `title=${g('xp-title').textContent};status=${g('x-status').textContent.replace(/;/g, '|')};button=${g('x-check').disabled};row=${row ? row.textContent : ''};top=${g('x-error').hidden}`; })()";
+
+/// The page of the ad round, as the script that marks it leaves it.
+const EXT_ROUND_JS: &str = "(() => { const d = document.documentElement.dataset; return `ext=${d.xbext || ''};ok=${d.ok || ''};ad=${d.ad || ''};url=${location.href}`; })()";
+
+/// Round `n` of the ad page is loaded and has been through its scripts: the
+/// one that always loads has run, the content script marked it (if the
+/// extension is `on`), and the ad script ran only if it is not.
+fn ext_round(r: &str, n: u32, on: bool) -> bool {
+    field(r, "ok") == "1"
+        && field(r, "ext") == if on { "1" } else { "" }
+        && field(r, "ad") == if on { "" } else { "1" }
+        && field(r, "url").ends_with(&format!("n={n}"))
+}
+
+/// The ad page of round `n` is the active page and its load is over.
+fn ext_loaded(app: &App, n: u32) -> bool {
+    active_url(app) == format!("http://127.0.0.1:{}/ext?n={n}", recall("ext-port")) && idle(app)
+}
+
+/// The operation `ext-op` names has ended.
+fn ext_done(app: &App) -> bool {
+    ext_outcome(app, "ext-op").is_some()
+}
+
+/// The self-test extension is `on`, as the app and the Extensions page have
+/// it (the page is the one open), and in the tabs' list.
+fn ext_is(app: &App, on: bool) -> bool {
+    let rec = app.extensions.records().iter().find(|e| e.id == EXT_ID).map(|e| e.enabled);
+    let listed = app.extensions.list().iter().find(|l| l.id == EXT_ID).map(|l| l.enabled);
+    rec == Some(on)
+        && listed == Some(on)
+        && crate::ext_ui::allowed().iter().any(|a| a == EXT_ID) == on
+        && app.overlay.mode == Mode::Extensions
+}
+
+/// The update steps' extension has `version` (and is on), its folder is the
+/// version's, and no job is running.
+fn updated_to(app: &App, version: &str) -> bool {
+    let id = update_id();
+    app.extensions.records().iter().find(|e| e.id == id).is_some_and(|e| e.version == version && e.enabled)
+        && app.webstore.busy_with().is_none()
+}
+
+/// The store has been asked for `address` (the fake store records it).
+fn store_asked(address: &str) -> bool {
+    crate::webstore::fake::asked().iter().any(|u| u == address)
+}
+
+/// The store has been asked something since `upd-asked` was taken.
+fn store_asked_since() -> bool {
+    crate::webstore::fake::asked().len() as i64 > recall("upd-asked")
+}
+
+/// The question about the update steps' extension is up (`STORE_ASK_JS`
+/// says what it asks).
+fn question_up(app: &App) -> bool {
+    app.overlay.mode == Mode::Store
+        && app.overlay.view().is_some_and(visible)
+        && app.webstore.busy_with() == Some(update_id().as_str())
+}
+
+/// The gates of the extensions suite: install, enable, disable, remove,
+/// the popup, first-run and store updates.
+fn extension_gate(n: u32) -> Option<Gate> {
+    use crate::firstrun::{Run, State, fake};
+    Some(match n {
+        // The newer version (step 258) is in.
+        259 | 261 | 263 => Gate::app(ext_done),
+        // The page of round 1 has loaded and been through its scripts.
+        260 => Gate::app(|app| ext_loaded(app, 1))
+            .and(in_page(|| EXT_ROUND_JS.to_string(), |r| ext_round(r, 1, true))),
+        262 => Gate::app(|app| ext_loaded(app, 2))
+            .and(in_page(|| EXT_ROUND_JS.to_string(), |r| ext_round(r, 2, false))),
+        264 => Gate::app(|app| ext_loaded(app, 3))
+            .and(in_page(|| EXT_ROUND_JS.to_string(), |r| ext_round(r, 3, true))),
+        // The menu (the button's click) is up, drawn.
+        265 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(
+            || "String(!!document.querySelector('[data-item=\"extensions\"]'))".to_string(),
+            |r| r == "true",
+        )),
+        // The Extensions page is up with its one row, on and idle, the
+        // strip's button shows and the tabs may open its pages.
+        266 => Gate::app(|app| ext_is(app, true)).and(in_overlay(
+            || EXT_ROW_JS.to_string(),
+            |r| {
+                field(r, "rows") == "1" && field(r, "id") == EXT_ID && field(r, "on") == "true" && field(r, "busy") == "false"
+            },
+        )),
+        // The switch (step 266) turned the extension off; the row says so.
+        267 => Gate::app(|app| ext_is(app, false)).and(in_overlay(
+            || EXT_ROW_JS.to_string(),
+            |r| field(r, "on") == "false" && field(r, "options") == "false" && field(r, "busy") == "false" && field(r, "state").is_empty(),
+        )),
+        269 => Gate::app(|app| ext_is(app, true)).and(in_overlay(
+            || EXT_ROW_JS.to_string(),
+            |r| field(r, "on") == "true" && field(r, "options") == "true" && field(r, "busy") == "false",
+        )),
+        // The options page is open in a new tab, loaded.
+        270 => Gate::app(|app| {
+            app.overlay.mode == Mode::Hidden
+                && app.tabs.len() as i64 == recall("tabs-before-options") + 1
+                && titled(app, &format!("chrome-extension://{EXT_ID}/options.html"), "XB Options")
+        }),
+        // The ad page of step 271 has loaded, and the strip's button has
+        // opened its list (a script waits 700 ms before the click).
+        272 => Gate::app(|app| ext_loaded(app, 9) && overlay_shows(app, Mode::ExtActions)).and(in_overlay(
+            || {
+                "(() => { const b = document.querySelectorAll('#ext-actions button'); return `rows=${b.length};id=${b[0] && b[0].dataset.id};focus=${document.activeElement === b[0]}`; })()"
+                    .to_string()
+            },
+            |r| field(r, "rows") == "1" && field(r, "id") == EXT_ID && field(r, "focus") == "true",
+        )),
+        // The popup has opened, asked for its tab and been answered, and has
+        // been sized to its page.
+        273 => Gate::app(|app| {
+            crate::popup::extension(app) == Some(EXT_ID) && crate::popup::view(app).is_some() && app.overlay.mode == Mode::Hidden
+        })
+        .and(Script {
+            view: crate::popup::view,
+            js: || {
+                "`n=${document.body && document.body.dataset.n};iw=${innerWidth};ih=${innerHeight}`".to_string()
+            },
+            ok: |r| {
+                let (iw, ih) = (num(r, "iw"), num(r, "ih"));
+                field(r, "n").parse::<u32>().is_ok()
+                    && iw >= crate::popup::MIN_W
+                    && ih >= crate::popup::MIN_H
+                    && iw < crate::popup::POPUP_W
+                    && ih < 100.0
+            },
+        }),
+        // The popup's `window.close()` (step 273) closed it, and the focus
+        // is back on its button.
+        274 => Gate::app(|app| crate::popup::view(app).is_none())
+            .and(in_ui(|| "document.activeElement ? document.activeElement.id : ''".to_string(), |r| r == "ext-btn")),
+        // The popup's page has its frame, and the frame its link.
+        276 => Gate::script(Script {
+            view: crate::popup::view,
+            js: || EXT_FRAME_JS.to_string(),
+            ok: |r| field(r, "frame") == "true" && field(r, "link") == "true" && num(r, "w") > 0.0 && num(r, "h") > 0.0,
+        }),
+        // The window's move (step 277) closed the popup.
+        278 => Gate::app(|app| crate::popup::view(app).is_none()),
+        // The question about the removal is drawn, and the Esc and the
+        // second click (step 279) are not sent before.
+        279 => Gate::app(|app| overlay_shows(app, Mode::Extensions)).and(in_overlay(
+            || {
+                "(() => { const no = document.querySelector('#x-list [data-ctl=\"no\"]'); return `ask=${!!no};focus=${document.activeElement.dataset.ctl}`; })()"
+                    .to_string()
+            },
+            |r| field(r, "ask") == "true" && field(r, "focus") == "no",
+        )),
+        // The removal (step 279) is through: the list, the file's folder,
+        // the tabs and the page's status all say so.
+        280 => Gate::app(|app| {
+            !app.extensions.list().iter().any(|l| l.id == EXT_ID)
+                && !app.extensions.records().iter().any(|e| e.id == EXT_ID)
+                && crate::ext_ui::allowed().is_empty()
+                && app.extensions.root().is_none_or(|r| !r.join(EXT_ID).exists())
+                && app.tabs.len() as i64 == recall("tabs-before-remove") - 1
+        })
+        .and(in_overlay(
+            || "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`".to_string(),
+            |r| field(r, "rows") == "0" && field(r, "status") == "XB Selftest removed.",
+        )),
+        // WebView2 has added the extension that Taser did not install (the
+        // answer is the callback of step 281).
+        282 => Gate::app(|_| UNKNOWN_ADDED.load(Ordering::SeqCst)),
+        // The reconcile (step 282) has turned it off and kept it unrecorded.
+        283 => Gate::app(|app| {
+            let l = app.extensions.list().into_iter().find(|l| l.id == EXT_ID);
+            l.is_some_and(|l| l.source.is_none() && !l.enabled && l.installed)
+                && !app.extensions.records().iter().any(|e| e.id == EXT_ID)
+        }),
+        // The page lists it with its mark.
+        284 => Gate::app(|app| overlay_shows(app, Mode::Extensions)).and(in_overlay(
+            || EXT_ROW_JS.to_string(),
+            |r| field(r, "rows") == "1" && field(r, "id") == EXT_ID && field(r, "text").contains("Installed outside Taser"),
+        )),
+        // The switch (step 284) turned it on, unrecorded.
+        285 => Gate::app(|app| {
+            app.extensions.list().iter().any(|l| l.id == EXT_ID && l.enabled)
+                && !app.extensions.records().iter().any(|e| e.id == EXT_ID)
+                && crate::ext_ui::allowed() == [EXT_ID]
+                && app.overlay.mode == Mode::Extensions
+        }),
+        // Its removal is through, and the page says so.
+        286 => Gate::app(|app| {
+            !app.extensions.list().iter().any(|l| l.id == EXT_ID)
+                && crate::ext_ui::allowed().is_empty()
+                && app.overlay.mode == Mode::Extensions
+        })
+        .and(in_overlay(
+            || "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`".to_string(),
+            |r| field(r, "rows") == "0" && field(r, "status") == "XB Selftest removed.",
+        )),
+        // The first-run install was tried again after the busy answer.
+        288 => Gate::app(|app| fake::starts() == 2 && app.extensions.first_run.run == Run::AfterBusy),
+        289 => Gate::app(|app| {
+            fake::starts() == 3
+                && app.extensions.first_run_ubol() == State::Done
+                && app.extensions.first_run.run == Run::Over
+        }),
+        290 => Gate::app(|app| ext_done(app) && app.extensions.first_run_ubol() == State::UserRemoved),
+        // The page (step 290) has loaded before the extension is added.
+        291 => Gate::app(|app| titled(app, "https://example.com/", "Example Domain")),
+        // The extension is added again.
+        292 => Gate::app(ext_done),
+        // The remove question is up, drawn.
+        294 => Gate::app(|app| {
+            app.overlay.mode == Mode::Store
+                && app.overlay.view().is_some_and(visible)
+                && app.webstore.busy_with() == Some(EXT_ID)
+        })
+        .and(in_overlay(
+            || STORE_ASK_JS.to_string(),
+            |r| {
+                field(r, "hidden") == "false"
+                    && field(r, "title") == "Remove this extension?"
+                    && field(r, "yes") == "Remove"
+                    && field(r, "focus") == "x-no"
+            },
+        )),
+        // "No" (step 294) closed it.
+        295 => Gate::app(|app| overlay_closed(app) && app.webstore.busy_with().is_none()),
+        // The install from the fake store (step 296) is through.
+        297 => Gate::app(|app| {
+            let id = update_id();
+            app.extensions.records().iter().any(|e| {
+                e.id == id && e.version == "1.0" && e.source == crate::extensions::Source::Cws && e.dir.ends_with("1.0")
+            }) && app.overlay.mode != Mode::Store
+                && app.webstore.busy_with().is_none()
+        }),
+        298 | 300 => Gate::app(ext_done),
+        // The page's button (step 300) started the check, and 1.1 is in.
+        301 => Gate::app(|app| {
+            let id = update_id();
+            updated_to(app, "1.1")
+                && app.extensions.records().iter().any(|e| e.id == id && e.dir.ends_with("1.1"))
+                && store_asked(&update_codebase("1.1"))
+        })
+        .and(in_overlay(
+            || CHECK_PAGE_JS.replace("__ID__", &update_id()),
+            |r| {
+                field(r, "title") == "Extensions"
+                    && field(r, "status") == "1 update found| installing one at a time."
+                    && field(r, "button") == "false"
+            },
+        )),
+        // The check of step 301 has been answered, once (and no download).
+        302 => Gate::app(|app| store_asked_since() && app.webstore.busy_with().is_none()),
+        // The package (step 302) was fetched, and refused.
+        303 => Gate::app(|app| store_asked(&update_codebase("1.2")) && app.webstore.busy_with().is_none()),
+        304 => Gate::app(|app| store_asked_since() && app.webstore.busy_with().is_none()),
+        // The package that wants more (step 304) was fetched, with the
+        // menu open.
+        305 => Gate::app(|app| store_asked(&update_codebase("1.3")) && app.overlay.mode == Mode::Menu),
+        306 => Gate::app(overlay_closed),
+        // The question about the new permissions is up, drawn.
+        307 => Gate::app(question_up).and(in_overlay(
+            || STORE_ASK_JS.to_string(),
+            |r| {
+                field(r, "title") == "Update this extension?"
+                    && field(r, "yes") == "Update"
+                    && field(r, "meta").contains("Version 1.3")
+                    && field(r, "items") == "1"
+            },
+        )),
+        // "No" (step 307) closed it, and 1.1 stays.
+        308 => Gate::app(|app| overlay_closed(app) && updated_to(app, "1.1")),
+        // The package was fetched again, in the background, and no question.
+        309 => Gate::app(|app| {
+            crate::webstore::fake::asked().iter().filter(|u| **u == update_codebase("1.3")).count() as i64
+                > recall("upd-asked")
+                && overlay_closed(app)
+                && app.webstore.busy_with().is_none()
+        }),
+        // The remove question is up (step 309), holding the update back.
+        310 => Gate::app(question_up),
+        // "No" (step 310) closed it, and the update that waited is in.
+        311 => Gate::app(|app| {
+            let home = app.extensions.root().map(|r| r.join(update_id()));
+            overlay_closed(app)
+                && updated_to(app, "1.4")
+                && home.is_some_and(|h| h.join("1.4").join("manifest.json").is_file() && !h.join("1.1").exists())
+        }),
+        // The timer's check (step 311) was asked, and has been noted.
+        312 => Gate::app(|app| store_asked_since() && app.extensions.last_update_check().is_some()),
+        // The question comes over the page.
+        314 | 316 => Gate::app(question_up),
+        // "No" (step 314) closed it and the page is back.
+        315 => Gate::app(|app| overlay_shows(app, Mode::Extensions) && updated_to(app, "1.4")),
+        // The install of step 317 failed, and the page is back with its error.
+        318 => Gate::app(|app| {
+            overlay_shows(app, Mode::Extensions) && updated_to(app, "1.4") && app.extensions.last_error().is_none()
+        })
+        .and(in_overlay(
+            || {
+                "(() => { const row = document.querySelector('#x-list li[data-id=\"__ID__\"] > p.text-danger'); \
+                 return `row=${row ? row.textContent : ''};top=${document.getElementById('x-error').hidden}`; })()"
+                    .replace("__ID__", &update_id())
+            },
+            |r| field(r, "row").starts_with("Last error: The extension could not be added (") && field(r, "top") == "true",
+        )),
+        _ => return None,
+    })
+}
+
+/// Set when WebView2 has answered the add of the extension that Taser did
+/// not install (step 281): step 282 waits for it.
+static UNKNOWN_ADDED: AtomicBool = AtomicBool::new(false);
 
 /// The gate of step `n`: the event the step's first check expects.
 fn gate(n: u32) -> Option<Gate> {
@@ -1528,12 +2543,10 @@ fn gate(n: u32) -> Option<Gate> {
             script: Some(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
         },
         // The fetch step 6 started has settled (it is blocked, if the test
-        // hosts hold): `live-host-is-unreachable` reads its answer.
-        7 => Gate::script(Script {
-            view: |app| app.tabs.active().and_then(|id| app.view(id)),
-            js: || "String(window.__live)".to_string(),
-            ok: |r| r == "blocked" || r == "reached",
-        }),
+        // hosts hold): `live-host-is-unreachable` reads its answer. And the
+        // page's own address and title changes (`pushState`) have arrived.
+        7 => Gate::app(|app| active_url(app) == "https://example.org/pushed" && active_title(app) == "Pushed")
+            .and(in_page(|| "String(window.__live)".to_string(), |r| r == "blocked" || r == "reached")),
         // The local page of step 212 has loaded.
         213 => Gate::app(|app| active_url(app).starts_with("http://127.0.0.1:") && active_title(app) == "Plain"),
         // The start-up reconcile is over and WebView2 has answered its
@@ -1596,7 +2609,7 @@ fn gate(n: u32) -> Option<Gate> {
         // The list for the user name and password has no tab row (it closed,
         // or was drawn again without one); likewise for the short query.
         397 | 399 => suggest_list_gate(|r| !suggest_rows(r).iter().any(|(tab, _)| *tab)),
-        _ => return None,
+        _ => return page_gate(n).or_else(|| overlay_gate(n)).or_else(|| extension_gate(n)),
     })
 }
 
@@ -1683,6 +2696,11 @@ pub fn step(app: &mut App, n: u32) {
     }
     if gate_open(app, n) {
         LAST_RUN.store(n + 1, Ordering::SeqCst);
+        if gate(n).is_some() {
+            // What changed since the last pass of the loop reaches the strip
+            // before the step reads it (the loop does this after every pass).
+            app.flush();
+        }
         if let Some(suite) = SUITES.iter().find(|s| s.first == n) {
             log(&format!(
                 "INFO suite {} begins at step {n} ({} PASS so far)",
@@ -3124,6 +4142,12 @@ fn run(app: &mut App, n: u32) {
                 !app.quit && app.fatal.is_none() && app.ui_ready,
                 format!("quit {} ui_ready {}", app.quit, app.ui_ready),
             );
+            // The strip is not ready until the page that replaces the crashed
+            // one says so (step 68's gate): `ui_ready` is true until the
+            // crash is reported, which is the moment it would open too soon.
+            remember("ui-tabs", app.tabs.len() as i64);
+            remember("ui-active", i64::from(app.tabs.active().unwrap_or(0)));
+            app.ui_ready = false;
             cdp(&app.ui, "Page.crash", "{}");
         }
         68 => {
@@ -4848,7 +5872,8 @@ fn run(app: &mut App, n: u32) {
                 ),
             );
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
-            page_js(app, "location.reload()");
+            // A marker the new document does not have (step 164's gate).
+            page_js(app, "window.__r = 1; location.reload()");
         }
         164 => {
             check("history-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
@@ -6959,10 +7984,14 @@ fn run(app: &mut App, n: u32) {
             let folder = dir().join("unknown-ext");
             let _ = std::fs::remove_dir_all(&folder);
             let _ = write_test_extension(&folder, "1.2", false);
+            UNKNOWN_ADDED.store(false, Ordering::SeqCst);
             if let Some(v) = app.active_view() {
                 crate::native::add_extension(v, &folder, |r| {
-                    log(&format!("INFO the unknown extension added: {:?}", r.map(|i| i.id)))
+                    log(&format!("INFO the unknown extension added: {:?}", r.map(|i| i.id)));
+                    UNKNOWN_ADDED.store(true, Ordering::SeqCst);
                 });
+            } else {
+                UNKNOWN_ADDED.store(true, Ordering::SeqCst);
             }
         }
         282 => {
@@ -7346,9 +8375,7 @@ fn run(app: &mut App, n: u32) {
             // it ended; the last error was under its row, and is seen. (The
             // row's own paragraph, not its state's inside the buttons; the
             // status's ';' comes back as '|', as `field` splits on ';'.)
-            const CHECK_JS: &str = "(() => { const g = (i) => document.getElementById(i), row = document.querySelector('#x-list li[data-id=\"__ID__\"] > p.text-danger'); \
-                return `title=${g('xp-title').textContent};status=${g('x-status').textContent.replace(/;/g, '|')};button=${g('x-check').disabled};row=${row ? row.textContent : ''};top=${g('x-error').hidden}`; })()";
-            overlay_eval(app, "ext-page-check-button-checks-updates", &CHECK_JS.replace("__ID__", &id), |r| {
+            overlay_eval(app, "ext-page-check-button-checks-updates", &CHECK_PAGE_JS.replace("__ID__", &id), |r| {
                 check(
                     "ext-page-check-button-checks-updates",
                     field(&r, "title") == "Extensions"
@@ -10140,5 +11167,23 @@ mod tests {
         assert!(parse_suites(Some("tabs,tabs")).unwrap_err().contains("twice"));
         let all = SUITES.iter().map(|s| s.name).collect::<Vec<_>>().join(",");
         assert_eq!(names(&parse_suites(Some(&all)).unwrap()), names(&parse_suites(None).unwrap()));
+    }
+
+    /// A step with a gate waits for its event, so its delay is only the
+    /// settle after it (the `DELAYS` comment lists what stays fixed).
+    #[test]
+    fn a_gated_step_only_settles_after_its_event() {
+        for n in 0..=FINAL_STEP {
+            if gate(n).is_some() {
+                assert!(DELAYS[n as usize] <= 900, "step {n} has a gate and waits {} ms", DELAYS[n as usize]);
+            }
+        }
+    }
+
+    /// An answer to a question counts only `ANSWER_DELAY` after it came on
+    /// screen (step 316): the "Update" of step 317 is that much later.
+    #[test]
+    fn the_update_answer_waits_out_the_answer_delay() {
+        assert!(Duration::from_millis(DELAYS[317]) > crate::policy::ANSWER_DELAY);
     }
 }
