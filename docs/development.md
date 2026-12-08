@@ -219,10 +219,12 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into eight suites, runs of consecutive steps that each start right after a step
+into nine suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
-`policy`'s first step (212) closes it. `SUITES` in `src/selftest.rs` lists
+`policy`'s first step (212) closes it, and `tab-search`: the full run arrives
+from `settings` with a second tab and an overlay page up, and its first step
+(377) clears them. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -236,7 +238,8 @@ sum of the `checks`, which a unit test keeps.
 | `overlay` | 145-211 | suggestions, history, bookmarks, the main menu, the settings page, downloads, Print | 129 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
-| `settings` | 319-377 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update, then the last tab closes | 128 | +87 s |
+| `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 126 | not measured |
+| `tab-search` | 377-400 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@`; then the last tab closes | 30 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -258,10 +261,10 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`: their steps
-open the overlay's pages) also gets the overlay built and its page loaded, as
-a step sends the overlay scripts at once, and before its first page has loaded
-they are lost. The other four (`navigation`, `tabs`, `page-tools`, `session`)
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`:
+their steps open the overlay's pages) also gets the overlay built and its page
+loaded, as a step sends the overlay scripts at once, and before its first page
+has loaded they are lost. The other four (`navigation`, `tabs`, `page-tools`, `session`)
 never use the overlay, and are entered without one, as the full run has none at
 that point. A step of its own, with a gate, waits until all of that is there.
 `enter` and that step run once each, whatever the clock thread sends again
@@ -299,9 +302,10 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 377 (it closes the last tab and
-ends a full run), so it joins the last suite: see the `xb-selftest` skill for
-what to update.
+A new step goes in front of the finale, step 400 (it closes the last tab and
+ends a full run), so it joins the last suite, `tab-search`: see the
+`xb-selftest` skill for what to update. `tab-search` leaves two tabs for the
+finale to close.
 
 #### Test hosts
 
@@ -446,7 +450,7 @@ and the pull request gets one `Self-test (<suite>)` job for each, in parallel
 `master` and a manual run have one job, `Self-test (all)`, the whole self-test
 with `XB_SELFTEST_SUITES` unset. Every job builds its own binary: the
 self-test build is never distributed, and an artifact would be a way to get it.
-Hosted runners are free for a public repository, and the eight builds are why a
+Hosted runners are free for a public repository, and the build each suite makes is why a
 pull request's time is the build plus the longest suite, not the sum. Measured
 on two pull request runs with all eight suites green (before the whole
 self-test was added to them, below): 5 min 7 s and 5 min 12 s from the first

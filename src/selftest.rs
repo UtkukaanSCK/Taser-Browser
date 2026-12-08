@@ -46,10 +46,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 783;
+const EXPECTED_CHECKS: u32 = 811;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 377;
+const FINAL_STEP: u32 = 400;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -82,7 +82,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 129 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
-    Suite { name: "settings", first: 319, last: 377, needs_overlay: true, checks: 128 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
+    Suite { name: "tab-search", first: 377, last: 400, needs_overlay: true, checks: 30 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -669,7 +670,30 @@ const DELAYS: &[u64] = &[
     900,  // 374 "Update", then the switch off: the update is told to stop
     900,  // 375 it ends cancelled, Taser stays
     900,  // 376 the menu's update row, picked after the offer went, hides the overlay
-    900,  // 377 close the new tab page's tab; last tab close quits
+    900, // 377 tab search: back to one tab; open eight pages (two on one address, one with user:pw@), the last stays active
+    1500, // 378 check the pages are open (gate: loaded and titled); mark each document
+    600, // 379 type part of the second page's address from the last one
+    600, // 380 check its row (gate: drawn): marked, its address, no history row beside it; Down
+    600, // 381 check the address box and the live region (gate: Down heard); Enter
+    600, // 382 check the switch (gate: the tab is active): no tab opened, old tab untouched, no reload, list closed
+    900, // 383 type a word of a title (the tab switch's focus moves settle first)
+    600, // 384 check title match, at most three tab rows, tab rows first, eight rows (gate: tab rows drawn); type another tab's address
+    600, // 385 click its row (gate: drawn)
+    600, // 386 check the switch and no reload (gate: the tab is active)
+    900, // 387 type the address of the tab now current (focus moves settle first)
+    600, // 388 check it is not offered (gate: its history row drawn); type the address of a page two tabs are on
+    600, // 389 check it is offered once (gate: drawn); Down and Enter at once
+    600, // 390 check the first of the two tabs is active (gate: switched); close another tab
+    900, // 391 type that closed tab's address
+    600, // 392 check it is not offered (gate: its history row drawn); type a tab's address
+    600, // 393 check it is offered (gate: drawn); close that tab with the list up
+    600, // 394 Down and Enter on the row of the closed tab
+    600, // 395 check the address loaded in the current tab (gate: it has); type the address of the tab with user:pw@
+    600, // 396 check the row shows no user:pw@ (gate: drawn); type the user name and password
+    600, // 397 check no tab row (gate: none drawn); type three characters of a title
+    600, // 398 check the title matches (gate: tab rows drawn); type two characters of it
+    600, // 399 check no tab row for two (gate: none drawn); leave two tabs
+    900, // 400 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1537,6 +1561,41 @@ fn gate(n: u32) -> Option<Gate> {
         329 => Gate::app(|app| active_url(app) == format!("http://127.0.0.1:{}/gpc?b=2", recall("privacy-port"))),
         // The server was asked for the address as typed (step 335).
         336 => Gate::app(|_| privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
+        // The eight pages of the tab search (step 377) are loaded and titled.
+        378 => Gate::app(tab_search_ready),
+        // The list for a typed address is drawn: its first row is that tab's.
+        380 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_ALPHA))),
+        // The ↓ (step 380) was heard: the address box holds the chosen row.
+        381 => Gate::script(Script {
+            view: |app| Some(&app.ui),
+            js: || "document.getElementById('address').value".to_string(),
+            ok: |r| r == TS_ALPHA,
+        }),
+        // Enter (step 381) has switched to that tab.
+        382 => Gate::app(|app| app.tabs.active().is_some() && app.tabs.active() == tab_on(app, TS_ALPHA)),
+        // The list for a word of a title is drawn: it has tab rows.
+        384 | 398 => suggest_list_gate(|r| suggest_rows(r).iter().any(|(tab, _)| *tab)),
+        // The list for the address of a tab that is not the current one.
+        385 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_ZULU))),
+        // The click (step 385) switched to that tab.
+        386 => Gate::app(|app| app.tabs.active().is_some() && app.tabs.active() == tab_on(app, TS_ZULU)),
+        // The list for the current tab's address: its history row only.
+        388 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(false, TS_ZULU))),
+        // The list for the page two tabs are on.
+        389 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_BRAVO))),
+        // Enter (step 389) has switched to the first of those tabs.
+        390 => Gate::app(|app| app.tabs.active().is_some() && app.tabs.active() == tab_on(app, TS_BRAVO)),
+        // The list for the address of the closed tab: its history row only.
+        392 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(false, TS_DELTA))),
+        // The list for the tab that step 393 closes under it.
+        393 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_ECHO))),
+        // The pick of the closed tab's row (step 394) loaded its address.
+        395 => Gate::app(|app| same_page(&active_url(app), TS_ECHO)),
+        // The list for the address of the tab with `user:pw@` in it.
+        396 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, "https://httpbin.org/?tabsrch=cred"))),
+        // The list for the user name and password has no tab row (it closed,
+        // or was drawn again without one); likewise for the short query.
+        397 | 399 => suggest_list_gate(|r| !suggest_rows(r).iter().any(|(tab, _)| *tab)),
         _ => return None,
     })
 }
@@ -8554,11 +8613,244 @@ fn run(app: &mut App, n: u32) {
                 format!("mode {:?}", app.overlay.mode),
             );
         }
+        // Tab search (suite `tab-search`): the address bar offers the open
+        // tabs. Eight pages are open, the last one (the bing page) is active.
         377 => {
+            // The full run comes from `settings`, with its overlay, its
+            // stand-in for the elevation and a second tab; a run of this
+            // suite alone from `enter`'s state. Either way: one tab, nothing
+            // asked, no overlay.
             crate::overlay::close(app);
             app.foreground = None;
             crate::update::page::override_elevated(None);
-            // The new tab page's tab (the privacy steps ran in it), then the last one.
+            close_extra_tabs(app);
+            for (i, (page, _)) in TAB_SEARCH_PAGES.iter().enumerate() {
+                if i > 0 {
+                    app.handle(UserEvent::Ui(UiCommand::NewTab));
+                }
+                app.handle(UserEvent::Ui(UiCommand::Navigate((*page).to_string())));
+            }
+        }
+        378 => {
+            check("tab-search-pages-are-open", tab_search_ready(app), tab_summary(app));
+            // A page keeps this only while it is not loaded again.
+            for (_, view) in &app.views {
+                let _ = view.evaluate_script("window.__tabSearch = 'kept'");
+            }
+            // Whether the engine keeps `user:pw@` in the tab's address
+            // decides only what the steps below can prove, not whether they
+            // pass: the list must never show it either way.
+            let cred = tab_on(app, TS_CRED).map(|id| tab_url(app, id));
+            log(&format!("INFO tab search: the tab opened with user:pw@ is kept as {cred:?}"));
+        }
+        379 => {
+            // Part of an address that only the second page has, from the
+            // bing page.
+            suggest_type(app, "tabsrch=alpha");
+        }
+        380 => {
+            let history_rows = app.history.list("tabsrch=alpha").0.len();
+            read_suggest_list(app, "tab-search-row-is-marked-switch-to-tab", move |r| {
+                let rows = suggest_rows(&r);
+                check("tab-search-row-is-marked-switch-to-tab", rows.first().is_some_and(|row| row.0), &r);
+                check("tab-search-row-shows-the-tabs-address", rows.first().is_some_and(|row| row.1 == TS_ALPHA), &r);
+                // The page was visited, so history has a row for it too: one
+                // row is left.
+                check(
+                    "tab-search-drops-the-history-row-of-an-offered-page",
+                    history_rows == 1 && rows.len() == 1,
+                    format!("{history_rows} history rows for the page; {r}"),
+                );
+            });
+            address_key(app, "ArrowDown");
+        }
+        381 => {
+            ui_eval(app, "tab-search-down-fills-the-tabs-address", "document.getElementById('address').value", |r| {
+                check("tab-search-down-fills-the-tabs-address", r == TS_ALPHA, &r);
+            });
+            ui_eval(
+                app,
+                "tab-search-down-announces-the-tab",
+                "document.getElementById('suggest-status').textContent",
+                |r| {
+                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com", &r);
+                },
+            );
+            address_key(app, "Enter");
+        }
+        382 => {
+            let alpha = tab_on(app, TS_ALPHA);
+            check(
+                "tab-search-enter-makes-the-tab-active",
+                alpha.is_some() && app.tabs.active() == alpha,
+                format!("active {:?}, tab on the page {alpha:?}", app.tabs.active()),
+            );
+            check(
+                "tab-search-enter-opens-no-tab",
+                app.tabs.len() == TAB_SEARCH_PAGES.len(),
+                format!("{} tabs", app.tabs.len()),
+            );
+            // The tab it was typed in did not load the address.
+            let old = tab_on(app, TS_CHARLIE).and_then(|id| app.tabs.get(id));
+            check("tab-search-enter-leaves-the-old-tab-on-its-page", old.is_some_and(|t| !t.loading), tab_summary(app));
+            page_eval(app, "tab-search-enter-does-not-reload-the-tab", "String(window.__tabSearch)", |r| {
+                check("tab-search-enter-does-not-reload-the-tab", r == "kept", &r);
+            });
+            check("tab-search-enter-closes-the-list", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+        }
+        383 => {
+            // "domain" is in the title of four of the other pages, and in no
+            // address.
+            suggest_type(app, "domain");
+        }
+        384 => {
+            read_suggest_list(app, "tab-search-matches-a-tab-by-title", |r| {
+                let rows = suggest_rows(&r);
+                let tabs: Vec<&(bool, &str)> = rows.iter().filter(|row| row.0).collect();
+                check(
+                    "tab-search-matches-a-tab-by-title",
+                    !tabs.is_empty() && tabs.iter().all(|row| row.1.starts_with("https://example.")),
+                    &r,
+                );
+                check("tab-search-offers-at-most-three-tabs", tabs.len() == 3, &r);
+                check("tab-search-lists-tab-rows-first", rows.iter().take(tabs.len()).all(|row| row.0), &r);
+                check("tab-search-keeps-the-list-within-eight-rows", rows.len() <= 8, &r);
+            });
+            suggest_type(app, "tabsrch=zulu");
+        }
+        385 => {
+            // A click on the row, as the overlay's page reports it.
+            overlay_js(
+                app,
+                "document.querySelector('#suggest li')?.dispatchEvent(\
+                 new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }))",
+            );
+        }
+        386 => {
+            let zulu = tab_on(app, TS_ZULU);
+            check(
+                "tab-search-click-switches-to-the-tab",
+                zulu.is_some() && app.tabs.active() == zulu && app.tabs.len() == TAB_SEARCH_PAGES.len(),
+                tab_summary(app),
+            );
+            page_eval(app, "tab-search-click-does-not-reload-the-tab", "String(window.__tabSearch)", |r| {
+                check("tab-search-click-does-not-reload-the-tab", r == "kept", &r);
+            });
+        }
+        387 => {
+            // The current tab's own address.
+            suggest_type(app, "tabsrch=zulu");
+        }
+        388 => {
+            // Only the page's history row (a plain one) is there.
+            read_suggest_list(app, "tab-search-leaves-out-the-current-tab", |r| {
+                check("tab-search-leaves-out-the-current-tab", suggest_rows(&r) == [(false, TS_ZULU)], &r);
+            });
+            suggest_type(app, "tabsrch=bravo");
+        }
+        389 => {
+            read_suggest_list(app, "tab-search-counts-tabs-on-one-page-once", |r| {
+                check("tab-search-counts-tabs-on-one-page-once", suggest_rows(&r) == [(true, TS_BRAVO)], &r);
+            });
+            // ↓ and Enter together: the list keeps them in order.
+            address_key(app, "ArrowDown");
+            address_key(app, "Enter");
+        }
+        390 => {
+            let first = tab_on(app, TS_BRAVO);
+            check(
+                "tab-search-same-page-switches-to-the-first-tab",
+                first.is_some() && app.tabs.active() == first,
+                tab_summary(app),
+            );
+            if let Some(id) = tab_on(app, TS_DELTA) {
+                app.handle(UserEvent::Ui(UiCommand::CloseTab(id)));
+            }
+        }
+        391 => {
+            suggest_type(app, "tabsrch=delta");
+        }
+        392 => {
+            let closed = tab_on(app, TS_DELTA).is_none();
+            read_suggest_list(app, "tab-search-leaves-out-a-closed-tab", move |r| {
+                check(
+                    "tab-search-leaves-out-a-closed-tab",
+                    closed && suggest_rows(&r) == [(false, TS_DELTA)],
+                    format!("tab closed: {closed}; {r}"),
+                );
+            });
+            suggest_type(app, "tabsrch=echo");
+        }
+        393 => {
+            read_suggest_list(app, "tab-search-offers-the-tab-before-it-closes", |r| {
+                check("tab-search-offers-the-tab-before-it-closes", suggest_rows(&r) == [(true, TS_ECHO)], &r);
+            });
+            remember("tab-search-current", app.tabs.active().map_or(-1, |id| id as i64));
+            // The list is up; its tab goes away.
+            if let Some(id) = tab_on(app, TS_ECHO) {
+                app.handle(UserEvent::Ui(UiCommand::CloseTab(id)));
+            }
+        }
+        394 => {
+            address_key(app, "ArrowDown");
+            address_key(app, "Enter");
+        }
+        395 => {
+            let (active, was) = (app.tabs.active(), recall("tab-search-current"));
+            check(
+                "tab-search-closed-tab-row-loads-its-address",
+                same_page(&active_url(app), TS_ECHO) && active.is_some_and(|id| id as i64 == was),
+                format!("active {active:?} (was {was}): {}", tab_summary(app)),
+            );
+            check(
+                "tab-search-closed-tab-row-opens-no-tab",
+                app.tabs.len() == TAB_SEARCH_PAGES.len() - 2,
+                format!("{} tabs", app.tabs.len()),
+            );
+            // The address of the tab that has `user:pw@` in it.
+            suggest_type(app, "tabsrch=cred");
+        }
+        396 => {
+            read_suggest_list(app, "tab-search-shows-no-credentials", |r| {
+                check(
+                    "tab-search-shows-no-credentials",
+                    suggest_rows(&r) == [(true, "https://httpbin.org/?tabsrch=cred")],
+                    &r,
+                );
+            });
+            suggest_type(app, "user:pw@httpbin.org");
+        }
+        397 => {
+            read_suggest_list(app, "tab-search-does-not-match-a-password", |r| {
+                check("tab-search-does-not-match-a-password", !suggest_rows(&r).iter().any(|row| row.0), &r);
+            });
+            suggest_type(app, "dom");
+        }
+        398 => {
+            read_suggest_list(app, "tab-search-matches-titles-from-three-characters", |r| {
+                let rows = suggest_rows(&r);
+                check(
+                    "tab-search-matches-titles-from-three-characters",
+                    rows.iter().any(|row| row.0)
+                        && rows.iter().filter(|row| row.0).all(|row| row.1.starts_with("https://example.")),
+                    &r,
+                );
+            });
+            suggest_type(app, "do");
+        }
+        399 => {
+            read_suggest_list(app, "tab-search-ignores-titles-for-two-characters", |r| {
+                check("tab-search-ignores-titles-for-two-characters", !suggest_rows(&r).iter().any(|row| row.0), &r);
+            });
+            // Two tabs are left for the finale to close.
+            let extra: Vec<TabId> = app.tabs.ids().skip(2).collect();
+            for id in extra {
+                app.close_tab(id, true);
+            }
+        }
+        400 => {
+            crate::overlay::close(app);
+            // The tab-search steps left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
@@ -9496,6 +9788,103 @@ fn tab_url(app: &App, id: TabId) -> String {
     app.tabs.get(id).map(|t| t.url.clone()).unwrap_or_default()
 }
 
+// ---- Tab search (suite `tab-search`, steps 377-399): the open tabs the
+// address bar's suggestions offer ("Switch to tab").
+
+const TS_ZULU: &str = "https://example.net/?tabsrch=zulu";
+const TS_ALPHA: &str = "https://duckduckgo.com/?tabsrch=alpha";
+const TS_BRAVO: &str = "https://example.org/?tabsrch=bravo";
+const TS_DELTA: &str = "https://example.com/?tabsrch=delta";
+const TS_ECHO: &str = "https://example.com/?tabsrch=echo";
+const TS_CRED: &str = "https://user:pw@httpbin.org/?tabsrch=cred";
+const TS_CHARLIE: &str = "https://www.bing.com/?tabsrch=charlie";
+
+/// The pages the tab-search steps open, in strip order, with the title each
+/// gets from its test host (example.com, .org and .net say "Example
+/// Domain", the other hosts their own name). Every address carries a word
+/// no other page has (`tabsrch=...`), so history and bookmarks from earlier
+/// suites never match a query that names it. The last page is the active
+/// tab; the sixth is the third's page again (two tabs on one page); the
+/// seventh has `user:pw@` in its address.
+const TAB_SEARCH_PAGES: [(&str, &str); 8] = [
+    (TS_ZULU, "Example Domain"),
+    (TS_ALPHA, "duckduckgo.com"),
+    (TS_BRAVO, "Example Domain"),
+    (TS_DELTA, "Example Domain"),
+    (TS_ECHO, "Example Domain"),
+    (TS_BRAVO, "Example Domain"),
+    (TS_CRED, "httpbin.org"),
+    (TS_CHARLIE, "www.bing.com"),
+];
+
+/// Whether two addresses are one page, whether or not they carry
+/// `user:password@` (the strip may keep a tab's address either way).
+fn same_page(a: &str, b: &str) -> bool {
+    crate::history::without_userinfo(a) == crate::history::without_userinfo(b)
+}
+
+/// The first tab, in strip order, on `page`.
+fn tab_on(app: &App, page: &str) -> Option<TabId> {
+    app.tabs.ids().find(|id| app.tabs.get(*id).is_some_and(|t| same_page(&t.url, page)))
+}
+
+/// The tab-search pages are all open, loaded and titled, in order, and the
+/// last one is active.
+fn tab_search_ready(app: &App) -> bool {
+    let ids: Vec<TabId> = app.tabs.ids().collect();
+    ids.len() == TAB_SEARCH_PAGES.len()
+        && app.tabs.active() == ids.last().copied()
+        && ids.iter().zip(TAB_SEARCH_PAGES).all(|(id, (page, title))| {
+            app.tabs.get(*id).is_some_and(|t| !t.loading && t.title == title && same_page(&t.url, page))
+        })
+}
+
+/// Every tab as `address (title)`, in strip order, `*` before the active one.
+fn tab_summary(app: &App) -> String {
+    let each = |id: TabId| {
+        let t = app.tabs.get(id)?;
+        let mark = if app.tabs.active() == Some(id) { "*" } else { "" };
+        Some(format!("{mark}{} ({}){}", t.url, t.title, if t.loading { " loading" } else { "" }))
+    };
+    app.tabs.ids().filter_map(each).collect::<Vec<_>>().join(", ")
+}
+
+/// The suggestion list as the overlay draws it, one `tab <address>` (marked
+/// "Switch to tab") or `hist <address>` per row, joined by ` | `.
+const SUGGEST_LIST_JS: &str = "(() => { const rows = [...document.querySelectorAll('#suggest li')].map((li) => \
+    ([...li.children].some((c) => c.textContent === 'Switch to tab') ? 'tab ' : 'hist ') \
+    + li.querySelector('span:not([role])').textContent); return `list=${rows.join(' | ')}`; })()";
+
+/// The rows of a `SUGGEST_LIST_JS` answer: whether the row is a tab row, and
+/// its address.
+fn suggest_rows(answer: &str) -> Vec<(bool, &str)> {
+    let list = answer.strip_prefix("list=").unwrap_or("");
+    list.split(" | ")
+        .filter(|row| !row.is_empty())
+        .map(|row| match row.strip_prefix("tab ") {
+            Some(address) => (true, address),
+            None => (false, row.strip_prefix("hist ").unwrap_or(row)),
+        })
+        .collect()
+}
+
+/// Reads the suggestion list and passes `SUGGEST_LIST_JS`'s answer to `then`.
+/// A list without rows closes the overlay, which then draws nothing, so
+/// there is no script to run: the answer is `list=`.
+fn read_suggest_list(app: &App, name: &'static str, then: impl Fn(String) + Send + 'static) {
+    if app.overlay.mode == Mode::Suggest {
+        overlay_eval(app, name, SUGGEST_LIST_JS, then);
+    } else {
+        then("list=".to_string());
+    }
+}
+
+/// The gate of a step that reads the list: the overlay has drawn one for
+/// which `ok` (given its answer) holds.
+fn suggest_list_gate(ok: fn(&str) -> bool) -> Gate {
+    Gate::script(Script { view: |app| app.overlay.view(), js: || SUGGEST_LIST_JS.to_string(), ok })
+}
+
 fn utf16(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
@@ -9653,7 +10042,7 @@ mod tests {
     #[test]
     fn only_the_suites_that_use_the_overlay_have_it_built() {
         let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
-        assert_eq!(with, ["overlay", "policy", "extensions", "settings"]);
+        assert_eq!(with, ["overlay", "policy", "extensions", "settings", "tab-search"]);
     }
 
     /// An `ENTER` is due once, after the step before it: a copy of it that
@@ -9669,6 +10058,17 @@ mod tests {
         assert_eq!(at(3), None);
         // Nothing to enter in a run from step 0.
         assert!(enter_at(&plan_for(&parse_suites(None).unwrap(), false).items, 0).is_none());
+    }
+
+    /// The tab-search steps read the overlay's list through this answer.
+    #[test]
+    fn the_suggestion_list_answer_is_read_row_by_row() {
+        assert_eq!(suggest_rows("list="), []);
+        assert_eq!(suggest_rows("<missing>"), []);
+        assert_eq!(
+            suggest_rows("list=tab https://a.example/?x=1 | hist https://b.example/ | tab https://c.example/"),
+            [(true, "https://a.example/?x=1"), (false, "https://b.example/"), (true, "https://c.example/")]
+        );
     }
 
     #[test]
@@ -9709,8 +10109,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("settings,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(319..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("tab-search,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(377..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
