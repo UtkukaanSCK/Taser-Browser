@@ -124,7 +124,8 @@ questions, updates, uninstalling and command line are in
 
 ## Requirements
 
-- Windows with the Microsoft Edge WebView2 Runtime (ships with Windows 11)
+- Windows with the Microsoft Edge WebView2 Runtime (ships with Windows 11;
+  Setup offers Microsoft's download where it is missing)
 
 To build from source, also:
 

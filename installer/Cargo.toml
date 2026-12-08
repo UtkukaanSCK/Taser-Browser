@@ -22,6 +22,9 @@ serde_json = "1"
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 
 [target.'cfg(windows)'.dependencies]
+# Already in the graph through wry, same version: Setup names its error type
+# to tell "no WebView2 Runtime" from other failures of the version check.
+webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
   "Win32_Foundation",
   "Win32_Security",

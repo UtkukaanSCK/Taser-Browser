@@ -259,9 +259,13 @@ pub fn tell_error(text: &str) {
 }
 
 /// Opens `target` (a file, a URL, an `ms-settings:` page) the way Explorer
-/// would.
-pub fn open(target: &str) {
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL) };
+/// would; false when Windows could not (no handler, blocked by policy).
+pub fn open(target: &str) -> bool {
+    let r = unsafe {
+        ShellExecuteW(None, w!("open"), &HSTRING::from(target), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL)
+    };
+    // "If the function succeeds, it returns a value greater than 32."
+    r.0 as usize > 32
 }
 
 #[cfg(test)]
