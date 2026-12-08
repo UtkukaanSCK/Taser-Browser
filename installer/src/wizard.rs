@@ -89,11 +89,32 @@ fn data_dir() -> PathBuf {
 /// fetches it: it is opened in the browser only when the user says Yes.
 const RUNTIME_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
-/// Whether `version`, from `GetAvailableCoreWebView2BrowserVersionString`
-/// (through `wry::webview_version`), names an installed WebView2 Runtime.
-/// Microsoft: no version, an empty one or 0.0.0.0 means it is not installed.
-fn runtime_found<E>(version: &Result<String, E>) -> bool {
-    version.as_ref().is_ok_and(|v| !v.trim().is_empty() && v.trim() != "0.0.0.0")
+/// What the WebView2 Runtime version check said.
+#[derive(Debug, PartialEq)]
+enum Runtime {
+    Found,
+    /// Not installed: Setup stops before any window.
+    Missing,
+    /// The check itself failed (access, policy…): Setup tries the webview
+    /// anyway, and offers the download only if that fails too.
+    Unknown,
+}
+
+/// Reads `GetAvailableCoreWebView2BrowserVersionString` (through
+/// `wry::webview_version`). Microsoft: an empty version, 0.0.0.0 or
+/// `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` means not installed.
+fn runtime(version: &wry::Result<String>) -> Runtime {
+    use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
+    match version {
+        Ok(v) if v.trim().is_empty() || v.trim() == "0.0.0.0" => Runtime::Missing,
+        Ok(_) => Runtime::Found,
+        Err(wry::Error::WebView2Error(webview2_com::Error::WindowsError(e)))
+            if e.code() == ERROR_FILE_NOT_FOUND.to_hresult() =>
+        {
+            Runtime::Missing
+        }
+        Err(_) => Runtime::Unknown,
+    }
 }
 
 /// The WebView2 Runtime is or may be missing (`why` says what showed it):
@@ -101,12 +122,16 @@ fn runtime_found<E>(version: &Result<String, E>) -> bool {
 fn offer_runtime(why: &str) {
     let text = format!(
         "{why}\n\nTaser needs the Microsoft Edge WebView2 Runtime. Windows 11 includes it; \
-         on Windows 10 it is a free download from Microsoft (about 2 MB, signed by Microsoft, \
-         usually no administrator rights needed).\n\nOpen Microsoft's download in your browser? \
+         on Windows 10 it is a free download from Microsoft (about 2 MB, signed by \
+         Microsoft).\n\nOpen Microsoft's download in your browser? \
          Run the file it downloads, then run Taser Setup again."
     );
-    if system::ask(&text, false) {
-        system::open(RUNTIME_DOWNLOAD);
+    if system::ask(&text, false) && !system::open(RUNTIME_DOWNLOAD) {
+        log!("could not open {RUNTIME_DOWNLOAD}");
+        system::tell_error(&format!(
+            "Windows could not open the link. Copy it into a browser (Ctrl+C copies this \
+             message):\n\n{RUNTIME_DOWNLOAD}"
+        ));
     }
 }
 
@@ -114,14 +139,14 @@ fn offer_runtime(why: &str) {
 pub fn run(paths: Paths) -> i32 {
     // Before any window: the wizard's pages need the runtime too.
     let version = wry::webview_version();
-    if !runtime_found(&version) {
-        let why = match version {
-            Err(e) => format!("Taser Setup found no WebView2 Runtime on this PC.\n\n{e}"),
-            Ok(_) => "Taser Setup found no WebView2 Runtime on this PC.".to_string(),
-        };
-        log!("no WebView2 Runtime: {why}");
-        offer_runtime(&why);
-        return 5;
+    match runtime(&version) {
+        Runtime::Found => {}
+        Runtime::Missing => {
+            log!("no WebView2 Runtime: {version:?}");
+            offer_runtime("Taser Setup found no WebView2 Runtime on this PC.");
+            return 5;
+        }
+        Runtime::Unknown => log!("WebView2 Runtime version check failed, trying anyway: {version:?}"),
     }
     let mut wizard = Wizard::new(install::current_choices(&paths), install::installed(&paths));
     let dir = paths.dir.display().to_string();
@@ -202,8 +227,8 @@ pub fn run(paths: Paths) -> i32 {
                     *flow = ControlFlow::Exit;
                 }
                 Effect::OpenDefaultApps => {
-                    if !cfg!(feature = "selftest") {
-                        system::open(DEFAULT_APPS);
+                    if !cfg!(feature = "selftest") && !system::open(DEFAULT_APPS) {
+                        log!("could not open {DEFAULT_APPS}");
                     }
                 }
             },
@@ -292,14 +317,21 @@ mod tests {
 
     #[test]
     fn a_runtime_is_found_only_by_a_real_version() {
-        assert!(runtime_found::<()>(&Ok("158.0.4370.61".into())));
+        use windows::Win32::Foundation::{E_ACCESSDENIED, ERROR_FILE_NOT_FOUND};
+        let failed = |code: windows::core::HRESULT| -> wry::Result<String> {
+            Err(webview2_com::Error::WindowsError(windows::core::Error::from_hresult(code)).into())
+        };
+        assert_eq!(runtime(&Ok("158.0.4370.61".into())), Runtime::Found);
         for none in ["", "  ", "0.0.0.0"] {
-            assert!(!runtime_found::<()>(&Ok(none.into())), "{none:?}");
+            assert_eq!(runtime(&Ok(none.into())), Runtime::Missing, "{none:?}");
         }
-        assert!(!runtime_found(&Err(())));
-        // The machine running the tests has one, as Taser's do.
+        assert_eq!(runtime(&failed(ERROR_FILE_NOT_FOUND.to_hresult())), Runtime::Missing);
+        // Any other failure lets Setup try the webview.
+        assert_eq!(runtime(&failed(E_ACCESSDENIED)), Runtime::Unknown);
+        // Needs a machine with the WebView2 Runtime installed, as Taser's
+        // development and CI machines have.
         let here = wry::webview_version();
-        assert!(runtime_found(&here), "this machine has no WebView2 Runtime: {here:?}");
+        assert_eq!(runtime(&here), Runtime::Found, "this machine has no WebView2 Runtime: {here:?}");
     }
 
     #[test]

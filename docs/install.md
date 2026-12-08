@@ -74,8 +74,9 @@ Known limits, left as they are:
 - Setup does not install the WebView2 Runtime. Windows 11 ships it. On a
   PC without it (or with one that does not work) the wizard says so before
   its window opens, offers to open Microsoft's download (the Evergreen
-  Bootstrapper, about 2 MB, signed by Microsoft) in the browser, and
-  stops with exit code 5; run the download, then Setup again. Setup itself
+  Bootstrapper, about 2 MB, signed by Microsoft) in the browser (or shows
+  the link to copy if Windows cannot open it), and stops with exit code 5;
+  run the download, then Setup again. Setup itself
   downloads and runs nothing. `--quiet` does not look for the runtime.
   Why: [v0.4-design.md](v0.4-design.md#webview2-runtime-on-pcs-without-it-33).
 - Per-user only: there is no install for all users of a PC.
