@@ -63,9 +63,9 @@ version's section into its GitHub release.
   is still one list.
 - Setup looks for the WebView2 Runtime before its window opens. Where it
   is missing or does not work, Setup says so and offers to open
-  Microsoft's download (about 2 MB, signed by Microsoft, usually no
-  administrator rights) in the browser. Setup still downloads and runs
-  nothing itself.
+  Microsoft's download (about 2 MB, signed by Microsoft) in the browser,
+  or shows the link to copy if Windows cannot open it. Setup still
+  downloads and runs nothing itself.
 - `wry` 0.57.4 and `tao` 0.37.3.
 
 ### Security
