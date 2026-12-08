@@ -76,6 +76,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - [x] Show the new version and its CHANGELOG section; "Update" downloads `taser-setup.exe` and runs it, since Setup already updates in place.
 - [x] Check the download's SHA-256 against `SHA256SUMS.txt` before running it.
 - [x] Check a signature made outside CI, or the provenance attestation, before running the download (to investigate).
+- [ ] Check the owner's P-256 signature before running the download (`docs/v0.4-design.md`).
 
 ### Tabs, overlay and extension install are tested on every pull request
 
