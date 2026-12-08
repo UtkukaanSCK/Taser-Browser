@@ -298,18 +298,19 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// other view's last paint, a focus move that WebView2 makes a moment later):
 /// 300 where the gate is the state itself, 500 to 600 where it reads one
 /// view and the step reads another (the overlay and the strip) or something
-/// that must not change again. Entries above that are fixed waits, kept
-/// where nothing can be observed:
+/// that must not change again. A few gated steps keep a longer settle (steps
+/// 9, 38, 66, 225, 227, 251, 305, 310), because what they check is that
+/// something stayed away after the event. Entries above that are fixed
+/// waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 9, 38, 42, 65, 66, 224, 225, 228, 268, 277, 281, 293, 299, 305,
-///   310, 313, 333, 344;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275;
 /// - a time that is the point of the step (a notice's timeout, the answer
 ///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317;
 /// - an action whose answer is only logged or cannot be seen: steps 96, 133
-///   to 135;
+///   to 135, and 340 (the site's data being gone shows nowhere);
 /// - the step only acts, and what it acts on was waited for by the step
 ///   before.
 ///
@@ -529,50 +530,50 @@ const DELAYS: &[u64] = &[
     300,  // 211 check Print; ShowPrintUI
     900,  // 212 close the menu block's tab; policy: recording launcher; open an http page served here
     300,  // 213 check this machine has no mark; open a public http page
-    4000, // 214 check "not secure"; open an https page
-    2000, // 215 check the lock; ask permission states; put a mailto link on the page
-    700,  // 216 check permissions still ask; click the link (a user gesture)
-    1500, // 217 check the question; a wrong answer; "open" with nothing waiting
-    800,  // 218 check nothing opened; click again
-    1200, // 219 the question again; answer "cancel"
-    800,  // 220 check nothing opened; click again
-    1200, // 221 answer "open"
-    800,  // 222 check the recorder got it once; ask and answer "open" at once
-    700,  // 223 the strip's page answers "open"
+    300,  // 214 check "not secure"; open an https page
+    300,  // 215 check the lock; ask permission states; put a mailto link on the page
+    300,  // 216 check permissions still ask; click the link (a user gesture)
+    600,  // 217 check the question; a wrong answer; "open" with nothing waiting
+    300,  // 218 check nothing opened; click again
+    600,  // 219 the question again; answer "cancel"
+    300,  // 220 check nothing opened; click again
+    300,  // 221 answer "open"
+    300,  // 222 check the recorder got it once; ask and answer "open" at once
+    300,  // 223 the strip's page answers "open"
     500,  // 224 check it was not heard; "open" with a launcher that fails
-    500,  // 225 check the question says so; a tab switch closes it; blank tab has no mark
+    600,  // 225 check the question says so; a tab switch closes it; blank tab has no mark
     900,  // 226 a page opens mailto by itself (no gesture)
-    1500, // 227 check it was dropped unseen; navigate to a file: address
+    500,  // 227 check it was dropped unseen; navigate to a file: address
     1000, // 228 check the file never loaded; a certificate error on example.com
-    2000, // 229 check the certificate mark; another host
-    2000, // 230 check that host is clean; an address with a Unicode host
-    2500, // 231 check the address box shows it in ASCII; a page to crash
-    2000, // 232 crash its renderer
-    4000, // 233 check the crashed mark (a busy machine can take >1.5 s to report the crash); reload with its button
-    2500, // 234 check the page is back
-    900,  // 235 crash again
-    4000, // 236 reload with Ctrl+R (the crash mark can come late, as at step 233)
-    2500, // 237 check the page is back
-    900,  // 238 crash a third time
-    4000, // 239 go to an address that cannot load (the crash mark can come late, as at step 233)
-    2500, // 240 check the crashed mark went with the navigation
+    300,  // 229 check the certificate mark; another host
+    300,  // 230 check that host is clean; an address with a Unicode host
+    500,  // 231 check the address box shows it in ASCII; a page to crash
+    300,  // 232 crash its renderer
+    300,  // 233 check the crashed mark (a busy machine can take >1.5 s to report the crash); reload with its button
+    500,  // 234 check the page is back
+    300,  // 235 crash again
+    300,  // 236 reload with Ctrl+R (the crash mark can come late, as at step 233)
+    500,  // 237 check the page is back
+    300,  // 238 crash a third time
+    300,  // 239 go to an address that cannot load (the crash mark can come late, as at step 233)
+    500,  // 240 check the crashed mark went with the navigation
     900,  // 241 error page: a page on example.org first
-    2500, // 242 check it; an address that cannot load
-    2500, // 243 check Taser's error page, no lock, address kept
-    600,  // 244 check the tab title; click "Try again"
-    2500, // 245 check it reloaded in the same entry; Alt+Left
-    2500, // 246 check back on the page before; Alt+Right
-    2500, // 247 check forward on the error page again
+    300,  // 242 check it; an address that cannot load
+    300,  // 243 check Taser's error page, no lock, address kept
+    300,  // 244 check the tab title; click "Try again"
+    300,  // 245 check it reloaded in the same entry; Alt+Left
+    300,  // 246 check back on the page before; Alt+Right
+    300,  // 247 check forward on the error page again
     900,  // 248 v0.2 fixes: a page on example.org
-    2500, // 249 Ctrl+H
-    1000, // 250 a jump within the page
-    1200, // 251 check the history list stayed up; Esc
-    800,  // 252 Ctrl+D: bookmark and editor
-    1000, // 253 press and click the star
-    900,  // 254 check the editor closed; too many certificate errors
+    300,  // 249 Ctrl+H
+    600,  // 250 a jump within the page
+    600,  // 251 check the history list stayed up; Esc
+    300,  // 252 Ctrl+D: bookmark and editor
+    600,  // 253 press and click the star
+    300,  // 254 check the editor closed; too many certificate errors
     900,  // 255 the launch question
-    1200, // 256 click the ⋮ button from the strip
-    1000, // 257 check the menu has the keyboard; Esc
+    600,  // 256 click the ⋮ button from the strip
+    600,  // 257 check the menu has the keyboard; Esc
     300,  // 258 extensions: the start's reconcile; UI profile; add v1.1
     300,  // 259 check (a) the id; load the ad page
     300,  // 260 check (b) the block and (c) the UI; disable
@@ -634,64 +635,64 @@ const DELAYS: &[u64] = &[
     300,  // 316 check the question is over the page
     900,  // 317 answer "Update"
     600,  // 318 check the install error is on the page; close it
-    1500, // 319 new tab page: Ctrl+T
-    3500, // 320 check the page; search for an address from its box
-    2500, // 321 check it went (the box's search waits on a real example.com response); set a home address on the settings page
-    900,  // 322 check it took; a script address, with Enter
-    3500, // 323 check it was refused; the home button
-    900,  // 324 check it went home; reset the home address
-    2500, // 325 check it reset; the home button
-    900,  // 326 check the new tab page lists the visited sites
-    900,  // 327 privacy: a loopback page with tracking parameters
-    300,  // 328 check stripped, not upgraded, GPC; a page's own link
-    300,  // 329 check it was stripped too; a public http address
-    6000, // 330 check https was tried and the page offers http; take it
-    4000, // 331 check http opened; the same host again
-    3000, // 332 check it is remembered; the sentinel from a plain page
+    600,  // 319 new tab page: Ctrl+T
+    300,  // 320 check the page; search for an address from its box
+    300, // 321 check it went (the box's search waits on a real example.com response); set a home address on the settings page
+    600, // 322 check it took; a script address, with Enter
+    600, // 323 check it was refused; the home button
+    300, // 324 check it went home; reset the home address
+    300, // 325 check it reset; the home button
+    300, // 326 check the new tab page lists the visited sites
+    900, // 327 privacy: a loopback page with tracking parameters
+    300, // 328 check stripped, not upgraded, GPC; a page's own link
+    300, // 329 check it was stripped too; a public http address
+    300, // 330 check https was tried and the page offers http; take it
+    300, // 331 check http opened; the same host again
+    300, // 332 check it is remembered; the sentinel from a plain page
     1500, // 333 check it was refused; open the settings
-    900,  // 334 check the switches; turn all three off
-    900,  // 335 check them saved; the loopback page again
-    300,  // 336 check nothing stripped and no GPC
-    1500, // 337 site info: store data on the loopback page; open the panel
-    1500, // 338 check the panel; block the location permission
-    1500, // 339 check it is kept in the profile; back to ask
+    600, // 334 check the switches; turn all three off
+    300, // 335 check them saved; the loopback page again
+    300, // 336 check nothing stripped and no GPC
+    300, // 337 site info: store data on the loopback page; open the panel
+    600, // 338 check the panel; block the location permission
+    600, // 339 check it is kept in the profile; back to ask
     2000, // 340 check it is gone; delete the site's data
-    1500, // 341 check it was deleted; close the panel; reload the page
-    900,  // 342 check the page's data is gone
-    900,  // 343 pin a tab: refused closes and moves, session; middle-click and Delete
-    900,  // 344 check them and the strip's look; open a tab's context menu
-    900,  // 345 check the menu; pin from it
-    900,  // 346 check it pinned and gave focus back; Shift+F10 on the pinned tab
-    900,  // 347 check it offers unpin only; Esc
-    900,  // 348 check focus is back; unpin from the main menu
-    900,  // 349 check it unpinned; unpin the last pinned tab, session
+    600, // 341 check it was deleted; close the panel; reload the page
+    300, // 342 check the page's data is gone
+    900, // 343 pin a tab: refused closes and moves, session; middle-click and Delete
+    900, // 344 check them and the strip's look; open a tab's context menu
+    600, // 345 check the menu; pin from it
+    600, // 346 check it pinned and gave focus back; Shift+F10 on the pinned tab
+    600, // 347 check it offers unpin only; Esc
+    600, // 348 check focus is back; unpin from the main menu
+    300, // 349 check it unpinned; unpin the last pinned tab, session
     1500, // 350 bookmark import: a known bookmark, the file, the list's button
-    1500, // 351 check the import; export
-    900,  // 352 check the export and its note
-    900,  // 353 stray results and closed-list clicks do nothing
+    300, // 351 check the import; export
+    300, // 352 check the export and its note
+    300, // 353 stray results and closed-list clicks do nothing
     1500, // 354 clear at quit: store data on the loopback page; open the settings
-    900,  // 355 check the switch is off; turn it on
-    900,  // 356 check it and the marker; leave the cache out
-    900,  // 357 check the marker follows; the cache back in
-    900,  // 358 check it; clear as a quit does; reload the page
-    1500, // 359 check the page's data is gone; store it again
-    900,  // 360 check it is stored; start as after a crash
+    600, // 355 check the switch is off; turn it on
+    600, // 356 check it and the marker; leave the cache out
+    300, // 357 check the marker follows; the cache back in
+    300, // 358 check it; clear as a quit does; reload the page
+    300, // 359 check the page's data is gone; store it again
+    900, // 360 check it is stored; start as after a crash
     1500, // 361 check the start cleared it; reload the page
-    1500, // 362 check the page's data is gone
-    900,  // 363 appearance: check the default; pick Koyu
-    900,  // 364 check dark everywhere; pick Light
-    900,  // 365 check light; back to Same as Windows
-    900,  // 366 check it follows Windows again; close the settings
-    900,  // 367 Taser's update: a known newer version puts the dot on; open the menu
-    900,  // 368 the menu offers it; pick it
-    900,  // 369 the update page shows it; "Update" (the self-test's fails at once)
-    900,  // 370 the failure is drawn, Taser stays; "Not now"
-    900,  // 371 the page closed; the switch off takes the dot
-    900,  // 372 ... and the menu item
-    900,  // 373 with the switch off the page does not open; on again, a known version; open the page
-    900,  // 374 "Update", then the switch off: the update is told to stop
-    900,  // 375 it ends cancelled, Taser stays
-    900,  // 376 the menu's update row, picked after the offer went, hides the overlay
+    300, // 362 check the page's data is gone
+    600, // 363 appearance: check the default; pick Koyu
+    600, // 364 check dark everywhere; pick Light
+    600, // 365 check light; back to Same as Windows
+    300, // 366 check it follows Windows again; close the settings
+    900, // 367 Taser's update: a known newer version puts the dot on; open the menu
+    600, // 368 the menu offers it; pick it
+    600, // 369 the update page shows it; "Update" (the self-test's fails at once)
+    600, // 370 the failure is drawn, Taser stays; "Not now"
+    300, // 371 the page closed; the switch off takes the dot
+    900, // 372 ... and the menu item
+    900, // 373 with the switch off the page does not open; on again, a known version; open the page
+    600, // 374 "Update", then the switch off: the update is told to stop
+    300, // 375 it ends cancelled, Taser stays
+    900, // 376 the menu's update row, picked after the offer went, hides the overlay
     900, // 377 tab search: back to one tab; open eight pages (two on one address, one with user:pw@), the last stays active
     600, // 378 check the pages are open (gate: loaded and titled); mark each document
     600, // 379 type part of the second page's address from the last one
@@ -2529,6 +2530,359 @@ fn extension_gate(n: u32) -> Option<Gate> {
 /// not install (step 281): step 282 waits for it.
 static UNKNOWN_ADDED: AtomicBool = AtomicBool::new(false);
 
+/// The active page has the keyboard (a closed overlay or tab gives it back a
+/// moment after the app has acted, and a click made before that closes a
+/// question that the click opens).
+fn page_has_keyboard() -> Script {
+    in_page(|| "document.hasFocus()".to_string(), |r| r == "true")
+}
+
+/// The active tab's renderer has crashed, as the policy marks it.
+fn crashed_now(app: &App) -> bool {
+    app.tabs.active().is_some_and(|id| app.policy.is_crashed(id))
+}
+
+/// The page of the crash steps is back: not marked, loaded, and a script
+/// runs in its new renderer.
+fn crash_page_back() -> Gate {
+    Gate::app(|app| !crashed_now(app) && idle(app)).and(in_page(
+        || "`${location.href}|${document.readyState}`".to_string(),
+        |r| r.starts_with("https://example.org/?policy-crash|complete"),
+    ))
+}
+
+/// Taser's error page is the document, filled in.
+fn error_page_shown(r: &str) -> bool {
+    field(r, "doc").starts_with("chrome-error:") && field(r, "h1") == "This site can't be reached"
+}
+
+/// The gates of the policy suite: security indicators, external launches,
+/// crashes, Taser's error page.
+fn policy_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        214 => Gate::app(|app| loaded(app, "http://www.msftconnecttest.com/")),
+        215 => Gate::app(|app| loaded(app, "https://example.com/?policy")),
+        // The permission states are read, and the link is on the page.
+        216 => Gate::script(in_page(
+            || "`${window.__perm}|${!!document.getElementById('m')}`".to_string(),
+            |r| !r.starts_with("undefined") && !r.starts_with("pending") && r.ends_with("|true"),
+        )),
+        // The click (step 216) asked: the question is up, with the request.
+        217 => Gate::app(|app| {
+            overlay_shows(app, Mode::Launch) && app.policy.launch.pending(std::time::Instant::now()).is_some()
+        })
+        .and(in_overlay(
+            || LAUNCH_JS.to_string(),
+            |r| {
+                field(r, "hidden") == "false"
+                    && field(r, "scheme") == "mailto"
+                    && field(r, "uri") == MAIL_URI
+                    && num(r, "h") > 0.0
+            },
+        )),
+        // The question is closed (step 217's "open" found nothing to open),
+        // and the page has the keyboard again before it is clicked.
+        218 => Gate::app(overlay_closed).and(page_has_keyboard()),
+        // The question is up again, drawn.
+        219 => Gate::app(|app| {
+            overlay_shows(app, Mode::Launch) && app.policy.launch.pending(std::time::Instant::now()).is_some()
+        })
+        .and(in_overlay(|| LAUNCH_JS.to_string(), |r| field(r, "hidden") == "false")),
+        220 => Gate::app(|app| overlay_closed(app) && app.policy.launch.pending(std::time::Instant::now()).is_none())
+            .and(page_has_keyboard()),
+        // The question is up and its "Open" button works: the page's wait is
+        // over (the question has been up for `ANSWER_DELAY`).
+        221 | 223 => Gate::app(|app| overlay_shows(app, Mode::Launch))
+            .and(in_overlay(|| LAUNCH_JS.to_string(), |r| field(r, "open") == "on")),
+        // The launcher got the address once, and the question is closed.
+        222 => Gate::app(|app| launched().len() == 1 && overlay_closed(app)),
+        // The launcher failed: the question says so.
+        225 => Gate::app(|app| {
+            let now = std::time::Instant::now();
+            app.policy.launch.asking(now)
+                && app.policy.launch.pending(now).is_none()
+                && app.overlay.mode == Mode::Launch
+        })
+        .and(in_overlay(
+            || LAUNCH_JS.to_string(),
+            |r| field(r, "failed") == "true" && field(r, "open") == "hidden" && field(r, "cancel") == "Close",
+        )),
+        // The page's own mailto link (no gesture) was seen and dropped.
+        227 => Gate::app(|app| i64::from(app.policy.silent_drops) == recall("silent-drops") + 1),
+        // The page of the certificate steps has loaded.
+        229 => Gate::app(|app| loaded(app, "https://example.com/?policy-cert")),
+        230 => Gate::app(|app| loaded(app, "https://example.org/?policy")),
+        // The load of the host that cannot load has ended.
+        231 => Gate::app(|app| idle(app) && active_url(app).contains("yol")),
+        232 => Gate::app(|app| loaded(app, "https://example.org/?policy-crash") && !crashed_now(app)),
+        // The crash (steps 232, 235, 238) was reported.
+        233 | 236 | 239 => Gate::app(|app| crashed_now(app) && idle(app)),
+        // The reload (step 233 or 236) brought the page back.
+        234 | 237 => crash_page_back(),
+        // No script of the step before is left to be lost with the page.
+        235 | 238 => Gate::app(|_| answered()),
+        // The failed load has ended, and ended the mark.
+        240 => Gate::app(|app| idle(app) && !crashed_now(app) && active_url(app).contains("yol")),
+        242 => Gate::app(|app| loaded(app, "https://example.org/?error-page-before")),
+        // Taser's error page is the document.
+        243 => Gate::app(|app| {
+            active_url(app) == ERROR_URL
+                && page_url(app) == ERROR_URL
+                && idle(app)
+                && active_tab(app).is_some_and(|t| t.can_back)
+        })
+        .and(in_page(|| ERROR_PAGE_JS.to_string(), |r| error_page_shown(r) && field(r, "retry_vis") == "true")),
+        244 => Gate::app(|app| active_title(app) == "This site can't be reached"),
+        // The retry (step 244) made a new error document, in the same entry.
+        245 => Gate::app(idle).and(in_page(
+            || ERROR_PAGE_JS.to_string(),
+            |r| {
+                error_page_shown(r)
+                    && field(r, "mark") == "undefined"
+                    && num(r, "hl") as i64 == recall("error_page_history")
+            },
+        )),
+        246 => Gate::app(|app| loaded(app, "https://example.org/?error-page-before")),
+        247 => Gate::app(|app| active_url(app) == ERROR_URL && idle(app))
+            .and(in_page(|| ERROR_PAGE_JS.to_string(), error_page_shown)),
+        // The page of step 248 has loaded: its navigation would close the list.
+        249 => Gate::app(|app| loaded(app, "https://example.org/?frag")),
+        250 => Gate::app(|app| overlay_shows(app, Mode::History)),
+        // The page's jump (step 250) has reached the address.
+        251 => Gate::app(|app| active_url(app).ends_with("#x")),
+        252 => Gate::app(overlay_closed),
+        253 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks))
+            .and(in_overlay(|| BM_EDITOR_JS.to_string(), |r| field(r, "shown") == "true")),
+        254 => Gate::app(|app| overlay_closed(app) && app.bookmarks.contains(&page_url(app))),
+        256 => Gate::app(|app| overlay_shows(app, Mode::Launch)),
+        // The menu is up, with the keyboard.
+        257 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(
+            || "`focus=${document.hasFocus()};item=${document.activeElement.dataset.item || 'none'}`".to_string(),
+            |r| field(r, "focus") == "true" && field(r, "item") != "none",
+        )),
+        _ => return None,
+    })
+}
+
+/// The address `settings.json` was written to, as text.
+fn settings_file() -> String {
+    crate::store::data_dir()
+        .map(|d| d.join("settings.json"))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default()
+}
+
+/// What the site information panel (or its tab-menu cousin) shows.
+fn site_panel(r: &str) -> bool {
+    field(r, "hidden") == "false" && field(r, "host") == "127.0.0.1" && field(r, "focus") == "INPUT"
+}
+
+/// The tab menu of tab `key` is up and drawn.
+fn tab_menu_up(app: &App, key: &'static str) -> bool {
+    overlay_shows(app, Mode::TabMenu) && app.overlay.menu_tab == Some(recall(key) as TabId)
+}
+
+/// The gates of the settings suite: the new tab page, the home address,
+/// privacy, site information, pinned tabs, bookmark transfer, clearing at
+/// quit, appearance and Taser's own update.
+fn settings_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        319 => Gate::app(overlay_closed),
+        // The blank tab is up, and its page drawn.
+        320 => Gate::app(|app| app.tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK)
+            .and(in_page(
+                || NEWTAB_JS.to_string(),
+                |r| {
+                    field(r, "main") == "true"
+                        && field(r, "ph") == crate::newtab::SEARCH_LABEL
+                        && field(r, "bad") == "0"
+                },
+            )),
+        // The search box's address has loaded (it would close the page that
+        // step 321 opens).
+        321 => Gate::app(|app| loaded(app, "https://example.com")),
+        322 => Gate::app(|app| app.settings.home_url() == "https://example.org").and(in_overlay(
+            || HOME_STATUS_JS.to_string(),
+            |r| field(r, "s") == "Home page changed." && field(r, "v") == "https://example.org",
+        )),
+        323 => Gate::script(in_overlay(
+            || HOME_STATUS_JS.to_string(),
+            |r| {
+                field(r, "s") == "Enter a web address, for example example.com."
+                    && field(r, "v") == "javascript:alert(1)"
+            },
+        )),
+        324 => Gate::app(|app| loaded(app, "https://example.org")),
+        325 => Gate::app(|app| app.settings.home_url() == crate::url::BLANK),
+        // The home button opened the new tab page, and it lists the sites.
+        326 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app)).and(in_page(
+            || NEWTAB_JS.to_string(),
+            |r| field(r, "main") == "true" && field(r, "ex") == "true" && field(r, "bad") == "0",
+        )),
+        // The page, and the image it loads, were asked for, and it is loaded.
+        328 => Gate::app(|app| {
+            let hits = privacy_hits();
+            idle(app) && hits.iter().any(|(p, _)| p == "/gpc?a=1") && hits.iter().any(|(p, _)| p == "/gpc-img")
+        }),
+        329 => Gate::app(|app| loaded(app, &format!("http://127.0.0.1:{}/gpc?b=2", recall("privacy-port")))),
+        // The page of the https attempt is Taser's error page.
+        330 => Gate::app(|app| active_url(app) == HTTPS_ONLY_HTTP.replacen("http:", "https:", 1) && idle(app)).and(
+            in_page(
+                || HTTPS_ONLY_JS.to_string(),
+                |r| {
+                    field(r, "doc").starts_with("chrome-error:")
+                        && field(r, "h1") == crate::error_page::HTTPS_ONLY_TEXTS.0
+                        && field(r, "url") == HTTPS_ONLY_HTTP
+                        && field(r, "open") == crate::error_page::OPEN_HTTP
+                },
+            ),
+        ),
+        331 => Gate::app(|app| loaded(app, HTTPS_ONLY_HTTP) && active_url(app) == HTTPS_ONLY_HTTP),
+        332 => Gate::app(|app| loaded(app, "http://www.msftconnecttest.com/connecttest.txt?again")),
+        // The page is up with the three privacy switches on.
+        334 => Gate::app(|app| overlay_shows(app, Mode::Settings)).and(in_overlay(
+            || {
+                "['s-https', 's-strip', 's-gpc'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')"
+                    .to_string()
+            },
+            |r| ["s-https", "s-strip", "s-gpc"].iter().all(|k| field(r, k) == "true"),
+        )),
+        335 => Gate::app(|app| {
+            let s = &app.settings.value;
+            !s.https_only && !s.strip_params && !s.gpc
+        }),
+        // The server was asked for the address as typed, and it has loaded.
+        336 => Gate::app(|app| idle(app) && privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
+        // The panel is up for the page's origin, drawn, and the button says so.
+        338 => Gate::app(|app| {
+            overlay_shows(app, Mode::SiteInfo)
+                && app.site.origin() == format!("http://127.0.0.1:{}", recall("privacy-port"))
+        })
+        .and(in_overlay(
+            || SITE_JS.to_string(),
+            |r| site_panel(r) && field(r, "names") == "Location,Camera,Microphone,Notifications,Clipboard,Autoplay",
+        )),
+        // The panel says the permission is saved.
+        339 => Gate::script(in_overlay(
+            || SITE_JS.to_string(),
+            |r| field(r, "geo") == "2" && field(r, "status") == crate::site_info::SAID_SAVED,
+        )),
+        // The site's data was deleted, and the panel says so.
+        341 => Gate::app(|app| app.site.cleared == Some(true))
+            .and(in_overlay(|| SITE_JS.to_string(), |r| field(r, "status") == crate::site_info::SAID_CLEARED)),
+        // The page has loaded again.
+        342 => Gate::app(idle),
+        // The tab menu of tab `a` is up, drawn.
+        345 => Gate::app(|app| tab_menu_up(app, "pin-a")).and(in_overlay(
+            || TAB_MENU_JS.to_string(),
+            |r| {
+                field(r, "shown") == "true"
+                    && field(r, "pin") == "Pin tab"
+                    && field(r, "close") == "true"
+                    && field(r, "focus") == "true"
+            },
+        )),
+        // Both are pinned, the menu is closed and the tab has the focus.
+        346 => Gate::app(|app| {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            tab_order(app) == [b, a] && is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app)
+        })
+        .and(in_ui(|| "String(document.activeElement.dataset.id)".to_string(), |r| r == recall("pin-a").to_string())),
+        // The menu of the pinned tab offers "Unpin tab" only.
+        347 => Gate::app(|app| tab_menu_up(app, "pin-b")).and(in_overlay(
+            || TAB_MENU_JS.to_string(),
+            |r| field(r, "pin") == "Unpin tab" && field(r, "close") == "false" && field(r, "focus") == "true",
+        )),
+        // Esc closed it, and the tab has the focus back.
+        348 => Gate::app(|app| overlay_closed(app) && app.overlay.menu_tab.is_none()).and(in_ui(
+            || "String(document.activeElement.dataset.id)".to_string(),
+            |r| r == recall("pin-b").to_string(),
+        )),
+        349 => Gate::app(|app| {
+            let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
+            tab_order(app) == [b, a] && !is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app)
+        }),
+        // The import ran: the bookmarks are in, and the list says so.
+        351 => Gate::app(|app| {
+            let b = &app.bookmarks;
+            b.contains(BM_IMP_A)
+                && b.contains(BM_IMP_B)
+                && !b.transferring()
+                && b.test_pick.is_none()
+                && app.overlay.mode == Mode::Bookmarks
+        })
+        .and(in_overlay(bm_note_js_owned, |r| {
+            field(r, "list") == "true" && field(r, "note") == "2 bookmarks added, 5 skipped."
+        })),
+        // The export ran: the file is there, and the list says so.
+        352 => Gate::app(|app| {
+            !app.bookmarks.transferring()
+                && std::fs::read_to_string(dir().join("bm-export.html")).is_ok_and(|t| !t.is_empty())
+        })
+        .and(in_overlay(bm_note_js_owned, |r| field(r, "list") == "true" && field(r, "note").ends_with(" exported."))),
+        // The read of the export's note (step 352) has answered: a script in
+        // a hidden webview can answer after the final count.
+        353 => Gate::app(|_| answered()),
+        // The settings page is up, with the switch off.
+        355 => Gate::app(|app| overlay_shows(app, Mode::Settings)).and(in_overlay(
+            || EXIT_CLEAR_JS.to_string(),
+            |r| field(r, "on") == "false" && field(r, "kinds") == "false",
+        )),
+        // The switch (step 355) is on, with every kind, and the page says so.
+        356 => Gate::app(|app| {
+            let s = &app.settings.value;
+            s.exit_clear && s.exit_clear_history && s.exit_clear_cookies && s.exit_clear_cache
+        })
+        .and(in_overlay(|| EXIT_CLEAR_JS.to_string(), |r| r == "on=true;kinds=true;h=true;k=true;c=true")),
+        357 => Gate::app(|app| !app.settings.value.exit_clear_cache),
+        358 => Gate::app(|app| app.settings.value.exit_clear_cache),
+        // The page has loaded again (step 358 reloaded it).
+        359 | 362 => Gate::app(idle),
+        // The page of the appearance steps shows the choice made.
+        363 => Gate::app(|app| overlay_shows(app, Mode::Settings))
+            .and(in_overlay(|| APPEARANCE_JS.to_string(), |r| r == "system")),
+        // Dark: saved, in both profiles, on the window, and in the page.
+        364 => Gate::app(|app| {
+            app.settings.value.appearance == crate::settings::Appearance::Dark
+                && settings_file().contains(r#""appearance":"dark""#)
+                && schemes(app) == (Some(2), Some(2))
+                && app.window.theme() == tao::window::Theme::Dark
+        })
+        .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "true")),
+        365 => Gate::app(|app| schemes(app) == (Some(1), Some(1)) && app.window.theme() == tao::window::Theme::Light)
+            .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "false")),
+        366 => Gate::app(|app| {
+            app.settings.value.appearance == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0))
+        }),
+        // The menu is up, with the update row.
+        368 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(
+            || MENU_UPDATE_ITEM_JS.to_string(),
+            |r| field(r, "hidden") == "false" && field(r, "text") == "Update to Taser 99.0.0",
+        )),
+        // The update page is up, with the release.
+        369 => Gate::app(|app| overlay_shows(app, Mode::Update)).and(in_overlay(
+            || UPDATE_PAGE_JS.to_string(),
+            |r| field(r, "title") == "Taser 99.0.0 is available" && field(r, "state") == "idle",
+        )),
+        // The (stand-in) download failed, and the page says so.
+        370 => Gate::app(|app| app.overlay.mode == Mode::Update).and(in_overlay(
+            || UPDATE_PAGE_JS.to_string(),
+            |r| field(r, "state") == "failed" && field(r, "error") == "The download failed. Try again later.",
+        )),
+        371 => Gate::app(overlay_closed),
+        // The update page is up again, for "Update".
+        374 => Gate::app(|app| overlay_shows(app, Mode::Update)),
+        // The update that was told to stop has ended.
+        375 => Gate::app(|app| crate::update::page::view_state(app) == ("failed", "cancelled")),
+        _ => return None,
+    })
+}
+
+/// `bm_note_js` as a script for a gate.
+fn bm_note_js_owned() -> String {
+    bm_note_js().to_string()
+}
+
 /// The gate of step `n`: the event the step's first check expects.
 fn gate(n: u32) -> Option<Gate> {
     Some(match n {
@@ -2553,27 +2907,6 @@ fn gate(n: u32) -> Option<Gate> {
         // re-adds: step 258 reads what it left (a suite that starts here is
         // asked for ~3.5 s after the start, and the reconcile may not be done).
         258 => Gate::app(|app| app.extensions.settled()),
-        // The ad page of step 271 has loaded, for the popup's tabs.query.
-        272 => Gate::app(|app| {
-            let want = format!("http://127.0.0.1:{}/ext?n=9", recall("ext-port"));
-            let loading = app.tabs.active().and_then(|id| app.tabs.get(id)).is_none_or(|t| t.loading);
-            active_url(app) == want && !loading
-        }),
-        // The popup has asked for its tab and been answered.
-        273 => Gate::script(Script {
-            view: crate::popup::view,
-            js: || "`n=${document.body && document.body.dataset.n}`".to_string(),
-            ok: |r| field(r, "n").parse::<u32>().is_ok(),
-        }),
-        // The server was asked for the page and its image (step 327).
-        328 => Gate::app(|_| {
-            let hits = privacy_hits();
-            hits.iter().any(|(p, _)| p == "/gpc?a=1") && hits.iter().any(|(p, _)| p == "/gpc-img")
-        }),
-        // The page's own navigation (step 328) is done.
-        329 => Gate::app(|app| active_url(app) == format!("http://127.0.0.1:{}/gpc?b=2", recall("privacy-port"))),
-        // The server was asked for the address as typed (step 335).
-        336 => Gate::app(|_| privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
         // The eight pages of the tab search (step 377) are loaded and titled.
         378 => Gate::app(tab_search_ready),
         // The list for a typed address is drawn: its first row is that tab's.
@@ -2609,7 +2942,13 @@ fn gate(n: u32) -> Option<Gate> {
         // The list for the user name and password has no tab row (it closed,
         // or was drawn again without one); likewise for the short query.
         397 | 399 => suggest_list_gate(|r| !suggest_rows(r).iter().any(|(tab, _)| *tab)),
-        _ => return page_gate(n).or_else(|| overlay_gate(n)).or_else(|| extension_gate(n)),
+        _ => {
+            return page_gate(n)
+                .or_else(|| overlay_gate(n))
+                .or_else(|| policy_gate(n))
+                .or_else(|| settings_gate(n))
+                .or_else(|| extension_gate(n));
+        }
     })
 }
 
