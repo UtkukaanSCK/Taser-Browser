@@ -5,7 +5,7 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-08
+## [0.4.0] - 2026-12-09
 
 ### Added
 
