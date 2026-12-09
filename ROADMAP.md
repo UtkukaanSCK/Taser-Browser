@@ -147,6 +147,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 **Candidate work:**
 - [x] Keep bookmark folders on import and export.
 - [x] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
+- [ ] Build the private window, after multiple windows (#36): see `docs/v0.5-design.md`.
 - [x] Tab search from the address bar.
 - [ ] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
 
