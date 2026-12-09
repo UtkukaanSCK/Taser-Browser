@@ -16,7 +16,7 @@
   /** id -> { el, title, icon, audio, close, iconUrl } */
   const nodes = new Map();
 
-  const label = (t) => t.title || t.url || "New tab";
+  const label = (t) => t.title || t.url || xbT("strip.new-tab");
 
   // The only icon shape Rust sends (native/favicon.rs): a base64 PNG. Anything
   // else is dropped, so the <img> can never load from the network.
@@ -29,10 +29,10 @@
   // What the title and accessible name add for a tab's sound state, so it
   // is told even where the tab is too narrow for its sound button.
   const soundNote = (t) =>
-    t.audio ? (t.muted ? " (playing audio, muted)" : " (playing audio)") : t.muted ? " (muted)" : "";
+    t.audio ? (t.muted ? xbT("strip.tab-playing-muted") : xbT("strip.tab-playing")) : t.muted ? xbT("strip.tab-muted") : "";
 
   // A pinned tab shows only its icon: the name says it is pinned.
-  const pinNote = (t) => (t.pinned ? " (pinned)" : "");
+  const pinNote = (t) => (t.pinned ? xbT("strip.tab-pinned") : "");
   const pinned = (el) => el.hasAttribute("data-pinned");
 
   function tabNode(id) {
@@ -327,9 +327,9 @@
       // The title is the accessible name; the buttons' own labels stay out of
       // it. The sound state is part of it: narrow tabs show no sound button.
       // So is being pinned: a pinned tab shows its icon only.
-      const name = text + pinNote(t) + soundNote(t);
+      const name = [text, pinNote(t), soundNote(t)].filter(Boolean).join(" ");
       n.el.toggleAttribute("data-pinned", !!t.pinned);
-      if (t.pinned) n.el.setAttribute("aria-roledescription", "pinned tab");
+      if (t.pinned) n.el.setAttribute("aria-roledescription", xbT("strip.tab-role-pinned"));
       else n.el.removeAttribute("aria-roledescription");
       n.el.title = name;
       n.el.setAttribute("aria-label", name);
@@ -340,7 +340,7 @@
       if (t.icon !== undefined) setIcon(n, t.icon);
       n.el.toggleAttribute("data-audio", !!t.audio);
       n.el.toggleAttribute("data-muted", !!t.muted);
-      const sound = t.muted ? "Unmute tab" : "Mute tab";
+      const sound = t.muted ? xbT("strip.tab-unmute") : xbT("strip.tab-mute");
       if (n.audio.title !== sound) {
         n.audio.title = sound;
         n.audio.setAttribute("aria-label", sound);

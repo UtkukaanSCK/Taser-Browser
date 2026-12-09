@@ -53,13 +53,21 @@ description: How to add or change a UI → Rust IPC command, a strip/toolbar con
 
 ## UI text
 
-- All user-facing text is **English**, short and plain, sentence case (e.g.
-  "Add", "Cancel", "Remove", "Try again", "Delete this site's data").
-  Questions that delete or install always ask first.
+- User-facing text lives in the string tables, never in code or pages:
+  `src/i18n/en.json` is the default and complete; other languages are
+  tables of the same keys. Pages use `{{key}}` (filled, escaped, by
+  `ui.rs`), scripts `xbT("key", {vars})` / `xbT.plural` / `xbT.nodes`
+  (`ui/js/i18n.js`), Rust `i18n::t` / `tf` / `plural`. A new text is a new
+  key in `en.json`; the `i18n::tests` fail on a key used but missing, or
+  unused. Details: `docs/development.md` "Interface text".
+- English text is short and plain, sentence case (e.g. "Add", "Cancel",
+  "Remove", "Try again", "Delete this site's data"). Questions that delete
+  or install always ask first.
 - Error pages and messages never show Edge/WebView2 branding.
-- Message tables live in the JS page keyed by a code Rust sends
-  (e.g. `MESSAGES["folder-bad"]` in `ui/js/settings.js`); Rust sends codes,
-  not sentences, unless the text is data (a host, an extension name).
+- Rust sends codes, not sentences, unless the text is data (a host, an
+  extension name); the page maps a code to a key (e.g. `MESSAGES` in
+  `ui/js/settings.js` maps `"folder-bad"` to `settings.msg.folder-bad`).
+  A key is never built from data.
 
 ## Done when
 

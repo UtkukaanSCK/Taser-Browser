@@ -591,6 +591,56 @@ pattern, so this rule is what keeps them out. An error that can quote
 input (serde_json's can) is logged by its kind and position, as
 `store::json_error` does.
 
+## Interface text
+
+Everything the user reads (the strip, the overlay pages, Settings, the error
+pages, the new tab page, the file dialogs, the start-up and crash message
+boxes, the extension permission lines) comes from one table per language:
+`src/i18n/<language>.json`, a flat object of `key: text`, embedded in the exe
+and read by `src/i18n.rs`. English (`en.json`) is the default and holds every
+key; another language may leave a key out and then shows the English text for
+it. Today English is the only table and nothing chooses between languages.
+
+- **Keys** are lower-case words joined by `.` and `-`, named for what the text
+  is (`strip.new-tab.tip`, `settings.msg.folder-bad`), not for its English
+  wording. A key is never built from data.
+- **Places.** A text with a value has `{name}` places, filled in one pass; the
+  result is plain text and a value is never read again. A count that changes
+  the wording is two keys, `<key>.one` (exactly 1) and `<key>.other`, both with
+  `{n}`. That is enough for English and Turkish; a language with more forms
+  needs a plural rule of its own per language.
+- **Rust** asks with `i18n::t("key")`, `i18n::tf("key", &[("name", value)])` or
+  `i18n::plural("key", n, ..)`, with the key written out where it is asked
+  for, which is what the unit test below can see. A key kept in a constant
+  (`site_info`'s `CONN_*`, `SAID_*` and `Kind.name`, which the self-test
+  reads too) is invisible to it, so a constant key needs a test of its own,
+  like `site_info::every_text_has_its_key`.
+- **The two pages** (`ui/index.html`, `ui/overlay.html`) have `{{key}}` where
+  text goes; Rust fills them in, HTML-escaped, when it serves the page.
+  The fullscreen notice (`page_tools::notice_parts`) sets the site in bold
+  only when the text of `fullscreen.page` starts with `{site}`; otherwise the
+  whole sentence is plain.
+- **The page scripts** read the rest through `xbT("key", { name: value })`
+  (`ui/js/i18n.js`) from `/js/strings.js`, the chosen language over English as
+  one frozen object that Rust serves. Nothing is fetched, and what `xbT`
+  returns is set with `textContent` or an attribute only.
+- **Unit tests.** `i18n::tests` reads the sources: every key they use is in the
+  English table (comments do not count), every English key is used, no table
+  has a key or a `{name}` English lacks, and no table has a key twice. `ui::tests` checks that both
+  pages load `strings.js` and `i18n.js` first.
+- **Adding a language** is a table, a `Language` variant (the compiler shows
+  the matches to extend) and the setting that chooses it, which
+  `i18n::current` then follows. A page reads its text when it loads, so
+  choosing another language has to reload the strip and the overlay.
+
+Left in English on purpose: `log!` lines; the technical reason inside some
+messages (the `{reason}` of an extension install error, the cause of a failed
+start); the bookmark export file; product names (DuckDuckGo, Google, Bing,
+"Chrome Web Store"); and the last install error kept in `extensions.json`,
+which is stored in the language it was made in. Setup (`installer/`) has its
+own wizard page and its own strings and is not covered yet: it is a separate
+crate and runs before any setting exists.
+
 ## Layout
 
 <picture>
@@ -646,7 +696,8 @@ input (serde_json's can) is logged by its kind and position, as
 | `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |
 | `src/net.rs` | HTTPS GET over WinHTTP: redirects checked by hand, size and time limits |
 | `src/crx.rs` | CRX3 signature check and safe unpacking |
-| `src/ui.rs` | embedded UI assets, custom protocol, CSP |
+| `src/ui.rs` | embedded UI assets, custom protocol, CSP; fills the two pages and serves `strings.js` from `i18n` |
+| `src/i18n.rs`, `src/i18n/en.json` | the text tables (one JSON file per language, English the default and complete), lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
@@ -654,6 +705,7 @@ input (serde_json's can) is logged by its kind and position, as
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
 | `src/testhosts.rs`, `src/testhosts/tls.rs` | the self-test's test hosts: the browser arguments that map them, the http server, the TLS server on SChannel (`--features selftest` only) |
 | `ui/` | UI strip (HTML, vanilla JS, Tailwind source + build) |
+| `ui/js/i18n.js` | `xbT`: the pages' text by key from `strings.js`, with `{name}` places and counts; it has no classes, so no `@source` line |
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
 | `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |

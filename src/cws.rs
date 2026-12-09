@@ -1,10 +1,11 @@
 //! Chrome Web Store glue (v0.3, design B.3–B.4 and B.6): detail-page ids, the
 //! download and update URLs, the store-button hook and its sentinel URL, the
-//! update-check response, and the English permission text for the install dialog.
+//! update-check response, and the permission text for the install dialog.
 //!
 //! Everything here is pure: no I/O, no WebView2.
 
 use crate::crx::is_extension_id;
+use crate::i18n;
 use crate::net::MAX_URL;
 
 /// The store's front page (the extensions page's "Chrome Web Store").
@@ -569,10 +570,10 @@ pub fn added_permissions(old_manifest: &[u8], new_manifest: &[u8]) -> Vec<String
         } else {
             // Fixed text, one line per kind: nothing from the manifest.
             let line = match &item[..2] {
-                "x:" => "Websites or other extensions can talk to it directly",
-                "f:" => "Scripts it adds to sites also run in their frames",
-                "o:" => "Replaces a browser page (such as the new tab)",
-                _ => "Moves to a new manifest version",
+                "x:" => i18n::t("perm.direct-access"),
+                "f:" => i18n::t("perm.all-frames"),
+                "o:" => i18n::t("perm.replaces-page"),
+                _ => i18n::t("perm.new-manifest"),
             };
             if !other.contains(&line) {
                 other.push(line);
@@ -585,14 +586,15 @@ pub fn added_permissions(old_manifest: &[u8], new_manifest: &[u8]) -> Vec<String
     lines
 }
 
-/// English lines for the install confirmation (design B.3.5): host access
-/// first, then one line per known permission, then the unknown ones, at most
-/// [`MAX_LINES`] in all.
+/// Lines for the install confirmation (design B.3.5), in the language in use
+/// (`i18n`): host access first, then one line per known permission, then the
+/// unknown ones, at most [`MAX_LINES`] in all.
 ///
 /// Nothing from the manifest reaches the dialog as free text, so a developer
 /// cannot write a reassuring sentence into it:
-/// - An unknown permission shows as "Unknown permission: <name>", and only when the
-///   name is an identifier (`[A-Za-z0-9._-]`, at most 64 characters).
+/// - An unknown permission shows as "Unknown permission: <name>" (the name is
+///   put into the language's sentence), and only when the name is an
+///   identifier (`[A-Za-z0-9._-]`, at most 64 characters).
 /// - A host shows only when it is a valid host name, with an optional leading
 ///   `*.`.
 ///
@@ -633,8 +635,8 @@ pub fn describe_permissions(manifest_json: &[u8]) -> Vec<String> {
     for p in &perms {
         let (line, list) = match permission_text(p) {
             Some(t) => (t.to_string(), &mut known),
-            None if is_identifier(p) => (format!("Unknown permission: {p}"), &mut unknown),
-            None => (UNKNOWN_PERMISSION.to_string(), &mut unknown),
+            None if is_identifier(p) => (i18n::tf("perm.unknown-named", &[("name", p)]), &mut unknown),
+            None => (i18n::t("perm.unknown").to_string(), &mut unknown),
         };
         if seen.insert(line.clone()) {
             list.push(line);
@@ -646,12 +648,11 @@ pub fn describe_permissions(manifest_json: &[u8]) -> Vec<String> {
     if out.len() > MAX_LINES {
         let rest = out.len() - (MAX_LINES - 1);
         out.truncate(MAX_LINES - 1);
-        out.push(format!("and {rest} more permissions"));
+        out.push(i18n::tf("perm.more", &[("n", &rest.to_string())]));
     }
     out
 }
 
-const UNKNOWN_PERMISSION: &str = "An unknown permission";
 /// Lines in the dialog, the "and N more permissions" line included.
 const MAX_LINES: usize = 30;
 
@@ -684,9 +685,7 @@ fn shown_host(host: &str) -> Option<String> {
     })
 }
 
-const ALL_SITES: &str = "Read and change your data on all sites";
 const MAX_HOSTS_SHOWN: usize = 8;
-const OTHER_SITES: &str = "Read and change your data on addresses whose names cannot be shown";
 
 fn describe_hosts(patterns: &[String]) -> Option<String> {
     let mut hosts: Vec<String> = Vec::new();
@@ -696,16 +695,16 @@ fn describe_hosts(patterns: &[String]) -> Option<String> {
     let mut hidden = false;
     for p in patterns {
         if p == "<all_urls>" {
-            return Some(ALL_SITES.into());
+            return Some(i18n::t("perm.hosts-all").into());
         }
         // Not a match pattern: Chrome ignores it, so it grants nothing.
         let Some((scheme, rest)) = p.split_once("://") else { continue };
         let raw = rest.split('/').next().unwrap_or("");
         // `*` or `*:443` is every site.
         if raw.split(':').next() == Some("*") {
-            return Some(ALL_SITES.into());
+            return Some(i18n::t("perm.hosts-all").into());
         }
-        let host = if scheme == "file" { Some("files on your computer".to_string()) } else { shown_host(raw) };
+        let host = if scheme == "file" { Some(i18n::t("perm.hosts-file").to_string()) } else { shown_host(raw) };
         match host {
             Some(host) => {
                 if seen.insert(host.clone()) {
@@ -716,75 +715,73 @@ fn describe_hosts(patterns: &[String]) -> Option<String> {
         }
     }
     if hosts.is_empty() {
-        return hidden.then(|| OTHER_SITES.to_string());
+        return hidden.then(|| i18n::t("perm.hosts-unnamed").to_string());
     }
     let shown = hosts.len().min(MAX_HOSTS_SHOWN);
     let mut list = hosts[..shown].join(", ");
     match (hosts.len() - shown, hidden) {
         (0, false) => {}
-        (0, true) => list.push_str(" and other addresses"),
-        (n, false) => list.push_str(&format!(" and {n} more {}", if n == 1 { "site" } else { "sites" })),
-        (n, true) => {
-            list.push_str(&format!(" and {n} more {} and other addresses", if n == 1 { "site" } else { "sites" }))
-        }
+        (0, true) => list = i18n::tf("perm.list-and-other", &[("list", &list)]),
+        (n, false) => list = i18n::plural("perm.list-and-more", n as u64, &[("list", &list)]),
+        (n, true) => list = i18n::plural("perm.list-and-more-other", n as u64, &[("list", &list)]),
     }
-    Some(format!("Read and change your data on these sites: {list}"))
+    Some(i18n::tf("perm.hosts-some", &[("list", &list)]))
 }
 
 fn permission_text(p: &str) -> Option<&'static str> {
     Some(match p {
-        "activeTab" => "Access the active tab when you click the extension icon",
-        "alarms" => "Run scheduled jobs",
-        "bookmarks" => "Read and change your bookmarks",
-        "browsingData" => "Delete your browsing data",
-        "clipboardRead" => "Read data on the clipboard",
-        "clipboardWrite" => "Write data to the clipboard",
-        "contentSettings" => "Change sites' cookie, JavaScript and plug-in permissions",
-        "contextMenus" => "Add items to the right-click menu",
-        "cookies" => "Read and change your cookies",
-        "debugger" => "Inspect pages with a debugger and reach everything in them",
-        "declarativeContent" => "Show the extension icon based on page content",
-        "declarativeNetRequest" => "Block content on pages",
-        "declarativeNetRequestWithHostAccess" => "Block or redirect network requests on allowed sites",
-        "declarativeNetRequestFeedback" => "Read your browsing history",
-        "desktopCapture" => "Capture your screen",
-        "downloads" => "Manage your downloads",
-        "downloads.open" => "Open downloaded files",
-        "downloads.ui" => "Change the download bar",
-        "favicon" => "Read site icons",
-        "fontSettings" => "Change your font settings",
-        "gcm" => "Receive push messages through Google",
-        "geolocation" => "Know your location",
-        "history" => "Read and change your browsing history",
-        "identity" | "identity.email" => "Ask for your account identity and email address",
-        "idle" => "See whether you are using the computer",
-        "management" => "Manage your other extensions",
-        "nativeMessaging" => "Communicate with programs on your computer",
-        "notifications" => "Show notifications",
-        "offscreen" => "Open invisible pages in the background",
-        "pageCapture" => "Save pages",
-        "power" => "Keep the computer from sleeping",
-        "printing" => "Send documents to your printers",
-        "privacy" => "Change your privacy settings",
-        "proxy" => "Change the browser's proxy settings",
-        "readingList" => "Read and change your reading list",
-        "scripting" => "Add code to allowed pages",
-        "search" => "Search with your default search engine",
-        "sessions" => "See your recently closed tabs",
-        "sidePanel" => "Show a page in the side panel",
-        "storage" => "Store data in the browser",
-        "system.cpu" | "system.memory" | "system.display" | "system.storage" => "Read system information",
-        "tabCapture" => "Record a tab's picture and sound",
-        "tabGroups" => "See and edit your tab groups",
-        "tabs" => "See your tabs and the addresses of open pages",
-        "topSites" => "See your most visited sites",
-        "tts" => "Read text aloud",
-        "unlimitedStorage" => "Store unlimited data",
-        "userScripts" => "Run user scripts",
-        "webNavigation" => "See the pages you visit",
-        "webRequest" => "See your network requests",
-        "webRequestBlocking" => "Block or change your network requests",
-        "webRequestAuthProvider" => "Answer sites' authentication requests",
+        "activeTab" => i18n::t("perm.active-tab"),
+        "alarms" => i18n::t("perm.alarms"),
+        "bookmarks" => i18n::t("perm.bookmarks"),
+        "browsingData" => i18n::t("perm.browsing-data"),
+        "clipboardRead" => i18n::t("perm.clipboard-read"),
+        "clipboardWrite" => i18n::t("perm.clipboard-write"),
+        "contentSettings" => i18n::t("perm.content-settings"),
+        "contextMenus" => i18n::t("perm.context-menus"),
+        "cookies" => i18n::t("perm.cookies"),
+        "debugger" => i18n::t("perm.debugger"),
+        "declarativeContent" => i18n::t("perm.declarative-content"),
+        "declarativeNetRequest" => i18n::t("perm.declarative-net-request"),
+        "declarativeNetRequestWithHostAccess" => i18n::t("perm.declarative-net-request-hosts"),
+        "declarativeNetRequestFeedback" => i18n::t("perm.declarative-net-request-feedback"),
+        "desktopCapture" => i18n::t("perm.desktop-capture"),
+        "downloads" => i18n::t("perm.downloads"),
+        "downloads.open" => i18n::t("perm.downloads-open"),
+        "downloads.ui" => i18n::t("perm.downloads-ui"),
+        "favicon" => i18n::t("perm.favicon"),
+        "fontSettings" => i18n::t("perm.font-settings"),
+        "gcm" => i18n::t("perm.gcm"),
+        "geolocation" => i18n::t("perm.geolocation"),
+        "history" => i18n::t("perm.history"),
+        "identity" | "identity.email" => i18n::t("perm.identity"),
+        "idle" => i18n::t("perm.idle"),
+        "management" => i18n::t("perm.management"),
+        "nativeMessaging" => i18n::t("perm.native-messaging"),
+        "notifications" => i18n::t("perm.notifications"),
+        "offscreen" => i18n::t("perm.offscreen"),
+        "pageCapture" => i18n::t("perm.page-capture"),
+        "power" => i18n::t("perm.power"),
+        "printing" => i18n::t("perm.printing"),
+        "privacy" => i18n::t("perm.privacy"),
+        "proxy" => i18n::t("perm.proxy"),
+        "readingList" => i18n::t("perm.reading-list"),
+        "scripting" => i18n::t("perm.scripting"),
+        "search" => i18n::t("perm.search"),
+        "sessions" => i18n::t("perm.sessions"),
+        "sidePanel" => i18n::t("perm.side-panel"),
+        "storage" => i18n::t("perm.storage"),
+        "system.cpu" | "system.memory" | "system.display" | "system.storage" => i18n::t("perm.system-info"),
+        "tabCapture" => i18n::t("perm.tab-capture"),
+        "tabGroups" => i18n::t("perm.tab-groups"),
+        "tabs" => i18n::t("perm.tabs"),
+        "topSites" => i18n::t("perm.top-sites"),
+        "tts" => i18n::t("perm.tts"),
+        "unlimitedStorage" => i18n::t("perm.unlimited-storage"),
+        "userScripts" => i18n::t("perm.user-scripts"),
+        "webNavigation" => i18n::t("perm.web-navigation"),
+        "webRequest" => i18n::t("perm.web-request"),
+        "webRequestBlocking" => i18n::t("perm.web-request-blocking"),
+        "webRequestAuthProvider" => i18n::t("perm.web-request-auth"),
         _ => return None,
     })
 }
@@ -792,6 +789,11 @@ fn permission_text(p: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The English lines the tests below compare with.
+    const ALL_SITES: &str = "Read and change your data on all sites";
+    const OTHER_SITES: &str = "Read and change your data on addresses whose names cannot be shown";
+    const UNKNOWN_PERMISSION: &str = "An unknown permission";
 
     const ID: &str = "ddkjiahejlhfcafbddmgiahcphecmpfh";
     const OTHER: &str = "eimadpbcbfnmbkopoojfekhnkhdbieeh";

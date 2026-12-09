@@ -14,6 +14,7 @@
 
 use crate::app::{App, UI_HEIGHT, UserEvent};
 use crate::commands::UiCommand;
+use crate::i18n;
 use crate::native;
 use crate::overlay::{self, Mode};
 use serde::Serialize;
@@ -29,9 +30,9 @@ const FOOT_H: f64 = 104.0;
 const BORDER: f64 = 2.0;
 const EDGE: f64 = 8.0;
 
-/// A permission kind: its `COREWEBVIEW2_PERMISSION_KIND`, its name, and
-/// whether its default is to ask (all but autoplay, whose default is the
-/// browser's rule).
+/// A permission kind: its `COREWEBVIEW2_PERMISSION_KIND`, the key of its name
+/// (`i18n`), and whether its default is to ask (all but autoplay, whose
+/// default is the browser's rule).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Kind {
     pub id: i32,
@@ -45,22 +46,22 @@ const fn kind(id: i32, name: &'static str) -> Kind {
 
 /// Offered for every site, in this order.
 pub const KINDS: [Kind; 6] = [
-    kind(3, "Location"),
-    kind(2, "Camera"),
-    kind(1, "Microphone"),
-    kind(4, "Notifications"),
-    kind(6, "Clipboard"),
-    Kind { id: 9, name: "Autoplay", ask: false },
+    kind(3, "site.perm.location"),
+    kind(2, "site.perm.camera"),
+    kind(1, "site.perm.microphone"),
+    kind(4, "site.perm.notifications"),
+    kind(6, "site.perm.clipboard"),
+    Kind { id: 9, name: "site.perm.autoplay", ask: false },
 ];
 
 /// Shown only for a site that has one of them set.
 const OTHER_KINDS: [Kind; 6] = [
-    kind(7, "Multiple downloads"),
-    kind(8, "File editing"),
-    kind(10, "Local fonts"),
-    kind(11, "MIDI devices"),
-    kind(12, "Window management"),
-    kind(5, "Other sensors"),
+    kind(7, "site.perm.downloads"),
+    kind(8, "site.perm.file-editing"),
+    kind(10, "site.perm.local-fonts"),
+    kind(11, "site.perm.midi"),
+    kind(12, "site.perm.window-management"),
+    kind(5, "site.perm.sensors"),
 ];
 
 fn kind_of(id: i32) -> Option<Kind> {
@@ -72,19 +73,20 @@ pub const DEFAULT: i32 = 0;
 pub const ALLOW: i32 = 1;
 pub const BLOCK: i32 = 2;
 
-/// What the panel says about the connection, by the indicator's state.
-pub const CONN_SECURE: &str = "The connection is secure (HTTPS).";
-pub const CONN_INSECURE: &str = "The connection is not secure: others can see what you type on this site.";
-pub const CONN_CERT: &str = "Certificate error: this site's identity could not be verified.";
-pub const CONN_CRASHED: &str = "The page crashed.";
+/// The keys (`i18n`) of what the panel says about the connection, by the
+/// indicator's state.
+pub const CONN_SECURE: &str = "site.conn.secure";
+pub const CONN_INSECURE: &str = "site.conn.insecure";
+pub const CONN_CERT: &str = "site.conn.cert";
+pub const CONN_CRASHED: &str = "site.conn.crashed";
 
-/// The footer's messages.
-pub const SAID_SAVED: &str = "Saved. Some changes take effect when the page is reloaded.";
-pub const SAID_SAVE_FAILED: &str = "The permission could not be changed.";
-pub const SAID_LIST_FAILED: &str = "This site's permissions could not be read.";
-pub const SAID_CLEARING: &str = "Deleting…";
-pub const SAID_CLEARED: &str = "This site's cookies and data were deleted.";
-pub const SAID_CLEAR_FAILED: &str = "This site's data could not be deleted.";
+/// The keys of the footer's messages.
+pub const SAID_SAVED: &str = "site.said.saved";
+pub const SAID_SAVE_FAILED: &str = "site.said.save-failed";
+pub const SAID_LIST_FAILED: &str = "site.said.list-failed";
+pub const SAID_CLEARING: &str = "site.said.clearing";
+pub const SAID_CLEARED: &str = "site.said.cleared";
+pub const SAID_CLEAR_FAILED: &str = "site.said.clear-failed";
 
 /// Messages from the indicator and from the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,8 +218,12 @@ pub struct Row {
 /// has set.
 pub fn rows(perms: &[(i32, i32)]) -> Vec<Row> {
     let state = |id| perms.iter().find(|(k, _)| *k == id).map_or(DEFAULT, |(_, s)| *s);
-    let row =
-        |k: &Kind| Row { kind: k.id, name: k.name, state: state(k.id), default: if k.ask { "Ask" } else { "Default" } };
+    let row = |k: &Kind| Row {
+        kind: k.id,
+        name: i18n::t(k.name),
+        state: state(k.id),
+        default: if k.ask { i18n::t("site.choice-ask") } else { i18n::t("site.choice-default") },
+    };
     let mut out: Vec<Row> = KINDS.iter().map(row).collect();
     out.extend(OTHER_KINDS.iter().filter(|k| perms.iter().any(|(id, _)| *id == k.id)).map(row));
     out
@@ -252,12 +258,12 @@ fn connection(app: &App) -> &'static str {
     use crate::policy::Security;
     let Some(t) = app.tabs.active().and_then(|id| app.tabs.get(id)) else { return "" };
     if app.policy.is_crashed(t.id) {
-        return CONN_CRASHED;
+        return i18n::t(CONN_CRASHED);
     }
     match app.policy.indicator(t.id, &t.url, &t.page_url) {
-        Security::Secure => CONN_SECURE,
-        Security::NotSecure => CONN_INSECURE,
-        Security::CertError => CONN_CERT,
+        Security::Secure => i18n::t(CONN_SECURE),
+        Security::NotSecure => i18n::t(CONN_INSECURE),
+        Security::CertError => i18n::t(CONN_CERT),
         Security::None => "",
     }
 }
@@ -331,7 +337,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             let s = &mut app.site;
             match list {
                 Some(list) => s.perms = perms_of(&list, &s.origin),
-                None => s.status = SAID_LIST_FAILED,
+                None => s.status = i18n::t(SAID_LIST_FAILED),
             }
             let keep = !s.opening;
             s.opening = false;
@@ -361,9 +367,9 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
                 if state != DEFAULT {
                     s.perms.push((kind, state));
                 }
-                s.status = SAID_SAVED;
+                s.status = i18n::t(SAID_SAVED);
             } else {
-                s.status = SAID_SAVE_FAILED;
+                s.status = i18n::t(SAID_SAVE_FAILED);
             }
             // Redrawn either way: a failed choice goes back to what it was.
             if app.overlay.mode == Mode::SiteInfo {
@@ -375,7 +381,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
                 return;
             }
             let (serial, origin) = (app.site.serial, app.site.origin.clone());
-            app.site.status = SAID_CLEARING;
+            app.site.status = i18n::t(SAID_CLEARING);
             render(app, true);
             let proxy = app.proxy().clone();
             let done = move |ok| {
@@ -394,7 +400,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             if serial != app.site.serial {
                 return;
             }
-            app.site.status = if ok { SAID_CLEARED } else { SAID_CLEAR_FAILED };
+            app.site.status = i18n::t(if ok { SAID_CLEARED } else { SAID_CLEAR_FAILED });
             if app.overlay.mode == Mode::SiteInfo {
                 render(app, true);
             }
@@ -440,6 +446,16 @@ mod tests {
             (12, "https://EXAMPLE.com".to_string(), ALLOW),
         ];
         assert_eq!(perms_of(&list, "https://example.com"), vec![(3, BLOCK), (2, ALLOW), (12, ALLOW)]);
+    }
+
+    #[test]
+    fn every_text_has_its_key() {
+        let keys = [CONN_SECURE, CONN_INSECURE, CONN_CERT, CONN_CRASHED];
+        let said = [SAID_SAVED, SAID_SAVE_FAILED, SAID_LIST_FAILED, SAID_CLEARING, SAID_CLEARED, SAID_CLEAR_FAILED];
+        let names = KINDS.iter().chain(OTHER_KINDS.iter()).map(|k| k.name);
+        for key in keys.into_iter().chain(said).chain(names) {
+            assert_ne!(i18n::t(key), key, "{key} is in no table");
+        }
     }
 
     #[test]

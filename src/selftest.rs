@@ -2726,7 +2726,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
                 || NEWTAB_JS.to_string(),
                 |r| {
                     field(r, "main") == "true"
-                        && field(r, "ph") == crate::newtab::SEARCH_LABEL
+                        && field(r, "ph") == crate::i18n::t("newtab.search")
                         && field(r, "bad") == "0"
                 },
             )),
@@ -2763,9 +2763,9 @@ fn settings_gate(n: u32) -> Option<Gate> {
                 || HTTPS_ONLY_JS.to_string(),
                 |r| {
                     field(r, "doc").starts_with("chrome-error:")
-                        && field(r, "h1") == crate::error_page::HTTPS_ONLY_TEXTS.0
+                        && field(r, "h1") == crate::error_page::https_only_texts().0
                         && field(r, "url") == HTTPS_ONLY_HTTP
-                        && field(r, "open") == crate::error_page::OPEN_HTTP
+                        && field(r, "open") == crate::i18n::t("error.open-http")
                 },
             ),
         ),
@@ -2797,11 +2797,13 @@ fn settings_gate(n: u32) -> Option<Gate> {
         // The panel says the permission is saved.
         339 => Gate::script(in_overlay(
             || SITE_JS.to_string(),
-            |r| field(r, "geo") == "2" && field(r, "status") == crate::site_info::SAID_SAVED,
+            |r| field(r, "geo") == "2" && field(r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED),
         )),
         // The site's data was deleted, and the panel says so.
-        341 => Gate::app(|app| app.site.cleared == Some(true))
-            .and(in_overlay(|| SITE_JS.to_string(), |r| field(r, "status") == crate::site_info::SAID_CLEARED)),
+        341 => Gate::app(|app| app.site.cleared == Some(true)).and(in_overlay(
+            || SITE_JS.to_string(),
+            |r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_CLEARED),
+        )),
         // The page has loaded again.
         342 => Gate::app(idle),
         // The tab menu of tab `a` is up, drawn.
@@ -9136,7 +9138,7 @@ fn run(app: &mut App, n: u32) {
                 check(
                     "newtab-fills-a-new-blank-tab",
                     field(&r, "main") == "true"
-                        && field(&r, "ph") == crate::newtab::SEARCH_LABEL
+                        && field(&r, "ph") == crate::i18n::t("newtab.search")
                         && field(&r, "bad") == "0",
                     &r,
                 );
@@ -9296,9 +9298,9 @@ fn run(app: &mut App, n: u32) {
                 check(
                     "https-only-failure-offers-http",
                     field(&r, "doc").starts_with("chrome-error:")
-                        && field(&r, "h1") == crate::error_page::HTTPS_ONLY_TEXTS.0
+                        && field(&r, "h1") == crate::error_page::https_only_texts().0
                         && field(&r, "url") == HTTPS_ONLY_HTTP
-                        && field(&r, "open") == crate::error_page::OPEN_HTTP
+                        && field(&r, "open") == crate::i18n::t("error.open-http")
                         && field(&r, "retry") == "Try again",
                     &r,
                 );
@@ -9440,7 +9442,7 @@ fn run(app: &mut App, n: u32) {
             overlay_eval(app, "site-permission-panel-says-saved", SITE_JS, |r| {
                 check(
                     "site-permission-panel-says-saved",
-                    field(&r, "geo") == "2" && field(&r, "status") == crate::site_info::SAID_SAVED,
+                    field(&r, "geo") == "2" && field(&r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED),
                     &r,
                 );
             });
@@ -9467,7 +9469,11 @@ fn run(app: &mut App, n: u32) {
         341 => {
             check("site-data-deleted", app.site.cleared == Some(true), format!("{:?}", app.site.cleared));
             overlay_eval(app, "site-data-panel-says-deleted", SITE_JS, |r| {
-                check("site-data-panel-says-deleted", field(&r, "status") == crate::site_info::SAID_CLEARED, &r);
+                check(
+                    "site-data-panel-says-deleted",
+                    field(&r, "status") == crate::i18n::t(crate::site_info::SAID_CLEARED),
+                    &r,
+                );
             });
             // The mark again: the panel closes, the button says so.
             app.handle(UserEvent::Ui(UiCommand::Site(SiteCmd::Open(120))));

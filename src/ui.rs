@@ -15,6 +15,7 @@ pub const START_URL: &str = "xb://ui/index.html";
 pub const OVERLAY_URL: &str = "xb://ui/overlay.html";
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
+const I18N_JS: &str = include_str!("../ui/js/i18n.js");
 const CORE_JS: &str = include_str!("../ui/js/core.js");
 const STRIP_JS: &str = include_str!("../ui/js/strip.js");
 const SUGGEST_JS: &str = include_str!("../ui/js/suggest.js");
@@ -81,25 +82,32 @@ pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,SystemKey
 #[cfg(windows)]
 pub const UI_PROFILE: &str = "XbUi";
 
-fn asset(path: &str) -> Option<(&'static str, &'static str)> {
+/// An embedded asset's text and type. The two pages are filled in with the
+/// text of the language in use, and `strings.js` is that text itself
+/// (`i18n`); the rest is served as it is.
+fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
+    const HTML: &str = "text/html; charset=utf-8";
+    const JS: &str = "text/javascript; charset=utf-8";
     Some(match path {
-        "/" | "/index.html" => (INDEX_HTML, "text/html; charset=utf-8"),
-        "/js/core.js" => (CORE_JS, "text/javascript; charset=utf-8"),
-        "/js/strip.js" => (STRIP_JS, "text/javascript; charset=utf-8"),
-        "/js/suggest.js" => (SUGGEST_JS, "text/javascript; charset=utf-8"),
-        "/overlay.html" => (OVERLAY_HTML, "text/html; charset=utf-8"),
-        "/js/overlay.js" => (OVERLAY_JS, "text/javascript; charset=utf-8"),
-        "/js/bookmarks.js" => (BOOKMARKS_JS, "text/javascript; charset=utf-8"),
-        "/js/menu.js" => (MENU_JS, "text/javascript; charset=utf-8"),
-        "/js/settings.js" => (SETTINGS_JS, "text/javascript; charset=utf-8"),
-        "/js/security.js" => (SECURITY_JS, "text/javascript; charset=utf-8"),
-        "/js/webstore.js" => (WEBSTORE_JS, "text/javascript; charset=utf-8"),
-        "/js/extask.js" => (EXTASK_JS, "text/javascript; charset=utf-8"),
-        "/js/extensions.js" => (EXTENSIONS_JS, "text/javascript; charset=utf-8"),
-        "/js/ext-button.js" => (EXT_BUTTON_JS, "text/javascript; charset=utf-8"),
-        "/js/site.js" => (SITE_JS, "text/javascript; charset=utf-8"),
-        "/js/update.js" => (UPDATE_JS, "text/javascript; charset=utf-8"),
-        "/app.css" => (APP_CSS, "text/css; charset=utf-8"),
+        "/" | "/index.html" => (crate::i18n::render_page(INDEX_HTML).into(), HTML),
+        "/overlay.html" => (crate::i18n::render_page(OVERLAY_HTML).into(), HTML),
+        "/js/strings.js" => (crate::i18n::script().into(), JS),
+        "/js/i18n.js" => (I18N_JS.into(), JS),
+        "/js/core.js" => (CORE_JS.into(), JS),
+        "/js/strip.js" => (STRIP_JS.into(), JS),
+        "/js/suggest.js" => (SUGGEST_JS.into(), JS),
+        "/js/overlay.js" => (OVERLAY_JS.into(), JS),
+        "/js/bookmarks.js" => (BOOKMARKS_JS.into(), JS),
+        "/js/menu.js" => (MENU_JS.into(), JS),
+        "/js/settings.js" => (SETTINGS_JS.into(), JS),
+        "/js/security.js" => (SECURITY_JS.into(), JS),
+        "/js/webstore.js" => (WEBSTORE_JS.into(), JS),
+        "/js/extask.js" => (EXTASK_JS.into(), JS),
+        "/js/extensions.js" => (EXTENSIONS_JS.into(), JS),
+        "/js/ext-button.js" => (EXT_BUTTON_JS.into(), JS),
+        "/js/site.js" => (SITE_JS.into(), JS),
+        "/js/update.js" => (UPDATE_JS.into(), JS),
+        "/app.css" => (APP_CSS.into(), "text/css; charset=utf-8"),
         _ => return None,
     })
 }
@@ -111,7 +119,13 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
         .header(header::CACHE_CONTROL, "no-store");
     let found = (req.method() == "GET").then(|| asset(req.uri().path())).flatten();
     match found {
-        Some((body, mime)) => builder.header(header::CONTENT_TYPE, mime).body(Cow::Borrowed(body.as_bytes())),
+        Some((body, mime)) => {
+            let body = match body {
+                Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
+                Cow::Owned(text) => Cow::Owned(text.into_bytes()),
+            };
+            builder.header(header::CONTENT_TYPE, mime).body(body)
+        }
         None => builder.status(404).body(Cow::Borrowed(&b""[..])),
     }
     .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
@@ -264,6 +278,25 @@ mod tests {
             }
             assert!(seen.len() > 10, "{page}: {} ids", seen.len());
         }
+    }
+
+    /// Every script a page names is served, and the text comes first: the
+    /// scripts after it ask `xbT` for their text as they load.
+    #[test]
+    fn pages_load_their_text_first_and_every_script_is_served() {
+        for (page, html) in [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML)] {
+            let scripts: Vec<&str> =
+                html.split("<script src=\"").skip(1).filter_map(|part| part.split('"').next()).collect();
+            assert_eq!(scripts.get(..2), Some(&["/js/strings.js", "/js/i18n.js"][..]), "{page}");
+            for src in scripts {
+                assert!(asset(src).is_some(), "{page}: {src} is not served");
+            }
+        }
+        let (strings, _) = asset("/js/strings.js").expect("served");
+        assert!(strings.contains("window.xbStrings"));
+        let (index, mime) = asset("/index.html").expect("served");
+        assert!(mime.starts_with("text/html") && !index.contains("{{") && index.contains("title=\"New tab (Ctrl+T)\""));
+        assert!(asset("/js/nothing.js").is_none());
     }
 
     #[test]

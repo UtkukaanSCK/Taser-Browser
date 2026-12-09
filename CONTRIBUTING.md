@@ -105,7 +105,11 @@ Match the existing history (`git log`):
 
 ## Language
 
-Everything is in English: UI text, code, comments, docs and commit messages.
+Code, comments, docs and commit messages are in English. UI text lives in the
+string tables, one per language (`src/i18n/`): English is the default and has
+every key, and another language is added as a table, never as text in the code
+or in the pages. Add a string to `en.json` and ask for it by key; see
+"Interface text" in [docs/development.md](docs/development.md).
 
 ## Security problems
 
