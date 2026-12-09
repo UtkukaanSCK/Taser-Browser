@@ -150,7 +150,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [ ] Build the private window, after multiple windows (#36): see `docs/v0.5-design.md`.
 - [x] Tab search from the address bar.
 - [x] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
-- [ ] Probe the hidden flyout, then build the downloads list in the overlay: see `docs/v0.5-design.md`.
+- [ ] Probe the hidden flyout, and build the downloads list in the overlay if the probe holds: see `docs/v0.5-design.md`.
 
 ### Later: Wider reach and safer native code
 
