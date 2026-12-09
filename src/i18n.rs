@@ -410,19 +410,90 @@ mod tests {
         }
     }
 
-    /// The text of every source that may name a key, with this file left out.
+    /// `text` of a source with its comments blanked out, so a key named in a
+    /// comment (an example, a note) does not count as used. Strings are
+    /// skipped whole, so the `//` of an address in one starts nothing.
+    fn without_comments(name: &str, text: &str) -> String {
+        if name.ends_with(".html") {
+            let mut out = String::new();
+            let mut rest = text;
+            while let Some(open) = rest.find("<!--") {
+                out.push_str(&rest[..open]);
+                rest = rest[open..].find("-->").map_or("", |end| &rest[open + end + 3..]);
+            }
+            out.push_str(rest);
+            return out;
+        }
+        let js = name.ends_with(".js");
+        let chars: Vec<char> = text.chars().collect();
+        let at = |i: usize| chars.get(i).copied();
+        let mut out = String::with_capacity(text.len());
+        let mut i = 0;
+        while let Some(c) = at(i) {
+            if c == '/' && at(i + 1) == Some('/') {
+                while at(i).is_some_and(|x| x != '\n') {
+                    i += 1;
+                }
+            } else if c == '/' && at(i + 1) == Some('*') {
+                i += 2;
+                while at(i).is_some() && !(at(i) == Some('*') && at(i + 1) == Some('/')) {
+                    i += 1;
+                }
+                i += 2;
+            } else if c == '"' || (js && (c == '\'' || c == '`')) {
+                // A string: copied whole, up to its closing quote.
+                out.push(c);
+                i += 1;
+                while let Some(x) = at(i).filter(|&x| x != c) {
+                    out.push(x);
+                    if x == '\\'
+                        && let Some(escaped) = at(i + 1)
+                    {
+                        out.push(escaped);
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                if at(i).is_some() {
+                    out.push(c);
+                    i += 1;
+                }
+            } else if !js && c == '\'' {
+                // A Rust character literal (`'"'`, `'\''`) is copied whole, so the
+                // quote in it opens no string; a lifetime is just the tick.
+                let end = if at(i + 1) == Some('\\') {
+                    (i + 3..chars.len()).find(|&j| chars[j] == '\'')
+                } else {
+                    (at(i + 2) == Some('\'')).then_some(i + 2)
+                };
+                let stop = end.unwrap_or(i);
+                out.extend(&chars[i..=stop]);
+                i = stop + 1;
+            } else {
+                out.push(c);
+                i += 1;
+            }
+        }
+        out
+    }
+
+    /// The text of every source that may name a key (comments blanked out),
+    /// with this file and `ui/js/i18n.js`, whose notes quote example calls,
+    /// left out.
     fn sources() -> Vec<(String, String)> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut paths = Vec::new();
         files_under(&root.join("src"), "rs", &mut paths);
         files_under(&root.join("ui"), "js", &mut paths);
         files_under(&root.join("ui"), "html", &mut paths);
-        paths.retain(|p| p.file_name().is_some_and(|n| n != "i18n.rs"));
+        paths.retain(|p| p.file_name().is_some_and(|n| n != "i18n.rs" && n != "i18n.js"));
         paths
             .into_iter()
             .map(|p| {
                 let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
-                (p.strip_prefix(root).unwrap_or(&p).display().to_string(), text)
+                let name = p.strip_prefix(root).unwrap_or(&p).display().to_string();
+                let text = without_comments(&name, &text);
+                (name, text)
             })
             .collect()
     }

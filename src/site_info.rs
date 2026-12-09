@@ -30,9 +30,9 @@ const FOOT_H: f64 = 104.0;
 const BORDER: f64 = 2.0;
 const EDGE: f64 = 8.0;
 
-/// A permission kind: its `COREWEBVIEW2_PERMISSION_KIND`, the key of its
-/// name (`i18n`), and whether its default is to ask (all but autoplay, whose default is the
-/// browser's rule).
+/// A permission kind: its `COREWEBVIEW2_PERMISSION_KIND`, the key of its name
+/// (`i18n`), and whether its default is to ask (all but autoplay, whose
+/// default is the browser's rule).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Kind {
     pub id: i32,

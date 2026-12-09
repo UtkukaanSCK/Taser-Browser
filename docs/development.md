@@ -607,18 +607,26 @@ it. Today English is the only table and nothing chooses between languages.
 - **Places.** A text with a value has `{name}` places, filled in one pass; the
   result is plain text and a value is never read again. A count that changes
   the wording is two keys, `<key>.one` (exactly 1) and `<key>.other`, both with
-  `{n}`.
+  `{n}`. That is enough for English and Turkish; a language with more forms
+  needs a plural rule of its own per language.
 - **Rust** asks with `i18n::t("key")`, `i18n::tf("key", &[("name", value)])` or
-  `i18n::plural("key", n, ..)`, always with the key written out.
+  `i18n::plural("key", n, ..)`, with the key written out where it is asked
+  for, which is what the unit test below can see. A key kept in a constant
+  (`site_info`'s `CONN_*`, `SAID_*` and `Kind.name`, which the self-test
+  reads too) is invisible to it, so a constant key needs a test of its own,
+  like `site_info::every_text_has_its_key`.
 - **The two pages** (`ui/index.html`, `ui/overlay.html`) have `{{key}}` where
   text goes; Rust fills them in, HTML-escaped, when it serves the page.
+  The fullscreen notice (`page_tools::notice_parts`) sets the site in bold
+  only when the text of `fullscreen.page` starts with `{site}`; otherwise the
+  whole sentence is plain.
 - **The page scripts** read the rest through `xbT("key", { name: value })`
   (`ui/js/i18n.js`) from `/js/strings.js`, the chosen language over English as
   one frozen object that Rust serves. Nothing is fetched, and what `xbT`
   returns is set with `textContent` or an attribute only.
 - **Unit tests.** `i18n::tests` reads the sources: every key they use is in the
-  English table, every English key is used, no table has a key or a `{name}`
-  English lacks, and no table has a key twice. `ui::tests` checks that both
+  English table (comments do not count), every English key is used, no table
+  has a key or a `{name}` English lacks, and no table has a key twice. `ui::tests` checks that both
   pages load `strings.js` and `i18n.js` first.
 - **Adding a language** is a table, a `Language` variant (the compiler shows
   the matches to extend) and the setting that chooses it, which

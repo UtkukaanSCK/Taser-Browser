@@ -14,12 +14,13 @@
 //
 // What comes back is plain text. Set it with textContent or an attribute,
 // never as markup; a place is filled in one pass, so a value holding "{x}"
-// is not read again.
+// is not read again. A key with no text (or no strings.js at all) comes back
+// as the key itself, as in Rust, so the gap shows and can be searched for.
 (() => {
   const table = window.xbStrings || {};
   const PLACE = /\{([a-z][a-z0-9-]*)\}/g;
 
-  const raw = (key) => (Object.hasOwn(table, key) ? table[key] : "");
+  const raw = (key) => (Object.hasOwn(table, key) ? table[key] : key);
 
   const T = (key, vars) => {
     const text = raw(key);
