@@ -17,6 +17,7 @@
 
 use crate::app::{App, UserEvent};
 use crate::commands::Mods;
+use crate::i18n;
 use crate::native;
 use crate::tabs::TabId;
 use std::cell::Cell;
@@ -185,10 +186,11 @@ fn notice_host(url: &str) -> Option<String> {
 
 /// The notice's two parts: the site (shown bold; None for F11 and for pages
 /// without a host) and the rest. `host` comes from the tab's URL as the host
-/// tracks it, never from the page's script.
-pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, &'static str) {
+/// tracks it, never from the page's script. A language whose sentence does
+/// not begin with the site has it inside the text, not set apart.
+pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, String) {
     if !page {
-        return (None, "Full screen — press F11 or Esc to exit");
+        return (None, i18n::t("fullscreen.f11").to_string());
     }
     match host.filter(|h| !h.is_empty()) {
         Some(h) => {
@@ -199,9 +201,12 @@ pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, &'static
             } else {
                 h.to_string()
             };
-            (Some(shown), " is full screen — press Esc to exit")
+            match i18n::t("fullscreen.page").strip_prefix("{site}") {
+                Some(rest) => (Some(shown), rest.to_string()),
+                None => (None, i18n::tf("fullscreen.page", &[("site", &shown)])),
+            }
         }
-        None => (None, "This page is full screen — press Esc to exit"),
+        None => (None, i18n::t("fullscreen.page-unknown").to_string()),
     }
 }
 
@@ -389,7 +394,7 @@ fn show_notice(app: &mut App, page: bool) {
         None => js.push_str("null"),
     }
     js.push(',');
-    crate::tabs::push_json_str(&mut js, rest);
+    crate::tabs::push_json_str(&mut js, &rest);
     js.push(')');
     let _ = app.ui.evaluate_script(&js);
     app.fullscreen.notice = true;
@@ -563,13 +568,13 @@ mod tests {
 
     #[test]
     fn notice_names_the_site_and_the_way_out() {
-        assert_eq!(notice_parts(false, Some("example.com")), (None, "Full screen — press F11 or Esc to exit"));
+        assert_eq!(notice_parts(false, Some("example.com")), (None, "Full screen — press F11 or Esc to exit".into()));
         assert_eq!(
             notice_parts(true, Some("example.com")),
-            (Some("example.com".into()), " is full screen — press Esc to exit")
+            (Some("example.com".into()), " is full screen — press Esc to exit".into())
         );
-        assert_eq!(notice_parts(true, None), (None, "This page is full screen — press Esc to exit"));
-        assert_eq!(notice_parts(true, Some("")), (None, "This page is full screen — press Esc to exit"));
+        assert_eq!(notice_parts(true, None), (None, "This page is full screen — press Esc to exit".into()));
+        assert_eq!(notice_parts(true, Some("")), (None, "This page is full screen — press Esc to exit".into()));
         // A long host keeps its end, which names the site.
         let long = format!("{}evil.example", "accounts.google.com.".repeat(4));
         let site = notice_parts(true, Some(&long)).0.unwrap();

@@ -132,7 +132,8 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 
 **Candidate work:**
 - [ ] Go through the manual checklist with Narrator and fix what fails.
-- [ ] Move UI strings into one table per language; English stays the default. This changes the "everything is English" rule for UI text only.
+- [x] Move UI strings into one table per language; English stays the default. This changes the "everything is English" rule for UI text only.
+- [ ] Give Setup (its wizard page and messages) its own string tables; the browser's are done.
 - [ ] Add Turkish.
 
 ### 0.5: Everyday browsing gaps close

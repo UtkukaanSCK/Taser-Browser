@@ -31,27 +31,26 @@
   let shownAt = 0;
 
   const STATUS = {
-    downloading: "Downloading…",
-    cancelling: "Cancelling…",
-    ready: "Setup is downloaded and checked.",
-    starting: "Starting Setup…",
+    downloading: xbT("update.status.downloading"),
+    cancelling: xbT("update.status.cancelling"),
+    ready: xbT("update.status.ready"),
+    starting: xbT("update.status.starting"),
   };
   const ERRORS = {
-    network: "The download failed. Try again later.",
-    sums: "The release has no checksum for Setup.",
-    hash: "The download did not match its checksum and was deleted.",
-    disk: "The download could not be saved.",
-    start: "Setup could not be started.",
-    cancelled: "Download cancelled.",
-    gone: "This release is no longer offered.",
-    blocked: "Windows blocked Setup. Get it from the release page instead.",
+    network: xbT("update.error.network"),
+    sums: xbT("update.error.sums"),
+    hash: xbT("update.error.hash"),
+    disk: xbT("update.error.disk"),
+    start: xbT("update.error.start"),
+    cancelled: xbT("update.error.cancelled"),
+    gone: xbT("update.error.gone"),
+    blocked: xbT("update.error.blocked"),
   };
-  const GENERIC_ERROR = "The update could not be installed. Try again later.";
-  const NO_NOTES = "No release notes were published.";
-  const NONE_OFFERED = "No new version is offered.";
-  const NOTE_INSTALL = "Taser closes and Setup opens.";
-  const NOTE_ELEVATED =
-    "Taser is running as administrator and will not start Setup. Start it normally to update, or get Setup from the release page.";
+  const GENERIC_ERROR = xbT("update.error.generic");
+  const NO_NOTES = xbT("update.no-notes");
+  const NONE_OFFERED = xbT("update.title-gone");
+  const NOTE_INSTALL = xbT("update.note-install");
+  const NOTE_ELEVATED = xbT("update.note-elevated");
 
   const str = (v) => (typeof v === "string" ? v : "");
 
@@ -75,8 +74,8 @@
     box.hidden = false;
     if (!was) shownAt = performance.now();
 
-    title.textContent = gone ? NONE_OFFERED : latest ? `Taser ${latest} is available` : "A new version of Taser is available";
-    current.textContent = have ? `You have ${have}.` : "";
+    title.textContent = gone ? NONE_OFFERED : latest ? xbT("update.title", { version: latest }) : xbT("update.title-generic");
+    current.textContent = have ? xbT("update.current", { version: have }) : "";
 
     // Rust bounds the notes (16,384 characters); a cut here by UTF-16 units
     // could split a surrogate pair.

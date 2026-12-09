@@ -20,6 +20,7 @@ pub enum FileDialog {
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::i18n;
     use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance, CoInitializeEx,
@@ -30,7 +31,7 @@ mod imp {
         FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
         FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
     };
-    use windows::core::{HRESULT, Interface, w};
+    use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, w};
 
     /// The window's handle as a number, for `pick_file` on another thread.
     pub fn owner_handle(window: &tao::window::Window) -> isize {
@@ -64,31 +65,37 @@ mod imp {
     /// The dialog itself, on a thread `pick_file` set up. (Without COM it
     /// fails with an error.)
     fn show(owner: isize, kind: FileDialog) -> windows::core::Result<Option<PathBuf>> {
+        // The title and the filter's name are the language's (`i18n`): kept
+        // in bindings of this function, so they outlive every call below.
+        let title = HSTRING::from(match kind {
+            FileDialog::OpenBookmarks => i18n::t("dialog.import-bookmarks"),
+            FileDialog::SaveBookmarks => i18n::t("dialog.export-bookmarks"),
+        });
+        let filter_name = HSTRING::from(i18n::t("dialog.bookmark-file"));
         // SAFETY: the dialog is an owned interface on this thread; the `w!`
-        // strings are static and NUL-terminated, and the filter array
-        // outlives SetFileTypes, which takes its length from the slice.
+        // strings are static and NUL-terminated, `filter_name` is a NUL-
+        // terminated HSTRING that outlives SetFileTypes, and the filter array
+        // does too (SetFileTypes takes its length from the slice).
         // `owner` goes by value: a handle that is no longer a window fails
         // Show. GetDisplayName's string is the caller's, read once to a
         // String and then freed with CoTaskMemFree.
         unsafe {
-            let (dialog, title, extra): (IFileDialog, _, _) = match kind {
+            let (dialog, extra): (IFileDialog, _) = match kind {
                 FileDialog::OpenBookmarks => (
                     CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?.cast()?,
-                    w!("Import bookmarks"),
                     FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST,
                 ),
                 FileDialog::SaveBookmarks => (
                     CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?.cast()?,
-                    w!("Export bookmarks"),
                     FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST,
                 ),
             };
-            let filters = [COMDLG_FILTERSPEC { pszName: w!("Bookmark file (*.html)"), pszSpec: w!("*.html;*.htm") }];
+            let filters = [COMDLG_FILTERSPEC { pszName: PCWSTR(filter_name.as_ptr()), pszSpec: w!("*.html;*.htm") }];
             dialog.SetFileTypes(&filters)?;
             dialog.SetFileTypeIndex(1)?;
             dialog.SetDefaultExtension(w!("html"))?;
             dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | extra)?;
-            dialog.SetTitle(title)?;
+            dialog.SetTitle(&title)?;
             if kind == FileDialog::SaveBookmarks {
                 dialog.SetFileName(w!("bookmarks.html"))?;
             }

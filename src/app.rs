@@ -2,6 +2,7 @@
 //! All state lives here; webviews only send events in and get state pushed out.
 
 use crate::commands::{Shortcut, TopEdge, UiCommand};
+use crate::i18n;
 use crate::native::{self, Proxy};
 use crate::page_tools::{self, Fullscreen};
 use crate::strip::{self, ClosedTabs};
@@ -107,14 +108,6 @@ pub enum Failure {
     RendererExited,
     RendererUnresponsive,
 }
-
-/// Shown when the WebView2 browser process dies under us.
-const BROWSER_DIED: &str = "Taser ran into an unexpected error: the Microsoft Edge WebView2 \
-                            browser process closed.\n\nThe app will close. Just start it again.";
-
-/// Shown when the UI renderer keeps dying or hanging, so reloading it is futile.
-const UI_FAILED: &str = "Taser ran into an unexpected error: the interface process crashed or \
-                         stopped responding several times in a short while.\n\nThe app will close. Just start it again.";
 
 /// The UI is reloaded after a renderer failure, but not after this many
 /// failures within `UI_FAILURE_WINDOW`.
@@ -631,7 +624,8 @@ impl App {
             // Every webview reports it; the first report decides.
             (Failure::Browser, _) => {
                 if self.fatal.is_none() && !self.quit {
-                    self.fatal = Some(BROWSER_DIED);
+                    // The WebView2 browser process died under us.
+                    self.fatal = Some(i18n::t("fatal.browser-died"));
                 }
                 self.quit = true;
             }
@@ -641,7 +635,8 @@ impl App {
             (_, None) => {
                 if ui_failed_too_often(&mut self.ui_failures, std::time::Instant::now()) {
                     if self.fatal.is_none() && !self.quit {
-                        self.fatal = Some(UI_FAILED);
+                        // The UI renderer keeps dying or hanging, so reloading it is futile.
+                        self.fatal = Some(i18n::t("fatal.ui-failed"));
                     }
                     self.quit = true;
                     return;

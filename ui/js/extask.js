@@ -69,10 +69,10 @@
   }
 
   const TEXT = {
-    fetch: ["Preparing the extension", "Downloading from the Chrome Web Store and verifying…", "Cancel"],
-    adding: ["Adding the extension…", "Adding goes on even if you close this window.", "Close"],
-    removing: ["Removing the extension…", "", "Close"],
-    error: ["The operation could not be completed", "", "Close"],
+    fetch: [xbT("ask.fetch.title"), xbT("ask.fetch.note"), xbT("common.cancel")],
+    adding: [xbT("ask.adding.title"), xbT("ask.adding.note"), xbT("common.close")],
+    removing: [xbT("ask.removing.title"), "", xbT("common.close")],
+    error: [xbT("ask.error.title"), "", xbT("common.close")],
   };
 
   function show(d) {
@@ -84,24 +84,24 @@
     const id = str(d && d.id);
     const version = str(d && d.version);
     name.textContent = str(d && d.name) || (stage === "error" ? "" : id);
-    meta.textContent = id ? (version ? `Version ${version} · ` : "") + `ID: ${id}` : "";
+    meta.textContent = id ? (version ? xbT("ask.meta-version", { version, id }) : xbT("ask.meta", { id })) : "";
     perms.replaceChildren();
     perms.hidden = true;
     yes.hidden = stage !== "ask";
     if (stage === "ask") {
-      title.textContent = remove ? "Remove this extension?" : update ? "Update this extension?" : "Add this extension?";
-      yes.textContent = remove ? "Remove" : update ? "Update" : "Add";
+      title.textContent = remove ? xbT("ask.remove.title") : update ? xbT("ask.update.title") : xbT("ask.add.title");
+      yes.textContent = remove ? xbT("common.remove") : update ? xbT("common.update") : xbT("common.add");
       yes.classList.toggle("btn-danger", remove);
       yes.classList.toggle("btn-primary", !remove);
-      no.textContent = "Cancel";
+      no.textContent = xbT("common.cancel");
       if (remove) {
-        note.textContent = "The extension's settings and the data it saved are deleted too.";
+        note.textContent = xbT("ask.remove.note");
       } else {
         const lines = Array.isArray(d && d.permissions) ? d.permissions.map(str).filter(Boolean) : [];
         // An update lists only what the new version adds.
         note.textContent = update
-          ? lines.length ? "The new version asks for these new permissions:" : "The new version asks for wider access."
-          : lines.length ? "This extension can:" : "This extension asks for no special permissions.";
+          ? lines.length ? xbT("ask.update.note") : xbT("ask.update.note-wider")
+          : lines.length ? xbT("ask.add.note") : xbT("ask.add.note-none");
         perms.replaceChildren(...lines.map((t) => {
           const li = document.createElement("li");
           li.textContent = t;

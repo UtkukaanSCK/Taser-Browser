@@ -7,11 +7,14 @@
 //! entry and `Source` keep the failed address. `native::attach_error_page`
 //! fills that document with this page once the navigation has failed. The
 //! address bar, Back/Forward and the lock rule (an error document never
-//! gets one, `policy::State::indicator`) all stay as they were.
+//! gets one, `policy::State::indicator`) all stay as they were. The page's text
+//! is that of the language in use (`i18n`).
 //!
 //! No site can script or fill this page: the script only writes into an
 //! error document (it checks the document's own address first, which no
 //! site can have), and the failed address is put in as text, never markup.
+
+use crate::i18n;
 
 /// What kind of failure a page explains, from WebView2's `WebErrorStatus`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,27 +83,13 @@ pub fn kind(web_error_status: i32) -> Option<Kind> {
 /// The page's title and its short explanation.
 pub fn texts(kind: Kind) -> (&'static str, &'static str) {
     match kind {
-        Kind::Unreachable => (
-            "This site can't be reached",
-            "The server could not be found or refused the connection. Check the address or try again in a moment.",
-        ),
-        Kind::Offline => (
-            "No internet connection",
-            "Your computer does not seem to be connected to the internet. Check your network connection and try again.",
-        ),
-        Kind::Timeout => ("The connection timed out", "The server did not answer in time. Try again in a moment."),
-        Kind::Certificate => (
-            "This site's security certificate is not valid",
-            "The connection could not be verified as secure; someone may be listening in. That is why the page was not opened.",
-        ),
-        Kind::Other => {
-            ("This page could not be opened", "Something went wrong while loading the page. Trying again may help.")
-        }
+        Kind::Unreachable => (i18n::t("error.unreachable.title"), i18n::t("error.unreachable.text")),
+        Kind::Offline => (i18n::t("error.offline.title"), i18n::t("error.offline.text")),
+        Kind::Timeout => (i18n::t("error.timeout.title"), i18n::t("error.timeout.text")),
+        Kind::Certificate => (i18n::t("error.certificate.title"), i18n::t("error.certificate.text")),
+        Kind::Other => (i18n::t("error.other.title"), i18n::t("error.other.text")),
     }
 }
-
-/// The retry button's label.
-pub const RETRY: &str = "Try again";
 
 /// Characters of the failed address shown at most (the rest is cut, marked
 /// with "…"); the address bar still has all of it.
@@ -142,23 +131,18 @@ pub fn script(web_error_status: i32, url: &str) -> Option<String> {
 }
 
 /// The HTTPS-only page's title and explanation (`privacy`).
-pub const HTTPS_ONLY_TEXTS: (&str, &str) = (
-    "This site does not offer a secure connection",
-    "The site's encrypted (https) version could not be opened. If you open it anyway, everything you send \
-     and see can be read or changed on the way.",
-);
-
-/// The HTTPS-only page's button that opens the http address anyway.
-pub const OPEN_HTTP: &str = "Open with http anyway";
+pub fn https_only_texts() -> (&'static str, &'static str) {
+    (i18n::t("error.https-only.title"), i18n::t("error.https-only.text"))
+}
 
 /// The page for an `http://` address whose `https://` form failed to load
 /// (`privacy`): the failed https address is the document's, `http_url` is
-/// shown. "Open with http anyway" goes to `sentinel`, an address the tab's
+/// shown. Its "Open with http anyway" goes to `sentinel`, an address the tab's
 /// navigation hook stops and answers with `http_url` (only for this error
 /// document); "Try again" tries https again.
 pub fn https_only_script(http_url: &str, sentinel: &str) -> String {
-    let (title, text) = HTTPS_ONLY_TEXTS;
-    page(title, text, http_url, Some((OPEN_HTTP, sentinel)))
+    let (title, text) = https_only_texts();
+    page(title, text, http_url, Some((i18n::t("error.open-http"), sentinel)))
 }
 
 fn page(title: &str, text: &str, url: &str, open: Option<(&str, &str)>) -> String {
@@ -187,7 +171,7 @@ fn page(title: &str, text: &str, url: &str, open: Option<(&str, &str)>) -> Strin
          const make = (tag, props) => Object.assign(document.createElement(tag), props); \
          const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); \
          document.adoptedStyleSheets = [sheet]; \
-         const root = document.documentElement; root.lang = 'en'; \
+         const root = document.documentElement; root.lang = {lang}; \
          const main = make('main', {{ id: 'xb-error' }}); \
          const retry = make('button', {{ id: 'xb-error-retry', type: 'button', textContent: {retry} }}); \
          retry.addEventListener('click', () => location.reload()); \
@@ -199,7 +183,8 @@ fn page(title: &str, text: &str, url: &str, open: Option<(&str, &str)>) -> Strin
          document.title = {title}; \
          return 'shown'; }})()",
         css = lit(CSS),
-        retry = lit(RETRY),
+        lang = lit(i18n::t("meta.lang")),
+        retry = lit(i18n::t("error.retry")),
         title = lit(title),
         text = lit(text),
         url = lit(&shown),

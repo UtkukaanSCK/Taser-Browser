@@ -20,6 +20,7 @@
 //! The tiles are letters, not site icons: drawing the page loads nothing.
 
 use crate::app::App;
+use crate::i18n;
 use crate::tabs::{TabId, push_json_str};
 
 /// Tiles per list at most.
@@ -27,11 +28,6 @@ pub const TILES: usize = 8;
 
 /// Characters of a tile's label at most.
 const MAX_LABEL: usize = 80;
-
-/// The search box's placeholder and label.
-pub const SEARCH_LABEL: &str = "Search or enter address";
-pub const SITES_HEADING: &str = "Most visited";
-pub const MARKS_HEADING: &str = "Bookmarks";
 
 /// One tile: where it goes, what it says, and the site its letter and
 /// color come from.
@@ -134,7 +130,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
          if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip'; \
          if (!main) {{ \
            const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); d.adoptedStyleSheets = [sheet]; \
-           d.documentElement.lang = 'en'; \
+           d.documentElement.lang = {lang}; \
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
            const input = make('input', {{ id: 'xb-q', type: 'search', placeholder: {label}, autocomplete: 'off', spellcheck: false }}); \
@@ -162,9 +158,10 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
          list('xb-sites', {sites_h}, data.sites); list('xb-marks', {marks_h}, data.marks); \
          return 'shown'; }})()",
         css = lit(CSS),
-        label = lit(SEARCH_LABEL),
-        sites_h = lit(SITES_HEADING),
-        marks_h = lit(MARKS_HEADING),
+        lang = lit(i18n::t("meta.lang")),
+        label = lit(i18n::t("newtab.search")),
+        sites_h = lit(i18n::t("newtab.most-visited")),
+        marks_h = lit(i18n::t("newtab.bookmarks")),
     )
 }
 

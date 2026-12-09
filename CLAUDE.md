@@ -31,8 +31,11 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
   CSP: no inline script, no `innerHTML` with data, no network.
 - **Profile files are untrusted input.** Write through `src/store.rs`
   (atomic, `.bak`, `.corrupt`); read leniently with size and count caps.
-- **Language.** Everything is English: UI text, code, comments, docs and
-  commit messages.
+- **Language.** Code, comments, docs and commit messages are English. UI
+  text lives in the string tables (`src/i18n/<language>.json`): English is
+  the default and complete, other languages are added as tables. Never
+  write UI text in code or pages; ask for it by key
+  (`docs/development.md` "Interface text").
 - **Shortcuts** are Ctrl without Alt, so AltGr on Turkish layouts keeps
   typing.
 - **The `selftest` feature** builds a fake Web Store and accepts self-signed

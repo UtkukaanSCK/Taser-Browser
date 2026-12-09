@@ -17,7 +17,7 @@
 
   const visible = () => !menu.hidden;
 
-  const pinText = (pinned) => (pinned ? "Unpin tab" : "Pin tab");
+  const pinText = (pinned) => (pinned ? xbT("menu.unpin") : xbT("menu.pin"));
 
   // `pinned`: whether the active tab is pinned (the pin item's wording).
   // `update`: the newer version Rust knows of, or "" for none (no first row).
@@ -27,7 +27,7 @@
     pin.textContent = pinText(pinned === true);
     const version = typeof update === "string" ? update : "";
     updateItem.hidden = version === "";
-    updateItem.textContent = version ? "Update to Taser " + version : "";
+    updateItem.textContent = version ? xbT("menu.update", { version }) : "";
     // The first regular row, so Alt+F then Enter still opens a new tab; the
     // update row is one press of the up arrow (or Home) away.
     stops().find((b) => b !== updateItem).focus();
@@ -36,7 +36,7 @@
   function setZoom(percent) {
     const p = Number.isSafeInteger(percent) && percent > 0 ? percent : 100;
     zoom.textContent = p + "%";
-    zoom.setAttribute("aria-label", `Zoom ${p} percent, reset`);
+    zoom.setAttribute("aria-label", xbT("menu.zoom-reset", { percent: p }));
   }
 
   function hide() {

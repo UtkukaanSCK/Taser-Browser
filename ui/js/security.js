@@ -15,18 +15,15 @@
 
   // state: [text shown, sentence for the tooltip and for screen readers]
   const STATES = {
-    secure: ["", "Connection is secure (HTTPS)"],
-    insecure: ["Not secure", "Connection is not secure (HTTP): others can see what you type on this site"],
-    cert: ["Certificate error", "Certificate error: this site's identity could not be verified, the connection is not secure"],
-    crashed: ["Page crashed", "The page crashed. Press Ctrl+R to reload"],
+    secure: ["", xbT("security.secure.status")],
+    insecure: [xbT("security.insecure.text"), xbT("security.insecure.status")],
+    cert: [xbT("security.cert.text"), xbT("security.cert.status")],
+    crashed: [xbT("security.crashed.text"), xbT("security.crashed.status")],
   };
   // "cert" once Rust distrusts every https page for the rest of the session
   // (too many certificate errors to remember each site). The new sentence
   // is read out once, when it first appears, like any change of state.
-  const DISTRUST = [
-    "Certificates are not trusted",
-    "Too many certificate errors in this session: no HTTPS page counts as secure until the browser restarts",
-  ];
+  const DISTRUST = [xbT("security.distrust.text"), xbT("security.distrust.status")];
 
   reload.addEventListener("click", () => ui.send("reload"));
 
@@ -61,7 +58,7 @@
       mark.dataset.state = state;
       text.textContent = known[0];
       mark.title = known[1];
-      info.title = known[1] + " · Site information";
+      info.title = xbT("security.tip", { status: known[1] });
     },
     /** The panel under the mark is up (`on`) or not. */
     expanded(on) {

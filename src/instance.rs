@@ -673,10 +673,7 @@ mod imp {
                     return Start::First(Guard(HANDLE::default()));
                 }
                 if !crate::timing::quit_when_ready() {
-                    crate::native::fatal(
-                        "Taser is already open, but this start could not reach it \
-                         (a different privilege level, or it is not responding).",
-                    );
+                    crate::native::fatal(crate::i18n::t("startup.unreachable"));
                 }
                 return Start::Unreachable;
             }
