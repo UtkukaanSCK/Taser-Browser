@@ -16,7 +16,7 @@ Windows), built with `wry` + `tao` only.**
 
 </div>
 
-**Status:** early. Version 0.3.1 is the latest release; 0.3.0 was the first
+**Status:** early. Version 0.4.0 is the latest release; 0.3.0 was the first
 public one. Taser runs on Windows only, and `taser-setup.exe` is not
 code-signed, so Windows SmartScreen may warn before it runs.
 
