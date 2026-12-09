@@ -1,0 +1,508 @@
+//! The text the user reads: one table per language, English the default.
+//!
+//! A table is a flat JSON object of `key -> text` (`src/i18n/<language>.json`,
+//! embedded with `include_str!`). Keys are lower-case words joined by `.` and
+//! `-`, named for what the text is (`strip.new-tab.tip`), never for its
+//! English wording. English is complete; another language may leave a key
+//! out and gets the English text for it. Rust is the one place that decides
+//! the language and holds the text:
+//!
+//! - Rust code asks with [`t`], [`tf`] or [`plural`].
+//! - The two pages (`ui/index.html`, `ui/overlay.html`) are written with
+//!   `{{key}}` where text goes; [`render_page`] fills them in when the page is
+//!   served (HTML-escaped, so a table can never add markup).
+//! - The page scripts read their text from `/js/strings.js` ([`script`], the
+//!   chosen language over English as one frozen object) through `xbT` in
+//!   `ui/js/i18n.js`. They fetch nothing and set what they get with
+//!   `textContent` or an attribute only.
+//!
+//! Texts that carry a value have `{name}` places. A place is replaced in one
+//! pass by the value given for it and the result is plain text: a value that
+//! itself holds `{other}` is not read again, and nothing is ever used as a
+//! format string. A count that changes the wording has two keys,
+//! `<key>.one` (exactly 1) and `<key>.other`; both get `{n}`.
+//!
+//! Left in English on purpose: `log!` lines and the technical reason inside
+//! some messages (`{reason}` of `webstore.fail.*`, the cause of a failed
+//! install), which are diagnostics, and file formats (the bookmark export).
+//!
+//! Adding a language: put `<language>.json` next to `en.json`, add a
+//! [`Language`] variant (the compiler then shows the matches to extend), and
+//! make [`current`] follow the setting that chooses it.
+
+use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::sync::OnceLock;
+
+/// A language the interface can be shown in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Language {
+    English,
+}
+
+impl Language {
+    /// Every language, English first (the language setting lists them).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const ALL: &'static [Language] = &[Language::English];
+
+    /// The language whose table is complete and fills any gap.
+    pub const DEFAULT: Language = Language::English;
+
+    /// The table's JSON text.
+    fn source(self) -> &'static str {
+        match self {
+            Language::English => include_str!("i18n/en.json"),
+        }
+    }
+}
+
+/// The language in use. English until a setting chooses another.
+pub fn current() -> Language {
+    Language::DEFAULT
+}
+
+type Table = HashMap<String, String>;
+
+/// Reads a table. A key twice, or a value that is not text, is an error: a
+/// plain `HashMap` would keep the last duplicate without a word.
+fn parse(json: &str) -> Result<Table, String> {
+    struct Entries(Vec<(String, String)>);
+
+    impl<'de> Deserialize<'de> for Entries {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            struct V;
+            impl<'de> Visitor<'de> for V {
+                type Value = Entries;
+                fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                    f.write_str("an object of texts")
+                }
+                fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entries, A::Error> {
+                    let mut all = Vec::new();
+                    while let Some(pair) = map.next_entry::<String, String>()? {
+                        all.push(pair);
+                    }
+                    Ok(Entries(all))
+                }
+            }
+            d.deserialize_map(V)
+        }
+    }
+
+    let Entries(all) = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let mut table = Table::with_capacity(all.len());
+    for (key, text) in all {
+        if table.insert(key.clone(), text).is_some() {
+            return Err(format!("key twice: {key}"));
+        }
+    }
+    Ok(table)
+}
+
+fn load(lang: Language) -> Table {
+    parse(lang.source()).unwrap_or_else(|e| {
+        log!("the {lang:?} text table is unreadable: {e}");
+        Table::new()
+    })
+}
+
+fn table(lang: Language) -> &'static Table {
+    static ENGLISH: OnceLock<Table> = OnceLock::new();
+    match lang {
+        Language::English => ENGLISH.get_or_init(|| load(Language::English)),
+    }
+}
+
+/// The text of `key` in `primary`, else in `fallback`.
+fn pick<'a>(primary: &'a Table, fallback: &'a Table, key: &str) -> Option<&'a str> {
+    primary.get(key).or_else(|| fallback.get(key)).map(String::as_str)
+}
+
+fn lookup(key: &str) -> Option<&'static str> {
+    pick(table(current()), table(Language::DEFAULT), key)
+}
+
+/// The text for `key` in the language in use, else in English. A key that is
+/// in no table (a bug the tests look for) answers as itself.
+pub fn t(key: &'static str) -> &'static str {
+    lookup(key).unwrap_or(key)
+}
+
+/// `{name}` places of `text` replaced by the value given for `name`, in one
+/// pass; a place without a value stays as it is.
+fn fill(text: &str, args: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let value = after.find('}').and_then(|end| {
+            let name = &after[..end];
+            args.iter().find(|(n, _)| *n == name).map(|(_, value)| (*value, end))
+        });
+        match value {
+            Some((value, end)) => {
+                out.push_str(value);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `t(key)` with its `{name}` places filled from `args`.
+pub fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
+    fill(t(key), args)
+}
+
+/// The wording of `key` for `n` (`<key>.one` for exactly 1, else
+/// `<key>.other`), with `{n}` and the places of `args` filled.
+pub fn plural(key: &str, n: u64, args: &[(&str, &str)]) -> String {
+    let full = format!("{key}.{}", if n == 1 { "one" } else { "other" });
+    let n = n.to_string();
+    let mut all = vec![("n", n.as_str())];
+    all.extend_from_slice(args);
+    match lookup(&full) {
+        Some(text) => fill(text, &all),
+        None => full,
+    }
+}
+
+/// `text` as HTML text or a double-quoted attribute value.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Whether `key` is spelled the way every key is.
+fn is_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 64
+        && key.split('.').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// `html` with each `{{key}}` replaced by that key's text, escaped. A
+/// `{{...}}` that is not a key is left as it is.
+pub fn render_page(html: &str) -> String {
+    let mut out = String::with_capacity(html.len() + html.len() / 4);
+    let mut rest = html;
+    while let Some(open) = rest.find("{{") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        match after.find("}}") {
+            Some(end) if is_key(&after[..end]) => {
+                let key = &after[..end];
+                out.push_str(&escape(lookup(key).unwrap_or(key)));
+                rest = &after[end + 2..];
+            }
+            _ => {
+                out.push_str("{{");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `/js/strings.js`: every text of the language in use (English where it has
+/// none) as the frozen object `window.xbStrings`, for `ui/js/i18n.js`.
+pub fn script() -> String {
+    let mut all: BTreeMap<&str, &str> = BTreeMap::new();
+    for lang in [Language::DEFAULT, current()] {
+        all.extend(table(lang).iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    }
+    let json = serde_json::to_string(&all).unwrap_or_else(|_| "{}".to_string());
+    format!("\"use strict\";\nwindow.xbStrings = Object.freeze({json});\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    fn table_of(pairs: &[(&str, &str)]) -> Table {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    /// The `{name}` places of a text, sorted.
+    fn places(text: &str) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        let mut rest = text;
+        while let Some(open) = rest.find('{') {
+            let after = &rest[open + 1..];
+            match after.find('}') {
+                Some(end) => {
+                    found.insert(after[..end].to_string());
+                    rest = &after[end + 1..];
+                }
+                None => break,
+            }
+        }
+        found
+    }
+
+    /// What is wrong with `other` as a table next to the English `en`.
+    fn problems(en: &Table, other: &Table) -> Vec<String> {
+        let mut bad = Vec::new();
+        for (key, text) in other {
+            let Some(english) = en.get(key) else {
+                bad.push(format!("{key}: not a key of the English table"));
+                continue;
+            };
+            if places(text) != places(english) {
+                bad.push(format!("{key}: places {:?} differ from English {:?}", places(text), places(english)));
+            }
+        }
+        bad
+    }
+
+    /// What is wrong with a table on its own.
+    fn malformed(table: &Table) -> Vec<String> {
+        let mut bad = Vec::new();
+        for (key, text) in table {
+            if !is_key(key) {
+                bad.push(format!("{key}: not spelled like a key"));
+            }
+            if text.is_empty() || text.chars().count() > 600 {
+                bad.push(format!("{key}: empty or over 600 characters"));
+            }
+            if text.chars().any(|c| c.is_control() && c != '\n') {
+                bad.push(format!("{key}: a control character"));
+            }
+            if text.contains("{{") || text.contains("}}") {
+                bad.push(format!("{key}: braces doubled (that is the page syntax)"));
+            }
+            if text.contains('<') || (text.contains('&') && text.contains(';')) {
+                bad.push(format!("{key}: markup (a text is never HTML)"));
+            }
+        }
+        bad
+    }
+
+    #[test]
+    fn every_table_reads_and_is_well_formed() {
+        for &lang in Language::ALL {
+            let table = parse(lang.source()).unwrap_or_else(|e| panic!("{lang:?}: {e}"));
+            assert!(!table.is_empty(), "{lang:?}");
+            assert_eq!(malformed(&table), Vec::<String>::new(), "{lang:?}");
+        }
+        assert_eq!(&parse(Language::DEFAULT.source()).unwrap(), table(Language::DEFAULT));
+        assert!(parse(r#"{"a.b": "x", "a.b": "y"}"#).is_err(), "a key twice");
+        assert!(parse(r#"{"a": 1}"#).is_err(), "not a text");
+        assert!(parse("[]").is_err());
+    }
+
+    #[test]
+    fn no_table_has_a_key_or_a_place_english_lacks() {
+        let en = table(Language::DEFAULT);
+        for &lang in Language::ALL {
+            assert_eq!(problems(en, table(lang)), Vec::<String>::new(), "{lang:?}");
+        }
+        // The check itself: an unknown key, and a place gone or renamed.
+        let en = table_of(&[("a.one", "{n} item"), ("a.two", "Hello")]);
+        assert_eq!(problems(&en, &table_of(&[("a.one", "{n} öğe")])), Vec::<String>::new(), "a gap is allowed");
+        assert_eq!(problems(&en, &table_of(&[("a.three", "x")])).len(), 1);
+        assert_eq!(problems(&en, &table_of(&[("a.one", "item")])).len(), 1);
+        assert_eq!(problems(&en, &table_of(&[("a.one", "{count} item")])).len(), 1);
+        // And the on-its-own check.
+        assert_eq!(malformed(&table_of(&[("Bad key", ""), ("a.b", "<b>x</b>"), ("a.c", "{{a.b}}")])).len(), 4);
+    }
+
+    #[test]
+    fn a_missing_key_falls_back_to_english() {
+        let en = table_of(&[("a", "English a"), ("b", "English b")]);
+        let other = table_of(&[("a", "Other a")]);
+        assert_eq!(pick(&other, &en, "a"), Some("Other a"));
+        assert_eq!(pick(&other, &en, "b"), Some("English b"));
+        assert_eq!(pick(&other, &en, "c"), None);
+    }
+
+    #[test]
+    fn english_is_what_the_app_shows() {
+        assert_eq!(current(), Language::English);
+        assert_eq!(t("common.cancel"), "Cancel");
+        assert_eq!(t("no.such.key"), "no.such.key", "a key in no table answers as itself");
+    }
+
+    #[test]
+    fn places_are_filled_in_one_pass_as_plain_text() {
+        assert_eq!(fill("{a} and {b}", &[("a", "1"), ("b", "2")]), "1 and 2");
+        assert_eq!(fill("{a} {c} {", &[("a", "x")]), "x {c} {", "no value: left as it is");
+        assert_eq!(fill("{a}", &[("a", "{b}"), ("b", "no")]), "{b}", "a value is not read again");
+        assert_eq!(fill("a {b", &[("b", "x")]), "a {b");
+        assert_eq!(fill("100%", &[]), "100%");
+        assert_eq!(fill("{a}", &[("a", "<b>&\"%s{}")]), "<b>&\"%s{}", "values go in untouched");
+        assert_eq!(tf("strip.zoom", &[("zoom", "150")]), "Reset zoom (150%)");
+        assert_eq!(tf("security.tip", &[("status", "x")]), "x · Site information");
+    }
+
+    #[test]
+    fn a_count_picks_one_or_other() {
+        assert_eq!(plural("bookmarks.count", 1, &[]), "1 bookmark");
+        assert_eq!(plural("bookmarks.count", 0, &[]), "0 bookmarks");
+        assert_eq!(plural("bookmarks.count", 2, &[]), "2 bookmarks");
+        assert_eq!(plural("extensions.note.found", 1, &[]), "1 update found; installing one at a time.");
+        assert_eq!(plural("perm.list-and-more", 1, &[("list", "a.com")]), "a.com and 1 more site");
+        assert_eq!(plural("perm.list-and-more", 3, &[("list", "a.com")]), "a.com and 3 more sites");
+        assert_eq!(plural("no.such", 2, &[]), "no.such.other");
+    }
+
+    #[test]
+    fn a_page_gets_its_text_escaped() {
+        assert_eq!(
+            render_page(r#"<a title="{{strip.back.tip}}">{{common.cancel}}</a>"#),
+            r#"<a title="Back (Alt+Left)">Cancel</a>"#
+        );
+        assert_eq!(escape("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;'");
+        assert_eq!(render_page("{{ not a key }} {{Bad}} {{"), "{{ not a key }} {{Bad}} {{");
+        assert_eq!(render_page("{{no.such}}"), "no.such");
+        let pages = [include_str!("../ui/index.html"), include_str!("../ui/overlay.html")];
+        for html in pages {
+            let page = render_page(html);
+            assert!(!page.contains("{{"), "a place is left over");
+        }
+    }
+
+    #[test]
+    fn the_script_holds_every_text_as_a_frozen_object() {
+        let js = script();
+        assert!(js.starts_with("\"use strict\";\nwindow.xbStrings = Object.freeze({"), "{js}");
+        assert!(js.contains("\"common.cancel\":\"Cancel\""));
+        assert!(js.trim_end().ends_with("});"));
+        let start = js.find('{').unwrap();
+        let end = js.rfind('}').unwrap();
+        let all: BTreeMap<String, String> = serde_json::from_str(&js[start..=end]).unwrap();
+        assert_eq!(all.len(), table(Language::DEFAULT).len());
+    }
+
+    // ---- the keys the sources use ----
+
+    fn files_under(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                files_under(&path, ext, out);
+            } else if path.extension().is_some_and(|e| e == ext) {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The text of every source that may name a key, with this file left out.
+    fn sources() -> Vec<(String, String)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut paths = Vec::new();
+        files_under(&root.join("src"), "rs", &mut paths);
+        files_under(&root.join("ui"), "js", &mut paths);
+        files_under(&root.join("ui"), "html", &mut paths);
+        paths.retain(|p| p.file_name().is_some_and(|n| n != "i18n.rs"));
+        paths
+            .into_iter()
+            .map(|p| {
+                let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+                (p.strip_prefix(root).unwrap_or(&p).display().to_string(), text)
+            })
+            .collect()
+    }
+
+    /// The keys written as `<call>"key"` in `text`, for each of `calls`.
+    fn called(text: &str, calls: &[&str]) -> Vec<String> {
+        let mut found = Vec::new();
+        for call in calls {
+            let mut rest = text;
+            while let Some(at) = rest.find(call) {
+                rest = &rest[at + call.len()..];
+                if let Some(end) = rest.find('"') {
+                    found.push(rest[..end].to_string());
+                }
+            }
+        }
+        found
+    }
+
+    /// The keys a source asks for: (one text each, the base of a count).
+    fn asked(name: &str, text: &str) -> (Vec<String>, Vec<String>) {
+        if name.ends_with(".rs") {
+            (called(text, &["i18n::t(\"", "i18n::tf(\""]), called(text, &["i18n::plural(\""]))
+        } else if name.ends_with(".js") {
+            (called(text, &["xbT(\"", "xbT.nodes(\""]), called(text, &["xbT.plural(\""]))
+        } else {
+            // A page: `{{key}}`.
+            let keys = text.split("{{").skip(1).filter_map(|part| part.split_once("}}").map(|(k, _)| k.to_string()));
+            (keys.collect(), Vec::new())
+        }
+    }
+
+    #[test]
+    fn every_key_the_sources_use_is_in_english_and_every_english_key_is_used() {
+        let en = table(Language::DEFAULT);
+        let sources = sources();
+        let mut used = BTreeSet::new();
+        let mut counted = BTreeSet::new();
+        let mut missing = Vec::new();
+        for (name, text) in &sources {
+            let (plain, bases) = asked(name, text);
+            for key in plain {
+                if !en.contains_key(&key) {
+                    missing.push(format!("{name}: {key}"));
+                }
+                used.insert(key);
+            }
+            for base in bases {
+                for form in ["one", "other"] {
+                    let key = format!("{base}.{form}");
+                    if !en.contains_key(&key) {
+                        missing.push(format!("{name}: {key}"));
+                    }
+                    used.insert(key);
+                }
+                counted.insert(base);
+            }
+        }
+        assert_eq!(missing, Vec::<String>::new(), "keys the sources ask for and English lacks");
+
+        // A key is used when a source asks for it by a call above, or names it
+        // as a quoted word in a table of keys (`"site.said.saved"`).
+        let all: String = sources.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>().join(
+            "
+",
+        );
+        let named = |key: &str| all.contains(&format!("\"{key}\""));
+        let mut unused: Vec<&String> = en.keys().filter(|key| !used.contains(*key) && !named(key)).collect();
+        unused.sort();
+        assert_eq!(unused, Vec::<&String>::new(), "English texts no source uses");
+
+        // Both forms of a count exist, and `.one`/`.other` is only ever a count.
+        for key in en.keys() {
+            if let Some(base) = key.strip_suffix(".one").or_else(|| key.strip_suffix(".other")) {
+                assert!(counted.contains(base) || named(base), "{key} is a form of a count nobody asks for");
+                assert!(
+                    en.contains_key(&format!("{base}.one")) && en.contains_key(&format!("{base}.other")),
+                    "{base} needs both forms"
+                );
+            }
+        }
+    }
+}

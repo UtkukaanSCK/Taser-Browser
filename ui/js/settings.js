@@ -32,14 +32,14 @@
   const confirmRow = $("s-confirm");
 
   const MESSAGES = {
-    "folder-ok": "Download folder changed.",
-    "folder-reset": "Back to the default download folder.",
-    "tracking-failed": "The tracker blocking level could not be changed in this WebView2 version.",
-    "appearance-failed": "The appearance could not be fully changed in this WebView2 version.",
-    "folder-bad": "Enter the full path of an existing folder, for example C:\\Users\\name\\Downloads.",
-    "home-ok": "Home page changed.",
-    "home-reset": "The home page is the new tab page again.",
-    "home-bad": "Enter a web address, for example example.com.",
+    "folder-ok": xbT("settings.msg.folder-ok"),
+    "folder-reset": xbT("settings.msg.folder-reset"),
+    "tracking-failed": xbT("settings.msg.tracking-failed"),
+    "appearance-failed": xbT("settings.msg.appearance-failed"),
+    "folder-bad": xbT("settings.msg.folder-bad"),
+    "home-ok": xbT("settings.msg.home-ok"),
+    "home-reset": xbT("settings.msg.home-reset"),
+    "home-bad": xbT("settings.msg.home-bad"),
   };
 
   const str = (v) => (typeof v === "string" ? v : "");
@@ -62,7 +62,7 @@
     for (const s of switches) s.el.checked = d[s.key] !== false;
     // The running version is data from Rust: text only, and no row without it.
     const ver = str(d.version);
-    version.textContent = ver ? "Taser " + ver : "";
+    version.textContent = ver ? xbT("settings.version", { version: ver }) : "";
     versionRow.hidden = !ver;
     exitClear.checked = d.exit_clear === true;
     exitKinds.hidden = !exitClear.checked;
@@ -73,7 +73,7 @@
     // The home box the same way.
     if (!keep || (code.startsWith("home") && code !== "home-bad") || document.activeElement !== home) home.value = str(d.home);
     const def = str(d.default_folder);
-    hint.textContent = d.folder ? "" : def ? "Default: " + def : "";
+    hint.textContent = d.folder ? "" : def ? xbT("settings.folder.default-is", { folder: def }) : "";
     if (!keep) {
       hideConfirm();
       status.textContent = "";
@@ -121,7 +121,7 @@
   });
   $("s-yes").addEventListener("click", () => {
     hideConfirm();
-    status.textContent = "Clearing…";
+    status.textContent = xbT("browsing-data.clearing");
     send("ov-clear-data");
     $("s-clear").focus();
   });
@@ -147,9 +147,7 @@
 
   document.addEventListener("xb-cleared", (e) => {
     if (!visible()) return;
-    status.textContent = e.detail
-      ? "History, cookies, site data and the cache were cleared."
-      : "History was deleted; cookies and the cache could not be cleared.";
+    status.textContent = e.detail ? xbT("browsing-data.cleared") : xbT("browsing-data.cleared-partly");
   });
   window.addEventListener("blur", () => {
     if (visible()) send("ov-close");
