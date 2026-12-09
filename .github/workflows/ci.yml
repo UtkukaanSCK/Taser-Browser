@@ -42,7 +42,7 @@ jobs:
       # Advisories (RustSec), licences, banned and duplicate crates, sources:
       # deny.toml. A new advisory fails every pull request until it is fixed
       # or listed, with a reason, under [advisories] ignore.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
           tool: cargo-deny@0.22.3
       - name: cargo deny
