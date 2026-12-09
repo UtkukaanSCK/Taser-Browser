@@ -4,7 +4,7 @@ This page says what Taser is working towards and why, from the 0.3.0 release onw
 Each theme names an outcome first; the tasks under it are candidates, not promises.
 To propose a change, open an issue and say which outcome it serves.
 
-Last reviewed: 03 Dec 2026
+Last reviewed: 08 Dec 2026
 
 ## Principles
 
@@ -76,7 +76,6 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - [x] Show the new version and its CHANGELOG section; "Update" downloads `taser-setup.exe` and runs it, since Setup already updates in place.
 - [x] Check the download's SHA-256 against `SHA256SUMS.txt` before running it.
 - [x] Check a signature made outside CI, or the provenance attestation, before running the download (to investigate).
-- [ ] Check the owner's P-256 signature before running the download (`docs/v0.4-design.md`).
 
 ### Tabs, overlay and extension install are tested on every pull request
 
@@ -147,7 +146,8 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 
 **Candidate work:**
 - [x] Keep bookmark folders on import and export.
-- [ ] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
+- [x] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
+- [ ] Build the private window, after multiple windows (#36): see `docs/v0.5-design.md`.
 - [x] Tab search from the address bar.
 - [ ] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
 
@@ -161,6 +161,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 
 **Candidate work:**
 - [ ] Apply for free OSS code signing, for example SignPath Foundation (to investigate).
+- [ ] Check the owner's P-256 signature before running an update's download (`docs/v0.4-design.md`); needs the owner's offline key pair.
 - [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
 - [ ] A Windows on ARM build (to investigate).
 - [x] SAFETY comments and tests for `src/native/`.
