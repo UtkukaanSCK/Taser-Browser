@@ -222,6 +222,10 @@ download cannot land where Windows runs it at sign-in.
 
 ## Menu, downloads and settings
 
+All interface text is English. It is kept in one table per language, English the
+default (see "Interface text" in [development.md](development.md)); there is no
+language setting yet.
+
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),

@@ -68,7 +68,7 @@
     set(on, text, tab) {
       open = !!on;
       if (typeof text === "string") addr.value = text;
-      status.textContent = open && typeof tab === "string" ? `Switch to tab: ${tab}` : "";
+      status.textContent = open && typeof tab === "string" ? xbT("suggest.switch-status", { tab }) : "";
     },
   });
 })();

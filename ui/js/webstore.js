@@ -8,9 +8,9 @@
 
   // state: [text shown, sentence for the tooltip and for screen readers]
   const STATES = {
-    add: ["Add", "Add this extension to Taser"],
-    remove: ["Remove", "Remove this extension from Taser"],
-    busy: ["…", "An extension job is running"],
+    add: [xbT("common.add"), xbT("webstore.add.tip")],
+    remove: [xbT("common.remove"), xbT("webstore.remove.tip")],
+    busy: ["…", xbT("webstore.busy.tip")],
   };
 
   btn.addEventListener("click", () => {

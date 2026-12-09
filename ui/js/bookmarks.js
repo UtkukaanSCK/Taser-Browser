@@ -27,7 +27,7 @@
     if (!starBtn) return;
     starBtn.disabled = !can;
     starBtn.setAttribute("aria-pressed", String(!!(can && on)));
-    starBtn.title = can && on ? "Edit bookmark (Ctrl+D)" : "Bookmark this page (Ctrl+D)";
+    starBtn.title = can && on ? xbT("strip.bookmark.tip-edit") : xbT("strip.bookmark.tip");
   }
 
   /** The star's left edge and width, as Rust places the editor under it. */
@@ -68,7 +68,7 @@
     if (!it || it.b !== true) return;
     const s = el("span", "shrink-0 text-accent-text", "★");
     s.setAttribute("role", "img");
-    s.setAttribute("aria-label", "Bookmark");
+    s.setAttribute("aria-label", xbT("suggest.bookmarked"));
     row.prepend(s);
   }
 
@@ -96,7 +96,7 @@
       hide();
       active = "editor";
       edit.hidden = false;
-      $("bm-heading").textContent = data && data.added === true ? "Bookmark added" : "Edit bookmark";
+      $("bm-heading").textContent = data && data.added === true ? xbT("bookmarks.added") : xbT("bookmarks.edit");
       const url = str(data && data.url);
       const p = $("bm-url");
       p.textContent = url;
@@ -141,14 +141,14 @@
       // One click arms the delete, the second one deletes (as in the history).
       const del = el("button", "row-btn", "×");
       del.type = "button";
-      del.title = "Delete this bookmark";
-      del.setAttribute("aria-label", "Delete bookmark: " + (name || url));
+      del.title = xbT("bookmarks.row-delete.tip");
+      del.setAttribute("aria-label", xbT("bookmarks.row-delete", { name: name || url }));
       del.addEventListener("click", () => {
         if (del.hasAttribute("data-armed")) {
           send(`bm-delete:${gen}:${i}`);
         } else {
           del.setAttribute("data-armed", "");
-          del.textContent = "Delete?";
+          del.textContent = xbT("common.delete-armed");
         }
       });
       del.addEventListener("blur", () => {
@@ -159,15 +159,16 @@
       return li;
     }
 
-    const marks = (n) => n + (n === 1 ? " bookmark" : " bookmarks");
+    const marks = (n) => xbT.plural("bookmarks.count", n);
     /** What an import or export did: Rust sends a code and counts. */
     const NOTES = {
-      imported: (a, s) => (s ? `${marks(a)} added, ${s} skipped.` : `${marks(a)} added.`),
-      exported: (a) => `${marks(a)} exported.`,
-      "none-found": () => "No bookmarks found in the file.",
-      "too-big": () => "The file is too big (8 MB at most).",
-      "read-failed": () => "The file could not be read.",
-      "write-failed": () => "The file could not be written.",
+      imported: (a, s) =>
+        s ? xbT("bookmarks.note.imported-skipped", { count: marks(a), skipped: s }) : xbT("bookmarks.note.imported", { count: marks(a) }),
+      exported: (a) => xbT("bookmarks.note.exported", { count: marks(a) }),
+      "none-found": () => xbT("bookmarks.note.none-found"),
+      "too-big": () => xbT("bookmarks.note.too-big"),
+      "read-failed": () => xbT("bookmarks.note.read-failed"),
+      "write-failed": () => xbT("bookmarks.note.write-failed"),
     };
 
     function noteText(n) {
@@ -188,9 +189,9 @@
       rows.replaceChildren(...items.map(row));
       rows.hidden = items.length === 0;
       empty.hidden = items.length > 0;
-      empty.textContent = filter ? "No matching bookmarks" : "No bookmarks";
+      empty.textContent = filter ? xbT("bookmarks.empty-filtered") : xbT("bookmarks.empty");
       more.hidden = total <= items.length;
-      more.textContent = `Showing the newest ${items.length} of ${total} bookmarks. Narrow the search.`;
+      more.textContent = xbT("bookmarks.more", { shown: items.length, total });
       // Set only when it changes, so a filter redraw is not read out again.
       const told = noteText(data && data.note);
       if (note.textContent !== told) note.textContent = told;

@@ -21,21 +21,21 @@
   // Rust sends only small PNGs read from the extension's own folder.
   const ICON = "data:image/png;base64,";
   const STATES = {
-    pending: "Working…",
-    error: "The operation could not be completed.",
-    timeout: "No answer came; try again.",
+    pending: xbT("extensions.state.pending"),
+    error: xbT("extensions.state.error"),
+    timeout: xbT("extensions.state.timeout"),
   };
   const NOTES = {
-    removed: (n) => `${n} removed.`,
-    "remove-failed": (n) => `${n} could not be removed.`,
-    "store-busy": (n) => `A Web Store job for ${n} is still running; try again when it ends.`,
-    "up-to-date": () => "Extensions are up to date.",
+    removed: (n) => xbT("extensions.note.removed", { name: n }),
+    "remove-failed": (n) => xbT("extensions.note.remove-failed", { name: n }),
+    "store-busy": (n) => xbT("extensions.note.store-busy", { name: n }),
+    "up-to-date": () => xbT("extensions.note.up-to-date"),
     // Found by the check; they go in one at a time after it.
-    found: (n) => (/^[1-9][0-9]{0,3}$/.test(n) ? `${n} ${n === "1" ? "update" : "updates"} found; installing one at a time.` : ""),
-    "check-failed": () => "Could not check for updates.",
-    "nothing-to-check": () => "No enabled extensions from the Web Store; nothing to check.",
+    found: (n) => (/^[1-9][0-9]{0,3}$/.test(n) ? xbT.plural("extensions.note.found", Number(n)) : ""),
+    "check-failed": () => xbT("extensions.note.check-failed"),
+    "nothing-to-check": () => xbT("extensions.note.nothing-to-check"),
   };
-  const CHECKING = "Checking for updates…";
+  const CHECKING = xbT("extensions.checking");
 
   const str = (v) => (typeof v === "string" ? v : "");
   const visible = () => !page.hidden;
@@ -103,8 +103,8 @@
     const text = el("div", "flex min-w-0 flex-1 flex-col gap-1");
     text.append(el("span", "truncate font-semibold leading-snug", x.name));
     const facts = [];
-    if (x.version) facts.push("Version " + x.version);
-    if (x.unknown) facts.push("Installed outside Taser");
+    if (x.version) facts.push(xbT("extensions.version", { version: x.version }));
+    if (x.unknown) facts.push(xbT("extensions.unknown"));
     const sub = el("span", "text-[12px] text-muted", facts.join(" · "));
     text.append(sub);
     top.append(text);
@@ -114,23 +114,23 @@
     sw.type = "checkbox";
     sw.className = "switch";
     sw.setAttribute("role", "switch");
-    sw.setAttribute("aria-label", x.name + " enabled");
+    sw.setAttribute("aria-label", xbT("extensions.enabled", { name: x.name }));
     sw.dataset.ctl = "switch";
     sw.checked = x.enabled;
     sw.disabled = busy;
     sw.addEventListener("change", () => send(`ext-enable:${x.id}:${sw.checked ? "1" : "0"}`));
-    label.append(el("span", "", x.enabled ? "On" : "Off"), sw);
+    label.append(el("span", "", x.enabled ? xbT("extensions.on") : xbT("extensions.off")), sw);
     top.append(label);
     li.append(top);
 
     const actions = el("div", "flex flex-wrap items-center gap-2 pl-11");
-    const options = button("Options", "options");
+    const options = button(xbT("extensions.options"), "options");
     const canOpen = x.options && x.enabled && x.installed;
     options.disabled = busy || !canOpen;
-    if (!x.options) options.title = "This extension has no options page";
-    else if (!x.enabled) options.title = "Turn the extension on first";
+    if (!x.options) options.title = xbT("extensions.options.none");
+    else if (!x.enabled) options.title = xbT("extensions.options.off");
     options.addEventListener("click", () => send("ext-options:" + x.id));
-    const remove = button("Remove", "remove");
+    const remove = button(xbT("common.remove"), "remove");
     remove.disabled = busy;
     remove.addEventListener("click", () => {
       confirming = x.id;
@@ -144,23 +144,23 @@
     li.append(actions);
 
     if (lastError && lastError.id === x.id) {
-      li.append(el("p", "pl-11 leading-snug text-danger", "Last error: " + lastError.message));
+      li.append(el("p", "pl-11 leading-snug text-danger", xbT("extensions.last-error", { message: lastError.message })));
     }
 
     if (confirming === x.id && !busy) {
       actions.hidden = true;
       const ask = el("div", "flex flex-wrap items-center gap-2 pl-11");
       ask.setAttribute("role", "group");
-      ask.setAttribute("aria-label", "Confirm removal");
-      ask.append(el("span", "mr-auto leading-snug", `Remove ${x.name}? The extension's settings are deleted too.`));
-      const yes = button("Remove", "yes", "btn btn-danger");
+      ask.setAttribute("aria-label", xbT("extensions.confirm"));
+      ask.append(el("span", "mr-auto leading-snug", xbT("extensions.confirm.text", { name: x.name })));
+      const yes = button(xbT("common.remove"), "yes", "btn btn-danger");
       yes.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };
         send("ext-remove:" + x.id);
         redraw();
       });
-      const no = button("Cancel", "no");
+      const no = button(xbT("common.cancel"), "no");
       no.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };
@@ -240,7 +240,7 @@
     lastError = cleanError(d.error);
     // Its id not in the list: on top of the page.
     const onTop = lastError && !items.some((x) => x.id === lastError.id);
-    error.textContent = onTop ? "Last error (" + lastError.id + "): " + lastError.message : "";
+    error.textContent = onTop ? xbT("extensions.last-error-id", { id: lastError.id, message: lastError.message }) : "";
     error.hidden = !onTop;
     menu.hidden = true;
     page.hidden = false;

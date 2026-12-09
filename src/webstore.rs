@@ -53,6 +53,7 @@
 use crate::app::{App, UserEvent};
 use crate::crx::{self, Policy};
 use crate::cws::{self, Action};
+use crate::i18n;
 use crate::overlay::Mode;
 use crate::tabs::TabId;
 use serde::{Deserialize, Serialize};
@@ -124,13 +125,13 @@ impl Failure {
     /// The sentence the user sees.
     pub fn message(&self) -> String {
         match self {
-            Self::Cancelled => "The install was cancelled.".into(),
-            Self::Busy => "Another extension job is running. Try again when it ends.".into(),
-            Self::BadId => "This is not an extension ID.".into(),
-            Self::NoView => "Adding an extension needs an open tab.".into(),
-            Self::Net(e) => format!("The extension could not be downloaded ({e})."),
-            Self::Package(e) => format!("The extension package could not be verified ({e})."),
-            Self::Install(e) => format!("The extension could not be added ({e})."),
+            Self::Cancelled => i18n::t("webstore.fail.cancelled").into(),
+            Self::Busy => i18n::t("webstore.fail.busy").into(),
+            Self::BadId => i18n::t("webstore.fail.bad-id").into(),
+            Self::NoView => i18n::t("webstore.fail.no-tab").into(),
+            Self::Net(e) => i18n::tf("webstore.fail.download", &[("reason", e)]),
+            Self::Package(e) => i18n::tf("webstore.fail.package", &[("reason", e)]),
+            Self::Install(e) => i18n::tf("webstore.fail.install", &[("reason", e)]),
         }
     }
 }
@@ -144,7 +145,8 @@ const MAX_ERROR_TEXT: usize = 300;
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct LastError {
     pub id: String,
-    /// `Failure::message`: English, without control characters.
+    /// `Failure::message`, in the language of the time, without control
+    /// characters.
     pub message: String,
     /// Seconds since the epoch.
     pub at: u64,
@@ -184,7 +186,7 @@ impl LastError {
 pub struct Info {
     pub name: String,
     pub version: String,
-    /// `cws::describe_permissions`: English lines, never the manifest's text.
+    /// `cws::describe_permissions`: lines of our own, never the manifest's text.
     pub permissions: Vec<String>,
 }
 
@@ -859,7 +861,7 @@ fn job_progress(app: &mut App) {
                 }
                 Err(e) => {
                     log!("extension {} could not be removed: {e}", job.id);
-                    show_error(app, &format!("The extension could not be removed ({e})."), job.spot);
+                    show_error(app, &i18n::tf("webstore.fail.remove", &[("reason", &e)]), job.spot);
                 }
             }
         }

@@ -64,18 +64,18 @@ const ui = {
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
     reload.toggleAttribute("data-loading", loading);
-    reload.title = loading ? "Stop" : "Reload (Ctrl+R)";
-    reload.setAttribute("aria-label", loading ? "Stop" : "Reload");
+    reload.title = loading ? xbT("strip.stop") : xbT("strip.reload.tip");
+    reload.setAttribute("aria-label", loading ? xbT("strip.stop") : xbT("strip.reload"));
     loadbar.toggleAttribute("data-on", loading);
     maxBtn.toggleAttribute("data-max", maximized);
-    maxBtn.title = maximized ? "Restore" : "Maximize";
+    maxBtn.title = maximized ? xbT("strip.restore") : xbT("strip.maximize");
     resizer.hidden = maximized;
     const zoom = t && Number.isInteger(t.zoom) ? t.zoom : 100;
     zoomBtn.hidden = zoom === 100;
     if (zoom !== 100) {
       zoomLevel.textContent = zoom + "%";
-      zoomBtn.title = `Zoom ${zoom}%. Reset (Ctrl+0)`;
-      zoomBtn.setAttribute("aria-label", `Reset zoom (${zoom}%)`);
+      zoomBtn.title = xbT("strip.zoom.tip", { zoom });
+      zoomBtn.setAttribute("aria-label", xbT("strip.zoom", { zoom }));
     }
     syncAddress(switched);
   }
@@ -177,14 +177,14 @@ const ui = {
     downloads(show, busy) {
       downloadsBtn.hidden = show !== true;
       downloadsBtn.toggleAttribute("data-busy", busy === true);
-      downloadsBtn.title = busy === true ? "Downloads: downloading (Ctrl+J)" : "Downloads (Ctrl+J)";
+      downloadsBtn.title = busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads.tip");
     },
     /** The menu button's dot: `on` while a newer version of Taser is out. */
     update(on) {
       const dot = on === true;
       menuBtn.toggleAttribute("data-update", dot);
-      menuBtn.title = dot ? "Menu (Alt+F), update available" : "Menu (Alt+F)";
-      menuBtn.setAttribute("aria-label", dot ? "Menu, update available" : "Menu");
+      menuBtn.title = dot ? xbT("strip.menu.tip-update") : xbT("strip.menu.tip");
+      menuBtn.setAttribute("aria-label", dot ? xbT("strip.menu-update") : xbT("strip.menu"));
     },
     /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it. */
     notice(site, text) {

@@ -22,6 +22,15 @@
   const questionOpen = $("l-open");
   const questionCancel = $("l-cancel");
   const questionFailed = $("l-failed");
+  // The sentence holds the page's origin and the address's scheme, in the
+  // order the language puts them: built once from its text, the two spans kept.
+  const questionPart = (id) => {
+    const span = document.createElement("span");
+    span.id = id;
+    span.className = "break-all font-semibold";
+    return span;
+  };
+  $("l-desc").replaceChildren(...xbT.nodes("launch.desc", { origin: questionPart("l-origin"), scheme: questionPart("l-scheme") }));
   let questionTimer = 0;
   let guardTimer = 0;
   /** The question's wait (Rust's, plus a margin for the message to get
@@ -48,7 +57,7 @@
 
   function when(ts) {
     const d = new Date(num(ts) * 1000);
-    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" });
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(xbT("meta.date-locale"), { dateStyle: "short", timeStyle: "short" });
   }
 
   function suggest(data) {
@@ -68,7 +77,7 @@
         row.append(el("span", "min-w-0 shrink truncate", url));
         if (title) row.append(el("span", "min-w-0 flex-1 truncate text-muted", "– " + title));
         // An open tab: picking the row switches to it instead of loading.
-        if (it && it.s === true) row.append(el("span", "ml-auto shrink-0 text-accent-text", "Switch to tab"));
+        if (it && it.s === true) row.append(el("span", "ml-auto shrink-0 text-accent-text", xbT("suggest.switch")));
         if (window.xbBm) xbBm.mark(row, it);
         // The address input keeps focus: a pick is reported on press.
         row.addEventListener("mousedown", (e) => {
@@ -118,14 +127,14 @@
     // One click arms the delete, the second one deletes.
     const del = el("button", "row-btn", "×");
     del.type = "button";
-    del.title = "Delete this address from history";
-    del.setAttribute("aria-label", "Delete from history: " + (title || url));
+    del.title = xbT("history.row-delete.tip");
+    del.setAttribute("aria-label", xbT("history.row-delete", { name: title || url }));
     del.addEventListener("click", () => {
       if (del.hasAttribute("data-armed")) {
         send(`ov-delete:${gen}:${i}`);
       } else {
         del.setAttribute("data-armed", "");
-        del.textContent = "Delete?";
+        del.textContent = xbT("common.delete-armed");
       }
     });
     del.addEventListener("blur", () => {
@@ -154,9 +163,9 @@
     list.replaceChildren(...items.map((it, i) => historyRow(it, gen, i)));
     list.hidden = items.length === 0;
     empty.hidden = items.length > 0;
-    empty.textContent = filter ? "No matching entries" : "No history";
+    empty.textContent = filter ? xbT("history.empty-filtered") : xbT("history.empty");
     more.hidden = total <= items.length;
-    more.textContent = `Showing the newest ${items.length} of ${total} entries. Narrow the search.`;
+    more.textContent = xbT("history.more", { shown: items.length, total });
     if (!keep) search.focus();
   }
 
@@ -170,7 +179,7 @@
     openPress = "";
     questionOpen.hidden = false;
     questionFailed.hidden = true;
-    questionCancel.textContent = "Cancel";
+    questionCancel.textContent = xbT("common.cancel");
   }
 
   /** "Open" counts only after a pause of `guardMs` from now. Shown as off,
@@ -213,7 +222,7 @@
     questionOpen.setAttribute("aria-disabled", "true");
     questionOpen.hidden = true;
     questionFailed.hidden = false;
-    questionCancel.textContent = "Close";
+    questionCancel.textContent = xbT("common.close");
     questionCancel.focus();
   }
 
@@ -223,7 +232,7 @@
     clear();
     mode = "launch";
     $("l-scheme").textContent = str(data && data.scheme);
-    $("l-origin").textContent = str(data && data.origin) || "An unknown page";
+    $("l-origin").textContent = str(data && data.origin) || xbT("launch.unknown-page");
     questionUri.textContent = str(data && data.uri);
     question.hidden = false;
     questionUri.scrollTop = 0;
@@ -246,21 +255,19 @@
 
   function cleared(ok) {
     document.dispatchEvent(new CustomEvent("xb-cleared", { detail: ok === true }));
-    status.textContent = ok
-      ? "History, cookies, site data and the cache were cleared."
-      : "History was deleted; cookies and the cache could not be cleared.";
+    status.textContent = ok ? xbT("browsing-data.cleared") : xbT("browsing-data.cleared-partly");
   }
 
   search.addEventListener("input", () => send("ov-filter:" + search.value));
-  $("h-delete-all").addEventListener("click", () => askConfirm("Delete all history?", "ov-delete-all"));
+  $("h-delete-all").addEventListener("click", () => askConfirm(xbT("history.confirm-delete-all"), "ov-delete-all"));
   $("h-clear").addEventListener("click", () =>
-    askConfirm("Delete history, cookies and site data, and the cache? You will be signed out of sites.", "ov-clear-data"),
+    askConfirm(xbT("browsing-data.confirm"), "ov-clear-data"),
   );
   $("h-yes").addEventListener("click", () => {
     const cmd = confirming;
     hideConfirm();
     if (!cmd) return;
-    status.textContent = cmd === "ov-clear-data" ? "Clearing…" : "History deleted.";
+    status.textContent = cmd === "ov-clear-data" ? xbT("browsing-data.clearing") : xbT("history.deleted");
     send(cmd);
     search.focus();
   });

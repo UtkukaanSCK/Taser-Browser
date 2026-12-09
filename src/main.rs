@@ -17,6 +17,7 @@ mod ext_ui;
 mod extensions;
 mod firstrun;
 mod history;
+mod i18n;
 mod instance;
 mod menu;
 mod native;
@@ -103,18 +104,9 @@ fn main() {
 /// Startup failure dialog text.
 fn startup_error_message(e: &wry::Error) -> String {
     match native::profile_busy(e) {
-        Some(native::ProfileBusy::ShuttingDown) => {
-            "The previous Taser session has not fully closed yet; the profile folder is still in use.\n\
-             This usually happens after the app was forced to close and passes within half a minute.\n\
-             Try again in a moment."
-                .to_string()
-        }
-        Some(native::ProfileBusy::OtherOptions) => {
-            "Another version of Taser is running and uses the same profile folder with different options.\n\
-             Close it and try again."
-                .to_string()
-        }
-        None => format!("Taser could not start.\n\nThe Microsoft Edge WebView2 Runtime must be installed.\n\n{e}"),
+        Some(native::ProfileBusy::ShuttingDown) => i18n::t("startup.shutting-down").to_string(),
+        Some(native::ProfileBusy::OtherOptions) => i18n::t("startup.other-options").to_string(),
+        None => i18n::tf("startup.no-runtime", &[("error", &e.to_string())]),
     }
 }
 
