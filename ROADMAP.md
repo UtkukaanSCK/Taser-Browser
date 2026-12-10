@@ -147,6 +147,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 **Candidate work:**
 - [x] Keep bookmark folders on import and export.
 - [x] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
+- [ ] Build multiple windows in four stages, the first after PRs #78 (Turkish) and #76 (downloads) merge: see `docs/v0.5-design.md`.
 - [ ] Build the private window, after multiple windows (#36): see `docs/v0.5-design.md`.
 - [x] Tab search from the address bar.
 - [x] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
@@ -166,7 +167,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
 - [ ] A Windows on ARM build (to investigate).
 - [x] SAFETY comments and tests for `src/native/`.
-- [ ] Multiple windows (to investigate).
+- [x] Multiple windows (to investigate).
 
 ## Not planned
 
