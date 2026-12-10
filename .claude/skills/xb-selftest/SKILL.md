@@ -85,10 +85,10 @@ distributed**. Keep test-only code behind `#[cfg(feature = "selftest")]`.
    the last tab, quits and ends a full run). Renumbering the middle breaks
    references in commit history and docs, so only the finale takes the next
    number: change `FINAL_STEP`, the arm in `run`, and the `last` of the last
-   suite (`tab-search`). Add a `DELAYS` entry per step, with comment. A new
+   suite (`language`). Add a `DELAYS` entry per step, with comment. A new
    step is in the last suite: it must work from the state that suite's steps
    leave, and start from `enter`'s state when that suite runs alone (the
-   `tab-search` steps leave the two tabs the finale needs). A step of a new
+   `language` steps leave the two tabs the finale needs). A step of a new
    topic that needs nothing from the steps before it can be a suite of its
    own: one more `Suite` line (the workflow reads the table, so it needs no
    change; set `needs_overlay`) with its first step starting from `enter`'s

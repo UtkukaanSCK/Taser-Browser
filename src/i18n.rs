@@ -26,9 +26,15 @@
 //! some messages (`{reason}` of `webstore.fail.*`, the cause of a failed
 //! install), which are diagnostics, and file formats (the bookmark export).
 //!
+//! The language in use is [`current`]: `settings` sets it from the language
+//! setting at start and whenever the setting changes ([`set_current`]). It is
+//! English before that, and in a unit test (each test thread has its own, so
+//! none can change what another reads).
+//!
 //! Adding a language: put `<language>.json` next to `en.json`, add a
-//! [`Language`] variant (the compiler then shows the matches to extend), and
-//! make [`current`] follow the setting that chooses it.
+//! [`Language`] variant (the compiler then shows the matches to extend) and a
+//! choice for it in `settings::LanguageChoice`. The table must hold every
+//! English key (a unit test says so).
 
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use std::collections::{BTreeMap, HashMap};
@@ -39,12 +45,15 @@ use std::sync::OnceLock;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     English,
+    Turkish,
 }
+
+/// `LANG_TURKISH`, a primary language of a Windows language id.
+const LANG_TURKISH: u16 = 0x1F;
 
 impl Language {
     /// Every language, English first (the language setting lists them).
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: &'static [Language] = &[Language::English];
+    pub const ALL: &'static [Language] = &[Language::English, Language::Turkish];
 
     /// The language whose table is complete and fills any gap.
     pub const DEFAULT: Language = Language::English;
@@ -53,13 +62,57 @@ impl Language {
     fn source(self) -> &'static str {
         match self {
             Language::English => include_str!("i18n/en.json"),
+            Language::Turkish => include_str!("i18n/tr.json"),
+        }
+    }
+
+    /// The language of a Windows language id (`GetUserDefaultUILanguage`): by
+    /// its primary language, whatever the region, and English for a language
+    /// there is no table for. Pure, so it can be tested on its own.
+    pub fn from_windows(id: u16) -> Language {
+        match id & 0x3FF {
+            LANG_TURKISH => Language::Turkish,
+            _ => Language::English,
+        }
+    }
+
+    /// Its place in [`Language::ALL`].
+    fn index(self) -> u8 {
+        match self {
+            Language::English => 0,
+            Language::Turkish => 1,
         }
     }
 }
 
-/// The language in use. English until a setting chooses another.
+/// The language in use: the last [`set_current`], English before any.
+#[cfg(not(test))]
+static CURRENT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+// Unit tests run on threads of their own, side by side; a test that switches
+// the language must not change the English another one reads.
+#[cfg(test)]
+thread_local! {
+    static CURRENT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// The language in use. Read on any thread (the file dialogs' and the Web
+/// Store's too).
 pub fn current() -> Language {
-    Language::DEFAULT
+    #[cfg(not(test))]
+    let index = CURRENT.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    let index = CURRENT.with(std::cell::Cell::get);
+    Language::ALL.get(usize::from(index)).copied().unwrap_or(Language::DEFAULT)
+}
+
+/// Makes `lang` the language in use: every text asked for from now on is in
+/// it. What is drawn already does not change (`settings` reloads the pages).
+pub fn set_current(lang: Language) {
+    #[cfg(not(test))]
+    CURRENT.store(lang.index(), std::sync::atomic::Ordering::Relaxed);
+    #[cfg(test)]
+    CURRENT.with(|c| c.set(lang.index()));
 }
 
 type Table = HashMap<String, String>;
@@ -108,8 +161,10 @@ fn load(lang: Language) -> Table {
 
 fn table(lang: Language) -> &'static Table {
     static ENGLISH: OnceLock<Table> = OnceLock::new();
+    static TURKISH: OnceLock<Table> = OnceLock::new();
     match lang {
         Language::English => ENGLISH.get_or_init(|| load(Language::English)),
+        Language::Turkish => TURKISH.get_or_init(|| load(Language::Turkish)),
     }
 }
 
@@ -120,6 +175,20 @@ fn pick<'a>(primary: &'a Table, fallback: &'a Table, key: &str) -> Option<&'a st
 
 fn lookup(key: &str) -> Option<&'static str> {
     pick(table(current()), table(Language::DEFAULT), key)
+}
+
+/// The text of `key` as `lang` has it (English where it has none), whatever
+/// language is in use: for the self-test, which compares one with the other.
+#[cfg(any(test, feature = "selftest"))]
+pub fn text_in(lang: Language, key: &str) -> Option<&'static str> {
+    pick(table(lang), table(Language::DEFAULT), key)
+}
+
+/// Every key of the English table, in no set order: for the self-test, which
+/// looks for a text a page still has in the other language.
+#[cfg(feature = "selftest")]
+pub fn keys() -> impl Iterator<Item = &'static str> {
+    table(Language::DEFAULT).keys().map(String::as_str)
 }
 
 /// The text for `key` in the language in use, else in English. A key that is
@@ -575,5 +644,161 @@ mod tests {
                 );
             }
         }
+    }
+
+    // ---- Turkish, and any language added after it ----
+
+    #[test]
+    fn every_language_has_every_english_key() {
+        // A table may leave a key out and fall back to English, but the ones we
+        // ship do not: a missing text is a text nobody translated.
+        let en = table(Language::DEFAULT);
+        for &lang in Language::ALL {
+            let mut missing: Vec<&String> = en.keys().filter(|k| !table(lang).contains_key(*k)).collect();
+            missing.sort();
+            assert_eq!(missing, Vec::<&String>::new(), "{lang:?} lacks these English keys");
+        }
+    }
+
+    #[test]
+    fn a_table_that_is_english_in_disguise_is_found() {
+        // Texts a translation may keep as they are: names, a version, a number
+        // word that is the same in both, and each language's own name.
+        const SAME: &[&str] = &["settings.language.en", "settings.language.tr", "settings.version"];
+        let en = table(Language::DEFAULT);
+        for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
+            let mut same: Vec<&str> = table(lang)
+                .iter()
+                .filter(|(k, v)| en.get(*k) == Some(*v) && !SAME.contains(&k.as_str()))
+                .map(|(k, _)| k.as_str())
+                .collect();
+            same.sort_unstable();
+            assert_eq!(same, Vec::<&str>::new(), "{lang:?}: left in English (or add to SAME)");
+        }
+    }
+
+    #[test]
+    fn each_language_is_named_in_itself_in_every_table() {
+        for &lang in Language::ALL {
+            assert_eq!(text_in(lang, "settings.language.en"), Some("English"), "{lang:?}");
+            assert_eq!(text_in(lang, "settings.language.tr"), Some("Türkçe"), "{lang:?}");
+        }
+    }
+
+    #[test]
+    fn a_table_says_which_language_and_date_format_it_is() {
+        assert_eq!(text_in(Language::English, "meta.lang"), Some("en"));
+        assert_eq!(text_in(Language::Turkish, "meta.lang"), Some("tr"));
+        assert_eq!(text_in(Language::English, "meta.date-locale"), Some("en-GB"));
+        assert_eq!(text_in(Language::Turkish, "meta.date-locale"), Some("tr-TR"));
+    }
+
+    #[test]
+    fn windows_language_ids_pick_a_table_by_primary_language() {
+        assert_eq!(Language::from_windows(0x041F), Language::Turkish, "tr-TR");
+        assert_eq!(Language::from_windows(0x001F), Language::Turkish, "neutral Turkish");
+        assert_eq!(Language::from_windows(0x0409), Language::English, "en-US");
+        assert_eq!(Language::from_windows(0x0809), Language::English, "en-GB");
+        assert_eq!(Language::from_windows(0x0407), Language::English, "de-DE has no table");
+        assert_eq!(Language::from_windows(0x042C), Language::English, "Azerbaijani is not Turkish");
+        assert_eq!(Language::from_windows(0x0442), Language::English, "Turkmen is not Turkish");
+        assert_eq!(Language::from_windows(0), Language::English);
+        assert_eq!(Language::from_windows(u16::MAX), Language::English);
+    }
+
+    #[test]
+    fn the_language_in_use_changes_every_lookup() {
+        assert_eq!(current(), Language::English);
+        assert_eq!(t("strip.new-tab"), "New tab");
+        set_current(Language::Turkish);
+        assert_eq!(current(), Language::Turkish);
+        assert_eq!(t("strip.new-tab"), "Yeni sekme");
+        assert_eq!(tf("strip.zoom", &[("zoom", "150")]), "Yakınlaştırmayı sıfırla (%150)");
+        assert_eq!(
+            render_page(r#"<b title="{{strip.back.tip}}">{{common.cancel}}</b>"#),
+            r#"<b title="Geri (Alt+Sol ok)">İptal</b>"#
+        );
+        assert!(script().contains("\"common.cancel\":\"İptal\""));
+        set_current(Language::English);
+        assert_eq!(t("strip.new-tab"), "New tab");
+    }
+
+    #[test]
+    fn turkish_counts_use_one_form_after_a_number() {
+        set_current(Language::Turkish);
+        assert_eq!(plural("bookmarks.count", 1, &[]), "1 yer imi");
+        assert_eq!(plural("bookmarks.count", 3, &[]), "3 yer imi");
+        assert_eq!(plural("extensions.note.found", 1, &[]), "1 güncelleme bulundu; tek tek yükleniyor.");
+        assert_eq!(plural("perm.list-and-more", 2, &[("list", "a.com")]), "a.com ve 2 site daha");
+        for base in ["bookmarks.count", "extensions.note.found", "perm.list-and-more", "perm.list-and-more-other"] {
+            assert_eq!(
+                text_in(Language::Turkish, &format!("{base}.one")),
+                text_in(Language::Turkish, &format!("{base}.other")),
+                "{base}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_fullscreen_notice_still_starts_with_the_site() {
+        // `page_tools::notice_parts` sets the site in bold only then.
+        for &lang in Language::ALL {
+            let text = text_in(lang, "fullscreen.page").unwrap();
+            assert!(text.starts_with("{site}"), "{lang:?}: {text}");
+        }
+    }
+
+    #[test]
+    fn no_page_or_style_changes_the_case_of_a_text() {
+        // Turkish has a dotted and a dotless i, and JavaScript's case changes
+        // and CSS's `text-transform` know nothing of it: "i".toUpperCase() is
+        // "I" (Turkish wants "İ"), "I".toLowerCase() is "i" (it wants "ı"). So
+        // nothing changes the case of what a table says. What is left reads
+        // a key or a host name, never a text.
+        const WORDS: &[&str] = &[
+            "text-transform",
+            "uppercase",
+            "lowercase",
+            "capitalize",
+            "small-caps",
+            "toUpperCase",
+            "toLowerCase",
+            "toLocaleUpperCase",
+            "toLocaleLowerCase",
+        ];
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut paths = Vec::new();
+        for ext in ["js", "html", "css"] {
+            files_under(&root.join("ui"), ext, &mut paths);
+        }
+        paths.push(root.join("src/newtab.rs"));
+        paths.push(root.join("src/error_page.rs"));
+        let mut found = Vec::new();
+        for path in paths {
+            let name = path.strip_prefix(root).unwrap_or(&path).display().to_string().replace('\\', "/");
+            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let text = if name.ends_with(".css") { text } else { without_comments(&name, &text) };
+            for word in WORDS {
+                if text.contains(word) {
+                    found.push(format!("{name}: {word}"));
+                }
+            }
+        }
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                // The key of a keyboard event, compared with "f" and "p".
+                "ui/js/core.js: toLowerCase",
+                "ui/js/menu.js: toLowerCase",
+                // The first letter of a site's host name on a tile of the new tab page.
+                "src/newtab.rs: toUpperCase",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        );
     }
 }
