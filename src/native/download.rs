@@ -24,10 +24,20 @@ mod imp {
     const MARGIN: POINT = POINT { x: 12, y: 6 };
 
     /// Whether a download in `state` has ended: `Some(true)` complete,
-    /// `Some(false)` interrupted, None still going.
-    fn finished(state: COREWEBVIEW2_DOWNLOAD_STATE) -> Option<bool> {
+    /// `Some(false)` stopped, None still going.
+    ///
+    /// WebView2 reports a pause as `INTERRUPTED` with the reason
+    /// `USER_PAUSED`, and a resume as `IN_PROGRESS` again with no new
+    /// `DownloadStarting`; so a paused download is not over, and stays
+    /// counted as running. Every other reason ends it as not ok: a failure,
+    /// or `USER_CANCELED` (the flyout's cancel), which counted as failed
+    /// before this check existed and still does.
+    fn finished(state: COREWEBVIEW2_DOWNLOAD_STATE, reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> Option<bool> {
         match state {
             COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Some(true),
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED => {
+                None
+            }
             COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => Some(false),
             _ => None,
         }
@@ -59,7 +69,13 @@ mod imp {
                                 let Some(op) = sender else { return Ok(()) };
                                 let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
                                 op.State(&mut state)?;
-                                let Some(ok) = finished(state) else { return Ok(()) };
+                                // Only an interrupted download has a reason worth
+                                // reading; a failed read counts as "none".
+                                let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+                                if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                                    let _ = op.InterruptReason(&mut reason);
+                                }
+                                let Some(ok) = finished(state, reason) else { return Ok(()) };
                                 let mut path = windows::core::PWSTR::null();
                                 let file = op
                                     .ResultFilePath(&mut path)
@@ -112,12 +128,44 @@ mod imp {
     mod tests {
         use super::*;
 
+        const NONE: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+
         #[test]
-        fn only_completed_and_interrupted_end_a_download() {
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED), Some(true));
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED), Some(false));
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS), None);
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE(99)), None, "a state this build does not know");
+        fn completed_is_a_finished_success() {
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, NONE), Some(true));
+        }
+
+        #[test]
+        fn a_real_interruption_is_a_finished_failure() {
+            for reason in [
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED,
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE,
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_SHUTDOWN,
+                NONE,
+            ] {
+                assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, reason), Some(false));
+            }
+        }
+
+        #[test]
+        fn a_user_pause_is_not_finished() {
+            let paused = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED;
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, paused), None);
+        }
+
+        #[test]
+        fn a_user_cancel_is_a_finished_failure_as_before() {
+            let canceled = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED;
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, canceled), Some(false));
+        }
+
+        #[test]
+        fn going_and_unknown_states_are_not_finished() {
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, NONE), None);
+            // A resume: running again, whatever reason was read.
+            let paused = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED;
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, paused), None);
+            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE(99), NONE), None, "a state this build does not know");
         }
     }
 }

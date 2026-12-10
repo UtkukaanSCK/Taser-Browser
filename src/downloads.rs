@@ -16,7 +16,9 @@ use std::path::PathBuf;
 pub enum Event {
     /// A download began (WebView2 shows its flyout by itself).
     Started,
-    /// It ended: completed (`ok`) or interrupted. `file` is where it was saved.
+    /// It ended: completed (`ok`) or stopped (interrupted, or cancelled). A
+    /// pause is not an end: no event is sent for it or for the resume.
+    /// `file` is where it was saved.
     Finished { ok: bool, file: Option<PathBuf> },
 }
 

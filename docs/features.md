@@ -233,7 +233,9 @@ print, history, bookmarks, downloads, settings and "Extensions" (see
 ["Extensions"](extensions.md)). Each item calls what its own shortcut
 calls. Downloads use WebView2's own flyout (progress, pause/cancel, "open
 file", "open folder"); SmartScreen stays on. The strip's downloads button
-appears once the session has had a download. Settings (search engine,
+appears once the session has had a download, and shows one running while a
+download is paused; only a download that completes or stops (an error, or
+"Cancel") ends it. Settings (search engine,
 startup, home page, autofill, download folder, tracker blocking, the three
 privacy switches, clearing at quit, appearance, the update check) are saved
 on each change and take effect at once. The page groups them in cards under headings; on/off settings are switches, the three

@@ -5,6 +5,12 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Pausing a download in WebView2's downloads flyout no longer counts it as
+  failed: it stays running in the strip until it completes or is stopped, and
+  resuming it needs nothing more.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
