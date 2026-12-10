@@ -13,6 +13,7 @@ mod imp {
     use super::*;
     use crate::app::UserEvent;
     use crate::downloads::Event;
+    use std::cell::Cell;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::Win32::Foundation::POINT;
@@ -23,23 +24,49 @@ mod imp {
     /// in from the edges, under the strip's downloads button.
     const MARGIN: POINT = POINT { x: 12, y: 6 };
 
-    /// Whether a download in `state` has ended: `Some(true)` complete,
-    /// `Some(false)` stopped, None still going.
+    /// What a state change of one download means for the counts.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Step {
+        /// Nothing to count.
+        Ignore,
+        /// The user paused it: no longer running.
+        Pause,
+        /// The user resumed it: running again.
+        Resume,
+        /// It ended: completed (`ok`) or stopped.
+        Finish { ok: bool },
+    }
+
+    /// Reads a state change of a download that `was_paused` (by an earlier
+    /// `Step::Pause`) or not.
     ///
     /// WebView2 reports a pause as `INTERRUPTED` with the reason
     /// `USER_PAUSED`, and a resume as `IN_PROGRESS` again with no new
-    /// `DownloadStarting`; so a paused download is not over, and stays
-    /// counted as running. Every other reason ends it as not ok: a failure,
-    /// or `USER_CANCELED` (the flyout's cancel), which counted as failed
-    /// before this check existed and still does.
-    fn finished(state: COREWEBVIEW2_DOWNLOAD_STATE, reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> Option<bool> {
+    /// `DownloadStarting`. Every other interruption ends the download as not
+    /// ok: a failure, or `USER_CANCELED` (the flyout's cancel), which counted
+    /// as failed before pauses were told apart and still does.
+    ///
+    /// Nothing documents that a cancel of a paused download fires this
+    /// handler, so a pause is counted as "not running" at once rather than
+    /// "still running until it ends": a lost event can then cost a failed
+    /// count, but never leaves the strip showing a download that is gone.
+    fn step(
+        state: COREWEBVIEW2_DOWNLOAD_STATE,
+        reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON,
+        was_paused: bool,
+    ) -> Step {
         match state {
-            COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Some(true),
+            COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Step::Finish { ok: true },
             COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED => {
-                None
+                if was_paused {
+                    Step::Ignore
+                } else {
+                    Step::Pause
+                }
             }
-            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => Some(false),
-            _ => None,
+            COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED => Step::Finish { ok: false },
+            COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS if was_paused => Step::Resume,
+            _ => Step::Ignore,
         }
     }
 
@@ -63,6 +90,8 @@ mod imp {
                     let _ = p.send_event(UserEvent::Download(Event::Started));
                     if let Ok(op) = args.DownloadOperation() {
                         let done = p.clone();
+                        // Whether a pause was counted for this download (see `step`).
+                        let paused = Cell::new(false);
                         let mut t = 0i64;
                         op.add_StateChanged(
                             &StateChangedEventHandler::create(Box::new(move |sender, _| {
@@ -75,13 +104,26 @@ mod imp {
                                 if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
                                     let _ = op.InterruptReason(&mut reason);
                                 }
-                                let Some(ok) = finished(state, reason) else { return Ok(()) };
-                                let mut path = windows::core::PWSTR::null();
-                                let file = op
-                                    .ResultFilePath(&mut path)
-                                    .ok()
-                                    .map(|()| std::path::PathBuf::from(take_pwstr(path)));
-                                let _ = done.send_event(UserEvent::Download(Event::Finished { ok, file }));
+                                let ev = match step(state, reason, paused.get()) {
+                                    Step::Ignore => return Ok(()),
+                                    Step::Pause => {
+                                        paused.set(true);
+                                        Event::Paused
+                                    }
+                                    Step::Resume => {
+                                        paused.set(false);
+                                        Event::Resumed
+                                    }
+                                    Step::Finish { ok } => {
+                                        let mut path = windows::core::PWSTR::null();
+                                        let file = op
+                                            .ResultFilePath(&mut path)
+                                            .ok()
+                                            .map(|()| std::path::PathBuf::from(take_pwstr(path)));
+                                        Event::Finished { ok, file, was_paused: paused.replace(false) }
+                                    }
+                                };
+                                let _ = done.send_event(UserEvent::Download(ev));
                                 Ok(())
                             })),
                             &mut t,
@@ -126,46 +168,63 @@ mod imp {
     // The flyout and a real download are the in-app self-test's.
     #[cfg(test)]
     mod tests {
+        use super::Step::*;
         use super::*;
 
         const NONE: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+        const PAUSED: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED;
+        const CANCELED: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED;
+        const RUNNING: COREWEBVIEW2_DOWNLOAD_STATE = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+        const STOPPED: COREWEBVIEW2_DOWNLOAD_STATE = COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED;
+        const DONE: COREWEBVIEW2_DOWNLOAD_STATE = COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
 
         #[test]
-        fn completed_is_a_finished_success() {
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, NONE), Some(true));
+        fn a_pause_counts_once() {
+            assert_eq!(step(STOPPED, PAUSED, false), Pause);
+            assert_eq!(step(STOPPED, PAUSED, true), Ignore, "the same pause told twice");
         }
 
         #[test]
-        fn a_real_interruption_is_a_finished_failure() {
+        fn a_resume_follows_a_pause_only() {
+            assert_eq!(step(RUNNING, NONE, true), Resume);
+            assert_eq!(step(RUNNING, NONE, false), Ignore, "progress of a download that never paused");
+        }
+
+        #[test]
+        fn a_cancel_while_running_fails_the_download() {
+            assert_eq!(step(STOPPED, CANCELED, false), Finish { ok: false });
+        }
+
+        #[test]
+        fn a_cancel_while_paused_fails_the_download() {
+            assert_eq!(step(STOPPED, CANCELED, true), Finish { ok: false });
+        }
+
+        #[test]
+        fn a_real_interruption_fails_the_download_paused_or_not() {
             for reason in [
                 COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED,
                 COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE,
                 COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_SHUTDOWN,
                 NONE,
             ] {
-                assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, reason), Some(false));
+                assert_eq!(step(STOPPED, reason, false), Finish { ok: false });
+                assert_eq!(step(STOPPED, reason, true), Finish { ok: false });
             }
         }
 
         #[test]
-        fn a_user_pause_is_not_finished() {
-            let paused = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED;
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, paused), None);
+        fn completing_ends_the_download_also_after_a_resume() {
+            assert_eq!(step(DONE, NONE, false), Finish { ok: true });
+            // A resume and then the end, as WebView2 sends them in turn.
+            assert_eq!(step(RUNNING, NONE, true), Resume);
+            assert_eq!(step(DONE, NONE, false), Finish { ok: true });
         }
 
         #[test]
-        fn a_user_cancel_is_a_finished_failure_as_before() {
-            let canceled = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED;
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, canceled), Some(false));
-        }
-
-        #[test]
-        fn going_and_unknown_states_are_not_finished() {
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, NONE), None);
-            // A resume: running again, whatever reason was read.
-            let paused = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED;
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, paused), None);
-            assert_eq!(finished(COREWEBVIEW2_DOWNLOAD_STATE(99), NONE), None, "a state this build does not know");
+        fn an_unknown_state_is_ignored() {
+            assert_eq!(step(COREWEBVIEW2_DOWNLOAD_STATE(99), NONE, false), Ignore);
+            assert_eq!(step(COREWEBVIEW2_DOWNLOAD_STATE(99), NONE, true), Ignore);
         }
     }
 }

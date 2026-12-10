@@ -16,17 +16,23 @@ use std::path::PathBuf;
 pub enum Event {
     /// A download began (WebView2 shows its flyout by itself).
     Started,
-    /// It ended: completed (`ok`) or stopped (interrupted, or cancelled). A
-    /// pause is not an end: no event is sent for it or for the resume.
-    /// `file` is where it was saved.
-    Finished { ok: bool, file: Option<PathBuf> },
+    /// The user paused it: it no longer counts as running. Not an end, so
+    /// not a failure.
+    Paused,
+    /// The user resumed a paused download: running again. WebView2 sends no
+    /// new start for it.
+    Resumed,
+    /// It ended: completed (`ok`) or stopped (interrupted, or cancelled).
+    /// `was_paused`: a pause was counted for it and no resume, so it is not
+    /// counted as running any more. `file` is where it was saved.
+    Finished { ok: bool, file: Option<PathBuf>, was_paused: bool },
 }
 
 #[derive(Debug, Default)]
 pub struct Downloads {
     /// Downloads begun this session.
     pub started: u32,
-    /// Running right now.
+    /// Running right now: not done, not paused.
     pub active: u32,
     pub completed: u32,
     pub failed: u32,
@@ -35,23 +41,32 @@ pub struct Downloads {
     pub last_file: Option<PathBuf>,
 }
 
-pub fn on_event(app: &mut App, ev: Event) {
-    let d = &mut app.downloads;
-    match ev {
-        Event::Started => {
-            d.started += 1;
-            d.active += 1;
-        }
-        Event::Finished { ok, file } => {
-            d.active = d.active.saturating_sub(1);
-            if ok {
-                d.completed += 1;
-                d.last_file = file;
-            } else {
-                d.failed += 1;
+impl Downloads {
+    fn apply(&mut self, ev: Event) {
+        match ev {
+            Event::Started => {
+                self.started += 1;
+                self.active += 1;
+            }
+            Event::Paused => self.active = self.active.saturating_sub(1),
+            Event::Resumed => self.active += 1,
+            Event::Finished { ok, file, was_paused } => {
+                if !was_paused {
+                    self.active = self.active.saturating_sub(1);
+                }
+                if ok {
+                    self.completed += 1;
+                    self.last_file = file;
+                } else {
+                    self.failed += 1;
+                }
             }
         }
     }
+}
+
+pub fn on_event(app: &mut App, ev: Event) {
+    app.downloads.apply(ev);
     sync_ui(app);
 }
 
@@ -75,4 +90,62 @@ pub fn toggle(app: &mut App) -> bool {
     }
     let Some(view) = app.active_view() else { return false };
     native::toggle_downloads(view)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn counts(d: &Downloads) -> (u32, u32, u32, u32) {
+        (d.started, d.active, d.completed, d.failed)
+    }
+
+    fn finished(ok: bool, was_paused: bool) -> Event {
+        Event::Finished { ok, file: None, was_paused }
+    }
+
+    #[test]
+    fn a_pause_stops_counting_it_as_running_and_is_no_failure() {
+        let mut d = Downloads::default();
+        d.apply(Event::Started);
+        d.apply(Event::Paused);
+        assert_eq!(counts(&d), (1, 0, 0, 0));
+    }
+
+    #[test]
+    fn a_resume_counts_it_as_running_again() {
+        let mut d = Downloads::default();
+        d.apply(Event::Started);
+        d.apply(Event::Paused);
+        d.apply(Event::Resumed);
+        assert_eq!(counts(&d), (1, 1, 0, 0));
+        d.apply(finished(true, false));
+        assert_eq!(counts(&d), (1, 0, 1, 0));
+    }
+
+    #[test]
+    fn a_cancel_while_paused_is_failed_without_a_second_decrement() {
+        let mut d = Downloads::default();
+        d.apply(Event::Started);
+        d.apply(Event::Started);
+        d.apply(Event::Paused);
+        d.apply(finished(false, true));
+        assert_eq!(counts(&d), (2, 1, 0, 1), "the other download still runs");
+    }
+
+    #[test]
+    fn a_cancel_while_running_is_failed_and_no_longer_running() {
+        let mut d = Downloads::default();
+        d.apply(Event::Started);
+        d.apply(finished(false, false));
+        assert_eq!(counts(&d), (1, 0, 0, 1));
+    }
+
+    #[test]
+    fn the_running_count_never_goes_below_zero() {
+        let mut d = Downloads::default();
+        d.apply(Event::Paused);
+        d.apply(finished(false, false));
+        assert_eq!(d.active, 0);
+    }
 }
