@@ -19,8 +19,9 @@ pub enum Event {
     /// The user paused it: it no longer counts as running. Not an end, so
     /// not a failure.
     Paused,
-    /// The user resumed a paused download: running again. WebView2 sends no
-    /// new start for it.
+    /// A paused or stopped download runs again (the user resumed it, or
+    /// WebView2 did). WebView2 sends no new start for it. A failure counted
+    /// for it stays.
     Resumed,
     /// It ended: completed (`ok`) or stopped (interrupted, or cancelled).
     /// `was_paused`: a pause was counted for it and no resume, so it is not
@@ -131,6 +132,27 @@ mod tests {
         d.apply(Event::Paused);
         d.apply(finished(false, true));
         assert_eq!(counts(&d), (2, 1, 0, 1), "the other download still runs");
+    }
+
+    #[test]
+    fn a_completion_while_paused_counts_as_completed_without_a_second_decrement() {
+        let mut d = Downloads::default();
+        d.apply(Event::Started);
+        d.apply(Event::Started);
+        d.apply(Event::Paused);
+        d.apply(finished(true, true));
+        assert_eq!(counts(&d), (2, 1, 1, 0), "the other download still runs");
+    }
+
+    #[test]
+    fn a_failed_download_that_runs_again_and_completes_keeps_its_failure() {
+        let mut d = Downloads::default();
+        d.apply(Event::Started);
+        d.apply(Event::Started);
+        d.apply(finished(false, false));
+        d.apply(Event::Resumed);
+        d.apply(finished(true, false));
+        assert_eq!(counts(&d), (2, 1, 1, 1), "the other download still runs");
     }
 
     #[test]

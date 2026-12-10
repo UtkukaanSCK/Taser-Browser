@@ -237,15 +237,12 @@ appears once the session has had a download, and its tooltip says
 "downloading" while a download is running. A download you pause counts as not
 running, not as failed; once you resume it, it counts as running again. A
 download that completes ends as done; one that stops with an error, or that
-you cancel while it runs, ends as failed. Whether a cancel of a paused
-download is told to Taser is not documented by WebView2 and was not
-checked; if it is not, only the failed count misses it, and the button
-never keeps saying "downloading". Settings (search engine, startup, home page,
-autofill, download folder, tracker blocking, the three privacy switches,
-clearing at quit, appearance, the update check) are saved on each change and
-take effect at once. The page groups them in cards under headings; on/off
-settings are switches, the three kinds to clear at quit are checkboxes under
-their switch, and the rest radio buttons or a text field with its own
+you cancel while it runs, ends as failed. Settings (search engine, startup,
+home page, autofill, download folder, tracker blocking, the three privacy
+switches, clearing at quit, appearance, the update check) are saved on each
+change and take effect at once. The page groups them in cards under headings;
+on/off settings are switches, the three kinds to clear at quit are checkboxes
+under their switch, and the rest radio buttons or a text field with its own
 buttons.
 
 **Buttons in the overlay pages.** One filled button marks the step that
