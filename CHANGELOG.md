@@ -5,6 +5,13 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Pausing a download in WebView2's downloads flyout no longer counts it as
+  failed. A paused download counts as not running (the downloads button
+  stops saying "downloading" if it was the only one), resuming it counts it
+  as running again, and cancelling it while it runs still counts as failed.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
