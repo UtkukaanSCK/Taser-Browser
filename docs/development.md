@@ -258,7 +258,7 @@ sum of the `checks`, which a unit test keeps.
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 126 | not measured |
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
-| `language` | 400-411 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; then the last tab closes | 25 | not measured |
+| `language` | 400-417 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; then the last tab closes | 25 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -321,7 +321,7 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 411 (it closes the last tab and
+A new step goes in front of the finale, step 417 (it closes the last tab and
 ends a full run), so it joins the last suite, `language`: see the
 `xb-selftest` skill for what to update. `language` makes the second tab the
 finale closes (its error page and new tab steps), so a step added to it must
