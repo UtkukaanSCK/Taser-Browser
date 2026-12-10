@@ -49,7 +49,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 const EXPECTED_CHECKS: u32 = 834;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 410;
+const FINAL_STEP: u32 = 411;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -84,7 +84,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
-    Suite { name: "language", first: 400, last: 410, needs_overlay: true, checks: 25 },
+    Suite { name: "language", first: 400, last: 411, needs_overlay: true, checks: 25 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -307,7 +307,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
 ///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
-///   steps 154, 275;
+///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
 ///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317;
 /// - an action whose answer is only logged or cannot be seen: steps 96, 133
@@ -717,17 +717,18 @@ const DELAYS: &[u64] = &[
     600, // 397 check no tab row (gate: none drawn); type three characters of a title
     600, // 398 check the title matches (gate: tab rows drawn); type two characters of it
     600, // 399 check no tab row for two (gate: none drawn); leave two tabs
-    300, // 400 language: close the list and the extra tabs; open the settings (gate: the scripts of step 399 are answered)
-    600, // 401 check the page is English as Windows is (gate: drawn); pick Türkçe
-    600, // 402 check Turkish is saved and the strip and the settings page are loaded again in it (gate: loaded); open the menu
-    600, // 403 check the menu (gate: drawn); the error page
-    600, // 404 check the error page and the tab's title (gate: shown); a new tab
-    600, // 405 check the new tab page (gate: drawn); open the settings
-    300, // 406 check the page opens on Türkçe (gate: drawn); pick English
-    600, // 407 check English is back everywhere, the open new tab page too (gate: loaded); Windows is Turkish; pick Same as Windows
-    600, // 408 check it is Turkish (gate: loaded); pick English with Windows still Turkish
-    600, // 409 check the choice beats Windows (gate: loaded); Windows is English again
-    900, // 410 close one tab; last tab close quits
+    300, // 400 language: close the list and the extra tabs, check the start (gate: the scripts of step 399 are answered)
+    900, // 401 open the settings, once the focus that closing the tabs gives back has moved
+    600, // 402 check the page is English as Windows is (gate: drawn); pick Türkçe
+    600, // 403 check Turkish is saved and the strip and the settings page are loaded again in it (gate: loaded); open the menu
+    600, // 404 check the menu (gate: drawn); the error page
+    600, // 405 check the error page and the tab's title (gate: shown); a new tab
+    600, // 406 check the new tab page (gate: drawn); open the settings
+    300, // 407 check the page opens on Türkçe (gate: drawn); pick English
+    600, // 408 check English is back everywhere, the open new tab page too (gate: loaded); Windows is Turkish; pick Same as Windows
+    600, // 409 check it is Turkish (gate: loaded); pick English with Windows still Turkish
+    600, // 410 check the choice beats Windows (gate: loaded); Windows is English again
+    900, // 411 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3045,18 +3046,18 @@ fn language_gate(n: u32) -> Option<Gate> {
         // this step closes the list and the tabs they ran in.
         400 => Gate::app(|_| answered()),
         // The settings page is up.
-        401 => Gate::app(|app| overlay_shows(app, Mode::Settings))
+        402 => Gate::app(|app| overlay_shows(app, Mode::Settings))
             .and(in_overlay(language_settings_js, |r| field(r, "shown") == "true")),
         // Turkish is in use, the strip has loaded again, and the settings page
         // is back on a new overlay, drawn in Turkish.
-        402 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_overlay(language_settings_js, |r| {
+        403 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_overlay(language_settings_js, |r| {
             field(r, "shown") == "true" && field(r, "title") == "Ayarlar" && field(r, "checked") == "tr"
         })),
         // The menu is up, drawn for the page (its zoom button is set then).
-        403 => Gate::app(|app| overlay_shows(app, Mode::Menu))
+        404 => Gate::app(|app| overlay_shows(app, Mode::Menu))
             .and(in_overlay(language_menu_js, |r| field(r, "zoom") == "%100")),
         // The error page is the tab's document, in Turkish, and the tab has its title.
-        404 => {
+        405 => {
             Gate::app(|app| active_url(app) == ERROR_URL && idle(app) && active_title(app) == "Bu siteye ulaşılamıyor")
                 .and(in_page(
                     || ERROR_PAGE_JS.to_string(),
@@ -3064,17 +3065,17 @@ fn language_gate(n: u32) -> Option<Gate> {
                 ))
         }
         // The new tab is up, and its page drawn in Turkish.
-        405 => Gate::app(|app| app.tabs.len() == 2 && active_url(app) == crate::url::BLANK && idle(app))
+        406 => Gate::app(|app| app.tabs.len() == 2 && active_url(app) == crate::url::BLANK && idle(app))
             .and(in_page(language_newtab_js, |r| field(r, "ph") == "Arayın veya adres girin")),
-        406 => Gate::app(|app| overlay_shows(app, Mode::Settings))
+        407 => Gate::app(|app| overlay_shows(app, Mode::Settings))
             .and(in_overlay(language_settings_js, |r| field(r, "shown") == "true" && field(r, "checked") == "tr")),
-        407 => Gate::app(|app| language_loaded(app, Language::English)).and(in_overlay(language_settings_js, |r| {
+        408 => Gate::app(|app| language_loaded(app, Language::English)).and(in_overlay(language_settings_js, |r| {
             field(r, "shown") == "true" && field(r, "title") == "Settings" && field(r, "checked") == "en"
         })),
-        408 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_overlay(language_settings_js, |r| {
+        409 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_overlay(language_settings_js, |r| {
             field(r, "shown") == "true" && field(r, "title") == "Ayarlar" && field(r, "checked") == "system"
         })),
-        409 => Gate::app(|app| language_loaded(app, Language::English)).and(in_overlay(language_settings_js, |r| {
+        410 => Gate::app(|app| language_loaded(app, Language::English)).and(in_overlay(language_settings_js, |r| {
             field(r, "shown") == "true" && field(r, "title") == "Settings" && field(r, "checked") == "en"
         })),
         _ => return None,
@@ -10445,9 +10446,14 @@ fn run(app: &mut App, n: u32) {
                     && s.language == crate::settings::LanguageChoice::System,
                 format!("{:?} {:?}", crate::i18n::current(), s.language),
             );
-            crate::settings::open(app);
         }
         401 => {
+            // Opened a moment after the tabs closed: the focus that closing
+            // them gives back to the page would take it from the settings
+            // page, which closes when it loses it.
+            crate::settings::open(app);
+        }
+        402 => {
             overlay_eval(app, "language-page-is-english-as-windows-is", &language_settings_js(), |r| {
                 check(
                     "language-page-is-english-as-windows-is",
@@ -10463,7 +10469,7 @@ fn run(app: &mut App, n: u32) {
             });
             overlay_click(app, "input[name=s-language][value=tr]");
         }
-        402 => {
+        403 => {
             let s = &app.settings.value;
             check(
                 "language-turkish-is-in-use-and-saved",
@@ -10510,7 +10516,7 @@ fn run(app: &mut App, n: u32) {
             crate::overlay::close(app);
             crate::menu::toggle(app);
         }
-        403 => {
+        404 => {
             overlay_eval(app, "language-menu-is-in-turkish", &language_menu_js(), |r| {
                 check(
                     "language-menu-is-in-turkish",
@@ -10525,7 +10531,7 @@ fn run(app: &mut App, n: u32) {
             crate::overlay::close(app);
             app.handle(UserEvent::Ui(UiCommand::Navigate(ERROR_URL.into())));
         }
-        404 => {
+        405 => {
             page_eval(app, "language-error-page-is-in-turkish", ERROR_PAGE_JS, |r| {
                 check(
                     "language-error-page-is-in-turkish",
@@ -10552,7 +10558,7 @@ fn run(app: &mut App, n: u32) {
             });
             app.handle(UserEvent::Ui(UiCommand::NewTab));
         }
-        405 => {
+        406 => {
             page_eval(app, "language-new-tab-page-is-in-turkish", &language_newtab_js(), |r| {
                 // The lists' headings appear when there is something to list.
                 let headings = field(&r, "h2");
@@ -10568,7 +10574,7 @@ fn run(app: &mut App, n: u32) {
             });
             crate::settings::open(app);
         }
-        406 => {
+        407 => {
             overlay_eval(app, "language-choice-is-there-when-the-page-opens-again", &language_settings_js(), |r| {
                 check(
                     "language-choice-is-there-when-the-page-opens-again",
@@ -10578,7 +10584,7 @@ fn run(app: &mut App, n: u32) {
             });
             overlay_click(app, "input[name=s-language][value=en]");
         }
-        407 => {
+        408 => {
             use crate::i18n::Language::{English, Turkish};
             let s = &app.settings.value;
             check(
@@ -10620,7 +10626,7 @@ fn run(app: &mut App, n: u32) {
             crate::settings::WINDOWS_LANGUAGE.store(WINDOWS_TURKISH, Ordering::Relaxed);
             overlay_click(app, "input[name=s-language][value=system]");
         }
-        408 => {
+        409 => {
             let s = &app.settings.value;
             check(
                 "language-same-as-windows-follows-windows",
@@ -10632,7 +10638,7 @@ fn run(app: &mut App, n: u32) {
             // An explicit choice beats Windows' own: Windows stays Turkish.
             overlay_click(app, "input[name=s-language][value=en]");
         }
-        409 => {
+        410 => {
             check(
                 "language-a-choice-beats-windows-language",
                 crate::i18n::current() == crate::i18n::Language::English
@@ -10642,7 +10648,7 @@ fn run(app: &mut App, n: u32) {
             );
             crate::settings::WINDOWS_LANGUAGE.store(WINDOWS_ENGLISH, Ordering::Relaxed);
         }
-        410 => {
+        411 => {
             crate::overlay::close(app);
             app.foreground = None;
             // The steps above left two tabs: close one, then the last.
