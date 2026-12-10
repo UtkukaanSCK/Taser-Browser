@@ -622,12 +622,13 @@ impl App {
     /// Loads the strip again. It has no state of its own: it says `ready` and
     /// gets the current state drawn again. The overlay goes with it (made
     /// again on next use), as its page may be what failed, or what must read
-    /// its text anew (a language change).
-    pub fn reload_ui(&mut self) {
+    /// its text anew (a language change). The overlay and `ui_ready` are reset
+    /// either way; the `Err` says the strip itself was not asked to load.
+    pub fn reload_ui(&mut self) -> wry::Result<()> {
         self.ui_ready = false;
         self.dirty = true;
         crate::overlay::on_ui_failed(self);
-        let _ = self.ui.reload();
+        self.ui.reload()
     }
 
     fn on_process_failed(&mut self, tab: Option<TabId>, failure: Failure) {
@@ -652,7 +653,7 @@ impl App {
                     self.quit = true;
                     return;
                 }
-                self.reload_ui();
+                let _ = self.reload_ui();
             }
             // A dead page leaves the tab empty (WebView2's own error page is
             // off, and a dead renderer cannot be given Taser's); the

@@ -619,9 +619,11 @@ ours does.
   script sets the box's label and the page's language every time it runs),
   and the strip is loaded again (`App::reload_ui`, the way a failed UI
   renderer is) with the overlay dropped, since both read their text when
-  they load. When the strip says `ready` the settings page is opened again
-  on a new overlay (`settings::on_ui_loaded`), with the keyboard on the
-  language it was picked in, and says "Language changed." An error page
+  they load, so a half-typed address is lost. When the strip says `ready`,
+  and no other overlay is open and Taser is in front, the settings page is
+  opened again on a new overlay (`settings::on_ui_loaded`), with the keyboard
+  on the language it was picked in, and says "Language changed." If the
+  strip could not be loaded, the page is not reopened. An error page
   already written into a tab is a finished document and keeps its language
   until the tab is reloaded. Texts Rust asks for when it needs them (the
   dialogs, messages, the fullscreen notice, the site panel) follow at once;

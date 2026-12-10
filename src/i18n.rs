@@ -694,6 +694,15 @@ mod tests {
     }
 
     #[test]
+    fn a_language_is_where_all_says_it_is() {
+        // `current` finds the language in use by the index `set_current` stored;
+        // that also means no two languages share an index.
+        for &l in Language::ALL {
+            assert_eq!(Language::ALL[usize::from(l.index())], l);
+        }
+    }
+
+    #[test]
     fn windows_language_ids_pick_a_table_by_primary_language() {
         assert_eq!(Language::from_windows(0x041F), Language::Turkish, "tr-TR");
         assert_eq!(Language::from_windows(0x001F), Language::Turkish, "neutral Turkish");

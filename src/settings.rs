@@ -762,9 +762,12 @@ fn open_with(app: &mut App, status: &str) {
 
 /// The strip has loaded again after a language change (it said `ready`):
 /// the settings page, which the change closed with the old overlay, comes
-/// back in the new language. False if no change was waiting for it.
+/// back in the new language. Only if nothing else is up (the user may have
+/// opened a menu or the history with a shortcut meanwhile) and Taser is
+/// still the window in front; else it stays closed. False if the page did
+/// not open, for either reason.
 pub fn on_ui_loaded(app: &mut App) -> bool {
-    if !std::mem::take(&mut app.settings.reopen) {
+    if !std::mem::take(&mut app.settings.reopen) || app.overlay.mode != Mode::Hidden || !app.in_front() {
         return false;
     }
     open_with(app, "language-ok");
@@ -860,7 +863,12 @@ fn switch(a: &str) -> Option<bool> {
 fn reload_for_language(app: &mut App) {
     crate::newtab::refresh(app);
     app.settings.reopen = true;
-    app.reload_ui();
+    if app.reload_ui().is_err() {
+        // No `ready` is coming for this: a later one (after a crash, say)
+        // must not open the settings page.
+        log!("the strip could not be reloaded for the new language");
+        app.settings.reopen = false;
+    }
 }
 
 pub fn on_command(app: &mut App, cmd: SettingsCmd) {
