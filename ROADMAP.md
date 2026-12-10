@@ -166,7 +166,8 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
 - [ ] A Windows on ARM build (to investigate).
 - [x] SAFETY comments and tests for `src/native/`.
-- [ ] Multiple windows (to investigate).
+- [x] Multiple windows (to investigate).
+- [ ] Build multiple windows in the four stages of `docs/v0.5-design.md`, the first after #27 and #75.
 
 ## Not planned
 
