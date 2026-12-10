@@ -2996,17 +2996,17 @@ fn texts_of(r: &str) -> Vec<&str> {
 
 /// The keys under `prefixes` that a page still says in `from`, where `to` has
 /// them different: none, if the page is in `to`. A text with `{places}` is
-/// left out (it is never on a page as the table has it), and a short one must
-/// be a whole text of the page, a longer one may be part of it.
+/// left out (it is never on a page as the table has it). A text counts as left
+/// when it is a whole text of the page (an element's own text, or a title, label
+/// or placeholder): a missed key shows as exactly that, and a part of a longer
+/// text may be a path or a name that is not a key.
 fn left_over(texts: &[&str], prefixes: &[&str], from: crate::i18n::Language, to: crate::i18n::Language) -> Vec<String> {
     use crate::i18n::{keys, text_in};
     let mut left: Vec<String> = keys()
         .filter(|k| prefixes.iter().any(|p| k.starts_with(p)))
         .filter(|k| {
             let (Some(old), Some(new)) = (text_in(from, k), text_in(to, k)) else { return false };
-            old != new
-                && !old.contains('{')
-                && texts.iter().any(|t| if old.chars().count() >= 8 { t.contains(old) } else { *t == old })
+            old != new && !old.contains('{') && texts.contains(&old)
         })
         .map(str::to_string)
         .collect();
@@ -11946,6 +11946,19 @@ mod tests {
                 assert!(DELAYS[n as usize] <= 900, "step {n} has a gate and waits {} ms", DELAYS[n as usize]);
             }
         }
+    }
+
+    /// The language steps look for a text a page still has in the other
+    /// language: a whole text of the page, not a part of one.
+    #[test]
+    fn a_text_left_in_the_other_language_is_found() {
+        use crate::i18n::Language::{English, Turkish};
+        assert_eq!(left_over(&["Back (Alt+Left)", "Geri"], STRIP_KEYS, English, Turkish), ["strip.back.tip"]);
+        assert_eq!(left_over(&["Geri (Alt+Sol ok)", "Yeni sekme"], STRIP_KEYS, English, Turkish), Vec::<String>::new());
+        assert_eq!(left_over(&["Geri (Alt+Sol ok)"], STRIP_KEYS, Turkish, English), ["strip.back.tip"]);
+        let path = r"Enter the full path, for example C:\Users\ad\Downloads.";
+        assert!(left_over(&[path], OVERLAY_KEYS, English, Turkish).is_empty(), "a part of a text is not a text");
+        assert_eq!(texts_of("a=1;texts=x\u{1}y;z"), ["x", "y;z"]);
     }
 
     /// A script with no answer is named in the line a gate gives up with, and
