@@ -692,9 +692,12 @@ XB_SELFTEST_SHOTS=1 XB_SELFTEST_DIR="$(cygpath -w /c/tmp/shots)" target/debug/ta
 powershell -NoProfile -ExecutionPolicy Bypass -File docs/media/make_screenshots.ps1 -Shots "$(cygpath -w /c/tmp/shots)"
 ```
 
-It needs the desktop for about 15 seconds (no keyboard or mouse input; the
-window need not be in front). At a display scale above 100% the pictures
-come out larger by that factor.
+It needs the desktop for about ten seconds of fixed waits, plus the time the
+pages take to load (no keyboard or mouse input; the window need not be in
+front). Each run first deletes the `shot-*` files of the one before, logs a
+`FAIL` line for a part it could not take, and the script refuses to write a
+picture when a listed part is missing. At a display scale above 100% the
+pictures come out larger by that factor.
 
 ## Logging
 

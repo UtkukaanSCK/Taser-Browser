@@ -12201,6 +12201,12 @@ mod shots {
     pub fn start(proxy: Proxy) {
         let _ = std::fs::create_dir_all(dir());
         let _ = std::fs::remove_file(dir().join("selftest.log"));
+        // An earlier run's parts must not be put together with this one's.
+        for entry in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("shot-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
         log("INFO screenshots only (XB_SELFTEST_SHOTS=1): no checks");
         std::thread::spawn(move || {
             let last = WAITS.len() as u32 - 1;
@@ -12280,14 +12286,26 @@ mod shots {
         let mut parts = vec![("ui", &win.ui)];
         parts.extend(app.active_view().map(|v| ("page", v)));
         parts.extend(win.overlay.view().filter(|v| visible(v)).map(|v| ("overlay", v)));
+        // A part that cannot be taken is still listed, so the script finds
+        // its file missing and refuses to put the picture together.
         for (part, view) in parts {
-            let Ok(rect) = view.bounds() else { continue };
-            let at = rect.position.to_physical::<i32>(scale);
-            let px = rect.size.to_physical::<u32>(scale);
             let file = format!("shot-{theme}-{part}.png");
-            if crate::native::capture_png(view, &dir().join(&file)).is_ok() {
-                lines.push_str(&format!("{part} {} {} {} {} {file}\n", at.x, at.y, px.width, px.height));
-            }
+            let (x, y, w, h) = match view.bounds() {
+                Ok(rect) => {
+                    let at = rect.position.to_physical::<i32>(scale);
+                    let px = rect.size.to_physical::<u32>(scale);
+                    match crate::native::capture_png(view, &dir().join(&file)) {
+                        Ok(()) => {}
+                        Err(e) => log(&format!("FAIL screenshot part {part} ({theme}) skipped: capture: {e:?}")),
+                    }
+                    (at.x, at.y, px.width, px.height)
+                }
+                Err(e) => {
+                    log(&format!("FAIL screenshot part {part} ({theme}) skipped: no bounds: {e:?}"));
+                    (0, 0, 0, 0)
+                }
+            };
+            lines.push_str(&format!("{part} {x} {y} {w} {h} {file}\n"));
         }
         log(&format!("INFO shot-{theme}.txt:\n{lines}"));
         let _ = std::fs::write(dir().join(format!("shot-{theme}.txt")), lines);

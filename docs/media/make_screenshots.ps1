@@ -23,19 +23,37 @@ $edges = @{ light = '#d0d7de'; dark = '#30363d' }
 
 foreach ($theme in 'light', 'dark') {
     $list = Join-Path $Shots "shot-$theme.txt"
-    $lines = Get-Content -LiteralPath $list
+    # @(): a file of one line would otherwise be a string, not a list.
+    $lines = @(Get-Content -LiteralPath $list)
     $head = $lines[0] -split ' '
     if ($head[0] -ne 'window') { throw "${list}: the first line is not the window" }
     $width = [int]$head[1]
     $scale = [double]::Parse($head[3], [Globalization.CultureInfo]::InvariantCulture)
     $cut = [Math]::Min([int]$head[2], [int][Math]::Round($Height * $scale))
 
-    $picture = New-Object System.Drawing.Bitmap $width, $cut
-    $g = [System.Drawing.Graphics]::FromImage($picture)
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+    # Every part the run listed must have been taken, and the picture needs
+    # all three: nothing is written from a run that lost one.
+    if ($lines.Count -lt 2) { throw "${list}: no parts listed" }
+    $parts = @()
     foreach ($line in $lines[1..($lines.Count - 1)]) {
         if (-not $line.Trim()) { continue }
         $f = $line -split ' '
+        if ($f.Count -ne 6 -or [int]$f[3] -le 0 -or [int]$f[4] -le 0) {
+            throw "${list}: part '$($f[0])' has no place in the window"
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $Shots $f[5]) -PathType Leaf)) {
+            throw "${list}: part '$($f[0])' was not captured ($($f[5]) is missing)"
+        }
+        $parts += , $f
+    }
+    foreach ($need in 'ui', 'page', 'overlay') {
+        if (-not ($parts | Where-Object { $_[0] -eq $need })) { throw "${list}: no '$need' part" }
+    }
+
+    $picture = New-Object System.Drawing.Bitmap $width, $cut
+    $g = [System.Drawing.Graphics]::FromImage($picture)
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+    foreach ($f in $parts) {
         $part = [System.Drawing.Image]::FromFile((Join-Path $Shots $f[5]))
         # Each capture is the part's own size; drawn 1:1 at its place.
         $g.DrawImage($part, [int]$f[1], [int]$f[2], [int]$f[3], [int]$f[4])
