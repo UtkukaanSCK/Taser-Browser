@@ -156,6 +156,7 @@ mod imp {
                         let _ =
                             p.send_event(UserEvent::Download(Event::Started { op: id, view: view_id, uri, continues }));
                         let done = p.clone();
+                        let progress = p.clone();
                         // What was counted for this operation so far (see `step`).
                         let phase = Cell::new(Phase::Running);
                         let mut t = 0i64;
@@ -195,6 +196,19 @@ mod imp {
                             })),
                             &mut t,
                         )?;
+                        // Bytes arrive about every 500 ms while they flow. A
+                        // running download that sends none for a while stops
+                        // counting as running (`downloads::Downloads`), so a
+                        // failed registration costs a download that shows as
+                        // not running, and nothing else.
+                        let mut bt = 0i64;
+                        let _ = op.add_BytesReceivedChanged(
+                            &BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
+                                let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
+                                Ok(())
+                            })),
+                            &mut bt,
+                        );
                     }
                     Ok(())
                 })),

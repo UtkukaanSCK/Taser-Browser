@@ -268,7 +268,9 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 log!("history not fully written at exit");
             }
             *flow = ControlFlow::Exit;
-        } else if let Some(due) = [app.persist.due, app.history.due].into_iter().flatten().min() {
+        } else if let Some(due) =
+            [app.persist.due, app.history.due, app.downloads.due(std::time::Instant::now())].into_iter().flatten().min()
+        {
             // Wake up for the pending saves even if nothing else happens.
             *flow = ControlFlow::WaitUntil(due);
         }
