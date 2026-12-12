@@ -42,6 +42,42 @@ replaces that setting, so a release build with `RUSTFLAGS` set stops with a
 message unless it also has `-C target-feature=+crt-static`. Debug builds
 and clippy are not checked.
 
+### Building for ARM64
+
+Windows on ARM is `aarch64-pc-windows-msvc`. The target is not in
+`rust-toolchain.toml` (every CI job that installs the toolchain would
+download its standard library too), so add it once on your PC:
+
+```sh
+rustup target add aarch64-pc-windows-msvc
+cargo clippy --target aarch64-pc-windows-msvc --workspace --all-targets
+```
+
+Type-checking and clippy need nothing else on an x64 PC. To
+link, Visual Studio needs the "MSVC ARM64 build tools" component
+(`Microsoft.VisualStudio.Component.VC.Tools.ARM64`; in the Visual Studio
+Installer, under "Individual components"). Without it, rustc cannot find
+the ARM64 linker and falls back to the first `link.exe` on `PATH`, which
+may be Git's `link` and fails with "extra operand". Then:
+
+```sh
+cargo build --release --target aarch64-pc-windows-msvc
+cargo build --release --target aarch64-pc-windows-msvc -p taser-setup
+```
+
+The exes are in `target/aarch64-pc-windows-msvc/release/`, and Setup finds
+the `taser.exe` next to them, as it does for x64.
+
+`.cargo/config.toml` sets `+crt-static` for this target too, so the same
+`RUSTFLAGS` rule as above applies. `cargo deny check` and
+`build/make_notices.py` cover the x64 and the ARM64 dependency graphs.
+
+Not verified: that these two exes link, start or pass the self-test on
+ARM64. The MSVC ARM64 build tools are not installed on the PC this was
+written on, so only the type-check and clippy above were run there. An
+ARM64 CI job that runs the self-test is a later step
+([design note](v0.5-design.md), "A Windows on ARM build (#34)").
+
 ## Checks
 
 ```sh
@@ -635,10 +671,9 @@ ours does.
   (`no_page_or_style_changes_the_case_of_a_text`) lists the only uses there
   are (a keyboard event's key, and the first letter of a host name on a
   new tab tile) and fails on a new one. A percentage is `common.percent`
-  (`%{n}` in Turkish). Not covered, and left as it is: the lists match a
-  search against titles lowercased with Rust's `to_lowercase`, which turns
-  "İ" into "i" and a combining dot, so a search for "istanbul" does not find
-  a page titled "İstanbul".
+  (`%{n}` in Turkish). Searches (history, bookmarks, open tabs) compare
+  through `history::search_fold`, not plain `to_lowercase`, so "I", "İ",
+  "ı" and "i" match each other and "istanbul" finds "İstanbul".
 
 - **Keys** are lower-case words joined by `.` and `-`, named for what the text
   is (`strip.new-tab.tip`, `settings.msg.folder-bad`), not for its English
@@ -778,6 +813,6 @@ crate and runs before any setting exists.
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
 | `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
 | `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
-| `installer/build.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup |
+| `installer/build.rs`, `build/exe_path.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup; `exe_path.rs` finds the `taser.exe` of the same profile from `OUT_DIR` (unit tests run with Setup's) |
 
 Profile data lives in `%LOCALAPPDATA%\Taser`.

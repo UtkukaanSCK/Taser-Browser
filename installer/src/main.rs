@@ -25,6 +25,12 @@ mod store;
 #[allow(dead_code)]
 mod res;
 
+/// Where the build script looks for taser.exe, here only for its unit tests.
+#[cfg(test)]
+#[path = "../../build/exe_path.rs"]
+#[allow(dead_code)]
+mod exe_path;
+
 mod choices;
 mod cli;
 mod install;
