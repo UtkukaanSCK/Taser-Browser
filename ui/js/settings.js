@@ -11,6 +11,7 @@
   const startups = [...page.querySelectorAll('input[name="s-startup"]')];
   const trackings = [...page.querySelectorAll('input[name="s-tracking"]')];
   const appearances = [...page.querySelectorAll('input[name="s-appearance"]')];
+  const languages = [...page.querySelectorAll('input[name="s-language"]')];
   const autofill = $("s-autofill");
   const versionRow = $("s-version-row");
   const version = $("s-version");
@@ -36,6 +37,7 @@
     "folder-reset": xbT("settings.msg.folder-reset"),
     "tracking-failed": xbT("settings.msg.tracking-failed"),
     "appearance-failed": xbT("settings.msg.appearance-failed"),
+    "language-ok": xbT("settings.msg.language-ok"),
     "folder-bad": xbT("settings.msg.folder-bad"),
     "home-ok": xbT("settings.msg.home-ok"),
     "home-reset": xbT("settings.msg.home-reset"),
@@ -58,6 +60,7 @@
     for (const r of startups) r.checked = r.value === d.startup;
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
+    for (const r of languages) r.checked = r.value === d.language;
     autofill.checked = d.autofill !== false;
     for (const s of switches) s.el.checked = d[s.key] !== false;
     // The running version is data from Rust: text only, and no row without it.
@@ -77,7 +80,9 @@
     if (!keep) {
       hideConfirm();
       status.textContent = "";
-      (engines.find((r) => r.checked) || engines[0]).focus();
+      // After a language change the page comes back where it was picked.
+      const first = code === "language-ok" ? languages.find((r) => r.checked) : null;
+      (first || engines.find((r) => r.checked) || engines[0]).focus();
     }
     if (code) status.textContent = MESSAGES[code] || "";
   }
@@ -91,6 +96,7 @@
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
+  for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));

@@ -266,6 +266,15 @@ mod tests {
             UiCommand::parse("st-appearance:dark"),
             Some(UiCommand::Settings(SettingsCmd::Appearance(crate::settings::Appearance::Dark)))
         );
+        {
+            use crate::settings::LanguageChoice as L;
+            for (arg, want) in [("system", L::System), ("en", L::English), ("tr", L::Turkish)] {
+                assert_eq!(
+                    UiCommand::parse(&format!("st-language:{arg}")),
+                    Some(UiCommand::Settings(SettingsCmd::Language(want)))
+                );
+            }
+        }
         assert_eq!(UiCommand::parse("st-updates:0"), Some(UiCommand::Settings(SettingsCmd::Updates(false))));
         {
             use crate::update::page::UpdateCmd;
@@ -348,6 +357,13 @@ mod tests {
             "st-appearance:",
             "st-appearance:black",
             "st-appearance:dark:1",
+            "st-language",
+            "st-language:",
+            "st-language:de",
+            "st-language:TR",
+            "st-language:tr ",
+            "st-language:turkish",
+            "st-language:tr:1",
             "st-updates",
             "st-updates:",
             "st-updates:on",

@@ -73,7 +73,7 @@ const ui = {
     const zoom = t && Number.isInteger(t.zoom) ? t.zoom : 100;
     zoomBtn.hidden = zoom === 100;
     if (zoom !== 100) {
-      zoomLevel.textContent = zoom + "%";
+      zoomLevel.textContent = xbT("common.percent", { n: zoom });
       zoomBtn.title = xbT("strip.zoom.tip", { zoom });
       zoomBtn.setAttribute("aria-label", xbT("strip.zoom", { zoom }));
     }
