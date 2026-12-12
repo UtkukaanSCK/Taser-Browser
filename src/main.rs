@@ -167,8 +167,7 @@ fn make_window(
         builder = builder.with_window_icon(icon(16.0, scale)).with_taskbar_icon(icon(32.0, scale));
     }
     // Created hidden so the first frame already has the theme's background.
-    let window =
-        builder.with_visible(false).build(target).map_err(|e| wry::Error::Io(std::io::Error::other(e)))?;
+    let window = builder.with_visible(false).build(target).map_err(|e| wry::Error::Io(std::io::Error::other(e)))?;
     window.set_background_color(Some(app::background(window.theme())));
     window.set_visible(true);
     Ok((window, placement))

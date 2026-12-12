@@ -133,7 +133,12 @@ mod imp {
         Ok(())
     }
 
-    pub fn attach_popup_events(view: &WebView, win: WinId, generation: u32, proxy: &Proxy) -> windows::core::Result<()> {
+    pub fn attach_popup_events(
+        view: &WebView,
+        win: WinId,
+        generation: u32,
+        proxy: &Proxy,
+    ) -> windows::core::Result<()> {
         let closed = move |refocus| UserEvent::Ui(win, UiCommand::Ext(ExtCmd::PopupClosed { generation, refocus }));
         let controller = view.controller();
         let mut token = 0i64;

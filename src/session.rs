@@ -124,11 +124,7 @@ fn lenient_window<'de, D: serde::Deserializer<'de>>(d: D) -> Result<WindowState,
 fn lenient_others<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedWindow>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     let serde_json::Value::Array(list) = v else { return Ok(Vec::new()) };
-    Ok(list
-        .into_iter()
-        .take(MAX_WINDOWS - 1)
-        .filter_map(|w| serde_json::from_value(w).ok())
-        .collect())
+    Ok(list.into_iter().take(MAX_WINDOWS - 1).filter_map(|w| serde_json::from_value(w).ok()).collect())
 }
 
 /// A tab URL worth saving and safe to load again.
@@ -552,14 +548,19 @@ mod tests {
         assert_eq!(s.active, 1);
 
         // The active tab was dropped: the nearest kept one before it.
-        let mut s = Session { tabs: vec![tab("https://a/"), tab("https://b/"), tab("file:///x")], active: 2, ..Default::default() };
+        let mut s = Session {
+            tabs: vec![tab("https://a/"), tab("https://b/"), tab("file:///x")],
+            active: 2,
+            ..Default::default()
+        };
         s.sanitize();
         assert_eq!(s.active, 1);
         // ... or the first, if none before it; out-of-range indexes too.
         let mut s = Session { tabs: vec![tab("file:///x"), tab("https://b/")], active: 0, ..Default::default() };
         s.sanitize();
         assert_eq!(s.active, 0);
-        let mut s = Session { tabs: vec![tab("https://a/"), tab("https://b/")], active: usize::MAX, ..Default::default() };
+        let mut s =
+            Session { tabs: vec![tab("https://a/"), tab("https://b/")], active: usize::MAX, ..Default::default() };
         s.sanitize();
         assert_eq!(s.active, 1);
         let mut s = Session { tabs: vec![tab("file:///x")], active: 0, ..Default::default() };
@@ -579,7 +580,11 @@ mod tests {
         assert_eq!(s.tabs[0].title.chars().count(), MAX_TITLE);
         assert_eq!((s.tabs[0].zoom, s.tabs[1].zoom), (100, 150));
 
-        let mut s = Session { tabs: (0..MAX_TABS + 50).map(|i| tab(&format!("https://t{i}/"))).collect(), active: 520, ..Default::default() };
+        let mut s = Session {
+            tabs: (0..MAX_TABS + 50).map(|i| tab(&format!("https://t{i}/"))).collect(),
+            active: 520,
+            ..Default::default()
+        };
         s.sanitize();
         assert_eq!(s.tabs.len(), MAX_TABS);
         assert_eq!(s.active, MAX_TABS - 1);
@@ -608,7 +613,11 @@ mod tests {
     #[test]
     fn session_round_trips_through_the_store() {
         let dir = crate::store::tests::temp_dir("session");
-        let s = Session { tabs: vec![pin("https://a/"), SavedTab { zoom: 150, ..tab("https://b/") }], active: 1, ..Default::default() };
+        let s = Session {
+            tabs: vec![pin("https://a/"), SavedTab { zoom: 150, ..tab("https://b/") }],
+            active: 1,
+            ..Default::default()
+        };
         Store::<Session>::new(&dir).save_now(&s).unwrap();
         let text = std::fs::read_to_string(dir.join("session.json")).unwrap();
         assert!(text.starts_with(r#"{"v":1,"tabs":[{"url":"https://a/""#), "{text}");
@@ -772,7 +781,10 @@ mod tests {
         };
         Store::<Session>::new(&dir).save_now(&s).unwrap();
         let text = std::fs::read_to_string(dir.join("session.json")).unwrap();
-        assert!(text.starts_with(r#"{"v":1,"tabs":[{"url":"https://a/""#), "version and first window as before: {text}");
+        assert!(
+            text.starts_with(r#"{"v":1,"tabs":[{"url":"https://a/""#),
+            "version and first window as before: {text}"
+        );
         assert!(text.contains(r#""window":{"x":10,"y":20,"width":1200,"height":800,"maximized":true}"#), "{text}");
         assert!(text.contains(r#""others":[{"tabs":[{"url":"https://b/""#), "{text}");
         let l = Store::<Session>::new(&dir).load();
@@ -838,7 +850,7 @@ mod tests {
         s.sanitize();
         assert_eq!(s.others.len(), MAX_WINDOWS - 1);
         // ... and the entries beyond the cap are not even read.
-        let many = format!(r#"{{"tabs":[{{"url":"https://w/"}}]}},"#).repeat(MAX_WINDOWS + 30);
+        let many = r#"{"tabs":[{"url":"https://w/"}]},"#.repeat(MAX_WINDOWS + 30);
         let read: Session =
             serde_json::from_str(&format!(r#"{{"tabs":[],"others":[{}{{}}]}}"#, many)).expect("lenient");
         assert_eq!(read.others.len(), MAX_WINDOWS - 1);
@@ -867,7 +879,10 @@ mod tests {
             window: WindowState { x: 5, y: 5, width: 1_000_000, height: 700, maximized: false },
             others: vec![
                 saved_window(&["javascript:alert(1)", "about:blank"], 10),
-                SavedWindow { window: WindowState { x: i32::MAX, ..saved_window(&[], 0).window }, ..saved_window(&["https://b/"], 0) },
+                SavedWindow {
+                    window: WindowState { x: i32::MAX, ..saved_window(&[], 0).window },
+                    ..saved_window(&["https://b/"], 0)
+                },
                 SavedWindow { active: 9, ..saved_window(&["https://c/", "https://d/"], 30) },
             ],
             ..Default::default()

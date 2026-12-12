@@ -104,7 +104,9 @@ fn route(event: &UserEvent) -> Route {
     match event {
         UserEvent::Ui(win, _) | UserEvent::NoticeTimeout(win, _) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
-        UserEvent::Page(tab, _) | UserEvent::Policy(tab, _) | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
+        UserEvent::Page(tab, _) | UserEvent::Policy(tab, _) | UserEvent::OpenTab { opener: tab, .. } => {
+            Route::Tab(*tab)
+        }
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
         UserEvent::OpenFromOtherInstance(_)
         | UserEvent::ExtTimeout(_)

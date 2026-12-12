@@ -234,7 +234,7 @@ impl<W> Windows<W> {
     }
 
     /// The ids of the windows, the one focused last first.
-    #[cfg(any(test, feature = "selftest"))]
+    #[cfg(test)]
     pub fn by_focus(&self) -> &[WinId] {
         &self.focus
     }

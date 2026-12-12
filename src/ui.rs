@@ -257,9 +257,8 @@ pub fn build_overlay(
     bounds: Rect,
     background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
-    let builder = ui_builder(context, proxy, win, OVERLAY_URL, bounds, background, true)
-        .with_visible(false)
-        .with_focused(false);
+    let builder =
+        ui_builder(context, proxy, win, OVERLAY_URL, bounds, background, true).with_visible(false).with_focused(false);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
