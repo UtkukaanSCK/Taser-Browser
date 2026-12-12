@@ -63,7 +63,8 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
 
 ## Layout
 
-`src/app.rs` owns state and handles IPC; `src/native/` holds WebView2 calls
-`wry` does not expose; `ui/` is the strip (`index.html`) and overlay
+`src/app.rs` owns the state shared by all windows and handles IPC;
+`src/win.rs` holds one window's own state (`Win`) and the set of windows;
+`src/native/` holds WebView2 calls `wry` does not expose; `ui/` is the strip (`index.html`) and overlay
 (`overlay.html`); `docs/` has the spec pages, per-version design notes and
 manual checklists. The full file table is `docs/development.md` "Layout".
