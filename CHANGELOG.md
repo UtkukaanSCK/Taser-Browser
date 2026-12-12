@@ -19,7 +19,8 @@ version's section into its GitHub release.
 
 - The overlay pages (History, Bookmarks, Settings, Extensions, the site
   panel) work better with a screen reader and the keyboard. Each is a named
-  dialog and the page title says which one is open. Tab wraps inside a
+  dialog, and the overlay's page title is the name of what is open (these
+  panels, the menus, the suggestions, the questions, the update page). Tab wraps inside a
   panel instead of leaving it, which closed it. The History list takes ↓, ↑
   and Enter like the bookmark list. Questions are read with their buttons,
   an armed "Delete?" button says what it deletes, filtering is announced

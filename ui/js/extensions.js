@@ -90,8 +90,23 @@
     return b;
   }
 
-  function row(x) {
+  /** `was`: the row this one replaces, if any: what it already told stays quiet. */
+  function row(x, was) {
     const busy = x.state === "pending";
+    // The failures this row says, kept on the row (data-told): a failure is an
+    // alert only the first time it is on the row, not when the row is drawn
+    // again with the same text (a switch turned, a question backed out of).
+    const told = [];
+    let before = [];
+    try {
+      before = was ? JSON.parse(was.dataset.told || "[]") : [];
+    } catch {
+      before = [];
+    }
+    const alert = (p, text) => {
+      told.push(text);
+      if (!before.includes(text)) p.setAttribute("role", "alert");
+    };
     const li = el("li", "flex flex-col gap-3 border-b border-line px-4 py-3.5 outline-none last:border-b-0");
     li.dataset.id = x.id;
     li.tabIndex = -1;
@@ -140,19 +155,19 @@
       redraw();
     });
     actions.append(options, remove);
-    // A row is drawn again only when it changed (see `rows`), so these are
-    // told when they come, not at every redraw: a failure is an alert, work
-    // under way a status.
+    // A row is drawn again only when it changed (see `rows`): a new failure
+    // is an alert, work under way a status.
     if (STATES[x.state]) {
       const state = el("p", "ml-auto leading-snug " + (busy ? "text-muted" : "text-danger"), STATES[x.state]);
-      state.setAttribute("role", busy ? "status" : "alert");
+      if (busy) state.setAttribute("role", "status");
+      else alert(state, "state:" + x.state);
       actions.append(state);
     }
     li.append(actions);
 
     if (lastError && lastError.id === x.id) {
       const last = el("p", "pl-11 leading-snug text-danger", xbT("extensions.last-error", { message: lastError.message }));
-      last.setAttribute("role", "alert");
+      alert(last, "last:" + lastError.message);
       li.append(last);
     }
 
@@ -183,6 +198,7 @@
       ask.append(yes, no);
       li.append(ask);
     }
+    li.dataset.told = JSON.stringify(told);
     return li;
   }
 
@@ -230,10 +246,9 @@
     }
   }
 
-  // What each row on the page was drawn from, to tell a changed row from one
-  // that is the same: the same one stays as it is (its focus, and the alert
-  // it already gave), only a changed one is drawn again.
-  const drawn = new WeakMap();
+  // A row keeps what it was drawn from (data-sig), to tell a changed row from
+  // one that is the same: the same one stays as it is (its focus, and the
+  // alert it already gave), only a changed one is drawn again.
 
   function rows() {
     const old = new Map([...list.children].map((li) => [li.dataset.id, li]));
@@ -241,14 +256,14 @@
       const mine = lastError && lastError.id === x.id ? lastError.message : null;
       const sig = JSON.stringify([x, confirming === x.id, mine]);
       const was = old.get(x.id);
-      if (was && drawn.get(was) === sig) {
+      if (was && was.dataset.sig === sig) {
         // A switch pressed and refused is back as Rust has it.
         const sw = was.querySelector('[data-ctl="switch"]');
         if (sw && sw.checked !== x.enabled) sw.checked = x.enabled;
         return was;
       }
-      const li = row(x);
-      drawn.set(li, sig);
+      const li = row(x, was);
+      li.dataset.sig = sig;
       return li;
     });
   }

@@ -181,8 +181,9 @@
     say(more, xbT("history.more", { shown: items.length, total }));
     if (!keep) {
       search.focus();
-    } else if (!document.activeElement || document.activeElement === document.body) {
-      // The row it was on is gone: the one now in its place, else the search.
+    } else if (had >= 0 && (!document.activeElement || document.activeElement === document.body)) {
+      // The focus was on a row that is gone: the one now in its place, else
+      // the search. A focus that was elsewhere is left alone.
       const rows = openers();
       (rows[Math.min(had, rows.length - 1)] || search).focus();
     }
