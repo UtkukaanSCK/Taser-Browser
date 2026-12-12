@@ -597,6 +597,7 @@ impl App {
         self.hide_stale();
         crate::session::save_if_due(self);
         self.history.flush_if_due(std::time::Instant::now());
+        crate::downloads::tick(self);
         // However the load got merged (`HistoryLoaded`, or a flush that
         // polled first), a list or suggestions shown meanwhile lacked the file.
         let history_merged = self.history.take_merged();

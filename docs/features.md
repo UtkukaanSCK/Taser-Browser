@@ -262,7 +262,13 @@ appears once the session has had a download, and its tooltip says
 "downloading" while a download is running. A download you pause counts as not
 running, not as failed; once you resume it, it counts as running again. A
 download that completes ends as done; one that stops with an error, or that
-you cancel while it runs, ends as failed. Settings (search engine, startup,
+you cancel while it runs, ends as failed. When the connection drops, WebView2
+retries by itself, and a failed download can be resumed: each try is a new
+operation, but the download counts once, as running until it ends (a failure
+that is resumed stops counting as failed). A download that has received
+nothing for 30 seconds counts as not running until bytes arrive again, so a
+download that is dead, or whose server stays silent, does not keep the button
+showing "downloading". Settings (search engine, startup,
 home page, autofill, download folder, tracker blocking, the three privacy
 switches, clearing at quit, appearance, language, the update check) are saved on each
 change and take effect at once. The page groups them in cards under headings;
