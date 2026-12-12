@@ -567,19 +567,171 @@ mod tests {
             .collect()
     }
 
-    /// The keys written as `<call>"key"` in `text`, for each of `calls`.
-    fn called(text: &str, calls: &[&str]) -> Vec<String> {
+    /// Each `<call>"key"` in `text`: the key and the text right after its
+    /// closing quote.
+    fn call_sites<'t>(text: &'t str, call: &str) -> Vec<(&'t str, &'t str)> {
         let mut found = Vec::new();
-        for call in calls {
-            let mut rest = text;
-            while let Some(at) = rest.find(call) {
-                rest = &rest[at + call.len()..];
-                if let Some(end) = rest.find('"') {
-                    found.push(rest[..end].to_string());
-                }
+        let mut rest = text;
+        while let Some(at) = rest.find(call) {
+            rest = &rest[at + call.len()..];
+            if let Some(end) = rest.find('"') {
+                found.push((&rest[..end], &rest[end + 1..]));
             }
         }
         found
+    }
+
+    /// The keys written as `<call>"key"` in `text`, for each of `calls`.
+    fn called(text: &str, calls: &[&str]) -> Vec<String> {
+        calls.iter().flat_map(|call| call_sites(text, call)).map(|(key, _)| key.to_string()).collect()
+    }
+
+    /// `text` cut at its commas outside brackets and strings, up to the first
+    /// closing bracket it did not open (or its end), each part trimmed.
+    fn top_level(text: &str) -> Vec<&str> {
+        let (mut parts, mut start, mut depth) = (Vec::new(), 0, 0u32);
+        let (mut quote, mut escaped) = (None, false);
+        let mut end = text.len();
+        for (i, c) in text.char_indices() {
+            if let Some(q) = quote {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == q {
+                    quote = None;
+                }
+                continue;
+            }
+            match c {
+                '"' | '\'' | '`' => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' if depth == 0 => {
+                    end = i;
+                    break;
+                }
+                ')' | ']' | '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(text[start..i].trim());
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        parts.push(text[start..end].trim());
+        parts
+    }
+
+    /// The place names a call passes, from `rest`, the text right after its
+    /// key; `vars` is which argument after the key holds them. Rust passes
+    /// `&[("name", value), ...]`, a page script `{ name: value, shorthand }`.
+    /// None when they are not written out that way, so they cannot be read.
+    fn passed(rest: &str, vars: usize) -> Option<BTreeSet<String>> {
+        // The first part is what lies between the key and its comma: nothing.
+        let args = top_level(rest);
+        let Some(arg) = args.get(1 + vars) else {
+            return Some(BTreeSet::new());
+        };
+        let unquote = |s: &str| s.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+        let mut names = BTreeSet::new();
+        if let Some(list) = arg.strip_prefix("&[") {
+            for item in top_level(list).into_iter().filter(|i| !i.is_empty()) {
+                let pair = top_level(item.strip_prefix('(')?);
+                names.insert(unquote(pair.first()?));
+            }
+            return Some(names);
+        }
+        for item in top_level(arg.strip_prefix('{')?).into_iter().filter(|i| !i.is_empty()) {
+            if item.starts_with("...") {
+                return None;
+            }
+            names.insert(unquote(item.split_once(':').map_or(item, |(name, _)| name)));
+        }
+        Some(names)
+    }
+
+    /// What is wrong with a call of `key` that passes `given`: a place of its
+    /// English text left unfilled (it would show as `{name}`) or a name its
+    /// text has no place for. A count passes `n` on its own and may leave it
+    /// out of a form ("one more site").
+    fn place_mismatch(en: &Table, key: &str, count: bool, given: &BTreeSet<String>) -> Option<String> {
+        let forms: Vec<String> =
+            if count { vec![format!("{key}.one"), format!("{key}.other")] } else { vec![key.into()] };
+        let mut wrong = Vec::new();
+        for form in forms {
+            let text = en.get(&form)?;
+            let have = places(text);
+            let unfilled: Vec<&String> = have.iter().filter(|p| !given.contains(*p) && !(count && *p == "n")).collect();
+            let unused: Vec<&String> = given.iter().filter(|g| !have.contains(*g)).collect();
+            if !unfilled.is_empty() || !unused.is_empty() {
+                wrong.push(format!("{form}: text has {have:?}, call passes {given:?}"));
+            }
+        }
+        (!wrong.is_empty()).then(|| wrong.join("; "))
+    }
+
+    #[test]
+    fn every_call_passes_exactly_the_places_its_english_text_has() {
+        // (call, a count, which argument after the key holds the places)
+        const RUST: &[(&str, bool, usize)] =
+            &[("i18n::t(\"", false, 0), ("i18n::tf(\"", false, 0), ("i18n::plural(\"", true, 1)];
+        const JS: &[(&str, bool, usize)] =
+            &[("xbT(\"", false, 0), ("xbT.nodes(\"", false, 0), ("xbT.plural(\"", true, 1)];
+        // Texts read whole by `i18n::t` on purpose, places and all.
+        const READ_WHOLE: &[&str] = &[
+            // `page_tools::notice_parts` cuts it at `{site}` to set the site in bold.
+            "fullscreen.page",
+        ];
+        let en = table(Language::DEFAULT);
+        let mut bad = Vec::new();
+        let mut checked = 0;
+        for (name, text) in &sources() {
+            let calls = if name.ends_with(".rs") {
+                RUST
+            } else if name.ends_with(".js") {
+                JS
+            } else {
+                continue;
+            };
+            for &(call, count, vars) in calls {
+                for (key, rest) in call_sites(text, call) {
+                    if call == "i18n::t(\"" && READ_WHOLE.contains(&key) {
+                        continue;
+                    }
+                    let Some(given) = passed(rest, vars) else {
+                        bad.push(format!("{name}: {key}: places not written out, so not checked"));
+                        continue;
+                    };
+                    checked += 1;
+                    if let Some(wrong) = place_mismatch(en, key, count, &given) {
+                        bad.push(format!("{name}: {wrong}"));
+                    }
+                }
+            }
+        }
+        assert_eq!(bad, Vec::<String>::new());
+        assert!(checked > 100, "only {checked} calls found: the call patterns no longer match the sources");
+
+        // The reading itself.
+        let names = |rest: &str, vars| passed(rest, vars).map(|s| s.into_iter().collect::<Vec<_>>());
+        assert_eq!(names(r#", &[("list", &list), ("n", &f(a, b))]);"#, 0), Some(vec!["list".into(), "n".into()]));
+        assert_eq!(names(r#", n as u64, &[("list", &list)])"#, 1), Some(vec!["list".into()]));
+        assert_eq!(names(r#", { name: name || url, version, "x-y": f(a, { b: 1 }) }); z(1, 2)"#, 0).unwrap().len(), 3);
+        assert_eq!(names(r#", { a: ")", b: '}' })"#, 0).unwrap().len(), 2, "brackets in strings");
+        assert_eq!(names(r#", n)"#, 1), Some(vec![]), "a count with no places");
+        assert_eq!(names(r#");"#, 0), Some(vec![]));
+        assert_eq!(names(r#", vars)"#, 0), None);
+        assert_eq!(names(r#", { ...vars })"#, 0), None);
+        // And the comparison: a place renamed, one too many, `n` of a count.
+        let en = table_of(&[("a", "{reason}"), ("c.one", "one more"), ("c.other", "{n} more {x}")]);
+        let set = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
+        assert_eq!(place_mismatch(&en, "a", false, &set(&["reason"])), None);
+        assert!(place_mismatch(&en, "a", false, &set(&["detail"])).is_some());
+        assert!(place_mismatch(&en, "a", false, &set(&["reason", "x"])).is_some());
+        assert!(place_mismatch(&en, "a", false, &set(&[])).is_some());
+        assert!(place_mismatch(&en, "c", true, &set(&["x"])).is_some(), "x not in the .one form");
+        let en = table_of(&[("c.one", "one more {x}"), ("c.other", "{n} more {x}")]);
+        assert_eq!(place_mismatch(&en, "c", true, &set(&["x"])), None);
     }
 
     /// The keys a source asks for: (one text each, the base of a count).
