@@ -1,0 +1,100 @@
+{
+  "meta.lang": "tr",
+
+  "app.title": "Taser Kurulumu",
+
+  "button.back": "Geri",
+  "button.cancel": "İptal",
+  "button.close": "Kapat",
+  "button.finish": "Bitir",
+  "button.install": "Yükle",
+  "button.next": "İleri",
+  "button.update": "Güncelle",
+
+  "step.of": "Adım {step} / {steps}",
+
+  "welcome.title": "Taser kurulumuna hoş geldiniz",
+  "welcome.title-update": "Taser güncellemesi",
+  "welcome.text": "Hafif ve hızlı bir web tarayıcısı. Birkaç soruyu yanıtlayın, Taser kullanıma hazır olsun. Yönetici hakları gerekmez.",
+  "welcome.text-update": "Taser zaten yüklü. Kurulum onu {version} sürümüne günceller; yer imleriniz, geçmişiniz ve ayarlarınız korunur.",
+  "welcome.later": "Her yanıtı daha sonra Taser ayarlarından değiştirebilirsiniz.",
+  "welcome.folder": "Yükleme klasörü",
+
+  "engine.title": "Taser hangi arama motorunu kullansın?",
+  "engine.legend": "Arama motoru",
+  "engine.hint": "Adres çubuğuna yazdığınız ve web adresi olmayan metinler için kullanılır.",
+
+  "look.title": "Taser nasıl başlasın ve nasıl görünsün?",
+  "startup.legend": "Başlangıçta",
+  "startup.last": "Son oturumu aç",
+  "startup.blank": "Boş bir sekme aç",
+  "startup.home": "Taser şu anda ana sayfanızı açıyor. Bunu değiştirmek için buradan birini seçin.",
+  "appearance.legend": "Görünüm",
+  "appearance.system": "Windows ile aynı",
+  "appearance.light": "Açık",
+  "appearance.dark": "Koyu",
+  "appearance.hint": "Koyu görünümü destekleyen siteler de bunu izler.",
+
+  "privacy.title": "Taser izleyicileri ne kadar engellesin?",
+  "tracking.legend": "İzleyici engelleme",
+  "tracking.basic": "Temel: yalnızca zararlı izleyiciler",
+  "tracking.balanced": "Dengeli (önerilen)",
+  "tracking.strict": "Sıkı: çoğu izleyici",
+  "tracking.off": "Kapalı: yalnızca uzantılar engeller",
+  "tracking.hint": "Bazı siteler Sıkı düzeyde düzgün çalışmayabilir.",
+
+  "shortcuts.title": "Taser nerede görünsün?",
+  "shortcuts.desktop": "Masaüstünde kısayol",
+  "shortcuts.start-menu": "Başlat menüsünde kısayol",
+  "shortcuts.register": "Windows'taki tarayıcılar arasında listelensin",
+  "shortcuts.register-hint": "Böylece Ayarlar'da varsayılan tarayıcınız olarak seçebilirsiniz.",
+
+  "installing.title": "Taser yükleniyor…",
+  "installing.title-update": "Taser güncelleniyor…",
+  "installing.step.files": "Dosyalar kopyalanıyor",
+  "installing.step.settings": "Seçimleriniz kaydediliyor",
+  "installing.step.shortcuts": "Kısayollar ekleniyor",
+  "installing.step.windows": "Windows'a kaydediliyor",
+  "installing.step.done": "Bitti",
+
+  "done.title": "Taser hazır",
+  "done.title-update": "Taser güncel",
+  "done.launch": "Taser şimdi başlatılsın",
+  "done.default-hint": "Windows, varsayılan tarayıcıyı yalnızca sizin değiştirmenize izin verir.",
+  "done.default-button": "Varsayılan tarayıcı yap…",
+
+  "note.settings-kept": "Ayar dosyanıza dokunulmadı, bu yüzden bu yanıtlar kaydedilmedi ({detail}).",
+  "note.settings-failed": "Ayar dosyanız kaydedilemedi, bu yüzden bu yanıtlar saklanmadı ({detail}).",
+  "note.shortcut": "Bir kısayol oluşturulamadı ya da kaldırılamadı ({detail}).",
+  "note.reason.unreadable": "okunamadı",
+  "note.reason.newer": "daha yeni bir Taser sürümünden",
+  "note.reason.too-large": "çok büyük",
+  "note.no-detail": "ayrıntı yok",
+
+  "failed.title": "Taser yüklenemedi",
+  "failed.running": "Taser açık. Tüm Taser pencerelerini kapatıp yeniden deneyin.",
+  "failed.damaged": "Bu kurulum dosyası bozuk. Yeniden indirin.",
+  "failed.files": "Bir dosya yazılamadı. Diskin dolu olmadığından emin olun, sonra yeniden deneyin.",
+  "failed.registry": "Windows, Taser ayarlarını kaydedemedi. Yeniden deneyin; sorun sürerse önce Windows'u yeniden başlatın.",
+
+  "error.no-app-data": "Taser Kurulumu yerel uygulama verileri klasörünüzü (%LOCALAPPDATA%) bulamıyor.",
+  "error.already-running": "Taser Kurulumu zaten çalışıyor.",
+  "error.window": "Taser Kurulumu penceresini açamadı.\n\n{reason}",
+
+  "runtime.missing": "Taser Kurulumu bu bilgisayarda WebView2 Runtime bulamadı.",
+  "runtime.unusable": "Taser Kurulumu sayfalarını gösteremedi: WebView2 Runtime eksik olabilir ya da çalışmıyor olabilir.\n\n{reason}",
+  "runtime.offer": "{why}\n\nTaser için Microsoft Edge WebView2 Runtime gerekir. Windows 11'de yüklü gelir; Windows 10'da Microsoft'tan ücretsiz indirilebilir (yaklaşık 2 MB, Microsoft imzalı).\n\nMicrosoft'un indirme sayfası tarayıcınızda açılsın mı? İndirilen dosyayı çalıştırın, sonra Taser Kurulumunu yeniden çalıştırın.",
+  "runtime.link-failed": "Windows bağlantıyı açamadı. Bağlantıyı bir tarayıcıya kopyalayın (Ctrl+C bu iletiyi kopyalar):\n\n{link}",
+
+  "removal.running": "Taser açık. Kapatın, sonra yeniden kaldırmayı deneyin.",
+  "removal.confirm": "Taser bu bilgisayardan kaldırılsın mı?",
+  "removal.delete-data": "Taser verileriniz de silinsin mi: yer imleri, geçmiş, kayıtlı oturumlar ve ayarlar?\n\nDaha sonraki bir yükleme için saklamak isterseniz Hayır'ı seçin.",
+  "removal.done": "Taser kaldırıldı.",
+  "removal.left": "Taser kaldırıldı, ancak bazı parçaları kaldırılamadı:\n\n{list}",
+  "removal.left-registry": "kayıt defteri: {reason}",
+  "removal.left-not-profile": "{path}: bir Taser profil klasörü değil, olduğu gibi bırakıldı",
+
+  "shortcut.tip": "Taser ile web'de gezinin",
+  "registry.description": "Hafif ve hızlı bir web tarayıcısı",
+  "registry.url-handler": "Taser web adresi"
+}

@@ -11,15 +11,20 @@ version's section into its GitHub release.
   (the default: Turkish when Windows is shown in Turkish, English
   otherwise), English or Türkçe, and the choice applies at once: the strip,
   the menus, the settings, the error pages, the new tab page, the file
-  dialogs and the messages change language without a restart. Product names,
-  log lines and Setup stay as they are; an error page already open changes
-  when you reload it.
+  dialogs and the messages change language without a restart. Product names
+  and log lines stay as they are; an error page already open changes when
+  you reload it.
+- Setup speaks Turkish too. An update or an uninstall uses the language
+  chosen in Taser; a first install, or "Same as Windows", uses the Windows
+  display language: Turkish when Windows is shown in Turkish, English
+  otherwise. The shortcut's tooltip and the descriptions Setup writes into
+  Windows follow the same language.
 
 ### Changed
 
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and
   Default apps descriptions it writes) in a string table of its own, as the
-  browser does. It still shows English only; nothing you see changes.
+  browser does.
 
 ### Fixed
 

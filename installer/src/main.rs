@@ -49,6 +49,9 @@ fn main() {
 }
 
 fn run() -> i32 {
+    // Before any text is shown or written: the language Taser was set to,
+    // else Windows'.
+    i18n::choose(store::data_dir().map(|d| d.join("settings.json")).as_deref());
     let uninstaller = std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.eq_ignore_ascii_case(paths::UNINSTALLER)))

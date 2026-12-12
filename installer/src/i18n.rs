@@ -1,8 +1,9 @@
 //! The text Setup shows: one table per language, English the default. This is
 //! a small copy of Taser's `src/i18n.rs` (same table format, `{name}` places,
 //! `{{key}}` page syntax, English fallback and page script; it leaves out the
-//! plural form, and the language in use is not switchable), kept apart so the
-//! two crates share no code. The tests below mirror the browser's.
+//! plural form, and the language in use is chosen once per run, by
+//! [`choose`], never switched), kept apart so the two crates share no code.
+//! The tests below mirror the browser's.
 //!
 //! A table is a flat JSON object of `key -> text` (`src/i18n/<language>.json`,
 //! embedded with `include_str!`). Keys are lower-case words joined by `.` and
@@ -25,25 +26,35 @@
 //! messages that follow a text (`{detail}`, `{reason}`), the exe's version
 //! resource (`build.rs`), and product names (DuckDuckGo, Google, Bing, Taser).
 //!
+//! The texts Setup writes into Windows (the shortcut's tooltip, the
+//! description in Default apps, the URL handler's name) are in the language
+//! of the run that wrote them. Uninstall finds those by their key and file
+//! paths, never by their text, so a later run in another language still
+//! removes them.
+//!
 //! Adding a language: put `<language>.json` next to `en.json`, add a
 //! [`Language`] variant (the compiler then shows the matches to extend), and
-//! make [`current`] choose it.
+//! make [`Language::from_setting`] and [`Language::from_windows`] know it.
 
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::OnceLock;
 
+/// `LANG_TURKISH`, a primary language of a Windows language id.
+const LANG_TURKISH: u16 = 0x1F;
+
 /// A language Setup can be shown in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
     English,
+    Turkish,
 }
 
 impl Language {
     /// Every language, English first.
     #[cfg_attr(not(test), allow(dead_code))]
-    pub const ALL: &'static [Language] = &[Language::English];
+    pub const ALL: &'static [Language] = &[Language::English, Language::Turkish];
 
     /// The language whose table is complete and fills any gap.
     pub const DEFAULT: Language = Language::English;
@@ -52,30 +63,73 @@ impl Language {
     fn source(self) -> &'static str {
         match self {
             Language::English => include_str!("i18n/en.json"),
+            Language::Turkish => include_str!("i18n/tr.json"),
+        }
+    }
+
+    /// The language of a Windows language id (`GetUserDefaultUILanguage`): by
+    /// its primary language, whatever the region, and English for a language
+    /// there is no table for. The same as Taser's `Language::from_windows`.
+    pub fn from_windows(id: u16) -> Language {
+        match id & 0x3FF {
+            LANG_TURKISH => Language::Turkish,
+            _ => Language::English,
+        }
+    }
+
+    /// The language a `language` value of Taser's settings.json names, if it
+    /// names one (`en`, `tr`; not `system`).
+    fn from_setting(value: &str) -> Option<Language> {
+        match value {
+            "en" => Some(Language::English),
+            "tr" => Some(Language::Turkish),
+            _ => None,
         }
     }
 }
 
-/// The language in use: the one place that chooses. English until a second
-/// table exists.
-///
-/// Taser has a `language` setting now (`settings::LanguageChoice`: `system`,
-/// `en` or `tr` in `settings.json`), but Setup does not read it yet, so this
-/// is English whatever the setting says. Setup has no settings of its own, so
-/// once it has a second table it should choose, in this order:
-/// 1. the `language` value of an existing profile's `settings.json` when it is
-///    `en` or `tr` (an update or an uninstall then speaks the language the
-///    user chose in Taser; `choices.rs` already reads that file leniently and
-///    size-capped, and the lookup would ask it for that one key);
-/// 2. else (`system`, no file, an unreadable file or an unknown value) the
-///    Windows display language, as Taser does for `system`:
-///    `GetUserDefaultUILanguage`, matched to a table by its primary language;
-/// 3. else [`Language::DEFAULT`].
-///
-/// The answer must stay the same for the whole run, so a wizard never changes
-/// language halfway.
+static CURRENT: OnceLock<Language> = OnceLock::new();
+
+/// The language in use: the one [`choose`] picked at the start of the run,
+/// else (nothing chose, as in the unit tests) [`Language::DEFAULT`]. It stays
+/// the same for the whole run, so a wizard never changes language halfway.
 pub fn current() -> Language {
-    Language::DEFAULT
+    CURRENT.get().copied().unwrap_or(Language::DEFAULT)
+}
+
+/// The language for Taser's `language` setting (None: no profile, no file, an
+/// unreadable one or no such value) and the Windows display language id, in
+/// this order, so an update or an uninstall speaks the language the user chose
+/// in Taser:
+/// 1. the setting, when it is `en` or `tr`;
+/// 2. else (`system`, or anything else) the Windows display language, matched
+///    to a table by its primary language, as Taser does for `system`;
+/// 3. else [`Language::DEFAULT`] (in [`Language::from_windows`]).
+fn language_for(setting: Option<&str>, windows: u16) -> Language {
+    setting.and_then(Language::from_setting).unwrap_or_else(|| Language::from_windows(windows))
+}
+
+/// Picks the language of this run, before Setup shows or writes any text:
+/// `settings` is the profile's settings.json, read only (Setup never writes
+/// the language), leniently and size-capped (`choices::settings_text`). A
+/// second call changes nothing.
+pub fn choose(settings: Option<&std::path::Path>) {
+    let setting = crate::choices::settings_text(settings, "language");
+    let _ = CURRENT.set(language_for(setting.as_deref(), windows_language()));
+}
+
+/// The Windows display language id. A self-test build says English, as
+/// Taser's does (`settings::WINDOWS_LANGUAGE`): the runner's own language must
+/// not change a result.
+fn windows_language() -> u16 {
+    #[cfg(feature = "selftest")]
+    {
+        0x0409
+    }
+    #[cfg(not(feature = "selftest"))]
+    {
+        crate::system::ui_language()
+    }
 }
 
 type Table = HashMap<String, String>;
@@ -124,8 +178,10 @@ fn load(lang: Language) -> Table {
 
 fn table(lang: Language) -> &'static Table {
     static ENGLISH: OnceLock<Table> = OnceLock::new();
+    static TURKISH: OnceLock<Table> = OnceLock::new();
     match lang {
         Language::English => ENGLISH.get_or_init(|| load(Language::English)),
+        Language::Turkish => TURKISH.get_or_init(|| load(Language::Turkish)),
     }
 }
 
@@ -347,7 +403,7 @@ mod tests {
     #[test]
     fn a_table_that_is_english_in_disguise_is_found() {
         // Texts a translation may keep as they are (a name that is the same in
-        // both languages); none yet.
+        // both languages); none so far.
         const SAME: &[&str] = &[];
         let en = table(Language::DEFAULT);
         for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
@@ -370,8 +426,55 @@ mod tests {
         assert_eq!(pick(&other, &en, "c"), None);
     }
 
+    /// The text of `key` in `lang`'s own table.
+    fn text_in(lang: Language, key: &str) -> Option<&'static str> {
+        table(lang).get(key).map(String::as_str)
+    }
+
+    #[test]
+    fn windows_language_ids_pick_a_table_by_primary_language() {
+        assert_eq!(Language::from_windows(0x041F), Language::Turkish, "tr-TR");
+        assert_eq!(Language::from_windows(0x001F), Language::Turkish, "neutral Turkish");
+        assert_eq!(Language::from_windows(0x0409), Language::English, "en-US");
+        assert_eq!(Language::from_windows(0x0809), Language::English, "en-GB");
+        assert_eq!(Language::from_windows(0x0407), Language::English, "de-DE has no table");
+        assert_eq!(Language::from_windows(0x042C), Language::English, "Azerbaijani is not Turkish");
+        assert_eq!(Language::from_windows(0x0442), Language::English, "Turkmen is not Turkish");
+        assert_eq!(Language::from_windows(0), Language::English);
+        assert_eq!(Language::from_windows(u16::MAX), Language::English);
+    }
+
+    #[test]
+    fn taser_s_language_setting_comes_before_windows() {
+        const EN_US: u16 = 0x0409;
+        const TR_TR: u16 = 0x041F;
+        assert_eq!(language_for(Some("tr"), EN_US), Language::Turkish);
+        assert_eq!(language_for(Some("en"), TR_TR), Language::English);
+        assert_eq!(language_for(Some("system"), TR_TR), Language::Turkish, "system: as Windows");
+        assert_eq!(language_for(Some("system"), EN_US), Language::English);
+        assert_eq!(language_for(None, TR_TR), Language::Turkish, "no setting");
+        assert_eq!(language_for(None, 0x0407), Language::English, "no table for German");
+        for odd in ["TR", "tr-TR", "de", "", " tr"] {
+            assert_eq!(language_for(Some(odd), TR_TR), Language::Turkish, "{odd:?}: as Windows");
+            assert_eq!(language_for(Some(odd), EN_US), Language::English, "{odd:?}: as Windows");
+        }
+    }
+
+    #[test]
+    fn each_table_says_its_language() {
+        assert_eq!(text_in(Language::English, "meta.lang"), Some("en"));
+        assert_eq!(text_in(Language::Turkish, "meta.lang"), Some("tr"));
+        assert_eq!(text_in(Language::Turkish, "app.title"), Some("Taser Kurulumu"));
+        assert_eq!(text_in(Language::Turkish, "button.cancel"), Some("İptal"));
+        assert_eq!(
+            fill(text_in(Language::Turkish, "step.of").unwrap(), &[("step", "2"), ("steps", "5")]),
+            "Adım 2 / 5"
+        );
+    }
+
     #[test]
     fn english_is_what_setup_shows() {
+        // Nothing called `choose`, so the default.
         assert_eq!(current(), Language::English);
         assert_eq!(t("app.title"), "Taser Setup");
         assert_eq!(t("no.such.key"), "no.such.key", "a key in no table answers as itself");
