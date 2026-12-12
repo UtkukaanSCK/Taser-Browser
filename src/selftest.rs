@@ -5180,10 +5180,11 @@ fn run(app: &mut App, n: u32) {
                 "(() => {{ const t = document.querySelector('[data-id=\"{opener}\"]'), m = getComputedStyle(t.querySelector('.tab-body'), '::after'); \
                  return [`w=${{t.getBoundingClientRect().width}}`, `sel=${{t.getAttribute('aria-selected')}}`, \
                  `speaker=${{getComputedStyle(t.querySelector('.audio')).display}}`, `content=${{m.content}}`, `display=${{m.display}}`, \
-                 `mw=${{parseFloat(m.width)}}`, `mh=${{parseFloat(m.height)}}`, `bg=${{m.backgroundColor}}`, \
+                 `mw=${{parseFloat(m.width)}}`, `mh=${{parseFloat(m.height)}}`, `bg=${{m.backgroundColor}}`, `bw=${{parseFloat(m.borderTopWidth)}}`, \
                  `title=${{t.title}}`, `label=${{t.getAttribute('aria-label')}}`].join(';'); }})()"
             );
-            // Marked: the dot is generated, shown and sized, and the name says so.
+            // Marked: the dot is generated, shown and sized (filled, or a ring
+            // while muted, as this tab is), and the name says so.
             let marked = |r: &str| {
                 num(r, "w") < 52.0
                     && field(r, "speaker") == "none"
@@ -5191,7 +5192,7 @@ fn run(app: &mut App, n: u32) {
                     && field(r, "display") != "none"
                     && num(r, "mw") >= 4.0
                     && num(r, "mh") >= 4.0
-                    && !field(r, "bg").contains("rgba(0, 0, 0, 0)")
+                    && (!field(r, "bg").contains("rgba(0, 0, 0, 0)") || num(r, "bw") >= 1.0)
                     && field(r, "title").contains("(playing audio")
                     && field(r, "label").contains("(playing audio")
             };
@@ -10258,7 +10259,7 @@ fn run(app: &mut App, n: u32) {
                 "tab-search-down-announces-the-tab",
                 "document.getElementById('suggest-status').textContent",
                 |r| {
-                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com", &r);
+                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com, 1 of 1", &r);
                 },
             );
             address_key(app, "Enter");
