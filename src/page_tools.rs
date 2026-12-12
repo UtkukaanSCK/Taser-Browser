@@ -227,7 +227,7 @@ pub fn on_command(app: &mut App, cmd: PageCmd) {
         PageCmd::ZoomReset(id) => {
             set_zoom(app, id, 1.0);
             // The click took focus into the strip; the page gets its keys back.
-            if app.tabs.active() == Some(id)
+            if app.win().tabs.active() == Some(id)
                 && let Some(v) = app.view(id)
             {
                 let _ = v.focus();
@@ -237,7 +237,7 @@ pub fn on_command(app: &mut App, cmd: PageCmd) {
 }
 
 pub fn on_key(app: &mut App, key: PageKey) {
-    let active = app.tabs.active();
+    let active = app.win().tabs.active();
     match key {
         PageKey::ZoomIn | PageKey::ZoomOut => {
             let Some(id) = active else { return };
@@ -252,10 +252,10 @@ pub fn on_key(app: &mut App, key: PageKey) {
             }
         }
         PageKey::ToggleFullscreen => {
-            if app.fullscreen.on() {
+            if app.win().fullscreen.on() {
                 leave_fullscreen(app);
             } else {
-                app.fullscreen.window = true;
+                app.win_mut().fullscreen.window = true;
                 apply(app);
                 show_notice(app, false);
             }
@@ -277,7 +277,7 @@ pub fn set_zoom(app: &mut App, id: TabId, factor: f64) {
 /// Tab `id`'s zoom factor is now `factor` (set here, or reported by WebView2).
 pub fn on_zoom(app: &mut App, id: TabId, factor: f64) {
     let percent = zoom_percent(factor);
-    if let Some(t) = app.tabs.get_mut(id)
+    if let Some(t) = app.win_mut().tabs.get_mut(id)
         && t.zoom != percent
     {
         t.zoom = percent;
@@ -290,16 +290,16 @@ pub fn on_page_fullscreen(app: &mut App, id: TabId, on: bool) {
     if on {
         // Only the tab on screen may take the screen; a background tab that
         // got there anyway (a request racing a tab switch) is asked to leave.
-        if app.tabs.active() != Some(id) {
+        if app.win().tabs.active() != Some(id) {
             exit_page(app, id);
             return;
         }
-        app.fullscreen.page = Some(id);
+        app.win_mut().fullscreen.page = Some(id);
         apply(app);
         show_notice(app, true);
         return;
     }
-    if app.fullscreen.drop_page(id) {
+    if app.win_mut().fullscreen.drop_page(id) {
         hide_notice(app);
         apply(app);
     }
@@ -307,7 +307,7 @@ pub fn on_page_fullscreen(app: &mut App, id: TabId, on: bool) {
 
 /// Tab `id`'s content process died or hung: it no longer holds the screen.
 pub fn on_page_failed(app: &mut App, id: TabId) {
-    if app.fullscreen.drop_page(id) {
+    if app.win_mut().fullscreen.drop_page(id) {
         exit_page(app, id);
         hide_notice(app);
         apply(app);
@@ -318,11 +318,11 @@ pub fn on_page_failed(app: &mut App, id: TabId) {
 /// page's fullscreen belongs to its tab: it ends with the switch. F11
 /// fullscreen stays.
 pub fn on_switch(app: &mut App, next: Option<TabId>) {
-    if let Some(page) = app.fullscreen.page
+    if let Some(page) = app.win().fullscreen.page
         && Some(page) != next
     {
         exit_page(app, page);
-        app.fullscreen.page = None;
+        app.win_mut().fullscreen.page = None;
         hide_notice(app);
         apply(app);
     }
@@ -331,10 +331,10 @@ pub fn on_switch(app: &mut App, next: Option<TabId>) {
 /// F11 or Esc while fullscreen for either reason, or anything that needs the
 /// strip (Ctrl+T, Ctrl+L): back to the normal window.
 pub fn leave_fullscreen(app: &mut App) {
-    if let Some(page) = app.fullscreen.page.take() {
+    if let Some(page) = app.win_mut().fullscreen.page.take() {
         exit_page(app, page);
     }
-    app.fullscreen.window = false;
+    app.win_mut().fullscreen.window = false;
     apply(app);
 }
 
@@ -350,20 +350,20 @@ fn exit_page(app: &App, id: TabId) {
 
 /// Puts the window, the strip and the page bounds in line with `fullscreen`.
 fn apply(app: &mut App) {
-    let on = app.fullscreen.on();
+    let on = app.win().fullscreen.on();
     ESC_EXITS.set(on);
     if !on {
         hide_notice(app);
     }
-    if on != app.window.fullscreen().is_some() {
+    if on != app.win().window.fullscreen().is_some() {
         // tao keeps the window's placement (size, position, maximized) while
         // fullscreen and puts it back on the way out.
         if on {
-            let _ = app.ui.set_visible(false);
-            app.window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+            let _ = app.win().ui.set_visible(false);
+            app.win().window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
         } else {
-            app.window.set_fullscreen(None);
-            let _ = app.ui.set_visible(true);
+            app.win().window.set_fullscreen(None);
+            let _ = app.win().ui.set_visible(true);
         }
         // The strip may have had keyboard focus; it is hidden now (or
         // back, but the page is what the user was looking at).
@@ -374,7 +374,7 @@ fn apply(app: &mut App) {
 }
 
 fn focus_page(app: &App) {
-    if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+    if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
         let _ = v.focus();
     }
 }
@@ -383,10 +383,10 @@ fn focus_page(app: &App) {
 /// a band over the top centre of the page, above it in z-order. The page
 /// keeps keyboard focus; clicks on the band go to the band, not the page.
 fn show_notice(app: &mut App, page: bool) {
-    if !app.fullscreen.on() {
+    if !app.win().fullscreen.on() {
         return;
     }
-    let host = app.tabs.active().and_then(|id| app.tabs.get(id)).and_then(|t| notice_host(&t.url));
+    let host = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).and_then(|t| notice_host(&t.url));
     let (site, rest) = notice_parts(page, host.as_deref());
     let mut js = String::from("xb.notice(");
     match &site {
@@ -396,14 +396,14 @@ fn show_notice(app: &mut App, page: bool) {
     js.push(',');
     crate::tabs::push_json_str(&mut js, &rest);
     js.push(')');
-    let _ = app.ui.evaluate_script(&js);
-    app.fullscreen.notice = true;
-    app.fullscreen.notice_gen = app.fullscreen.notice_gen.wrapping_add(1);
+    let _ = app.win().ui.evaluate_script(&js);
+    app.win_mut().fullscreen.notice = true;
+    app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     app.layout();
-    native::raise(&app.ui);
-    let _ = app.ui.set_visible(true);
+    native::raise(&app.win().ui);
+    let _ = app.win().ui.set_visible(true);
     focus_page(app);
-    let generation = app.fullscreen.notice_gen;
+    let generation = app.win().fullscreen.notice_gen;
     let proxy = app.proxy().clone();
     std::thread::spawn(move || {
         std::thread::sleep(NOTICE_TIME);
@@ -413,23 +413,23 @@ fn show_notice(app: &mut App, page: bool) {
 
 /// The timer of notice `generation` ran out.
 pub fn on_notice_timeout(app: &mut App, generation: u32) {
-    if generation == app.fullscreen.notice_gen {
+    if generation == app.win().fullscreen.notice_gen {
         hide_notice(app);
     }
 }
 
 /// Takes the notice down (the strip stays hidden while fullscreen).
 fn hide_notice(app: &mut App) {
-    if !app.fullscreen.notice {
+    if !app.win().fullscreen.notice {
         return;
     }
-    app.fullscreen.notice = false;
-    app.fullscreen.notice_gen = app.fullscreen.notice_gen.wrapping_add(1);
-    let on = app.fullscreen.on();
+    app.win_mut().fullscreen.notice = false;
+    app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
+    let on = app.win().fullscreen.on();
     if on {
-        let _ = app.ui.set_visible(false);
+        let _ = app.win().ui.set_visible(false);
     }
-    let _ = app.ui.evaluate_script("xb.notice(null)");
+    let _ = app.win().ui.evaluate_script("xb.notice(null)");
     app.layout();
     if on {
         // A click on the band gave the UI webview the keyboard; hiding it

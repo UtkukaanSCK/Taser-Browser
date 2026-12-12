@@ -880,8 +880,8 @@ fn drive(proxy: &Proxy, n: u32) -> bool {
 
 fn capture(app: &App, name: &str) {
     let path = dir().join(format!("{name}.png"));
-    let _ = crate::native::capture_png(&app.ui, &dir().join(format!("{name}-ui.png")));
-    if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+    let _ = crate::native::capture_png(&app.win().ui, &dir().join(format!("{name}-ui.png")));
+    if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
         let _ = crate::native::capture_png(v, &path);
     }
 }
@@ -897,41 +897,41 @@ fn visible(v: &wry::WebView) -> bool {
 /// Takes tab `id`'s webview away (hidden first, as `close_tab` does), leaving
 /// the tab as one whose webview could not be made.
 fn drop_view(app: &mut App, id: TabId) {
-    if let Some(i) = app.views.iter().position(|(v, _)| *v == id) {
-        let (_, view) = app.views.remove(i);
+    if let Some(i) = app.win().views.iter().position(|(v, _)| *v == id) {
+        let (_, view) = app.win_mut().views.remove(i);
         let _ = view.set_visible(false);
         drop(view);
     }
 }
 
 fn active_url(app: &App) -> String {
-    app.tabs.active().and_then(|id| app.tabs.get(id)).map(|t| t.url.clone()).unwrap_or_default()
+    app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map(|t| t.url.clone()).unwrap_or_default()
 }
 
 fn active_title(app: &App) -> String {
-    app.tabs.active().and_then(|id| app.tabs.get(id)).map(|t| t.title.clone()).unwrap_or_default()
+    app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map(|t| t.title.clone()).unwrap_or_default()
 }
 
 fn ui_js(app: &App, js: &str) {
-    let _ = app.ui.evaluate_script(js);
+    let _ = app.win().ui.evaluate_script(js);
 }
 
 fn page_js(app: &App, js: &str) {
-    if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+    if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
         let _ = v.evaluate_script(js);
     }
 }
 
 /// Exactly one content view visible, and it is the active tab's.
 fn only_active_visible(app: &App) -> bool {
-    let active = app.tabs.active();
-    app.views.iter().all(|(id, v)| visible(v) == (Some(*id) == active))
+    let active = app.win().tabs.active();
+    app.win().views.iter().all(|(id, v)| visible(v) == (Some(*id) == active))
 }
 
 /// Types `text` into the focused address bar as an edit (an `input` event),
 /// which asks for suggestions.
 fn suggest_type(app: &App, text: &str) {
-    let _ = app.ui.focus();
+    let _ = app.win().ui.focus();
     type_in_focused_address(app, text);
 }
 
@@ -962,7 +962,7 @@ fn address_key(app: &App, key: &str) {
 }
 
 fn overlay_js(app: &App, js: &str) {
-    if let Some(v) = app.overlay.view() {
+    if let Some(v) = app.win().overlay.view() {
         let _ = v.evaluate_script(js);
     } else {
         check("overlay-exists", false, "no overlay webview");
@@ -971,7 +971,7 @@ fn overlay_js(app: &App, js: &str) {
 
 /// The overlay is hidden, as a mode and as a webview.
 fn overlay_closed(app: &App) -> bool {
-    app.overlay.mode == Mode::Hidden && !app.overlay.view().is_some_and(visible)
+    app.win().overlay.mode == Mode::Hidden && !app.win().overlay.view().is_some_and(visible)
 }
 
 fn type_in_address(app: &App, text: &str) {
@@ -1030,9 +1030,10 @@ const BM_O: u32 = 0x4F;
 
 /// The active tab's committed page address, as the star sees it.
 fn page_url(app: &App) -> String {
-    app.tabs
+    app.win()
+        .tabs
         .active()
-        .and_then(|id| app.tabs.get(id))
+        .and_then(|id| app.win().tabs.get(id))
         .map(|t| crate::history::without_userinfo(&t.page_url))
         .unwrap_or_default()
 }
@@ -1135,7 +1136,11 @@ fn bm_import_check(app: &mut App) {
         flushed && [BM_HAVE, BM_IMP_A, BM_IMP_B].iter().all(|u| on_disk.iter().any(|d| d == u)),
         format!("flushed={flushed} {on_disk:?}"),
     );
-    check("bm-import-reopens-the-list", app.overlay.mode == Mode::Bookmarks, format!("mode {:?}", app.overlay.mode));
+    check(
+        "bm-import-reopens-the-list",
+        app.win().overlay.mode == Mode::Bookmarks,
+        format!("mode {:?}", app.win().overlay.mode),
+    );
     overlay_eval(app, "bm-import-note", bm_note_js(), |r| {
         check(
             "bm-import-note",
@@ -1266,11 +1271,11 @@ fn unanswered_note() -> String {
 }
 
 fn ui_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
-    eval(Some(&app.ui), name, js, then);
+    eval(Some(&app.win().ui), name, js, then);
 }
 
 fn page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
-    eval(app.tabs.active().and_then(|id| app.view(id)), name, js, then);
+    eval(app.win().tabs.active().and_then(|id| app.view(id)), name, js, then);
 }
 
 /// Undoes the JSON string encoding of a script result (WebView2 also escapes
@@ -1328,7 +1333,7 @@ fn system_apps_dark() -> Option<bool> {
 }
 
 fn logical_size(app: &App) -> (f64, f64) {
-    let s = app.window.inner_size().to_logical::<f64>(app.window.scale_factor());
+    let s = app.win().window.inner_size().to_logical::<f64>(app.win().window.scale_factor());
     (s.width, s.height)
 }
 
@@ -1341,13 +1346,13 @@ fn min_track_width(app: &App) -> f64 {
     let mut mmi = MINMAXINFO::default();
     unsafe {
         SendMessageW(
-            HWND(app.window.hwnd() as _),
+            HWND(app.win().window.hwnd() as _),
             WM_GETMINMAXINFO,
             Some(WPARAM(0)),
             Some(LPARAM(&mut mmi as *mut MINMAXINFO as isize)),
         );
     }
-    f64::from(mmi.ptMinTrackSize.x) / app.window.scale_factor()
+    f64::from(mmi.ptMinTrackSize.x) / app.win().window.scale_factor()
 }
 
 /// Sends `cmd` as the strip would; it has to parse (`UiCommand::parse`).
@@ -1359,11 +1364,11 @@ fn send_ui(app: &mut App, cmd: &str) {
 }
 
 fn tab_order(app: &App) -> Vec<TabId> {
-    app.tabs.ids().collect()
+    app.win().tabs.ids().collect()
 }
 
 fn is_pinned(app: &App, id: TabId) -> bool {
-    app.tabs.get(id).is_some_and(|t| t.pinned())
+    app.win().tabs.get(id).is_some_and(|t| t.pinned())
 }
 
 /// Saves the session now and returns its tabs as written on disk.
@@ -1393,7 +1398,7 @@ const TAB_MENU_JS: &str = "(() => { const p = document.getElementById('t-pin'); 
 
 /// Closes every tab but the first.
 fn close_extra_tabs(app: &mut App) {
-    let extra: Vec<TabId> = app.tabs.ids().skip(1).collect();
+    let extra: Vec<TabId> = app.win().tabs.ids().skip(1).collect();
     for id in extra {
         app.close_tab(id, true);
     }
@@ -1596,15 +1601,15 @@ impl Gate {
 }
 
 fn page_view(app: &App) -> Option<&wry::WebView> {
-    app.tabs.active().and_then(|id| app.view(id))
+    app.win().tabs.active().and_then(|id| app.view(id))
 }
 
 fn ui_view(app: &App) -> Option<&wry::WebView> {
-    Some(&app.ui)
+    Some(&app.win().ui)
 }
 
 fn overlay_view(app: &App) -> Option<&wry::WebView> {
-    app.overlay.view()
+    app.win().overlay.view()
 }
 
 /// A script for a gate: `js` is run in the active page, and `ok` says
@@ -1625,24 +1630,24 @@ fn in_overlay(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
 
 /// Tab `id` is on an address that starts with `prefix`, and its load is over.
 fn tab_loaded(app: &App, id: TabId, prefix: &str) -> bool {
-    app.tabs.get(id).is_some_and(|t| t.url.starts_with(prefix) && !t.loading)
+    app.win().tabs.get(id).is_some_and(|t| t.url.starts_with(prefix) && !t.loading)
 }
 
 /// The active tab is on an address that starts with `prefix`, and its load
 /// is over (`Loading(false)` came after the navigation's start, which set
 /// the address).
 fn loaded(app: &App, prefix: &str) -> bool {
-    app.tabs.active().is_some_and(|id| tab_loaded(app, id, prefix))
+    app.win().tabs.active().is_some_and(|id| tab_loaded(app, id, prefix))
 }
 
 /// The active tab's load is over.
 fn idle(app: &App) -> bool {
-    app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| !t.loading)
+    app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.loading)
 }
 
 /// The overlay is showing `mode`, and its webview is on screen.
 fn overlay_shows(app: &App, mode: Mode) -> bool {
-    app.overlay.mode == mode && app.overlay.view().is_some_and(visible)
+    app.win().overlay.mode == mode && app.win().overlay.view().is_some_and(visible)
 }
 
 /// The window's (logical) size is `w` by `h`.
@@ -1654,7 +1659,7 @@ fn window_is(app: &App, w: f64, h: f64) -> bool {
 /// The active page and the strip have the bounds of a window `w` wide and
 /// `h` high (after a resize, once the app has laid its webviews out).
 fn laid_out(app: &App, w: f64, h: f64) -> bool {
-    let (_, _, uw, uh) = bounds_of(app, &app.ui);
+    let (_, _, uw, uh) = bounds_of(app, &app.win().ui);
     let Some(v) = page_view(app) else { return false };
     let (_, _, cw, ch) = bounds_of(app, v);
     let ui_h = crate::app::UI_HEIGHT;
@@ -1679,7 +1684,7 @@ fn strip_settled(r: &str, width: f64) -> bool {
 
 /// The active tab.
 fn active_tab(app: &App) -> Option<&crate::tabs::Tab> {
-    app.tabs.active().and_then(|id| app.tabs.get(id))
+    app.win().tabs.active().and_then(|id| app.win().tabs.get(id))
 }
 
 /// The active tab is on an address that starts with `prefix`, with `title`,
@@ -1692,7 +1697,7 @@ fn titled(app: &App, prefix: &str, title: &str) -> bool {
 /// Tab `id` is on an address that starts with `prefix`, with `title`, and
 /// its load is over.
 fn tab_titled(app: &App, id: TabId, prefix: &str, title: &str) -> bool {
-    app.tabs.get(id).is_some_and(|t| t.url.starts_with(prefix) && t.title == title && !t.loading)
+    app.win().tabs.get(id).is_some_and(|t| t.url.starts_with(prefix) && t.title == title && !t.loading)
 }
 
 /// The `n`th value `SAVED` holds (a count a step took before its action).
@@ -1702,14 +1707,15 @@ fn saved(n: usize) -> Option<u32> {
 
 /// Some tab's address contains `part`.
 fn has_tab_with(app: &App, part: &str) -> bool {
-    app.tabs.ids().any(|id| tab_url(app, id).contains(part))
+    app.win().tabs.ids().any(|id| tab_url(app, id).contains(part))
 }
 
 /// The tab `key` names (see `remember`) has `zoom` percent, in the state and
 /// in WebView2.
 fn zoomed(app: &App, key: &'static str, zoom: u16) -> bool {
     let id = recall(key) as TabId;
-    app.tabs.get(id).is_some_and(|t| t.zoom == zoom) && (native_zoom(app, id) - f64::from(zoom) / 100.0).abs() < 0.001
+    app.win().tabs.get(id).is_some_and(|t| t.zoom == zoom)
+        && (native_zoom(app, id) - f64::from(zoom) / 100.0).abs() < 0.001
 }
 
 /// The page's answer to a script that reports `m=` (a marker the step before
@@ -1740,7 +1746,7 @@ fn answered_with(r: &str) -> bool {
 fn page_gate(n: u32) -> Option<Gate> {
     Some(match n {
         // The "+" button's tab (step 1) is there.
-        2 => Gate::app(|app| app.tabs.len() == 2),
+        2 => Gate::app(|app| app.win().tabs.len() == 2),
         // The typed address has loaded, title and all.
         3 => Gate::app(|app| titled(app, "https://example.com", "Example Domain")),
         4 => Gate::app(|app| {
@@ -1767,9 +1773,9 @@ fn page_gate(n: u32) -> Option<Gate> {
         // The stop (step 17) has been heard.
         18 => Gate::app(idle),
         // The click on the tab's x (step 19) closed it.
-        20 => Gate::app(|app| saved(2).is_some_and(|n| app.tabs.len() as u32 + 1 == n)),
+        20 => Gate::app(|app| saved(2).is_some_and(|n| app.win().tabs.len() as u32 + 1 == n)),
         // The window is back at 1200x800 and the strip knows it.
-        21 => Gate::app(|app| app.tabs.len() == 1 && laid_out(app, 1200.0, 800.0))
+        21 => Gate::app(|app| app.win().tabs.len() == 1 && laid_out(app, 1200.0, 800.0))
             .and(in_ui(|| "String(innerWidth)".to_string(), |r| r == "1200")),
         22 => Gate::app(|app| titled(app, "https://example.com", "Example Domain")),
         // The probe's image has failed (its `onerror` ran) and its fetch is
@@ -1809,18 +1815,20 @@ fn page_gate(n: u32) -> Option<Gate> {
         // The three UI messages of step 45 (middle click, Enter, Delete) were
         // heard: 30 tabs, one closed by each of two.
         46 => Gate::app(|app| {
-            app.tabs.len() == 28 && app.views.len() == 28 && app.tabs.active() == Some(recall("enter") as TabId)
+            app.win().tabs.len() == 28
+                && app.win().views.len() == 28
+                && app.win().tabs.active() == Some(recall("enter") as TabId)
         }),
         // The Delete on an inactive tab closed it, and the strip has drawn it.
-        47 => Gate::app(|app| app.tabs.len() == 27 && app.views.len() == 27)
+        47 => Gate::app(|app| app.win().tabs.len() == 27 && app.win().views.len() == 27)
             .and(in_ui(|| UI_TAB_COUNT_JS.to_string(), |r| r == "27")),
         // The Delete on the active tab closed it, and the strip has drawn it.
-        48 => Gate::app(|app| app.tabs.len() == 26 && app.views.len() == 26)
+        48 => Gate::app(|app| app.win().tabs.len() == 26 && app.win().views.len() == 26)
             .and(in_ui(|| UI_TAB_COUNT_JS.to_string(), |r| r == "26")),
         // The points the step before measured (its script has answered) are there.
         49 | 72 | 75 | 77 => Gate::app(|_| answered()),
         // The click on the far tab (step 49) was heard.
-        50 => Gate::app(|app| app.tabs.active() == Some(recall("far") as TabId)),
+        50 => Gate::app(|app| app.win().tabs.active() == Some(recall("far") as TabId)),
         // The wheel (step 50) scrolled the list back from its end.
         51 => Gate::script(in_ui(
             || {
@@ -1830,26 +1838,26 @@ fn page_gate(n: u32) -> Option<Gate> {
             |r| num(r, "max") > 0.0 && num(r, "sl") < num(r, "max") - 100.0,
         )),
         // The window is 1200x800 again with one tab, and the strip shows it.
-        52 => Gate::app(|app| app.tabs.len() == 1 && app.views.len() == 1 && laid_out(app, 1200.0, 800.0))
+        52 => Gate::app(|app| app.win().tabs.len() == 1 && app.win().views.len() == 1 && laid_out(app, 1200.0, 800.0))
             .and(in_ui(tab_strip_js, |r| {
                 num(r, "n") == 1.0 && num(r, "selected") == 1.0 && num(r, "over") <= 0.0 && num(r, "iw") == 1200.0
             })),
         // The button (step 52) maximized the window, and the strip shows it.
-        53 => Gate::app(|app| app.window.is_maximized() && laid_out_now(app))
+        53 => Gate::app(|app| app.win().window.is_maximized() && laid_out_now(app))
             .and(in_ui(|| MAX_STATE_JS.to_string(), |r| r == "true;true")),
         // The button (step 53) restored the window, to the size it had.
         54 => Gate::app(|app| {
-            let size = app.window.inner_size();
-            !app.window.is_maximized()
+            let size = app.win().window.inner_size();
+            !app.win().window.is_maximized()
                 && laid_out_now(app)
                 && (i64::from(size.width) - recall("w")).abs() <= 2
                 && (i64::from(size.height) - recall("h")).abs() <= 2
         })
         .and(in_ui(|| MAX_STATE_JS.to_string(), |r| r == "false;false")),
-        55 => Gate::app(|app| app.window.is_maximized()),
-        56 => Gate::app(|app| !app.window.is_maximized()),
-        57 => Gate::app(|app| app.window.is_minimized()),
-        58 => Gate::app(|app| !app.window.is_minimized()),
+        55 => Gate::app(|app| app.win().window.is_maximized()),
+        56 => Gate::app(|app| !app.win().window.is_maximized()),
+        57 => Gate::app(|app| app.win().window.is_minimized()),
+        58 => Gate::app(|app| !app.win().window.is_minimized()),
         // The strip is at the minimum width, with everything in it.
         59 => Gate::script(in_ui(ui_static_js, |r| {
             num(r, "iw") == MIN_W
@@ -1866,18 +1874,18 @@ fn page_gate(n: u32) -> Option<Gate> {
         // `window.close()` (step 63) closed the popup, its window with it.
         64 => Gate::app(|app| {
             let popup = recall("popup") as TabId;
-            app.tabs.get(popup).is_none()
+            app.win().tabs.get(popup).is_none()
                 && app.view(popup).is_none()
-                && host_windows(app) == app.views.len() + 1 + usize::from(app.overlay.view().is_some())
+                && host_windows(app) == app.win().views.len() + 1 + usize::from(app.win().overlay.view().is_some())
         }),
         // The page of step 65 has loaded; its timer (300 ms) is the wait.
         66 => Gate::app(|app| active_title(app) == "Frames" && idle(app)),
         // The renderer's crash (step 66) was reported, and every script
         // that was asked of it has answered.
-        67 => Gate::app(|app| answered() && app.tabs.get(recall("crashed") as TabId).is_some_and(|t| !t.loading)),
+        67 => Gate::app(|app| answered() && app.win().tabs.get(recall("crashed") as TabId).is_some_and(|t| !t.loading)),
         // The UI's crash (step 67) was reported, it has loaded again and
         // drawn the tabs.
-        68 => Gate::app(|app| app.ui_ready).and(in_ui(tab_strip_js, |r| {
+        68 => Gate::app(|app| app.win().ui_ready).and(in_ui(tab_strip_js, |r| {
             num(r, "n") == recall("ui-tabs") as f64 && field(r, "sel_id") == recall("ui-active").to_string()
         })),
         // The page of step 69 has loaded.
@@ -1888,7 +1896,7 @@ fn page_gate(n: u32) -> Option<Gate> {
         // the order step 70 moved the tabs to.
         71 => Gate::app(|app| {
             let [a, b, c, d] = ["sa", "sb", "sc", "sd"].map(|k| recall(k) as TabId);
-            order(app) == [b, c, d, a] && app.tabs.get(d).is_some_and(|t| t.favicon.is_some())
+            order(app) == [b, c, d, a] && app.win().tabs.get(d).is_some_and(|t| t.favicon.is_some())
         })
         .and(in_ui(
             || {
@@ -1945,12 +1953,12 @@ fn page_gate(n: u32) -> Option<Gate> {
         // The next page of the tab (step 79) has loaded, with no icon.
         80 => Gate::app(|app| {
             let d = recall("sd") as TabId;
-            app.tabs.get(d).is_some_and(|t| t.url.contains("icon=none") && !t.loading && t.favicon.is_none())
+            app.win().tabs.get(d).is_some_and(|t| t.url.contains("icon=none") && !t.loading && t.favicon.is_none())
         }),
         // The reopened tab has loaded.
         81 => Gate::app(|app| {
             let back = recall("reopened") as TabId;
-            app.tabs.active() == Some(back) && tab_titled(app, back, "https://example.com/", "Example Domain")
+            app.win().tabs.active() == Some(back) && tab_titled(app, back, "https://example.com/", "Example Domain")
         }),
         // The page of step 81 has loaded.
         82 => Gate::app(|app| active_title(app) == "Links" && idle(app)),
@@ -1962,19 +1970,21 @@ fn page_gate(n: u32) -> Option<Gate> {
         85 => Gate::app(|app| {
             let opener = recall("opener") as TabId;
             tab_titled(app, opener, "", "Audio")
-                && app.tabs.get(opener).is_some_and(|t| t.muted)
+                && app.win().tabs.get(opener).is_some_and(|t| t.muted)
                 && app.view(opener).is_some_and(is_muted)
         }),
         // The page's tone is playing: WebView2 has said so.
-        86 => Gate::app(|app| app.tabs.get(recall("opener") as TabId).is_some_and(|t| t.audible && t.muted)),
+        86 => Gate::app(|app| app.win().tabs.get(recall("opener") as TabId).is_some_and(|t| t.audible && t.muted)),
         // The narrowest strip has 30 tabs, and has marked the playing one.
         87 => Gate::app(|app| {
             let opener = recall("opener") as TabId;
-            app.tabs.len() == 30 && app.tabs.active() != Some(opener) && app.tabs.get(opener).is_some_and(|t| t.audible)
+            app.win().tabs.len() == 30
+                && app.win().tabs.active() != Some(opener)
+                && app.win().tabs.get(opener).is_some_and(|t| t.audible)
         })
         .and(in_ui(tab_strip_js, |r| strip_settled(r, MIN_W) && num(r, "n") == 30.0)),
         // Page tools: one tab, in a window of 1200x800.
-        88 => Gate::app(|app| app.tabs.len() == 1 && laid_out(app, 1200.0, 800.0)),
+        88 => Gate::app(|app| app.win().tabs.len() == 1 && laid_out(app, 1200.0, 800.0)),
         89 => Gate::app(|app| titled(app, "https://example.com/", "Example Domain")),
         // The zoom (step 89) has reached the page, and the Keyboard Lock
         // probe has been answered.
@@ -1999,10 +2009,10 @@ fn page_gate(n: u32) -> Option<Gate> {
         // What the second tab's session wrote has landed (step 138).
         138 => Gate::app(|app| {
             let before = recall("tabs-before-ipc");
-            app.tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1")
+            app.win().tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1")
         }),
         // The empty payload (step 138) brought the window back.
-        139 => Gate::app(|app| !app.window.is_minimized() && app.window.is_visible()),
+        139 => Gate::app(|app| !app.win().window.is_minimized() && app.win().window.is_visible()),
         // The debounced save has written the IPC tab.
         140 => Gate::app(|app| {
             let (session, _) = app.persist.paths().unwrap_or_default();
@@ -2011,7 +2021,7 @@ fn page_gate(n: u32) -> Option<Gate> {
         // The restored tab, and what the page says it is.
         141 => Gate::app(|app| {
             let id = recall("restored-1") as TabId;
-            app.tabs.get(id).is_some_and(|t| t.url.starts_with("https://example.com/?r=1") && !t.loading)
+            app.win().tabs.get(id).is_some_and(|t| t.url.starts_with("https://example.com/?r=1") && !t.loading)
         })
         .and(in_page(
             || "`${document.readyState};${location.href}`".to_string(),
@@ -2020,7 +2030,7 @@ fn page_gate(n: u32) -> Option<Gate> {
         // The lazy tab has its view now, and has loaded.
         142 => Gate::app(|app| {
             let id = recall("restored-2") as TabId;
-            app.tabs.get(id).is_some_and(|t| t.url.starts_with("https://example.com/?r=2") && !t.loading)
+            app.win().tabs.get(id).is_some_and(|t| t.url.starts_with("https://example.com/?r=2") && !t.loading)
         })
         .and(in_page(
             || "`${document.readyState};${location.href}`".to_string(),
@@ -2067,13 +2077,13 @@ const SETTINGS_SHOWN_JS: &str = "(() => { const e = document.querySelector('inpu
 fn settings_changed(app: &App) -> bool {
     use crate::settings::{Engine, Startup, Tracking};
     let s = &app.settings.value;
-    let folder = app.views.first().and_then(|(_, v)| crate::native::download_folder(v)).unwrap_or_default();
+    let folder = app.win().views.first().and_then(|(_, v)| crate::native::download_folder(v)).unwrap_or_default();
     s.engine == Engine::Google
         && s.startup == Startup::Blank
         && s.tracking == Tracking::Strict
         && s.download_dir == dir().join("dl").to_string_lossy()
         && app.content_view().and_then(crate::native::tracking) == Some(3)
-        && app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false)))
+        && app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false)))
         && std::path::Path::new(&folder).ends_with("dl")
 }
 
@@ -2088,8 +2098,8 @@ fn settings_default(app: &App) -> bool {
         && s.download_dir.is_empty()
         && s.tracking == Tracking::Balanced
         && app.content_view().and_then(crate::native::tracking) == Some(2)
-        && app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)))
-        && app.overlay.cleared == Some(true)
+        && app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)))
+        && app.win().overlay.cleared == Some(true)
 }
 
 /// The downloads flyout of the active tab is open.
@@ -2128,10 +2138,10 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         // The address of step 155 has loaded.
         156 => Gate::app(|app| titled(app, "https://example.com/?h=3", "Example Domain")),
         // Fullscreen (step 158) is on: the window has the screen.
-        159 => Gate::app(|app| app.fullscreen.on() && fullscreen_layout(app).is_ok()),
+        159 => Gate::app(|app| app.win().fullscreen.on() && fullscreen_layout(app).is_ok()),
         // The history list is up, drawn, focused, and the window is back.
         160 => Gate::app(|app| {
-            !app.fullscreen.on() && app.window.fullscreen().is_none() && overlay_shows(app, Mode::History) && laid_out_now(app)
+            !app.win().fullscreen.on() && app.win().window.fullscreen().is_none() && overlay_shows(app, Mode::History) && laid_out_now(app)
         })
         .and(in_overlay(
             || {
@@ -2144,7 +2154,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         161 => Gate::app(|app| app.history.pages() as i64 == recall("history-pages") - 1),
         162 => Gate::app(|app| app.history.pages() == 0 && app.closed.len() == 0),
         // The clearing of browsing data (step 162) is done.
-        163 => Gate::app(|app| app.overlay.cleared == Some(true)),
+        163 => Gate::app(|app| app.win().overlay.cleared == Some(true)),
         // The list is closed and the page, reloaded, is a new document.
         164 => Gate::app(|app| overlay_closed(app) && idle(app))
             .and(in_page(|| "String(window.__r)".to_string(), |r| r == "undefined")),
@@ -2175,7 +2185,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         173 => Gate::script(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 1.0 && field(r, "q") == "zebra")),
         // The Ctrl+click (step 173) opened the bookmark in a new tab.
         174 => Gate::app(|app| {
-            app.tabs.len() as i64 == recall("bm-tabs") + 1
+            app.win().tabs.len() as i64 == recall("bm-tabs") + 1
                 && active_url(app).starts_with("https://example.com/?bm=zebra")
                 && overlay_closed(app)
         }),
@@ -2185,7 +2195,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         176 => Gate::script(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 1.0 && field(r, "q") == "alpha")),
         // The click (step 176) opened it in the active tab.
         177 => Gate::app(|app| {
-            app.tabs.len() as i64 == recall("bm-tabs") + 1
+            app.win().tabs.len() as i64 == recall("bm-tabs") + 1
                 && active_url(app).starts_with("https://example.com/?bm=alpha")
                 && overlay_closed(app)
         }),
@@ -2193,7 +2203,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         178 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks))
             .and(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 3.0)),
         // The delete (step 178) was heard, and the list is drawn again.
-        179 => Gate::app(|app| !app.bookmarks.contains("https://example.com/?bm=alpha") && app.overlay.mode == Mode::Bookmarks)
+        179 => Gate::app(|app| !app.bookmarks.contains("https://example.com/?bm=alpha") && app.win().overlay.mode == Mode::Bookmarks)
             .and(in_overlay(|| BM_LIST_JS.to_string(), |r| num(r, "rows") == 2.0 && field(r, "el") == "bm-search")),
         180 => Gate::app(overlay_closed),
         // The suggestion for the bookmark is drawn.
@@ -2210,7 +2220,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         // The editor (Ctrl+D) is up; the page's messages come to nothing.
         183 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)),
         // The extra tab is closed and the page is the only one.
-        184 => Gate::app(|app| overlay_closed(app) && app.tabs.len() == 1 && idle(app)),
+        184 => Gate::app(|app| overlay_closed(app) && app.win().tabs.len() == 1 && idle(app)),
         // The menu is up, with the focus on its first item.
         185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
         186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "pin-tab")),
@@ -2219,9 +2229,9 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
         189 | 193 | 196 | 198 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
         // The menu's zoom (step 189) has reached the tab, and the menu says so.
-        190 => Gate::app(|app| i64::from(tab_zoom(app)) > recall("zoom-before") && app.overlay.mode == Mode::Menu)
+        190 => Gate::app(|app| i64::from(tab_zoom(app)) > recall("zoom-before") && app.win().overlay.mode == Mode::Menu)
             .and(in_overlay(|| "document.getElementById('m-zoom').textContent".to_string(), |r| r != "100%")),
-        191 => Gate::app(|app| tab_zoom(app) == 100 && app.overlay.mode == Mode::Menu),
+        191 => Gate::app(|app| tab_zoom(app) == 100 && app.win().overlay.mode == Mode::Menu),
         // The menu's item (Find, Downloads, Print, Esc) closed the menu.
         192 | 195 | 210 | 211 => Gate::app(overlay_closed),
         194 => Gate::app(|app| overlay_shows(app, Mode::History)),
@@ -2240,7 +2250,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         // reached the profile.
         202 => Gate::app(|app| {
             overlay_closed(app)
-                && app.tabs.len() == 2
+                && app.win().tabs.len() == 2
                 && app.settings.value.tracking == crate::settings::Tracking::Off
                 && app.content_view().and_then(crate::native::tracking) == Some(0)
         }),
@@ -2298,7 +2308,7 @@ fn ext_is(app: &App, on: bool) -> bool {
     rec == Some(on)
         && listed == Some(on)
         && crate::ext_ui::allowed().iter().any(|a| a == EXT_ID) == on
-        && app.overlay.mode == Mode::Extensions
+        && app.win().overlay.mode == Mode::Extensions
 }
 
 /// The update steps' extension has `version` (and is on), its folder is the
@@ -2322,8 +2332,8 @@ fn store_asked_since() -> bool {
 /// The question about the update steps' extension is up (`STORE_ASK_JS`
 /// says what it asks).
 fn question_up(app: &App) -> bool {
-    app.overlay.mode == Mode::Store
-        && app.overlay.view().is_some_and(visible)
+    app.win().overlay.mode == Mode::Store
+        && app.win().overlay.view().is_some_and(visible)
         && app.webstore.busy_with() == Some(update_id().as_str())
 }
 
@@ -2365,8 +2375,8 @@ fn extension_gate(n: u32) -> Option<Gate> {
         )),
         // The options page is open in a new tab, loaded.
         270 => Gate::app(|app| {
-            app.overlay.mode == Mode::Hidden
-                && app.tabs.len() as i64 == recall("tabs-before-options") + 1
+            app.win().overlay.mode == Mode::Hidden
+                && app.win().tabs.len() as i64 == recall("tabs-before-options") + 1
                 && titled(app, &format!("chrome-extension://{EXT_ID}/options.html"), "XB Options")
         }),
         // The ad page of step 271 has loaded, and the strip's button has
@@ -2381,7 +2391,7 @@ fn extension_gate(n: u32) -> Option<Gate> {
         // The popup has opened, asked for its tab and been answered, and has
         // been sized to its page.
         273 => Gate::app(|app| {
-            crate::popup::extension(app) == Some(EXT_ID) && crate::popup::view(app).is_some() && app.overlay.mode == Mode::Hidden
+            crate::popup::extension(app) == Some(EXT_ID) && crate::popup::view(app).is_some() && app.win().overlay.mode == Mode::Hidden
         })
         .and(Script {
             view: crate::popup::view,
@@ -2425,7 +2435,7 @@ fn extension_gate(n: u32) -> Option<Gate> {
                 && !app.extensions.records().iter().any(|e| e.id == EXT_ID)
                 && crate::ext_ui::allowed().is_empty()
                 && app.extensions.root().is_none_or(|r| !r.join(EXT_ID).exists())
-                && app.tabs.len() as i64 == recall("tabs-before-remove") - 1
+                && app.win().tabs.len() as i64 == recall("tabs-before-remove") - 1
         })
         .and(in_overlay(
             || "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`".to_string(),
@@ -2450,13 +2460,13 @@ fn extension_gate(n: u32) -> Option<Gate> {
             app.extensions.list().iter().any(|l| l.id == EXT_ID && l.enabled)
                 && !app.extensions.records().iter().any(|e| e.id == EXT_ID)
                 && crate::ext_ui::allowed() == [EXT_ID]
-                && app.overlay.mode == Mode::Extensions
+                && app.win().overlay.mode == Mode::Extensions
         }),
         // Its removal is through, and the page says so.
         286 => Gate::app(|app| {
             !app.extensions.list().iter().any(|l| l.id == EXT_ID)
                 && crate::ext_ui::allowed().is_empty()
-                && app.overlay.mode == Mode::Extensions
+                && app.win().overlay.mode == Mode::Extensions
         })
         .and(in_overlay(
             || "`rows=${document.querySelectorAll('#x-list li').length};status=${document.getElementById('x-status').textContent}`".to_string(),
@@ -2476,8 +2486,8 @@ fn extension_gate(n: u32) -> Option<Gate> {
         292 => Gate::app(ext_done),
         // The remove question is up, drawn.
         294 => Gate::app(|app| {
-            app.overlay.mode == Mode::Store
-                && app.overlay.view().is_some_and(visible)
+            app.win().overlay.mode == Mode::Store
+                && app.win().overlay.view().is_some_and(visible)
                 && app.webstore.busy_with() == Some(EXT_ID)
         })
         .and(in_overlay(
@@ -2496,7 +2506,7 @@ fn extension_gate(n: u32) -> Option<Gate> {
             let id = update_id();
             app.extensions.records().iter().any(|e| {
                 e.id == id && e.version == "1.0" && e.source == crate::extensions::Source::Cws && e.dir.ends_with("1.0")
-            }) && app.overlay.mode != Mode::Store
+            }) && app.win().overlay.mode != Mode::Store
                 && app.webstore.busy_with().is_none()
         }),
         298 | 300 => Gate::app(ext_done),
@@ -2522,7 +2532,7 @@ fn extension_gate(n: u32) -> Option<Gate> {
         304 => Gate::app(|app| store_asked_since() && app.webstore.busy_with().is_none()),
         // The package that wants more (step 304) was fetched, with the
         // menu open.
-        305 => Gate::app(|app| store_asked(&update_codebase("1.3")) && app.overlay.mode == Mode::Menu),
+        305 => Gate::app(|app| store_asked(&update_codebase("1.3")) && app.win().overlay.mode == Mode::Menu),
         306 => Gate::app(overlay_closed),
         // The question about the new permissions is up, drawn.
         307 => Gate::app(question_up).and(in_overlay(
@@ -2589,7 +2599,7 @@ fn page_has_keyboard() -> Script {
 
 /// The active tab's renderer has crashed, as the policy marks it.
 fn crashed_now(app: &App) -> bool {
-    app.tabs.active().is_some_and(|id| app.policy.is_crashed(id))
+    app.win().tabs.active().is_some_and(|id| app.policy.is_crashed(id))
 }
 
 /// The page of the crash steps is back: not marked, loaded, and a script
@@ -2651,7 +2661,7 @@ fn policy_gate(n: u32) -> Option<Gate> {
             let now = std::time::Instant::now();
             app.policy.launch.asking(now)
                 && app.policy.launch.pending(now).is_none()
-                && app.overlay.mode == Mode::Launch
+                && app.win().overlay.mode == Mode::Launch
         })
         .and(in_overlay(
             || LAUNCH_JS.to_string(),
@@ -2729,7 +2739,7 @@ fn site_panel(r: &str) -> bool {
 
 /// The tab menu of tab `key` is up and drawn.
 fn tab_menu_up(app: &App, key: &'static str) -> bool {
-    overlay_shows(app, Mode::TabMenu) && app.overlay.menu_tab == Some(recall(key) as TabId)
+    overlay_shows(app, Mode::TabMenu) && app.win().overlay.menu_tab == Some(recall(key) as TabId)
 }
 
 /// The gates of the settings suite: the new tab page, the home address,
@@ -2739,15 +2749,17 @@ fn settings_gate(n: u32) -> Option<Gate> {
     Some(match n {
         319 => Gate::app(overlay_closed),
         // The blank tab is up, and its page drawn.
-        320 => Gate::app(|app| app.tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK)
-            .and(in_page(
-                || NEWTAB_JS.to_string(),
-                |r| {
-                    field(r, "main") == "true"
-                        && field(r, "ph") == crate::i18n::t("newtab.search")
-                        && field(r, "bad") == "0"
-                },
-            )),
+        320 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK
+        })
+        .and(in_page(
+            || NEWTAB_JS.to_string(),
+            |r| {
+                field(r, "main") == "true"
+                    && field(r, "ph") == crate::i18n::t("newtab.search")
+                    && field(r, "bad") == "0"
+            },
+        )),
         // The search box's address has loaded (it would close the page that
         // step 321 opens).
         321 => Gate::app(|app| loaded(app, "https://example.com")),
@@ -2806,7 +2818,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
         // The panel is up for the page's origin, drawn, and the button says so.
         338 => Gate::app(|app| {
             overlay_shows(app, Mode::SiteInfo)
-                && app.site.origin() == format!("http://127.0.0.1:{}", recall("privacy-port"))
+                && app.win().site.origin() == format!("http://127.0.0.1:{}", recall("privacy-port"))
         })
         .and(in_overlay(
             || SITE_JS.to_string(),
@@ -2818,7 +2830,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
             |r| field(r, "geo") == "2" && field(r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED),
         )),
         // The site's data was deleted, and the panel says so.
-        341 => Gate::app(|app| app.site.cleared == Some(true)).and(in_overlay(
+        341 => Gate::app(|app| app.win().site.cleared == Some(true)).and(in_overlay(
             || SITE_JS.to_string(),
             |r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_CLEARED),
         )),
@@ -2846,7 +2858,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
             |r| field(r, "pin") == "Unpin tab" && field(r, "close") == "false" && field(r, "focus") == "true",
         )),
         // Esc closed it, and the tab has the focus back.
-        348 => Gate::app(|app| overlay_closed(app) && app.overlay.menu_tab.is_none()).and(in_ui(
+        348 => Gate::app(|app| overlay_closed(app) && app.win().overlay.menu_tab.is_none()).and(in_ui(
             || "String(document.activeElement.dataset.id)".to_string(),
             |r| r == recall("pin-b").to_string(),
         )),
@@ -2861,7 +2873,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
                 && b.contains(BM_IMP_B)
                 && !b.transferring()
                 && b.test_pick.is_none()
-                && app.overlay.mode == Mode::Bookmarks
+                && app.win().overlay.mode == Mode::Bookmarks
         })
         .and(in_overlay(bm_note_js_owned, |r| {
             field(r, "list") == "true" && field(r, "note") == "2 bookmarks added, 5 skipped."
@@ -2901,11 +2913,13 @@ fn settings_gate(n: u32) -> Option<Gate> {
             app.settings.value.appearance == crate::settings::Appearance::Dark
                 && settings_file().contains(r#""appearance":"dark""#)
                 && schemes(app) == (Some(2), Some(2))
-                && app.window.theme() == tao::window::Theme::Dark
+                && app.win().window.theme() == tao::window::Theme::Dark
         })
         .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "true")),
-        365 => Gate::app(|app| schemes(app) == (Some(1), Some(1)) && app.window.theme() == tao::window::Theme::Light)
-            .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "false")),
+        365 => {
+            Gate::app(|app| schemes(app) == (Some(1), Some(1)) && app.win().window.theme() == tao::window::Theme::Light)
+                .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "false"))
+        }
         366 => Gate::app(|app| {
             app.settings.value.appearance == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0))
         }),
@@ -2920,7 +2934,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
             |r| field(r, "title") == "Taser 99.0.0 is available" && field(r, "state") == "idle",
         )),
         // The (stand-in) download failed, and the page says so.
-        370 => Gate::app(|app| app.overlay.mode == Mode::Update).and(in_overlay(
+        370 => Gate::app(|app| app.win().overlay.mode == Mode::Update).and(in_overlay(
             || UPDATE_PAGE_JS.to_string(),
             |r| field(r, "state") == "failed" && field(r, "error") == "The download failed. Try again later.",
         )),
@@ -3041,7 +3055,7 @@ const STRIP_KEYS: &[&str] = &["strip.", "security.", "suggest.", "common."];
 /// The app is in `lang`, the strip has said `ready` again after the language
 /// changed, and the settings page is up on the new overlay.
 fn language_loaded(app: &App, lang: crate::i18n::Language) -> bool {
-    crate::i18n::current() == lang && app.ui_ready && overlay_shows(app, Mode::Settings)
+    crate::i18n::current() == lang && app.win().ui_ready && overlay_shows(app, Mode::Settings)
 }
 
 /// The gates of the language suite.
@@ -3075,7 +3089,7 @@ fn language_gate(n: u32) -> Option<Gate> {
                 ))
         }
         // The new tab is up, and its page drawn in Turkish.
-        410 => Gate::app(|app| app.tabs.len() == 2 && active_url(app) == crate::url::BLANK && idle(app))
+        410 => Gate::app(|app| app.win().tabs.len() == 2 && active_url(app) == crate::url::BLANK && idle(app))
             .and(in_page(language_newtab_js, |r| field(r, "ph") == "Arayın veya adres girin")),
         411 => Gate::app(|app| overlay_shows(app, Mode::Settings))
             .and(in_overlay(language_settings_js, |r| field(r, "shown") == "true" && field(r, "checked") == "tr")),
@@ -3101,12 +3115,14 @@ fn gate(n: u32) -> Option<Gate> {
         // What `enter` did has happened.
         SETTLED => Gate::app(entered),
         // The resize to 820 px (step 43) has reached the strip.
-        44 => Gate::script(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, 820.0) }),
+        44 => {
+            Gate::script(Script { view: |app| Some(&app.win().ui), js: tab_strip_js, ok: |r| strip_settled(r, 820.0) })
+        }
         // The click on a tab (step 44) was heard, and the resize to the
         // narrowest window has reached the strip.
         45 => Gate {
-            app: Some(|app| app.tabs.active() == Some(recall("click") as TabId)),
-            script: Some(Script { view: |app| Some(&app.ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
+            app: Some(|app| app.win().tabs.active() == Some(recall("click") as TabId)),
+            script: Some(Script { view: |app| Some(&app.win().ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
         },
         // The fetch step 6 started has settled (it is blocked, if the test
         // hosts hold): `live-host-is-unreachable` reads its answer. And the
@@ -3125,24 +3141,24 @@ fn gate(n: u32) -> Option<Gate> {
         380 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_ALPHA))),
         // The ↓ (step 380) was heard: the address box holds the chosen row.
         381 => Gate::script(Script {
-            view: |app| Some(&app.ui),
+            view: |app| Some(&app.win().ui),
             js: || "document.getElementById('address').value".to_string(),
             ok: |r| r == TS_ALPHA,
         }),
         // Enter (step 381) has switched to that tab.
-        382 => Gate::app(|app| app.tabs.active().is_some() && app.tabs.active() == tab_on(app, TS_ALPHA)),
+        382 => Gate::app(|app| app.win().tabs.active().is_some() && app.win().tabs.active() == tab_on(app, TS_ALPHA)),
         // The list for a word of a title is drawn: it has tab rows.
         384 | 398 => suggest_list_gate(|r| suggest_rows(r).iter().any(|(tab, _)| *tab)),
         // The list for the address of a tab that is not the current one.
         385 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_ZULU))),
         // The click (step 385) switched to that tab.
-        386 => Gate::app(|app| app.tabs.active().is_some() && app.tabs.active() == tab_on(app, TS_ZULU)),
+        386 => Gate::app(|app| app.win().tabs.active().is_some() && app.win().tabs.active() == tab_on(app, TS_ZULU)),
         // The list for the current tab's address: its history row only.
         388 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(false, TS_ZULU))),
         // The list for the page two tabs are on.
         389 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(true, TS_BRAVO))),
         // Enter (step 389) has switched to the first of those tabs.
-        390 => Gate::app(|app| app.tabs.active().is_some() && app.tabs.active() == tab_on(app, TS_BRAVO)),
+        390 => Gate::app(|app| app.win().tabs.active().is_some() && app.win().tabs.active() == tab_on(app, TS_BRAVO)),
         // The list for the address of the closed tab: its history row only.
         392 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(false, TS_DELTA))),
         // The list for the tab that step 393 closes under it.
@@ -3290,9 +3306,9 @@ fn enter(app: &mut App, suite: &Suite) {
     LAUNCHED.lock().unwrap().clear();
     app.policy.launch.set_launcher(record_launch);
     close_extra_tabs(app);
-    app.window.set_minimized(false);
-    app.window.set_maximized(false);
-    app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+    app.win().window.set_minimized(false);
+    app.win().window.set_maximized(false);
+    app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
     app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.net/".into())));
     if suite.needs_overlay {
         // Builds the overlay and loads its page.
@@ -3310,12 +3326,12 @@ fn settled(app: &mut App) {
 /// overlay's page is, if `enter` built the overlay.
 fn entered(app: &App) -> bool {
     let (w, h) = logical_size(app);
-    let loading = app.tabs.active().and_then(|id| app.tabs.get(id)).is_none_or(|t| t.loading);
+    let loading = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_none_or(|t| t.loading);
     active_url(app).starts_with("https://example.net/")
         && !loading
         && (w - 1200.0).abs() <= 1.0
         && (h - 800.0).abs() <= 1.0
-        && (!ENTERED_OVERLAY.load(Ordering::SeqCst) || app.overlay.is_ready())
+        && (!ENTERED_OVERLAY.load(Ordering::SeqCst) || app.win().overlay.is_ready())
 }
 
 /// The end of every run: what the test hosts answered, their keys removed,
@@ -3338,12 +3354,12 @@ fn finish_run() {
 fn run(app: &mut App, n: u32) {
     match n {
         0 => {
-            log(&format!("state {}", app.tabs.to_json()));
+            log(&format!("state {}", app.win().tabs.to_json()));
             // Where the test hosts are (`testhosts`): every step that opens
             // example.com and the like is served by this process.
             log(&format!("INFO test hosts: {:?}", crate::testhosts::browser_args()));
-            check("ui-ready", app.ui_ready, "UI never sent 'ready'");
-            check("one-tab-at-start", app.tabs.len() == 1, app.tabs.len());
+            check("ui-ready", app.win().ui_ready, "UI never sent 'ready'");
+            check("one-tab-at-start", app.win().tabs.len() == 1, app.win().tabs.len());
             check("first-tab-visible", only_active_visible(app), "visibility mismatch");
             capture(app, "00-start");
         }
@@ -3352,28 +3368,28 @@ fn run(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('new-tab').click()");
         }
         2 => {
-            check("ui-plus-button-opens-tab", app.tabs.len() == 2, app.tabs.len());
+            check("ui-plus-button-opens-tab", app.win().tabs.len() == 2, app.win().tabs.len());
             check("new-tab-is-active-and-visible", only_active_visible(app), "visibility mismatch");
             type_in_address(app, "example.com");
         }
         3 => {
-            log(&format!("state {}", app.tabs.to_json()));
+            log(&format!("state {}", app.win().tabs.to_json()));
             check("schemeless-gets-https", active_url(app).starts_with("https://example.com"), active_url(app));
             check("title-updates", active_title(app) == "Example Domain", active_title(app));
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("loading-finished", !t.loading, "still loading");
             capture(app, "01-example");
             type_in_address(app, "https://example.org/");
         }
         4 => {
             check("second-nav", active_url(app).starts_with("https://example.org"), active_url(app));
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("can-go-back", t.can_back && !t.can_forward, format!("{t:?}"));
             ui_js(app, "document.getElementById('back').click()");
         }
         5 => {
             check("back", active_url(app).starts_with("https://example.com"), active_url(app));
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("can-go-forward", t.can_forward, format!("{t:?}"));
             app.handle(UserEvent::Shortcut(Shortcut::Forward));
         }
@@ -3407,7 +3423,7 @@ fn run(app: &mut App, n: u32) {
             check("script-title-updates", active_title(app) == "Pushed", active_title(app));
             page_js(app, "location.hash = 'frag';");
             let before = active_url(app);
-            SAVED.with(|s| s.borrow_mut().push(app.tabs.len() as u32));
+            SAVED.with(|s| s.borrow_mut().push(app.win().tabs.len() as u32));
             app.handle(UserEvent::Ui(UiCommand::Navigate("javascript:document.title='pwned'".into())));
             app.handle(UserEvent::Ui(UiCommand::Navigate("file:///C:/Windows/win.ini".into())));
             app.handle(UserEvent::Ui(UiCommand::Navigate(r"C:\Windows\win.ini".into())));
@@ -3420,7 +3436,7 @@ fn run(app: &mut App, n: u32) {
             // its own load-time script (no user gesture). Note: host-side
             // ExecuteScript counts as a gesture, so the popup must come from
             // the page itself.
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_html(
                     "<!doctype html><title>Hostile</title><script>\
                      try { window.chrome.webview.postMessage('new'); } catch (e) {}\
@@ -3434,8 +3450,8 @@ fn run(app: &mut App, n: u32) {
         }
         9 => {
             let before = SAVED.with(|s| s.borrow()[0]);
-            check("content-ipc-ignored", app.tabs.len() as u32 == before && !app.quit, app.tabs.len());
-            check("script-popup-without-gesture-blocked", app.tabs.len() as u32 == before, app.tabs.len());
+            check("content-ipc-ignored", app.win().tabs.len() as u32 == before && !app.quit, app.win().tabs.len());
+            check("script-popup-without-gesture-blocked", app.win().tabs.len() as u32 == before, app.win().tabs.len());
             page_js(
                 app,
                 "document.open(); document.write('<a id=l target=_blank href=\"https://example.com/?from=blank\" \
@@ -3443,36 +3459,36 @@ fn run(app: &mut App, n: u32) {
             );
         }
         10 => {
-            SAVED.with(|s| s.borrow_mut().push(app.tabs.len() as u32));
+            SAVED.with(|s| s.borrow_mut().push(app.win().tabs.len() as u32));
             // Trusted (user-gesture) click inside our own webview via DevTools protocol.
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 cdp_click(v, 200.0, 200.0);
             }
         }
         11 => {
             let before = SAVED.with(|s| s.borrow()[1]);
-            log(&format!("state {}", app.tabs.to_json()));
-            check("target-blank-opens-tab", app.tabs.len() as u32 == before + 1, app.tabs.len());
+            log(&format!("state {}", app.win().tabs.to_json()));
+            check("target-blank-opens-tab", app.win().tabs.len() as u32 == before + 1, app.win().tabs.len());
             check("target-blank-url", active_url(app).contains("from=blank"), active_url(app));
             check("only-new-tab-visible", only_active_visible(app), "visibility mismatch");
             capture(app, "02-blank-target");
         }
         12 => {
-            let a = app.tabs.active();
+            let a = app.win().tabs.active();
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
-            let b = app.tabs.active();
+            let b = app.win().tabs.active();
             app.handle(UserEvent::Shortcut(Shortcut::PrevTab));
             app.flush(); // what the event loop does after every pass
-            check("ctrl-tab-cycles", a != b && app.tabs.active() == a, format!("{a:?} {b:?}"));
+            check("ctrl-tab-cycles", a != b && app.win().tabs.active() == a, format!("{a:?} {b:?}"));
             check("cycle-visibility", only_active_visible(app), "visibility mismatch");
             // Switch latency on the real path: activate() puts the new tab on
             // screen (raise + show + focus); flush() then pushes the UI state
             // and does the deferred hide of the old view.
-            let n = app.tabs.ids().count() as u32;
+            let n = app.win().tabs.ids().count() as u32;
             let rounds = 10 * n;
             let (mut on_screen, mut total) = (Duration::ZERO, Duration::ZERO);
             for _ in 0..rounds {
-                let next = app.tabs.cycle(1).unwrap();
+                let next = app.win().tabs.cycle(1).unwrap();
                 let t0 = std::time::Instant::now();
                 app.activate(next);
                 let t1 = std::time::Instant::now();
@@ -3491,22 +3507,26 @@ fn run(app: &mut App, n: u32) {
                 on_screen / rounds < Duration::from_millis(16),
                 format!("{:.2} ms", ms(on_screen)),
             );
-            check("switch-loop-visibility", only_active_visible(app) && app.tabs.active() == a, "visibility mismatch");
+            check(
+                "switch-loop-visibility",
+                only_active_visible(app) && app.win().tabs.active() == a,
+                "visibility mismatch",
+            );
         }
         13 => {
             // Resizing a minimized window does nothing, and every later layout
             // check would measure the 144x19 minimized frame. Something outside
             // the app can minimize it (observed once), so say so and restore.
-            if app.window.is_minimized() {
+            if app.win().window.is_minimized() {
                 log("INFO window was minimized by something outside the selftest; restoring it");
-                app.window.set_minimized(false);
+                app.win().window.set_minimized(false);
             }
-            app.window.set_inner_size(LogicalSize::new(820.0, 520.0));
+            app.win().window.set_inner_size(LogicalSize::new(820.0, 520.0));
         }
         14 => {
-            let scale = app.window.scale_factor();
-            let ui_b = app.ui.bounds().unwrap();
-            let v = app.view(app.tabs.active().unwrap()).unwrap();
+            let scale = app.win().window.scale_factor();
+            let ui_b = app.win().ui.bounds().unwrap();
+            let v = app.view(app.win().tabs.active().unwrap()).unwrap();
             let c = v.bounds().unwrap();
             let size = |s: wry::dpi::Size| s.to_logical::<f64>(scale);
             let pos = |p: wry::dpi::Position| p.to_logical::<f64>(scale);
@@ -3527,7 +3547,7 @@ fn run(app: &mut App, n: u32) {
             capture(app, "03-resized");
             // Hidden tabs get correct bounds when shown.
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
-            let v = app.view(app.tabs.active().unwrap()).unwrap();
+            let v = app.view(app.win().tabs.active().unwrap()).unwrap();
             let cs = size(v.bounds().unwrap().size);
             check(
                 "hidden-tab-resized-on-show",
@@ -3549,7 +3569,7 @@ fn run(app: &mut App, n: u32) {
             type_in_address(app, "https://httpbin.org/delay/8");
         }
         17 => {
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("loading-flag-during-load", t.loading, "not loading");
             capture(app, "05-loading");
             ui_eval(
@@ -3583,33 +3603,33 @@ fn run(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('reload').click()"); // reload button acts as stop while loading
         }
         18 => {
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("stop", !t.loading, "still loading after stop");
         }
         19 => {
-            let n = app.tabs.len();
-            let id = app.tabs.active().unwrap();
+            let n = app.win().tabs.len();
+            let id = app.win().tabs.active().unwrap();
             ui_js(app, &format!("document.querySelector('[data-id=\"{id}\"] .close').click()"));
             SAVED.with(|s| s.borrow_mut().push(n as u32));
         }
         20 => {
             let before = SAVED.with(|s| s.borrow()[2]);
-            check("ui-close-button", app.tabs.len() as u32 == before - 1, app.tabs.len());
-            while app.tabs.len() > 1 {
+            check("ui-close-button", app.win().tabs.len() as u32 == before - 1, app.win().tabs.len());
+            while app.win().tabs.len() > 1 {
                 press(app, vk::W, CTRL);
             }
-            check("ctrl-w-closes", app.tabs.len() == 1 && !app.quit, app.tabs.len());
-            app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            check("ctrl-w-closes", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
         21 => {
-            check("window-frameless", !app.window.is_decorated(), "window has native decorations");
+            check("window-frameless", !app.win().window.is_decorated(), "window has native decorations");
             let registry = system_apps_dark();
-            let dark = registry.unwrap_or(app.window.theme() == tao::window::Theme::Dark);
+            let dark = registry.unwrap_or(app.win().window.theme() == tao::window::Theme::Dark);
             match registry {
                 Some(r) => check(
                     "window-theme-matches-system",
-                    (app.window.theme() == tao::window::Theme::Dark) == r,
-                    format!("tao={:?} registry dark={r}", app.window.theme()),
+                    (app.win().window.theme() == tao::window::Theme::Dark) == r,
+                    format!("tao={:?} registry dark={r}", app.win().window.theme()),
                 ),
                 // Not a skip: the check count must not depend on the machine.
                 None => check("window-theme-matches-system", false, "system theme registry value unreadable"),
@@ -3647,7 +3667,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "reload-page-loaded",
                 active_url(app).starts_with("https://example.com")
-                    && !app.tabs.get(app.tabs.active().unwrap()).unwrap().loading,
+                    && !app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap().loading,
                 active_url(app),
             );
             let url = active_url(app);
@@ -3661,7 +3681,7 @@ fn run(app: &mut App, n: u32) {
                     check("ui-address-shows-live-url", field(&r, "addr") == url, format!("{r} want {url}"));
                 },
             );
-            let dark = system_apps_dark().unwrap_or(app.window.theme() == tao::window::Theme::Dark);
+            let dark = system_apps_dark().unwrap_or(app.win().window.theme() == tao::window::Theme::Dark);
             page_eval(
                 app,
                 "content-prefers-color-scheme-matches-system",
@@ -3713,7 +3733,7 @@ fn run(app: &mut App, n: u32) {
             );
         }
         24 => {
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("reload-setup-page-idle", !t.loading, "still loading, the button would act as stop");
             ui_js(app, "document.getElementById('reload').click()");
         }
@@ -3743,7 +3763,7 @@ fn run(app: &mut App, n: u32) {
                     )
                 },
             );
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("loading-finished-after-reload", !t.loading, "still loading");
             page_js(app, "window.__m = 2;");
         }
@@ -3766,7 +3786,7 @@ fn run(app: &mut App, n: u32) {
             type_in_address(app, "https://example.org/");
         }
         28 => {
-            let t = app.tabs.get(app.tabs.active().unwrap()).unwrap();
+            let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check(
                 "history-setup-on-example-org",
                 active_url(app).starts_with("https://example.org") && t.can_back,
@@ -3863,20 +3883,20 @@ fn run(app: &mut App, n: u32) {
                     check("ctrl-t-setup-address-unfocused", r != "address", r);
                 },
             );
-            remember("t1", app.tabs.active().unwrap() as i64);
+            remember("t1", app.win().tabs.active().unwrap() as i64);
             press(app, vk::T, CTRL);
             app.flush(); // the deferred hide of the old view, as at the end of a loop pass
-            let b1 = app.tabs.active().unwrap();
-            let blank = app.tabs.get(b1).map(|t| t.url.as_str() == "about:blank").unwrap_or(false);
+            let b1 = app.win().tabs.active().unwrap();
+            let blank = app.win().tabs.get(b1).map(|t| t.url.as_str() == "about:blank").unwrap_or(false);
             check(
                 "ctrl-t-opens-blank-tab",
-                app.tabs.len() == 2 && b1 as i64 != recall("t1") && blank && only_active_visible(app),
-                app.tabs.to_json(),
+                app.win().tabs.len() == 2 && b1 as i64 != recall("t1") && blank && only_active_visible(app),
+                app.win().tabs.to_json(),
             );
             remember("b1", b1 as i64);
             press(app, vk::T, CTRL);
-            remember("b2", app.tabs.active().unwrap() as i64);
-            check("ctrl-t-opens-another-tab", app.tabs.len() == 3, app.tabs.len());
+            remember("b2", app.win().tabs.active().unwrap() as i64);
+            check("ctrl-t-opens-another-tab", app.win().tabs.len() == 3, app.win().tabs.len());
         }
         34 => {
             ui_eval(
@@ -3890,15 +3910,19 @@ fn run(app: &mut App, n: u32) {
             // Order is [t1, b1, b2] with b2 active. Three tabs, so previous
             // and next are different tabs.
             let (t1, b1, b2) = (recall("t1") as TabId, recall("b1") as TabId, recall("b2") as TabId);
-            check("shift-tab-setup-b2-active", app.tabs.active() == Some(b2), format!("{:?}", app.tabs.active()));
+            check(
+                "shift-tab-setup-b2-active",
+                app.win().tabs.active() == Some(b2),
+                format!("{:?}", app.win().tabs.active()),
+            );
             press(app, vk::TAB, CTRL_SHIFT);
-            let a1 = app.tabs.active();
+            let a1 = app.win().tabs.active();
             press(app, vk::TAB, CTRL_SHIFT);
-            let a2 = app.tabs.active();
+            let a2 = app.win().tabs.active();
             press(app, vk::TAB, CTRL_SHIFT);
-            let a3 = app.tabs.active();
+            let a3 = app.win().tabs.active();
             press(app, vk::TAB, CTRL);
-            let a4 = app.tabs.active();
+            let a4 = app.win().tabs.active();
             check(
                 "ctrl-shift-tab-goes-to-previous-tab",
                 a1 == Some(b1) && a2 == Some(t1),
@@ -3982,18 +4006,18 @@ fn run(app: &mut App, n: u32) {
             let dead: Vec<u32> =
                 live.iter().filter(|(k, m)| Shortcut::from_key(*k, *m).is_none()).map(|(k, _)| *k).collect();
             check("altgr-setup-keys-map-without-altgr", dead.is_empty(), format!("unmapped: {dead:x?}"));
-            let state = |a: &App| (a.tabs.len(), a.tabs.active(), active_url(a));
+            let state = |a: &App| (a.win().tabs.len(), a.win().tabs.active(), active_url(a));
             let before = state(app);
             let fired: Vec<u32> = live.iter().map(|(k, _)| *k).filter(|k| press(app, *k, ALTGR).is_some()).collect();
             check("altgr-triggers-no-shortcut", fired.is_empty() && state(app) == before, format!("fired {fired:x?}"));
             close_extra_tabs(app);
-            check("extra-tabs-closed", app.tabs.len() == 1, app.tabs.len());
-            let t1 = app.tabs.active().unwrap();
+            check("extra-tabs-closed", app.win().tabs.len() == 1, app.win().tabs.len());
+            let t1 = app.win().tabs.active().unwrap();
             remember("t1", t1 as i64);
             // A tab after the opener, so "placed right after the opener" differs
             // from "appended at the end".
             press(app, vk::T, CTRL);
-            remember("b1", app.tabs.active().unwrap() as i64);
+            remember("b1", app.win().tabs.active().unwrap() as i64);
             app.activate(t1);
             // One full-width button per URL; each click calls window.open from
             // a trusted (CDP mouse) gesture. Six rows: five non-web, one https.
@@ -4005,12 +4029,12 @@ fn run(app: &mut App, n: u32) {
                     100.0 / 6.0,
                 ));
             }
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_html(&html);
             }
         }
         37 => {
-            remember("len", app.tabs.len() as i64);
+            remember("len", app.win().tabs.len() as i64);
             page_eval(
                 app,
                 "window-open-setup-page-loaded",
@@ -4019,7 +4043,7 @@ fn run(app: &mut App, n: u32) {
                     check("window-open-setup-page-loaded", r == "6", r);
                 },
             );
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 for row in 0..5 {
                     cdp_click(v, 200.0, row_y(row)); // non-web schemes
                 }
@@ -4031,10 +4055,10 @@ fn run(app: &mut App, n: u32) {
             });
             check(
                 "gesture-window-open-non-web-schemes-blocked",
-                app.tabs.len() as i64 == recall("len"),
-                format!("{} ({:?})", app.tabs.to_json(), &GESTURE_URLS[..5]),
+                app.win().tabs.len() as i64 == recall("len"),
+                format!("{} ({:?})", app.win().tabs.to_json(), &GESTURE_URLS[..5]),
             );
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 cdp_click(v, 200.0, row_y(5)); // https
             }
         }
@@ -4044,23 +4068,27 @@ fn run(app: &mut App, n: u32) {
             eval(app.view(t1), "window-open-setup-last-click-reached-page", "String(window.__c)", |r| {
                 check("window-open-setup-last-click-reached-page", r == "6", r)
             });
-            let order: Vec<TabId> = app.tabs.ids().collect();
-            check("window-open-with-gesture-opens-tab", app.tabs.len() as i64 == recall("len") + 1, app.tabs.to_json());
+            let order: Vec<TabId> = app.win().tabs.ids().collect();
+            check(
+                "window-open-with-gesture-opens-tab",
+                app.win().tabs.len() as i64 == recall("len") + 1,
+                app.win().tabs.to_json(),
+            );
             check("window-open-tab-has-requested-url", active_url(app).contains("from=window-open"), active_url(app));
             check(
                 "window-open-tab-placed-after-opener",
                 order.len() == 3
                     && order[0] == t1
-                    && Some(order[1]) == app.tabs.active()
+                    && Some(order[1]) == app.win().tabs.active()
                     && order[2] == recall("b1") as TabId,
-                format!("{order:?} active {:?} (want [{t1}, new, {}])", app.tabs.active(), recall("b1")),
+                format!("{order:?} active {:?} (want [{t1}, new, {}])", app.win().tabs.active(), recall("b1")),
             );
             check("window-open-tab-active-and-visible", only_active_visible(app), "visibility mismatch");
             close_extra_tabs(app);
         }
         40 => {
-            check("window-open-extra-tab-closed", app.tabs.len() == 1, app.tabs.len());
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            check("window-open-extra-tab-closed", app.win().tabs.len() == 1, app.win().tabs.len());
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_html(
                     "<!doctype html><title><img src=x onerror=window.__pwn=1></title><body>hostile title</body>",
                 );
@@ -4085,7 +4113,7 @@ fn run(app: &mut App, n: u32) {
             );
             // The UI webview must not be steerable away from its own origin or
             // into popups, even by script running inside it.
-            remember("len", app.tabs.len() as i64);
+            remember("len", app.win().tabs.len() as i64);
             ui_js(app, "window.__w = window.open('https://example.org/'); location.href = 'https://example.com/';");
         }
         42 => {
@@ -4101,20 +4129,24 @@ fn run(app: &mut App, n: u32) {
             ui_eval(app, "ui-window-open-denied", "String(window.__w)", |r| {
                 check("ui-window-open-denied", r == "null", format!("window.open returned {r}"))
             });
-            check("ui-window-open-opens-no-tab", app.tabs.len() as i64 == recall("len"), app.tabs.to_json());
-            remember("base", app.tabs.len() as i64);
+            check(
+                "ui-window-open-opens-no-tab",
+                app.win().tabs.len() as i64 == recall("len"),
+                app.win().tabs.to_json(),
+            );
+            remember("base", app.win().tabs.len() as i64);
             for _ in 0..29 {
                 app.handle(UserEvent::Ui(UiCommand::NewTab));
             }
             app.flush();
             check(
                 "many-tabs-opened",
-                app.tabs.len() == 30 && app.views.len() == 30,
-                format!("{} tabs {} views", app.tabs.len(), app.views.len()),
+                app.win().tabs.len() == 30 && app.win().views.len() == 30,
+                format!("{} tabs {} views", app.win().tabs.len(), app.win().views.len()),
             );
         }
         43 => {
-            let (n, active) = (app.tabs.len(), app.tabs.active().unwrap_or(0));
+            let (n, active) = (app.win().tabs.len(), app.win().tabs.active().unwrap_or(0));
             capture(app, "06-30-tabs-1200");
             ui_eval(app, "many-tabs-ui-lists-every-tab", &tab_strip_js(), move |r| {
                 log(&format!("INFO tab-strip-1200 {r}"));
@@ -4140,11 +4172,11 @@ fn run(app: &mut App, n: u32) {
                 check("many-tabs-new-tab-button-visible", field(&r, "newtab") == "true", &r);
                 check("many-tabs-window-buttons-visible", field(&r, "win") == "true", &r);
             });
-            app.window.set_inner_size(LogicalSize::new(820.0, 520.0));
+            app.win().window.set_inner_size(LogicalSize::new(820.0, 520.0));
         }
         44 => {
             capture(app, "06-30-tabs-820");
-            let native = app.window.inner_size().to_logical::<f64>(app.window.scale_factor());
+            let native = app.win().window.inner_size().to_logical::<f64>(app.win().window.scale_factor());
             log(&format!("INFO tab-strip-820 native window {}x{}", native.width, native.height));
             ui_eval(app, "many-tabs-820px-window-buttons-visible", &tab_strip_js(), |r| {
                 log(&format!("INFO tab-strip-820 {r}"));
@@ -4171,7 +4203,7 @@ fn run(app: &mut App, n: u32) {
                 );
                 check("many-tabs-820px-drag-area", ["tabs", "tabbar", "strip"].contains(&field(&r, "drag_el")), &r);
             });
-            let target = app.tabs.ids().nth(4).unwrap();
+            let target = app.win().tabs.ids().nth(4).unwrap();
             remember("click", target as i64);
             ui_js(
                 app,
@@ -4180,14 +4212,14 @@ fn run(app: &mut App, n: u32) {
                 ),
             );
             // The narrowest window.
-            app.window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
+            app.win().window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
         }
         45 => {
             let target = recall("click") as TabId;
             check(
                 "ui-tab-click-activates",
-                app.tabs.active() == Some(target),
-                format!("{:?} want {target}", app.tabs.active()),
+                app.win().tabs.active() == Some(target),
+                format!("{:?} want {target}", app.win().tabs.active()),
             );
             check("ui-tab-click-shows-only-that-view", only_active_visible(app), "visibility mismatch");
             // 30 tabs at the narrowest window.
@@ -4249,7 +4281,7 @@ fn run(app: &mut App, n: u32) {
                 );
             });
             // Keyboard: Enter on a focused tab activates it, Delete closes one.
-            let (enter, del) = (app.tabs.ids().nth(6).unwrap(), app.tabs.ids().nth(8).unwrap());
+            let (enter, del) = (app.win().tabs.ids().nth(6).unwrap(), app.win().tabs.ids().nth(8).unwrap());
             remember("enter", enter as i64);
             remember("del", del as i64);
             let key = |id: TabId, k: &str| {
@@ -4271,19 +4303,23 @@ fn run(app: &mut App, n: u32) {
             let target = recall("click") as TabId;
             check(
                 "middle-click-closes-tab",
-                app.tabs.get(target).is_none(),
-                format!("{} tabs {} views", app.tabs.len(), app.views.len()),
+                app.win().tabs.get(target).is_none(),
+                format!("{} tabs {} views", app.win().tabs.len(), app.win().views.len()),
             );
             check(
                 "keyboard-enter-activates-tab",
-                app.tabs.active() == Some(recall("enter") as TabId),
-                format!("{:?} want {}", app.tabs.active(), recall("enter")),
+                app.win().tabs.active() == Some(recall("enter") as TabId),
+                format!("{:?} want {}", app.win().tabs.active(), recall("enter")),
             );
-            check("keyboard-delete-closes-tab", app.tabs.get(recall("del") as TabId).is_none(), app.tabs.to_json());
+            check(
+                "keyboard-delete-closes-tab",
+                app.win().tabs.get(recall("del") as TabId).is_none(),
+                app.win().tabs.to_json(),
+            );
             check(
                 "tab-closes-settled",
-                app.tabs.len() == 28 && app.views.len() == 28,
-                format!("{} tabs {} views", app.tabs.len(), app.views.len()),
+                app.win().tabs.len() == 28 && app.win().views.len() == 28,
+                format!("{} tabs {} views", app.win().tabs.len(), app.win().views.len()),
             );
             // The Delete key on two inactive tabs of the settled strip (DOM order is
             // the tab order):
@@ -4292,9 +4328,9 @@ fn run(app: &mut App, n: u32) {
             //    neighbour once the new state has rendered (step 47 reads it), with
             //    no tab element moved: a moved element loses focus.
             // The UI messages are handled before the next step, which checks the state.
-            let ids: Vec<TabId> = app.tabs.ids().collect();
+            let ids: Vec<TabId> = app.win().tabs.ids().collect();
             let (Some(&held), Some(&inactive), Some(&inactive_next)) = (ids.get(12), ids.get(1), ids.get(2)) else {
-                return check("keyboard-delete-has-tabs-to-use", false, app.tabs.to_json());
+                return check("keyboard-delete-has-tabs-to-use", false, app.win().tabs.to_json());
             };
             remember("del-held", held as i64);
             remember("del-inactive", inactive as i64);
@@ -4316,10 +4352,14 @@ fn run(app: &mut App, n: u32) {
             let (held, inactive) = (recall("del-held") as TabId, recall("del-inactive") as TabId);
             check(
                 "keyboard-delete-repeat-closes-nothing",
-                app.tabs.get(held).is_some() && app.views.iter().any(|(id, _)| *id == held),
-                app.tabs.to_json(),
+                app.win().tabs.get(held).is_some() && app.win().views.iter().any(|(id, _)| *id == held),
+                app.win().tabs.to_json(),
             );
-            check("keyboard-delete-inactive-tab-closes-it", app.tabs.get(inactive).is_none(), app.tabs.to_json());
+            check(
+                "keyboard-delete-inactive-tab-closes-it",
+                app.win().tabs.get(inactive).is_none(),
+                app.win().tabs.to_json(),
+            );
             // Read after the state has rendered. The neighbour keeps focus only if
             // the render leaves every remaining tab element where it is.
             ui_eval(
@@ -4339,11 +4379,11 @@ fn run(app: &mut App, n: u32) {
             );
             // The active tab: closed, and the next tab becomes active. Checked on
             // state only (page focus goes to the content webview), in the next step.
-            let ids: Vec<TabId> = app.tabs.ids().collect();
-            let active = app.tabs.active();
+            let ids: Vec<TabId> = app.win().tabs.ids().collect();
+            let active = app.win().tabs.active();
             let next = active.and_then(|a| ids.iter().position(|&i| i == a)).and_then(|at| ids.get(at + 1)).copied();
             let (Some(active), Some(next)) = (active, next) else {
-                return check("keyboard-delete-active-has-next-tab", false, app.tabs.to_json());
+                return check("keyboard-delete-active-has-next-tab", false, app.win().tabs.to_json());
             };
             remember("del-active", active as i64);
             remember("del-next", next as i64);
@@ -4359,8 +4399,10 @@ fn run(app: &mut App, n: u32) {
             let (active, next) = (recall("del-active") as TabId, recall("del-next") as TabId);
             check(
                 "keyboard-delete-active-tab-activates-neighbour",
-                app.tabs.get(active).is_none() && app.tabs.active() == Some(next) && app.tabs.len() == 26,
-                format!("active {:?} want {next}: {}", app.tabs.active(), app.tabs.to_json()),
+                app.win().tabs.get(active).is_none()
+                    && app.win().tabs.active() == Some(next)
+                    && app.win().tabs.len() == 26,
+                format!("active {:?} want {next}: {}", app.win().tabs.active(), app.win().tabs.to_json()),
             );
             // Real (CDP) mouse input on the far end of the strip, still at the
             // minimum width: scroll there with the arrow, note where it is.
@@ -4376,18 +4418,18 @@ fn run(app: &mut App, n: u32) {
         49 => {
             let [x, y, ..] = spot();
             check("strip-far-tab-has-a-point", x.is_finite() && y.is_finite(), format!("{x},{y}"));
-            cdp_click(&app.ui, x, y);
+            cdp_click(&app.win().ui, x, y);
         }
         50 => {
             let far = recall("far") as TabId;
             check(
                 "strip-real-click-activates-far-tab",
-                app.tabs.active() == Some(far),
-                format!("{:?} want {far}", app.tabs.active()),
+                app.win().tabs.active() == Some(far),
+                format!("{:?} want {far}", app.win().tabs.active()),
             );
             // Wheel up over the list scrolls it back toward the start.
             let [_, _, wx, wy] = spot();
-            cdp_wheel(&app.ui, wx, wy, -400.0);
+            cdp_wheel(&app.win().ui, wx, wy, -400.0);
         }
         51 => {
             ui_eval(
@@ -4403,13 +4445,13 @@ fn run(app: &mut App, n: u32) {
                 },
             );
             close_extra_tabs(app);
-            app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
         52 => {
             check(
                 "many-tabs-closed-back-down",
-                app.tabs.len() == 1 && app.views.len() == 1 && only_active_visible(app),
-                format!("{} tabs {} views", app.tabs.len(), app.views.len()),
+                app.win().tabs.len() == 1 && app.win().views.len() == 1 && only_active_visible(app),
+                format!("{} tabs {} views", app.win().tabs.len(), app.win().views.len()),
             );
             ui_eval(app, "ui-tab-strip-follows-closes", &tab_strip_js(), |r| {
                 check(
@@ -4418,18 +4460,18 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            let size = app.window.inner_size();
+            let size = app.win().window.inner_size();
             remember("w", size.width as i64);
             remember("h", size.height as i64);
             check(
                 "window-starts-unmaximized",
-                !app.window.is_maximized() && !app.window.is_minimized(),
+                !app.win().window.is_maximized() && !app.win().window.is_minimized(),
                 "unexpected window state",
             );
             ui_js(app, "document.getElementById('max').click()");
         }
         53 => {
-            check("ui-max-button-maximizes", app.window.is_maximized(), "not maximized");
+            check("ui-max-button-maximizes", app.win().window.is_maximized(), "not maximized");
             ui_eval(
                 app,
                 "ui-max-button-shows-restore-state",
@@ -4440,8 +4482,8 @@ fn run(app: &mut App, n: u32) {
                 },
             );
             let (w, h) = logical_size(app);
-            let scale = app.window.scale_factor();
-            let c = app.view(app.tabs.active().unwrap()).unwrap().bounds().unwrap();
+            let scale = app.win().window.scale_factor();
+            let c = app.view(app.win().tabs.active().unwrap()).unwrap().bounds().unwrap();
             let cs = c.size.to_logical::<f64>(scale);
             check(
                 "content-follows-maximize",
@@ -4451,8 +4493,8 @@ fn run(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('max').click()");
         }
         54 => {
-            let size = app.window.inner_size();
-            check("ui-max-button-restores", !app.window.is_maximized(), "still maximized");
+            let size = app.win().window.inner_size();
+            check("ui-max-button-restores", !app.win().window.is_maximized(), "still maximized");
             check(
                 "restore-returns-original-size",
                 (size.width as i64 - recall("w")).abs() <= 2 && (size.height as i64 - recall("h")).abs() <= 2,
@@ -4479,24 +4521,24 @@ fn run(app: &mut App, n: u32) {
             );
         }
         55 => {
-            check("strip-double-click-maximizes", app.window.is_maximized(), "not maximized");
+            check("strip-double-click-maximizes", app.win().window.is_maximized(), "not maximized");
             ui_js(app, "document.getElementById('max').click()");
         }
         56 => {
             check(
                 "window-restored-before-minimize",
-                !app.window.is_maximized() && !app.window.is_minimized(),
+                !app.win().window.is_maximized() && !app.win().window.is_minimized(),
                 "unexpected window state",
             );
             ui_js(app, "document.getElementById('min').click()");
         }
         57 => {
-            check("ui-min-button-minimizes", app.window.is_minimized(), "not minimized");
-            app.window.set_minimized(false);
+            check("ui-min-button-minimizes", app.win().window.is_minimized(), "not minimized");
+            app.win().window.set_minimized(false);
         }
         58 => {
-            check("window-restores-from-minimize", !app.window.is_minimized(), "still minimized");
-            app.window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
+            check("window-restores-from-minimize", !app.win().window.is_minimized(), "still minimized");
+            app.win().window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
         }
         59 => {
             let (w, h) = logical_size(app);
@@ -4521,29 +4563,29 @@ fn run(app: &mut App, n: u32) {
                 check("min-size-active-tab-visible", field(&r, "sel_vis") == "true" && num(&r, "sel_w") >= 24.0, &r);
                 check("min-size-address-box-usable", num(&r, "addr_w") >= 100.0, &r);
             });
-            app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
         60 => {
             press(app, vk::T, CTRL);
             app.flush();
-            check("window-title-blank-tab", app.window.title() == "Taser", app.window.title());
-            let sets = app.title_sets;
+            check("window-title-blank-tab", app.win().window.title() == "Taser", app.win().window.title());
+            let sets = app.win().title_sets;
             app.mark_dirty();
             app.flush();
             check(
                 "window-title-not-reset-when-unchanged",
-                app.title_sets == sets,
-                format!("{} -> {}", sets, app.title_sets),
+                app.win().title_sets == sets,
+                format!("{} -> {}", sets, app.win().title_sets),
             );
             // A fresh tab (no input ever) whose own script starts unmuted audio:
             // Chromium's default policy refuses it without a user gesture.
             // Not a new tab page any more: writing that page in runs a script,
             // which is a gesture, and whether it lands before this load was
             // a race (`newtab::fill`).
-            if let Some(t) = app.tabs.active().and_then(|id| app.tabs.get_mut(id)) {
+            if let Some(t) = app.win().tabs.active().and_then(|id| app.win_mut().tabs.get_mut(id)) {
                 t.new_tab_page = false;
             }
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_html(AUTOPLAY_HTML);
             }
         }
@@ -4551,32 +4593,34 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "autoplay-without-gesture-refused", "String(window.__ap)", |r| {
                 check("autoplay-without-gesture-refused", r == "NotAllowedError", format!("play() -> {r}"));
             });
-            remember("len", app.tabs.len() as i64);
-            remember("ap", app.tabs.active().unwrap() as i64);
+            remember("len", app.win().tabs.len() as i64);
+            remember("ap", app.win().tabs.active().unwrap() as i64);
             // ExecuteScript counts as a user gesture, so this opens a tab.
             page_js(app, "window.open('https://example.com/?from=close')");
         }
         62 => {
-            let (ap, popup) = (recall("ap") as TabId, app.tabs.active().unwrap());
+            let (ap, popup) = (recall("ap") as TabId, app.win().tabs.active().unwrap());
             remember("popup", popup as i64);
             check(
                 "close-test-popup-opened",
-                app.tabs.len() as i64 == recall("len") + 1 && popup != ap && active_url(app).contains("from=close"),
-                app.tabs.to_json(),
+                app.win().tabs.len() as i64 == recall("len") + 1
+                    && popup != ap
+                    && active_url(app).contains("from=close"),
+                app.win().tabs.to_json(),
             );
             let want = format!("{} - Taser", active_title(app));
             check(
                 "window-title-follows-active-tab",
-                app.window.title() == want && active_title(app) == "Example Domain",
-                app.window.title(),
+                app.win().window.title() == want && active_title(app) == "Example Domain",
+                app.win().window.title(),
             );
-            let sets = app.title_sets;
+            let sets = app.win().title_sets;
             app.activate(ap);
             app.flush();
-            let on_blank = app.window.title();
+            let on_blank = app.win().window.title();
             app.activate(popup);
             app.flush();
-            let back = app.window.title();
+            let back = app.win().window.title();
             app.mark_dirty();
             app.flush();
             check(
@@ -4586,14 +4630,18 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "window-title-set-only-on-change",
-                app.title_sets == sets + 2,
-                format!("{} sets for 2 changes", app.title_sets - sets),
+                app.win().title_sets == sets + 2,
+                format!("{} sets for 2 changes", app.win().title_sets - sets),
             );
             page_js(app, "document.title = 'Renamed page'");
         }
         63 => {
-            check("window-title-follows-page-title", app.window.title() == "Renamed page - Taser", app.window.title());
-            remember("len", app.tabs.len() as i64);
+            check(
+                "window-title-follows-page-title",
+                app.win().window.title() == "Renamed page - Taser",
+                app.win().window.title(),
+            );
+            remember("len", app.win().tabs.len() as i64);
             remember("closed", app.closed.len() as i64);
             page_js(app, "window.close()");
         }
@@ -4601,10 +4649,10 @@ fn run(app: &mut App, n: u32) {
             let popup = recall("popup") as TabId;
             check(
                 "window-close-removes-tab",
-                app.tabs.get(popup).is_none()
+                app.win().tabs.get(popup).is_none()
                     && app.view(popup).is_none()
-                    && app.tabs.len() as i64 == recall("len") - 1,
-                app.tabs.to_json(),
+                    && app.win().tabs.len() as i64 == recall("len") - 1,
+                app.win().tabs.to_json(),
             );
             // Not something Ctrl+Shift+T brings back (only the user's own closes are).
             check(
@@ -4615,16 +4663,16 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "window-close-app-healthy",
-                !app.quit && app.tabs.active() == Some(recall("ap") as TabId) && only_active_visible(app),
-                format!("quit {} active {:?}", app.quit, app.tabs.active()),
+                !app.quit && app.win().tabs.active() == Some(recall("ap") as TabId) && only_active_visible(app),
+                format!("quit {} active {:?}", app.quit, app.win().tabs.active()),
             );
             // The strip's, the tabs' and, once it is built, the overlay's.
             let hosts = host_windows(app);
-            let overlay = usize::from(app.overlay.view().is_some());
+            let overlay = usize::from(app.win().overlay.view().is_some());
             check(
                 "window-close-leaves-no-stray-host-window",
-                hosts == app.views.len() + 1 + overlay,
-                format!("{hosts} child windows, {} views + UI + {overlay} overlay", app.views.len()),
+                hosts == app.win().views.len() + 1 + overlay,
+                format!("{hosts} child windows, {} views + UI + {overlay} overlay", app.win().views.len()),
             );
             app.handle(UserEvent::Ui(UiCommand::Navigate("http://xb.ui/index.html".into())));
         }
@@ -4647,10 +4695,10 @@ fn run(app: &mut App, n: u32) {
             check("address-bar-drops-refused-ui-url", !crate::ui::is_ui_url(&active_url(app)), active_url(app));
             check(
                 "refused-ui-url-leaves-tab-not-loading",
-                app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| !t.loading),
-                app.tabs.to_json(),
+                app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.loading),
+                app.win().tabs.to_json(),
             );
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_html(
                     "<!doctype html><title>Frames</title><iframe id=f src=\"http://xb.ui/index.html\"></iframe><script>\
                      window.__alive = 1; setTimeout(() => { location.href = 'https://xb.ui/js/core.js'; }, 300);</script>",
@@ -4673,9 +4721,9 @@ fn run(app: &mut App, n: u32) {
                 },
             );
             // A renderer dies mid-load: the tab stays and stops spinning.
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             remember("crashed", id as i64);
-            if let Some(t) = app.tabs.get_mut(id) {
+            if let Some(t) = app.win_mut().tabs.get_mut(id) {
                 t.loading = true;
             }
             if let Some(v) = app.view(id) {
@@ -4686,29 +4734,29 @@ fn run(app: &mut App, n: u32) {
             let id = recall("crashed") as TabId;
             check(
                 "content-crash-keeps-tab-not-loading",
-                app.tabs.get(id).is_some_and(|t| !t.loading) && app.view(id).is_some(),
-                app.tabs.to_json(),
+                app.win().tabs.get(id).is_some_and(|t| !t.loading) && app.view(id).is_some(),
+                app.win().tabs.to_json(),
             );
             check(
                 "content-crash-app-healthy",
-                !app.quit && app.fatal.is_none() && app.ui_ready,
-                format!("quit {} ui_ready {}", app.quit, app.ui_ready),
+                !app.quit && app.fatal.is_none() && app.win().ui_ready,
+                format!("quit {} ui_ready {}", app.quit, app.win().ui_ready),
             );
             // The strip is not ready until the page that replaces the crashed
             // one says so (step 68's gate): `ui_ready` is true until the
             // crash is reported, which is the moment it would open too soon.
-            remember("ui-tabs", app.tabs.len() as i64);
-            remember("ui-active", i64::from(app.tabs.active().unwrap_or(0)));
-            app.ui_ready = false;
-            cdp(&app.ui, "Page.crash", "{}");
+            remember("ui-tabs", app.win().tabs.len() as i64);
+            remember("ui-active", i64::from(app.win().tabs.active().unwrap_or(0)));
+            app.win_mut().ui_ready = false;
+            cdp(&app.win().ui, "Page.crash", "{}");
         }
         68 => {
             check(
                 "ui-crash-reloads-ui",
-                app.ui_ready && !app.quit && app.fatal.is_none(),
-                format!("ui_ready {} quit {}", app.ui_ready, app.quit),
+                app.win().ui_ready && !app.quit && app.fatal.is_none(),
+                format!("ui_ready {} quit {}", app.win().ui_ready, app.quit),
             );
-            let (n, active) = (app.tabs.len(), app.tabs.active().unwrap_or(0));
+            let (n, active) = (app.win().tabs.len(), app.win().tabs.active().unwrap_or(0));
             ui_eval(app, "ui-crash-rerenders-tabs", &tab_strip_js(), move |r| {
                 check(
                     "ui-crash-rerenders-tabs",
@@ -4729,8 +4777,8 @@ fn run(app: &mut App, n: u32) {
             let ids = order(app);
             check(
                 "strip-test-tabs-opened",
-                ids.len() == 4 && app.tabs.active() == ids.last().copied(),
-                app.tabs.to_json(),
+                ids.len() == 4 && app.win().tabs.active() == ids.last().copied(),
+                app.win().tabs.to_json(),
             );
             let [a, b, c, d] = ids[..] else { return };
             for (k, id) in [("sa", a), ("sb", b), ("sc", c), ("sd", d)] {
@@ -4740,7 +4788,7 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?reopen=1".into())));
             let mut jump = |key: u32| {
                 press(app, key, CTRL);
-                app.tabs.active()
+                app.win().tabs.active()
             };
             let (one, three, eight, nine) = (jump(0x31), jump(0x33), jump(0x38), jump(0x39));
             let got = format!("{one:?} {three:?} {eight:?} {nine:?} for [{a}, {b}, {c}, {d}]");
@@ -4753,7 +4801,7 @@ fn run(app: &mut App, n: u32) {
             let [a, b, c, d] = ["sa", "sb", "sc", "sd"].map(|k| recall(k) as TabId);
             check(
                 "strip-test-page-loaded",
-                tab_url(app, d).contains("reopen=1") && app.tabs.active() == Some(d),
+                tab_url(app, d).contains("reopen=1") && app.win().tabs.active() == Some(d),
                 tab_url(app, d),
             );
             page_js(
@@ -4771,8 +4819,8 @@ fn run(app: &mut App, n: u32) {
             check("ctrl-shift-pgup-moves-tab-left", moved_left == [a, b, d, c], format!("{moved_left:?}"));
             check(
                 "ctrl-shift-pgdn-moves-tab-right-up-to-the-end",
-                moved_back == [a, b, c, d] && app.tabs.active() == Some(d),
-                format!("{moved_back:?} active {:?}", app.tabs.active()),
+                moved_back == [a, b, c, d] && app.win().tabs.active() == Some(d),
+                format!("{moved_back:?} active {:?}", app.win().tabs.active()),
             );
             // A drop in the UI arrives as a `move` message on the UI's own IPC channel.
             ui_js(app, &format!("window.ipc.postMessage('move:{a}:3')"));
@@ -4785,7 +4833,7 @@ fn run(app: &mut App, n: u32) {
             ui_eval(app, "ui-strip-follows-reorder", UI_ORDER_JS, move |r| {
                 check("ui-strip-follows-reorder", r == want, format!("{r} want {want}"));
             });
-            let icon = app.tabs.get(d).and_then(|t| t.favicon.clone()).unwrap_or_default();
+            let icon = app.win().tabs.get(d).and_then(|t| t.favicon.clone()).unwrap_or_default();
             check(
                 "favicon-reaches-tab-as-png-data-url",
                 icon.starts_with("data:image/png;base64,iVBORw0KGgo"),
@@ -4794,13 +4842,13 @@ fn run(app: &mut App, n: u32) {
             let icons: Vec<String> = ids
                 .iter()
                 .map(|&id| {
-                    let f = app.tabs.get(id).and_then(|t| t.favicon.clone()).unwrap_or_default();
+                    let f = app.win().tabs.get(id).and_then(|t| t.favicon.clone()).unwrap_or_default();
                     format!("{id}:{}:{}", f.len(), f.chars().skip(22).take(40).collect::<String>())
                 })
                 .collect();
             check(
                 "favicon-only-on-its-tab",
-                [a, b, c].iter().all(|&id| app.tabs.get(id).is_some_and(|t| t.favicon.is_none())),
+                [a, b, c].iter().all(|&id| app.win().tabs.get(id).is_some_and(|t| t.favicon.is_none())),
                 icons.join(" "),
             );
             ui_eval(
@@ -4833,7 +4881,7 @@ fn run(app: &mut App, n: u32) {
         72 => {
             let [x0, y, x1, _] = spot();
             if x0.is_finite() && y.is_finite() && x1.is_finite() {
-                cdp_drag(&app.ui, x0, x1, y);
+                cdp_drag(&app.win().ui, x0, x1, y);
             }
         }
         73 => {
@@ -4844,16 +4892,20 @@ fn run(app: &mut App, n: u32) {
             // active): a drag that starts on d's page icon. (The tab row has
             // the window's full width, so it takes eight tabs at the minimum
             // width to bring them under 52 px, and they still fit.)
-            app.window.set_inner_size(LogicalSize::new(570.0, 520.0));
+            app.win().window.set_inner_size(LogicalSize::new(570.0, 520.0));
             for key in ["se", "sf", "sg", "sh"] {
                 app.handle(UserEvent::Ui(UiCommand::NewTab));
-                remember(key, app.tabs.active().map_or(-1, |id| id as i64));
+                remember(key, app.win().tabs.active().map_or(-1, |id| id as i64));
             }
             app.flush();
         }
         74 => {
             let [b, d] = ["sb", "sd"].map(|k| recall(k) as TabId);
-            check("drag-on-icon-tab-inactive", app.tabs.active() != Some(d) && app.tabs.len() == 8, app.tabs.to_json());
+            check(
+                "drag-on-icon-tab-inactive",
+                app.win().tabs.active() != Some(d) && app.win().tabs.len() == 8,
+                app.win().tabs.to_json(),
+            );
             set_spot([f64::NAN; 4]);
             ui_eval(
                 app,
@@ -4890,7 +4942,7 @@ fn run(app: &mut App, n: u32) {
         75 => {
             let [x0, y, x1, _] = spot();
             if x0.is_finite() && y.is_finite() && x1.is_finite() {
-                cdp_drag(&app.ui, x0, x1, y);
+                cdp_drag(&app.win().ui, x0, x1, y);
             }
         }
         76 => {
@@ -4915,7 +4967,7 @@ fn run(app: &mut App, n: u32) {
         77 => {
             let [x0, y, x1, _] = spot();
             if x0.is_finite() && y.is_finite() && x1.is_finite() {
-                cdp_drag_hold(&app.ui, x0, x1, y);
+                cdp_drag_hold(&app.win().ui, x0, x1, y);
             }
         }
         78 => {
@@ -4938,7 +4990,7 @@ fn run(app: &mut App, n: u32) {
             );
             let [_, y, x1, _] = spot();
             if y.is_finite() && x1.is_finite() {
-                cdp_escape_release(&app.ui, x1, y);
+                cdp_escape_release(&app.win().ui, x1, y);
             }
         }
         79 => {
@@ -4959,7 +5011,7 @@ fn run(app: &mut App, n: u32) {
             for id in [e, f, g, h] {
                 app.close_tab(id, true);
             }
-            app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
             // d's next document declares no icon: the previous one must go.
             if let Some(v) = app.view(d) {
                 let _ = v.load_url("https://example.com/?reopen=1&icon=none");
@@ -4969,11 +5021,11 @@ fn run(app: &mut App, n: u32) {
             let d = recall("sd") as TabId;
             check(
                 "favicon-dropped-by-next-page",
-                tab_url(app, d).contains("icon=none") && app.tabs.get(d).is_some_and(|t| t.favicon.is_none()),
+                tab_url(app, d).contains("icon=none") && app.win().tabs.get(d).is_some_and(|t| t.favicon.is_none()),
                 format!(
                     "{} icon {:?}",
                     tab_url(app, d),
-                    app.tabs.get(d).and_then(|t| t.favicon.as_ref()).map(|f| f.len())
+                    app.win().tabs.get(d).and_then(|t| t.favicon.as_ref()).map(|f| f.len())
                 ),
             );
             ui_eval(
@@ -4993,37 +5045,41 @@ fn run(app: &mut App, n: u32) {
             );
             // Ctrl+Shift+T: close d (a web page) and bring it back in its place.
             app.activate(d);
-            let at = app.tabs.index_of(d);
+            let at = app.win().tabs.index_of(d);
             press(app, vk::W, CTRL);
-            check("closed-tab-remembered", app.tabs.get(d).is_none() && app.closed.len() == 1, app.tabs.to_json());
+            check(
+                "closed-tab-remembered",
+                app.win().tabs.get(d).is_none() && app.closed.len() == 1,
+                app.win().tabs.to_json(),
+            );
             press(app, vk::T, CTRL_SHIFT);
-            let back = app.tabs.active();
+            let back = app.win().tabs.active();
             check(
                 "ctrl-shift-t-reopens-in-place",
                 back.is_some_and(|id| id != d)
-                    && back.and_then(|id| app.tabs.index_of(id)) == at
-                    && app.tabs.len() == 4
+                    && back.and_then(|id| app.win().tabs.index_of(id)) == at
+                    && app.win().tabs.len() == 4
                     && app.closed.len() == 0,
                 format!(
                     "active {back:?} at {:?} want {at:?}: {}",
-                    back.and_then(|id| app.tabs.index_of(id)),
-                    app.tabs.to_json()
+                    back.and_then(|id| app.win().tabs.index_of(id)),
+                    app.win().tabs.to_json()
                 ),
             );
             remember("reopened", back.map_or(-1, |id| id as i64));
             press(app, vk::T, CTRL_SHIFT);
             check(
                 "ctrl-shift-t-with-nothing-closed-does-nothing",
-                app.tabs.len() == 4 && app.tabs.active() == back,
-                app.tabs.to_json(),
+                app.win().tabs.len() == 4 && app.win().tabs.active() == back,
+                app.win().tabs.to_json(),
             );
         }
         81 => {
             let back = recall("reopened") as TabId;
             check(
                 "ctrl-shift-t-tab-is-active",
-                app.tabs.active() == Some(back),
-                format!("{:?} want {back}", app.tabs.active()),
+                app.win().tabs.active() == Some(back),
+                format!("{:?} want {back}", app.win().tabs.active()),
             );
             page_eval(app, "ctrl-shift-t-restores-url", "location.href", |r| {
                 check("ctrl-shift-t-restores-url", r.starts_with("https://example.com/") && r.contains("reopen=1"), &r);
@@ -5034,7 +5090,7 @@ fn run(app: &mut App, n: u32) {
             }
         }
         82 => {
-            remember("len", app.tabs.len() as i64);
+            remember("len", app.win().tabs.len() as i64);
             // A Ctrl+click, with Ctrl fixed as down for the new-window handler:
             // the thread's key state is shared with WebView2's input queue and
             // goes back to the real state on real input (issue #41). Holding
@@ -5050,8 +5106,10 @@ fn run(app: &mut App, n: u32) {
             let bg: Vec<TabId> = order(app).into_iter().filter(|&id| tab_url(app, id).contains("bg=ctrl")).collect();
             check(
                 "ctrl-click-opens-background-tab",
-                app.tabs.len() as i64 == recall("len") + 1 && bg.len() == 1 && app.tabs.active() == Some(opener),
-                format!("active {:?} opener {opener}: {}", app.tabs.active(), app.tabs.to_json()),
+                app.win().tabs.len() as i64 == recall("len") + 1
+                    && bg.len() == 1
+                    && app.win().tabs.active() == Some(opener),
+                format!("active {:?} opener {opener}: {}", app.win().tabs.active(), app.win().tabs.to_json()),
             );
             check("background-tab-stays-hidden", only_active_visible(app), "visibility mismatch");
             // Back to the opener if the Ctrl+click took it away, so the middle
@@ -5072,8 +5130,10 @@ fn run(app: &mut App, n: u32) {
             let mid: Vec<TabId> = order(app).into_iter().filter(|&id| tab_url(app, id).contains("bg=middle")).collect();
             check(
                 "middle-click-opens-background-tab",
-                app.tabs.len() as i64 == recall("len") + 2 && mid.len() == 1 && app.tabs.active() == Some(opener),
-                format!("active {:?} opener {opener}: {}", app.tabs.active(), app.tabs.to_json()),
+                app.win().tabs.len() as i64 == recall("len") + 2
+                    && mid.len() == 1
+                    && app.win().tabs.active() == Some(opener),
+                format!("active {:?} opener {opener}: {}", app.win().tabs.active(), app.win().tabs.to_json()),
             );
             // Chromium's windows under a shown and a hidden page, for the log
             // (class:own:path, WS_EX_NOPARENTNOTIFY on the window / on its way
@@ -5086,7 +5146,7 @@ fn run(app: &mut App, n: u32) {
                     .collect::<Vec<_>>()
                     .join(" ")
             };
-            let hidden = order(app).into_iter().find(|&id| id != opener && app.tabs.active() != Some(id));
+            let hidden = order(app).into_iter().find(|&id| id != opener && app.win().tabs.active() != Some(id));
             log(&format!("INFO parent-notify shown {}", windows(opener)));
             if let Some(id) = hidden {
                 log(&format!("INFO parent-notify hidden {}", windows(id)));
@@ -5118,8 +5178,8 @@ fn run(app: &mut App, n: u32) {
             let native_muted = app.view(opener).is_some_and(is_muted);
             check(
                 "sound-button-mutes-tab",
-                app.tabs.get(opener).is_some_and(|t| t.muted) && native_muted,
-                format!("native {native_muted}: {}", app.tabs.to_json()),
+                app.win().tabs.get(opener).is_some_and(|t| t.muted) && native_muted,
+                format!("native {native_muted}: {}", app.win().tabs.to_json()),
             );
             if let Some(v) = app.view(opener) {
                 cdp_click(v, 100.0, 100.0);
@@ -5130,8 +5190,8 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "audio-test-tone-state", "String(window.__tone)", |r| log(&format!("INFO tone {r}")));
             check(
                 "audio-indicator-follows-playback",
-                app.tabs.get(opener).is_some_and(|t| t.audible && t.muted),
-                app.tabs.to_json(),
+                app.win().tabs.get(opener).is_some_and(|t| t.audible && t.muted),
+                app.win().tabs.to_json(),
             );
             ui_eval(
                 app,
@@ -5162,7 +5222,7 @@ fn run(app: &mut App, n: u32) {
             );
             // The narrowest strip: 30 tabs at the minimum width, the sound button
             // hidden on every tab. The playing tab must still be marked.
-            app.window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
+            app.win().window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
             for _ in 0..29 {
                 app.handle(UserEvent::Ui(UiCommand::NewTab));
             }
@@ -5170,11 +5230,11 @@ fn run(app: &mut App, n: u32) {
         }
         87 => {
             let opener = recall("opener") as TabId;
-            let inactive = app.tabs.active() != Some(opener) && app.tabs.len() == 30;
+            let inactive = app.win().tabs.active() != Some(opener) && app.win().tabs.len() == 30;
             check(
                 "narrow-audio-test-setup",
-                inactive && app.tabs.get(opener).is_some_and(|t| t.audible),
-                app.tabs.to_json(),
+                inactive && app.win().tabs.get(opener).is_some_and(|t| t.audible),
+                app.win().tabs.to_json(),
             );
             let js = format!(
                 "(() => {{ const t = document.querySelector('[data-id=\"{opener}\"]'), m = getComputedStyle(t.querySelector('.tab-body'), '::after'); \
@@ -5208,7 +5268,7 @@ fn run(app: &mut App, n: u32) {
             });
             page_js(app, "window.__ctx && window.__ctx.close()");
             close_extra_tabs(app);
-            app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
         88 => {
             // Page tools. Find, print and DevTools keys are not ours: they reach
@@ -5226,9 +5286,9 @@ fn run(app: &mut App, n: u32) {
                 !crate::page_tools::esc_exits_fullscreen() && press_live(app, pk::ESCAPE, NONE).is_none(),
                 "Esc mapped while not fullscreen",
             );
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             let content = settings_of(app.view(id).unwrap());
-            let ui = settings_of(&app.ui);
+            let ui = settings_of(&app.win().ui);
             log(&format!("INFO settings (devtools, browser keys, zoom): content {content:?}, ui {ui:?}"));
             check("content-keeps-browser-keys", content.1, format!("{content:?}"));
             check("devtools-off-in-ui-and-content", !content.0 && !ui.0, format!("content {content:?} ui {ui:?}"));
@@ -5253,8 +5313,8 @@ fn run(app: &mut App, n: u32) {
             let native = native_zoom(app, a);
             check(
                 "zoom-in-shortcut-moves-one-step",
-                app.tabs.get(a).is_some_and(|t| t.zoom == 110) && (native - 1.1).abs() < 0.001,
-                format!("native {native}: {}", app.tabs.to_json()),
+                app.win().tabs.get(a).is_some_and(|t| t.zoom == 110) && (native - 1.1).abs() < 0.001,
+                format!("native {native}: {}", app.win().tabs.to_json()),
             );
             page_eval(app, "zoom-scales-page", "`w=${innerWidth}`", |r| {
                 check("zoom-scales-page", (num(&r, "w") - 1200.0 / 1.1).abs() <= 2.0, &r);
@@ -5283,12 +5343,12 @@ fn run(app: &mut App, n: u32) {
             });
             // Per tab or per origin: a second tab on the same origin.
             app.handle(UserEvent::Ui(UiCommand::NewTab));
-            remember("zoom-b", i64::from(app.tabs.active().unwrap()));
+            remember("zoom-b", i64::from(app.win().tabs.active().unwrap()));
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?second-tab".into())));
         }
         91 => {
             let (a, b) = (recall("zoom-a") as TabId, recall("zoom-b") as TabId);
-            let (za, zb) = (app.tabs.get(a).map_or(0, |t| t.zoom), app.tabs.get(b).map_or(0, |t| t.zoom));
+            let (za, zb) = (app.win().tabs.get(a).map_or(0, |t| t.zoom), app.win().tabs.get(b).map_or(0, |t| t.zoom));
             let nb = native_zoom(app, b);
             log(&format!(
                 "INFO zoom scope: tab A (example.com) {za}%, new tab B on the same origin {zb}% (native {nb}), B url {}",
@@ -5313,7 +5373,7 @@ fn run(app: &mut App, n: u32) {
         }
         92 => {
             let a = recall("zoom-a") as TabId;
-            let za = app.tabs.get(a).map_or(0, |t| t.zoom);
+            let za = app.win().tabs.get(a).map_or(0, |t| t.zoom);
             let na = native_zoom(app, a);
             log(&format!("INFO zoom scope: tab A after navigating to {} is at {za}% (native {na})", tab_url(app, a)));
             check(
@@ -5329,8 +5389,8 @@ fn run(app: &mut App, n: u32) {
             let na = native_zoom(app, a);
             check(
                 "ctrl-0-resets-zoom",
-                app.tabs.get(a).is_some_and(|t| t.zoom == 100) && (na - 1.0).abs() < 0.001,
-                format!("native {na}: {}", app.tabs.to_json()),
+                app.win().tabs.get(a).is_some_and(|t| t.zoom == 100) && (na - 1.0).abs() < 0.001,
+                format!("native {na}: {}", app.win().tabs.to_json()),
             );
             ui_eval(app, "zoom-indicator-hidden-at-100", ZOOM_UI_JS, |r| {
                 check("zoom-indicator-hidden-at-100", field(&r, "hidden") == "true" && num(&r, "w") == 0.0, &r);
@@ -5343,8 +5403,8 @@ fn run(app: &mut App, n: u32) {
             let na = native_zoom(app, a);
             check(
                 "zoom-out-one-step",
-                app.tabs.get(a).is_some_and(|t| t.zoom == 90) && (na - 0.9).abs() < 0.001,
-                format!("native {na}: {}", app.tabs.to_json()),
+                app.win().tabs.get(a).is_some_and(|t| t.zoom == 90) && (na - 0.9).abs() < 0.001,
+                format!("native {na}: {}", app.win().tabs.to_json()),
             );
             ui_eval(app, "zoom-indicator-shows-zoom-out", ZOOM_UI_JS, |r| {
                 check(
@@ -5361,8 +5421,8 @@ fn run(app: &mut App, n: u32) {
             let na = native_zoom(app, a);
             check(
                 "zoom-indicator-click-resets",
-                app.tabs.get(a).is_some_and(|t| t.zoom == 100) && (na - 1.0).abs() < 0.001,
-                format!("native {na}: {}", app.tabs.to_json()),
+                app.win().tabs.get(a).is_some_and(|t| t.zoom == 100) && (na - 1.0).abs() < 0.001,
+                format!("native {na}: {}", app.win().tabs.to_json()),
             );
             ui_eval(app, "zoom-indicator-hidden-after-reset", ZOOM_UI_JS, |r| {
                 check("zoom-indicator-hidden-after-reset", field(&r, "hidden") == "true", &r);
@@ -5382,12 +5442,12 @@ fn run(app: &mut App, n: u32) {
             let a = recall("zoom-a") as TabId;
             log(&format!(
                 "INFO CDP Ctrl+wheel up: tab A at {}% (native {})",
-                app.tabs.get(a).map_or(0, |t| t.zoom),
+                app.win().tabs.get(a).map_or(0, |t| t.zoom),
                 native_zoom(app, a)
             ));
             press(app, crate::page_tools::keys::ZERO, CTRL);
             // F11 from a normal 1200x800 window.
-            if let Ok(p) = app.window.outer_position() {
+            if let Ok(p) = app.win().window.outer_position() {
                 remember("win-x", i64::from(p.x));
                 remember("win-y", i64::from(p.y));
             }
@@ -5396,8 +5456,10 @@ fn run(app: &mut App, n: u32) {
             // The strip gives way to the notice band (checked in the next step).
             check(
                 "f11-hides-strip",
-                app.fullscreen.window && app.window.fullscreen().is_some() && app.fullscreen.notice_up(),
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                app.win().fullscreen.window
+                    && app.win().window.fullscreen().is_some()
+                    && app.win().fullscreen.notice_up(),
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
             // State only: the Esc mapping is armed (a real Esc key is on the manual list).
             check("esc-mapping-armed-in-f11", crate::page_tools::esc_exits_fullscreen(), "Esc not armed");
@@ -5428,8 +5490,8 @@ fn run(app: &mut App, n: u32) {
             // NOTICE_TIME (3.5 s) after F11: the notice is gone, the strip stays hidden.
             check(
                 "f11-notice-times-out",
-                !app.fullscreen.notice_up() && !visible(&app.ui) && app.fullscreen.window,
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                !app.win().fullscreen.notice_up() && !visible(&app.win().ui) && app.win().fullscreen.window,
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
             ui_eval(app, "f11-notice-hidden-after-timeout", NOTICE_UI_JS, |r| {
                 check(
@@ -5445,7 +5507,7 @@ fn run(app: &mut App, n: u32) {
         }
         99 => {
             check_layout("esc-restores-window", normal_layout(app, false));
-            let p = app.window.outer_position().map(|p| (i64::from(p.x), i64::from(p.y))).unwrap_or((-1, -1));
+            let p = app.win().window.outer_position().map(|p| (i64::from(p.x), i64::from(p.y))).unwrap_or((-1, -1));
             check(
                 "f11-restores-position",
                 p == (recall("win-x"), recall("win-y")),
@@ -5457,10 +5519,10 @@ fn run(app: &mut App, n: u32) {
                     && press_live(app, crate::page_tools::keys::ESCAPE, NONE).is_none(),
                 "Esc still mapped",
             );
-            app.window.set_maximized(true);
+            app.win().window.set_maximized(true);
         }
         100 => {
-            check("maximized-before-f11", app.window.is_maximized(), "not maximized");
+            check("maximized-before-f11", app.win().window.is_maximized(), "not maximized");
             press(app, crate::page_tools::keys::F11, NONE);
         }
         101 => {
@@ -5468,8 +5530,8 @@ fn run(app: &mut App, n: u32) {
             // Every entry shows the notice again.
             check(
                 "f11-notice-again-on-reentry",
-                app.fullscreen.notice_up() && visible(&app.ui),
-                format!("{:?}", app.fullscreen),
+                app.win().fullscreen.notice_up() && visible(&app.win().ui),
+                format!("{:?}", app.win().fullscreen),
             );
             ui_eval(app, "f11-notice-text-on-reentry", NOTICE_UI_JS, |r| {
                 check(
@@ -5482,7 +5544,7 @@ fn run(app: &mut App, n: u32) {
         }
         102 => {
             check_layout("f11-again-restores-maximized", normal_layout(app, true));
-            app.window.set_maximized(false);
+            app.win().window.set_maximized(false);
             // The requestFullscreen page, on a real origin (the notice names it).
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?fullscreen".into())));
         }
@@ -5500,8 +5562,8 @@ fn run(app: &mut App, n: u32) {
             let a = recall("zoom-a") as TabId;
             check(
                 "page-fullscreen-reported",
-                app.fullscreen.page == Some(a) && !app.fullscreen.window,
-                format!("{:?}", app.fullscreen),
+                app.win().fullscreen.page == Some(a) && !app.win().fullscreen.window,
+                format!("{:?}", app.win().fullscreen),
             );
             check_layout("page-fullscreen-covers-screen", fullscreen_layout(app));
             page_eval(app, "page-fullscreen-element-fills-screen", FS_PAGE_JS, |r| {
@@ -5537,8 +5599,8 @@ fn run(app: &mut App, n: u32) {
             check_layout("page-fullscreen-exit-restores-window", normal_layout(app, false));
             check(
                 "page-fullscreen-state-cleared",
-                !app.fullscreen.on() && !app.fullscreen.notice_up(),
-                format!("{:?}", app.fullscreen),
+                !app.win().fullscreen.on() && !app.win().fullscreen.notice_up(),
+                format!("{:?}", app.win().fullscreen),
             );
             page_eval(app, "page-left-fullscreen", "`fs=${document.fullscreenElement}`", |r| {
                 check("page-left-fullscreen", field(&r, "fs") == "null", &r);
@@ -5549,7 +5611,7 @@ fn run(app: &mut App, n: u32) {
             // A second tab to switch to while the page is fullscreen.
             let a = recall("zoom-a") as TabId;
             app.handle(UserEvent::Ui(UiCommand::NewTab));
-            remember("fs-other", i64::from(app.tabs.active().unwrap()));
+            remember("fs-other", i64::from(app.win().tabs.active().unwrap()));
             app.activate(a);
             app.flush();
             // A fresh document for the second request.
@@ -5566,9 +5628,9 @@ fn run(app: &mut App, n: u32) {
             let other = recall("fs-other") as TabId;
             log(&format!(
                 "INFO second fullscreen request: {:?}, active {:?}, tabs {}",
-                app.fullscreen,
-                app.tabs.active(),
-                app.tabs.len()
+                app.win().fullscreen,
+                app.win().tabs.active(),
+                app.win().tabs.len()
             ));
             page_eval(
                 app,
@@ -5578,12 +5640,12 @@ fn run(app: &mut App, n: u32) {
                     log(&format!("INFO second fullscreen request in page: {r}"));
                 },
             );
-            check("page-fullscreen-again", app.fullscreen.page == Some(a), format!("{:?}", app.fullscreen));
+            check("page-fullscreen-again", app.win().fullscreen.page == Some(a), format!("{:?}", app.win().fullscreen));
             check_layout("page-fullscreen-again-covers-screen", fullscreen_layout(app));
             check(
                 "page-notice-again-on-reentry",
-                app.fullscreen.notice_up() && visible(&app.ui),
-                format!("{:?}", app.fullscreen),
+                app.win().fullscreen.notice_up() && visible(&app.win().ui),
+                format!("{:?}", app.win().fullscreen),
             );
             ui_eval(app, "page-notice-site-on-reentry", NOTICE_UI_JS, |r| {
                 check(
@@ -5596,17 +5658,17 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::ProcessFailed { tab: Some(other), failure: crate::app::Failure::RendererExited });
             check(
                 "other-tab-failure-keeps-fullscreen",
-                app.fullscreen.page == Some(a),
-                format!("{:?}", app.fullscreen),
+                app.win().fullscreen.page == Some(a),
+                format!("{:?}", app.win().fullscreen),
             );
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
             check(
                 "tab-switch-ends-page-fullscreen",
-                app.tabs.active() == Some(other)
-                    && !app.fullscreen.on()
-                    && !app.fullscreen.notice_up()
-                    && visible(&app.ui),
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                app.win().tabs.active() == Some(other)
+                    && !app.win().fullscreen.on()
+                    && !app.win().fullscreen.notice_up()
+                    && visible(&app.win().ui),
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
         }
         110 => {
@@ -5631,18 +5693,18 @@ fn run(app: &mut App, n: u32) {
             let a = recall("zoom-a") as TabId;
             check(
                 "page-fullscreen-third",
-                app.fullscreen.page == Some(a) && app.fullscreen.notice_up(),
-                format!("{:?}", app.fullscreen),
+                app.win().fullscreen.page == Some(a) && app.win().fullscreen.notice_up(),
+                format!("{:?}", app.win().fullscreen),
             );
             // The event WebView2 raises when this tab's renderer dies.
             app.handle(UserEvent::ProcessFailed { tab: Some(a), failure: crate::app::Failure::RendererExited });
             check(
                 "failed-tab-gives-up-fullscreen",
-                !app.fullscreen.on()
-                    && !app.fullscreen.notice_up()
-                    && visible(&app.ui)
+                !app.win().fullscreen.on()
+                    && !app.win().fullscreen.notice_up()
+                    && visible(&app.win().ui)
                     && !crate::page_tools::esc_exits_fullscreen(),
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
         }
         114 => {
@@ -5654,8 +5716,8 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
             check(
                 "f11-survives-tab-switch",
-                app.tabs.active() == Some(recall("fs-other") as TabId) && app.fullscreen.window,
-                format!("{:?}", app.fullscreen),
+                app.win().tabs.active() == Some(recall("fs-other") as TabId) && app.win().fullscreen.window,
+                format!("{:?}", app.win().fullscreen),
             );
             check_layout("f11-switched-tab-covers-screen", fullscreen_layout(app));
             // The notice (still up) stays above the newly shown page.
@@ -5671,8 +5733,8 @@ fn run(app: &mut App, n: u32) {
             let sc = press(app, vk::L, CTRL);
             check(
                 "ctrl-l-leaves-fullscreen",
-                sc == Some(Shortcut::FocusAddress) && !app.fullscreen.on(),
-                format!("{sc:?} {:?}", app.fullscreen),
+                sc == Some(Shortcut::FocusAddress) && !app.win().fullscreen.on(),
+                format!("{sc:?} {:?}", app.win().fullscreen),
             );
         }
         118 => {
@@ -5692,7 +5754,7 @@ fn run(app: &mut App, n: u32) {
         }
         119 => {
             press(app, crate::page_tools::keys::F11, NONE);
-            remember("tabs-before-ctrl-t", app.tabs.len() as i64);
+            remember("tabs-before-ctrl-t", app.win().tabs.len() as i64);
         }
         120 => {
             // Ctrl+T: a new tab whose address bar must be usable.
@@ -5700,9 +5762,9 @@ fn run(app: &mut App, n: u32) {
             check(
                 "ctrl-t-leaves-fullscreen",
                 sc == Some(Shortcut::NewTab)
-                    && !app.fullscreen.on()
-                    && app.tabs.len() as i64 == recall("tabs-before-ctrl-t") + 1,
-                format!("{sc:?} {:?}, {} tabs", app.fullscreen, app.tabs.len()),
+                    && !app.win().fullscreen.on()
+                    && app.win().tabs.len() as i64 == recall("tabs-before-ctrl-t") + 1,
+                format!("{sc:?} {:?}, {} tabs", app.win().fullscreen, app.win().tabs.len()),
             );
         }
         121 => {
@@ -5719,7 +5781,7 @@ fn run(app: &mut App, n: u32) {
                     );
                 },
             );
-            if let Some(id) = app.tabs.active() {
+            if let Some(id) = app.win().tabs.active() {
                 app.close_tab(id, false);
             }
             app.activate(recall("zoom-a") as TabId);
@@ -5732,7 +5794,7 @@ fn run(app: &mut App, n: u32) {
         123 => {
             // In-app stand-in for that click: focus moved into the UI webview
             // through its controller (no desktop input).
-            let _ = app.ui.focus();
+            let _ = app.win().ui.focus();
             ui_eval(
                 app,
                 "notice-band-focus-moves-to-ui",
@@ -5749,8 +5811,8 @@ fn run(app: &mut App, n: u32) {
         124 => {
             check(
                 "notice-timeout-hides-band",
-                app.fullscreen.window && !app.fullscreen.notice_up() && !visible(&app.ui),
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                app.win().fullscreen.window && !app.win().fullscreen.notice_up() && !visible(&app.win().ui),
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
             page_eval(app, "notice-timeout-gives-page-keys-back", "`focus=${document.hasFocus()}`", |r| {
                 check("notice-timeout-gives-page-keys-back", field(&r, "focus") == "true", &r);
@@ -5758,7 +5820,7 @@ fn run(app: &mut App, n: u32) {
         }
         125 => {
             press(app, crate::page_tools::keys::F11, NONE);
-            check("f11-off-before-stale-timer", !app.fullscreen.on(), format!("{:?}", app.fullscreen));
+            check("f11-off-before-stale-timer", !app.win().fullscreen.on(), format!("{:?}", app.win().fullscreen));
         }
         126 => {
             // N2: F11 on, off and on again within about 1 s; the first entry's
@@ -5776,16 +5838,16 @@ fn run(app: &mut App, n: u32) {
             // the second.
             check(
                 "stale-notice-timer-ignored",
-                app.fullscreen.window && app.fullscreen.notice_up() && visible(&app.ui),
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                app.win().fullscreen.window && app.win().fullscreen.notice_up() && visible(&app.win().ui),
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
         }
         130 => {
             // Past the second entry's deadline.
             check(
                 "notice-times-out-after-reentry",
-                app.fullscreen.window && !app.fullscreen.notice_up() && !visible(&app.ui),
-                format!("{:?} ui visible {}", app.fullscreen, visible(&app.ui)),
+                app.win().fullscreen.window && !app.win().fullscreen.notice_up() && !visible(&app.win().ui),
+                format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
             press(app, crate::page_tools::keys::F11, NONE);
         }
@@ -5820,8 +5882,8 @@ fn run(app: &mut App, n: u32) {
             let bar = find_bar(app);
             log(&format!(
                 "INFO find bar windows: {bar:?}; app window at {:?} size {:?}",
-                app.window.outer_position(),
-                app.window.outer_size()
+                app.win().window.outer_position(),
+                app.win().window.outer_size()
             ));
             check("find-bar-opens", !bar.is_empty(), "no new browser-process window");
             if let Some((_, r)) = bar.first() {
@@ -5830,8 +5892,8 @@ fn run(app: &mut App, n: u32) {
             }
             capture(app, "18-find");
             // Window move: does the bar follow?
-            if let Ok(p) = app.window.outer_position() {
-                app.window.set_outer_position(tao::dpi::PhysicalPosition::new(p.x + 80, p.y + 50));
+            if let Ok(p) = app.win().window.outer_position() {
+                app.win().window.set_outer_position(tao::dpi::PhysicalPosition::new(p.x + 80, p.y + 50));
             }
         }
         133 => {
@@ -5840,9 +5902,10 @@ fn run(app: &mut App, n: u32) {
                 bar.first().map(|(_, r)| (i64::from(r[0]) - recall("bar-x"), i64::from(r[1]) - recall("bar-y")));
             log(&format!(
                 "INFO find bar after the window moved by (80, 50) px to {:?}: {bar:?}, bar moved by {moved:?}",
-                app.window.outer_position()
+                app.win().window.outer_position()
             ));
-            app.window
+            app.win()
+                .window
                 .set_outer_position(tao::dpi::PhysicalPosition::new(recall("win-x") as i32, recall("win-y") as i32));
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
         }
@@ -5866,7 +5929,7 @@ fn run(app: &mut App, n: u32) {
             let bar = find_bar(app);
             check("find-stop-closes-bar", bar.is_empty(), format!("{bar:?}"));
             close_extra_tabs(app);
-            app.window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
         137 => {
             // Session + window place: saved, readable, matching the app.
@@ -5877,7 +5940,7 @@ fn run(app: &mut App, n: u32) {
                 std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
             };
             let want: Vec<String> =
-                crate::session::Session::capture(&app.tabs).tabs.into_iter().map(|t| t.url).collect();
+                crate::session::Session::capture(&app.win().tabs).tabs.into_iter().map(|t| t.url).collect();
             let s = read(&session_path).unwrap_or_default();
             let got: Vec<String> = s["tabs"]
                 .as_array()
@@ -5891,7 +5954,7 @@ fn run(app: &mut App, n: u32) {
                 format!("{}: {s} (want tabs {want:?})", session_path.display()),
             );
             let w = read(&window_path).unwrap_or_default();
-            let (pos, size) = (app.window.outer_position().unwrap_or_default(), app.window.inner_size());
+            let (pos, size) = (app.win().window.outer_position().unwrap_or_default(), app.win().window.inner_size());
             check(
                 "window-file-saved",
                 w["v"] == 1
@@ -5902,7 +5965,7 @@ fn run(app: &mut App, n: u32) {
                     && w["maximized"] == false,
                 format!("{}: {w} (window at {pos:?}, inner {size:?})", window_path.display()),
             );
-            remember("tabs-before-ipc", app.tabs.len() as i64);
+            remember("tabs-before-ipc", app.win().tabs.len() as i64);
             let r = send_ipc(crate::instance::OPEN, &utf16("https://example.com/?ipc=1"));
             check("ipc-accepts-web-url", r == Some(1), format!("{r:?}"));
             // A late copy of the same message (the sender timed out and
@@ -5914,14 +5977,18 @@ fn run(app: &mut App, n: u32) {
             let before = recall("tabs-before-ipc");
             check(
                 "ipc-url-opens-new-active-tab",
-                app.tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1"),
-                format!("{} tabs (were {before}), active {}", app.tabs.len(), active_url(app)),
+                app.win().tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1"),
+                format!("{} tabs (were {before}), active {}", app.win().tabs.len(), active_url(app)),
             );
-            let ipc_tabs =
-                app.tabs.ids().filter(|id| app.tabs.get(*id).is_some_and(|t| t.url.contains("ipc=1"))).count();
+            let ipc_tabs = app
+                .win()
+                .tabs
+                .ids()
+                .filter(|id| app.win().tabs.get(*id).is_some_and(|t| t.url.contains("ipc=1")))
+                .count();
             check("ipc-repeat-opens-once", ipc_tabs == 1, format!("{ipc_tabs} tabs with the address"));
-            remember("tabs-before-ipc", app.tabs.len() as i64);
-            app.window.set_minimized(true);
+            remember("tabs-before-ipc", app.win().tabs.len() as i64);
+            app.win().window.set_minimized(true);
             let r = send_ipc(crate::instance::OPEN, &[]);
             check("ipc-accepts-empty-payload", r == Some(1), format!("{r:?}"));
         }
@@ -5929,12 +5996,14 @@ fn run(app: &mut App, n: u32) {
             let before = recall("tabs-before-ipc");
             check(
                 "ipc-empty-payload-shows-window",
-                !app.window.is_minimized() && app.window.is_visible() && app.tabs.len() as i64 == before,
+                !app.win().window.is_minimized()
+                    && app.win().window.is_visible()
+                    && app.win().tabs.len() as i64 == before,
                 format!(
                     "minimized {}, visible {}, {} tabs (were {before})",
-                    app.window.is_minimized(),
-                    app.window.is_visible(),
-                    app.tabs.len()
+                    app.win().window.is_minimized(),
+                    app.win().window.is_visible(),
+                    app.win().tabs.len()
                 ),
             );
             let open = crate::instance::OPEN;
@@ -5974,8 +6043,8 @@ fn run(app: &mut App, n: u32) {
             let before = recall("tabs-before-ipc");
             check(
                 "ipc-rejects-open-nothing",
-                app.tabs.len() as i64 == before,
-                format!("{} tabs (were {before})", app.tabs.len()),
+                app.win().tabs.len() as i64 == before,
+                format!("{} tabs (were {before})", app.win().tabs.len()),
             );
             // The IPC tab (step 138) was never saved explicitly: the debounce did it.
             let (session_path, _) = app.persist.paths().unwrap_or_default();
@@ -6013,22 +6082,22 @@ fn run(app: &mut App, n: u32) {
                     && s.tabs[2].title.chars().count() == crate::session::MAX_TITLE,
                 format!("{:?} {urls:?} active {}", loaded.source, s.active),
             );
-            let old: Vec<TabId> = app.tabs.ids().collect();
+            let old: Vec<TabId> = app.win().tabs.ids().collect();
             let active = crate::session::restore(app, &s);
             for id in old {
                 app.close_tab(id, false);
             }
-            let ids: Vec<TabId> = app.tabs.ids().collect();
+            let ids: Vec<TabId> = app.win().tabs.ids().collect();
             let got: Vec<String> = ids.iter().map(|&id| tab_url(app, id)).collect();
             check(
                 "restore-order-and-active",
                 got == [r(0), r(1), r(2)]
                     && active.is_some()
-                    && app.tabs.active() == active
+                    && app.win().tabs.active() == active
                     && active == ids.get(1).copied(),
-                format!("{got:?}, active {:?} of {ids:?}", app.tabs.active()),
+                format!("{got:?}, active {:?} of {ids:?}", app.win().tabs.active()),
             );
-            let with_view: Vec<TabId> = app.views.iter().map(|(id, _)| *id).collect();
+            let with_view: Vec<TabId> = app.win().views.iter().map(|(id, _)| *id).collect();
             check(
                 "restore-only-active-gets-view",
                 active.is_some() && with_view == [active.unwrap()],
@@ -6040,7 +6109,7 @@ fn run(app: &mut App, n: u32) {
         }
         141 => {
             let ids = [recall("restored-0"), recall("restored-1"), recall("restored-2")].map(|v| v as TabId);
-            let r1 = app.tabs.get(ids[1]);
+            let r1 = app.win().tabs.get(ids[1]);
             check(
                 "restored-active-tab-loads",
                 r1.is_some_and(|t| t.url.starts_with("https://example.com/?r=1") && !t.loading),
@@ -6064,17 +6133,17 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Shortcut(Shortcut::NextTab));
             check(
                 "lazy-tab-gets-view-on-activate",
-                app.tabs.active() == Some(ids[2]) && app.view(ids[2]).is_some() && app.views.len() == 2,
+                app.win().tabs.active() == Some(ids[2]) && app.view(ids[2]).is_some() && app.win().views.len() == 2,
                 format!(
                     "active {:?}, views {:?}",
-                    app.tabs.active(),
-                    app.views.iter().map(|(id, _)| *id).collect::<Vec<_>>()
+                    app.win().tabs.active(),
+                    app.win().views.iter().map(|(id, _)| *id).collect::<Vec<_>>()
                 ),
             );
         }
         142 => {
             let id = recall("restored-2") as TabId;
-            let t = app.tabs.get(id);
+            let t = app.win().tabs.get(id);
             check(
                 "lazy-tab-loads-on-activate",
                 t.is_some_and(|t| t.url.starts_with("https://example.com/?r=2") && !t.loading)
@@ -6084,7 +6153,7 @@ fn run(app: &mut App, n: u32) {
             capture(app, "19-restored");
             // A tab whose webview is gone (as when it could not be made)
             // gets one again from reload, and from navigate.
-            if let Some(id) = app.tabs.active() {
+            if let Some(id) = app.win().tabs.active() {
                 drop_view(app, id);
                 app.handle(UserEvent::Shortcut(Shortcut::Reload));
                 let revived = app.view(id).is_some_and(visible);
@@ -6103,7 +6172,7 @@ fn run(app: &mut App, n: u32) {
         143 => {
             // A real second start: this same build, same self-test profile,
             // with an address. It must hand over and exit, never run.
-            remember("tabs-before-child", app.tabs.len() as i64);
+            remember("tabs-before-child", app.win().tabs.len() as i64);
             remember("windows-before-child", windows_of(std::process::id()).len() as i64);
             let spawned = spawn_second_start("https://example.com/?second=1");
             check("second-start-spawned", spawned.is_ok(), spawned.err().unwrap_or_default());
@@ -6135,8 +6204,9 @@ fn run(app: &mut App, n: u32) {
             let before = recall("tabs-before-child");
             check(
                 "second-start-url-opens-tab",
-                app.tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?second=1"),
-                format!("{} tabs (were {before}), active {}", app.tabs.len(), active_url(app)),
+                app.win().tabs.len() as i64 == before + 1
+                    && active_url(app).starts_with("https://example.com/?second=1"),
+                format!("{} tabs (were {before}), active {}", app.win().tabs.len(), active_url(app)),
             );
             let (now, was) = (windows_of(std::process::id()).len() as i64, recall("windows-before-child"));
             check("second-start-opens-no-window", now == was, format!("{now} top-level windows (were {was})"));
@@ -6191,7 +6261,7 @@ fn run(app: &mut App, n: u32) {
             suggest_type(app, "example.com/?h=1");
         }
         148 => {
-            let o = &app.overlay;
+            let o = &app.win().overlay;
             let shown = o.mode == Mode::Suggest && o.view().is_some_and(visible);
             check("suggest-shows-for-prefix", shown, format!("mode {:?}", o.mode));
             match o.first_show {
@@ -6209,7 +6279,7 @@ fn run(app: &mut App, n: u32) {
                 check("overlay-no-devtools-keys-zoom", s == (false, false, false), format!("{s:?}"));
             }
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "suggest-rows-and-no-focus",
                 "(() => { const s = document.querySelector('#suggest li span'); \
                  return `rows=${document.querySelectorAll('#suggest li').length};focus=${document.hasFocus()};first=${s ? s.textContent : ''}`; })()",
@@ -6242,7 +6312,7 @@ fn run(app: &mut App, n: u32) {
                 check("suggest-down-fills-address", r.starts_with("https://example.com/?h=1"), &r);
             });
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "suggest-down-marks-row",
                 "`${document.querySelector('#suggest li').hasAttribute('data-sel')}`",
                 |r| {
@@ -6253,15 +6323,19 @@ fn run(app: &mut App, n: u32) {
         }
         150 => {
             check("suggest-enter-navigates", active_url(app).starts_with("https://example.com/?h=1"), active_url(app));
-            check("suggest-closed-after-pick", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("suggest-closed-after-pick", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             suggest_type(app, "example");
         }
         151 => {
-            check("suggest-open-for-esc", app.overlay.mode == Mode::Suggest, format!("mode {:?}", app.overlay.mode));
+            check(
+                "suggest-open-for-esc",
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             address_key(app, "Escape");
         }
         152 => {
-            check("suggest-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("suggest-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             ui_eval(
                 app,
                 "suggest-esc-keeps-text-and-focus",
@@ -6279,11 +6353,11 @@ fn run(app: &mut App, n: u32) {
         153 => {
             check(
                 "suggest-open-for-tab-switch",
-                app.overlay.mode == Mode::Suggest,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             press(app, vk::T, CTRL);
-            check("suggest-closes-on-tab-switch", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("suggest-closes-on-tab-switch", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             close_extra_tabs(app);
         }
         154 => {
@@ -6294,26 +6368,30 @@ fn run(app: &mut App, n: u32) {
         155 => {
             check(
                 "suggest-open-for-navigation",
-                app.overlay.mode == Mode::Suggest,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?h=3".into())));
-            check("suggest-closes-on-navigation", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("suggest-closes-on-navigation", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
         }
         156 => {
             suggest_type(app, "example");
         }
         157 => {
-            check("suggest-open-for-resize", app.overlay.mode == Mode::Suggest, format!("mode {:?}", app.overlay.mode));
+            check(
+                "suggest-open-for-resize",
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             let (w, h) = logical_size(app);
             remember("pre-resize-w", w as i64);
             remember("pre-resize-h", h as i64);
-            app.window.set_inner_size(LogicalSize::new(w - 100.0, h));
+            app.win().window.set_inner_size(LogicalSize::new(w - 100.0, h));
         }
         158 => {
-            check("suggest-closes-on-resize", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("suggest-closes-on-resize", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             let (w, h) = (recall("pre-resize-w") as f64, recall("pre-resize-h") as f64);
-            app.window.set_inner_size(LogicalSize::new(w, h));
+            app.win().window.set_inner_size(LogicalSize::new(w, h));
             press(app, crate::page_tools::keys::F11, NONE);
         }
         159 => {
@@ -6322,11 +6400,11 @@ fn run(app: &mut App, n: u32) {
             press(app, vk::H, CTRL);
         }
         160 => {
-            let o = &app.overlay;
+            let o = &app.win().overlay;
             check(
                 "ctrl-h-leaves-fullscreen-and-stays-open",
-                !app.fullscreen.on() && app.window.fullscreen().is_none() && o.mode == Mode::History,
-                format!("{:?} mode {:?}", app.fullscreen, o.mode),
+                !app.win().fullscreen.on() && app.win().window.fullscreen().is_none() && o.mode == Mode::History,
+                format!("{:?} mode {:?}", app.win().fullscreen, o.mode),
             );
             check(
                 "ctrl-h-opens-history",
@@ -6343,7 +6421,7 @@ fn run(app: &mut App, n: u32) {
                 );
             }
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "history-list-shown-and-focused",
                 "`rows=${document.querySelectorAll('#h-list li').length};el=${document.activeElement.id};focus=${document.hasFocus()}`",
                 |r| {
@@ -6365,8 +6443,8 @@ fn run(app: &mut App, n: u32) {
             let (pages, was) = (app.history.pages() as i64, recall("history-pages"));
             check(
                 "history-delete-one",
-                pages == was - 1 && app.overlay.mode == Mode::History,
-                format!("{pages} pages (were {was}), mode {:?}", app.overlay.mode),
+                pages == was - 1 && app.win().overlay.mode == Mode::History,
+                format!("{pages} pages (were {was}), mode {:?}", app.win().overlay.mode),
             );
             page_js(app, "document.cookie = 'xbtest=1; max-age=3600; path=/'");
             let planted = app.closed.len() == 0;
@@ -6413,14 +6491,14 @@ fn run(app: &mut App, n: u32) {
             let file = app.history.reload();
             check(
                 "clear-data-succeeds-and-empties-history",
-                app.overlay.cleared == Some(true) && flushed && app.history.pages() == 0 && file.is_empty(),
+                app.win().overlay.cleared == Some(true) && flushed && app.history.pages() == 0 && file.is_empty(),
                 format!(
                     "cleared {:?}, {} pages, {} on disk, mode {:?}, foreground {}",
-                    app.overlay.cleared,
+                    app.win().overlay.cleared,
                     app.history.pages(),
                     file.len(),
-                    app.overlay.mode,
-                    crate::native::is_foreground(&app.window)
+                    app.win().overlay.mode,
+                    crate::native::is_foreground(&app.win().window)
                 ),
             );
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
@@ -6428,7 +6506,7 @@ fn run(app: &mut App, n: u32) {
             page_js(app, "window.__r = 1; location.reload()");
         }
         164 => {
-            check("history-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("history-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             page_eval(app, "clear-data-cookie-gone", "document.cookie", |r| {
                 check("clear-data-cookie-gone", !r.contains("xbtest"), &r);
             });
@@ -6437,7 +6515,7 @@ fn run(app: &mut App, n: u32) {
             // the page user activation, which WebView2 reports as the user's.
             use crate::app::PageEvent;
             use crate::history::{VISIT_AUTO, VISIT_USER};
-            if let Some(id) = app.tabs.active() {
+            if let Some(id) = app.win().tabs.active() {
                 let (script, redirected) = (u64::MAX - 2, u64::MAX - 1);
                 let visit = |nav, url: &str| PageEvent::Visited { url: url.into(), title: "T".into(), nav };
                 app.handle(UserEvent::Page(id, PageEvent::Navigating { nav: script, user: false }));
@@ -6486,15 +6564,15 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "bm-ctrl-d-opens-editor",
-                app.overlay.mode == Mode::Bookmarks,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.win().overlay.mode),
             );
         }
         166 => {
-            let o = &app.overlay;
+            let o = &app.win().overlay;
             check("bm-editor-visible", o.view().is_some_and(visible), format!("mode {:?}", o.mode));
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-editor-shown-and-focused",
                 "(() => { const t = document.getElementById('bm-title'); \
                  return `shown=${!document.getElementById('bm-edit').hidden};list=${!document.getElementById('bm-list').hidden};\
@@ -6532,7 +6610,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "bm-editor-enter-renames-and-closes",
                 overlay_closed(app) && title.as_deref() == Some("Zebra Corner"),
-                format!("title {title:?}, mode {:?}", app.overlay.mode),
+                format!("title {title:?}, mode {:?}", app.win().overlay.mode),
             );
             let flushed = crate::store::flush(Duration::from_secs(5));
             let on_disk = bm_file(app);
@@ -6549,11 +6627,11 @@ fn run(app: &mut App, n: u32) {
         168 => {
             check(
                 "bm-ctrl-d-on-bookmarked-opens-editor",
-                app.overlay.mode == Mode::Bookmarks,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-ctrl-d-focuses-remove",
                 "`el=${document.activeElement.id};edit=${document.getElementById('bm-heading').textContent.includes('Edit')};title=${document.getElementById('bm-title').value}`",
                 |r| {
@@ -6574,7 +6652,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "bm-remove-in-editor",
                 !app.bookmarks.contains(&page) && overlay_closed(app),
-                format!("mode {:?}", app.overlay.mode),
+                format!("mode {:?}", app.win().overlay.mode),
             );
             ui_eval(
                 app,
@@ -6590,10 +6668,10 @@ fn run(app: &mut App, n: u32) {
             let page = page_url(app);
             check(
                 "bm-star-click-adds-and-opens-editor",
-                app.bookmarks.contains(&page) && app.overlay.mode == Mode::Bookmarks,
-                format!("mode {:?}", app.overlay.mode),
+                app.bookmarks.contains(&page) && app.win().overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.win().overlay.mode),
             );
-            if let Some(v) = app.overlay.view() {
+            if let Some(v) = app.win().overlay.view() {
                 let (x, y, w, h) = bounds_of(app, v);
                 check(
                     "bm-editor-hangs-under-star",
@@ -6620,11 +6698,11 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
         }
         171 => {
-            check("bm-esc-closes-editor", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("bm-esc-closes-editor", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             press(app, BM_O, CTRL_SHIFT);
         }
         172 => {
-            let o = &app.overlay;
+            let o = &app.win().overlay;
             check(
                 "bm-ctrl-shift-o-opens-list",
                 o.mode == Mode::Bookmarks && o.view().is_some_and(visible),
@@ -6640,7 +6718,7 @@ fn run(app: &mut App, n: u32) {
                 );
             }
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-list-shown-and-focused",
                 "`rows=${document.querySelectorAll('#bm-rows li').length};el=${document.activeElement.id};focus=${document.hasFocus()};edit=${document.getElementById('bm-edit').hidden}`",
                 |r| {
@@ -6662,7 +6740,7 @@ fn run(app: &mut App, n: u32) {
         }
         173 => {
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-list-filter",
                 "(() => { const s = document.querySelector('#bm-rows li button span'); \
                  return `rows=${document.querySelectorAll('#bm-rows li').length};first=${s ? s.textContent : ''};q=${document.getElementById('bm-search').value}`; })()",
@@ -6674,7 +6752,7 @@ fn run(app: &mut App, n: u32) {
                     );
                 },
             );
-            remember("bm-tabs", app.tabs.len() as i64);
+            remember("bm-tabs", app.win().tabs.len() as i64);
             // Ctrl+click: a new tab.
             overlay_js(
                 app,
@@ -6684,22 +6762,22 @@ fn run(app: &mut App, n: u32) {
         174 => {
             check(
                 "bm-list-ctrl-click-opens-new-tab",
-                app.tabs.len() as i64 == recall("bm-tabs") + 1
+                app.win().tabs.len() as i64 == recall("bm-tabs") + 1
                     && active_url(app).starts_with("https://example.com/?bm=zebra")
                     && overlay_closed(app),
                 format!(
                     "{} tabs (were {}), {}, mode {:?}",
-                    app.tabs.len(),
+                    app.win().tabs.len(),
                     recall("bm-tabs"),
                     active_url(app),
-                    app.overlay.mode
+                    app.win().overlay.mode
                 ),
             );
             press(app, BM_O, CTRL_SHIFT);
         }
         175 => {
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-list-reopens-unfiltered",
                 "`rows=${document.querySelectorAll('#bm-rows li').length};q=${document.getElementById('bm-search').value}`",
                 |r| {
@@ -6714,7 +6792,7 @@ fn run(app: &mut App, n: u32) {
         }
         176 => {
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-list-filter-by-title",
                 "`rows=${document.querySelectorAll('#bm-rows li').length}`",
                 |r| {
@@ -6727,10 +6805,10 @@ fn run(app: &mut App, n: u32) {
         177 => {
             check(
                 "bm-list-click-opens-in-active-tab",
-                app.tabs.len() as i64 == recall("bm-tabs") + 1
+                app.win().tabs.len() as i64 == recall("bm-tabs") + 1
                     && active_url(app).starts_with("https://example.com/?bm=alpha")
                     && overlay_closed(app),
-                format!("{} tabs, {}, mode {:?}", app.tabs.len(), active_url(app), app.overlay.mode),
+                format!("{} tabs, {}, mode {:?}", app.win().tabs.len(), active_url(app), app.win().overlay.mode),
             );
             press(app, BM_O, CTRL_SHIFT);
         }
@@ -6747,15 +6825,15 @@ fn run(app: &mut App, n: u32) {
                 "bm-list-delete-keeps-list-open",
                 !app.bookmarks.contains("https://example.com/?bm=alpha")
                     && app.bookmarks.contains("https://example.com/?bm=zebra")
-                    && app.overlay.mode == Mode::Bookmarks,
+                    && app.win().overlay.mode == Mode::Bookmarks,
                 format!(
                     "mode {:?}, {:?}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.bookmarks.items().iter().map(|b| &b.url).collect::<Vec<_>>()
                 ),
             );
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-list-after-delete-focus-and-rows",
                 "`rows=${document.querySelectorAll('#bm-rows li').length};el=${document.activeElement.id}`",
                 |r| {
@@ -6785,13 +6863,17 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
         }
         180 => {
-            check("bm-esc-closes-list", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("bm-esc-closes-list", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             suggest_type(app, "zebra");
         }
         181 => {
-            check("bm-suggestion-opens", app.overlay.mode == Mode::Suggest, format!("mode {:?}", app.overlay.mode));
+            check(
+                "bm-suggestion-opens",
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             eval(
-                app.overlay.view(),
+                app.win().overlay.view(),
                 "bm-suggestion-is-one-marked-row",
                 "(() => { const s = document.querySelector('#suggest li span:not([role])'); \
                  return `rows=${document.querySelectorAll('#suggest li').length};star=${document.querySelectorAll('#suggest li span[role=img]').length};\
@@ -6810,7 +6892,7 @@ fn run(app: &mut App, n: u32) {
             address_key(app, "Escape");
         }
         182 => {
-            check("bm-suggestion-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("bm-suggestion-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             // A hostile file, loaded by a second store in its own folder.
             let hostile = dir().join("bm-hostile");
             let _ = std::fs::create_dir_all(&hostile);
@@ -6854,12 +6936,12 @@ fn run(app: &mut App, n: u32) {
         183 => {
             check(
                 "bm-content-webview-has-no-ipc",
-                app.overlay.mode == Mode::Bookmarks
+                app.win().overlay.mode == Mode::Bookmarks
                     && app.bookmarks.items().len() as i64 == recall("bm-count")
                     && !app.bookmarks.items().iter().any(|b| b.title == "evil"),
                 format!(
                     "mode {:?}, {} bookmarks (were {})",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.bookmarks.items().len(),
                     recall("bm-count")
                 ),
@@ -6880,9 +6962,14 @@ fn run(app: &mut App, n: u32) {
             check("alt-f-is-the-menu-shortcut", sc == Some(Shortcut::Menu), format!("{sc:?}"));
         }
         185 => {
-            check("menu-opens-with-alt-f", app.overlay.mode == Mode::Menu, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-opens-with-alt-f",
+                app.win().overlay.mode == Mode::Menu,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             let (w, h) = logical_size(app);
-            let b = app.overlay.view().map(|v| bounds_of(app, v)).unwrap_or((f64::NAN, f64::NAN, f64::NAN, f64::NAN));
+            let b =
+                app.win().overlay.view().map(|v| bounds_of(app, v)).unwrap_or((f64::NAN, f64::NAN, f64::NAN, f64::NAN));
             let inside = b.0 >= 0.0 && b.1 >= crate::app::UI_HEIGHT && b.0 + b.2 <= w + 0.5 && b.1 + b.3 <= h + 0.5;
             check("menu-is-clamped-inside-the-window", inside, format!("{b:?} in {w}x{h}"));
             overlay_active(app, "menu-focus-starts-on-the-first-item", "new-tab");
@@ -6897,7 +6984,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("Escape"));
         }
         188 => {
-            check("menu-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("menu-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             page_eval(app, "menu-esc-returns-focus-to-page", "document.hasFocus()", |r| {
                 check("menu-esc-returns-focus-to-page", r == "true", &r);
             });
@@ -6905,7 +6992,11 @@ fn run(app: &mut App, n: u32) {
             check("alt-e-is-the-menu-shortcut", sc == Some(Shortcut::Menu), format!("{sc:?}"));
         }
         189 => {
-            check("menu-opens-with-alt-e", app.overlay.mode == Mode::Menu, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-opens-with-alt-e",
+                app.win().overlay.mode == Mode::Menu,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             remember("zoom-before", i64::from(tab_zoom(app)));
             overlay_click(app, "[data-item=zoom-in]");
         }
@@ -6913,8 +7004,8 @@ fn run(app: &mut App, n: u32) {
             let (was, now) = (recall("zoom-before"), i64::from(tab_zoom(app)));
             check(
                 "menu-zoom-in-zooms",
-                now > was && app.overlay.mode == Mode::Menu,
-                format!("{was} -> {now}, {:?}", app.overlay.mode),
+                now > was && app.win().overlay.mode == Mode::Menu,
+                format!("{was} -> {now}, {:?}", app.win().overlay.mode),
             );
             let shown = format!("{now}%");
             overlay_eval(
@@ -6931,13 +7022,13 @@ fn run(app: &mut App, n: u32) {
             let now = tab_zoom(app);
             check(
                 "menu-zoom-reset-resets",
-                now == 100 && app.overlay.mode == Mode::Menu,
-                format!("{now}, {:?}", app.overlay.mode),
+                now == 100 && app.win().overlay.mode == Mode::Menu,
+                format!("{now}, {:?}", app.win().overlay.mode),
             );
             overlay_click(app, "[data-item=find]");
         }
         192 => {
-            check("menu-find-closes-the-menu", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("menu-find-closes-the-menu", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             // Whether the bar shows cannot be seen from here; an error HRESULT can.
             let hr = crate::native::FIND_START.load(Ordering::Relaxed);
             check(
@@ -6948,42 +7039,54 @@ fn run(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
         193 => {
-            check("menu-opens-with-its-button", app.overlay.mode == Mode::Menu, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-opens-with-its-button",
+                app.win().overlay.mode == Mode::Menu,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             overlay_click(app, "[data-item=history]");
         }
         194 => {
             check(
                 "menu-history-opens-the-history",
-                app.overlay.mode == Mode::History,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::History,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             overlay_js(app, &key_js("Escape"));
         }
         195 => {
-            check("history-from-menu-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("history-from-menu-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             press(app, vk::F, ALT);
         }
         196 => {
-            check("menu-reopens-for-bookmarks", app.overlay.mode == Mode::Menu, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-reopens-for-bookmarks",
+                app.win().overlay.mode == Mode::Menu,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             overlay_click(app, "[data-item=bookmarks]");
         }
         197 => {
             check(
                 "menu-bookmarks-opens-the-list",
-                app.overlay.mode == Mode::Bookmarks,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             press(app, vk::F, ALT);
         }
         198 => {
-            check("menu-reopens-for-settings", app.overlay.mode == Mode::Menu, format!("mode {:?}", app.overlay.mode));
+            check(
+                "menu-reopens-for-settings",
+                app.win().overlay.mode == Mode::Menu,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             overlay_click(app, "[data-item=settings]");
         }
         199 => {
             check(
                 "menu-settings-opens-the-settings",
-                app.overlay.mode == Mode::Settings,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Settings,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             let s = &app.settings.value;
             check(
@@ -6993,8 +7096,12 @@ fn run(app: &mut App, n: u32) {
                     && s.download_dir.is_empty(),
                 format!("{s:?}"),
             );
-            let all_on = app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
-            check("autofill-on-and-password-save-off-by-default", all_on && !app.views.is_empty(), "a view differs");
+            let all_on = app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
+            check(
+                "autofill-on-and-password-save-off-by-default",
+                all_on && !app.win().views.is_empty(),
+                "a view differs",
+            );
             let level = app.content_view().and_then(crate::native::tracking);
             check(
                 "tracking-prevention-balanced-by-default",
@@ -7047,7 +7154,7 @@ fn run(app: &mut App, n: u32) {
             check("settings-startup-changes", s.startup == Startup::Blank, format!("{:?}", s.startup));
             check(
                 "settings-autofill-off-reaches-open-views",
-                app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false))),
+                app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false))),
                 "a view differs",
             );
             let level = app.content_view().and_then(crate::native::tracking);
@@ -7062,7 +7169,7 @@ fn run(app: &mut App, n: u32) {
                 s.download_dir == want.to_string_lossy(),
                 format!("{:?}", s.download_dir),
             );
-            let now = app.views.first().and_then(|(_, v)| crate::native::download_folder(v)).unwrap_or_default();
+            let now = app.win().views.first().and_then(|(_, v)| crate::native::download_folder(v)).unwrap_or_default();
             check("settings-download-folder-reaches-webview2", std::path::Path::new(&now).ends_with("dl"), &now);
             let flushed = crate::store::flush(Duration::from_secs(2));
             let file = crate::store::data_dir()
@@ -7080,7 +7187,7 @@ fn run(app: &mut App, n: u32) {
                 &file,
             );
             // The page's own scripts reach none of it.
-            app.overlay.cleared = None;
+            app.win_mut().overlay.cleared = None;
             page_js(
                 app,
                 "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','up-start','ov-clear-data']) \
@@ -7091,7 +7198,7 @@ fn run(app: &mut App, n: u32) {
             let s = &app.settings.value;
             check(
                 "content-ipc-cannot-reach-menu-or-settings",
-                app.overlay.mode == Mode::Settings
+                app.win().overlay.mode == Mode::Settings
                     && s.engine == crate::settings::Engine::Google
                     && s.startup == crate::settings::Startup::Blank
                     && !s.autofill
@@ -7102,15 +7209,15 @@ fn run(app: &mut App, n: u32) {
                     && s.gpc
                     && s.appearance == crate::settings::Appearance::System
                     && s.update_check
-                    && app.overlay.cleared.is_none(),
-                format!("{:?} {s:?} {:?}", app.overlay.mode, app.overlay.cleared),
+                    && app.win().overlay.cleared.is_none(),
+                format!("{:?} {s:?} {:?}", app.win().overlay.mode, app.win().overlay.cleared),
             );
             crate::settings::on_command(app, crate::settings::SettingsCmd::Tracking(crate::settings::Tracking::Off));
             overlay_js(app, &key_js("Escape"));
             press(app, vk::T, CTRL);
         }
         202 => {
-            check("settings-esc-closes", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("settings-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             let level = app.content_view().and_then(crate::native::tracking);
             check(
                 "settings-tracking-off-reaches-the-content-profile",
@@ -7118,7 +7225,7 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?} {level:?}", app.settings.value.tracking),
             );
             let new_view =
-                app.views.last().is_some_and(|(_, v)| crate::native::content_settings(v) == Some((false, false)));
+                app.win().views.last().is_some_and(|(_, v)| crate::native::content_settings(v) == Some((false, false)));
             check("autofill-off-reaches-new-tabs", new_view, "the new tab's webview differs");
             let port = recall("dl-port");
             app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-test.txt"))));
@@ -7164,7 +7271,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "menu-downloads-closes-the-open-flyout",
                 !open && overlay_closed(app),
-                format!("open {open}, mode {:?}", app.overlay.mode),
+                format!("open {open}, mode {:?}", app.win().overlay.mode),
             );
             press(app, vk::F, ALT);
             overlay_click(app, "[data-item=downloads]");
@@ -7174,7 +7281,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "menu-downloads-opens-the-flyout",
                 open && overlay_closed(app),
-                format!("open {open}, mode {:?}", app.overlay.mode),
+                format!("open {open}, mode {:?}", app.win().overlay.mode),
             );
             press(app, vk::J, CTRL);
             crate::settings::open(app);
@@ -7183,7 +7290,7 @@ fn run(app: &mut App, n: u32) {
             let open = app.active_view().is_some_and(crate::native::downloads_open);
             check("download-flyout-closes-again", !open, "still open");
             // Back to the defaults through the page, then clear browsing data from it.
-            app.overlay.cleared = None;
+            app.win_mut().overlay.cleared = None;
             overlay_js(
                 app,
                 "document.querySelector('input[name=s-engine][value=duckduckgo]').click(); \
@@ -7208,7 +7315,7 @@ fn run(app: &mut App, n: u32) {
                 crate::url::search_url("a").starts_with(crate::url::SEARCH_URL),
                 crate::url::search_url("a"),
             );
-            let all_on = app.views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
+            let all_on = app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
             check("autofill-back-on-and-password-save-still-off", all_on, "a view differs");
             let level = app.content_view().and_then(crate::native::tracking);
             check(
@@ -7218,8 +7325,8 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "settings-clear-data-clears",
-                app.overlay.cleared == Some(true),
-                format!("{:?}", app.overlay.cleared),
+                app.win().overlay.cleared == Some(true),
+                format!("{:?}", app.win().overlay.cleared),
             );
             // A hostile settings.json costs only its fields; an oversize one is ignored.
             let hostile = dir().join("hostile");
@@ -7240,12 +7347,12 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("Escape"));
         }
         210 => {
-            check("settings-esc-closes-the-page", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("settings-esc-closes-the-page", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             press(app, vk::F, ALT);
             overlay_click(app, "[data-item=print]");
         }
         211 => {
-            check("menu-print-closes-the-menu", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("menu-print-closes-the-menu", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             app.foreground = None;
             let shown = app.active_view().is_some_and(crate::native::print);
             check("print-preview-opens", shown, "ShowPrintUI failed");
@@ -7256,7 +7363,7 @@ fn run(app: &mut App, n: u32) {
             // The menu block opened a second tab (Ctrl+T, the print preview
             // is up in it): back to one tab. (Not when the suite starts here:
             // the last tab closing would quit.)
-            if app.tabs.len() > 1 {
+            if app.win().tabs.len() > 1 {
                 app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             }
             LAUNCHED.lock().unwrap().clear();
@@ -7355,10 +7462,10 @@ fn run(app: &mut App, n: u32) {
             // with another window in front fails here, and this says why.
             log(&format!(
                 "INFO step 217: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             let now = std::time::Instant::now();
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             let p = app.policy.launch.pending(now).cloned();
             check(
                 "external-launch-with-gesture-waits",
@@ -7370,19 +7477,19 @@ fn run(app: &mut App, n: u32) {
                 }),
                 format!("{p:?}"),
             );
-            let loading = app.tabs.get(id).is_some_and(|t| t.loading);
+            let loading = app.win().tabs.get(id).is_some_and(|t| t.loading);
             check(
                 "external-launch-is-cancelled",
                 launched().is_empty() && !loading && active_url(app).starts_with("https://example.com/"),
                 format!("launched {:?}, loading {loading}, url {}", launched(), active_url(app)),
             );
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             check(
                 "launch-question-opens",
-                app.overlay.mode == Mode::Launch && shown,
-                format!("{:?}, visible {shown}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Launch && shown,
+                format!("{:?}, visible {shown}", app.win().overlay.mode),
             );
-            eval(app.overlay.view(), "launch-question-shows-the-request", LAUNCH_JS, |r| {
+            eval(app.win().overlay.view(), "launch-question-shows-the-request", LAUNCH_JS, |r| {
                 check(
                     "launch-question-shows-the-request",
                     field(&r, "hidden") == "false"
@@ -7409,7 +7516,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "launch-open-with-nothing-waiting-opens-nothing",
                 launched().is_empty() && overlay_closed(app),
-                format!("launched {:?}, {:?}", launched(), app.overlay.mode),
+                format!("launched {:?}, {:?}", launched(), app.win().overlay.mode),
             );
             click_page(app);
         }
@@ -7418,13 +7525,13 @@ fn run(app: &mut App, n: u32) {
             // with another window in front fails here, and this says why.
             log(&format!(
                 "INFO step 219: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             check(
                 "launch-question-opens-again",
-                app.overlay.mode == Mode::Launch && waits,
-                format!("{:?}, waits {waits}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Launch && waits,
+                format!("{:?}, waits {waits}", app.win().overlay.mode),
             );
             overlay_js(app, "document.getElementById('l-cancel').click()");
         }
@@ -7433,7 +7540,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "launch-cancel-opens-nothing",
                 launched().is_empty() && !waits && overlay_closed(app),
-                format!("launched {:?}, waits {waits}, {:?}", launched(), app.overlay.mode),
+                format!("launched {:?}, waits {waits}, {:?}", launched(), app.win().overlay.mode),
             );
             click_page(app);
         }
@@ -7447,15 +7554,15 @@ fn run(app: &mut App, n: u32) {
             // with another window in front fails here, and this says why.
             log(&format!(
                 "INFO step 222: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             let now = std::time::Instant::now();
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             let waits = app.policy.launch.pending(now).is_some();
             check(
                 "launch-open-reaches-the-launcher-once",
                 launched() == [MAIL_URI] && !waits && overlay_closed(app),
-                format!("launched {:?}, waits {waits}, {:?}", launched(), app.overlay.mode),
+                format!("launched {:?}, waits {waits}, {:?}", launched(), app.win().overlay.mode),
             );
             app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
             let again = app.policy.launch.confirm(id, MAIL_URI, now);
@@ -7473,10 +7580,10 @@ fn run(app: &mut App, n: u32) {
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             check(
                 "launch-open-too-early-starts-the-wait-again",
-                launched().len() == 1 && waits && app.overlay.mode == Mode::Launch,
-                format!("launched {:?}, waits {waits}, {:?}", launched(), app.overlay.mode),
+                launched().len() == 1 && waits && app.win().overlay.mode == Mode::Launch,
+                format!("launched {:?}, waits {waits}, {:?}", launched(), app.win().overlay.mode),
             );
-            eval(app.overlay.view(), "launch-open-button-waits", LAUNCH_JS, |r| {
+            eval(app.win().overlay.view(), "launch-open-button-waits", LAUNCH_JS, |r| {
                 check(
                     "launch-open-button-waits",
                     field(&r, "open") == "disabled" && field(&r, "native") == "false" && field(&r, "failed") == "false",
@@ -7494,13 +7601,13 @@ fn run(app: &mut App, n: u32) {
             // with another window in front fails here, and this says why.
             log(&format!(
                 "INFO step 224: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             check(
                 "launch-answer-from-the-strip-is-not-heard",
-                launched().len() == 1 && waits && app.overlay.mode == Mode::Launch,
-                format!("launched {:?}, waits {waits}, {:?}", launched(), app.overlay.mode),
+                launched().len() == 1 && waits && app.win().overlay.mode == Mode::Launch,
+                format!("launched {:?}, waits {waits}, {:?}", launched(), app.win().overlay.mode),
             );
             app.policy.launch.set_launcher(|_| false);
             app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
@@ -7509,9 +7616,9 @@ fn run(app: &mut App, n: u32) {
             let now = std::time::Instant::now();
             let waited = app.policy.launch.asking(now)
                 && app.policy.launch.pending(now).is_none()
-                && app.overlay.mode == Mode::Launch;
+                && app.win().overlay.mode == Mode::Launch;
             app.policy.launch.set_launcher(record_launch);
-            eval(app.overlay.view(), "launch-failure-is-said", LAUNCH_JS, |r| {
+            eval(app.win().overlay.view(), "launch-failure-is-said", LAUNCH_JS, |r| {
                 check(
                     "launch-failure-is-said",
                     field(&r, "failed") == "true"
@@ -7533,13 +7640,13 @@ fn run(app: &mut App, n: u32) {
                     && !app.policy.launch.asking(now)
                     && overlay_closed(app)
                     && launched().len() == 1
-                    && app.tabs.len() == 2,
+                    && app.win().tabs.len() == 2,
                 format!(
                     "waited {waited}, asking {}, {:?}, launched {:?}, {} tabs",
                     app.policy.launch.asking(now),
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     launched(),
-                    app.tabs.len()
+                    app.win().tabs.len()
                 ),
             );
             app.flush();
@@ -7559,7 +7666,7 @@ fn run(app: &mut App, n: u32) {
             // The page's own load-time script: no user gesture. (A script
             // run from the host would count as one.)
             remember("silent-drops", i64::from(app.policy.silent_drops));
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_html(&format!(
                     "<!doctype html><title>Auto</title><body>auto<script>location.href = '{MAIL_URI}';</script></body>"
                 ));
@@ -7568,7 +7675,7 @@ fn run(app: &mut App, n: u32) {
         227 => {
             let now = std::time::Instant::now();
             let (drops, before) = (i64::from(app.policy.silent_drops), recall("silent-drops"));
-            let loading = app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| t.loading);
+            let loading = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.loading);
             check(
                 "external-launch-without-gesture-dropped",
                 drops == before + 1 && app.policy.launch.pending(now).is_none() && launched().len() == 1 && !loading,
@@ -7578,13 +7685,13 @@ fn run(app: &mut App, n: u32) {
                     launched()
                 ),
             );
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 let _ = v.load_url("file:///C:/Windows/win.ini");
             }
         }
         228 => {
-            let id = app.tabs.active().unwrap();
-            let loading = app.tabs.get(id).is_some_and(|t| t.loading);
+            let id = app.win().tabs.active().unwrap();
+            let loading = app.win().tabs.get(id).is_some_and(|t| t.loading);
             check(
                 "file-navigation-cancelled",
                 !active_url(app).starts_with("file:") && !loading,
@@ -7625,7 +7732,7 @@ fn run(app: &mut App, n: u32) {
             });
             // Something the page loads from another server fails the same
             // way: that says nothing about the other server's own pages.
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             app.handle(UserEvent::Policy(
                 id,
                 Event::CertError { uri: "https://example.org/a.png".into(), navs: vec![active_url(app)] },
@@ -7675,7 +7782,7 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?policy-crash".into())));
         }
         232 => {
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             check(
                 "policy-crash-page-loaded",
                 active_url(app).starts_with("https://example.org/?policy-crash") && !app.policy.is_crashed(id),
@@ -7686,11 +7793,11 @@ fn run(app: &mut App, n: u32) {
             }
         }
         233 => {
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             check(
                 "crashed-tab-is-marked",
-                app.policy.is_crashed(id) && app.tabs.get(id).is_some_and(|t| !t.loading),
-                app.tabs.to_json(),
+                app.policy.is_crashed(id) && app.win().tabs.get(id).is_some_and(|t| !t.loading),
+                app.win().tabs.to_json(),
             );
             ui_eval(app, "indicator-crashed-has-a-reload-button", SECURITY_JS, |r| {
                 check(
@@ -7706,7 +7813,7 @@ fn run(app: &mut App, n: u32) {
             ui_js(app, "document.getElementById('security-reload').click()");
         }
         234 => {
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             check(
                 "crashed-tab-button-reloads",
                 !app.policy.is_crashed(id) && active_url(app).starts_with("https://example.org/?policy-crash"),
@@ -7726,12 +7833,12 @@ fn run(app: &mut App, n: u32) {
         235 => {
             // In a step of its own: a crash right behind a script would take
             // the script's answer with it.
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 cdp(v, "Page.crash", "{}");
             }
         }
         236 => {
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             let crashed = app.policy.is_crashed(id);
             let sc = press(app, vk::R, CTRL);
             check(
@@ -7741,8 +7848,8 @@ fn run(app: &mut App, n: u32) {
             );
         }
         237 => {
-            let id = app.tabs.active().unwrap();
-            check("crashed-tab-shortcut-reloads", !app.policy.is_crashed(id), app.tabs.to_json());
+            let id = app.win().tabs.active().unwrap();
+            check("crashed-tab-shortcut-reloads", !app.policy.is_crashed(id), app.win().tabs.to_json());
             page_eval(app, "crashed-tab-page-is-back-again", "`href=${location.href}`", |r| {
                 check(
                     "crashed-tab-page-is-back-again",
@@ -7752,18 +7859,18 @@ fn run(app: &mut App, n: u32) {
             });
         }
         238 => {
-            if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+            if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
                 cdp(v, "Page.crash", "{}");
             }
         }
         239 => {
-            let id = app.tabs.active().unwrap();
-            check("crashed-tab-marked-a-third-time", app.policy.is_crashed(id), app.tabs.to_json());
+            let id = app.win().tabs.active().unwrap();
+            check("crashed-tab-marked-a-third-time", app.policy.is_crashed(id), app.win().tabs.to_json());
             // This load fails: no page comes back to end the mark.
             app.handle(UserEvent::Ui(UiCommand::Navigate("https://bücher.example/yol".into())));
         }
         240 => {
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             check("crashed-mark-ends-with-the-next-navigation", !app.policy.is_crashed(id), active_url(app));
             ui_eval(app, "indicator-after-crash-and-failed-load", SECURITY_JS, |r| {
                 check(
@@ -7786,7 +7893,7 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Navigate(ERROR_URL.into())));
         }
         243 => {
-            let t = app.tabs.active().and_then(|id| app.tabs.get(id));
+            let t = app.win().tabs.active().and_then(|id| app.win().tabs.get(id));
             let (loading, back) = t.map_or((true, false), |t| (t.loading, t.can_back));
             check(
                 "error-page-address-kept",
@@ -7885,8 +7992,8 @@ fn run(app: &mut App, n: u32) {
         251 => {
             check(
                 "history-stays-open-on-a-fragment-change",
-                app.overlay.mode == Mode::History,
-                format!("mode {:?}, url {}", app.overlay.mode, active_url(app)),
+                app.win().overlay.mode == Mode::History,
+                format!("mode {:?}, url {}", app.win().overlay.mode, active_url(app)),
             );
             page_eval(app, "history-fragment-change-happened", "`hash=${location.hash}`", |r| {
                 check("history-fragment-change-happened", field(&r, "hash") == "#x", &r);
@@ -7899,8 +8006,8 @@ fn run(app: &mut App, n: u32) {
         253 => {
             check(
                 "bm-editor-open-before-star-press",
-                app.overlay.mode == Mode::Bookmarks,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Bookmarks,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             // A press then a click on the star, as a mouse makes them.
             ui_js(
@@ -7914,11 +8021,11 @@ fn run(app: &mut App, n: u32) {
             check(
                 "bm-star-click-closes-the-open-editor",
                 overlay_closed(app) && app.bookmarks.contains(&page),
-                format!("mode {:?}, {page} kept {}", app.overlay.mode, app.bookmarks.contains(&page)),
+                format!("mode {:?}, {page} kept {}", app.win().overlay.mode, app.bookmarks.contains(&page)),
             );
             // More hosts with certificate errors than are remembered: no
             // https page is secure for the rest of the run, and it is said.
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             for i in 0..70 {
                 let uri = format!("https://bad{i}.example/");
                 app.handle(UserEvent::Policy(id, Event::CertError { uri: uri.clone(), navs: vec![uri] }));
@@ -7935,7 +8042,7 @@ fn run(app: &mut App, n: u32) {
             });
         }
         255 => {
-            let id = app.tabs.active().unwrap();
+            let id = app.win().tabs.active().unwrap();
             app.handle(UserEvent::Policy(
                 id,
                 Event::ExternalLaunch { uri: MAIL_URI.into(), origin: String::new(), user: true },
@@ -7944,25 +8051,25 @@ fn run(app: &mut App, n: u32) {
         256 => {
             log(&format!(
                 "INFO step 256: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             check(
                 "launch-question-up-before-menu-click",
-                app.overlay.mode == Mode::Launch,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Launch,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             // A mouse click on ⋮: the strip takes the keyboard first.
-            let _ = app.ui.focus();
+            let _ = app.win().ui.focus();
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
         257 => {
             let now = std::time::Instant::now();
             check(
                 "menu-click-answers-the-launch-question-no",
-                app.overlay.mode == Mode::Menu && !app.policy.launch.asking(now) && launched().len() == 1,
+                app.win().overlay.mode == Mode::Menu && !app.policy.launch.asking(now) && launched().len() == 1,
                 format!(
                     "mode {:?}, asking {}, launched {:?}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.policy.launch.asking(now),
                     launched()
                 ),
@@ -8030,8 +8137,8 @@ fn run(app: &mut App, n: u32) {
                 check("ext-content-profile-has-builtins-and-the-extension", false, "no content view");
             }
             // (c) The UI strip's and the overlay's profile: nothing added.
-            ui_profile_only_builtins(Some(&app.ui), "ext-ui-profile-has-only-the-builtins");
-            ui_profile_only_builtins(app.overlay.view(), "ext-overlay-profile-has-only-the-builtins");
+            ui_profile_only_builtins(Some(&app.win().ui), "ext-ui-profile-has-only-the-builtins");
+            ui_profile_only_builtins(app.win().overlay.view(), "ext-overlay-profile-has-only-the-builtins");
             match serve_ext_page() {
                 Ok(port) => remember("ext-port", port as i64),
                 Err(e) => check("ext-server-started", false, e),
@@ -8081,8 +8188,8 @@ fn run(app: &mut App, n: u32) {
             // Those documents were loaded before the add; what keeps any
             // later one clean is that the add, with the extension installed
             // and on, still left the UI's profile with only the built-ins.
-            ui_profile_only_builtins(Some(&app.ui), "ext-ui-profile-still-only-builtins-after-the-add");
-            ui_profile_only_builtins(app.overlay.view(), "ext-overlay-profile-still-only-builtins-after-the-add");
+            ui_profile_only_builtins(Some(&app.win().ui), "ext-ui-profile-still-only-builtins-after-the-add");
+            ui_profile_only_builtins(app.win().overlay.view(), "ext-overlay-profile-still-only-builtins-after-the-add");
             remember("ext-op", crate::extensions::set_enabled(app, EXT_ID, false) as i64);
         }
         261 => {
@@ -8102,18 +8209,18 @@ fn run(app: &mut App, n: u32) {
             // (d) On again: blocked again.
             ext_page_check(app, 3, true);
             // The Extensions page, from the menu (a click on ⋮ from the strip).
-            let _ = app.ui.focus();
+            let _ = app.win().ui.focus();
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
         265 => {
-            check("ext-menu-opens", app.overlay.mode == Mode::Menu, format!("mode {:?}", app.overlay.mode));
+            check("ext-menu-opens", app.win().overlay.mode == Mode::Menu, format!("mode {:?}", app.win().overlay.mode));
             overlay_click(app, "[data-item=\"extensions\"]");
         }
         266 => {
             check(
                 "ext-page-opens-from-the-menu",
-                app.overlay.mode == Mode::Extensions,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Extensions,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             overlay_eval(app, "ext-page-lists-the-extension", EXT_ROW_JS, |r| {
                 check(
@@ -8190,17 +8297,18 @@ fn run(app: &mut App, n: u32) {
             ui_eval(app, "ext-button-shown-again", "`${document.getElementById('ext-btn').hidden}`", |r| {
                 check("ext-button-shown-again", r == "false", &r);
             });
-            remember("tabs-before-options", app.tabs.len() as i64);
+            remember("tabs-before-options", app.win().tabs.len() as i64);
             overlay_click(app, "#x-list [data-ctl=\"options\"]");
         }
         270 => {
             check(
                 "ext-options-open-in-a-new-tab",
-                app.overlay.mode == Mode::Hidden && app.tabs.len() as i64 == recall("tabs-before-options") + 1,
+                app.win().overlay.mode == Mode::Hidden
+                    && app.win().tabs.len() as i64 == recall("tabs-before-options") + 1,
                 format!(
                     "mode {:?}, tabs {} (were {})",
-                    app.overlay.mode,
-                    app.tabs.len(),
+                    app.win().overlay.mode,
+                    app.win().tabs.len(),
                     recall("tabs-before-options")
                 ),
             );
@@ -8229,14 +8337,14 @@ fn run(app: &mut App, n: u32) {
             // the end of this pass (WebView2 moves it asynchronously) and the
             // load's start dismisses the overlay; either landing after the
             // list opened closed it.
-            let _ = app.ui.focus();
+            let _ = app.win().ui.focus();
             ui_js(app, "setTimeout(() => document.getElementById('ext-btn').click(), 700)");
         }
         272 => {
             check(
                 "ext-button-opens-its-list",
-                app.overlay.mode == Mode::ExtActions,
-                format!("mode {:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::ExtActions,
+                format!("mode {:?}", app.win().overlay.mode),
             );
             const JS: &str = "(() => { const b = document.querySelectorAll('#ext-actions button'); return `rows=${b.length};id=${b[0] && b[0].dataset.id};role=${b[0] && b[0].getAttribute('role')};name=${b[0] && b[0].textContent};focus=${document.activeElement === b[0]}`; })()";
             overlay_eval(app, "ext-list-has-the-popup", JS, |r| {
@@ -8255,14 +8363,14 @@ fn run(app: &mut App, n: u32) {
         273 => {
             log(&format!(
                 "INFO step 273: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             check(
                 "ext-popup-opens",
                 crate::popup::extension(app) == Some(EXT_ID)
                     && crate::popup::view(app).is_some()
-                    && app.overlay.mode == Mode::Hidden,
-                format!("popup {:?}, mode {:?}", crate::popup::extension(app), app.overlay.mode),
+                    && app.win().overlay.mode == Mode::Hidden,
+                format!("popup {:?}, mode {:?}", crate::popup::extension(app), app.win().overlay.mode),
             );
             let want = active_url(app);
             // No host bridge: WebView2's settings for the popup say web
@@ -8316,7 +8424,7 @@ fn run(app: &mut App, n: u32) {
             // The focus goes back to the button the popup hangs from, as
             // a menu button's does. (The UI document has the focus only
             // while Taser really is in front.)
-            let front = crate::native::is_foreground(&app.window);
+            let front = crate::native::is_foreground(&app.win().window);
             ui_eval(
                 app,
                 "ext-popup-close-focuses-its-button",
@@ -8359,7 +8467,7 @@ fn run(app: &mut App, n: u32) {
         276 => {
             log(&format!(
                 "INFO step 276: Taser is the foreground window: {}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             eval(crate::popup::view(app), "ext-popup-frame-has-its-link", EXT_FRAME_JS, |r| {
                 check(
@@ -8388,10 +8496,12 @@ fn run(app: &mut App, n: u32) {
             let open = crate::popup::view(app).is_some();
             check(
                 "ext-popup-frame-launch-refused",
-                open && !waits && app.overlay.mode == Mode::Hidden && launched().len() as i64 == recall("ext-launched"),
+                open && !waits
+                    && app.win().overlay.mode == Mode::Hidden
+                    && launched().len() as i64 == recall("ext-launched"),
                 format!(
                     "refused {refused}, waits {waits}, mode {:?}, launched {:?}, popup open {open}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     launched()
                 ),
             );
@@ -8404,19 +8514,19 @@ fn run(app: &mut App, n: u32) {
             }
             // A window move closes it.
             remember("ext-popup-reopened", i64::from(open));
-            if let Ok(p) = app.window.outer_position() {
+            if let Ok(p) = app.win().window.outer_position() {
                 remember("ext-win-x", i64::from(p.x));
                 remember("ext-win-y", i64::from(p.y));
-                app.window.set_outer_position(tao::dpi::PhysicalPosition::new(p.x + 40, p.y + 30));
+                app.win().window.set_outer_position(tao::dpi::PhysicalPosition::new(p.x + 40, p.y + 30));
             }
         }
         278 => {
             check(
                 "ext-popup-closes-on-window-move",
                 recall("ext-popup-reopened") == 1 && crate::popup::view(app).is_none(),
-                format!("reopened {}, maximized {}", recall("ext-popup-reopened"), app.window.is_maximized()),
+                format!("reopened {}, maximized {}", recall("ext-popup-reopened"), app.win().window.is_maximized()),
             );
-            app.window.set_outer_position(tao::dpi::PhysicalPosition::new(
+            app.win().window.set_outer_position(tao::dpi::PhysicalPosition::new(
                 recall("ext-win-x") as i32,
                 recall("ext-win-y") as i32,
             ));
@@ -8424,7 +8534,7 @@ fn run(app: &mut App, n: u32) {
             // Its page in a tab in the background: removal closes it.
             let _ =
                 app.open_tab(&format!("chrome-extension://{EXT_ID}/options.html"), crate::tabs::Placement::End, false);
-            remember("tabs-before-remove", app.tabs.len() as i64);
+            remember("tabs-before-remove", app.win().tabs.len() as i64);
             // Removal, from the page: asked first.
             crate::ext_ui::open(app);
             overlay_click(app, "#x-list [data-ctl=\"remove\"]");
@@ -8456,14 +8566,14 @@ fn run(app: &mut App, n: u32) {
             let folder = app.extensions.root().map_or_else(|| PathBuf::from("."), |r| r.join(EXT_ID));
             check(
                 "ext-removed-from-the-list-file-and-disk",
-                app.overlay.mode == Mode::Extensions
+                app.win().overlay.mode == Mode::Extensions
                     && !listed
                     && now.contains("\"items\":[]")
                     && !folder.exists()
                     && crate::ext_ui::allowed().is_empty(),
                 format!(
                     "mode {:?}, listed {listed}, file {now}, folder {}, allowed {:?}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     folder.exists(),
                     crate::ext_ui::allowed()
                 ),
@@ -8478,17 +8588,17 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            let of_it = (0..app.tabs.len())
-                .filter_map(|i| app.tabs.nth(i))
-                .filter_map(|t| app.tabs.get(t))
+            let of_it = (0..app.win().tabs.len())
+                .filter_map(|i| app.win().tabs.nth(i))
+                .filter_map(|t| app.win().tabs.get(t))
                 .filter(|t| t.url.contains(EXT_ID) || t.page_url.contains(EXT_ID))
                 .count();
             check(
                 "ext-remove-closes-its-pages",
-                of_it == 0 && app.tabs.len() as i64 == recall("tabs-before-remove") - 1,
+                of_it == 0 && app.win().tabs.len() as i64 == recall("tabs-before-remove") - 1,
                 format!(
                     "{of_it} tab(s) with its pages, {} tabs (were {})",
-                    app.tabs.len(),
+                    app.win().tabs.len(),
                     recall("tabs-before-remove")
                 ),
             );
@@ -8519,8 +8629,8 @@ fn run(app: &mut App, n: u32) {
             // page, not even the built-in PDF viewer's, which their profile
             // has. (Last: a failure would leave them without their page.)
             let to = format!("chrome-extension://{}/index.html", crate::extensions::BUILTIN[1]);
-            let _ = app.ui.load_url(&to);
-            if let Some(v) = app.overlay.view() {
+            let _ = app.win().ui.load_url(&to);
+            if let Some(v) = app.win().overlay.view() {
                 let _ = v.load_url(&to);
             }
         }
@@ -8550,7 +8660,7 @@ fn run(app: &mut App, n: u32) {
             // The keyboard in the strip, as when the menu is used. (The
             // typed address at 280 closed the page with the keyboard still
             // in the hidden overlay.)
-            let _ = app.ui.focus();
+            let _ = app.win().ui.focus();
             // The start's reconcile, as WebView2 lists it.
             let proxy = app.proxy().clone();
             if let Some(v) = app.active_view() {
@@ -8595,11 +8705,11 @@ fn run(app: &mut App, n: u32) {
             let recorded = app.extensions.records().iter().any(|e| e.id == EXT_ID);
             check(
                 "ext-unknown-turned-on-not-recorded",
-                on && !recorded && crate::ext_ui::allowed() == [EXT_ID] && app.overlay.mode == Mode::Extensions,
+                on && !recorded && crate::ext_ui::allowed() == [EXT_ID] && app.win().overlay.mode == Mode::Extensions,
                 format!(
                     "on {on}, recorded {recorded}, allowed {:?}, mode {:?}",
                     crate::ext_ui::allowed(),
-                    app.overlay.mode
+                    app.win().overlay.mode
                 ),
             );
             overlay_click(app, "#x-list [data-ctl=\"remove\"]");
@@ -8609,8 +8719,8 @@ fn run(app: &mut App, n: u32) {
             let listed = app.extensions.list().iter().any(|l| l.id == EXT_ID);
             check(
                 "ext-unknown-removed",
-                !listed && crate::ext_ui::allowed().is_empty() && app.overlay.mode == Mode::Extensions,
-                format!("listed {listed}, allowed {:?}, mode {:?}", crate::ext_ui::allowed(), app.overlay.mode),
+                !listed && crate::ext_ui::allowed().is_empty() && app.win().overlay.mode == Mode::Extensions,
+                format!("listed {listed}, allowed {:?}, mode {:?}", crate::ext_ui::allowed(), app.win().overlay.mode),
             );
             overlay_eval(
                 app,
@@ -8743,7 +8853,7 @@ fn run(app: &mut App, n: u32) {
         292 => {
             // Not a store detail page: no store button.
             eval(
-                Some(&app.ui),
+                Some(&app.win().ui),
                 "store-button-off-elsewhere",
                 "String(document.getElementById('ext-store').hidden)",
                 |r| {
@@ -8755,17 +8865,17 @@ fn run(app: &mut App, n: u32) {
             page_js(app, &format!("location.href = '{to}'"));
         }
         293 => {
-            let id = app.tabs.active().unwrap();
-            let loading = app.tabs.get(id).is_some_and(|t| t.loading);
+            let id = app.win().tabs.active().unwrap();
+            let loading = app.win().tabs.get(id).is_some_and(|t| t.loading);
             check(
                 "store-sentinel-from-another-page-is-refused",
-                app.overlay.mode != Mode::Store
+                app.win().overlay.mode != Mode::Store
                     && app.webstore.busy_with().is_none()
                     && !loading
                     && active_url(app).starts_with("https://example.com/"),
                 format!(
                     "{:?}, job {:?}, loading {loading}, url {}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.webstore.busy_with(),
                     active_url(app)
                 ),
@@ -8776,16 +8886,16 @@ fn run(app: &mut App, n: u32) {
         294 => {
             log(&format!(
                 "INFO step 294: Taser is the foreground window: {}; extension added again: {:?}",
-                crate::native::is_foreground(&app.window),
+                crate::native::is_foreground(&app.win().window),
                 ext_outcome(app, "ext-op")
             ));
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             check(
                 "store-question-opens",
-                app.overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(EXT_ID),
-                format!("{:?}, visible {shown}, job {:?}", app.overlay.mode, app.webstore.busy_with()),
+                app.win().overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(EXT_ID),
+                format!("{:?}, visible {shown}, job {:?}", app.win().overlay.mode, app.webstore.busy_with()),
             );
-            eval(app.overlay.view(), "store-question-shows-the-removal", STORE_ASK_JS, |r| {
+            eval(app.win().overlay.view(), "store-question-shows-the-removal", STORE_ASK_JS, |r| {
                 check(
                     "store-question-shows-the-removal",
                     field(&r, "hidden") == "false"
@@ -8804,7 +8914,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "store-question-no-closes",
                 overlay_closed(app) && app.webstore.busy_with().is_none(),
-                format!("{:?}, job {:?}", app.overlay.mode, app.webstore.busy_with()),
+                format!("{:?}, job {:?}", app.win().overlay.mode, app.webstore.busy_with()),
             );
         }
         296 => {
@@ -8849,9 +8959,9 @@ fn run(app: &mut App, n: u32) {
                 "update-fixture-installed-from-the-fake-store",
                 rec.as_ref()
                     .is_some_and(|(v, s, d)| v == "1.0" && *s == crate::extensions::Source::Cws && d.ends_with("1.0"))
-                    && app.overlay.mode != Mode::Store
+                    && app.win().overlay.mode != Mode::Store
                     && app.webstore.busy_with().is_none(),
-                format!("record {rec:?}, {:?}, asked {:?}", app.overlay.mode, crate::webstore::fake::asked()),
+                format!("record {rec:?}, {:?}, asked {:?}", app.win().overlay.mode, crate::webstore::fake::asked()),
             );
             remember("ext-op", crate::extensions::set_enabled(app, &id, false) as i64);
         }
@@ -8919,9 +9029,13 @@ fn run(app: &mut App, n: u32) {
                 "update-newer-version-goes-in-silently",
                 rec.as_ref().is_some_and(|(v, on, d)| v == "1.1" && *on && *d)
                     && asked.iter().any(|u| *u == update_codebase("1.1"))
-                    && app.overlay.mode != Mode::Store
+                    && app.win().overlay.mode != Mode::Store
                     && app.webstore.busy_with().is_none(),
-                format!("record {rec:?}, {:?}, job {:?}, asked {asked:?}", app.overlay.mode, app.webstore.busy_with()),
+                format!(
+                    "record {rec:?}, {:?}, job {:?}, asked {asked:?}",
+                    app.win().overlay.mode,
+                    app.webstore.busy_with()
+                ),
             );
             // The page's button started that check, and the page says how
             // it ended; the last error was under its row, and is seen. (The
@@ -8999,9 +9113,13 @@ fn run(app: &mut App, n: u32) {
                 rec.as_deref() == Some("1.1")
                     && asked.iter().any(|u| *u == update_codebase("1.2"))
                     && !home.join("1.2").exists()
-                    && app.overlay.mode != Mode::Store
+                    && app.win().overlay.mode != Mode::Store
                     && app.webstore.busy_with().is_none(),
-                format!("record {rec:?}, 1.2 {}, {:?}, asked {asked:?}", home.join("1.2").exists(), app.overlay.mode),
+                format!(
+                    "record {rec:?}, 1.2 {}, {:?}, asked {asked:?}",
+                    home.join("1.2").exists(),
+                    app.win().overlay.mode
+                ),
             );
             // The same broken version offered again: not fetched again.
             remember("upd-asked", asked.len() as i64);
@@ -9024,7 +9142,7 @@ fn run(app: &mut App, n: u32) {
             let sc = press(app, vk::F, ALT);
             log(&format!(
                 "INFO step 304: Taser is really the foreground window: {}; Alt+F {sc:?}",
-                crate::native::is_foreground(&app.window)
+                crate::native::is_foreground(&app.win().window)
             ));
             serve_update_check(&update_id(), "1.3", None);
             crate::webstore::check_updates(app);
@@ -9036,14 +9154,14 @@ fn run(app: &mut App, n: u32) {
             let asked = crate::webstore::fake::asked();
             check(
                 "update-does-not-ask-over-the-menu",
-                app.overlay.mode == Mode::Menu
+                app.win().overlay.mode == Mode::Menu
                     && app.webstore.busy_with().is_none()
                     && rec.as_deref() == Some("1.1")
                     && asked.iter().any(|u| *u == update_codebase("1.3"))
                     && !home.join("1.3").exists(),
                 format!(
                     "{:?}, job {:?}, record {rec:?}, 1.3 {}, asked {asked:?}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.webstore.busy_with(),
                     home.join("1.3").exists()
                 ),
@@ -9051,21 +9169,21 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("Escape"));
         }
         306 => {
-            check("update-menu-closes", overlay_closed(app), format!("{:?}", app.overlay.mode));
+            check("update-menu-closes", overlay_closed(app), format!("{:?}", app.win().overlay.mode));
             // In front (step 304), nothing else on screen: it asks.
             serve_update_check(&update_id(), "1.3", None);
             crate::webstore::check_updates(app);
         }
         307 => {
             let id = update_id();
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             check(
                 "update-with-new-permissions-asks",
-                app.overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
-                format!("{:?}, visible {shown}, job {:?}", app.overlay.mode, app.webstore.busy_with()),
+                app.win().overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
+                format!("{:?}, visible {shown}, job {:?}", app.win().overlay.mode, app.webstore.busy_with()),
             );
             // Only the site is new: storage was there before.
-            eval(app.overlay.view(), "update-question-lists-only-new-permissions", STORE_ASK_JS, move |r| {
+            eval(app.win().overlay.view(), "update-question-lists-only-new-permissions", STORE_ASK_JS, move |r| {
                 check(
                     "update-question-lists-only-new-permissions",
                     field(&r, "hidden") == "false"
@@ -9094,7 +9212,7 @@ fn run(app: &mut App, n: u32) {
                     && !home.join("1.3").exists(),
                 format!(
                     "{:?}, job {:?}, record {rec:?}, 1.3 {}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.webstore.busy_with(),
                     home.join("1.3").exists()
                 ),
@@ -9122,7 +9240,7 @@ fn run(app: &mut App, n: u32) {
                     && !home.join("1.3").exists(),
                 format!(
                     "{:?}, job {:?}, record {rec:?}, 1.3 fetched {fetched} times, 1.3 {}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.webstore.busy_with(),
                     home.join("1.3").exists()
                 ),
@@ -9131,7 +9249,7 @@ fn run(app: &mut App, n: u32) {
             // An update found while the remove question is open waits for it.
             // Step 310's gate waits for the store to be asked after this.
             remember("upd-asked", crate::webstore::fake::asked().len() as i64);
-            let tab = app.tabs.active().unwrap();
+            let tab = app.win().tabs.active().unwrap();
             crate::webstore::on_store_button(app, tab, crate::cws::Action::Remove, &id);
             serve_update_check(&id, "1.4", None);
             crate::webstore::check_updates(app);
@@ -9142,11 +9260,15 @@ fn run(app: &mut App, n: u32) {
             let asked = crate::webstore::fake::asked();
             check(
                 "update-waits-for-the-open-question",
-                app.overlay.mode == Mode::Store
+                app.win().overlay.mode == Mode::Store
                     && app.webstore.busy_with() == Some(id.as_str())
                     && rec.as_deref() == Some("1.1")
                     && !asked.iter().any(|u| *u == update_codebase("1.4")),
-                format!("{:?}, job {:?}, record {rec:?}, asked {asked:?}", app.overlay.mode, app.webstore.busy_with()),
+                format!(
+                    "{:?}, job {:?}, record {rec:?}, asked {asked:?}",
+                    app.win().overlay.mode,
+                    app.webstore.busy_with()
+                ),
             );
             app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::No)));
         }
@@ -9163,7 +9285,7 @@ fn run(app: &mut App, n: u32) {
                     && !home.join("1.1").exists(),
                 format!(
                     "{:?}, job {:?}, record {rec:?}, 1.1 {}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.webstore.busy_with(),
                     home.join("1.1").exists()
                 ),
@@ -9207,11 +9329,11 @@ fn run(app: &mut App, n: u32) {
         }
         314 => {
             let id = update_id();
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             check(
                 "update-asks-over-the-extensions-page",
-                app.overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
-                format!("{:?}, visible {shown}, job {:?}", app.overlay.mode, app.webstore.busy_with()),
+                app.win().overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
+                format!("{:?}, visible {shown}, job {:?}", app.win().overlay.mode, app.webstore.busy_with()),
             );
             app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::No)));
         }
@@ -9220,17 +9342,17 @@ fn run(app: &mut App, n: u32) {
             let id = update_id();
             let home = app.extensions.root().map_or_else(|| PathBuf::from("."), |r| r.join(&id));
             let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| (e.version.clone(), e.enabled));
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             check(
                 "update-no-returns-to-the-extensions-page",
-                app.overlay.mode == Mode::Extensions
+                app.win().overlay.mode == Mode::Extensions
                     && shown
                     && app.webstore.busy_with().is_none()
                     && rec == Some(("1.4".into(), true))
                     && !home.join("1.5").exists(),
                 format!(
                     "{:?}, visible {shown}, job {:?}, record {rec:?}, 1.5 {}",
-                    app.overlay.mode,
+                    app.win().overlay.mode,
                     app.webstore.busy_with(),
                     home.join("1.5").exists()
                 ),
@@ -9247,11 +9369,11 @@ fn run(app: &mut App, n: u32) {
         }
         316 => {
             let id = update_id();
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             check(
                 "update-timer-asks-over-the-extensions-page",
-                app.overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
-                format!("{:?}, visible {shown}, job {:?}", app.overlay.mode, app.webstore.busy_with()),
+                app.win().overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
+                format!("{:?}, visible {shown}, job {:?}", app.win().overlay.mode, app.webstore.busy_with()),
             );
         }
         317 => {
@@ -9265,14 +9387,14 @@ fn run(app: &mut App, n: u32) {
             let id = update_id();
             let home = app.extensions.root().map_or_else(|| PathBuf::from("."), |r| r.join(&id));
             let rec = app.extensions.records().iter().find(|e| e.id == id).map(|e| (e.version.clone(), e.enabled));
-            let shown = app.overlay.view().is_some_and(visible);
+            let shown = app.win().overlay.view().is_some_and(visible);
             let unseen = app.extensions.last_error().cloned();
             let state = format!(
                 "{:?}, visible {shown}, job {:?}, record {rec:?}, unseen {unseen:?}",
-                app.overlay.mode,
+                app.win().overlay.mode,
                 app.webstore.busy_with()
             );
-            let back = app.overlay.mode == Mode::Extensions
+            let back = app.win().overlay.mode == Mode::Extensions
                 && shown
                 && app.webstore.busy_with().is_none()
                 && rec == Some(("1.4".into(), true))
@@ -9301,14 +9423,14 @@ fn run(app: &mut App, n: u32) {
         319 => {
             // The new tab page.
             crate::overlay::close(app);
-            remember("nt-tabs", app.tabs.len() as i64);
+            remember("nt-tabs", app.win().tabs.len() as i64);
             press(app, vk::T, CTRL);
         }
         320 => {
             check(
                 "ctrl-t-tab-stays-blank",
-                app.tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK,
-                format!("{} tabs, {}", app.tabs.len(), active_url(app)),
+                app.win().tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK,
+                format!("{} tabs, {}", app.win().tabs.len(), active_url(app)),
             );
             page_eval(app, "newtab-fills-a-new-blank-tab", NEWTAB_JS, |r| {
                 check(
@@ -9515,8 +9637,8 @@ fn run(app: &mut App, n: u32) {
             page_js(app, &format!("location.href = '{}'", crate::privacy::HTTP_SENTINEL));
         }
         333 => {
-            let id = app.tabs.active().unwrap();
-            let loading = app.tabs.get(id).is_some_and(|t| t.loading);
+            let id = app.win().tabs.active().unwrap();
+            let loading = app.win().tabs.get(id).is_some_and(|t| t.loading);
             check(
                 "https-only-sentinel-refused-elsewhere",
                 active_url(app) == "http://www.msftconnecttest.com/connecttest.txt?again"
@@ -9527,7 +9649,11 @@ fn run(app: &mut App, n: u32) {
             crate::settings::open(app);
         }
         334 => {
-            check("privacy-settings-open", app.overlay.mode == Mode::Settings, format!("mode {:?}", app.overlay.mode));
+            check(
+                "privacy-settings-open",
+                app.win().overlay.mode == Mode::Settings,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             overlay_js(app, "for (const id of ['s-https', 's-strip', 's-gpc']) document.getElementById(id).click();");
         }
         335 => {
@@ -9575,8 +9701,8 @@ fn run(app: &mut App, n: u32) {
             let want = format!("http://127.0.0.1:{}", recall("privacy-port"));
             check(
                 "site-info-opens-for-the-page",
-                app.overlay.mode == Mode::SiteInfo && app.site.origin() == want,
-                format!("{:?} {} (want {want})", app.overlay.mode, app.site.origin()),
+                app.win().overlay.mode == Mode::SiteInfo && app.win().site.origin() == want,
+                format!("{:?} {} (want {want})", app.win().overlay.mode, app.win().site.origin()),
             );
             overlay_eval(app, "site-info-panel-drawn", SITE_JS, |r| {
                 check(
@@ -9603,7 +9729,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, "document.querySelector('#si-perms input[name=\"si-k-3\"][value=\"2\"]').click()");
         }
         339 => {
-            let origin = app.site.origin().to_string();
+            let origin = app.win().site.origin().to_string();
             if let Some(v) = app.content_view() {
                 let o = origin.clone();
                 crate::native::site_permissions(v, move |list| {
@@ -9625,7 +9751,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, "document.querySelector('#si-perms input[name=\"si-k-3\"][value=\"0\"]').click()");
         }
         340 => {
-            let origin = app.site.origin().to_string();
+            let origin = app.win().site.origin().to_string();
             if let Some(v) = app.content_view() {
                 crate::native::site_permissions(v, move |list| {
                     let set = list.as_deref().map(|l| crate::site_info::perms_of(l, &origin));
@@ -9643,7 +9769,7 @@ fn run(app: &mut App, n: u32) {
             );
         }
         341 => {
-            check("site-data-deleted", app.site.cleared == Some(true), format!("{:?}", app.site.cleared));
+            check("site-data-deleted", app.win().site.cleared == Some(true), format!("{:?}", app.win().site.cleared));
             overlay_eval(app, "site-data-panel-says-deleted", SITE_JS, |r| {
                 check(
                     "site-data-panel-says-deleted",
@@ -9655,8 +9781,8 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Site(SiteCmd::Open(120))));
             check(
                 "site-info-mark-toggles-it-closed",
-                app.overlay.mode == Mode::Hidden,
-                format!("{:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Hidden,
+                format!("{:?}", app.win().overlay.mode),
             );
             ui_eval(app, "site-info-button-collapsed", SITE_BUTTON_JS, |r| {
                 check("site-info-button-collapsed", field(&r, "expanded") == "false", &r);
@@ -9678,9 +9804,9 @@ fn run(app: &mut App, n: u32) {
             // Pinned tabs. Two tabs are left: `a` and the active `b` (the loopback
             // page of the site steps, so it is saved in the session).
             crate::overlay::close(app);
-            let ids: Vec<TabId> = app.tabs.ids().collect();
+            let ids: Vec<TabId> = app.win().tabs.ids().collect();
             let (Some(&a), Some(&b)) = (ids.first(), ids.get(1)) else {
-                return check("pin-moves-the-tab-first", false, app.tabs.to_json());
+                return check("pin-moves-the-tab-first", false, app.win().tabs.to_json());
             };
             remember("pin-a", a as i64);
             remember("pin-b", b as i64);
@@ -9688,30 +9814,33 @@ fn run(app: &mut App, n: u32) {
             send_ui(app, &format!("pin:{b}"));
             check(
                 "pin-moves-the-tab-first",
-                tab_order(app) == [b, a] && is_pinned(app, b) && !is_pinned(app, a) && app.tabs.active() == Some(b),
-                app.tabs.to_json(),
+                tab_order(app) == [b, a]
+                    && is_pinned(app, b)
+                    && !is_pinned(app, a)
+                    && app.win().tabs.active() == Some(b),
+                app.win().tabs.to_json(),
             );
             press(app, vk::W, CTRL);
             check(
                 "ctrl-w-leaves-a-pinned-tab-open",
-                app.tabs.get(b).is_some() && app.tabs.len() == 2,
-                app.tabs.to_json(),
+                app.win().tabs.get(b).is_some() && app.win().tabs.len() == 2,
+                app.win().tabs.to_json(),
             );
             send_ui(app, &format!("close:{b}"));
             check(
                 "close-command-leaves-a-pinned-tab-open",
-                app.tabs.get(b).is_some() && app.tabs.len() == 2,
-                app.tabs.to_json(),
+                app.win().tabs.get(b).is_some() && app.win().tabs.len() == 2,
+                app.win().tabs.to_json(),
             );
             send_ui(app, &format!("move:{a}:0"));
             send_ui(app, &format!("move:{b}:1"));
-            check("moves-never-mix-pinned-and-unpinned", tab_order(app) == [b, a], app.tabs.to_json());
+            check("moves-never-mix-pinned-and-unpinned", tab_order(app) == [b, a], app.win().tabs.to_json());
             send_ui(app, &format!("activate:{a}"));
             press(app, vk::PRIOR, CTRL_SHIFT);
             check(
                 "ctrl-shift-pgup-stops-at-the-pinned-tabs",
-                tab_order(app) == [b, a] && app.tabs.active() == Some(a),
-                app.tabs.to_json(),
+                tab_order(app) == [b, a] && app.win().tabs.active() == Some(a),
+                app.win().tabs.to_json(),
             );
             // The strip's own closes: middle-click and Delete send nothing for it.
             ui_js(
@@ -9723,7 +9852,7 @@ fn run(app: &mut App, n: u32) {
                 ),
             );
             let saved = saved_tabs(app);
-            let url = app.tabs.get(b).map(|t| t.url.clone()).unwrap_or_default();
+            let url = app.win().tabs.get(b).map(|t| t.url.clone()).unwrap_or_default();
             check(
                 "session-saves-the-pinned-flag",
                 saved.first().is_some_and(|t| t["pinned"] == true && t["url"] == url.as_str())
@@ -9735,8 +9864,8 @@ fn run(app: &mut App, n: u32) {
             let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
             check(
                 "middle-click-and-delete-leave-a-pinned-tab-open",
-                app.tabs.get(b).is_some() && app.tabs.len() == 2,
-                app.tabs.to_json(),
+                app.win().tabs.get(b).is_some() && app.win().tabs.len() == 2,
+                app.win().tabs.to_json(),
             );
             ui_eval(
                 app,
@@ -9777,8 +9906,8 @@ fn run(app: &mut App, n: u32) {
             let a = recall("pin-a") as TabId;
             check(
                 "tab-context-menu-opens",
-                app.overlay.mode == Mode::TabMenu && app.overlay.menu_tab == Some(a),
-                format!("{:?} {:?}", app.overlay.mode, app.overlay.menu_tab),
+                app.win().overlay.mode == Mode::TabMenu && app.win().overlay.menu_tab == Some(a),
+                format!("{:?} {:?}", app.win().overlay.mode, app.win().overlay.menu_tab),
             );
             overlay_eval(app, "tab-context-menu-offers-pin-and-close", TAB_MENU_JS, |r| {
                 check(
@@ -9797,7 +9926,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "tab-context-menu-pin-pins-and-closes",
                 tab_order(app) == [b, a] && is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app),
-                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+                format!("{:?}: {}", app.win().overlay.mode, app.win().tabs.to_json()),
             );
             let want = a.to_string();
             ui_eval(
@@ -9820,8 +9949,8 @@ fn run(app: &mut App, n: u32) {
             let b = recall("pin-b") as TabId;
             check(
                 "shift-f10-opens-the-menu-of-a-pinned-tab",
-                app.overlay.mode == Mode::TabMenu && app.overlay.menu_tab == Some(b),
-                format!("{:?} {:?}", app.overlay.mode, app.overlay.menu_tab),
+                app.win().overlay.mode == Mode::TabMenu && app.win().overlay.menu_tab == Some(b),
+                format!("{:?} {:?}", app.win().overlay.mode, app.win().overlay.menu_tab),
             );
             overlay_eval(app, "tab-context-menu-of-a-pinned-tab-offers-unpin-only", TAB_MENU_JS, |r| {
                 check(
@@ -9836,8 +9965,8 @@ fn run(app: &mut App, n: u32) {
             let (a, b) = (recall("pin-a") as TabId, recall("pin-b") as TabId);
             check(
                 "tab-context-menu-esc-closes-it",
-                overlay_closed(app) && app.overlay.menu_tab.is_none() && is_pinned(app, a) && is_pinned(app, b),
-                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+                overlay_closed(app) && app.win().overlay.menu_tab.is_none() && is_pinned(app, a) && is_pinned(app, b),
+                format!("{:?}: {}", app.win().overlay.mode, app.win().tabs.to_json()),
             );
             let want = b.to_string();
             ui_eval(
@@ -9860,14 +9989,14 @@ fn run(app: &mut App, n: u32) {
             check(
                 "menu-pin-item-unpins-the-active-tab",
                 tab_order(app) == [b, a] && !is_pinned(app, a) && is_pinned(app, b) && overlay_closed(app),
-                format!("{:?}: {}", app.overlay.mode, app.tabs.to_json()),
+                format!("{:?}: {}", app.win().overlay.mode, app.win().tabs.to_json()),
             );
             // Leave a plain strip for the last step, which closes the tabs.
             send_ui(app, &format!("pin:{b}"));
             check(
                 "unpinning-restores-a-plain-strip",
-                app.tabs.pinned_count() == 0 && app.tabs.len() == 2,
-                app.tabs.to_json(),
+                app.win().tabs.pinned_count() == 0 && app.win().tabs.len() == 2,
+                app.win().tabs.to_json(),
             );
             let saved = saved_tabs(app);
             check(
@@ -10016,8 +10145,8 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "appearance-dark-sets-the-window",
-                app.window.theme() == tao::window::Theme::Dark,
-                format!("{:?}", app.window.theme()),
+                app.win().window.theme() == tao::window::Theme::Dark,
+                format!("{:?}", app.win().window.theme()),
             );
             ui_eval(app, "appearance-dark-reaches-the-strip", PREFERS_DARK_JS, |r| {
                 check("appearance-dark-reaches-the-strip", r == "true", &r);
@@ -10038,8 +10167,8 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "appearance-light-sets-the-window",
-                app.window.theme() == tao::window::Theme::Light,
-                format!("{:?}", app.window.theme()),
+                app.win().window.theme() == tao::window::Theme::Light,
+                format!("{:?}", app.win().window.theme()),
             );
             page_eval(app, "appearance-light-reaches-the-page", PREFERS_DARK_JS, |r| {
                 check("appearance-light-reaches-the-page", r == "false", &r);
@@ -10069,14 +10198,14 @@ fn run(app: &mut App, n: u32) {
             // Opened by its button, as people do: the menu then has the
             // keyboard. (Opened from Rust after step 366 hid the Settings
             // page, it lost it to the page and closed before step 368.)
-            let _ = app.ui.focus();
+            let _ = app.win().ui.focus();
             ui_js(app, "document.getElementById('menu-btn').click()");
         }
         368 => {
             log(&format!(
                 "INFO step 368: mode {:?} before the pick; Taser is the foreground window: {}",
-                app.overlay.mode,
-                crate::native::is_foreground(&app.window)
+                app.win().overlay.mode,
+                crate::native::is_foreground(&app.win().window)
             ));
             overlay_eval(app, "menu-offers-the-update", MENU_UPDATE_ITEM_JS, |r| {
                 check(
@@ -10090,8 +10219,8 @@ fn run(app: &mut App, n: u32) {
         369 => {
             check(
                 "update-page-opens-from-the-menu",
-                app.overlay.mode == Mode::Update,
-                format!("{:?}", app.overlay.mode),
+                app.win().overlay.mode == Mode::Update,
+                format!("{:?}", app.win().overlay.mode),
             );
             overlay_eval(app, "update-page-shows-the-release", UPDATE_PAGE_JS, |r| {
                 let current = format!("You have {}.", env!("CARGO_PKG_VERSION"));
@@ -10123,8 +10252,8 @@ fn run(app: &mut App, n: u32) {
         370 => {
             check(
                 "update-failure-keeps-taser-open",
-                !app.quit && app.overlay.mode == Mode::Update,
-                format!("quit {} mode {:?}", app.quit, app.overlay.mode),
+                !app.quit && app.win().overlay.mode == Mode::Update,
+                format!("quit {} mode {:?}", app.quit, app.win().overlay.mode),
             );
             overlay_eval(app, "update-failure-is-drawn", UPDATE_PAGE_JS, |r| {
                 check(
@@ -10136,7 +10265,7 @@ fn run(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Later)));
         }
         371 => {
-            check("update-later-closes-the-page", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check("update-later-closes-the-page", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             crate::settings::open(app);
             app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
             check("update-switch-off-is-kept", !app.settings.value.update_check, "still on");
@@ -10155,7 +10284,11 @@ fn run(app: &mut App, n: u32) {
             // The switch is off (step 371): the page has nothing to offer.
             crate::overlay::close(app);
             crate::update::page::open(app);
-            check("update-page-needs-an-offer", app.overlay.mode != Mode::Update, format!("{:?}", app.overlay.mode));
+            check(
+                "update-page-needs-an-offer",
+                app.win().overlay.mode != Mode::Update,
+                format!("{:?}", app.win().overlay.mode),
+            );
             crate::settings::open(app);
             app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(true))));
             crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
@@ -10195,7 +10328,7 @@ fn run(app: &mut App, n: u32) {
             check(
                 "update-row-picked-without-an-offer-hides-the-overlay",
                 overlay_closed(app),
-                format!("mode {:?}", app.overlay.mode),
+                format!("mode {:?}", app.win().overlay.mode),
             );
         }
         // Tab search (suite `tab-search`): the address bar offers the open
@@ -10219,7 +10352,7 @@ fn run(app: &mut App, n: u32) {
         378 => {
             check("tab-search-pages-are-open", tab_search_ready(app), tab_summary(app));
             // A page keeps this only while it is not loaded again.
-            for (_, view) in &app.views {
+            for (_, view) in &app.win().views {
                 let _ = view.evaluate_script("window.__tabSearch = 'kept'");
             }
             // Whether the engine keeps `user:pw@` in the tab's address
@@ -10267,21 +10400,25 @@ fn run(app: &mut App, n: u32) {
             let alpha = tab_on(app, TS_ALPHA);
             check(
                 "tab-search-enter-makes-the-tab-active",
-                alpha.is_some() && app.tabs.active() == alpha,
-                format!("active {:?}, tab on the page {alpha:?}", app.tabs.active()),
+                alpha.is_some() && app.win().tabs.active() == alpha,
+                format!("active {:?}, tab on the page {alpha:?}", app.win().tabs.active()),
             );
             check(
                 "tab-search-enter-opens-no-tab",
-                app.tabs.len() == TAB_SEARCH_PAGES.len(),
-                format!("{} tabs", app.tabs.len()),
+                app.win().tabs.len() == TAB_SEARCH_PAGES.len(),
+                format!("{} tabs", app.win().tabs.len()),
             );
             // The tab it was typed in did not load the address.
-            let old = tab_on(app, TS_CHARLIE).and_then(|id| app.tabs.get(id));
+            let old = tab_on(app, TS_CHARLIE).and_then(|id| app.win().tabs.get(id));
             check("tab-search-enter-leaves-the-old-tab-on-its-page", old.is_some_and(|t| !t.loading), tab_summary(app));
             page_eval(app, "tab-search-enter-does-not-reload-the-tab", "String(window.__tabSearch)", |r| {
                 check("tab-search-enter-does-not-reload-the-tab", r == "kept", &r);
             });
-            check("tab-search-enter-closes-the-list", overlay_closed(app), format!("mode {:?}", app.overlay.mode));
+            check(
+                "tab-search-enter-closes-the-list",
+                overlay_closed(app),
+                format!("mode {:?}", app.win().overlay.mode),
+            );
         }
         383 => {
             // "domain" is in the title of four of the other pages, and in no
@@ -10315,7 +10452,7 @@ fn run(app: &mut App, n: u32) {
             let zulu = tab_on(app, TS_ZULU);
             check(
                 "tab-search-click-switches-to-the-tab",
-                zulu.is_some() && app.tabs.active() == zulu && app.tabs.len() == TAB_SEARCH_PAGES.len(),
+                zulu.is_some() && app.win().tabs.active() == zulu && app.win().tabs.len() == TAB_SEARCH_PAGES.len(),
                 tab_summary(app),
             );
             page_eval(app, "tab-search-click-does-not-reload-the-tab", "String(window.__tabSearch)", |r| {
@@ -10345,7 +10482,7 @@ fn run(app: &mut App, n: u32) {
             let first = tab_on(app, TS_BRAVO);
             check(
                 "tab-search-same-page-switches-to-the-first-tab",
-                first.is_some() && app.tabs.active() == first,
+                first.is_some() && app.win().tabs.active() == first,
                 tab_summary(app),
             );
             if let Some(id) = tab_on(app, TS_DELTA) {
@@ -10370,7 +10507,7 @@ fn run(app: &mut App, n: u32) {
             read_suggest_list(app, "tab-search-offers-the-tab-before-it-closes", |r| {
                 check("tab-search-offers-the-tab-before-it-closes", suggest_rows(&r) == [(true, TS_ECHO)], &r);
             });
-            remember("tab-search-current", app.tabs.active().map_or(-1, |id| id as i64));
+            remember("tab-search-current", app.win().tabs.active().map_or(-1, |id| id as i64));
             // The list is up; its tab goes away.
             if let Some(id) = tab_on(app, TS_ECHO) {
                 app.handle(UserEvent::Ui(UiCommand::CloseTab(id)));
@@ -10381,7 +10518,7 @@ fn run(app: &mut App, n: u32) {
             address_key(app, "Enter");
         }
         395 => {
-            let (active, was) = (app.tabs.active(), recall("tab-search-current"));
+            let (active, was) = (app.win().tabs.active(), recall("tab-search-current"));
             check(
                 "tab-search-closed-tab-row-loads-its-address",
                 same_page(&active_url(app), TS_ECHO) && active.is_some_and(|id| id as i64 == was),
@@ -10389,8 +10526,8 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "tab-search-closed-tab-row-opens-no-tab",
-                app.tabs.len() == TAB_SEARCH_PAGES.len() - 2,
-                format!("{} tabs", app.tabs.len()),
+                app.win().tabs.len() == TAB_SEARCH_PAGES.len() - 2,
+                format!("{} tabs", app.win().tabs.len()),
             );
             // The address of the tab that has `user:pw@` in it.
             suggest_type(app, "tabsrch=cred");
@@ -10428,7 +10565,7 @@ fn run(app: &mut App, n: u32) {
                 check("tab-search-ignores-titles-for-two-characters", !suggest_rows(&r).iter().any(|row| row.0), &r);
             });
             // Two tabs are left; the next suite's first step closes them.
-            let extra: Vec<TabId> = app.tabs.ids().skip(2).collect();
+            let extra: Vec<TabId> = app.win().tabs.ids().skip(2).collect();
             for id in extra {
                 app.close_tab(id, true);
             }
@@ -10670,7 +10807,7 @@ fn run(app: &mut App, n: u32) {
             app.foreground = None;
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
-            check("only-the-first-tab-is-left", app.tabs.len() == 1 && !app.quit, app.tabs.len());
+            check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
             app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
@@ -10868,8 +11005,8 @@ fn ext_page_state_check(app: &App, name: &'static str, on: bool) {
         rec == Some(on)
             && listed == Some(on)
             && allowed.iter().any(|a| a == EXT_ID) == on
-            && app.overlay.mode == Mode::Extensions,
-        format!("record {rec:?}, listed {listed:?}, allowed {allowed:?}, mode {:?}", app.overlay.mode),
+            && app.win().overlay.mode == Mode::Extensions,
+        format!("record {rec:?}, listed {listed:?}, allowed {allowed:?}, mode {:?}", app.win().overlay.mode),
     );
 }
 
@@ -11004,11 +11141,11 @@ const PREFERS_DARK_JS: &str = "String(matchMedia('(prefers-color-scheme: dark)')
 /// The preferred colour scheme of the UI's profile and of the content tabs'
 /// (0 auto, 1 light, 2 dark).
 fn schemes(app: &App) -> (Option<i32>, Option<i32>) {
-    (crate::native::color_scheme(&app.ui), app.content_view().and_then(crate::native::color_scheme))
+    (crate::native::color_scheme(&app.win().ui), app.content_view().and_then(crate::native::color_scheme))
 }
 
 fn overlay_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
-    eval(app.overlay.view(), name, js, then);
+    eval(app.win().overlay.view(), name, js, then);
 }
 
 /// Checks which menu item has the focus (its `data-item`).
@@ -11023,7 +11160,7 @@ fn overlay_click(app: &App, selector: &str) {
 }
 
 fn tab_zoom(app: &App) -> u16 {
-    app.tabs.active().and_then(|id| app.tabs.get(id)).map_or(0, |t| t.zoom)
+    app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map_or(0, |t| t.zoom)
 }
 
 /// An address whose host never resolves (`.invalid`): its load fails.
@@ -11144,7 +11281,7 @@ fn serve_privacy_page() -> std::io::Result<u16> {
 
 /// A real (CDP) click in the middle of the active page: a user gesture.
 fn click_page(app: &App) {
-    if let Some(v) = app.tabs.active().and_then(|id| app.view(id)) {
+    if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
         cdp_click(v, 200.0, 200.0);
     }
 }
@@ -11258,24 +11395,24 @@ fn notice_on_top(app: &App) -> Result<String, String> {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::UI::WindowsAndMessaging::{CWP_SKIPINVISIBLE, ChildWindowFromPointEx};
-    let v = app.tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
+    let v = app.win().tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
     let (w, h) = logical_size(app);
     let want = crate::app::notice_rect(LogicalSize::new(w, h));
-    let scale = app.window.scale_factor();
+    let scale = app.win().window.scale_factor();
     let (wp, ws) = (want.position.to_logical::<f64>(scale), want.size.to_logical::<f64>(scale));
-    let (x, y, bw, bh) = bounds_of(app, &app.ui);
+    let (x, y, bw, bh) = bounds_of(app, &app.win().ui);
     let (cx, cy, cw, ch) = bounds_of(app, v);
     let mut host = HWND::default();
     let hit = unsafe {
-        let _ = app.ui.controller().ParentWindow(&mut host);
+        let _ = app.win().ui.controller().ParentWindow(&mut host);
         let pt = POINT { x: ((x + bw / 2.0) * scale) as i32, y: ((y + bh / 2.0) * scale) as i32 };
-        ChildWindowFromPointEx(HWND(app.window.hwnd() as _), pt, CWP_SKIPINVISIBLE)
+        ChildWindowFromPointEx(HWND(app.win().window.hwnd() as _), pt, CWP_SKIPINVISIBLE)
     };
     let info = format!(
         "notice up {}, ui visible {}, band ({x}, {y}) {bw}x{bh} want ({}, {}) {}x{}, content ({cx}, {cy}) {cw}x{ch} of {w}x{h}, \
          child at band centre {:?}, ui host {:?}",
-        app.fullscreen.notice_up(),
-        visible(&app.ui),
+        app.win().fullscreen.notice_up(),
+        visible(&app.win().ui),
         wp.x,
         wp.y,
         ws.width,
@@ -11283,8 +11420,8 @@ fn notice_on_top(app: &App) -> Result<String, String> {
         hit.0,
         host.0
     );
-    let ok = app.fullscreen.notice_up()
-        && visible(&app.ui)
+    let ok = app.win().fullscreen.notice_up()
+        && visible(&app.win().ui)
         && visible(v)
         && (x - wp.x).abs() <= 1.0
         && (y - wp.y).abs() <= 1.0
@@ -11355,7 +11492,7 @@ fn check_layout(name: &str, r: Result<String, String>) {
 
 /// Logical (x, y, w, h) of a webview's bounds.
 fn bounds_of(app: &App, v: &wry::WebView) -> (f64, f64, f64, f64) {
-    let scale = app.window.scale_factor();
+    let scale = app.win().window.scale_factor();
     let Ok(b) = v.bounds() else { return (f64::NAN, f64::NAN, f64::NAN, f64::NAN) };
     let (p, s) = (b.position.to_logical::<f64>(scale), b.size.to_logical::<f64>(scale));
     (p.x, p.y, s.width, s.height)
@@ -11365,34 +11502,34 @@ fn bounds_of(app: &App, v: &wry::WebView) -> (f64, f64, f64, f64) {
 /// shown only as the notice band while the notice is up), the active page
 /// over the whole window.
 fn fullscreen_layout(app: &App) -> Result<String, String> {
-    let v = app.tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
-    let m = app.window.current_monitor().ok_or("no monitor")?;
+    let v = app.win().tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
+    let m = app.win().window.current_monitor().ok_or("no monitor")?;
     let (ms, mp) = (m.size(), m.position());
-    let is = app.window.inner_size();
-    let ip = app.window.inner_position().map_err(|e| e.to_string())?;
+    let is = app.win().window.inner_size();
+    let ip = app.win().window.inner_position().map_err(|e| e.to_string())?;
     let (w, h) = logical_size(app);
     let (x, y, cw, ch) = bounds_of(app, v);
-    let (ux, uy, uw, uh) = bounds_of(app, &app.ui);
+    let (ux, uy, uw, uh) = bounds_of(app, &app.win().ui);
     let band = crate::app::notice_rect(LogicalSize::new(w, h));
-    let scale = app.window.scale_factor();
+    let scale = app.win().window.scale_factor();
     let (bp, bs) = (band.position.to_logical::<f64>(scale), band.size.to_logical::<f64>(scale));
     let info = format!(
         "fullscreen {:?}, ui visible {} at ({ux}, {uy}) {uw}x{uh}, notice up {}, monitor {ms:?} at {mp:?}, window {is:?} at {ip:?}, \
          content ({x}, {y}) {cw}x{ch} of {w}x{h}",
-        app.window.fullscreen().is_some(),
-        visible(&app.ui),
-        app.fullscreen.notice_up()
+        app.win().window.fullscreen().is_some(),
+        visible(&app.win().ui),
+        app.win().fullscreen.notice_up()
     );
-    let ui_ok = if app.fullscreen.notice_up() {
-        visible(&app.ui)
+    let ui_ok = if app.win().fullscreen.notice_up() {
+        visible(&app.win().ui)
             && (ux - bp.x).abs() <= 1.0
             && (uy - bp.y).abs() <= 1.0
             && (uw - bs.width).abs() <= 1.0
             && (uh - bs.height).abs() <= 1.0
     } else {
-        !visible(&app.ui)
+        !visible(&app.win().ui)
     };
-    let ok = app.window.fullscreen().is_some()
+    let ok = app.win().window.fullscreen().is_some()
         && ui_ok
         && visible(v)
         && is.width.abs_diff(ms.width) <= 1
@@ -11409,23 +11546,23 @@ fn fullscreen_layout(app: &App) -> Result<String, String> {
 /// Not fullscreen, the strip shown, the active page below it; 1200x800
 /// unless `maximized`.
 fn normal_layout(app: &App, maximized: bool) -> Result<String, String> {
-    let v = app.tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
+    let v = app.win().tabs.active().and_then(|id| app.view(id)).ok_or("no active view")?;
     let (w, h) = logical_size(app);
     let (x, y, cw, ch) = bounds_of(app, v);
     let ui_h = crate::app::UI_HEIGHT;
     let info = format!(
         "fullscreen {}, maximized {}, ui visible {}, window {w}x{h}, content ({x}, {y}) {cw}x{ch}",
-        app.window.fullscreen().is_some(),
-        app.window.is_maximized(),
-        visible(&app.ui)
+        app.win().window.fullscreen().is_some(),
+        app.win().window.is_maximized(),
+        visible(&app.win().ui)
     );
     let size_ok = if maximized {
-        app.window.is_maximized()
+        app.win().window.is_maximized()
     } else {
-        !app.window.is_maximized() && (w - 1200.0).abs() <= 1.0 && (h - 800.0).abs() <= 1.0
+        !app.win().window.is_maximized() && (w - 1200.0).abs() <= 1.0 && (h - 800.0).abs() <= 1.0
     };
-    let ok = app.window.fullscreen().is_none()
-        && visible(&app.ui)
+    let ok = app.win().window.fullscreen().is_none()
+        && visible(&app.win().ui)
         && visible(v)
         && size_ok
         && x.abs() <= 1.0
@@ -11474,7 +11611,7 @@ fn find_start(
 /// Visible top-level windows of WebView2's browser process: (HWND, screen
 /// rect [left, top, right, bottom]).
 fn browser_windows(app: &App) -> Vec<(isize, [i32; 4])> {
-    let Some(v) = app.tabs.active().and_then(|id| app.view(id)) else { return Vec::new() };
+    let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) else { return Vec::new() };
     let mut pid = 0;
     unsafe {
         if v.webview().BrowserProcessId(&mut pid).is_err() {
@@ -11603,7 +11740,7 @@ fn is_muted(v: &wry::WebView) -> bool {
 }
 
 fn tab_url(app: &App, id: TabId) -> String {
-    app.tabs.get(id).map(|t| t.url.clone()).unwrap_or_default()
+    app.win().tabs.get(id).map(|t| t.url.clone()).unwrap_or_default()
 }
 
 // ---- Tab search (suite `tab-search`, steps 377-399): the open tabs the
@@ -11643,28 +11780,28 @@ fn same_page(a: &str, b: &str) -> bool {
 
 /// The first tab, in strip order, on `page`.
 fn tab_on(app: &App, page: &str) -> Option<TabId> {
-    app.tabs.ids().find(|id| app.tabs.get(*id).is_some_and(|t| same_page(&t.url, page)))
+    app.win().tabs.ids().find(|id| app.win().tabs.get(*id).is_some_and(|t| same_page(&t.url, page)))
 }
 
 /// The tab-search pages are all open, loaded and titled, in order, and the
 /// last one is active.
 fn tab_search_ready(app: &App) -> bool {
-    let ids: Vec<TabId> = app.tabs.ids().collect();
+    let ids: Vec<TabId> = app.win().tabs.ids().collect();
     ids.len() == TAB_SEARCH_PAGES.len()
-        && app.tabs.active() == ids.last().copied()
+        && app.win().tabs.active() == ids.last().copied()
         && ids.iter().zip(TAB_SEARCH_PAGES).all(|(id, (page, title))| {
-            app.tabs.get(*id).is_some_and(|t| !t.loading && t.title == title && same_page(&t.url, page))
+            app.win().tabs.get(*id).is_some_and(|t| !t.loading && t.title == title && same_page(&t.url, page))
         })
 }
 
 /// Every tab as `address (title)`, in strip order, `*` before the active one.
 fn tab_summary(app: &App) -> String {
     let each = |id: TabId| {
-        let t = app.tabs.get(id)?;
-        let mark = if app.tabs.active() == Some(id) { "*" } else { "" };
+        let t = app.win().tabs.get(id)?;
+        let mark = if app.win().tabs.active() == Some(id) { "*" } else { "" };
         Some(format!("{mark}{} ({}){}", t.url, t.title, if t.loading { " loading" } else { "" }))
     };
-    app.tabs.ids().filter_map(each).collect::<Vec<_>>().join(", ")
+    app.win().tabs.ids().filter_map(each).collect::<Vec<_>>().join(", ")
 }
 
 /// The suggestion list as the overlay draws it, one `tab <address>` (marked
@@ -11690,7 +11827,7 @@ fn suggest_rows(answer: &str) -> Vec<(bool, &str)> {
 /// A list without rows closes the overlay, which then draws nothing, so
 /// there is no script to run: the answer is `list=`.
 fn read_suggest_list(app: &App, name: &'static str, then: impl Fn(String) + Send + 'static) {
-    if app.overlay.mode == Mode::Suggest {
+    if app.win().overlay.mode == Mode::Suggest {
         overlay_eval(app, name, SUGGEST_LIST_JS, then);
     } else {
         then("list=".to_string());
@@ -11700,7 +11837,7 @@ fn read_suggest_list(app: &App, name: &'static str, then: impl Fn(String) + Send
 /// The gate of a step that reads the list: the overlay has drawn one for
 /// which `ok` (given its answer) holds.
 fn suggest_list_gate(ok: fn(&str) -> bool) -> Gate {
-    Gate::script(Script { view: |app| app.overlay.view(), js: || SUGGEST_LIST_JS.to_string(), ok })
+    Gate::script(Script { view: |app| app.win().overlay.view(), js: || SUGGEST_LIST_JS.to_string(), ok })
 }
 
 fn utf16(s: &str) -> Vec<u8> {
@@ -11776,7 +11913,7 @@ fn send_ipc(kind: usize, bytes: &[u8]) -> Option<usize> {
 }
 
 fn order(app: &App) -> Vec<TabId> {
-    app.tabs.ids().collect()
+    app.win().tabs.ids().collect()
 }
 
 fn ids_csv(ids: &[TabId]) -> String {
@@ -11789,7 +11926,7 @@ fn host_windows(app: &App) -> usize {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT, GetWindow};
     let mut n = 0;
-    let mut next = unsafe { GetWindow(HWND(app.window.hwnd() as _), GW_CHILD) };
+    let mut next = unsafe { GetWindow(HWND(app.win().window.hwnd() as _), GW_CHILD) };
     while let Ok(child) = next {
         if child.is_invalid() {
             break;

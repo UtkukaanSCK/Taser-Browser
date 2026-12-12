@@ -1,14 +1,16 @@
-//! The browser: one window, one UI webview, one content webview per tab.
-//! All state lives here; webviews only send events in and get state pushed out.
+//! The browser: one UI webview and one content webview per tab in a window
+//! (one window for now, see `win`). All state lives here; webviews only send
+//! events in and get state pushed out.
 
 use crate::commands::{Shortcut, TopEdge, UiCommand};
 use crate::i18n;
 use crate::native::{self, Proxy};
-use crate::page_tools::{self, Fullscreen};
+use crate::page_tools;
 use crate::strip::{self, ClosedTabs};
-use crate::tabs::{Placement, TabId, Tabs};
+use crate::tabs::{Placement, TabId, TabIds};
 use crate::ui;
 use crate::url::{self, Resolved};
+use crate::win::{Win, Windows};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::window::{ResizeDirection, Theme, Window};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
@@ -122,47 +124,33 @@ fn ui_failed_too_often(recent: &mut Vec<std::time::Instant>, now: std::time::Ins
     recent.len() >= UI_FAILURE_LIMIT
 }
 
-// Field order is drop order: every webview goes before the WebView2
-// environment and context, and all of them before the window that hosts them
-// (dropping the window first would destroy the webviews' host windows under wry).
+/// What is shared by every window, and the windows (`wins`). A window's own
+/// state is reached with `win()` / `win_mut()`, which mean the window the
+/// event being handled belongs to (`select_window`).
+///
+/// Where a function needs a window's state and a shared field at the same
+/// time, `win()` / `win_mut()` borrow all of `App`: take the window through
+/// the field instead, `app.wins.current_mut()`, which leaves the other
+/// fields free to borrow.
+// Field order is drop order: the windows go first, and each `Win` drops its
+// webviews before its tao window (see `win`). The WebView2 environment and
+// context are only shared handles that every webview has by then let go.
 pub struct App {
-    /// Content webviews, same order as nothing in particular; looked up by id.
-    pub views: Vec<(TabId, WebView)>,
-    pub ui: WebView,
-    /// Suggestions and the history list (see `overlay`), made on first use.
-    pub overlay: crate::overlay::Overlay,
-    /// An extension's popup, made when it opens (see `popup`).
-    pub popup: crate::popup::Popup,
+    pub wins: Windows<Win>,
+    /// Tab ids, one counter for all windows (see `TabIds`).
+    pub tab_ids: TabIds,
     #[cfg(windows)]
     pub(crate) environment: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
     pub(crate) context: WebContext,
-    pub window: Window,
-    pub tabs: Tabs,
     /// Ctrl+Shift+T stack (see `strip`).
     pub closed: ClosedTabs,
     proxy: Proxy,
-    /// Last caption given to the window, so it is only set when it changes.
-    title: String,
-    #[cfg(feature = "selftest")]
-    pub title_sets: u32,
     /// Self-test only: what `in_front` answers instead of asking Windows
     /// (None = ask Windows), so checks do not depend on who uses the desktop.
     #[cfg(feature = "selftest")]
     pub foreground: Option<bool>,
     /// Set when the app must quit with an error dialog (after the loop ends).
     pub fatal: Option<&'static str>,
-    /// Recent UI renderer failures (see `ui_failed_too_often`).
-    ui_failures: Vec<std::time::Instant>,
-    dirty: bool,
-    pub ui_ready: bool,
-    /// Tab shown right now (may lag `tabs.active()` until `sync_visibility`).
-    shown: Option<TabId>,
-    /// Views still visible behind the shown one; hidden by `flush`.
-    to_hide: Vec<TabId>,
-    /// Keyboard focus follows a tab switch at the end of the pass (`flush`).
-    focus_pending: bool,
-    /// F11 / page fullscreen (see `page_tools`).
-    pub fullscreen: Fullscreen,
     /// session.json / window.json (see `session`).
     pub persist: crate::session::Persist,
     /// history.jsonl (see `history`).
@@ -179,10 +167,9 @@ pub struct App {
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
     pub webstore: crate::webstore::State,
-    /// The Extensions page and the strip's extensions button (see `ext_ui`).
+    /// The Extensions page: the operations under way and its status line
+    /// (see `ext_ui`).
     pub ext_ui: crate::ext_ui::ExtUi,
-    /// The site information panel (see `site_info`).
-    pub site: crate::site_info::SiteInfo,
     /// update.json and the check for a newer Taser (see `update`).
     pub update: crate::update::State,
     /// Addresses from other starts, to drop a late duplicate.
@@ -232,60 +219,62 @@ impl App {
         Ok(Self {
             #[cfg(windows)]
             environment: wry::WebViewExtWindows::environment(&ui),
-            title: window.title(),
-            #[cfg(feature = "selftest")]
-            title_sets: 0,
+            wins: Windows::new(Win::new(window, ui)),
+            tab_ids: TabIds::default(),
             #[cfg(feature = "selftest")]
             foreground: None,
             fatal: None,
-            ui_failures: Vec::new(),
-            window,
-            ui,
-            views: Vec::new(),
-            tabs: Tabs::new(),
             closed: ClosedTabs::default(),
             proxy,
             context,
-            dirty: true,
-            ui_ready: false,
-            shown: None,
-            to_hide: Vec::new(),
-            focus_pending: false,
             handovers: crate::instance::Repeats::default(),
-            fullscreen: Fullscreen::default(),
             persist: Default::default(),
             history: Default::default(),
             bookmarks: Default::default(),
             settings: Default::default(),
             downloads: Default::default(),
-            overlay: Default::default(),
-            popup: Default::default(),
             policy: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
             ext_ui: Default::default(),
-            site: Default::default(),
             update: Default::default(),
             quit: false,
         })
     }
 
+    /// The window the event being handled belongs to (the only one for now).
+    pub fn win(&self) -> &Win {
+        self.wins.current()
+    }
+
+    pub fn win_mut(&mut self) -> &mut Win {
+        self.wins.current_mut()
+    }
+
+    /// Makes the window tao says an event is for the one `win()` means. False,
+    /// and nothing changes, if it is not one of ours (it closed meanwhile): the
+    /// event is dropped, as an unknown tab id is.
+    pub fn select_window(&mut self, id: tao::window::WindowId) -> bool {
+        let Some(found) = self.wins.find(|w| w.window.id() == id) else { return false };
+        self.wins.select(found)
+    }
+
     fn size(&self) -> LogicalSize<f64> {
-        self.window.inner_size().to_logical(self.window.scale_factor())
+        self.win().window.inner_size().to_logical(self.win().window.scale_factor())
     }
 
     pub fn view(&self, id: TabId) -> Option<&WebView> {
-        self.views.iter().find(|(i, _)| *i == id).map(|(_, v)| v)
+        self.win().views.iter().find(|(i, _)| *i == id).map(|(_, v)| v)
     }
 
     pub(crate) fn active_view(&self) -> Option<&WebView> {
-        self.view(self.tabs.active()?)
+        self.view(self.win().tabs.active()?)
     }
 
     /// A webview of the content profile (the tabs' one; the UI has its own,
     /// `ui::UI_PROFILE`), for profile-wide calls: the active tab's, else any.
     pub fn content_view(&self) -> Option<&WebView> {
-        self.active_view().or_else(|| self.views.first().map(|(_, v)| v))
+        self.active_view().or_else(|| self.win().views.first().map(|(_, v)| v))
     }
 
     pub fn proxy(&self) -> &Proxy {
@@ -294,7 +283,14 @@ impl App {
 
     /// Where the page goes: below the strip, or the whole window in fullscreen.
     pub fn content_bounds(&self) -> Rect {
-        if self.fullscreen.on() { full_rect(self.size()) } else { content_rect(self.size()) }
+        if self.win().fullscreen.on() { full_rect(self.size()) } else { content_rect(self.size()) }
+    }
+
+    /// Puts a new tab, with an id from the one counter, in the current window's
+    /// list. No webview, not active.
+    pub fn add_tab(&mut self, url: &str, placement: Placement) -> TabId {
+        let id = self.tab_ids.next();
+        self.win_mut().tabs.insert(id, url, placement)
     }
 
     /// Creates a tab + webview. Returns the new id.
@@ -305,21 +301,21 @@ impl App {
     /// `history`); the last session's tabs come back through `session` and
     /// do not.
     pub fn open_tab(&mut self, url: &str, placement: Placement, activate: bool) -> wry::Result<TabId> {
-        let id = self.tabs.add(url, placement);
-        if let Some(t) = self.tabs.get_mut(id) {
+        let id = self.add_tab(url, placement);
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
             t.user_nav_next = true;
             // Not a tab a page opened.
             t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::After(_));
         }
         if let Err(e) = self.create_view(id) {
-            self.tabs.close(id);
+            self.win_mut().tabs.close(id);
             return Err(e);
         }
         if activate {
-            self.tabs.activate(id);
+            self.win_mut().tabs.activate(id);
         }
         self.sync_visibility();
-        self.dirty = true;
+        self.win_mut().dirty = true;
         Ok(id)
     }
 
@@ -327,7 +323,7 @@ impl App {
     /// zoom. Tabs restored from the last session get theirs here on first
     /// activation (`sync_visibility`).
     fn create_view(&mut self, id: TabId) -> wry::Result<()> {
-        let Some((url, zoom)) = self.tabs.get(id).map(|t| (t.url.clone(), t.zoom)) else { return Ok(()) };
+        let Some((url, zoom)) = self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom)) else { return Ok(()) };
         // (`load_url` comes last, but its address is settled now.)
         let url = crate::privacy::before_load(id, &url);
         let url = url.as_str();
@@ -369,14 +365,14 @@ impl App {
                 t.user_nav_next &= asked;
             }
         };
-        let view = match builder.build_as_child(&self.window) {
+        let view = match builder.build_as_child(&self.wins.current().window) {
             Ok(view) => view,
             Err(e) => {
-                fresh(&mut self.tabs, false);
+                fresh(&mut self.win_mut().tabs, false);
                 return Err(e);
             }
         };
-        fresh(&mut self.tabs, true);
+        fresh(&mut self.win_mut().tabs, true);
         let setup = |view: &WebView| -> wry::Result<()> {
             #[cfg(windows)]
             {
@@ -399,7 +395,7 @@ impl App {
         };
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
-        self.views.push((id, view));
+        self.win_mut().views.push((id, view));
         // Profile-wide work that found no content webview at start.
         crate::settings::on_view_created(self);
         crate::extensions::on_view_created(self);
@@ -412,7 +408,7 @@ impl App {
     /// Shows the active tab (creating its webview if it has none yet).
     pub fn show_active(&mut self) {
         self.sync_visibility();
-        self.dirty = true;
+        self.win_mut().dirty = true;
     }
 
     /// Closes tab `id`. `remember`: whether Ctrl+Shift+T may bring it back,
@@ -420,48 +416,48 @@ impl App {
     /// when the page closed itself (window.close()). The user's own closes
     /// leave a pinned tab alone: it has to be unpinned first.
     pub fn close_tab(&mut self, id: TabId, remember: bool) {
-        if remember && self.tabs.get(id).is_some_and(|t| t.pinned()) {
+        if remember && self.win().tabs.get(id).is_some_and(|t| t.pinned()) {
             return;
         }
-        let was_active = self.tabs.active();
+        let was_active = self.win().tabs.active();
         if remember {
-            self.closed.remember(&self.tabs, id);
+            self.closed.remember(&self.wins.current().tabs, id);
         }
-        if self.tabs.len() == 1 && self.tabs.get(id).is_some() {
+        if self.win().tabs.len() == 1 && self.win().tabs.get(id).is_some() {
             // Closing the last tab quits: the next start brings that tab back.
             crate::session::save(self);
         }
-        if !self.tabs.close(id) {
+        if !self.win_mut().tabs.close(id) {
             return;
         }
         crate::privacy::forget(id);
         native::forget_gpc(id);
-        if let Some(i) = self.views.iter().position(|(v, _)| *v == id) {
+        if let Some(i) = self.win().views.iter().position(|(v, _)| *v == id) {
             // Hide first so the removal never flashes; drop destroys the webview.
-            let (_, view) = self.views.remove(i);
+            let (_, view) = self.win_mut().views.remove(i);
             let _ = view.set_visible(false);
             drop(view);
         }
-        if self.shown == Some(id) {
-            self.shown = None;
+        if self.win().shown == Some(id) {
+            self.win_mut().shown = None;
         }
-        if self.tabs.is_empty() {
+        if self.win().tabs.is_empty() {
             self.quit = true;
             return;
         }
         self.sync_visibility();
         // Closing a background tab must not pull focus out of the page.
-        if self.tabs.active() != was_active {
-            self.focus_pending = true;
+        if self.win().tabs.active() != was_active {
+            self.win_mut().focus_pending = true;
         }
-        self.dirty = true;
+        self.win_mut().dirty = true;
     }
 
     pub fn activate(&mut self, id: TabId) {
-        if self.tabs.active() != Some(id) && self.tabs.activate(id) {
+        if self.win().tabs.active() != Some(id) && self.win_mut().tabs.activate(id) {
             self.sync_visibility();
-            self.focus_pending = true;
-            self.dirty = true;
+            self.win_mut().focus_pending = true;
+            self.win_mut().dirty = true;
         }
     }
 
@@ -471,8 +467,8 @@ impl App {
     /// Bounds are only kept current for the visible view; a view about to be
     /// shown is resized first, so it never appears at a stale size.
     fn sync_visibility(&mut self) {
-        let want = self.tabs.active();
-        if want == self.shown {
+        let want = self.win().tabs.active();
+        if want == self.win().shown {
             return;
         }
         page_tools::on_switch(self, want);
@@ -489,10 +485,10 @@ impl App {
             && let Err(e) = self.create_view(id)
         {
             log!("cannot create the webview of tab {id}: {e}");
-            if let Some(t) = self.tabs.get_mut(id) {
+            if let Some(t) = self.win_mut().tabs.get_mut(id) {
                 t.loading = false;
             }
-            self.dirty = true;
+            self.win_mut().dirty = true;
         }
         let rect = self.content_bounds();
         if let Some(v) = want.and_then(|id| self.view(id)) {
@@ -501,20 +497,20 @@ impl App {
             let _ = v.set_visible(true);
         }
         // The fullscreen notice stays above whichever page is shown.
-        if self.fullscreen.notice_up() {
-            native::raise(&self.ui);
+        if self.win().fullscreen.notice_up() {
+            native::raise(&self.win().ui);
         }
-        if let Some(old) = self.shown {
-            self.to_hide.push(old);
+        if let Some(old) = self.win().shown {
+            self.win_mut().to_hide.push(old);
         }
-        self.to_hide.retain(|id| Some(*id) != want);
-        self.shown = want;
+        self.win_mut().to_hide.retain(|id| Some(*id) != want);
+        self.win_mut().shown = want;
     }
 
     /// Hides views that were left visible behind the active one.
     pub fn hide_stale(&mut self) {
-        for id in std::mem::take(&mut self.to_hide) {
-            if Some(id) != self.shown
+        for id in std::mem::take(&mut self.win_mut().to_hide) {
+            if Some(id) != self.win().shown
                 && let Some(v) = self.view(id)
             {
                 let _ = v.set_visible(false);
@@ -529,13 +525,14 @@ impl App {
         if let Some(fg) = self.foreground {
             return fg;
         }
-        crate::native::is_foreground(&self.window)
+        crate::native::is_foreground(&self.win().window)
     }
 
     pub fn focus_after_switch(&self) {
-        let blank = self.tabs.active().and_then(|id| self.tabs.get(id)).is_some_and(|t| t.url == url::BLANK);
+        let blank =
+            self.win().tabs.active().and_then(|id| self.win().tabs.get(id)).is_some_and(|t| t.url == url::BLANK);
         // In fullscreen the strip is hidden: focus stays with the page.
-        if blank && !self.fullscreen.on() {
+        if blank && !self.win().fullscreen.on() {
             self.focus_address();
         } else if let Some(v) = self.active_view() {
             let _ = v.focus();
@@ -543,23 +540,27 @@ impl App {
     }
 
     fn focus_address(&self) {
-        let _ = self.ui.focus();
-        let _ = self.ui.evaluate_script("xb.focusAddress()");
+        let _ = self.win().ui.focus();
+        let _ = self.win().ui.evaluate_script("xb.focusAddress()");
     }
 
     pub fn layout(&self) {
         let size = self.size();
         // While fullscreen the UI webview is hidden, or shown only as the
         // notice band.
-        let ui = if self.fullscreen.on() && self.fullscreen.notice_up() { notice_rect(size) } else { ui_rect(size) };
-        let _ = self.ui.set_bounds(ui);
+        let ui = if self.win().fullscreen.on() && self.win().fullscreen.notice_up() {
+            notice_rect(size)
+        } else {
+            ui_rect(size)
+        };
+        let _ = self.win().ui.set_bounds(ui);
         if let Some(v) = self.active_view() {
             let _ = v.set_bounds(self.content_bounds());
         }
     }
 
     pub fn mark_dirty(&mut self) {
-        self.dirty = true;
+        self.win_mut().dirty = true;
     }
 
     /// End of an event-loop pass. A tab switch has already put the new view
@@ -567,26 +568,26 @@ impl App {
     /// visibility: push state to the UI, move keyboard focus, then hide the
     /// previously shown view(s).
     pub fn flush(&mut self) {
-        if self.dirty {
+        if self.win().dirty {
             self.update_title();
             // Whatever the strip shows may be session state; identical
             // saves are skipped (see `store`).
             self.persist.changed();
         }
-        if self.dirty && self.ui_ready {
-            self.dirty = false;
+        if self.win().dirty && self.win().ui_ready {
+            self.win_mut().dirty = false;
             let js = format!(
                 "xb.render({},{});{};{}",
-                self.tabs.render_json(),
-                self.window.is_maximized(),
+                self.win().tabs.render_json(),
+                self.win().window.is_maximized(),
                 crate::policy::render_js(self),
                 crate::webstore::render_js(self)
             );
-            if self.ui.evaluate_script(&js).is_ok() {
-                self.tabs.icons_sent();
+            if self.win().ui.evaluate_script(&js).is_ok() {
+                self.win_mut().tabs.icons_sent();
             }
         }
-        if std::mem::take(&mut self.focus_pending) {
+        if std::mem::take(&mut self.win_mut().focus_pending) {
             self.focus_after_switch();
         }
         self.hide_stale();
@@ -608,13 +609,13 @@ impl App {
 
     /// Window caption (taskbar, Alt+Tab) follows the active tab.
     fn update_title(&mut self) {
-        let title = crate::tabs::window_title(self.tabs.active().and_then(|id| self.tabs.get(id)));
-        if title != self.title {
-            self.window.set_title(&title);
-            self.title = title;
+        let title = crate::tabs::window_title(self.win().tabs.active().and_then(|id| self.win().tabs.get(id)));
+        if title != self.win().title {
+            self.win().window.set_title(&title);
+            self.win_mut().title = title;
             #[cfg(feature = "selftest")]
             {
-                self.title_sets += 1;
+                self.win_mut().title_sets += 1;
             }
         }
     }
@@ -625,10 +626,10 @@ impl App {
     /// its text anew (a language change). The overlay and `ui_ready` are reset
     /// either way; the `Err` says the strip itself was not asked to load.
     pub fn reload_ui(&mut self) -> wry::Result<()> {
-        self.ui_ready = false;
-        self.dirty = true;
+        self.win_mut().ui_ready = false;
+        self.win_mut().dirty = true;
         crate::overlay::on_ui_failed(self);
-        self.ui.reload()
+        self.win().ui.reload()
     }
 
     fn on_process_failed(&mut self, tab: Option<TabId>, failure: Failure) {
@@ -645,7 +646,7 @@ impl App {
             // again and gets the current state re-rendered. Unless it keeps
             // failing: then the app gives up instead of reloading forever.
             (_, None) => {
-                if ui_failed_too_often(&mut self.ui_failures, std::time::Instant::now()) {
+                if ui_failed_too_often(&mut self.win_mut().ui_failures, std::time::Instant::now()) {
                     if self.fatal.is_none() && !self.quit {
                         // The UI renderer keeps dying or hanging, so reloading it is futile.
                         self.fatal = Some(i18n::t("fatal.ui-failed"));
@@ -660,9 +661,9 @@ impl App {
             // indicator offers the reload. The tab stays, but must not keep
             // spinning, nor keep the screen.
             (_, Some(id)) => {
-                if let Some(t) = self.tabs.get_mut(id) {
+                if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.loading = false;
-                    self.dirty = true;
+                    self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
                 crate::policy::on_page_failed(self, id, failure);
@@ -677,7 +678,7 @@ impl App {
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::OpenTab { opener, url, background } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
-                if self.tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
+                if self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
                     let _ = self.open_tab(&url, Placement::After(opener), !background);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();
@@ -703,14 +704,14 @@ impl App {
                     && self.handovers.fresh(&url, std::time::Instant::now())
                 {
                     // The strip (and the new tab in it) must be on screen.
-                    if self.fullscreen.on() {
+                    if self.win().fullscreen.on() {
                         page_tools::leave_fullscreen(self);
                     }
                     if self.open_tab(&url, Placement::End, true).is_ok() {
-                        self.focus_pending = true;
+                        self.win_mut().focus_pending = true;
                     }
                 }
-                crate::instance::bring_forward(&self.window);
+                crate::instance::bring_forward(&self.win().window);
             }
             UserEvent::Store(ev) => crate::webstore::on_event(self, ev),
             UserEvent::StoreInstalled { id, result } => crate::webstore::on_installed(self, &id, &result),
@@ -727,7 +728,7 @@ impl App {
     fn on_ui(&mut self, cmd: UiCommand) {
         match cmd {
             UiCommand::Ready => {
-                self.ui_ready = true;
+                self.win_mut().ui_ready = true;
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
                 self.history.on_loaded(move || {
@@ -740,9 +741,9 @@ impl App {
                     let _ = proxy.send_event(UserEvent::BookmarksLoaded);
                 });
                 crate::bookmarks::on_ui_ready(self);
-                self.dirty = true;
+                self.win_mut().dirty = true;
                 // A (re)loaded UI has no icons yet.
-                self.tabs.resend_icons();
+                self.win_mut().tabs.resend_icons();
                 crate::downloads::sync_ui(self);
                 crate::timing::mark("ui-ready");
                 crate::extensions::on_ui_ready(self);
@@ -754,8 +755,13 @@ impl App {
                 // (After a language change the settings page comes back instead,
                 // and keeps the keyboard.)
                 if !crate::settings::on_ui_loaded(self)
-                    && !self.fullscreen.on()
-                    && self.tabs.active().and_then(|id| self.tabs.get(id)).is_some_and(|t| t.url == url::BLANK)
+                    && !self.win().fullscreen.on()
+                    && self
+                        .win()
+                        .tabs
+                        .active()
+                        .and_then(|id| self.win().tabs.get(id))
+                        .is_some_and(|t| t.url == url::BLANK)
                 {
                     self.focus_address();
                 }
@@ -773,23 +779,23 @@ impl App {
                     native::stop(v);
                 }
             }
-            UiCommand::Minimize => self.window.set_minimized(true),
+            UiCommand::Minimize => self.win().window.set_minimized(true),
             UiCommand::ToggleMaximize => {
-                self.window.set_maximized(!self.window.is_maximized());
-                self.dirty = true;
+                self.win().window.set_maximized(!self.win().window.is_maximized());
+                self.win_mut().dirty = true;
             }
             UiCommand::CloseWindow => self.quit = true,
             UiCommand::DragWindow => {
-                let _ = self.window.drag_window();
+                let _ = self.win().window.drag_window();
             }
             UiCommand::ResizeTop(edge) => {
-                if !self.window.is_maximized() {
+                if !self.win().window.is_maximized() {
                     let dir = match edge {
                         TopEdge::Left => ResizeDirection::NorthWest,
                         TopEdge::Middle => ResizeDirection::North,
                         TopEdge::Right => ResizeDirection::NorthEast,
                     };
-                    let _ = self.window.drag_resize_window(dir);
+                    let _ = self.win().window.drag_resize_window(dir);
                 }
             }
             UiCommand::FocusContent => {
@@ -823,13 +829,13 @@ impl App {
         match sc {
             Shortcut::NewTab => self.new_blank_tab(),
             Shortcut::CloseTab => {
-                if let Some(id) = self.tabs.active() {
+                if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);
                 }
             }
             Shortcut::FocusAddress => {
                 // The address bar is in the strip: fullscreen gives way first.
-                if self.fullscreen.on() {
+                if self.win().fullscreen.on() {
                     page_tools::leave_fullscreen(self);
                 }
                 self.focus_address();
@@ -837,7 +843,7 @@ impl App {
             Shortcut::Reload => self.reload_active(),
             Shortcut::NextTab | Shortcut::PrevTab => {
                 let step = if sc == Shortcut::NextTab { 1 } else { -1 };
-                if let Some(id) = self.tabs.cycle(step) {
+                if let Some(id) = self.win().tabs.cycle(step) {
                     self.activate(id);
                 }
             }
@@ -865,15 +871,15 @@ impl App {
         }
         match ev {
             PageEvent::Favicon(icon) => {
-                if self.tabs.set_favicon(id, icon) {
-                    self.dirty = true;
+                if self.win_mut().tabs.set_favicon(id, icon) {
+                    self.win_mut().dirty = true;
                 }
                 return;
             }
             PageEvent::Zoom(factor) => return page_tools::on_zoom(self, id, factor),
             PageEvent::Fullscreen(on) => return page_tools::on_page_fullscreen(self, id, on),
             PageEvent::Navigating { nav, user } => {
-                if let Some(tab) = self.tabs.get_mut(id) {
+                if let Some(tab) = self.win_mut().tabs.get_mut(id) {
                     // Address bar and suggestions go through `load_url`, which
                     // WebView2 never calls user-initiated: `user_nav_next` says so.
                     let asked = std::mem::take(&mut tab.user_nav_next);
@@ -887,16 +893,16 @@ impl App {
                 return;
             }
             PageEvent::Rewrite { url, nav } => {
-                let Some(tab) = self.tabs.get_mut(id) else { return };
+                let Some(tab) = self.win_mut().tabs.get_mut(id) else { return };
                 // The address loaded in its place is the same visit: it is
                 // the user's if the stopped navigation was.
                 tab.user_nav_next = tab.user_nav == Some(nav);
                 tab.url = crate::url::cap_url(&url);
                 tab.loading = true;
-                self.dirty = true;
+                self.win_mut().dirty = true;
                 if let Some(v) = self.view(id)
                     && v.load_url(&url).is_err()
-                    && let Some(tab) = self.tabs.get_mut(id)
+                    && let Some(tab) = self.win_mut().tabs.get_mut(id)
                 {
                     tab.user_nav_next = false;
                     tab.loading = false;
@@ -904,7 +910,7 @@ impl App {
                 return;
             }
             PageEvent::Visited { url, title, nav } => {
-                let Some(tab) = self.tabs.get_mut(id) else { return };
+                let Some(tab) = self.win_mut().tabs.get_mut(id) else { return };
                 let user = tab.user_nav == Some(nav);
                 tab.page_url = crate::url::cap_url(&url);
                 return self.history.record(&url, &title, user);
@@ -912,7 +918,8 @@ impl App {
             // (Not the Extensions page: it is about the browser, not this
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
             PageEvent::Loading(true)
-                if self.tabs.active() == Some(id) && self.overlay.mode != crate::overlay::Mode::Extensions =>
+                if self.win().tabs.active() == Some(id)
+                    && self.win().overlay.mode != crate::overlay::Mode::Extensions =>
             {
                 crate::overlay::dismiss(self)
             }
@@ -922,7 +929,7 @@ impl App {
         if let PageEvent::Loading(false) = ev {
             crate::newtab::fill(self, id);
         }
-        let Some(tab) = self.tabs.get_mut(id) else { return };
+        let Some(tab) = self.wins.current_mut().tabs.get_mut(id) else { return };
         match ev {
             PageEvent::CloseRequested
             | PageEvent::Favicon(_)
@@ -954,13 +961,13 @@ impl App {
                 tab.can_forward = forward;
             }
         }
-        self.dirty = true;
+        self.win_mut().dirty = true;
     }
 
     /// Ctrl+T, the strip's "+": a blank tab with the address bar focused, so
     /// fullscreen gives way first (as Chrome shows its toolbar).
     fn new_blank_tab(&mut self) {
-        if self.fullscreen.on() {
+        if self.win().fullscreen.on() {
             page_tools::leave_fullscreen(self);
         }
         if self.open_tab(url::BLANK, Placement::End, true).is_ok() {
@@ -980,18 +987,18 @@ impl App {
         match resolved {
             Resolved::Empty => {}
             Resolved::Blocked => {
-                let _ = self.ui.evaluate_script("xb.blocked()");
+                let _ = self.win().ui.evaluate_script("xb.blocked()");
             }
             Resolved::Url(u) => {
-                let Some(id) = self.tabs.active() else { return };
-                if let Some(t) = self.tabs.get_mut(id) {
+                let Some(id) = self.win().tabs.active() else { return };
+                if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.new_tab_page = u == url::BLANK;
                 }
                 let u = crate::privacy::before_load(id, &u);
                 if self.view(id).is_none() {
                     // A tab whose webview could not be made: try again, at
                     // the new address.
-                    if let Some(t) = self.tabs.get_mut(id) {
+                    if let Some(t) = self.win_mut().tabs.get_mut(id) {
                         t.url = u;
                         t.user_nav_next = true;
                     }
@@ -1002,16 +1009,16 @@ impl App {
                 // WebView2 rejects some URLs outright (E_INVALIDARG); then the
                 // tab keeps what it shows and the UI says so.
                 if v.load_url(&u).is_err() {
-                    let _ = self.ui.evaluate_script("xb.blocked()");
+                    let _ = self.win().ui.evaluate_script("xb.blocked()");
                     return;
                 }
                 let _ = v.focus();
-                if let Some(t) = self.tabs.get_mut(id) {
+                if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.url = u;
                     t.loading = true;
                     t.user_nav_next = true;
                 }
-                self.dirty = true;
+                self.win_mut().dirty = true;
             }
         }
     }
@@ -1029,7 +1036,7 @@ impl App {
     /// Reloads the active tab; one without a webview gets one (loading its
     /// address), as its webview could not be made before.
     fn reload_active(&mut self) {
-        let Some(id) = self.tabs.active() else { return };
+        let Some(id) = self.win().tabs.active() else { return };
         match self.view(id) {
             Some(v) => {
                 let _ = v.reload();
@@ -1043,14 +1050,14 @@ impl App {
     fn revive(&mut self, id: TabId) {
         if let Err(e) = self.create_view(id) {
             log!("cannot create the webview of tab {id}: {e}");
-            self.dirty = true;
+            self.win_mut().dirty = true;
             return;
         }
-        if let Some(t) = self.tabs.get_mut(id) {
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
             t.loading = true;
         }
         let rect = self.content_bounds();
-        if self.tabs.active() == Some(id)
+        if self.win().tabs.active() == Some(id)
             && let Some(v) = self.view(id)
         {
             let _ = v.set_bounds(rect);
@@ -1058,7 +1065,7 @@ impl App {
             let _ = v.set_visible(true);
             let _ = v.focus();
         }
-        self.dirty = true;
+        self.win_mut().dirty = true;
     }
 
     fn with_active(&self, f: impl FnOnce(&WebView) -> wry::Result<()>) {
@@ -1068,9 +1075,9 @@ impl App {
     }
 
     pub fn on_theme(&self, theme: Theme) {
-        self.window.set_background_color(Some(background(theme)));
-        let _ = self.ui.set_background_color(background(theme));
-        if let Some(v) = self.overlay.view() {
+        self.win().window.set_background_color(Some(background(theme)));
+        let _ = self.win().ui.set_background_color(background(theme));
+        if let Some(v) = self.win().overlay.view() {
             let _ = v.set_background_color(crate::overlay::surface(theme));
         }
     }

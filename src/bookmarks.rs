@@ -760,7 +760,7 @@ pub fn on_ui_ready(app: &mut App) {
 }
 
 fn showing(app: &App, view: View) -> bool {
-    app.overlay.mode == Mode::Bookmarks && app.bookmarks.view == view
+    app.win().overlay.mode == Mode::Bookmarks && app.bookmarks.view == view
 }
 
 /// The address the open editor works on.
@@ -779,7 +779,7 @@ fn finish(app: &mut App) {
 /// The active tab's committed page address, if it can be bookmarked. Not the
 /// typed address: that shows in the address bar before the page commits.
 fn page_key(app: &App) -> Option<String> {
-    let tab = app.tabs.get(app.tabs.active()?)?;
+    let tab = app.win().tabs.get(app.win().tabs.active()?)?;
     let url = history::without_userinfo(&tab.page_url);
     history::recordable(&url).then_some(url)
 }
@@ -791,7 +791,7 @@ pub fn sync_star(app: &mut App) {
     app.bookmarks.poll();
     // Still loading: an empty star now would flip to filled a moment later
     // (and be read out twice); the load's wake event brings another pass.
-    if !app.ui_ready || app.bookmarks.loading.is_some() {
+    if !app.win().ui_ready || app.bookmarks.loading.is_some() {
         return;
     }
     let state = page_key(app).map_or((false, false), |u| (true, app.bookmarks.contains(&u)));
@@ -799,7 +799,7 @@ pub fn sync_star(app: &mut App) {
         return;
     }
     let js = format!("xbBm.star({},{})", state.0, state.1);
-    if app.ui.evaluate_script(&js).is_ok() {
+    if app.win().ui.evaluate_script(&js).is_ok() {
         app.bookmarks.star_sent = Some(state);
     }
 }
@@ -809,19 +809,20 @@ pub fn sync_star(app: &mut App) {
 /// focused (Ctrl+D, Enter removes it).
 fn star(app: &mut App, key: bool) {
     // The strip is where the star is: fullscreen gives way first.
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         page_tools::leave_fullscreen(app);
     }
     let Some(url) = page_key(app) else {
-        let _ = app.ui.evaluate_script("xb.blocked()");
+        let _ = app.win().ui.evaluate_script("xb.blocked()");
         return;
     };
     app.bookmarks.ensure_loaded();
     let added = !app.bookmarks.contains(&url);
     if added {
-        let title = app.tabs.active().and_then(|id| app.tabs.get(id)).map(|t| t.title.clone()).unwrap_or_default();
+        let title =
+            app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map(|t| t.title.clone()).unwrap_or_default();
         if !app.bookmarks.add(&url, &title) {
-            let _ = app.ui.evaluate_script("xb.blocked()");
+            let _ = app.win().ui.evaluate_script("xb.blocked()");
             return;
         }
     }
@@ -846,7 +847,7 @@ fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
     b.editing = Some(url);
     b.view = View::Editor;
     let bounds = editor_rect(win_size(app), app.bookmarks.anchor);
-    if app.overlay.mode != Mode::Bookmarks {
+    if app.win().overlay.mode != Mode::Bookmarks {
         overlay::close(app);
     }
     overlay::show(app, Mode::Bookmarks, js, bounds);
@@ -888,11 +889,11 @@ pub fn open_list(app: &mut App) {
 /// The list, with `note` under it.
 fn show_list(app: &mut App, note: Option<Note>) {
     // The list belongs to the browser frame: fullscreen gives way first.
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         page_tools::leave_fullscreen(app);
     }
     // (Mode Hidden: nothing to close, and a handed-over webview must stay up.)
-    if app.overlay.mode != Mode::Hidden && !showing(app, View::List) {
+    if app.win().overlay.mode != Mode::Hidden && !showing(app, View::List) {
         overlay::close(app);
     }
     app.bookmarks.ensure_loaded();
@@ -944,7 +945,7 @@ fn start_transfer(app: &mut App, export: bool) {
     app.bookmarks.ensure_loaded();
     let items = if export { app.bookmarks.items().to_vec() } else { Vec::new() };
     let kind = if export { FileDialog::SaveBookmarks } else { FileDialog::OpenBookmarks };
-    let owner = native::owner_handle(&app.window);
+    let owner = native::owner_handle(&app.win().window);
     #[cfg(feature = "selftest")]
     let preset = app.bookmarks.test_pick.take();
     #[cfg(not(feature = "selftest"))]
@@ -984,7 +985,7 @@ fn transferred(app: &mut App, done: Transfer) {
         Transfer::ReadFailed => note("read-failed", 0, 0),
         Transfer::WriteFailed => note("write-failed", 0, 0),
     };
-    if app.overlay.mode == Mode::Hidden || showing(app, View::List) {
+    if app.win().overlay.mode == Mode::Hidden || showing(app, View::List) {
         show_list(app, note);
     }
 }

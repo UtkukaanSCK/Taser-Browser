@@ -697,8 +697,9 @@ crate and runs before any setting exists.
 | --- | --- |
 | `src/main.rs` | window, event loop |
 | `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder; hides addresses and the user folder |
-| `src/app.rs` | owns all state; webview creation, layout, IPC handling |
-| `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) |
+| `src/app.rs` | owns the state shared by all windows (settings, history, bookmarks, extensions, downloads, the update state, the tab-id counter); webview creation, layout, IPC handling |
+| `src/win.rs` | one window's own state (`Win`: the tao window, the strip, the tabs and their webviews, the overlay, the popup, fullscreen and display state) and the set of windows (`Windows`), reached as `app.win()` / `app.win_mut()`; one window for now |
+| `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) and the tab-id counter |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
 | `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
