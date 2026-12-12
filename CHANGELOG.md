@@ -15,6 +15,12 @@ version's section into its GitHub release.
   log lines and Setup stay as they are; an error page already open changes
   when you reload it.
 
+### Changed
+
+- Setup keeps its text (the wizard page, message boxes, and the shortcut and
+  Default apps descriptions it writes) in a string table of its own, as the
+  browser does. It still shows English only; nothing you see changes.
+
 ### Fixed
 
 - The overlay pages (History, Bookmarks, Settings, Extensions, the site
@@ -27,6 +33,11 @@ version's section into its GitHub release.
   (no matching entries, "Showing the newest …"), install errors are
   announced once, an extension's switch is named from the word beside it,
   and the Settings groups are all headings.
+- A download folder typed with forward slashes, such as
+  `C:/Users/me/Downloads`, no longer makes every download fail. The folder
+  is kept and applied with backslashes, and a folder already saved with
+  forward slashes is read the same way. A network path (`//server/share`)
+  is still refused.
 - Pausing a download in WebView2's downloads flyout no longer counts it as
   failed. A paused download counts as not running (the downloads button
   stops saying "downloading" if it was the only one), resuming it counts it

@@ -253,8 +253,6 @@ pub fn place(saved: Rect, monitors: &[Rect]) -> Rect {
 pub struct Persist {
     session: Option<Store<Session>>,
     window: Option<Store<WindowState>>,
-    /// The window's last normal rect and maximized state.
-    pub placement: WindowState,
     /// When the pending save is due.
     pub due: Option<Instant>,
     exit_saved: bool,
@@ -274,7 +272,7 @@ impl Persist {
             }
         }
         let (tabs, placement) = (tabs.value, placement.value);
-        (Self { session: Some(session), window: Some(window), placement, ..Self::default() }, tabs, placement)
+        (Self { session: Some(session), window: Some(window), ..Self::default() }, tabs, placement)
     }
 
     /// Something worth saving changed: save within `SAVE_DELAY`.
@@ -295,13 +293,13 @@ impl Persist {
 /// tab was saved just before (`App::close_tab`) and stays saved.
 pub fn save(app: &mut App) {
     app.persist.due = None;
-    let placement = app.persist.placement;
-    if !app.tabs.is_empty()
+    let placement = app.win().placement;
+    if !app.win().tabs.is_empty()
         && let Some(s) = &mut app.persist.session
     {
         // Clearing history at quit forgets the open tabs too (`exit_clear`).
         let forget = crate::exit_clear::forgets_tabs(&app.settings.value);
-        s.save(&if forget { Session::default() } else { Session::capture(&app.tabs) });
+        s.save(&if forget { Session::default() } else { Session::capture(&app.wins.current().tabs) });
     }
     if placement.is_set()
         && let Some(w) = &mut app.persist.window
@@ -336,11 +334,11 @@ pub fn save_at_exit(app: &mut App) {
 /// state. Minimized and fullscreen states are not what the next start
 /// should open with, so they are skipped.
 pub fn track_window(app: &mut App) {
-    let w = &app.window;
-    if w.is_minimized() || w.fullscreen().is_some() || app.fullscreen.on() {
+    let w = &app.win().window;
+    if w.is_minimized() || w.fullscreen().is_some() || app.win().fullscreen.on() {
         return;
     }
-    let mut p = app.persist.placement;
+    let mut p = app.win().placement;
     p.maximized = w.is_maximized();
     if !p.maximized
         && let Ok(pos) = w.outer_position()
@@ -351,8 +349,8 @@ pub fn track_window(app: &mut App) {
         let size = w.inner_size();
         (p.x, p.y, p.width, p.height) = (pos.x, pos.y, size.width, size.height);
     }
-    if p != app.persist.placement {
-        app.persist.placement = p;
+    if p != app.win().placement {
+        app.win_mut().placement = p;
         app.persist.changed();
     }
 }
@@ -367,21 +365,21 @@ pub fn restore(app: &mut App, session: &Session) -> Option<TabId> {
     }
     let mut active = None;
     for (i, t) in session.tabs.iter().enumerate() {
-        let id = app.tabs.add(&t.url, Placement::End);
-        if let Some(tab) = app.tabs.get_mut(id) {
+        let id = app.add_tab(&t.url, Placement::End);
+        if let Some(tab) = app.win_mut().tabs.get_mut(id) {
             tab.title.clone_from(&t.title);
             tab.zoom = t.zoom;
             tab.new_tab_page = t.url == crate::url::BLANK;
         }
         if t.pinned {
-            app.tabs.set_pinned(id, true);
+            app.win_mut().tabs.set_pinned(id, true);
         }
         if i == session.active || active.is_none() {
             active = Some(id);
         }
     }
     let id = active?;
-    app.tabs.activate(id);
+    app.win_mut().tabs.activate(id);
     app.show_active();
     Some(id)
 }

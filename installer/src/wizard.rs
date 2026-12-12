@@ -7,6 +7,7 @@
 //! same strict CSP as Taser's UI, may not leave that origin, and its
 //! WebView2 data lives in a temporary folder removed on exit.
 
+use crate::i18n;
 use crate::install::{self, Failure};
 use crate::page::{Cmd, Effect, Wizard};
 use crate::paths::Paths;
@@ -28,6 +29,8 @@ const ORIGIN: &str = "http://setup.ui/";
 
 const SETUP_HTML: &str = include_str!("../ui/setup.html");
 const SETUP_JS: &str = include_str!("../ui/setup.js");
+/// Taser's own `xbT` (see `i18n.rs`), served as it is.
+const I18N_JS: &str = include_str!("../../ui/js/i18n.js");
 const APP_CSS: &str = include_str!("../../ui/dist/app.css");
 const LOGO_PNG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/logo.png"));
 
@@ -47,12 +50,19 @@ enum UserEvent {
     Installed(Result<Vec<install::Note>, Failure>),
 }
 
-fn asset(path: &str) -> Option<(&'static [u8], &'static str)> {
+const HTML: &str = "text/html; charset=utf-8";
+const JS: &str = "text/javascript; charset=utf-8";
+
+/// The body and type of what the page may ask for; the page and its strings
+/// are made when asked, in the language in use.
+fn asset(path: &str) -> Option<(Cow<'static, [u8]>, &'static str)> {
     Some(match path {
-        "/setup.html" => (SETUP_HTML.as_bytes(), "text/html; charset=utf-8"),
-        "/setup.js" => (SETUP_JS.as_bytes(), "text/javascript; charset=utf-8"),
-        "/app.css" => (APP_CSS.as_bytes(), "text/css; charset=utf-8"),
-        "/logo.png" => (LOGO_PNG, "image/png"),
+        "/setup.html" => (i18n::render_page(SETUP_HTML).into_bytes().into(), HTML),
+        "/strings.js" => (i18n::script().into_bytes().into(), JS),
+        "/i18n.js" => (Cow::Borrowed(I18N_JS.as_bytes()), JS),
+        "/setup.js" => (Cow::Borrowed(SETUP_JS.as_bytes()), JS),
+        "/app.css" => (Cow::Borrowed(APP_CSS.as_bytes()), "text/css; charset=utf-8"),
+        "/logo.png" => (Cow::Borrowed(LOGO_PNG), "image/png"),
         _ => return None,
     })
 }
@@ -64,7 +74,7 @@ fn serve(req: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
         .header(header::CACHE_CONTROL, "no-store");
     let found = (req.method() == "GET").then(|| asset(req.uri().path())).flatten();
     match found {
-        Some((body, mime)) => builder.header(header::CONTENT_TYPE, mime).body(Cow::Borrowed(body)),
+        Some((body, mime)) => builder.header(header::CONTENT_TYPE, mime).body(body),
         None => builder.status(404).body(Cow::Borrowed(&b""[..])),
     }
     .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
@@ -120,18 +130,10 @@ fn runtime(version: &wry::Result<String>) -> Runtime {
 /// The WebView2 Runtime is or may be missing (`why` says what showed it):
 /// says so and offers Microsoft's download in the browser.
 fn offer_runtime(why: &str) {
-    let text = format!(
-        "{why}\n\nTaser needs the Microsoft Edge WebView2 Runtime. Windows 11 includes it; \
-         on Windows 10 it is a free download from Microsoft (about 2 MB, signed by \
-         Microsoft).\n\nOpen Microsoft's download in your browser? \
-         Run the file it downloads, then run Taser Setup again."
-    );
+    let text = i18n::tf("runtime.offer", &[("why", why)]);
     if system::ask(&text, false) && !system::open(RUNTIME_DOWNLOAD) {
         log!("could not open {RUNTIME_DOWNLOAD}");
-        system::tell_error(&format!(
-            "Windows could not open the link. Copy it into a browser (Ctrl+C copies this \
-             message):\n\n{RUNTIME_DOWNLOAD}"
-        ));
+        system::tell_error(&i18n::tf("runtime.link-failed", &[("link", RUNTIME_DOWNLOAD)]));
     }
 }
 
@@ -143,7 +145,7 @@ pub fn run(paths: Paths) -> i32 {
         Runtime::Found => {}
         Runtime::Missing => {
             log!("no WebView2 Runtime: {version:?}");
-            offer_runtime("Taser Setup found no WebView2 Runtime on this PC.");
+            offer_runtime(i18n::t("runtime.missing"));
             return 5;
         }
         Runtime::Unknown => log!("WebView2 Runtime version check failed, trying anyway: {version:?}"),
@@ -154,7 +156,7 @@ pub fn run(paths: Paths) -> i32 {
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let window = match WindowBuilder::new()
-        .with_title("Taser Setup")
+        .with_title(i18n::t("app.title"))
         .with_inner_size(LogicalSize::new(600.0, 520.0))
         .with_resizable(false)
         .with_maximizable(false)
@@ -164,7 +166,7 @@ pub fn run(paths: Paths) -> i32 {
     {
         Ok(w) => w,
         Err(e) => {
-            system::tell_error(&format!("Taser Setup could not open its window.\n\n{e}"));
+            system::tell_error(&i18n::tf("error.window", &[("reason", &e.to_string())]));
             return 5;
         }
     };
@@ -175,9 +177,7 @@ pub fn run(paths: Paths) -> i32 {
     let webview = match build_webview(&window, &mut context, &proxy) {
         Ok(w) => w,
         Err(e) => {
-            offer_runtime(&format!(
-                "Taser Setup could not show its pages: the WebView2 Runtime may be missing or not working.\n\n{e}"
-            ));
+            offer_runtime(&i18n::tf("runtime.unusable", &[("reason", &e.to_string())]));
             return 5;
         }
     };
@@ -339,6 +339,8 @@ mod tests {
         for (path, mime) in [
             ("/setup.html", "text/html; charset=utf-8"),
             ("/setup.js", "text/javascript; charset=utf-8"),
+            ("/strings.js", "text/javascript; charset=utf-8"),
+            ("/i18n.js", "text/javascript; charset=utf-8"),
             ("/app.css", "text/css; charset=utf-8"),
             ("/logo.png", "image/png"),
         ] {
@@ -354,6 +356,20 @@ mod tests {
         let req = Request::builder().method("POST").uri("setup://ui/setup.html").body(Vec::new()).unwrap();
         assert_eq!(serve(&req).status(), 404);
         assert!(LOGO_PNG.starts_with(b"\x89PNG"));
+    }
+
+    #[test]
+    fn the_page_is_served_in_its_language_with_its_strings_first() {
+        let (html, _) = asset("/setup.html").expect("served");
+        let html = String::from_utf8(html.into_owned()).unwrap();
+        assert!(!html.contains("{{"), "a place is left over");
+        assert!(html.contains("<title>Taser Setup</title>"));
+        // The scripts run in this order (all `defer`): the strings, `xbT`, the page.
+        let order: Vec<usize> =
+            ["/strings.js", "/i18n.js", "/setup.js"].iter().map(|s| html.find(s).unwrap()).collect();
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+        let (strings, _) = asset("/strings.js").expect("served");
+        assert!(String::from_utf8_lossy(&strings).contains("\"app.title\":\"Taser Setup\""));
     }
 
     #[test]

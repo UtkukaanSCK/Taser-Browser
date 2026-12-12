@@ -225,9 +225,12 @@ not be read. Everything read back is treated as untrusted (http/https only,
 size and count limits; a settings value this version does not know reads as
 its default). Deleting the folder resets Taser to first-start state.
 
-A download folder must be an absolute, existing folder; the Windows Startup
-folders (yours and all users', and anything below them) are refused, so a
-download cannot land where Windows runs it at sign-in.
+A download folder must be an absolute, existing folder. A path typed with `/`
+(`C:/Users/me/Downloads`) is kept and applied with `\` (`C:\Users\me\Downloads`),
+also when an older `settings.json` holds it so; `//server/share` is still
+refused as a network path. The Windows Startup folders (yours and all users',
+and anything below them) are refused, so a download cannot land where Windows
+runs it at sign-in.
 
 ## Menu, downloads and settings
 

@@ -111,7 +111,7 @@ pub fn toggle(app: &mut App) {
 /// must take it, even from a launch question still up (it does not close on
 /// blur; showing the menu answers it "no").
 fn toggle_from(app: &mut App, strip: bool) {
-    if app.overlay.mode == Mode::Menu {
+    if app.win().overlay.mode == Mode::Menu {
         overlay::close(app);
         app.focus_after_switch();
         return;
@@ -123,20 +123,20 @@ fn toggle_from(app: &mut App, strip: bool) {
         overlay::hand_over(app);
     }
     // The menu hangs under the strip, so fullscreen gives way (as for Ctrl+H).
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         page_tools::leave_fullscreen(app);
     }
     // The newer version on offer, if any, as a JSON string ("" for none).
     let update = crate::update::page::menu_version(app);
     let bounds = menu_rect(overlay::win_size(app), !update.is_empty());
     let update = serde_json::to_string(&update).unwrap_or_else(|_| "\"\"".into());
-    let pinned = app.tabs.active().and_then(|id| app.tabs.get(id)).is_some_and(|t| t.pinned());
+    let pinned = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.pinned());
     overlay::show(app, Mode::Menu, format!("xbm.show({},{pinned},{update})", active_zoom(app)), bounds);
 }
 
 /// The active tab's zoom in whole percent.
 fn active_zoom(app: &App) -> u16 {
-    app.tabs.active().and_then(|id| app.tabs.get(id)).map_or(100, |t| t.zoom)
+    app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map_or(100, |t| t.zoom)
 }
 
 /// Whether `item` draws a page in the overlay's own webview, which then stays
@@ -184,7 +184,7 @@ pub fn pick(app: &mut App, item: Item) {
         Item::Update => crate::update::page::open(app),
         Item::NewTab => app.on_shortcut(Shortcut::NewTab),
         Item::PinTab => {
-            if let Some(id) = app.tabs.active() {
+            if let Some(id) = app.win().tabs.active() {
                 crate::strip::on_command(app, crate::strip::StripCmd::TogglePin(id));
             }
             app.focus_after_switch();

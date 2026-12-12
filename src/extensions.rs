@@ -877,7 +877,7 @@ fn remove_as(app: &mut App, op: Op, id: &str) {
 /// A content webview was made: runs the reconcile if the UI came up while
 /// there was none (the restored tab's webview could not be made).
 pub fn on_view_created(app: &mut App) {
-    if app.ui_ready {
+    if app.win().ui_ready {
         on_ui_ready(app);
     }
     crate::firstrun::on_view_created(app);

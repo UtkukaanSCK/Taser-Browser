@@ -74,9 +74,10 @@ the `taser.exe` next to them, as it does for x64.
 
 Not verified: that these two exes link, start or pass the self-test on
 ARM64. The MSVC ARM64 build tools are not installed on the PC this was
-written on, so only the type-check and clippy above were run there. An
-ARM64 CI job that runs the self-test is a later step
-([design note](v0.5-design.md), "A Windows on ARM build (#34)").
+written on, so only the type-check and clippy above were run there. CI
+builds and self-tests Taser on a hosted ARM64 runner ("The self-test on
+ARM64" below; [design note](v0.5-design.md), "A Windows on ARM build
+(#34)"); read its runs for what works.
 
 ## Checks
 
@@ -496,7 +497,7 @@ own), runs `taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and
 fails unless the last line of `selftest.log` ends `DONE failures=0 checks=<n>`,
 with `<n>` read from `src/selftest.rs`: `EXPECTED_CHECKS`, or the `checks` of
 the job's suite. `selftest.log`, the screenshots and Taser's own `taser.log` are
-kept for 7 days as the job's `selftest-<suite>-<run id>-<attempt>` artifact
+kept for 7 days as the job's `selftest-<suite>-<arch>-<run id>-<attempt>` artifact
 (`all` for the whole self-test), and the failing lines are in the job's summary.
 
 **One job per suite on a pull request.** A first job (`Plan`) reads the suite
@@ -527,6 +528,17 @@ between the two parents of the pull request's merge commit (a checkout of depth
 pull request (a change to the browser itself) runs the suites only, as the
 whole self-test takes 11 to 12 minutes of a hosted runner (measured above).
 
+**What ARM64 adds to a pull request.** Two jobs on `windows-11-arm`, neither a
+required check ("The self-test on ARM64" below): `Self-test ARM64 (all)`, the
+whole self-test, on every pull request and every push to `master` whatever
+`Plan` says, and `Tests ARM64`. They run beside the x64 jobs, but the whole
+self-test is longer than any suite, so a pull request's checks are done when
+`Self-test ARM64 (all)` is, not when the longest x64 suite is. Merging does
+not wait for them. In the first run (run 48966962749, a pull request that
+changed the self-test) `Self-test ARM64 (all)` ran 8 min 6 s and `Tests
+ARM64` 3 min 8 s, from each job's start to its end; the jobs also waited in
+the runners' queue, which these figures do not include.
+
 **Not required yet.** The job is not among the required checks. It becomes
 one after three green runs in a row on `master`, the roadmap's bar; a
 maintainer then adds it to the ruleset (the jobs' names, `Self-test (<suite>)`
@@ -536,6 +548,52 @@ Mapping the test hosts to a local server ("Test hosts" above) was not needed
 for a hosted runner to work (the network was fine); it was done for the
 roadmap's "no request to a live host". Splitting the self-test into suites
 ("Suites" above) was done for a faster pull request.
+
+### The self-test on ARM64
+
+Step 2 of "Build and ship Windows on ARM" ([design
+note](v0.5-design.md), "A Windows on ARM build (#34)"). Nobody has run
+Taser on ARM64 before these jobs; what they show is the first evidence,
+and it is written down here only after a run has shown it.
+
+- **`Self-test ARM64 (all)`.** One job: the whole self-test, on every pull
+  request and every push to `master`, whatever `Plan` lists (not one job per
+  suite: `all` covers them, and it runs beside the x64 suites). It is an
+  `include` entry of the same job as the x64 ones (`suite: all, arch:
+  arm64`), so the steps are the same: the `mailto` handler, the misspelt
+  suite, the 20 minute limit, the `DONE failures=0 checks=<n>` check and the
+  artifact (`selftest-all-arm64-...`). The x64 jobs keep their names
+  (`Self-test (<suite>)`) and their behaviour.
+- **Native build.** The runner's host is ARM64, so `cargo build --release
+  --locked --features selftest` makes an ARM64 `taser.exe` with no
+  `--target`. `rust-toolchain.toml` is unchanged (it lists the x64 target
+  only); the ARM64 jobs run `rustup target add aarch64-pc-windows-msvc`
+  after the toolchain install. That line is belt and braces, probably a
+  no-op on an ARM64 host, which already has its own standard library; it
+  proves nothing. Two steps keep a job from testing the wrong thing: the
+  toolchain step stops unless `rustc -vV` says `host:` is the job's own
+  triple (the check that proves the target), and `The binary is for <arch>`
+  reads the machine field of `taser.exe`'s PE header (0xAA64 for ARM64,
+  0x8664 for x64).
+- **`Tests ARM64`.** `cargo test --workspace --locked`, once. It first runs
+  Setup's test `a_runtime_is_found_only_by_a_real_version`, which asks
+  WebView2 itself (`GetAvailableCoreWebView2BrowserVersionString`, the call
+  Setup makes) for the installed runtime. If the image has no WebView2
+  Runtime, that step fails with "this machine has no WebView2 Runtime"; no
+  registry key is read. The self-test jobs have no such step: without the
+  runtime they fail at once with no `selftest.log`, and show the tail of
+  Taser's own log.
+- **Not required, and not hidden.** The ARM64 jobs are not required checks
+  (only `check` is, and these are not part of it), and they have no
+  `continue-on-error`: a failure shows red, with its log, and does not stop
+  a merge. Unlike the design note's sketch, the self-test jobs do not wait
+  for `Tests ARM64`: a test that fails on ARM64 for its own reason would
+  otherwise hide the self-test, the information this step is for.
+- **When they may become required.** After the self-test has passed on
+  `windows-11-arm` three runs in a row on `master`, the same bar as x64
+  ("Not required yet" above) and the design note's condition for shipping
+  ARM64. Until then the roadmap's ARM64 item stays open: step 3, the
+  release and the update check, is not done.
 
 ### Startup timing
 
@@ -717,9 +775,48 @@ Left in English on purpose: `log!` lines; the technical reason inside some
 messages (the `{reason}` of an extension install error, the cause of a failed
 start); the bookmark export file; product names (DuckDuckGo, Google, Bing,
 "Chrome Web Store"); and the last install error kept in `extensions.json`,
-which is stored in the language it was made in. Setup (`installer/`) has its
-own wizard page and its own strings and is not covered yet: it is a separate
-crate and runs before any setting exists.
+which is stored in the language it was made in.
+
+### Setup's tables
+
+Setup (`installer/`) is a separate crate and keeps its own tables:
+`installer/src/i18n/<language>.json`, read by `installer/src/i18n.rs`, a small
+copy of the browser's module: the same table format, `{name}` places,
+`{{key}}` page syntax, English fallback and page script. It leaves out the
+plural form (Setup shows no count), the switchable language in use
+(`set_current`) and the self-test helpers. Nothing is shared between the
+crates but the page script `ui/js/i18n.js`, which Setup serves as it is. The
+same rules apply: keys named for what the text is, never built from data,
+English complete, and every table Setup ships holds every English key.
+Everything a window shows is a key: the wizard page (`{{key}}` in
+`installer/ui/setup.html`, `xbT` and `/strings.js` in `setup.js`), the message
+boxes and their caption, the window title, and the few texts Setup writes into
+Windows (the shortcut's tooltip, the browser's description in Default apps).
+The tests in `installer/src/i18n.rs` mirror the browser's: every table reads
+and is well formed, has no key or `{name}` English lacks, holds every English
+key and is not English in disguise; every key a source asks for exists and
+every English key is used; and the names each `tf` or `xbT` call passes are
+exactly the `{name}` places of that key's English text (a text with places must
+be asked for by a literal key, so a script may not pick it from a table).
+A key kept in a table of a script (`FAILURES`, `REASONS`, `STEPS`) counts as
+used when it is written out as a quoted literal there. Code under
+`#[cfg(test)] mod tests` is not read, so a key only a test quotes cannot hide
+a dead text.
+
+Left in English on purpose: the command-line usage line and every `eprintln!`
+(diagnostics a window never shows), the system's own messages that follow a
+text (`{detail}`, `{reason}`), the version resource of the exe (its
+`build.rs`), and product names.
+
+Setup shows English only. The browser has a `language` setting now
+(`settings::LanguageChoice`: `system`, `en`, `tr`), but Setup does not read it:
+`i18n::current` answers English. Setup has no settings of its own, so when it
+gets a second table it should take the `language` of an existing profile's
+`settings.json` if it is `en` or `tr` (an update or an uninstall then speaks
+the language chosen in Taser), and otherwise (`system`, no file, a file it
+cannot use) the Windows display language, `GetUserDefaultUILanguage` as the
+browser does for `system`, else English. Adding a language is a table and a
+`Language` variant, as for the browser.
 
 ## Layout
 
@@ -732,8 +829,9 @@ crate and runs before any setting exists.
 | --- | --- |
 | `src/main.rs` | window, event loop |
 | `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder; hides addresses and the user folder |
-| `src/app.rs` | owns all state; webview creation, layout, IPC handling |
-| `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) |
+| `src/app.rs` | owns the state shared by all windows (settings, history, bookmarks, extensions, downloads, the update state, the tab-id counter); webview creation, layout, IPC handling |
+| `src/win.rs` | one window's own state (`Win`: the tao window, the strip, the tabs and their webviews, the overlay, the popup, fullscreen and display state) and the set of windows (`Windows`), reached as `app.win()` / `app.win_mut()`; one window for now |
+| `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) and the tab-id counter |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
 | `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
@@ -811,8 +909,8 @@ crate and runs before any setting exists.
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
-| `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
-| `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
+| `installer/src/` | Setup: `main.rs` command line and dispatch, `i18n.rs` and `i18n/en.json` its own text table, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
+| `installer/ui/` | the wizard page (`setup.html`, `setup.js`; its fixed text is `{{key}}`, the rest comes through `xbT`); styled by `ui/dist/app.css` |
 | `installer/build.rs`, `build/exe_path.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup; `exe_path.rs` finds the `taser.exe` of the same profile from `OUT_DIR` (unit tests run with Setup's) |
 
 Profile data lives in `%LOCALAPPDATA%\Taser`.
