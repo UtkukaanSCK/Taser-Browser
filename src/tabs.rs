@@ -11,6 +11,29 @@ pub const MAX_TABS_SEARCHED: usize = 1000;
 
 pub type TabId = u32;
 
+/// Hands out tab ids: one counter for the whole browser, not one per window,
+/// so an id never names two tabs and a tab moved between windows keeps its
+/// id (the per-tab maps in `privacy` and `native` are keyed by it).
+#[derive(Debug)]
+pub struct TabIds {
+    next: TabId,
+}
+
+impl Default for TabIds {
+    fn default() -> Self {
+        Self { next: 1 }
+    }
+}
+
+impl TabIds {
+    /// An id no tab has had, and none will have again.
+    pub fn next(&mut self) -> TabId {
+        let id = self.next;
+        self.next += 1;
+        id
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
     pub id: TabId,
@@ -58,7 +81,6 @@ impl Tab {
 pub struct Tabs {
     tabs: Vec<Tab>,
     active: Option<TabId>,
-    next_id: TabId,
 }
 
 /// Where a new tab goes in the strip.
@@ -85,7 +107,7 @@ pub fn window_title(tab: Option<&Tab>) -> String {
 
 impl Tabs {
     pub fn new() -> Self {
-        Self { tabs: Vec::new(), active: None, next_id: 1 }
+        Self { tabs: Vec::new(), active: None }
     }
 
     pub fn len(&self) -> usize {
@@ -123,10 +145,9 @@ impl Tabs {
         self.tabs.get(i).map(|t| t.id)
     }
 
-    /// Adds a tab and returns its id. Does not activate it.
-    pub fn add(&mut self, url: &str, placement: Placement) -> TabId {
-        let id = self.next_id;
-        self.next_id += 1;
+    /// Adds a tab under `id` (from `TabIds::next`) and returns it. Does not
+    /// activate it.
+    pub fn insert(&mut self, id: TabId, url: &str, placement: Placement) -> TabId {
         let tab = Tab {
             id,
             url: url.to_string(),
@@ -429,8 +450,40 @@ impl SuggestSource for OpenTabs<'_> {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// Each test runs on its own thread, so each has its own counter.
+    static TEST_IDS: std::cell::RefCell<TabIds> = std::cell::RefCell::new(TabIds::default());
+}
+
+#[cfg(test)]
+impl Tabs {
+    /// For tests that do not care about the counter: adds a tab under the
+    /// next id of a counter of the test's own (the app uses `App::tab_ids`).
+    pub fn add(&mut self, url: &str, placement: Placement) -> TabId {
+        let id = TEST_IDS.with_borrow_mut(TabIds::next);
+        self.insert(id, url, placement)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_count_up_from_one_and_never_repeat() {
+        let mut ids = TabIds::default();
+        let first = ids.next();
+        let second = ids.next();
+        assert_eq!((first, second), (1, 2));
+        // Two lists fed from one counter never share an id.
+        let (mut a, mut b) = (Tabs::new(), Tabs::new());
+        let x = a.insert(ids.next(), "x", Placement::End);
+        let y = b.insert(ids.next(), "y", Placement::End);
+        let z = a.insert(ids.next(), "z", Placement::End);
+        assert_eq!([x, y, z], [3, 4, 5]);
+        a.close(x);
+        assert_ne!(ids.next(), x, "a closed tab's id is not handed out again");
+    }
 
     fn order(t: &Tabs) -> Vec<TabId> {
         t.ids().collect()

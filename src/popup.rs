@@ -93,9 +93,9 @@ pub struct Popup {
 }
 
 fn place(app: &App) -> Place {
-    let pos = app.window.outer_position().ok().map(|p| (p.x, p.y));
-    let size = app.window.inner_size();
-    (pos, (size.width, size.height), app.window.scale_factor().to_bits())
+    let pos = app.win().window.outer_position().ok().map(|p| (p.x, p.y));
+    let size = app.win().window.inner_size();
+    (pos, (size.width, size.height), app.win().window.scale_factor().to_bits())
 }
 
 /// Where a popup of `w` x `h` goes in a window of `size`: under the strip,
@@ -171,9 +171,10 @@ const SHIM: &str = r#"(() => {
 /// page or a refused address (no tab an extension can act on).
 fn active_url_json(app: &App) -> String {
     let url = app
+        .win()
         .tabs
         .active()
-        .and_then(|id| app.tabs.get(id))
+        .and_then(|id| app.win().tabs.get(id))
         .map(|t| t.url.as_str())
         .filter(|u| crate::url::is_tab_url(u))
         .unwrap_or("");
@@ -208,7 +209,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
         use wry::WebViewBuilderExtWindows;
         builder.with_environment(app.environment.clone())
     };
-    let view = match builder.build_as_child(&app.window) {
+    let view = match builder.build_as_child(&app.wins.current().window) {
         Ok(v) => v,
         Err(e) => {
             log!("cannot create the extension popup: {e}");
@@ -216,8 +217,8 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
             return;
         }
     };
-    app.popup.generation = app.popup.generation.wrapping_add(1);
-    let generation = app.popup.generation;
+    app.win_mut().popup.generation = app.win().popup.generation.wrapping_add(1);
+    let generation = app.win().popup.generation;
     // Not one event may be missed, nor may a page load before the doors
     // are shut: the page loads last.
     let ready = native::harden_content(&view).is_ok()
@@ -232,12 +233,12 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     native::raise(&view);
     let _ = view.set_visible(true);
     let _ = view.focus();
-    app.popup.view = Some(view);
-    app.popup.ext = Some(id.to_owned());
-    app.popup.placed = Some(place(app));
-    app.popup.anchor = right;
-    app.popup.size = None;
-    app.popup.alive = Some(start_measuring(app.proxy().clone(), generation));
+    app.win_mut().popup.view = Some(view);
+    app.win_mut().popup.ext = Some(id.to_owned());
+    app.win_mut().popup.placed = Some(place(app));
+    app.win_mut().popup.anchor = right;
+    app.win_mut().popup.size = None;
+    app.win_mut().popup.alive = Some(start_measuring(app.proxy().clone(), generation));
 }
 
 /// A timer that asks for popup `generation`'s page to be measured, until
@@ -265,10 +266,10 @@ fn start_measuring(proxy: native::Proxy, generation: u32) -> Arc<AtomicBool> {
 /// Measures popup `generation`'s page (`ExtCmd::PopupMeasure`); the answer
 /// comes back as `ExtCmd::PopupSize`.
 pub fn measure(app: &mut App, generation: u32) {
-    if generation != app.popup.generation {
+    if generation != app.win().popup.generation {
         return;
     }
-    let Some(v) = &app.popup.view else { return };
+    let Some(v) = &app.win().popup.view else { return };
     let proxy = app.proxy().clone();
     let _ = v.evaluate_script_with_callback(MEASURE, move |r| {
         if let Some((w, h)) = parse_size(&r) {
@@ -280,13 +281,16 @@ pub fn measure(app: &mut App, generation: u32) {
 /// Popup `generation`'s page measures `w` x `h`: the popup takes that size
 /// (and, the first time, its white background).
 pub fn on_size(app: &mut App, generation: u32, w: u32, h: u32) {
-    if generation != app.popup.generation || app.popup.view.is_none() || app.popup.size == Some((w, h)) {
+    if generation != app.win().popup.generation
+        || app.win().popup.view.is_none()
+        || app.win().popup.size == Some((w, h))
+    {
         return;
     }
-    let first = app.popup.size.is_none();
-    app.popup.size = Some((w, h));
-    let bounds = popup_rect(crate::overlay::win_size(app), app.popup.anchor, f64::from(w), f64::from(h));
-    let Some(v) = &app.popup.view else { return };
+    let first = app.win().popup.size.is_none();
+    app.win_mut().popup.size = Some((w, h));
+    let bounds = popup_rect(crate::overlay::win_size(app), app.win().popup.anchor, f64::from(w), f64::from(h));
+    let Some(v) = &app.win().popup.view else { return };
     let _ = v.set_bounds(bounds);
     if first {
         let _ = v.set_background_color((255, 255, 255, 255));
@@ -299,10 +303,10 @@ pub fn on_size(app: &mut App, generation: u32, w: u32, h: u32) {
 #[track_caller]
 pub fn close(app: &mut App, refocus: bool) {
     #[cfg(feature = "selftest")]
-    if app.popup.view.is_some() {
+    if app.win().popup.view.is_some() {
         crate::selftest::trace(&format!("popup closed from {}", std::panic::Location::caller()));
     }
-    let p = &mut app.popup;
+    let p = &mut app.win_mut().popup;
     p.ext = None;
     p.placed = None;
     p.size = None;
@@ -319,7 +323,7 @@ pub fn close(app: &mut App, refocus: bool) {
 
 /// The popup asked to close or lost the focus (`ExtCmd::PopupClosed`).
 pub fn on_closed(app: &mut App, generation: u32, refocus: bool) {
-    if generation != app.popup.generation || app.popup.view.is_none() {
+    if generation != app.win().popup.generation || app.win().popup.view.is_none() {
         return;
     }
     // A focus loss (`!refocus`) closes it only for a click outside: the
@@ -327,13 +331,13 @@ pub fn on_closed(app: &mut App, generation: u32, refocus: bool) {
     // or to a hidden webview is the list it was picked from going away
     // (WebView2 hands a hidden webview's focus back to its parent, and that
     // can come after the popup took the focus): the popup takes it back.
-    if !refocus && let Some(v) = &app.popup.view {
-        let at = native::popup_focus(&app.window, v);
+    if !refocus && let Some(v) = &app.win().popup.view {
+        let at = native::popup_focus(&app.win().window, v);
         #[cfg(feature = "selftest")]
         crate::selftest::trace(&format!(
             "popup lost the focus: {at:?} ({}, foreground {})",
             native::focus_class(),
-            native::is_foreground(&app.window)
+            native::is_foreground(&app.win().window)
         ));
         match at {
             native::FocusAt::Popup => return,
@@ -347,7 +351,7 @@ pub fn on_closed(app: &mut App, generation: u32, refocus: bool) {
         // (`App::foreground`), a focus loss that only comes from the window
         // really being behind another program is no click outside.
         #[cfg(feature = "selftest")]
-        if app.foreground == Some(true) && !native::is_foreground(&app.window) {
+        if app.foreground == Some(true) && !native::is_foreground(&app.win().window) {
             return;
         }
     }
@@ -356,26 +360,26 @@ pub fn on_closed(app: &mut App, generation: u32, refocus: bool) {
 
 /// The extension whose popup is open.
 pub fn extension(app: &App) -> Option<&str> {
-    app.popup.ext.as_deref()
+    app.win().popup.ext.as_deref()
 }
 
 /// The window moved, was resized or rescaled.
 pub fn on_window_changed(app: &mut App) {
-    if app.popup.view.is_some() && app.popup.placed != Some(place(app)) {
+    if app.win().popup.view.is_some() && app.win().popup.placed != Some(place(app)) {
         close(app, app.in_front());
     }
 }
 
 /// The window lost activation to another window.
 pub fn on_window_unfocused(app: &mut App) {
-    if app.popup.view.is_some() && !app.in_front() {
+    if app.win().popup.view.is_some() && !app.in_front() {
         close(app, false);
     }
 }
 
 #[cfg(feature = "selftest")]
 pub fn view(app: &App) -> Option<&WebView> {
-    app.popup.view.as_ref()
+    app.win().popup.view.as_ref()
 }
 
 #[cfg(test)]
