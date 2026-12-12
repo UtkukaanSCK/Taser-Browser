@@ -243,6 +243,10 @@ impl App {
     }
 
     /// The window the event being handled belongs to (the only one for now).
+    /// The choice is sticky: only a window event selects (`select_window`), so
+    /// a `UserEvent` runs against the window last selected. Stage 2 must route
+    /// each `UserEvent` by a `WinId` the event carries before a second window
+    /// exists.
     pub fn win(&self) -> &Win {
         self.wins.current()
     }

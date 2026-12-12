@@ -99,6 +99,14 @@ impl Win {
 /// The windows, and which one is being worked on. Never empty: it is made
 /// with a first window, and closing the last one ends the program.
 ///
+/// `current` is sticky: it changes only through `select`, and today only an
+/// `Event::WindowEvent` selects. A `UserEvent` runs against the window last
+/// selected, which is right with one window. Before a second window exists,
+/// stage 2 must route each `UserEvent` by a `WinId` the event carries.
+///
+/// Whoever removes a window (stage 2) must first pick a new `current` with
+/// `select` if it is the one removed: `current` must always be in the list.
+///
 /// Generic only so the lookup can be tested without a window.
 pub struct Windows<W> {
     list: Vec<(WinId, W)>,
@@ -113,14 +121,14 @@ impl<W> Windows<W> {
 
     /// The window being worked on.
     pub fn current(&self) -> &W {
-        // `list` is never empty (see the type) and `current` is always in it.
-        let found = self.list.iter().find(|(id, _)| *id == self.current).or(self.list.first());
-        &found.expect("Windows is never empty: it is made with a window and none is removed").1
+        // `current` is always in `list` (see the type).
+        let found = self.list.iter().find(|(id, _)| *id == self.current);
+        &found.expect("`current` is always one of the windows: removing one selects another first").1
     }
 
     pub fn current_mut(&mut self) -> &mut W {
-        let at = self.list.iter().position(|(id, _)| *id == self.current).unwrap_or(0);
-        &mut self.list.get_mut(at).expect("Windows is never empty: it is made with a window and none is removed").1
+        let found = self.list.iter_mut().find(|(id, _)| *id == self.current);
+        &mut found.expect("`current` is always one of the windows: removing one selects another first").1
     }
 
     /// The first window `is` accepts, if any.
