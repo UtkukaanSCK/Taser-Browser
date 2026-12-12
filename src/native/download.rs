@@ -20,6 +20,15 @@ mod imp {
     use windows::core::{BOOL, Interface};
     use wry::WebViewExtWindows;
 
+    #[cfg(feature = "selftest")]
+    thread_local! {
+        /// The last download WebView2 started, for the self-test to pause,
+        /// resume and cancel (what the flyout's buttons do). UI thread only,
+        /// like every WebView2 object.
+        static LAST: std::cell::RefCell<Option<ICoreWebView2DownloadOperation>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
     /// Where the flyout sits in the page area: its top-right corner, a little
     /// in from the edges, under the strip's downloads button.
     const MARGIN: POINT = POINT { x: 12, y: 6 };
@@ -102,6 +111,8 @@ mod imp {
                     args.SetHandled(false)?;
                     let _ = p.send_event(UserEvent::Download(Event::Started));
                     if let Ok(op) = args.DownloadOperation() {
+                        #[cfg(feature = "selftest")]
+                        LAST.with(|last| *last.borrow_mut() = Some(op.clone()));
                         let done = p.clone();
                         // What was counted for this download so far (see `step`).
                         let phase = Cell::new(Phase::Running);
@@ -128,6 +139,10 @@ mod imp {
                                         Event::Resumed
                                     }
                                     Step::Finish { ok } => {
+                                        // Not kept past its end: a COM object left in a
+                                        // thread-local would outlive COM's own shutdown.
+                                        #[cfg(feature = "selftest")]
+                                        LAST.with(|last| last.borrow_mut().take());
                                         let mut path = windows::core::PWSTR::null();
                                         let file = op
                                             .ResultFilePath(&mut path)
@@ -180,6 +195,54 @@ mod imp {
             let _ = wv9.IsDefaultDownloadDialogOpen(&mut open);
         }
         open.as_bool()
+    }
+
+    /// What the self-test asks of the download in flight, as the flyout's
+    /// buttons do.
+    #[cfg(feature = "selftest")]
+    #[derive(Clone, Copy, Debug)]
+    pub enum DownloadAction {
+        Pause,
+        Resume,
+        Cancel,
+    }
+
+    /// Pauses, resumes or cancels the last download through its
+    /// `ICoreWebView2DownloadOperation`. False when none is in flight or
+    /// WebView2 refused.
+    #[cfg(feature = "selftest")]
+    pub fn control_download(action: DownloadAction) -> bool {
+        LAST.with(|last| {
+            let last = last.borrow();
+            let Some(op) = last.as_ref() else { return false };
+            // SAFETY: UI thread (the thread-local is only set and read there),
+            // an owned interface, no arguments.
+            unsafe {
+                match action {
+                    DownloadAction::Pause => op.Pause().is_ok(),
+                    DownloadAction::Resume => op.Resume().is_ok(),
+                    DownloadAction::Cancel => op.Cancel().is_ok(),
+                }
+            }
+        })
+    }
+
+    /// Bytes received and bytes to receive of the last download, while it is
+    /// in flight.
+    #[cfg(feature = "selftest")]
+    pub fn download_progress() -> Option<(i64, i64)> {
+        LAST.with(|last| {
+            let last = last.borrow();
+            let op = last.as_ref()?;
+            let (mut received, mut total) = (0i64, 0i64);
+            // SAFETY: UI thread, an owned interface, out parameters that
+            // live to the end of the calls.
+            unsafe {
+                op.BytesReceived(&mut received).ok()?;
+                op.TotalBytesToReceive(&mut total).ok()?;
+            }
+            Some((received, total))
+        })
     }
 
     // The flyout and a real download are the in-app self-test's.
@@ -283,6 +346,21 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn downloads_open(_: &WebView) -> bool {
         false
+    }
+    #[cfg(feature = "selftest")]
+    #[derive(Clone, Copy, Debug)]
+    pub enum DownloadAction {
+        Pause,
+        Resume,
+        Cancel,
+    }
+    #[cfg(feature = "selftest")]
+    pub fn control_download(_: DownloadAction) -> bool {
+        false
+    }
+    #[cfg(feature = "selftest")]
+    pub fn download_progress() -> Option<(i64, i64)> {
+        None
     }
 }
 
