@@ -316,7 +316,7 @@ pub fn tick(app: &mut App) {
 pub fn sync_ui(app: &App) {
     let d = &app.downloads;
     if d.started > 0 {
-        let _ = app.ui.evaluate_script(&format!("xb.downloads(true,{})", d.active > 0));
+        let _ = app.win().ui.evaluate_script(&format!("xb.downloads(true,{})", d.active > 0));
     }
 }
 
@@ -326,7 +326,7 @@ pub fn toggle(app: &mut App) -> bool {
     crate::overlay::close(app);
     // The flyout hangs under the strip's corner, so fullscreen gives way (as
     // for the address bar and the history list).
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     let Some(view) = app.active_view() else { return false };
