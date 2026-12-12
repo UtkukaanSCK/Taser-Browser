@@ -19,6 +19,8 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "../build/exe_path.rs"]
+mod exe_path;
 #[path = "../build/res.rs"]
 mod res;
 
@@ -59,6 +61,7 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../build/exe_path.rs");
     println!("cargo:rerun-if-changed=../build/res.rs");
     println!("cargo:rerun-if-changed={ICON}");
     println!("cargo:rerun-if-changed={ROOT_MANIFEST}");
@@ -140,13 +143,24 @@ fn payload(out: &Path) -> Vec<u8> {
         let bytes = fs::read(&exe).unwrap_or_else(|e| panic!("TASER_EXE {}: {e}", exe.display()));
         return miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 9);
     }
-    // OUT_DIR is target/[<triple>/]<profile>/build/<pkg>-<hash>/out.
-    let Some(exe) = out.ancestors().nth(3).map(|d| d.join("taser.exe")) else { return Vec::new() };
+    // OUT_DIR is under target/[<triple>/]<profile>/build/, one folder deeper
+    // with some cargo versions (<pkg>/<hash>/out, not <pkg>-<hash>/out): find
+    // the profile folder by the name `build`, not by counting folders.
+    let release = env::var("PROFILE").as_deref() == Ok("release");
+    let Some(exe) = exe_path::profile_dir(out).map(|d| d.join("taser.exe")) else {
+        if release {
+            println!(
+                "cargo:warning=no taser.exe to carry (OUT_DIR {} is not under a build folder); set TASER_EXE",
+                out.display()
+            );
+        }
+        return Vec::new();
+    };
     println!("cargo:rerun-if-changed={}", exe.display());
     match fs::read(&exe) {
         Ok(bytes) => miniz_oxide::deflate::compress_to_vec_zlib(&bytes, 9),
         Err(e) => {
-            if env::var("PROFILE").as_deref() == Ok("release") {
+            if release {
                 println!("cargo:warning=no taser.exe to carry ({}: {e}); build taser first", exe.display());
             }
             Vec::new()

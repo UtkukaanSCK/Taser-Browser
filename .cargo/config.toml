@@ -4,3 +4,7 @@
 # this list: build.rs and installer/build.rs stop a release build without it.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# The same for Windows on ARM (docs/development.md "Building for ARM64").
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
