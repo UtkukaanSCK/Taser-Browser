@@ -1,8 +1,9 @@
 # cargo-deny: run by CI (`cargo deny check`) on every pull request.
-# Only the Windows target is checked, since Taser builds for nothing else.
+# Only the Windows targets are checked (x64 and ARM64), since Taser builds
+# for nothing else.
 
 [graph]
-targets = ["x86_64-pc-windows-msvc"]
+targets = ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
 all-features = true
 
 # Known vulnerabilities, unmaintained and yanked crates, from the RustSec

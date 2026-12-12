@@ -265,6 +265,13 @@ mod imp {
         }
     }
 
+    /// The Windows display language of the user (`GetUserDefaultUILanguage`) as
+    /// a language id: the primary language in the low 10 bits, the region above.
+    pub fn ui_language() -> u16 {
+        // SAFETY: the call takes no arguments and only reads the user's setting.
+        unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }
+    }
+
     /// Whether this process runs elevated (an administrator's full token, or
     /// an administrator with UAC off); `None` if Windows would not say.
     pub fn is_elevated() -> Option<bool> {
@@ -546,6 +553,9 @@ mod imp {
     pub fn fatal(_: &str) {}
     pub fn process_uptime() -> Option<std::time::Duration> {
         None
+    }
+    pub fn ui_language() -> u16 {
+        0
     }
     pub fn is_elevated() -> Option<bool> {
         None

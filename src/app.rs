@@ -619,6 +619,18 @@ impl App {
         }
     }
 
+    /// Loads the strip again. It has no state of its own: it says `ready` and
+    /// gets the current state drawn again. The overlay goes with it (made
+    /// again on next use), as its page may be what failed, or what must read
+    /// its text anew (a language change). The overlay and `ui_ready` are reset
+    /// either way; the `Err` says the strip itself was not asked to load.
+    pub fn reload_ui(&mut self) -> wry::Result<()> {
+        self.ui_ready = false;
+        self.dirty = true;
+        crate::overlay::on_ui_failed(self);
+        self.ui.reload()
+    }
+
     fn on_process_failed(&mut self, tab: Option<TabId>, failure: Failure) {
         match (failure, tab) {
             // Every webview reports it; the first report decides.
@@ -641,10 +653,7 @@ impl App {
                     self.quit = true;
                     return;
                 }
-                self.ui_ready = false;
-                self.dirty = true;
-                crate::overlay::on_ui_failed(self);
-                let _ = self.ui.reload();
+                let _ = self.reload_ui();
             }
             // A dead page leaves the tab empty (WebView2's own error page is
             // off, and a dead renderer cannot be given Taser's); the
@@ -742,7 +751,10 @@ impl App {
                 if crate::timing::quit_when_ready() {
                     self.quit = true;
                 }
-                if !self.fullscreen.on()
+                // (After a language change the settings page comes back instead,
+                // and keeps the keyboard.)
+                if !crate::settings::on_ui_loaded(self)
+                    && !self.fullscreen.on()
                     && self.tabs.active().and_then(|id| self.tabs.get(id)).is_some_and(|t| t.url == url::BLANK)
                 {
                     self.focus_address();
