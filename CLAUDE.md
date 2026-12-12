@@ -61,6 +61,17 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
 | `xb-selftest` | adding or fixing self-test steps |
 | `xb-commit-and-docs` | commit message style, spec sections in `docs/` to update |
 
+## Agents
+
+Project agents in `.claude/agents/` (adapted from the ECC collection to this
+repo's rules):
+
+| Agent | Use for |
+| --- | --- |
+| `taser-rust-reviewer` | reviewing any Rust change before a commit |
+| `taser-silent-failure-hunter` | swallowed errors in store, net, crx, downloads, IPC |
+| `taser-security-reviewer` | changes that touch a trust boundary (IPC, profile files, packages, URLs) |
+
 ## Layout
 
 `src/app.rs` owns state and handles IPC; `src/native/` holds WebView2 calls
