@@ -24,7 +24,7 @@
 
   function close() {
     setOpen(false);
-    status.textContent = "";
+    if (status.textContent) status.textContent = "";
     send("suggest-close");
   }
 
@@ -90,7 +90,10 @@
     set(on, text, tab, index, count) {
       setOpen(!!on);
       if (typeof text === "string") addr.value = text;
-      status.textContent = open ? announcement(text, tab, index, count) : "";
+      // Only a changed text is written: a polite live region may read the
+      // same text out again when it is rewritten.
+      const next = open ? announcement(text, tab, index, count) : "";
+      if (status.textContent !== next) status.textContent = next;
     },
   });
 })();

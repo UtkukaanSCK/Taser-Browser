@@ -175,10 +175,12 @@ const ui = {
       addrBox.setAttribute("data-blocked", "");
       clearTimeout(blockedTimer);
       // The red border is for the eyes; the status line says it to a screen reader.
-      blockedStatus.textContent = xbT("strip.blocked");
+      // (Written only when it differs, so a second refusal is not read twice.)
+      const say = xbT("strip.blocked");
+      if (blockedStatus.textContent !== say) blockedStatus.textContent = say;
       blockedTimer = setTimeout(() => {
         addrBox.removeAttribute("data-blocked");
-        blockedStatus.textContent = "";
+        if (blockedStatus.textContent) blockedStatus.textContent = "";
       }, 900);
     },
     /** The downloads button: shown once there was a download; `busy`: one is running. */
