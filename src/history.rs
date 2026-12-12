@@ -129,6 +129,10 @@ fn clean(v: Visit, now: u64) -> Option<Visit> {
 /// final sigma included. The cost: "ı" and "i" no longer tell words apart
 /// ("kır" also finds "kir"), which a search can live with.
 pub fn search_fold(text: &str) -> String {
+    // Most addresses and titles: no "İ", "ı" or combining dot to look for.
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     let lower = text.to_lowercase();
     let mut out = String::with_capacity(lower.len());
     for c in lower.chars() {
@@ -1384,6 +1388,39 @@ mod tests {
         let (rows, total) = h.list("ISTANBUL");
         assert_eq!(total, 2);
         assert!(rows.iter().all(|r| r.u != "https://c.example/"));
+    }
+
+    #[test]
+    fn a_title_changed_later_is_folded_too() {
+        let now = 1_000_000_000;
+        let found =
+            |h: &History, q| urls(&rank(q, &[&h.index], now, 8)).into_iter().map(String::from).collect::<Vec<_>>();
+        let mut h = History {
+            index: Index::build(&[
+                visit("https://a.example/", "Loading", now),
+                visit("https://b.example/", "Loading", now),
+                visit("https://c.example/", "Loading", now),
+            ]),
+            ..History::default()
+        };
+        assert!(found(&h, "istanbul").is_empty());
+        // A later visit to the same address, and a title line, from the file.
+        h.index.add(&visit("https://a.example/", "İstanbul", now));
+        h.index.add(&Visit { k: VISIT_TITLE, ..visit("https://b.example/", "ıSTANBUL", now) });
+        // A title the page reports after its visit was recorded.
+        h.retitle("https://c.example/", "İstanbul hava durumu");
+        let mut all = found(&h, "istanbul");
+        all.sort();
+        assert_eq!(all, ["https://a.example/", "https://b.example/", "https://c.example/"]);
+        assert_eq!(found(&h, "hava"), ["https://c.example/"]);
+        assert!(found(&h, "loading").is_empty(), "the old titles are gone");
+    }
+
+    #[test]
+    fn ascii_takes_the_short_way_to_the_same_fold() {
+        for text in ["Example Domain", "HTTPS://WWW.Example.COM/Index?Q=1", "", "MIXED case 123 !@#"] {
+            assert_eq!(search_fold(text), text.to_lowercase(), "{text:?}");
+        }
     }
 
     #[test]
