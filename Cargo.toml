@@ -34,6 +34,8 @@ miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-a
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
   "Win32_Foundation",
+  # GetUserDefaultUILanguage: the language setting's "same as Windows".
+  "Win32_Globalization",
   "Win32_Graphics_Gdi",
   "Win32_Networking_WinHttp",
   "Win32_Security",

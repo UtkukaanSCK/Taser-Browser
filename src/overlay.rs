@@ -569,8 +569,9 @@ pub fn on_window_unfocused(app: &mut App) {
     }
 }
 
-/// The UI (or overlay) renderer failed: drop the overlay; it is made again
-/// on next use.
+/// The UI (or overlay) renderer failed, or the language changed (the pages
+/// read their text when they load): drop the overlay; it is made again on
+/// next use.
 pub fn on_ui_failed(app: &mut App) {
     dismiss(app);
     let first_show = app.overlay.first_show;

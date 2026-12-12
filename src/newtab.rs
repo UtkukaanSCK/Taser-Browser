@@ -130,11 +130,9 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
          if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip'; \
          if (!main) {{ \
            const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); d.adoptedStyleSheets = [sheet]; \
-           d.documentElement.lang = {lang}; \
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
-           const input = make('input', {{ id: 'xb-q', type: 'search', placeholder: {label}, autocomplete: 'off', spellcheck: false }}); \
-           input.setAttribute('aria-label', {label}); \
+           const input = make('input', {{ id: 'xb-q', type: 'search', autocomplete: 'off', spellcheck: false }}); \
            form.append(input); \
            form.addEventListener('submit', (e) => {{ e.preventDefault(); const t = input.value.trim(); if (!t) return; \
              location.href = /^https?:\\/\\/\\S+$/i.test(t) ? t \
@@ -144,6 +142,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
+         d.documentElement.lang = {lang}; const q = d.getElementById('xb-q'); \
+         q.placeholder = {label}; q.setAttribute('aria-label', {label}); \
          d.getElementById('xb-search').dataset.search = data.search; \
          const list = (id, heading, tiles) => {{ const sec = d.getElementById(id); sec.hidden = !tiles.length; \
            const ul = make('ul', {{}}); \
@@ -235,5 +235,19 @@ mod tests {
         assert!(js.contains(r#""search":"https://duckduckgo.com/?q=","sites":[["https://e.com/\u003c/script>\"","\u003cimg onerror=x>\u2028","e.com"]],"marks":[]"#));
         // Text goes in as text, never as markup.
         assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
+    }
+
+    #[test]
+    fn the_script_sets_the_language_each_time_it_runs() {
+        // A language change runs it again in the blank tabs that are open: the
+        // box's label and the page's language are not only set when the page
+        // is made.
+        crate::i18n::set_current(crate::i18n::Language::Turkish);
+        let js = script("https://duckduckgo.com/?q=", &[], &[]);
+        let made = js.find("d.body.replaceChildren(main)").expect("the page is made");
+        let label = js.find("q.placeholder = \"Arayın veya adres girin\"").expect("the label is set");
+        assert!(label > made, "after the block that makes the page, so a page that is there gets it too");
+        assert!(js.contains("d.documentElement.lang = \"tr\""));
+        assert!(js.contains("\"En çok ziyaret edilenler\"") && js.contains("\"Yer imleri\""));
     }
 }

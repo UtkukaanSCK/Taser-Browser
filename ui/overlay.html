@@ -153,6 +153,15 @@
       </div>
       <p class="set-hint px-1 pt-2">{{settings.appearance.hint}}</p>
     </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.language}}</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="s-language" value="system" class="radio">{{settings.language.system}}</label>
+        <label class="set-row" lang="en"><input type="radio" name="s-language" value="en" class="radio">{{settings.language.en}}</label>
+        <label class="set-row" lang="tr"><input type="radio" name="s-language" value="tr" class="radio">{{settings.language.tr}}</label>
+      </div>
+      <p class="set-hint px-1 pt-2">{{settings.language.hint}}</p>
+    </fieldset>
     <div>
       <h2 class="set-title">{{settings.forms}}</h2>
       <div class="set-card">
