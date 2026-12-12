@@ -22,6 +22,10 @@ const MAX_URI: usize = 2048;
 /// How long a running download may report nothing before it stops counting as
 /// running. WebView2 reports bytes about every 500 ms while they flow.
 const STALL: Duration = Duration::from_secs(30);
+/// How long a running download must have been quiet for a new start with an
+/// earlier attempt's mark to be taken for its retry. A live one reports about
+/// every 500 ms, so a start while it is still talking is not its retry.
+const QUIET: Duration = Duration::from_secs(3);
 
 /// What WebView2 told about one download operation. One user download can be
 /// several operations (see `Downloads`), so every event names its operation
@@ -80,6 +84,11 @@ impl Slot {
         self.standing == Standing::Running && now.saturating_duration_since(self.last) >= STALL
     }
 
+    /// How long it has reported nothing.
+    fn silent_for(&self, now: Instant) -> Duration {
+        now.saturating_duration_since(self.last)
+    }
+
     fn counts_as_running(&self, now: Instant) -> bool {
         self.standing == Standing::Running && !self.stalled(now)
     }
@@ -99,9 +108,9 @@ impl Slot {
 /// same operation.
 ///
 /// Which download a start continues is a guess from the webview and the
-/// address, and it is only made when it is the one candidate (`join`). With
-/// several, the start gets a slot of its own, and the dead operation among
-/// the others is found by the stall rule: a running download that has
+/// address, and it is only made when it is the one candidate, and that one has
+/// gone quiet (`join`). Otherwise the start gets a slot of its own, and the
+/// dead operation among the others is found by the stall rule: a running download that has
 /// reported nothing for `STALL` does not count as running (`Slot::stalled`),
 /// until it reports again. So nothing is ever dropped for good on a guess, and
 /// no ghost keeps the strip "running". The cost: a live download whose server
@@ -146,7 +155,12 @@ impl Downloads {
         match ev {
             Event::Started { op, view, uri, continues } => self.start(op, view, cut(uri), continues, now),
             Event::Progress { op } => {
-                if let Some(slot) = self.slot_mut(op) {
+                // Bytes say something only of a running download: a paused or
+                // stopped one stays so (a stopped one's `last` is when it
+                // stopped).
+                if let Some(slot) = self.slot_mut(op)
+                    && slot.standing == Standing::Running
+                {
                     slot.last = now;
                 }
             }
@@ -166,7 +180,7 @@ impl Downloads {
                     }
                 }
             }
-            Event::Finished { op, ok, file } => self.finish(op, ok, file),
+            Event::Finished { op, ok, file } => self.finish(op, ok, file, now),
         }
         self.refresh(now);
     }
@@ -189,7 +203,7 @@ impl Downloads {
 
     fn start(&mut self, op: u64, view: u64, uri: String, continues: bool, now: Instant) {
         let slot = Slot { op, view, uri, standing: Standing::Running, last: now };
-        match self.join(&slot.uri, slot.view, continues) {
+        match self.join(&slot.uri, slot.view, continues, now) {
             Join::New => {
                 self.started += 1;
                 self.push(slot, now);
@@ -209,39 +223,64 @@ impl Downloads {
     /// Which download a start continues. Only a start with the mark of an
     /// earlier attempt (`continues`) can continue one.
     ///
-    /// A retry belongs to a download of that webview and address that runs
-    /// or is paused (a stalled one included: a connection that hangs and
-    /// then drops is the usual retry): if there is exactly one, it is a retry
-    /// of it. With none, it is a resume of a failure: the latest stopped one.
-    /// With two or more, it is `Join::Apart`, and the dead one among them
-    /// stalls out.
+    /// The candidates are the downloads of that webview and address that
+    /// run or are paused.
+    /// - None: a resume of a failure, which takes over the latest stopped
+    ///   one (none stopped: it is a new download).
+    /// - Two or more: `Join::Apart`; the dead one among them stalls out.
+    /// - One, which is a retry of it only if it can be dead: it is paused
+    ///   (nothing is retried while paused, but a pause keeps no ghost
+    ///   either), or it has reported nothing for `QUIET`. A live operation
+    ///   reports about every 500 ms, so one that did within `QUIET` is not
+    ///   the dead one. The start is then a refused click on the same link
+    ///   (403, 429, 404 start with a reason too), or the resume of a failure
+    ///   while this one runs: taking it over would drop its events for good.
+    ///   With a stopped download around it takes that one (a resume);
+    ///   without, it is `Join::Apart`.
     ///
-    /// Some starts guess wrong, all rare: a link that answers 404 or 500
-    /// starts with a reason too, and a resume of a failure can meet another
-    /// running download of the same address. A guess that takes over a live
-    /// download loses that one's end, and the strip can go idle while it
-    /// still runs; it never stays running for good, since a download with
-    /// nothing to report stalls.
-    fn join(&self, uri: &str, view: u64, continues: bool) -> Join {
+    /// A stalled candidate (30 s without a word) is still a candidate: a
+    /// connection that hangs and then drops is the usual retry. But a stalled
+    /// one can also be a ghost that an `Apart` left behind, and then a later
+    /// resume of an unrelated failure of the same address would take the
+    /// ghost's slot and leave the failure counted for good. So a stopped
+    /// download that stopped after the stalled one last reported wins, and a
+    /// stalled slot is dropped once a later operation of its webview and
+    /// address ends (`finish`).
+    ///
+    /// Unverified: a resume from the flyout may fire `DownloadStarting` on
+    /// the active tab's webview, not the one the download began on. Then it
+    /// joins nothing: `started` goes up by one, the failure stays counted,
+    /// and `active` is still right (the new operation runs, the failed one is
+    /// not running).
+    fn join(&self, uri: &str, view: u64, continues: bool, now: Instant) -> Join {
         if !continues {
             return Join::New;
         }
         let same = |s: &Slot| s.view == view && s.uri == uri;
-        let mut live = (0..self.slots.len()).filter(|&i| {
-            let s = &self.slots[i];
-            same(s) && s.standing != Standing::Stopped
-        });
-        match (live.next(), live.next()) {
-            (Some(_), Some(_)) => Join::Apart,
-            (Some(i), None) => Join::Slot(i),
-            (None, _) => match self.slots.iter().rposition(|s| same(s) && s.standing == Standing::Stopped) {
-                Some(i) => Join::Slot(i),
-                None => Join::New,
-            },
+        let live: Vec<usize> = (0..self.slots.len())
+            .filter(|&i| same(&self.slots[i]) && self.slots[i].standing != Standing::Stopped)
+            .collect();
+        let stopped = (0..self.slots.len())
+            .filter(|&i| same(&self.slots[i]) && self.slots[i].standing == Standing::Stopped)
+            .max_by_key(|&i| self.slots[i].last);
+        match live.as_slice() {
+            [] => stopped.map_or(Join::New, Join::Slot),
+            [i] => {
+                let s = &self.slots[*i];
+                let can_be_dead = s.standing == Standing::Paused || s.silent_for(now) >= QUIET;
+                if !can_be_dead {
+                    return stopped.map_or(Join::Apart, Join::Slot);
+                }
+                match stopped {
+                    Some(j) if s.stalled(now) && self.slots[j].last > s.last => Join::Slot(j),
+                    _ => Join::Slot(*i),
+                }
+            }
+            _ => Join::Apart,
         }
     }
 
-    fn finish(&mut self, op: u64, ok: bool, file: Option<PathBuf>) {
+    fn finish(&mut self, op: u64, ok: bool, file: Option<PathBuf>, now: Instant) {
         // An operation that was taken over, or is not followed, counts
         // nothing. One that stalled counts its end like any other.
         let Some(i) = self.slots.iter().position(|s| s.op == op) else { return };
@@ -249,6 +288,7 @@ impl Downloads {
         if self.slots[i].standing == Standing::Stopped {
             return;
         }
+        let (view, uri) = (self.slots[i].view, self.slots[i].uri.clone());
         if ok {
             self.completed += 1;
             self.last_file = file;
@@ -257,7 +297,13 @@ impl Downloads {
         } else {
             self.failed += 1;
             self.slots[i].standing = Standing::Stopped;
+            // When it stopped: a resume goes to the latest (`join`).
+            self.slots[i].last = now;
         }
+        // A later operation of the same webview and address has ended, so a
+        // stalled earlier one is a ghost: drop it, or a later resume could
+        // take its slot (`join`).
+        self.slots.retain(|s| !(s.view == view && s.uri == uri && s.op < op && s.stalled(now)));
     }
 
     /// Adds a slot, keeping the slots within `MAX_SLOTS`. What goes first is
@@ -462,10 +508,10 @@ mod tests {
         let mut d = Downloads::default();
         ap(&mut d, start(1));
         for op in 2..=6 {
-            ap(&mut d, again(op));
+            at(&mut d, 4 * (op - 1), again(op));
             assert_eq!(counts(&d), (1, 1, 0, 0), "after the start of operation {op}");
         }
-        ap(&mut d, finished(6, true));
+        at(&mut d, 25, finished(6, true));
         assert_eq!(counts(&d), (1, 0, 1, 0));
     }
 
@@ -474,9 +520,9 @@ mod tests {
         let mut d = Downloads::default();
         ap(&mut d, start(1));
         for op in 2..=6 {
-            ap(&mut d, again(op));
+            at(&mut d, 4 * (op - 1), again(op));
         }
-        ap(&mut d, finished(6, false));
+        at(&mut d, 25, finished(6, false));
         assert_eq!(counts(&d), (1, 0, 0, 1));
     }
 
@@ -484,7 +530,7 @@ mod tests {
     fn an_operation_that_was_taken_over_cannot_count_again() {
         let mut d = Downloads::default();
         ap(&mut d, start(1));
-        ap(&mut d, again(2));
+        at(&mut d, 4, again(2));
         ap(&mut d, Event::Paused { op: 1 });
         ap(&mut d, Event::Resumed { op: 1 });
         ap(&mut d, finished(1, false));
@@ -574,9 +620,9 @@ mod tests {
         ap(&mut d, start(1));
         ap(&mut d, finished(1, false));
         ap(&mut d, start(2));
-        ap(&mut d, again(3));
+        at(&mut d, 4, again(3));
         assert_eq!(counts(&d), (2, 1, 0, 1), "operation 3 took over 2, and 1 stays failed");
-        ap(&mut d, finished(3, true));
+        at(&mut d, 5, finished(3, true));
         assert_eq!(counts(&d), (2, 0, 1, 1));
     }
 
@@ -741,12 +787,12 @@ mod tests {
     fn a_retry_and_a_resume_of_a_failure_count_at_once_without_a_wait() {
         let mut d = Downloads::default();
         ap(&mut d, start(1));
-        at(&mut d, 1, again(2));
-        assert_eq!(running_at(&mut d, 1), 1);
-        at(&mut d, 2, finished(2, false));
-        assert_eq!(running_at(&mut d, 2), 0);
-        at(&mut d, 3, again(3));
-        assert_eq!(running_at(&mut d, 3), 1);
+        at(&mut d, 4, again(2));
+        assert_eq!(running_at(&mut d, 4), 1);
+        at(&mut d, 5, finished(2, false));
+        assert_eq!(running_at(&mut d, 5), 0);
+        at(&mut d, 6, again(3));
+        assert_eq!(running_at(&mut d, 6), 1);
         assert_eq!(counts(&d), (1, 1, 0, 0));
     }
 
@@ -780,5 +826,123 @@ mod tests {
         at(&mut d, 14, Event::Resumed { op: 1 });
         assert_eq!(d.due(t(15)), Some(t(44)));
         assert_eq!(d.due(t(50)), None, "it stalled: nothing to wake up for");
+    }
+
+    #[test]
+    fn a_refused_start_does_not_take_over_a_download_that_is_talking() {
+        // A downloads U. The user clicks U again; the server refuses, and the
+        // start carries a reason.
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 10, Event::Progress { op: 1 });
+        at(&mut d, 11, again(2));
+        at(&mut d, 11, finished(2, false));
+        assert_eq!(counts(&d), (1, 1, 0, 1), "A still runs, and the refusal is a failure");
+        at(&mut d, 12, Event::Progress { op: 1 });
+        at(&mut d, 20, finished(1, true));
+        assert_eq!(counts(&d), (1, 0, 1, 1), "A's end was not lost");
+    }
+
+    #[test]
+    fn a_resume_of_a_failure_does_not_take_over_a_live_download_of_the_same_address() {
+        // F (op 1) failed; G (op 2) of the same address runs; F is resumed.
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 1, finished(1, false));
+        at(&mut d, 1, start(2));
+        at(&mut d, 5, Event::Progress { op: 2 });
+        at(&mut d, 6, again(3));
+        assert_eq!(counts(&d), (2, 2, 0, 0), "both run, and F is no failure now");
+        at(&mut d, 7, Event::Progress { op: 2 });
+        at(&mut d, 8, finished(2, true));
+        at(&mut d, 9, finished(3, true));
+        assert_eq!(counts(&d), (2, 0, 2, 0));
+    }
+
+    #[test]
+    fn a_start_that_follows_a_quiet_download_is_its_retry() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 2, again(2));
+        assert_eq!(d.slots.len(), 2, "2 s is not quiet: it is no retry");
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 3, again(2));
+        assert_eq!(d.slots.len(), 1, "3 s is: a retry takes over");
+    }
+
+    #[test]
+    fn a_stalled_ghost_is_dropped_when_a_later_operation_ends_and_a_resume_finds_the_failure() {
+        // A and B (ops 1 and 2) download U; 3 is a retry of one of them, and
+        // nothing says which, so 1 is left a ghost.
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start(2));
+        at(&mut d, 1, again(3));
+        for s in (10..100).step_by(10) {
+            at(&mut d, s, Event::Progress { op: 2 });
+            at(&mut d, s, Event::Progress { op: 3 });
+        }
+        at(&mut d, 100, finished(3, true));
+        assert_eq!(d.slots.len(), 1, "the ghost went with the end of a later operation; op 2 is live");
+        at(&mut d, 100, finished(2, true));
+        assert!(d.slots.is_empty());
+        // An unrelated failure of the same address, then its resume.
+        at(&mut d, 110, start(4));
+        at(&mut d, 111, finished(4, false));
+        assert_eq!(counts(&d), (3, 0, 2, 1));
+        at(&mut d, 120, again(5));
+        assert_eq!(counts(&d), (3, 1, 2, 0), "the failure was resumed, not left counted");
+        at(&mut d, 121, finished(5, true));
+        assert_eq!(counts(&d), (3, 0, 3, 0));
+    }
+
+    #[test]
+    fn a_ghost_that_has_not_been_dropped_does_not_take_a_later_resume() {
+        // The ghost (op 1) reported at 0; F (op 4) failed at 20, and was
+        // resumed at 40, with the ghost stalled since 30.
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start(2));
+        at(&mut d, 1, again(3));
+        at(&mut d, 2, finished(3, true));
+        at(&mut d, 2, finished(2, true));
+        at(&mut d, 10, start(4));
+        at(&mut d, 20, finished(4, false));
+        assert_eq!(counts(&d), (3, 1, 2, 1), "the ghost still counts at 20 s");
+        at(&mut d, 40, again(5));
+        assert_eq!(counts(&d), (3, 1, 2, 0), "F runs again, the ghost is stalled");
+        assert_eq!(d.slots.len(), 2);
+        at(&mut d, 41, finished(5, true));
+        assert_eq!(counts(&d), (3, 0, 3, 0));
+        assert!(d.slots.is_empty(), "the ghost went with F's end");
+    }
+
+    #[test]
+    fn a_stalled_download_is_the_retry_when_it_is_the_later_one() {
+        // The same, but the failure is the older: the ghost-or-hang is later.
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 1, finished(1, false));
+        at(&mut d, 2, start(2));
+        at(&mut d, 40, again(3));
+        assert_eq!(counts(&d), (2, 1, 0, 1), "the hung download's retry takes over; F stays failed");
+    }
+
+    #[test]
+    fn bytes_for_a_paused_or_a_stopped_download_change_nothing() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start_on(2, VIEW, OTHER, false));
+        at(&mut d, 1, Event::Paused { op: 1 });
+        at(&mut d, 1, finished(2, false));
+        at(&mut d, 5, Event::Progress { op: 1 });
+        at(&mut d, 5, Event::Progress { op: 2 });
+        assert_eq!(running_at(&mut d, 5), 0);
+        assert_eq!(counts(&d), (2, 0, 0, 1));
+        // The stopped one's time is when it stopped, not when bytes came.
+        assert_eq!(d.slots.iter().find(|s| s.op == 2).map(|s| s.last), Some(base() + Duration::from_secs(1)));
+        at(&mut d, 6, Event::Resumed { op: 1 });
+        assert_eq!(running_at(&mut d, 6), 1);
     }
 }

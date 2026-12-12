@@ -15,6 +15,7 @@ mod imp {
     use crate::downloads::Event;
     use std::cell::Cell;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::{Duration, Instant};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::Win32::Foundation::POINT;
@@ -130,6 +131,15 @@ mod imp {
     static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
     static NEXT_OP: AtomicU64 = AtomicU64::new(1);
 
+    /// The least time between two `Event::Progress` of one operation.
+    const PROGRESS_EVERY: Duration = Duration::from_secs(1);
+
+    /// Whether a bytes event at `now` is passed on, given when the last one
+    /// was (none yet: the first always is).
+    fn progress_due(last_sent: Option<Instant>, now: Instant) -> bool {
+        last_sent.is_none_or(|t| now.saturating_duration_since(t) >= PROGRESS_EVERY)
+    }
+
     pub fn attach_downloads(view: &WebView, proxy: &Proxy) -> windows::core::Result<()> {
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
@@ -196,15 +206,23 @@ mod imp {
                             })),
                             &mut t,
                         )?;
-                        // Bytes arrive about every 500 ms while they flow. A
+                        // Bytes arrive about every 500 ms while they flow, and
+                        // the stall rule (`downloads::Downloads`) works in 30
+                        // s, so at most one in `PROGRESS_EVERY` is passed on:
+                        // many downloads would wake the loop for nothing. A
                         // running download that sends none for a while stops
-                        // counting as running (`downloads::Downloads`), so a
-                        // failed registration costs a download that shows as
-                        // not running, and nothing else.
+                        // counting as running, so a failed registration costs
+                        // a download that shows as not running, and nothing
+                        // else.
+                        let last_sent = Cell::new(None::<Instant>);
                         let mut bt = 0i64;
                         let _ = op.add_BytesReceivedChanged(
                             &BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
-                                let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
+                                let now = Instant::now();
+                                if progress_due(last_sent.get(), now) {
+                                    last_sent.set(Some(now));
+                                    let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
+                                }
                                 Ok(())
                             })),
                             &mut bt,
@@ -332,6 +350,16 @@ mod imp {
             assert!(!continues_earlier(NONE), "a download the user began");
             assert!(continues_earlier(NETWORK), "a retry");
             assert!(continues_earlier(CANCELED), "any reason is a mark");
+        }
+
+        #[test]
+        fn bytes_events_are_passed_on_at_most_once_a_second() {
+            let t0 = Instant::now();
+            let at = |ms| t0 + Duration::from_millis(ms);
+            assert!(progress_due(None, at(0)), "the first one");
+            assert!(!progress_due(Some(at(0)), at(500)));
+            assert!(!progress_due(Some(at(0)), at(999)));
+            assert!(progress_due(Some(at(0)), at(1000)));
         }
 
         #[test]
