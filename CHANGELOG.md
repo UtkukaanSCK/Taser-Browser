@@ -5,6 +5,13 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- The build settings cover Windows on ARM (`aarch64-pc-windows-msvc`): the C
+  runtime goes into the exes there too, and the licence and advisory checks
+  and `THIRD-PARTY-NOTICES.txt` cover the ARM64 dependencies. No ARM64 build
+  is released yet.
+
 ### Fixed
 
 - Pausing a download in WebView2's downloads flyout no longer counts it as
