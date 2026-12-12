@@ -663,8 +663,10 @@ mod tests {
     #[test]
     fn a_table_that_is_english_in_disguise_is_found() {
         // Texts a translation may keep as they are: names, a version, a number
-        // word that is the same in both, and each language's own name.
-        const SAME: &[&str] = &["settings.language.en", "settings.language.tr", "settings.version"];
+        // word that is the same in both, a template of nothing but its places, and
+        // each language's own name.
+        const SAME: &[&str] =
+            &["settings.language.en", "settings.language.tr", "settings.version", "extensions.switch"];
         let en = table(Language::DEFAULT);
         for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
             let mut same: Vec<&str> = table(lang)

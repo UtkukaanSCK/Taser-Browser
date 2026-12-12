@@ -42,6 +42,8 @@
 
   /** "none", "suggest", "history" or "launch". */
   let mode = "none";
+  /** The history list's generation (Rust ignores picks naming another one). */
+  let gen = 0;
   /** The command the confirm row's "Delete" sends. */
   let confirming = null;
 
@@ -111,10 +113,13 @@
     $("h-no").focus();
   }
 
+  const openers = () => [...list.querySelectorAll("button[data-open]")];
+
   function historyRow(it, gen, i) {
     const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
     const open = el("button", "flex min-w-0 flex-1 items-center gap-3 py-1.5 pl-4 text-left focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent");
     open.type = "button";
+    open.setAttribute("data-open", "");
     const url = str(it && it.u);
     const title = str(it && it.t);
     open.title = url;
@@ -128,18 +133,22 @@
     const del = el("button", "row-btn", "×");
     del.type = "button";
     del.title = xbT("history.row-delete.tip");
-    del.setAttribute("aria-label", xbT("history.row-delete", { name: title || url }));
+    const name = title || url;
+    del.setAttribute("aria-label", xbT("history.row-delete", { name }));
     del.addEventListener("click", () => {
       if (del.hasAttribute("data-armed")) {
         send(`ov-delete:${gen}:${i}`);
       } else {
         del.setAttribute("data-armed", "");
         del.textContent = xbT("common.delete-armed");
+        // The name says what the visible "Delete?" asks, and for which row.
+        del.setAttribute("aria-label", xbT("common.delete-armed-label", { name }));
       }
     });
     del.addEventListener("blur", () => {
       del.removeAttribute("data-armed");
       del.textContent = "×";
+      del.setAttribute("aria-label", xbT("history.row-delete", { name }));
     });
     row.append(open, del);
     return row;
@@ -151,7 +160,7 @@
     hideQuestion();
     suggestList.hidden = true;
     panel.hidden = false;
-    const gen = num(data && data.serial);
+    gen = num(data && data.serial);
     const items = Array.isArray(data && data.items) ? data.items : [];
     const total = num(data && data.total);
     const filter = str(data && data.filter);
@@ -160,13 +169,27 @@
       hideConfirm();
       status.textContent = "";
     }
+    // Where the focus was, in rows: a deleted row takes its button with it.
+    const had = keep ? [...list.children].indexOf(document.activeElement && document.activeElement.closest("li")) : -1;
     list.replaceChildren(...items.map((it, i) => historyRow(it, gen, i)));
     list.hidden = items.length === 0;
     empty.hidden = items.length > 0;
-    empty.textContent = filter ? xbT("history.empty-filtered") : xbT("history.empty");
+    // The two lines are a live region: set only when they change, so a
+    // redraw is not read out again.
+    say(empty, filter ? xbT("history.empty-filtered") : xbT("history.empty"));
     more.hidden = total <= items.length;
-    more.textContent = xbT("history.more", { shown: items.length, total });
-    if (!keep) search.focus();
+    say(more, xbT("history.more", { shown: items.length, total }));
+    if (!keep) {
+      search.focus();
+    } else if (!document.activeElement || document.activeElement === document.body) {
+      // The row it was on is gone: the one now in its place, else the search.
+      const rows = openers();
+      (rows[Math.min(had, rows.length - 1)] || search).focus();
+    }
+  }
+
+  function say(node, text) {
+    if (node.textContent !== text) node.textContent = text;
   }
 
   function hideQuestion() {
@@ -276,6 +299,35 @@
     search.focus();
   });
 
+  // The list by keys, as the bookmarks' (bookmarks.js): ↓ from the search to
+  // the first row, ↑/↓ between rows, Enter in the search opens the first.
+  search.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (openers().length) send(`ov-open:${gen}:0`);
+    } else if (e.key === "ArrowDown") {
+      const first = openers()[0];
+      if (first) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  list.addEventListener("keydown", (e) => {
+    const t = e.target;
+    if (e.isComposing || !(t instanceof HTMLButtonElement) || !t.hasAttribute("data-open")) return;
+    const all = openers();
+    const at = all.indexOf(t);
+    if (e.key === "ArrowDown" && at + 1 < all.length) {
+      e.preventDefault();
+      all[at + 1].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      (at > 0 ? all[at - 1] : search).focus();
+    }
+  });
+
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.isComposing) return;
     e.preventDefault();
@@ -309,6 +361,58 @@
   document.addEventListener("mousedown", (e) => {
     if (e.button === 1) e.preventDefault();
   });
+
+  // Tab inside a panel wraps instead of leaving it: leaving by Tab would
+  // blur the window, which closes the page. Only the step that would leave is
+  // taken over; everywhere else Tab goes where the browser sends it.
+  const TRAPPED = ["history", "bm-edit", "bm-list", "settings", "extensions", "site"].map($);
+  const TAB_STOPS = "a[href], button, input, select, textarea, [tabindex]";
+  const stops = (panel) =>
+    [...panel.querySelectorAll(TAB_STOPS)].filter((e) => {
+      if (e.disabled || e.tabIndex < 0 || e.getClientRects().length === 0) return false;
+      if (e.type !== "radio" || e.checked) return true;
+      // A radio group is one stop: its checked button, else its first.
+      const group = [...panel.querySelectorAll(`input[type="radio"][name="${CSS.escape(e.name)}"]`)];
+      return !group.some((r) => r.checked) && group[0] === e;
+    });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || e.ctrlKey || e.altKey || e.metaKey || e.isComposing || e.defaultPrevented) return;
+    const panel = TRAPPED.find((p) => p && !p.hidden);
+    const at = document.activeElement;
+    if (!panel || !at || !panel.contains(at)) return;
+    const all = stops(panel);
+    if (!all.length) return;
+    // The stops after (or before) where the focus is: it may be on a row or a
+    // title that is not a stop itself.
+    const after = (s) => s !== at && (at.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const before = (s) => s !== at && (at.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+    if (e.shiftKey ? !all.some(before) : !all.some(after)) {
+      e.preventDefault();
+      (e.shiftKey ? all.at(-1) : all[0]).focus();
+    }
+  });
+
+  // The page's title is the panel on show (the window's name for a screen
+  // reader), from the panel's own heading or label; none is up: it is left as
+  // the page has it.
+  const baseTitle = document.title;
+  const panels = [...document.querySelectorAll("body > [aria-labelledby], body > [aria-label]")];
+  const nameOf = (p) => {
+    const ref = p.getAttribute("aria-labelledby");
+    const text = ref ? (document.getElementById(ref.split(" ")[0]) || {}).textContent : p.getAttribute("aria-label");
+    return (text || "").trim();
+  };
+  function retitle() {
+    const up = panels.find((p) => !p.hidden && nameOf(p));
+    const title = up ? nameOf(up) : baseTitle;
+    if (document.title !== title) document.title = title;
+  }
+  const titles = new MutationObserver(retitle);
+  titles.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  for (const p of panels) {
+    const head = p.hasAttribute("aria-labelledby") && document.getElementById(p.getAttribute("aria-labelledby").split(" ")[0]);
+    if (head) titles.observe(head, { subtree: true, childList: true, characterData: true });
+  }
 
   window.xbo = Object.freeze({ suggest, select, history, launch, launchGuard, launchFailed, clear, cleared });
   send("ov-ready");

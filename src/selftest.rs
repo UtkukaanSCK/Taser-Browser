@@ -8124,7 +8124,7 @@ fn run(app: &mut App, n: u32) {
                         && field(&r, "text").contains("Version 1.1")
                         && field(&r, "on") == "true"
                         && field(&r, "role") == "switch"
-                        && field(&r, "label") == "XB Selftest enabled"
+                        && field(&r, "label") == "On: XB Selftest"
                         && field(&r, "options") == "true"
                         && field(&r, "busy") == "false"
                         && field(&r, "focus") == "switch"

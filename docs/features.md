@@ -134,6 +134,10 @@ WebView2's cookies and all site data (local storage, IndexedDB, cache
 storage, service workers…), its disk cache and its own browsing history.
 Saved passwords, autofill and the download list are kept. Both also forget
 the recently closed tabs (Ctrl+Shift+T), and both ask for confirmation first.
+In the list, ↓ from the search box goes to the first row and ↑/↓ move between
+rows (↑ from the first goes back to the search box); Enter in the search box
+opens the first row. After a row is deleted the focus goes to the row that took
+its place.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
