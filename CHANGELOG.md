@@ -5,6 +5,16 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- Taser speaks Turkish. "Language" in the settings picks Same as Windows
+  (the default: Turkish when Windows is shown in Turkish, English
+  otherwise), English or Türkçe, and the choice applies at once: the strip,
+  the menus, the settings, the error pages, the new tab page, the file
+  dialogs and the messages change language without a restart. Product names,
+  log lines and Setup stay as they are; an error page already open changes
+  when you reload it.
+
 ### Changed
 
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and

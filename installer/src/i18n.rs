@@ -1,13 +1,14 @@
 //! The text Setup shows: one table per language, English the default. This is
-//! a small copy of Taser's `src/i18n.rs` (same table format, same `{name}`
-//! places, same `{{key}}` page syntax), kept apart so the two crates share no
-//! code; the key tests below mirror the browser's.
+//! a small copy of Taser's `src/i18n.rs` (same table format, `{name}` places,
+//! `{{key}}` page syntax, English fallback and page script; it leaves out the
+//! plural form, and the language in use is not switchable), kept apart so the
+//! two crates share no code. The tests below mirror the browser's.
 //!
 //! A table is a flat JSON object of `key -> text` (`src/i18n/<language>.json`,
 //! embedded with `include_str!`). Keys are lower-case words joined by `.` and
 //! `-`, named for what the text is, never for its English wording. English is
-//! complete; another language may leave a key out and gets the English text
-//! for it.
+//! complete; another language gets the English text for a key it leaves out,
+//! but a table Setup ships holds every key (a unit test says so).
 //!
 //! - Rust code asks with [`t`] or [`tf`]: the message boxes, the window title,
 //!   and the few texts Setup writes into the system (the shortcut's tooltip,
@@ -58,20 +59,21 @@ impl Language {
 /// The language in use: the one place that chooses. English until a second
 /// table exists.
 ///
-/// Setup has no settings of its own and runs before (or after) Taser, so a
-/// later second language would be chosen, in this order, from
-/// 1. the `language` value of an existing profile's `settings.json`, when it
-///    names a language with a table here (an update or an uninstall then
-///    speaks the language the user chose in Taser; `choices.rs` already reads
-///    that file leniently and size-capped, and the lookup would only ask it
-///    for that one key);
-/// 2. else the user's Windows display language (`GetUserPreferredUILanguages`),
-///    matched to a table by its primary subtag;
+/// Taser has a `language` setting now (`settings::LanguageChoice`: `system`,
+/// `en` or `tr` in `settings.json`), but Setup does not read it yet, so this
+/// is English whatever the setting says. Setup has no settings of its own, so
+/// once it has a second table it should choose, in this order:
+/// 1. the `language` value of an existing profile's `settings.json` when it is
+///    `en` or `tr` (an update or an uninstall then speaks the language the
+///    user chose in Taser; `choices.rs` already reads that file leniently and
+///    size-capped, and the lookup would ask it for that one key);
+/// 2. else (`system`, no file, an unreadable file or an unknown value) the
+///    Windows display language, as Taser does for `system`:
+///    `GetUserDefaultUILanguage`, matched to a table by its primary language;
 /// 3. else [`Language::DEFAULT`].
 ///
 /// The answer must stay the same for the whole run, so a wizard never changes
-/// language halfway. None of this is built yet: the first second table brings
-/// it, and the browser's `language` setting has to exist first.
+/// language halfway.
 pub fn current() -> Language {
     Language::DEFAULT
 }
@@ -331,6 +333,35 @@ mod tests {
     }
 
     #[test]
+    fn every_language_has_every_english_key() {
+        // A table may leave a key out and fall back to English, but the ones we
+        // ship do not: a missing text is a text nobody translated.
+        let en = table(Language::DEFAULT);
+        for &lang in Language::ALL {
+            let mut missing: Vec<&String> = en.keys().filter(|k| !table(lang).contains_key(*k)).collect();
+            missing.sort();
+            assert_eq!(missing, Vec::<&String>::new(), "{lang:?} lacks these English keys");
+        }
+    }
+
+    #[test]
+    fn a_table_that_is_english_in_disguise_is_found() {
+        // Texts a translation may keep as they are (a name that is the same in
+        // both languages); none yet.
+        const SAME: &[&str] = &[];
+        let en = table(Language::DEFAULT);
+        for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
+            let mut same: Vec<&str> = table(lang)
+                .iter()
+                .filter(|(k, v)| en.get(*k) == Some(*v) && !SAME.contains(&k.as_str()))
+                .map(|(k, _)| k.as_str())
+                .collect();
+            same.sort_unstable();
+            assert_eq!(same, Vec::<&str>::new(), "{lang:?}: left in English (or add to SAME)");
+        }
+    }
+
+    #[test]
     fn a_missing_key_falls_back_to_english() {
         let en = table_of(&[("a", "English a"), ("b", "English b")]);
         let other = table_of(&[("a", "Other a")]);
@@ -464,8 +495,24 @@ mod tests {
         out
     }
 
-    /// The text of every source that may name a key (comments blanked out),
-    /// with this file left out: its tests quote keys that exist on purpose
+    /// `text` of a Rust source up to its unit tests (`#[cfg(test)] mod tests`,
+    /// last in every file), so a key quoted only by a test cannot make a dead
+    /// text look used. Other sources are returned whole.
+    fn without_tests(text: &str) -> &str {
+        let mut at = 0;
+        while let Some(found) = text[at..].find("#[cfg(test)]") {
+            let start = at + found;
+            let after = text[start + "#[cfg(test)]".len()..].trim_start();
+            if after.starts_with("mod tests") {
+                return &text[..start];
+            }
+            at = start + 1;
+        }
+        text
+    }
+
+    /// The text of every source that may name a key (comments blanked out, Rust
+    /// without its unit tests), with this file left out: its tests quote keys that exist on purpose
     /// (or do not).
     fn sources() -> Vec<(String, String)> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -480,7 +527,7 @@ mod tests {
                 let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
                 let name = p.strip_prefix(root).unwrap_or(&p).display().to_string();
                 let text = without_comments(&name, &text);
-                (name, text)
+                (name, without_tests(&text).to_string())
             })
             .collect()
     }
@@ -558,6 +605,9 @@ mod tests {
 
     #[test]
     fn the_key_finders_see_calls_and_tables() {
+        let src = "fn a() { i18n::t(\"app.title\"); }\n#[cfg(test)]\nmod tests { fn b() { i18n::t(\"app.no\"); } }";
+        assert_eq!(without_tests(src), "fn a() { i18n::t(\"app.title\"); }\n");
+        assert_eq!(without_tests("#[cfg(test)]\nmod res;\nfn c() {}"), "#[cfg(test)]\nmod res;\nfn c() {}");
         let en: BTreeSet<&str> = ["note", "app"].into();
         let rs = without_comments(
             "a.rs",
