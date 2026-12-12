@@ -356,13 +356,24 @@ fn valid_home(home: &str) -> bool {
     home.is_empty() || home_address(home).as_deref() == Some(home)
 }
 
-/// A download folder worth passing to WebView2: absolute, plain text, and not
-/// a folder whose files Windows runs at sign-in.
+/// A download folder as it is kept and handed to WebView2: `/` written as
+/// `\`. Windows takes either in a path, but `SetDefaultDownloadFolderPath`
+/// accepts `C:/x` and then every download fails. Call it before `valid_dir`.
+/// The length stays the same, and a leading `//` becomes `\\`, which
+/// `valid_dir` still refuses as UNC.
+fn normalize_dir(dir: &str) -> String {
+    dir.replace('/', "\\")
+}
+
+/// A download folder worth passing to WebView2: absolute, plain text, written
+/// with `\` only (see `normalize_dir`), and not a folder whose files Windows
+/// runs at sign-in.
 fn valid_dir(dir: &str) -> bool {
     // No UNC or device paths: `is_dir()` on an unreachable host stalls the UI
     // thread and sends NTLM credentials.
     !dir.is_empty()
         && dir.chars().count() <= MAX_DIR
+        && !dir.contains('/')
         && !dir.chars().any(char::is_control)
         && !dir.starts_with(['/', '\\'])
         && Path::new(dir).is_absolute()
@@ -439,6 +450,8 @@ impl Stored for Settings {
     const MAX_BYTES: u64 = 64 * 1024;
 
     fn sanitize(&mut self) {
+        // A profile written with `C:/x` reads as `C:\x` and is saved so.
+        self.download_dir = normalize_dir(&self.download_dir);
         if !valid_dir(&self.download_dir) {
             self.download_dir.clear();
         }
@@ -916,12 +929,12 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
             apply_autofill(app);
         }
         SettingsCmd::Folder(dir) => {
-            let dir = dir.trim();
+            let dir = normalize_dir(dir.trim());
             if dir.is_empty() {
                 app.settings.value.download_dir.clear();
                 status = "folder-reset";
-            } else if valid_dir(dir) && Path::new(dir).is_dir() {
-                app.settings.value.download_dir = dir.to_string();
+            } else if valid_dir(&dir) && Path::new(&dir).is_dir() {
+                app.settings.value.download_dir = dir;
                 status = "folder-ok";
             } else {
                 status = "folder-bad";
@@ -1040,6 +1053,37 @@ mod tests {
     }
 
     #[test]
+    fn forward_slashes_in_a_download_folder_are_written_as_backslashes() {
+        assert_eq!(normalize_dir("C:/Users/x/Downloads"), r"C:\Users\x\Downloads");
+        assert_eq!(normalize_dir(r"C:\Users/x\Downloads/"), r"C:\Users\x\Downloads\");
+        assert_eq!(normalize_dir(r"C:\x"), r"C:\x", "a clean path stays as it is");
+        assert_eq!(normalize_dir("//server/share"), r"\\server\share");
+        for (typed, kept) in [
+            ("C:/x", r"C:\x"),
+            ("C:/Users/x/Downloads", r"C:\Users\x\Downloads"),
+            (r"C:\Users/x\Downloads", r"C:\Users\x\Downloads"),
+            ("D:/", r"D:\"),
+        ] {
+            let dir = normalize_dir(typed);
+            assert_eq!(dir, kept);
+            assert!(valid_dir(&dir), "{typed}");
+            assert_eq!(valid_dir(typed), !typed.contains('/'), "{typed}: only the backslash form is kept");
+        }
+        // Normalising does not make a refused folder valid.
+        for bad in
+            ["//server/share", "///server/share", "//?/C:/x", "C:x/y", "relative/dir", "/rooted", "./x", "C:/a\u{7}b"]
+        {
+            assert!(!valid_dir(&normalize_dir(bad)), "{bad}");
+        }
+        let mut s = Settings { download_dir: "C:/Users/x/Downloads".into(), ..Settings::default() };
+        s.sanitize();
+        assert_eq!(s.download_dir, r"C:\Users\x\Downloads", "read as the backslash form, not dropped");
+        let mut s = Settings { download_dir: "//server/share".into(), ..Settings::default() };
+        s.sanitize();
+        assert_eq!(s.download_dir, "", "UNC stays refused");
+    }
+
+    #[test]
     fn a_folder_is_inside_another_by_windows_rules() {
         let root = r"C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup";
         for dir in [
@@ -1130,6 +1174,12 @@ mod tests {
             r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
+        // A forward-slash folder is not hostile: it reads as its backslash form
+        // and is saved so. A UNC one in forward slashes is dropped.
+        let s = read(r#"{"download_dir":"C:/Users/x/Downloads"}"#);
+        assert_eq!(s.download_dir, r"C:\Users\x\Downloads");
+        assert!(serde_json::to_string(&s).unwrap().contains(r#""download_dir":"C:\\Users\\x\\Downloads""#));
+        assert_eq!(read(r#"{"download_dir":"//server/share"}"#).download_dir, "");
         for bad in ["0", r#""false""#, "null", "[]", "{}"] {
             let s = read(&format!(r#"{{"updates":{bad},"engine":"bing"}}"#));
             assert!(s.update_check && s.engine == Engine::Bing, "{bad}: only a boolean turns the check off");
