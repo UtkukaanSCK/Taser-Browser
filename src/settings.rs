@@ -616,11 +616,11 @@ fn apply_tracking(app: &mut App) -> bool {
 fn apply_appearance(app: &mut App) -> bool {
     let a = app.settings.value.appearance;
     set_appearance(a);
-    app.window.set_theme(a.window_theme());
+    app.win().window.set_theme(a.window_theme());
     // The window's own event says so too, but not when the theme it
     // reports stays the same (Dark while Windows is dark, say).
-    app.on_theme(app.window.theme());
-    let mut ok = give_appearance(&app.ui);
+    app.on_theme(app.win().window.theme());
+    let mut ok = give_appearance(&app.win().ui);
     // With no tab open, the next tab gives it.
     if let Some(v) = app.content_view() {
         ok &= give_appearance(v);
@@ -646,7 +646,7 @@ fn set_view_theme(view: &wry::WebView, a: Appearance) -> bool {
 }
 
 fn apply_autofill(app: &App) {
-    for (_, v) in &app.views {
+    for (_, v) in &app.win().views {
         let _ = crate::native::apply_content_settings(v, app.settings.value.autofill);
     }
 }
@@ -655,7 +655,7 @@ fn apply_autofill(app: &App) {
 /// script into or out of every tab (new tabs get them when made).
 fn apply_privacy(app: &App) {
     set_privacy(&app.settings.value);
-    for (id, v) in &app.views {
+    for (id, v) in &app.win().views {
         let _ = crate::native::apply_gpc(v, *id, app.settings.value.gpc);
     }
 }
@@ -754,7 +754,7 @@ pub fn open(app: &mut App) {
 fn open_with(app: &mut App, status: &str) {
     // (Hands over, never hides: the menu already did, and hide-then-show blurs the page.)
     overlay::hand_over(app);
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     render(app, false, status);
@@ -767,7 +767,7 @@ fn open_with(app: &mut App, status: &str) {
 /// still the window in front; else it stays closed. False if the page did
 /// not open, for either reason.
 pub fn on_ui_loaded(app: &mut App) -> bool {
-    if !std::mem::take(&mut app.settings.reopen) || app.overlay.mode != Mode::Hidden || !app.in_front() {
+    if !std::mem::take(&mut app.settings.reopen) || app.win().overlay.mode != Mode::Hidden || !app.in_front() {
         return false;
     }
     open_with(app, "language-ok");
@@ -873,7 +873,7 @@ fn reload_for_language(app: &mut App) {
 
 pub fn on_command(app: &mut App, cmd: SettingsCmd) {
     // Only while the settings page is what the overlay shows.
-    if app.overlay.mode != Mode::Settings {
+    if app.win().overlay.mode != Mode::Settings {
         return;
     }
     let mut status = "";

@@ -317,7 +317,7 @@ pub fn menu_version(app: &App) -> String {
 /// The menu button's dot (on UI ready, after a check, and when the switch
 /// changes).
 pub fn sync_ui(app: &App) {
-    let _ = app.ui.evaluate_script(&format!("xb.update({})", offered(app).is_some()));
+    let _ = app.win().ui.evaluate_script(&format!("xb.update({})", offered(app).is_some()));
 }
 
 /// Where the page goes: under the strip, in the middle.
@@ -333,7 +333,7 @@ pub fn open(app: &mut App) {
     if offered(app).is_none() {
         return close(app);
     }
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     app.update.job.forget_failure();
@@ -355,14 +355,14 @@ fn render(app: &mut App) {
 
 /// Draws the page again if it is up.
 pub(super) fn redraw(app: &mut App) {
-    if app.overlay.mode == Mode::Update {
+    if app.win().overlay.mode == Mode::Update {
         render(app);
     }
 }
 
 pub fn on_command(app: &mut App, cmd: UpdateCmd) {
     // Only the page sends these, and only while it is up.
-    if app.overlay.mode != Mode::Update {
+    if app.win().overlay.mode != Mode::Update {
         return;
     }
     match cmd {
@@ -520,7 +520,7 @@ pub(super) fn on_downloaded(app: &mut App, result: Result<Verified, Failure>) {
     let job = &app.update.job;
     let flag = job.cancel.as_ref().map(|c| c.load(Ordering::Relaxed));
     let got = result.as_ref().map(|_| ()).map_err(|f| *f);
-    let decided = next(got, job.phase, flag, app.quit, app.overlay.mode == Mode::Update);
+    let decided = next(got, job.phase, flag, app.quit, app.win().overlay.mode == Mode::Update);
     let setup = result.ok();
     match decided {
         Next::Stale => {
@@ -571,7 +571,7 @@ fn open_release_page(app: &mut App) {
     let page = app.update.latest.as_ref().map(|r| r.repo.release_page(r.version));
     overlay::close(app);
     let Some(page) = page else { return app.focus_after_switch() };
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     if app.open_tab(&page, Placement::End, true).is_ok()
