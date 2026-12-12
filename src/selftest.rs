@@ -12552,11 +12552,18 @@ fn windows_step(app: &mut App, n: u32) {
                 url.as_deref() == Some("https://example.org/?window-one"),
                 format!("{url:?}"),
             );
-            let width = app.wins.get(third).map_or(0, |w| i64::from(w.placement.width));
+            // The size asked for, as far as the screen is wide: a window saved
+            // wider than the screen opens as wide as the screen.
+            let width = app.wins.get(third).map_or(0, |w| i64::from(w.window.inner_size().width));
+            let screen = app
+                .wins
+                .get(third)
+                .and_then(|w| w.window.current_monitor())
+                .map_or(i64::MAX, |m| i64::from(m.size().width));
             check(
                 "windows-a-saved-window-comes-back-at-its-size",
-                (width - saved_width).abs() <= 16,
-                format!("{width}, saved {saved_width}"),
+                (width - saved_width.min(screen)).abs() <= 16,
+                format!("{width}, saved {saved_width}, screen {screen}"),
             );
             // Closing the third window closes only it; its tab can be reopened.
             app.wins.select(third);
