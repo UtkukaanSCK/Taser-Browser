@@ -23,6 +23,16 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- The overlay pages (History, Bookmarks, Settings, Extensions, the site
+  panel) work better with a screen reader and the keyboard. Each is a named
+  dialog, and the overlay's page title is the name of what is open (these
+  panels, the menus, the suggestions, the questions, the update page). Tab wraps inside a
+  panel instead of leaving it, which closed it. The History list takes ↓, ↑
+  and Enter like the bookmark list. Questions are read with their buttons,
+  an armed "Delete?" button says what it deletes, filtering is announced
+  (no matching entries, "Showing the newest …"), install errors are
+  announced once, an extension's switch is named from the word beside it,
+  and the Settings groups are all headings.
 - A download folder typed with forward slashes, such as
   `C:/Users/me/Downloads`, no longer makes every download fail. The folder
   is kept and applied with backslashes, and a folder already saved with
