@@ -477,8 +477,8 @@ fn ask_remove(app: &mut App, tab: TabId, id: &str) {
 
 /// The strip's button, for the page shown.
 fn on_button(app: &mut App) {
-    let Some(tab) = app.tabs.active() else { return };
-    let Some(id) = app.tabs.get(tab).and_then(|t| cws::detail_id(&t.url)) else { return };
+    let Some(tab) = app.win().tabs.active() else { return };
+    let Some(id) = app.win().tabs.get(tab).and_then(|t| cws::detail_id(&t.url)) else { return };
     let action = if has(app, &id) { Action::Remove } else { Action::Install };
     on_store_button(app, tab, action, &id);
 }
@@ -743,10 +743,10 @@ fn fetched(app: &mut App, result: Result<Fetched, Failure>) {
         // Taser is in the background: then it is left for the next
         // check (Cancelled is not remembered as failed).
         Ok(Fetched { bytes, info, widened: true }) if update => {
-            let over_page = app.overlay.mode == Mode::Extensions;
-            let free = (app.overlay.mode == Mode::Hidden || over_page)
+            let over_page = app.win().overlay.mode == Mode::Extensions;
+            let free = (app.win().overlay.mode == Mode::Hidden || over_page)
                 && crate::popup::extension(app).is_none()
-                && !app.fullscreen.on()
+                && !app.win().fullscreen.on()
                 && app.in_front();
             if !free {
                 return end(app, Err(Failure::Cancelled));
@@ -759,7 +759,7 @@ fn fetched(app: &mut App, result: Result<Fetched, Failure>) {
         }
         Ok(Fetched { bytes, info, .. }) if confirm => {
             job.stage = Stage::Asking { bytes: Some(bytes), info };
-            if app.overlay.mode == Mode::Store {
+            if app.win().overlay.mode == Mode::Store {
                 show(app);
             } else {
                 // The question went away while the package came in.
@@ -786,7 +786,7 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     if let Err(e) = spawned {
         return end(app, Err(Failure::Install(e.to_string())));
     }
-    if app.overlay.mode == Mode::Store {
+    if app.win().overlay.mode == Mode::Store {
         show(app);
     }
 }
@@ -855,7 +855,7 @@ fn job_progress(app: &mut App) {
             match result.or_else(|e| if has(app, &job.id) { Err(e) } else { Ok(String::new()) }) {
                 Ok(_) => {
                     reload_store_tab(app, job.tab, &job.id);
-                    if app.overlay.mode == Mode::Store {
+                    if app.win().overlay.mode == Mode::Store {
                         crate::overlay::dismiss(app);
                     }
                 }
@@ -937,7 +937,7 @@ fn retirable(root: &Path, id: &str, old: &Path, new: &Path) -> bool {
 /// button shows what changed.
 fn reload_store_tab(app: &App, tab: Option<TabId>, id: &str) {
     let Some(tab) = tab else { return };
-    let on_page = app.tabs.get(tab).is_some_and(|t| cws::detail_id(&t.url).as_deref() == Some(id));
+    let on_page = app.win().tabs.get(tab).is_some_and(|t| cws::detail_id(&t.url).as_deref() == Some(id));
     if on_page && let Some(v) = app.view(tab) {
         let _ = v.reload();
     }
@@ -955,7 +955,7 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
     job.cancel.store(true, Ordering::Relaxed);
     match &result {
         Ok(_) => {
-            if app.overlay.mode == Mode::Store {
+            if app.win().overlay.mode == Mode::Store {
                 crate::overlay::dismiss(app);
             }
         }
@@ -966,7 +966,7 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
             // "Close" would leave the page gone, but under the extension's
             // row on the page, which comes back (below). The question goes.
             let shown = !job.over_page && show_error(app, &f.message(), job.spot);
-            if job.over_page && app.overlay.mode == Mode::Store {
+            if job.over_page && app.win().overlay.mode == Mode::Store {
                 crate::overlay::dismiss(app);
             }
             // Else the question is gone: kept for the Extensions page to
@@ -1300,7 +1300,7 @@ fn show(app: &mut App) {
 /// Shows `text` in the question, if it is still on screen. `false`: it was
 /// gone, and nobody saw the error.
 fn show_error(app: &mut App, text: &str, spot: (f64, f64)) -> bool {
-    if app.overlay.mode != Mode::Store {
+    if app.win().overlay.mode != Mode::Store {
         return false;
     }
     let view = View {
@@ -1351,8 +1351,8 @@ pub fn on_switch(app: &mut App) {
         .job
         .as_ref()
         .is_some_and(|j| j.tab.is_some() && matches!(j.stage, Stage::Fetching | Stage::Asking { .. }));
-    if asking && app.tabs.active() != app.webstore.job.as_ref().and_then(|j| j.tab) {
-        if app.overlay.mode == Mode::Store {
+    if asking && app.win().tabs.active() != app.webstore.job.as_ref().and_then(|j| j.tab) {
+        if app.win().overlay.mode == Mode::Store {
             crate::overlay::dismiss(app);
         }
         end(app, Err(Failure::Cancelled));
@@ -1366,7 +1366,7 @@ pub fn on_command(app: &mut App, cmd: StoreCmd) {
         return on_button(app);
     }
     // An answer to a question that is not shown is no answer.
-    if app.overlay.mode != Mode::Store {
+    if app.win().overlay.mode != Mode::Store {
         return;
     }
     let now = Instant::now();
@@ -1421,7 +1421,7 @@ fn yes(app: &mut App, now: Instant) {
 /// appends to its render call: "add", "remove", "busy", or "" off a store
 /// detail page.
 pub fn render_js(app: &App) -> String {
-    let id = app.tabs.active().and_then(|t| app.tabs.get(t)).and_then(|t| cws::detail_id(&t.url));
+    let id = app.win().tabs.active().and_then(|t| app.win().tabs.get(t)).and_then(|t| cws::detail_id(&t.url));
     let state = match id {
         None => "",
         Some(_) if app.webstore.job.is_some() => "busy",

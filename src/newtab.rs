@@ -174,7 +174,7 @@ fn app_script(app: &App) -> String {
 }
 
 fn is_blank(app: &App, id: TabId) -> bool {
-    app.tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK)
+    app.win().tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK)
 }
 
 /// Fills tab `id` with the page if it is blank (its load just completed).
@@ -191,7 +191,7 @@ pub fn fill(app: &App, id: TabId) {
 /// finished loading, the search engine changed).
 pub fn refresh(app: &App) {
     let mut js = None;
-    for id in app.tabs.ids() {
+    for id in app.win().tabs.ids() {
         if !is_blank(app, id) {
             continue;
         }

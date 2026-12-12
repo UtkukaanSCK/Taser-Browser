@@ -646,7 +646,7 @@ impl State {
 }
 
 pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
-    if app.tabs.get(tab).is_none() {
+    if app.win().tabs.get(tab).is_none() {
         return;
     }
     match ev {
@@ -663,7 +663,7 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
         }
         Event::ExternalLaunch { uri, origin, user: true } => {
             // Only the page the user is looking at may ask.
-            if app.tabs.active() == Some(tab) {
+            if app.win().tabs.active() == Some(tab) {
                 if app.policy.launch.request(tab, &uri, &origin, Instant::now()) {
                     show_question(app);
                 } else {
@@ -675,7 +675,7 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
         }
         Event::Store { action, id } => {
             // As for a launch: only the page the user is looking at may ask.
-            if app.tabs.active() == Some(tab) {
+            if app.win().tabs.active() == Some(tab) {
                 crate::webstore::on_store_button(app, tab, action, &id);
             }
             return;
@@ -770,7 +770,7 @@ pub fn on_question_closed(app: &mut App) {
 
 /// Keeps "a request waits" and "the question is shown" the same thing.
 fn sync_question(app: &mut App) {
-    let shown = app.overlay.mode == Mode::Launch;
+    let shown = app.win().overlay.mode == Mode::Launch;
     let asking = app.policy.launch.asking(Instant::now());
     if shown && !asking {
         crate::overlay::dismiss(app);
@@ -783,7 +783,7 @@ fn sync_question(app: &mut App) {
 /// webview).
 pub fn on_command(app: &mut App, cmd: LaunchCmd) {
     // An answer to a question that is not shown is no answer.
-    if app.overlay.mode != Mode::Launch {
+    if app.win().overlay.mode != Mode::Launch {
         return;
     }
     let now = Instant::now();
@@ -800,7 +800,7 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
             // as long.
             return crate::overlay::tell_launch(app, &format!("xbo.launchGuard({})", ANSWER_DELAY.as_millis()));
         }
-        let done = if app.tabs.active() == Some(p.tab) {
+        let done = if app.win().tabs.active() == Some(p.tab) {
             app.policy.launch.confirm(p.tab, &p.uri, now)
         } else {
             Err(Refused::Mismatch)
@@ -819,7 +819,7 @@ pub fn on_command(app: &mut App, cmd: LaunchCmd) {
 /// The indicator's state for the active tab, as the script `App::flush`
 /// appends to its render call. Also forgets tabs that are gone.
 pub fn render_js(app: &mut App) -> String {
-    let tabs = &app.tabs;
+    let tabs = &app.wins.current().tabs;
     let policy = &mut app.policy;
     for list in [&mut policy.crashed, &mut policy.failed] {
         list.retain(|t| tabs.get(*t).is_some());

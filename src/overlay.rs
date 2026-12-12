@@ -259,7 +259,7 @@ pub(crate) fn surface(theme: Theme) -> (u8, u8, u8, u8) {
 }
 
 pub(crate) fn win_size(app: &App) -> LogicalSize<f64> {
-    app.window.inner_size().to_logical(app.window.scale_factor())
+    app.win().window.inner_size().to_logical(app.win().window.scale_factor())
 }
 
 pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
@@ -284,17 +284,17 @@ pub(crate) fn panel_rect(size: LogicalSize<f64>) -> Rect {
 
 /// Makes the overlay webview if there is none. False if it cannot be made.
 fn ensure_view(app: &mut App) -> bool {
-    if app.overlay.view.is_some() {
+    if app.win().overlay.view.is_some() {
         return true;
     }
     let proxy = app.proxy().clone();
     let started = Instant::now();
-    let bg = surface(app.window.theme());
+    let bg = surface(app.win().window.theme());
     let one = rect(0.0, 0.0, 1.0, 1.0);
     #[cfg(windows)]
-    let built = ui::build_overlay(&app.window, &mut app.context, &app.environment, &proxy, one, bg);
+    let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &app.environment, &proxy, one, bg);
     #[cfg(not(windows))]
-    let built = ui::build_overlay(&app.window, &mut app.context, &proxy, one, bg);
+    let built = ui::build_overlay(&app.win().window, &mut app.context, &proxy, one, bg);
     let view = match built {
         Ok(v) => v,
         Err(e) => {
@@ -305,7 +305,7 @@ fn ensure_view(app: &mut App) -> bool {
     // Its renderer is the UI's kind: a failure reloads the UI (and drops it).
     let _ = native::attach_accelerators(&view, &proxy);
     let _ = native::attach_process_failed(&view, None, &proxy);
-    let o = &mut app.overlay;
+    let o = &mut app.win_mut().overlay;
     o.view = Some(view);
     o.ready = false;
     o.built_at = Some(started);
@@ -316,20 +316,20 @@ fn ensure_view(app: &mut App) -> bool {
 type Place = (Option<(i32, i32)>, (u32, u32), u64);
 
 fn place(app: &App) -> Place {
-    let pos = app.window.outer_position().ok().map(|p| (p.x, p.y));
-    let size = app.window.inner_size();
-    (pos, (size.width, size.height), app.window.scale_factor().to_bits())
+    let pos = app.win().window.outer_position().ok().map(|p| (p.x, p.y));
+    let size = app.win().window.inner_size();
+    (pos, (size.width, size.height), app.win().window.scale_factor().to_bits())
 }
 
 /// Draws `js` in the overlay at `bounds` in `mode` (once the page is ready).
 pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
     if !ensure_view(app) {
-        app.overlay.handed = false;
+        app.win_mut().overlay.handed = false;
         return;
     }
-    app.overlay.placed = Some(place(app));
-    let was = app.overlay.mode;
-    app.overlay.mode = mode;
+    app.win_mut().overlay.placed = Some(place(app));
+    let was = app.win().overlay.mode;
+    app.win_mut().overlay.mode = mode;
     if was == Mode::Launch && mode != Mode::Launch {
         // The question is no longer on screen: it is answered "no".
         crate::policy::on_question_closed(app);
@@ -338,21 +338,21 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         // The same for the Web Store question.
         crate::webstore::on_question_closed(app);
     }
-    if !app.overlay.ready {
+    if !app.win().overlay.ready {
         // The page is (re)loading: whatever focus was handed over went with
         // the old page, so the new one takes the keyboard once it is ready.
-        app.overlay.handed = false;
-        app.overlay.pending = Some((js, bounds));
+        app.win_mut().overlay.handed = false;
+        app.win_mut().overlay.pending = Some((js, bounds));
         return;
     }
-    present(&mut app.overlay, was, &js, bounds);
+    present(&mut app.win_mut().overlay, was, &js, bounds);
     presented(app);
 }
 
 /// Something was just put on screen: the launch question's wait for an
 /// answer starts now (not when it was asked: the page may load long after).
 fn presented(app: &mut App) {
-    match app.overlay.mode {
+    match app.win().overlay.mode {
         Mode::Launch => crate::policy::on_question_shown(app),
         Mode::Store => crate::webstore::on_question_shown(app),
         _ => {}
@@ -362,7 +362,8 @@ fn presented(app: &mut App) {
 /// Runs `js` in the overlay page while it shows the launch question
 /// (`policy`: the wait before "Open" starts again, the launch failed).
 pub fn tell_launch(app: &App, js: &str) {
-    if let (Mode::Launch, true, Some(view)) = (app.overlay.mode, app.overlay.ready, &app.overlay.view) {
+    if let (Mode::Launch, true, Some(view)) = (app.win().overlay.mode, app.win().overlay.ready, &app.win().overlay.view)
+    {
         let _ = view.evaluate_script(js);
     }
 }
@@ -389,8 +390,8 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect) {
 
 /// Runs `js` in the overlay while it shows `mode` (a menu redrawing a number).
 pub(crate) fn run(app: &App, mode: Mode, js: &str) {
-    if app.overlay.mode == mode
-        && let Some(view) = &app.overlay.view
+    if app.win().overlay.mode == mode
+        && let Some(view) = &app.win().overlay.view
     {
         let _ = view.evaluate_script(js);
     }
@@ -427,10 +428,10 @@ fn launch_spot() -> (f64, f64) {
 /// Shows the launch question drawn by `js` (an `xbo.launch(..)` call) and
 /// gives it the keyboard. Whatever closes the overlay answers it "no".
 pub fn show_launch(app: &mut App, js: String) {
-    if app.overlay.mode != Mode::Launch {
+    if app.win().overlay.mode != Mode::Launch {
         close(app);
     }
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     // Somewhere new each time: a page that makes the user click one spot
@@ -449,10 +450,10 @@ pub fn store_spot() -> (f64, f64) {
 /// `spot` and gives it the keyboard. Whatever closes the overlay answers it
 /// "no" (`webstore::on_question_closed`).
 pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
-    if app.overlay.mode != Mode::Store {
+    if app.win().overlay.mode != Mode::Store {
         close(app);
     }
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     let bounds = question_rect(win_size(app), spot, STORE_W, STORE_H);
@@ -464,10 +465,10 @@ pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
 #[track_caller]
 pub fn close(app: &mut App) {
     #[cfg(feature = "selftest")]
-    if matches!(app.overlay.mode, Mode::Extensions | Mode::ExtActions | Mode::Update) {
+    if matches!(app.win().overlay.mode, Mode::Extensions | Mode::ExtActions | Mode::Update) {
         crate::selftest::trace(&format!(
             "{:?} page closed from {} (focus {})",
-            app.overlay.mode,
+            app.win().overlay.mode,
             std::panic::Location::caller(),
             native::focus_class()
         ));
@@ -483,10 +484,10 @@ pub fn close(app: &mut App) {
 pub(crate) fn hand_over(app: &mut App) {
     // Only a page that owns the keyboard is handed over; Suggest leaves the
     // keyboard in the address input, so the next page must take it.
-    let was_up = app.overlay.mode.owns_keyboard() && app.overlay.view.is_some();
+    let was_up = app.win().overlay.mode.owns_keyboard() && app.win().overlay.view.is_some();
     reset(app, false);
     // (`|=`: a second hand-over of the same page, now Hidden, keeps the first.)
-    app.overlay.handed |= was_up;
+    app.win_mut().overlay.handed |= was_up;
 }
 
 /// As `hand_over`, for a page asked for from the strip (its ⋮ button): the
@@ -495,11 +496,11 @@ pub(crate) fn hand_over(app: &mut App) {
 /// the next page takes the keyboard.
 pub(crate) fn hand_over_from_strip(app: &mut App) {
     reset(app, false);
-    app.overlay.handed = false;
+    app.win_mut().overlay.handed = false;
 }
 
 fn reset(app: &mut App, hide: bool) {
-    let o = &mut app.overlay;
+    let o = &mut app.win_mut().overlay;
     let was = std::mem::take(&mut o.mode);
     o.pending = None;
     o.sel = None;
@@ -519,7 +520,7 @@ fn reset(app: &mut App, hide: bool) {
     if was == Mode::Store {
         crate::webstore::on_question_closed(app);
     }
-    let o = &mut app.overlay;
+    let o = &mut app.win_mut().overlay;
     if let Some(view) = &o.view {
         let _ = view.evaluate_script("xbo.clear();xbBm.hide()");
         if hide {
@@ -527,13 +528,13 @@ fn reset(app: &mut App, hide: bool) {
         }
     }
     if was == Mode::Suggest {
-        let _ = app.ui.evaluate_script("xbSuggest.set(false,null)");
+        let _ = app.win().ui.evaluate_script("xbSuggest.set(false,null)");
     }
     if was == Mode::ExtActions {
-        let _ = app.ui.evaluate_script("xbExtBtn.expanded(false)");
+        let _ = app.win().ui.evaluate_script("xbExtBtn.expanded(false)");
     }
     if was == Mode::SiteInfo {
-        let _ = app.ui.evaluate_script("xbSecurity.expanded(false)");
+        let _ = app.win().ui.evaluate_script("xbSecurity.expanded(false)");
     }
 }
 
@@ -543,9 +544,9 @@ fn reset(app: &mut App, hide: bool) {
 /// still the foreground window.
 #[track_caller]
 pub fn dismiss(app: &mut App) {
-    let had_keyboard = app.overlay.mode.owns_keyboard();
+    let had_keyboard = app.win().overlay.mode.owns_keyboard();
     close(app);
-    if had_keyboard && native::is_foreground(&app.window) {
+    if had_keyboard && native::is_foreground(&app.win().window) {
         app.focus_after_switch();
     }
 }
@@ -555,7 +556,7 @@ pub fn dismiss(app: &mut App) {
 /// for Ctrl+H resizes it before the list is drawn, and those events arrive
 /// after it.
 pub fn on_window_changed(app: &mut App) {
-    if app.overlay.mode != Mode::Hidden && app.overlay.placed != Some(place(app)) {
+    if app.win().overlay.mode != Mode::Hidden && app.win().overlay.placed != Some(place(app)) {
         dismiss(app);
     }
 }
@@ -564,7 +565,7 @@ pub fn on_window_changed(app: &mut App) {
 /// tao also reports a child webview taking focus; so only close when another
 /// window really is in front.
 pub fn on_window_unfocused(app: &mut App) {
-    if app.overlay.mode != Mode::Hidden && !app.in_front() {
+    if app.win().overlay.mode != Mode::Hidden && !app.in_front() {
         close(app);
     }
 }
@@ -574,16 +575,16 @@ pub fn on_window_unfocused(app: &mut App) {
 /// next use.
 pub fn on_ui_failed(app: &mut App) {
     dismiss(app);
-    let first_show = app.overlay.first_show;
-    if let Some(view) = app.overlay.view.take() {
+    let first_show = app.win().overlay.first_show;
+    if let Some(view) = app.win_mut().overlay.view.take() {
         let _ = view.set_visible(false);
     }
-    app.overlay = Overlay { first_show, ..Overlay::default() };
+    app.win_mut().overlay = Overlay { first_show, ..Overlay::default() };
 }
 
 /// Ctrl+H: opens the history list, or closes it.
 pub fn toggle_history(app: &mut App) {
-    if app.overlay.mode == Mode::History {
+    if app.win().overlay.mode == Mode::History {
         close(app);
         app.focus_after_switch();
         return;
@@ -591,16 +592,16 @@ pub fn toggle_history(app: &mut App) {
     close(app);
     // Karar: the list belongs to the browser frame, so fullscreen gives way
     // first (as Ctrl+L does), and Esc never has two meanings.
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    app.overlay.filter.clear();
+    app.win_mut().overlay.filter.clear();
     render_history(app, false);
 }
 
 fn render_history(app: &mut App, keep: bool) {
-    let (items, total) = app.history.list(&app.overlay.filter);
-    let o = &mut app.overlay;
+    let (items, total) = app.history.list(&app.win().overlay.filter);
+    let o = &mut app.win_mut().overlay;
     o.serial = o.serial.wrapping_add(1);
     o.items = items.iter().map(|e| e.u.clone()).collect();
     o.switch.clear();
@@ -614,38 +615,39 @@ fn render_history(app: &mut App, keep: bool) {
 fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     // No page that holds the keyboard gives way to suggestions (the launch
     // question would be answered by a keystroke).
-    if app.fullscreen.on() || app.overlay.mode.owns_keyboard() {
+    if app.win().fullscreen.on() || app.win().overlay.mode.owns_keyboard() {
         return;
     }
     // First: it loads the bookmarks the tab rows' stars are read from.
     let others = crate::bookmarks::suggest(app, &text);
     let tabs: Vec<(TabId, Marked)> = app
+        .win()
         .tabs
         .matching(&text, crate::tabs::MAX_TAB_SUGGESTIONS)
         .into_iter()
         .map(|m| {
-            let raw = app.tabs.get(m.id).map_or(m.url.as_str(), |t| t.url.as_str());
+            let raw = app.win().tabs.get(m.id).map_or(m.url.as_str(), |t| t.url.as_str());
             let b = app.bookmarks.contains(raw) || app.bookmarks.contains(&m.url);
             (m.id, Marked { u: m.url, t: m.title, b, s: true })
         })
         .collect();
     let (found, switch) = with_open_tabs(tabs, others, crate::history::SUGGESTIONS);
-    app.overlay.anchor = (x, w);
-    app.overlay.query = text;
-    app.overlay.sel = None;
+    app.win_mut().overlay.anchor = (x, w);
+    app.win_mut().overlay.query = text;
+    app.win_mut().overlay.sel = None;
     if found.is_empty() {
         close(app);
         return;
     }
-    let o = &mut app.overlay;
+    let o = &mut app.win_mut().overlay;
     o.serial = o.serial.wrapping_add(1);
     o.items = found.iter().map(|s| s.u.clone()).collect();
     o.switch = switch;
     let Ok(json) = serde_json::to_string(&SuggestView { serial: o.serial, items: &found }) else { return };
     let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), found.len());
     show(app, Mode::Suggest, format!("xbo.suggest({json})"), bounds);
-    if app.overlay.mode == Mode::Suggest {
-        let _ = app.ui.evaluate_script("xbSuggest.set(true,null)");
+    if app.win().overlay.mode == Mode::Suggest {
+        let _ = app.win().ui.evaluate_script("xbSuggest.set(true,null)");
     }
 }
 
@@ -678,8 +680,8 @@ fn with_open_tabs(tabs: Vec<(TabId, Marked)>, others: Vec<Marked>, limit: usize)
 /// Row `i` of the suggestions was picked: its tab comes to the front, or
 /// its address loads (also when that tab has closed since).
 fn pick_suggestion(app: &mut App, i: usize, url: String) {
-    let tab = app.overlay.switch.get(i).copied().flatten().filter(|id| app.tabs.get(*id).is_some());
-    app.overlay.query.clear();
+    let tab = app.win().overlay.switch.get(i).copied().flatten().filter(|id| app.win().tabs.get(*id).is_some());
+    app.win_mut().overlay.query.clear();
     close(app);
     match tab {
         Some(id) => app.activate(id),
@@ -688,7 +690,8 @@ fn pick_suggestion(app: &mut App, i: usize, url: String) {
 }
 
 fn on_key(app: &mut App, key: Key) {
-    let o = &mut app.overlay;
+    let win = app.wins.current_mut();
+    let o = &mut win.overlay;
     if o.mode != Mode::Suggest {
         // The UI forwarded Enter just before learning the list closed: it
         // kept the key from navigating, so do it here.
@@ -722,14 +725,14 @@ fn on_key(app: &mut App, key: Key) {
     let text = serde_json::to_string(shown).unwrap_or_else(|_| "null".into());
     // A row that switches tabs is announced as such (the list never takes
     // focus, so a screen reader hears only the address box): its tab's title.
-    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|id| app.tabs.get(id));
+    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|id| win.tabs.get(id));
     let tab = tab.map(|t| if t.title.trim().is_empty() { shown.clone() } else { t.title.clone() });
     let tab = serde_json::to_string(&tab).unwrap_or_else(|_| "null".into());
     let sel = o.sel.map_or(-1, |i| i as i64);
     if let Some(view) = &o.view {
         let _ = view.evaluate_script(&format!("xbo.select({sel})"));
     }
-    let _ = app.ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab})"));
+    let _ = app.win().ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab})"));
 }
 
 pub fn on_command(app: &mut App, cmd: OverlayCmd) {
@@ -737,12 +740,12 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         OverlayCmd::Suggest { x, w, text } => suggest(app, x, w, text),
         OverlayCmd::Key(key) => on_key(app, key),
         OverlayCmd::SuggestClose => {
-            if app.overlay.mode == Mode::Suggest {
+            if app.win().overlay.mode == Mode::Suggest {
                 close(app);
             }
         }
         OverlayCmd::Ready => {
-            let o = &mut app.overlay;
+            let o = &mut app.win_mut().overlay;
             o.ready = true;
             if let Some((js, bounds)) = o.pending.take() {
                 present(o, Mode::Hidden, &js, bounds);
@@ -750,7 +753,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::Open { serial, i } => {
-            let o = &mut app.overlay;
+            let o = &mut app.win_mut().overlay;
             if serial == o.serial
                 && let Some(url) = o.items.get(i).cloned()
             {
@@ -770,29 +773,32 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             // (`App::foreground`), a blur that only comes from the window
             // really being behind another program is no focus move.
             #[cfg(feature = "selftest")]
-            let pretend = app.foreground == Some(true) && !native::is_foreground(&app.window);
+            let pretend = app.foreground == Some(true) && !native::is_foreground(&app.win().window);
             #[cfg(not(feature = "selftest"))]
             let pretend = false;
-            if !pretend && app.overlay.mode.owns_keyboard() && !matches!(app.overlay.mode, Mode::Launch | Mode::Store) {
+            if !pretend
+                && app.win().overlay.mode.owns_keyboard()
+                && !matches!(app.win().overlay.mode, Mode::Launch | Mode::Store)
+            {
                 crate::bookmarks::closing_on_blur(app);
                 close(app);
             }
         }
-        OverlayCmd::Esc if app.overlay.mode == Mode::TabMenu => crate::strip::leave_menu(app),
+        OverlayCmd::Esc if app.win().overlay.mode == Mode::TabMenu => crate::strip::leave_menu(app),
         // While it downloads, Esc is "Cancel"; else it closes the page.
-        OverlayCmd::Esc if app.overlay.mode == Mode::Update => crate::update::page::on_esc(app),
+        OverlayCmd::Esc if app.win().overlay.mode == Mode::Update => crate::update::page::on_esc(app),
         OverlayCmd::Esc => {
             close(app);
             app.focus_after_switch();
         }
         OverlayCmd::Filter(text) => {
-            if app.overlay.mode == Mode::History {
-                app.overlay.filter = text;
+            if app.win().overlay.mode == Mode::History {
+                app.win_mut().overlay.filter = text;
                 render_history(app, true);
             }
         }
         OverlayCmd::Delete { serial, i } => {
-            let o = &app.overlay;
+            let o = &app.win().overlay;
             if o.mode == Mode::History
                 && serial == o.serial
                 && let Some(url) = o.items.get(i).cloned()
@@ -804,14 +810,14 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::DeleteAll => {
-            if app.overlay.mode == Mode::History {
+            if app.win().overlay.mode == Mode::History {
                 app.history.clear();
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
             }
         }
-        OverlayCmd::ClearData => match app.overlay.mode {
+        OverlayCmd::ClearData => match app.win().overlay.mode {
             Mode::History => {
                 clear_data(app);
                 render_history(app, true);
@@ -823,9 +829,9 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         OverlayCmd::DataCleared(ok) => {
             #[cfg(feature = "selftest")]
             {
-                app.overlay.cleared = Some(ok);
+                app.win_mut().overlay.cleared = Some(ok);
             }
-            if let Some(view) = &app.overlay.view {
+            if let Some(view) = &app.win().overlay.view {
                 let _ = view.evaluate_script(&format!("xbo.cleared({ok})"));
             }
         }
@@ -835,12 +841,12 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
 /// Redraws the open list or suggestions from the history as it is now
 /// (the file finished loading after they were drawn).
 pub fn refresh(app: &mut App) {
-    match app.overlay.mode {
+    match app.win().overlay.mode {
         Mode::History => render_history(app, true),
         // Not while ↑/↓ has a row chosen: the list would move under it.
-        Mode::Suggest if app.overlay.sel.is_none() => {
-            let (x, w) = app.overlay.anchor;
-            let text = app.overlay.query.clone();
+        Mode::Suggest if app.win().overlay.sel.is_none() => {
+            let (x, w) = app.win().overlay.anchor;
+            let text = app.win().overlay.query.clone();
             suggest(app, x, w, text);
         }
         // The bookmark list is redrawn by `bookmarks` itself on every change.

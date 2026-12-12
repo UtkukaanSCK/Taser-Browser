@@ -208,37 +208,37 @@ struct MenuView {
 /// pinned tab, which is unpinned first). Asked again while up, it is drawn
 /// again, so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, x: u16) {
-    let Some(pinned) = app.tabs.get(id).map(|t| t.pinned()) else { return };
+    let Some(pinned) = app.win().tabs.get(id).map(|t| t.pinned()) else { return };
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app);
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     let rows = if pinned { 1 } else { 2 };
     let bounds = menu_rect(overlay::win_size(app), f64::from(x), rows);
     let json = serde_json::to_string(&MenuView { id, pinned }).unwrap_or_else(|_| "null".into());
-    app.overlay.menu_tab = Some(id);
+    app.win_mut().overlay.menu_tab = Some(id);
     overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
 }
 
 /// Gives the keyboard back to tab `id` in the strip, after its context
 /// menu closed. False when there is no such tab or the strip is hidden.
 pub fn focus_tab(app: &App, id: TabId) -> bool {
-    if app.tabs.get(id).is_none() || app.fullscreen.on() {
+    if app.win().tabs.get(id).is_none() || app.win().fullscreen.on() {
         return false;
     }
-    let _ = app.ui.focus();
-    let _ = app.ui.evaluate_script(&format!("xb.focusTab({id})"));
+    let _ = app.win().ui.focus();
+    let _ = app.win().ui.evaluate_script(&format!("xb.focusTab({id})"));
     true
 }
 
 /// Closes the tab context menu (if that is what is up) and puts the
 /// keyboard back on its tab, or where a tab switch would put it.
 pub fn leave_menu(app: &mut App) {
-    if app.overlay.mode != Mode::TabMenu {
+    if app.win().overlay.mode != Mode::TabMenu {
         return;
     }
-    let id = app.overlay.menu_tab.take();
+    let id = app.win_mut().overlay.menu_tab.take();
     overlay::close(app);
     if !id.is_some_and(|id| focus_tab(app, id)) {
         app.focus_after_switch();
@@ -249,34 +249,34 @@ pub fn leave_menu(app: &mut App) {
 pub fn on_command(app: &mut App, cmd: StripCmd) {
     match cmd {
         StripCmd::Move { id, to } => {
-            app.tabs.move_to(id, to);
+            app.win_mut().tabs.move_to(id, to);
             // Always answered with a render, refused moves too: after a drop
             // the UI keeps the dragged order until this state arrives.
             app.mark_dirty();
         }
         StripCmd::ToggleMute(id) => {
-            let Some(muted) = app.tabs.get(id).map(|t| !t.muted) else { return };
+            let Some(muted) = app.win().tabs.get(id).map(|t| !t.muted) else { return };
             if app.view(id).is_some_and(|v| native::set_muted(v, muted)) {
                 // IsMutedChanged confirms it too; showing it now saves a frame.
-                if let Some(t) = app.tabs.get_mut(id) {
+                if let Some(t) = app.win_mut().tabs.get_mut(id) {
                     t.muted = muted;
                 }
                 app.mark_dirty();
             }
         }
         StripCmd::TogglePin(id) => {
-            let Some(on) = app.tabs.get(id).map(|t| !t.pinned()) else { return };
-            if app.tabs.set_pinned(id, on) {
+            let Some(on) = app.win().tabs.get(id).map(|t| !t.pinned()) else { return };
+            if app.win_mut().tabs.set_pinned(id, on) {
                 app.mark_dirty();
             }
             leave_menu(app);
         }
         StripCmd::Menu { id, x } => open_menu(app, id, x),
         StripCmd::Close(id) => {
-            if app.overlay.mode != Mode::TabMenu {
+            if app.win().overlay.mode != Mode::TabMenu {
                 return;
             }
-            app.overlay.menu_tab = None;
+            app.win_mut().overlay.menu_tab = None;
             overlay::close(app);
             // (Refused for a pinned tab: the menu offers no close for one.)
             app.close_tab(id, true);
@@ -287,7 +287,7 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
 
 /// `Shortcut::Tab`.
 pub fn on_key(app: &mut App, key: TabKey) {
-    match key.action(&app.tabs) {
+    match key.action(&app.win().tabs) {
         Some(KeyAction::Activate(id)) => app.activate(id),
         Some(KeyAction::Move { id, to }) => on_command(app, StripCmd::Move { id, to }),
         Some(KeyAction::Reopen) => {

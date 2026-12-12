@@ -249,14 +249,14 @@ fn panel_rect(size: tao::dpi::LogicalSize<f64>, left: f64, rows: usize) -> wry::
 
 /// The active tab's site, if it has one.
 fn active_origin(app: &App) -> Option<String> {
-    let id = app.tabs.active()?;
-    origin_of(&app.tabs.get(id)?.url)
+    let id = app.win().tabs.active()?;
+    origin_of(&app.win().tabs.get(id)?.url)
 }
 
 /// What the indicator shows for the active tab, as one sentence.
 fn connection(app: &App) -> &'static str {
     use crate::policy::Security;
-    let Some(t) = app.tabs.active().and_then(|id| app.tabs.get(id)) else { return "" };
+    let Some(t) = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)) else { return "" };
     if app.policy.is_crashed(t.id) {
         return i18n::t(CONN_CRASHED);
     }
@@ -270,13 +270,13 @@ fn connection(app: &App) -> &'static str {
 
 /// The mark: opens the panel for the active tab's site, or closes it.
 fn open(app: &mut App, left: f64) {
-    if app.overlay.mode == Mode::SiteInfo {
+    if app.win().overlay.mode == Mode::SiteInfo {
         overlay::close(app);
         app.focus_after_switch();
         return;
     }
     let Some(origin) = active_origin(app) else { return };
-    let s = &mut app.site;
+    let s = &mut app.win_mut().site;
     s.serial = s.serial.wrapping_add(1);
     s.origin = origin;
     s.anchor = left;
@@ -296,27 +296,27 @@ fn open(app: &mut App, left: f64) {
 
 /// Draws the panel; `keep`: an update of the panel already up.
 fn render(app: &mut App, keep: bool) {
-    let host = crate::url::host_of(&app.site.origin).unwrap_or_default();
+    let host = crate::url::host_of(&app.win().site.origin).unwrap_or_default();
     let view = View {
         host: &host,
-        origin: &app.site.origin,
+        origin: &app.win().site.origin,
         conn: connection(app),
-        rows: rows(&app.site.perms),
-        status: app.site.status,
+        rows: rows(&app.win().site.perms),
+        status: app.win().site.status,
     };
     let n = view.rows.len();
     let Ok(json) = serde_json::to_string(&view) else { return };
     if !keep {
         crate::popup::close(app, false);
         overlay::hand_over_from_strip(app);
-        if app.fullscreen.on() {
+        if app.win().fullscreen.on() {
             crate::page_tools::leave_fullscreen(app);
         }
     }
-    let bounds = panel_rect(overlay::win_size(app), app.site.anchor, n);
+    let bounds = panel_rect(overlay::win_size(app), app.win().site.anchor, n);
     overlay::show(app, Mode::SiteInfo, format!("xbSite.show({json},{keep})"), bounds);
-    if !keep && app.overlay.mode == Mode::SiteInfo {
-        let _ = app.ui.evaluate_script("xbSecurity.expanded(true)");
+    if !keep && app.win().overlay.mode == Mode::SiteInfo {
+        let _ = app.win().ui.evaluate_script("xbSecurity.expanded(true)");
     }
 }
 
@@ -324,17 +324,17 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
     match cmd {
         SiteCmd::Open(left) => open(app, f64::from(left)),
         SiteCmd::Listed { serial, list } => {
-            let s = &app.site;
-            let up = app.overlay.mode == Mode::SiteInfo;
+            let s = &app.win().site;
+            let up = app.win().overlay.mode == Mode::SiteInfo;
             if serial != s.serial || !(s.opening || up) {
                 return;
             }
             // Opened for a page that is no longer the one shown: not now.
             if s.opening && active_origin(app).as_deref() != Some(s.origin.as_str()) {
-                app.site.opening = false;
+                app.win_mut().site.opening = false;
                 return;
             }
-            let s = &mut app.site;
+            let s = &mut app.win_mut().site;
             match list {
                 Some(list) => s.perms = perms_of(&list, &s.origin),
                 None => s.status = i18n::t(SAID_LIST_FAILED),
@@ -344,10 +344,10 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             render(app, keep);
         }
         SiteCmd::Permission { kind, state } => {
-            if app.overlay.mode != Mode::SiteInfo {
+            if app.win().overlay.mode != Mode::SiteInfo {
                 return;
             }
-            let (serial, origin) = (app.site.serial, app.site.origin.clone());
+            let (serial, origin) = (app.win().site.serial, app.win().site.origin.clone());
             let proxy = app.proxy().clone();
             let done = move |ok| {
                 let _ = proxy.send_event(UserEvent::Ui(UiCommand::Site(SiteCmd::Set { serial, kind, state, ok })));
@@ -358,10 +358,10 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             }
         }
         SiteCmd::Set { serial, kind, state, ok } => {
-            if serial != app.site.serial {
+            if serial != app.win().site.serial {
                 return;
             }
-            let s = &mut app.site;
+            let s = &mut app.win_mut().site;
             if ok {
                 s.perms.retain(|(k, _)| *k != kind);
                 if state != DEFAULT {
@@ -372,16 +372,16 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
                 s.status = i18n::t(SAID_SAVE_FAILED);
             }
             // Redrawn either way: a failed choice goes back to what it was.
-            if app.overlay.mode == Mode::SiteInfo {
+            if app.win().overlay.mode == Mode::SiteInfo {
                 render(app, true);
             }
         }
         SiteCmd::Clear => {
-            if app.overlay.mode != Mode::SiteInfo {
+            if app.win().overlay.mode != Mode::SiteInfo {
                 return;
             }
-            let (serial, origin) = (app.site.serial, app.site.origin.clone());
-            app.site.status = i18n::t(SAID_CLEARING);
+            let (serial, origin) = (app.win().site.serial, app.win().site.origin.clone());
+            app.win_mut().site.status = i18n::t(SAID_CLEARING);
             render(app, true);
             let proxy = app.proxy().clone();
             let done = move |ok| {
@@ -395,13 +395,13 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
         SiteCmd::Cleared { serial, ok } => {
             #[cfg(feature = "selftest")]
             {
-                app.site.cleared = Some(ok);
+                app.win_mut().site.cleared = Some(ok);
             }
-            if serial != app.site.serial {
+            if serial != app.win().site.serial {
                 return;
             }
-            app.site.status = i18n::t(if ok { SAID_CLEARED } else { SAID_CLEAR_FAILED });
-            if app.overlay.mode == Mode::SiteInfo {
+            app.win_mut().site.status = i18n::t(if ok { SAID_CLEARED } else { SAID_CLEAR_FAILED });
+            if app.win().overlay.mode == Mode::SiteInfo {
                 render(app, true);
             }
         }
