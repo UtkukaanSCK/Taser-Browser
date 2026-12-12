@@ -791,8 +791,8 @@ Setup (`installer/`) is a separate crate and keeps its own tables:
 `installer/src/i18n/<language>.json`, read by `installer/src/i18n.rs`, a small
 copy of the browser's module: the same table format, `{name}` places,
 `{{key}}` page syntax, English fallback and page script. It leaves out the
-plural form (Setup shows no count), the switchable language in use
-(`set_current`) and the self-test helpers. Nothing is shared between the
+plural form (Setup shows no count), switching the language in use
+(`set_current`; Setup picks it once per run) and the self-test helpers. Nothing is shared between the
 crates but the page script `ui/js/i18n.js`, which Setup serves as it is. The
 same rules apply: keys named for what the text is, never built from data,
 English complete, and every table Setup ships holds every English key.
@@ -816,15 +816,21 @@ Left in English on purpose: the command-line usage line and every `eprintln!`
 text (`{detail}`, `{reason}`), the version resource of the exe (its
 `build.rs`), and product names.
 
-Setup shows English only. The browser has a `language` setting now
-(`settings::LanguageChoice`: `system`, `en`, `tr`), but Setup does not read it:
-`i18n::current` answers English. Setup has no settings of its own, so when it
-gets a second table it should take the `language` of an existing profile's
-`settings.json` if it is `en` or `tr` (an update or an uninstall then speaks
-the language chosen in Taser), and otherwise (`system`, no file, a file it
-cannot use) the Windows display language, `GetUserDefaultUILanguage` as the
-browser does for `system`, else English. Adding a language is a table and a
-`Language` variant, as for the browser.
+Setup speaks English and Turkish (`en.json`, `tr.json`). It has no settings of
+its own: `i18n::choose`, first thing in `main`, takes the browser's `language`
+from the profile's `settings.json` when it is `en` or `tr` (an update or an
+uninstall then speaks the language chosen in Taser), and otherwise (`system`,
+no file, a file it cannot use, any other value) the Windows display language,
+`GetUserDefaultUILanguage` matched by its primary language as the browser does
+for `system`, else English. The file is read through `choices::settings_text`,
+as leniently and size-capped as the answers are, and never written for this.
+The choice holds for the whole run; the unit tests, which never choose, see
+English, and a self-test build says Windows is English
+(`i18n::windows_language`). The texts Setup writes into Windows (shortcut
+tooltip, Default apps description, URL handler name) are in the run's
+language; uninstall finds them by key and file path, not by text. Adding a
+language is a table, a `Language` variant and its cases in
+`Language::from_setting` and `Language::from_windows`.
 
 ## Layout
 
