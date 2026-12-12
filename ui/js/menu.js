@@ -35,7 +35,7 @@
 
   function setZoom(percent) {
     const p = Number.isSafeInteger(percent) && percent > 0 ? percent : 100;
-    zoom.textContent = p + "%";
+    zoom.textContent = xbT("common.percent", { n: p });
     zoom.setAttribute("aria-label", xbT("menu.zoom-reset", { percent: p }));
   }
 

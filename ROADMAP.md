@@ -134,7 +134,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [ ] Go through the manual checklist with Narrator and fix what fails.
 - [x] Move UI strings into one table per language; English stays the default. This changes the "everything is English" rule for UI text only.
 - [ ] Give Setup (its wizard page and messages) its own string tables; the browser's are done.
-- [ ] Add Turkish.
+- [x] Add Turkish (#27): a language setting, Same as Windows by default.
 
 ### 0.5: Everyday browsing gaps close
 
@@ -165,7 +165,8 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [ ] Apply for free OSS code signing, for example SignPath Foundation (to investigate).
 - [ ] Check the owner's P-256 signature before running an update's download (`docs/v0.4-design.md`); needs the owner's offline key pair.
 - [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
-- [ ] A Windows on ARM build (to investigate).
+- [x] A Windows on ARM build (to investigate).
+- [ ] Build and ship Windows on ARM in three steps (build settings, an ARM64 self-test job, the second Setup and its update): see `docs/v0.5-design.md`.
 - [x] SAFETY comments and tests for `src/native/`.
 - [x] Multiple windows (to investigate).
 

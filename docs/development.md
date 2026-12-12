@@ -236,12 +236,13 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into nine suites, runs of consecutive steps that each start right after a step
+into ten suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
-`policy`'s first step (212) closes it, and `tab-search`: the full run arrives
+`policy`'s first step (212) closes it; `tab-search`: the full run arrives
 from `settings` with a second tab and an overlay page up, and its first step
-(377) clears them. `SUITES` in `src/selftest.rs` lists
+(377) clears them; and `language`: step 399 leaves two tabs and the list up,
+and its first step (400) closes them. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -256,7 +257,8 @@ sum of the `checks`, which a unit test keeps.
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 126 | not measured |
-| `tab-search` | 377-400 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@`; then the last tab closes | 30 | not measured |
+| `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
+| `language` | 400-417 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; then the last tab closes | 25 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -278,7 +280,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other four (`navigation`, `tabs`, `page-tools`, `session`)
@@ -319,10 +321,11 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 400 (it closes the last tab and
-ends a full run), so it joins the last suite, `tab-search`: see the
-`xb-selftest` skill for what to update. `tab-search` leaves two tabs for the
-finale to close.
+A new step goes in front of the finale, step 417 (it closes the last tab and
+ends a full run), so it joins the last suite, `language`: see the
+`xb-selftest` skill for what to update. `language` makes the second tab the
+finale closes (its error page and new tab steps), so a step added to it must
+leave two tabs.
 
 #### Test hosts
 
@@ -598,8 +601,44 @@ pages, the new tab page, the file dialogs, the start-up and crash message
 boxes, the extension permission lines) comes from one table per language:
 `src/i18n/<language>.json`, a flat object of `key: text`, embedded in the exe
 and read by `src/i18n.rs`. English (`en.json`) is the default and holds every
-key; another language may leave a key out and then shows the English text for
-it. Today English is the only table and nothing chooses between languages.
+key. Turkish (`tr.json`) holds every key too, which a unit test checks: the
+lookup would show the English text for a key a table leaves out, but none of
+ours does.
+
+- **The language in use** is `i18n::current()`, which the `language` setting
+  (`system`, `en`, `tr`; `settings::LanguageChoice`) decides: `system` is
+  Turkish when `GetUserDefaultUILanguage` (`native::ui_language`) has the
+  Turkish primary language, English otherwise (`Language::from_windows`,
+  a pure function). It is set when the settings are read at start and when
+  the setting is picked, never by a page. It is one atomic any thread may
+  read (the file dialogs, the Web Store's worker); a unit test has its own
+  per thread, so a test that switches language cannot change another's.
+- **Changing it** (`settings::on_command`) sets it, saves, and, if the
+  language in use is another one now, reloads what drew its text in the old
+  one: the blank tabs' pages are written again (`newtab::refresh`; their
+  script sets the box's label and the page's language every time it runs),
+  and the strip is loaded again (`App::reload_ui`, the way a failed UI
+  renderer is) with the overlay dropped, since both read their text when
+  they load, so a half-typed address is lost. When the strip says `ready`,
+  and no other overlay is open and Taser is in front, the settings page is
+  opened again on a new overlay (`settings::on_ui_loaded`), with the keyboard
+  on the language it was picked in, and says "Language changed." If the
+  strip could not be loaded, the page is not reopened. An error page
+  already written into a tab is a finished document and keeps its language
+  until the tab is reloaded. Texts Rust asks for when it needs them (the
+  dialogs, messages, the fullscreen notice, the site panel) follow at once;
+  nothing keeps a translated text between two uses, except the last install
+  error in `extensions.json` (below).
+- **Case.** No page or style changes the case of a text: Turkish has a dotted
+  and a dotless i, and `toUpperCase`, `toLowerCase` and `text-transform` know
+  neither ("i".toUpperCase() is "I", Turkish wants "İ"). A unit test
+  (`no_page_or_style_changes_the_case_of_a_text`) lists the only uses there
+  are (a keyboard event's key, and the first letter of a host name on a
+  new tab tile) and fails on a new one. A percentage is `common.percent`
+  (`%{n}` in Turkish). Not covered, and left as it is: the lists match a
+  search against titles lowercased with Rust's `to_lowercase`, which turns
+  "İ" into "i" and a combining dot, so a search for "istanbul" does not find
+  a page titled "İstanbul".
 
 - **Keys** are lower-case words joined by `.` and `-`, named for what the text
   is (`strip.new-tab.tip`, `settings.msg.folder-bad`), not for its English
@@ -628,10 +667,16 @@ it. Today English is the only table and nothing chooses between languages.
   English table (comments do not count), every English key is used, no table
   has a key or a `{name}` English lacks, and no table has a key twice. `ui::tests` checks that both
   pages load `strings.js` and `i18n.js` first.
-- **Adding a language** is a table, a `Language` variant (the compiler shows
-  the matches to extend) and the setting that chooses it, which
-  `i18n::current` then follows. A page reads its text when it loads, so
-  choosing another language has to reload the strip and the overlay.
+- **Adding a language** is a complete table, a `Language` variant (the compiler
+  shows the matches to extend, `Language::from_windows` among them) and a
+  `settings::LanguageChoice` for it, with a row in the settings page and its
+  name in itself (`settings.language.<id>`, the same text in every table). A
+  table is checked for the places and the markup like the others; a plural
+  rule other than "exactly 1" needs `i18n::plural` and `xbT.plural` taught.
+- **The self-test** says Windows is English (`settings::WINDOWS_LANGUAGE`),
+  so the runner's language changes no result; suite `language` switches to
+  Turkish and back and reads the pages, listing any English text of the
+  sample keys that is left.
 
 Left in English on purpose: `log!` lines; the technical reason inside some
 messages (the `{reason}` of an extension install error, the cause of a failed
@@ -679,7 +724,7 @@ crate and runs before any setting exists.
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs` | counts downloads (strip button) and opens/closes the flyout (Ctrl+J) |
-| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches |
+| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches, language |
 | `src/newtab.rs` | the new tab page written into blank tabs: search box, most visited sites, bookmarks |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
@@ -697,7 +742,7 @@ crate and runs before any setting exists.
 | `src/net.rs` | HTTPS GET over WinHTTP: redirects checked by hand, size and time limits |
 | `src/crx.rs` | CRX3 signature check and safe unpacking |
 | `src/ui.rs` | embedded UI assets, custom protocol, CSP; fills the two pages and serves `strings.js` from `i18n` |
-| `src/i18n.rs`, `src/i18n/en.json` | the text tables (one JSON file per language, English the default and complete), lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
+| `src/i18n.rs`, `src/i18n/en.json`, `src/i18n/tr.json` | the text tables (one JSON file per language, English the default; Turkish complete too), the language in use, lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
