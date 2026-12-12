@@ -47,13 +47,6 @@
     registry: "failed.registry",
   };
 
-  // What a finished install could not do, by install::Note code; the detail
-  // (a reason id or the system's message) goes into the text.
-  const NOTES = {
-    "settings-kept": "note.settings-kept",
-    "settings-failed": "note.settings-failed",
-    shortcut: "note.shortcut",
-  };
   // Why settings.json was kept as it is, by choices::Merge::Keep's reason.
   const REASONS = {
     unreadable: "note.reason.unreadable",
@@ -103,9 +96,7 @@
     notes.replaceChildren(
       ...(v.notes || []).map((n) => {
         const li = document.createElement("li");
-        const reason = xbT(REASONS[n.detail] || REASONS.unreadable);
-        const detail = n.code === "settings-kept" ? reason : n.detail || xbT("note.no-detail");
-        li.textContent = xbT(NOTES[n.code] || NOTES.shortcut, { detail });
+        li.textContent = noteText(n);
         return li;
       }),
     );
@@ -124,6 +115,19 @@
       drawn = v.page;
       focusPage(v.page);
     }
+  }
+
+  // What a finished install could not do, by install::Note code. The detail is
+  // a reason id (settings.json kept) or the system's message. Each text is
+  // asked for by its own literal key, so a unit test can check its places.
+  function noteText(n) {
+    if (n.code === "settings-kept") {
+      const detail = xbT(REASONS[n.detail] || REASONS.unreadable);
+      return xbT("note.settings-kept", { detail });
+    }
+    const detail = n.detail || xbT("note.no-detail");
+    if (n.code === "settings-failed") return xbT("note.settings-failed", { detail });
+    return xbT("note.shortcut", { detail });
   }
 
   // A new page: its heading takes the focus (screen readers read it), and

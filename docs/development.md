@@ -738,10 +738,13 @@ Windows (the shortcut's tooltip, the browser's description in Default apps).
 The tests in `installer/src/i18n.rs` mirror the browser's: every table reads
 and is well formed, has no key or `{name}` English lacks, holds every English
 key and is not English in disguise; every key a source asks for exists and
-every English key is used. A key kept in a table of a script (`FAILURES`,
-`NOTES`) counts as used when it is written out as a quoted literal there. Code
-under `#[cfg(test)] mod tests` is not read, so a key only a test quotes cannot
-hide a dead text.
+every English key is used; and the names each `tf` or `xbT` call passes are
+exactly the `{name}` places of that key's English text (a text with places must
+be asked for by a literal key, so a script may not pick it from a table).
+A key kept in a table of a script (`FAILURES`, `REASONS`, `STEPS`) counts as
+used when it is written out as a quoted literal there. Code under
+`#[cfg(test)] mod tests` is not read, so a key only a test quotes cannot hide
+a dead text.
 
 Left in English on purpose: the command-line usage line and every `eprintln!`
 (diagnostics a window never shows), the system's own messages that follow a

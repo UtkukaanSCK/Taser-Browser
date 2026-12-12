@@ -579,6 +579,191 @@ mod tests {
         found
     }
 
+    /// The index of the bracket that closes the one at `open`, strings
+    /// skipped.
+    fn closing(text: &str, open: usize) -> Option<usize> {
+        let (mut depth, mut quote, mut escaped) = (0usize, None, false);
+        for (i, c) in text.char_indices().skip_while(|(i, _)| *i < open) {
+            if let Some(q) = quote {
+                match (escaped, c) {
+                    (true, _) => escaped = false,
+                    (false, '\\') => escaped = true,
+                    (false, c) if c == q => quote = None,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' | '\'' | '`' => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+
+    /// `text` cut at the commas that are in no bracket and no string.
+    fn split_top(text: &str) -> Vec<&str> {
+        let (mut parts, mut start, mut depth, mut quote, mut escaped) = (Vec::new(), 0, 0usize, None, false);
+        for (i, c) in text.char_indices() {
+            if let Some(q) = quote {
+                match (escaped, c) {
+                    (true, _) => escaped = false,
+                    (false, '\\') => escaped = true,
+                    (false, c) if c == q => quote = None,
+                    _ => {}
+                }
+                continue;
+            }
+            match c {
+                '"' | '\'' | '`' => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth = depth.saturating_sub(1),
+                ',' if depth == 0 => {
+                    parts.push(&text[start..i]);
+                    start = i + 1;
+                }
+                _ => {}
+            }
+        }
+        parts.push(&text[start..]);
+        parts.retain(|p| !p.trim().is_empty());
+        parts
+    }
+
+    /// The names a call passes for the places of its text: Rust `&[("a", x),
+    /// ("b", y)]`, script `{ a: x, b }`. Anything else (a variable, a spread)
+    /// names `?`, which no text has, so the test fails on it.
+    fn names_passed(arg: Option<&str>, js: bool) -> BTreeSet<String> {
+        let Some(arg) = arg.map(str::trim) else { return BTreeSet::new() };
+        let inner = if js {
+            arg.strip_prefix('{').and_then(|a| a.strip_suffix('}'))
+        } else {
+            arg.strip_prefix('&').and_then(|a| a.trim().strip_prefix('[')).and_then(|a| a.strip_suffix(']'))
+        };
+        let Some(inner) = inner else { return BTreeSet::from(["?".to_string()]) };
+        split_top(inner)
+            .into_iter()
+            .map(|piece| {
+                let piece = piece.trim();
+                if js {
+                    piece.split(':').next().unwrap_or("?").trim().to_string()
+                } else {
+                    let tuple = piece.strip_prefix('(').and_then(|p| p.strip_suffix(')')).unwrap_or("");
+                    let name = split_top(tuple).first().map(|n| n.trim().trim_matches('"').to_string());
+                    name.unwrap_or_else(|| "?".to_string())
+                }
+            })
+            .collect()
+    }
+
+    /// Each `<call>` in `text` (`call` ends in its opening bracket): the key
+    /// when it is written out as a literal, and the names it passes.
+    fn passed(text: &str, call: &str, js: bool) -> Vec<(Option<String>, BTreeSet<String>)> {
+        let mut found = Vec::new();
+        let mut from = 0;
+        while let Some(at) = text[from..].find(call) {
+            let open = from + at + call.len() - 1;
+            from = open + 1;
+            let Some(close) = closing(text, open) else { continue };
+            let parts = split_top(&text[open + 1..close]);
+            let key = parts.first().and_then(|k| k.trim().strip_prefix('"')?.strip_suffix('"')).map(str::to_string);
+            found.push((key, names_passed(parts.get(1).copied(), js)));
+        }
+        found
+    }
+
+    /// What is wrong with the names the calls of `sources` pass.
+    fn place_problems(en: &Table, sources: &[(String, String)]) -> Vec<String> {
+        let mut bad = Vec::new();
+        let mut asked_with_places = BTreeSet::new();
+        for (name, text) in sources {
+            let js = name.ends_with(".js");
+            let calls: &[&str] = if name.ends_with(".rs") {
+                &["i18n::t(", "i18n::tf("]
+            } else if js {
+                &["xbT("]
+            } else {
+                &[]
+            };
+            for call in calls {
+                for (key, names) in passed(text, call, js) {
+                    let Some(key) = key else {
+                        // A script may pick a key from a table, but then the
+                        // call may pass nothing, which nobody can check.
+                        if !js || !names.is_empty() {
+                            bad.push(format!("{name}: {call} with a key not written out, or names it cannot check"));
+                        }
+                        continue;
+                    };
+                    let want = en.get(&key).map(|t| places(t)).unwrap_or_default();
+                    if names != want {
+                        bad.push(format!("{name}: {key} is given {names:?}, its text has places {want:?}"));
+                    }
+                    asked_with_places.insert(key);
+                }
+            }
+            if !name.ends_with(".rs") && !js {
+                // A page fills nothing in: a text with a place is not for it.
+                for key in asked(name, text) {
+                    if en.get(&key).is_some_and(|t| !places(t).is_empty()) {
+                        bad.push(format!("{name}: {{{{{key}}}}} has places a page cannot fill"));
+                    }
+                }
+            }
+        }
+        for (key, text) in en {
+            if !places(text).is_empty() && !asked_with_places.contains(key) {
+                bad.push(format!("{key}: has places but no call with the key written out passes them"));
+            }
+        }
+        bad.sort();
+        bad
+    }
+
+    #[test]
+    fn the_names_a_call_passes_are_the_places_of_its_text() {
+        let en = table(Language::DEFAULT);
+        assert_eq!(place_problems(en, &sources()), Vec::<String>::new());
+
+        // The check itself, on the shapes the code uses and on mistakes.
+        let en = table_of(&[("a.x", "{one} and {two}"), ("a.y", "plain"), ("a.z", "{n}")]);
+        let rs = |code: &str| vec![("src/a.rs".to_string(), code.to_string())];
+        let js = |code: &str| vec![("ui/a.js".to_string(), code.to_string())];
+        let ok = rs("i18n::tf(\"a.x\", &[(\"one\", &f(\"a,b)\")), (\"two\", &x.join(\",\"))]); i18n::t(\"a.y\");\n\
+                     i18n::tf(\n    \"a.z\",\n    &[(\"n\", &n.to_string())],\n);");
+        assert_eq!(place_problems(&en, &ok), Vec::<String>::new());
+        let bad = rs(
+            "i18n::tf(\"a.x\", &[(\"one\", \"1\"), (\"too\", \"2\")]); i18n::t(\"a.y\"); i18n::tf(\"a.z\", &[(\"n\", \"1\")]);",
+        );
+        assert_eq!(place_problems(&en, &bad).len(), 1, "a renamed place");
+        assert_eq!(
+            place_problems(&en, &rs("i18n::t(\"a.x\"); i18n::tf(\"a.z\", &[(\"n\", \"1\")]);")).len(),
+            1,
+            "a place with no value"
+        );
+        assert!(
+            !place_problems(&en, &rs("i18n::tf(\"a.x\", &args); i18n::tf(\"a.z\", &[(\"n\", \"1\")]);")).is_empty()
+        );
+        assert_eq!(
+            place_problems(&en, &rs("i18n::tf(\"a.y\", &[(\"extra\", \"1\")]);")).len(),
+            3,
+            "a value for no place; the others not asked"
+        );
+        let ok = js("xbT(\"a.x\", { one: 1, two: v.two }); xbT(\"a.y\"); xbT(\"a.z\", { n });\n xbT(T[v.k]);");
+        assert_eq!(place_problems(&en, &ok), Vec::<String>::new());
+        let bad = js("xbT(\"a.x\", { one, too }); xbT(\"a.y\"); xbT(\"a.z\", { n }); xbT(T[k], { one });");
+        assert_eq!(place_problems(&en, &bad).len(), 2, "a renamed place; names to a key from a table");
+        let page = vec![("ui/a.html".to_string(), "{{a.y}} {{a.z}}".to_string())];
+        assert_eq!(place_problems(&en, &page).len(), 3, "a page cannot fill places; the texts are never asked");
+    }
+
     #[test]
     fn every_key_the_sources_use_is_in_english_and_every_english_key_is_used() {
         let en = table(Language::DEFAULT);
