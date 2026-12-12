@@ -47,6 +47,14 @@ pub fn system32_dlls_only() {
     let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
 }
 
+/// The user's Windows display language (`GetUserDefaultUILanguage`), as
+/// Taser asks for it (`native::ui_language`).
+#[cfg_attr(feature = "selftest", allow(dead_code))]
+pub fn ui_language() -> u16 {
+    // SAFETY: no arguments, no pointers; it only reads the user's setting.
+    unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }
+}
+
 fn os_error(e: WIN32_ERROR) -> io::Error {
     io::Error::from_raw_os_error(e.0 as i32)
 }

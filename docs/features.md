@@ -241,8 +241,9 @@ and everything Taser writes from then on (error pages, the file dialogs, the
 messages) is in it. An error page already in a tab keeps its text until the tab
 is reloaded. The names of products (Taser, Chrome Web Store, DuckDuckGo) are not
 translated; log lines, the technical reason inside some messages and the
-bookmark export are English in both. Setup has its own text and is not covered
-yet.
+bookmark export are English in both. Setup has its own text in both languages
+and follows this choice when Taser is already installed (an update, an
+uninstall), else the Windows display language; see [install.md](install.md).
 
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
