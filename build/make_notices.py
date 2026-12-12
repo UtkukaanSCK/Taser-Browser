@@ -1,7 +1,7 @@
 """Writes THIRD-PARTY-NOTICES.txt: the licence of every crate built into
-taser.exe or taser-setup.exe (normal dependencies for the Windows target;
-build scripts, proc macros' own dependencies and dev dependencies are not
-in the exe and are left out).
+taser.exe or taser-setup.exe (normal dependencies for the Windows targets,
+x64 and ARM64, taken together; build scripts, proc macros' own
+dependencies and dev dependencies are not in the exe and are left out).
 
 Run from the repository root after a dependency changes:
 
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "THIRD-PARTY-NOTICES.txt"
-TARGET = "x86_64-pc-windows-msvc"
+TARGETS = ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")
 ROOTS = ("taser", "taser-setup")
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense", "copyright")
 # Licence texts a crate package lacks, kept in build/licenses/ with their
@@ -30,9 +30,9 @@ EXTRA = {
 }
 
 
-def metadata():
+def metadata(target):
     out = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", TARGET],
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -75,7 +75,13 @@ def license_files(pkg):
 
 
 def main():
-    packages = sorted(shipped(metadata()), key=lambda p: (p["name"], p["version"]))
+    # The union over the targets, so a crate only one of them builds is
+    # still named.
+    union = {}
+    for target in TARGETS:
+        for p in shipped(metadata(target)):
+            union[p["id"]] = p
+    packages = sorted(union.values(), key=lambda p: (p["name"], p["version"]))
     missing = []
     parts = [
         "Third-party software in Taser and Taser Setup\n"
