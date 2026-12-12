@@ -1,15 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{meta.lang}}">
 <head>
 <meta charset="utf-8">
-<title>Taser Setup</title>
+<title>{{app.title}}</title>
 <link rel="stylesheet" href="/app.css">
+<script src="/strings.js" defer></script>
+<script src="/i18n.js" defer></script>
 <script src="/setup.js" defer></script>
 </head>
 <body class="flex flex-col bg-surface text-ink font-sans text-[13px] leading-none">
 <header class="flex h-14 flex-none items-center gap-3 border-b border-line px-5">
   <img src="/logo.png" alt="" class="size-7">
-  <h1 class="text-[15px] font-semibold">Taser Setup</h1>
+  <h1 class="text-[15px] font-semibold">{{app.title}}</h1>
   <p id="step" class="ml-auto text-[12px] text-muted" aria-live="polite"></p>
 </header>
 
@@ -18,76 +20,76 @@
     <img src="/logo.png" alt="" class="size-16">
     <h2 id="welcome-title" tabindex="-1" class="text-[20px] font-semibold leading-tight outline-none"></h2>
     <p id="welcome-text" class="max-w-[46ch] leading-normal text-muted"></p>
-    <p class="max-w-[46ch] leading-normal text-muted">You can change every answer later in Taser's settings.</p>
+    <p class="max-w-[46ch] leading-normal text-muted">{{welcome.later}}</p>
     <div class="mt-2 flex flex-col gap-1.5">
-      <p class="text-[12px] text-muted">Install folder</p>
+      <p class="text-[12px] text-muted">{{welcome.folder}}</p>
       <p id="dir" class="select-text break-all text-[12px] leading-snug"></p>
     </div>
   </section>
 
   <section id="p-engine" data-page="engine" aria-labelledby="engine-title" class="flex flex-col gap-4" hidden>
-    <h2 id="engine-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">Which search engine should Taser use?</h2>
+    <h2 id="engine-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{engine.title}}</h2>
     <fieldset>
-      <legend class="set-title">Search engine</legend>
+      <legend class="set-title">{{engine.legend}}</legend>
       <div class="set-card">
         <label class="set-row"><input type="radio" name="engine" value="duckduckgo" class="radio">DuckDuckGo</label>
         <label class="set-row"><input type="radio" name="engine" value="google" class="radio">Google</label>
         <label class="set-row"><input type="radio" name="engine" value="bing" class="radio">Bing</label>
       </div>
-      <p class="set-hint px-1 pt-2">Used for what you type in the address bar that is not a web address.</p>
+      <p class="set-hint px-1 pt-2">{{engine.hint}}</p>
     </fieldset>
   </section>
 
   <section id="p-look" data-page="look" aria-labelledby="look-title" class="flex flex-col gap-5" hidden>
-    <h2 id="look-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">How should Taser start and look?</h2>
+    <h2 id="look-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{look.title}}</h2>
     <fieldset>
-      <legend class="set-title">On startup</legend>
+      <legend class="set-title">{{startup.legend}}</legend>
       <div class="set-card">
-        <label class="set-row"><input type="radio" name="startup" value="last" class="radio">Open the last session</label>
-        <label class="set-row"><input type="radio" name="startup" value="blank" class="radio">Open a blank tab</label>
+        <label class="set-row"><input type="radio" name="startup" value="last" class="radio">{{startup.last}}</label>
+        <label class="set-row"><input type="radio" name="startup" value="blank" class="radio">{{startup.blank}}</label>
       </div>
-      <p id="startup-home" class="set-hint px-1 pt-2" hidden>Taser opens your home page now. Pick one here to change that.</p>
+      <p id="startup-home" class="set-hint px-1 pt-2" hidden>{{startup.home}}</p>
     </fieldset>
     <fieldset>
-      <legend class="set-title">Appearance</legend>
+      <legend class="set-title">{{appearance.legend}}</legend>
       <div class="set-card">
-        <label class="set-row"><input type="radio" name="appearance" value="system" class="radio">Same as Windows</label>
-        <label class="set-row"><input type="radio" name="appearance" value="light" class="radio">Light</label>
-        <label class="set-row"><input type="radio" name="appearance" value="dark" class="radio">Dark</label>
+        <label class="set-row"><input type="radio" name="appearance" value="system" class="radio">{{appearance.system}}</label>
+        <label class="set-row"><input type="radio" name="appearance" value="light" class="radio">{{appearance.light}}</label>
+        <label class="set-row"><input type="radio" name="appearance" value="dark" class="radio">{{appearance.dark}}</label>
       </div>
-      <p class="set-hint px-1 pt-2">Sites that support a dark appearance follow it too.</p>
+      <p class="set-hint px-1 pt-2">{{appearance.hint}}</p>
     </fieldset>
   </section>
 
   <section id="p-privacy" data-page="privacy" aria-labelledby="privacy-title" class="flex flex-col gap-4" hidden>
-    <h2 id="privacy-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">How much tracking should Taser block?</h2>
+    <h2 id="privacy-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{privacy.title}}</h2>
     <fieldset>
-      <legend class="set-title">Tracker blocking</legend>
+      <legend class="set-title">{{tracking.legend}}</legend>
       <div class="set-card">
-        <label class="set-row"><input type="radio" name="tracking" value="basic" class="radio">Basic: harmful trackers only</label>
-        <label class="set-row"><input type="radio" name="tracking" value="balanced" class="radio">Balanced (recommended)</label>
-        <label class="set-row"><input type="radio" name="tracking" value="strict" aria-describedby="tracking-hint" class="radio">Strict: most trackers</label>
-        <label class="set-row"><input type="radio" name="tracking" value="off" class="radio">Off: only extensions block</label>
+        <label class="set-row"><input type="radio" name="tracking" value="basic" class="radio">{{tracking.basic}}</label>
+        <label class="set-row"><input type="radio" name="tracking" value="balanced" class="radio">{{tracking.balanced}}</label>
+        <label class="set-row"><input type="radio" name="tracking" value="strict" aria-describedby="tracking-hint" class="radio">{{tracking.strict}}</label>
+        <label class="set-row"><input type="radio" name="tracking" value="off" class="radio">{{tracking.off}}</label>
       </div>
-      <p id="tracking-hint" class="set-hint px-1 pt-2">Some sites may not work properly on Strict.</p>
+      <p id="tracking-hint" class="set-hint px-1 pt-2">{{tracking.hint}}</p>
     </fieldset>
   </section>
 
   <section id="p-shortcuts" data-page="shortcuts" aria-labelledby="shortcuts-title" class="flex flex-col gap-4" hidden>
-    <h2 id="shortcuts-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">Where should Taser appear?</h2>
+    <h2 id="shortcuts-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{shortcuts.title}}</h2>
     <div class="set-card">
       <div class="set-row">
-        <label for="desktop" class="set-text">Shortcut on the desktop</label>
+        <label for="desktop" class="set-text">{{shortcuts.desktop}}</label>
         <input id="desktop" type="checkbox" role="switch" class="switch">
       </div>
       <div class="set-row">
-        <label for="start-menu" class="set-text">Shortcut in the Start menu</label>
+        <label for="start-menu" class="set-text">{{shortcuts.start-menu}}</label>
         <input id="start-menu" type="checkbox" role="switch" class="switch">
       </div>
       <div class="set-row">
         <div class="set-text">
-          <label for="register">List Taser among the browsers in Windows</label>
-          <p id="register-hint" class="set-hint">So you can make it your default browser in Settings.</p>
+          <label for="register">{{shortcuts.register}}</label>
+          <p id="register-hint" class="set-hint">{{shortcuts.register-hint}}</p>
         </div>
         <input id="register" type="checkbox" role="switch" aria-describedby="register-hint" class="switch">
       </div>
@@ -105,29 +107,29 @@
     <h2 id="done-title" tabindex="-1" class="text-[20px] font-semibold leading-tight outline-none"></h2>
     <div class="set-card">
       <div class="set-row">
-        <label for="launch" class="set-text">Start Taser now</label>
+        <label for="launch" class="set-text">{{done.launch}}</label>
         <input id="launch" type="checkbox" role="switch" class="switch">
       </div>
     </div>
     <div id="default-row" class="flex flex-col items-start gap-2">
-      <p class="leading-normal text-muted">Windows lets only you change the default browser.</p>
-      <button id="default-apps" type="button" class="btn btn-secondary">Make Taser the default browser…</button>
+      <p class="leading-normal text-muted">{{done.default-hint}}</p>
+      <button id="default-apps" type="button" class="btn btn-secondary">{{done.default-button}}</button>
     </div>
     <ul id="done-notes" class="flex flex-col gap-1 text-[12px] leading-snug text-muted"></ul>
   </section>
 
   <section id="p-failed" data-page="failed" aria-labelledby="failed-title" class="flex flex-col gap-4" hidden>
-    <h2 id="failed-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">Taser could not be installed</h2>
+    <h2 id="failed-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{failed.title}}</h2>
     <p id="failed-text" class="max-w-[50ch] leading-normal" role="alert"></p>
     <p id="failed-detail" class="select-text break-all text-[12px] leading-snug text-muted"></p>
   </section>
 </main>
 
 <footer class="flex h-14 flex-none items-center gap-2 border-t border-line bg-toolbar px-5">
-  <button id="cancel" type="button" class="btn btn-secondary">Cancel</button>
+  <button id="cancel" type="button" class="btn btn-secondary">{{button.cancel}}</button>
   <span class="flex-1"></span>
-  <button id="back" type="button" class="btn btn-secondary">Back</button>
-  <button id="next" type="button" class="btn btn-primary">Next</button>
+  <button id="back" type="button" class="btn btn-secondary">{{button.back}}</button>
+  <button id="next" type="button" class="btn btn-primary">{{button.next}}</button>
   <button id="install" type="button" class="btn btn-primary"></button>
   <button id="finish" type="button" class="btn btn-primary"></button>
 </footer>

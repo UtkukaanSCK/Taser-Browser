@@ -1,6 +1,7 @@
 //! The Windows calls setup needs: per-user registry keys (HKCU only),
 //! shortcuts, known folders, message boxes, and whether Taser is running.
 
+use crate::i18n;
 use std::io;
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{
@@ -240,7 +241,8 @@ pub fn single_instance() -> Option<OneSetup> {
 }
 
 fn message(text: &str, style: MESSAGEBOX_STYLE) -> bool {
-    let r = unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Taser Setup"), style | MB_SETFOREGROUND) };
+    let (text, caption) = (HSTRING::from(text), HSTRING::from(i18n::t("app.title")));
+    let r = unsafe { MessageBoxW(None, &text, &caption, style | MB_SETFOREGROUND) };
     r == IDYES
 }
 

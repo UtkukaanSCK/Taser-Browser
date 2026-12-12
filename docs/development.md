@@ -718,9 +718,48 @@ Left in English on purpose: `log!` lines; the technical reason inside some
 messages (the `{reason}` of an extension install error, the cause of a failed
 start); the bookmark export file; product names (DuckDuckGo, Google, Bing,
 "Chrome Web Store"); and the last install error kept in `extensions.json`,
-which is stored in the language it was made in. Setup (`installer/`) has its
-own wizard page and its own strings and is not covered yet: it is a separate
-crate and runs before any setting exists.
+which is stored in the language it was made in.
+
+### Setup's tables
+
+Setup (`installer/`) is a separate crate and keeps its own tables:
+`installer/src/i18n/<language>.json`, read by `installer/src/i18n.rs`, a small
+copy of the browser's module: the same table format, `{name}` places,
+`{{key}}` page syntax, English fallback and page script. It leaves out the
+plural form (Setup shows no count), the switchable language in use
+(`set_current`) and the self-test helpers. Nothing is shared between the
+crates but the page script `ui/js/i18n.js`, which Setup serves as it is. The
+same rules apply: keys named for what the text is, never built from data,
+English complete, and every table Setup ships holds every English key.
+Everything a window shows is a key: the wizard page (`{{key}}` in
+`installer/ui/setup.html`, `xbT` and `/strings.js` in `setup.js`), the message
+boxes and their caption, the window title, and the few texts Setup writes into
+Windows (the shortcut's tooltip, the browser's description in Default apps).
+The tests in `installer/src/i18n.rs` mirror the browser's: every table reads
+and is well formed, has no key or `{name}` English lacks, holds every English
+key and is not English in disguise; every key a source asks for exists and
+every English key is used; and the names each `tf` or `xbT` call passes are
+exactly the `{name}` places of that key's English text (a text with places must
+be asked for by a literal key, so a script may not pick it from a table).
+A key kept in a table of a script (`FAILURES`, `REASONS`, `STEPS`) counts as
+used when it is written out as a quoted literal there. Code under
+`#[cfg(test)] mod tests` is not read, so a key only a test quotes cannot hide
+a dead text.
+
+Left in English on purpose: the command-line usage line and every `eprintln!`
+(diagnostics a window never shows), the system's own messages that follow a
+text (`{detail}`, `{reason}`), the version resource of the exe (its
+`build.rs`), and product names.
+
+Setup shows English only. The browser has a `language` setting now
+(`settings::LanguageChoice`: `system`, `en`, `tr`), but Setup does not read it:
+`i18n::current` answers English. Setup has no settings of its own, so when it
+gets a second table it should take the `language` of an existing profile's
+`settings.json` if it is `en` or `tr` (an update or an uninstall then speaks
+the language chosen in Taser), and otherwise (`system`, no file, a file it
+cannot use) the Windows display language, `GetUserDefaultUILanguage` as the
+browser does for `system`, else English. Adding a language is a table and a
+`Language` variant, as for the browser.
 
 ## Layout
 
@@ -812,8 +851,8 @@ crate and runs before any setting exists.
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
-| `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
-| `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
+| `installer/src/` | Setup: `main.rs` command line and dispatch, `i18n.rs` and `i18n/en.json` its own text table, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
+| `installer/ui/` | the wizard page (`setup.html`, `setup.js`; its fixed text is `{{key}}`, the rest comes through `xbT`); styled by `ui/dist/app.css` |
 | `installer/build.rs`, `build/exe_path.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup; `exe_path.rs` finds the `taser.exe` of the same profile from `OUT_DIR` (unit tests run with Setup's) |
 
 Profile data lives in `%LOCALAPPDATA%\Taser`.
