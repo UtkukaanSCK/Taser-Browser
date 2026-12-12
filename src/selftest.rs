@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 885;
+const EXPECTED_CHECKS: u32 = 890;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 434;
@@ -80,7 +80,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 186 },
     Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 89 },
     Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
-    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 129 },
+    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 134 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
@@ -6516,13 +6516,16 @@ fn run(app: &mut App, n: u32) {
                 },
             );
             remember("history-pages", app.history.pages() as i64);
+            history_keyboard_checks(app);
             // × arms the delete, the second click deletes the newest address.
+            // The button has the focus first, as it has for a keyboard user.
             overlay_js(
                 app,
-                "(() => { const b = document.querySelector('#h-list li button:last-child'); b.click(); b.click(); })()",
+                "(() => { const b = document.querySelector('#h-list li button:last-child'); b.focus(); b.click(); b.click(); })()",
             );
         }
         161 => {
+            history_focus_after_delete_check(app);
             let (pages, was) = (app.history.pages() as i64, recall("history-pages"));
             check(
                 "history-delete-one",
@@ -8326,7 +8329,7 @@ fn run(app: &mut App, n: u32) {
                         && field(&r, "text").contains("Version 1.1")
                         && field(&r, "on") == "true"
                         && field(&r, "role") == "switch"
-                        && field(&r, "label") == "XB Selftest enabled"
+                        && field(&r, "label") == "On: XB Selftest"
                         && field(&r, "options") == "true"
                         && field(&r, "busy") == "false"
                         && field(&r, "focus") == "switch"
@@ -11402,6 +11405,82 @@ fn key_js(key: &str) -> String {
     format!(
         "document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}));"
     )
+}
+
+/// The history list by keyboard, in the overlay page, from synthetic
+/// key-downs and `activeElement` (the list is open with at least three rows
+/// and the search box has the focus; it has again when this is done):
+/// `down1`, `down2`, `up1` are the index of the row with the focus after ↓, ↓,
+/// ↑ from the search box and `up2` is the id of what has it after ↑ again;
+/// `sent` is what Enter in the search box reports to Rust (the page's
+/// `window.chrome.webview.postMessage` is stood in for while it does, so the
+/// row is not really opened); `wrap_end`, `wrap_start` and `mid_prevented` are
+/// where Tab at the last stop, Shift+Tab at the first and Tab in the middle go;
+/// the `desc` ones are the question's text and what each button of the
+/// confirm row is described by.
+const HISTORY_KEYS_JS: &str = "(() => { const g = (id) => document.getElementById(id), s = g('h-search'); \
+  const key = (el, k, more) => { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }); el.dispatchEvent(e); return e; }; \
+  const rows = () => [...document.querySelectorAll('#h-list button[data-open]')]; const at = () => rows().indexOf(document.activeElement); \
+  const o = []; s.focus(); \
+  key(s, 'ArrowDown'); o.push(`down1=${at()}`); key(document.activeElement, 'ArrowDown'); o.push(`down2=${at()}`); \
+  key(document.activeElement, 'ArrowUp'); o.push(`up1=${at()}`); key(document.activeElement, 'ArrowUp'); o.push(`up2=${document.activeElement.id}`); \
+  const wv = window.chrome.webview, real = wv.postMessage, sent = []; \
+  try { wv.postMessage = (m) => sent.push(m); } catch (e) {} \
+  if (wv.postMessage === real) { o.push('sent=not-replaced'); } else { key(s, 'Enter'); o.push(`sent=${sent.join('|')}`); wv.postMessage = real; } \
+  g('h-clear').focus(); o.push(`wrap_end=${key(g('h-clear'), 'Tab').defaultPrevented}/${document.activeElement.id}`); \
+  o.push(`wrap_start=${key(s, 'Tab', { shiftKey: true }).defaultPrevented}/${document.activeElement.id}`); \
+  s.focus(); o.push(`mid_prevented=${key(s, 'Tab').defaultPrevented}`); \
+  g('h-delete-all').click(); const no = g('h-no'), yes = g('h-yes'); \
+  const said = (b) => { const d = g(b.getAttribute('aria-describedby') || ''); return d ? d.textContent : ''; }; \
+  o.push(`desc_no=${said(no)}`, `desc_yes=${said(yes)}`, `desc_focus=${document.activeElement === no}`); \
+  no.click(); s.focus(); o.push(`desc_closed=${g('h-confirm').hidden}`); \
+  return o.join(';'); })()";
+
+/// The history list's keys, Tab and confirm row (step 160).
+fn history_keyboard_checks(app: &App) {
+    overlay_eval(app, "history-keys", HISTORY_KEYS_JS, |r| {
+        check(
+            "history-arrows-walk-the-rows",
+            field(&r, "down1") == "0"
+                && field(&r, "down2") == "1"
+                && field(&r, "up1") == "0"
+                && field(&r, "up2") == "h-search",
+            &r,
+        );
+        let sent = field(&r, "sent");
+        check(
+            "history-enter-in-search-opens-the-first-row",
+            sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0") && !rest.contains('|')),
+            &r,
+        );
+        check(
+            "history-tab-wraps-and-only-at-the-ends",
+            field(&r, "wrap_end") == "true/h-search"
+                && field(&r, "wrap_start") == "true/h-clear"
+                && field(&r, "mid_prevented") == "false",
+            &r,
+        );
+        check(
+            "history-confirm-buttons-described-by-the-question",
+            field(&r, "desc_no") == "Delete all history?"
+                && field(&r, "desc_yes") == "Delete all history?"
+                && field(&r, "desc_focus") == "true"
+                && field(&r, "desc_closed") == "true",
+            &r,
+        );
+    });
+}
+
+/// After the history list deleted a row from the focused ×, the focus is on
+/// the opener of the row that took its place, not on the page (step 161).
+fn history_focus_after_delete_check(app: &App) {
+    overlay_eval(
+        app,
+        "history-delete-keeps-focus-in-the-list",
+        "(() => { const a = document.activeElement, li = document.querySelector('#h-list li'); \
+          return `first=${!!li && !!a && li.contains(a) && a.hasAttribute('data-open')};el=${a ? a.id || a.tagName : ''}`; })()",
+        |r| check("history-delete-keeps-focus-in-the-list", field(&r, "first") == "true", &r),
+    );
 }
 
 /// The settings page's checked "Appearance" choice.
