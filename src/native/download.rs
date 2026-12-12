@@ -213,8 +213,9 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn control_download(action: DownloadAction) -> bool {
         LAST.with(|last| {
-            let last = last.borrow();
-            let Some(op) = last.as_ref() else { return false };
+            // Cloned out: the borrow ends before the call, which may bring a
+            // StateChanged (and its `take`) in on this very stack.
+            let Some(op) = last.borrow().clone() else { return false };
             // SAFETY: UI thread (the thread-local is only set and read there),
             // an owned interface, no arguments.
             unsafe {
@@ -232,8 +233,7 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn download_progress() -> Option<(i64, i64)> {
         LAST.with(|last| {
-            let last = last.borrow();
-            let op = last.as_ref()?;
+            let op = last.borrow().clone()?;
             let (mut received, mut total) = (0i64, 0i64);
             // SAFETY: UI thread, an owned interface, out parameters that
             // live to the end of the calls.

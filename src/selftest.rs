@@ -11138,8 +11138,9 @@ const DOWNLOAD_BODY: &str = "taser download test
 ";
 
 /// A local server on 127.0.0.1 that answers every request with a small file
-/// as an attachment (the only download the self-test makes; nothing is
-/// fetched from the internet and the file is never opened). Returns its port.
+/// as an attachment (the download of steps 202 and 203; `serve_slow_attachment`
+/// serves the one that is paused, resumed and cancelled). Nothing is fetched
+/// from the internet and the file is never opened. Returns its port.
 fn serve_attachment() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -11176,7 +11177,10 @@ fn serve_slow_attachment() -> Option<u16> {
         use std::io::Read as _;
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
         let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
-        let _ = s.read(&mut [0u8; 2048]);
+        // A spare connection WebView2 opens and sends nothing on gets nothing.
+        if !matches!(s.read(&mut [0u8; 2048]), Ok(n) if n > 0) {
+            return;
+        }
         let head = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
              Content-Disposition: attachment; filename=\"xb-slow.bin\"\r\n\
