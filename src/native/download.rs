@@ -87,19 +87,22 @@ mod imp {
         }
     }
 
-    /// Whether a download starts with the marks of an earlier attempt: an
-    /// interrupt reason, or bytes already received. WebView2's own retries
-    /// and a resume of a failure start a new operation that reads like this
-    /// (probed: `IN_PROGRESS`, the earlier reason and bytes); a download the
-    /// user begins reads `NONE` and 0. A retry of a download without ranges
-    /// restarts at 0 bytes, which its reason still gives away.
-    fn continues_earlier(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, bytes: i64) -> bool {
-        reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE || bytes > 0
+    /// Whether a download starts with the mark of an earlier attempt: an
+    /// interrupt reason. WebView2's own retries and a resume of a failure
+    /// start a new operation that reads `IN_PROGRESS` with the earlier reason
+    /// already set (probed); a download the user begins reads `NONE`.
+    ///
+    /// Bytes received are no mark: a small file reports all its bytes at
+    /// `DownloadStarting` (probe 2, run 12), so a second click on the same
+    /// link would read as a retry of the first. A retry of a download without
+    /// ranges restarts at 0 bytes, and its reason still gives it away.
+    fn continues_earlier(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> bool {
+        reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE
     }
 
     /// The address of a download that just started, and whether it carries
-    /// the marks of an earlier attempt (see `continues_earlier`). A read that
-    /// fails reads as "no marks": the download counts as a new one, as it did
+    /// the mark of an earlier attempt (see `continues_earlier`). A read that
+    /// fails reads as "no mark": the download counts as a new one, as it did
     /// before retries were joined.
     fn describe_start(op: &ICoreWebView2DownloadOperation) -> (String, bool) {
         let mut uri = windows::core::PWSTR::null();
@@ -113,13 +116,11 @@ mod imp {
             }
         };
         let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
-        let mut bytes = 0i64;
-        // SAFETY: as above; both out parameters are locals, and a failed read
-        // leaves them at "no reason, no bytes".
+        // SAFETY: as above; the out parameter is a local, and a failed read
+        // leaves it at "no reason".
         let marked = unsafe {
             let _ = op.InterruptReason(&mut reason);
-            let _ = op.BytesReceived(&mut bytes);
-            continues_earlier(reason, bytes)
+            continues_earlier(reason)
         };
         (uri, marked)
     }
@@ -313,11 +314,10 @@ mod imp {
         }
 
         #[test]
-        fn a_start_with_a_reason_or_bytes_continues_an_earlier_attempt() {
-            assert!(!continues_earlier(NONE, 0), "a download the user began");
-            assert!(continues_earlier(NETWORK, 212_992), "a retry that goes on from a range");
-            assert!(continues_earlier(NETWORK, 0), "a retry of a download without ranges");
-            assert!(continues_earlier(NONE, 1_277_952), "bytes alone");
+        fn a_start_with_a_reason_continues_an_earlier_attempt() {
+            assert!(!continues_earlier(NONE), "a download the user began");
+            assert!(continues_earlier(NETWORK), "a retry");
+            assert!(continues_earlier(CANCELED), "any reason is a mark");
         }
 
         #[test]
