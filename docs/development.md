@@ -236,13 +236,14 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into ten suites, runs of consecutive steps that each start right after a step
+into eleven suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
 from `settings` with a second tab and an overlay page up, and its first step
-(377) clears them; and `language`: step 399 leaves two tabs and the list up,
-and its first step (400) closes them. `SUITES` in `src/selftest.rs` lists
+(377) clears them; `language`: step 399 leaves two tabs and the list up,
+and its first step (400) closes them; and `downloads`: step 416 leaves two
+tabs, and its first step (417) closes the second. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -258,7 +259,8 @@ sum of the `checks`, which a unit test keeps.
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 126 | not measured |
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
-| `language` | 400-417 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; then the last tab closes | 25 | not measured |
+| `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
+| `downloads` | 417-422 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs; then the last tab closes | 19 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -283,7 +285,7 @@ of the update steps' stand-ins, launches going to the recorder. A suite with
 `needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
-has loaded they are lost. The other four (`navigation`, `tabs`, `page-tools`, `session`)
+has loaded they are lost. The other five (`navigation`, `tabs`, `page-tools`, `session`, `downloads`)
 never use the overlay, and are entered without one, as the full run has none at
 that point. A step of its own, with a gate, waits until all of that is there.
 `enter` and that step run once each, whatever the clock thread sends again
@@ -321,10 +323,10 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 417 (it closes the last tab and
-ends a full run), so it joins the last suite, `language`: see the
-`xb-selftest` skill for what to update. `language` makes the second tab the
-finale closes (its error page and new tab steps), so a step added to it must
+A new step goes in front of the finale, step 422 (it closes the last tab and
+ends a full run), so it joins the last suite, `downloads`: see the
+`xb-selftest` skill for what to update. `downloads` makes the second tab the
+finale closes (its last step opens it), so a step added to it must
 leave two tabs.
 
 #### Test hosts

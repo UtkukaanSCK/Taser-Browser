@@ -46,10 +46,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 834;
+const EXPECTED_CHECKS: u32 = 851;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 417;
+const FINAL_STEP: u32 = 422;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -84,7 +84,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
-    Suite { name: "language", first: 400, last: 417, needs_overlay: true, checks: 25 },
+    Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
+    Suite { name: "downloads", first: 417, last: 422, needs_overlay: false, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -734,7 +735,12 @@ const DELAYS: &[u64] = &[
     300, // 414 pick Same as Windows (gate: the checks are answered)
     600, // 415 check it is Turkish (gate: loaded); pick English with Windows still Turkish
     600, // 416 check the choice beats Windows (gate: loaded); Windows is English again
-    900, // 417 close one tab; last tab close quits
+    300, // 417 downloads: start a slow download in one tab (gate: the scripts of step 416 are answered)
+    300, // 418 check it runs, in flight, the strip busy (gate: started, bytes in, strip busy); pause it
+    600, // 419 check the pause is no running and no failure, the strip not busy (gate: not running, strip idle); resume it
+    600, // 420 check it runs again with more bytes, the strip busy (gate: running, more bytes, strip busy); cancel it
+    600, // 421 check the cancel counts as stopped, the strip not busy (gate: ended, strip idle); a second tab
+    900, // 422 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3090,6 +3096,55 @@ fn language_gate(n: u32) -> Option<Gate> {
     })
 }
 
+// ---- Pause, resume and cancel of a download (suite `downloads`) ----
+
+/// The strip's downloads button is shown and marked busy (`xb.downloads`).
+const DOWNLOADS_BUSY_JS: &str = "(() => { const b = document.getElementById('downloads-btn'); \
+    return String(!b.hidden && b.hasAttribute('data-busy')); })()";
+
+/// The strip's downloads button is shown and not marked busy.
+const DOWNLOADS_IDLE_JS: &str = "(() => { const b = document.getElementById('downloads-btn'); \
+    return String(!b.hidden && !b.hasAttribute('data-busy')); })()";
+
+/// What the counts have changed by since step 417 took them: the downloads
+/// started, running now, completed and failed.
+fn downloads_since(app: &App) -> (i64, i64, i64, i64) {
+    let d = &app.downloads;
+    (
+        i64::from(d.started) - recall("dl-started"),
+        i64::from(d.active),
+        i64::from(d.completed) - recall("dl-completed"),
+        i64::from(d.failed) - recall("dl-failed"),
+    )
+}
+
+/// WebView2 has received bytes of the download, more than `than`.
+fn download_has_more_than(than: i64) -> bool {
+    crate::native::download_progress().is_some_and(|(got, _)| got > than)
+}
+
+/// The gates of the downloads suite.
+fn download_gate(n: u32) -> Option<Gate> {
+    let busy = in_ui(|| DOWNLOADS_BUSY_JS.to_string(), |r| r == "true");
+    let idle = in_ui(|| DOWNLOADS_IDLE_JS.to_string(), |r| r == "true");
+    Some(match n {
+        // The scripts of the step before are answered: this step navigates
+        // the tab they may run in.
+        417 => Gate::app(|_| answered()),
+        // The download began, some of it is in, and the strip shows it busy.
+        418 => Gate::app(|app| downloads_since(app).0 == 1 && download_has_more_than(0)).and(busy),
+        // The pause was heard: nothing runs, and the strip shows it.
+        419 => Gate::app(|app| downloads_since(app).0 == 1 && downloads_since(app).1 == 0).and(idle),
+        // It runs again and more bytes came in than when it was paused.
+        420 => {
+            Gate::app(|app| downloads_since(app).1 == 1 && download_has_more_than(recall("dl-paused-bytes"))).and(busy)
+        }
+        // The cancel was heard: it ended, and the strip shows nothing busy.
+        421 => Gate::app(|app| downloads_since(app).1 == 0 && downloads_since(app).3 == 1).and(idle),
+        _ => return None,
+    })
+}
+
 /// `r` (`ERROR_PAGE_JS`) is Taser's error page with `title` as its heading.
 fn error_page_in(r: &str, title: &str) -> bool {
     field(r, "doc").starts_with("chrome-error:") && field(r, "h1") == title
@@ -3160,6 +3215,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| policy_gate(n))
                 .or_else(|| settings_gate(n))
                 .or_else(|| language_gate(n))
+                .or_else(|| download_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -10665,7 +10721,122 @@ fn run(app: &mut App, n: u32) {
             );
             crate::settings::WINDOWS_LANGUAGE.store(WINDOWS_ENGLISH, Ordering::Relaxed);
         }
+        // Pause, resume and cancel of a real download (suite `downloads`): the
+        // counts of the strip (`downloads::Downloads`) follow what WebView2
+        // reports for the download operation, which the steps drive as the
+        // flyout's buttons do. A paused download is not running and is no
+        // failure; a cancelled one is counted as stopped (`step`).
         417 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            // The suite starts from one tab (the language steps leave two).
+            close_extra_tabs(app);
+            for (key, count) in [
+                ("dl-started", app.downloads.started),
+                ("dl-completed", app.downloads.completed),
+                ("dl-failed", app.downloads.failed),
+            ] {
+                remember(key, i64::from(count));
+            }
+            // Into the self-test's own folder, whatever the settings say.
+            let folder = dir().join("dl");
+            let _ = std::fs::create_dir_all(&folder);
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            let port = serve_slow_attachment();
+            check("slow-download-server-started", port.is_some(), "no local port");
+            if let Some(port) = port {
+                app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-slow.bin"))));
+            }
+        }
+        418 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "slow-download-starts-and-counts-as-running",
+                started == 1 && active == 1 && completed == 0 && failed == 0,
+                format!("started {started}, running {active}, completed {completed}, failed {failed}"),
+            );
+            let progress = crate::native::download_progress();
+            check(
+                "slow-download-is-in-flight-when-it-is-paused",
+                progress.is_some_and(|(got, total)| got > 0 && got < total),
+                format!("{progress:?}"),
+            );
+            ui_eval(app, "strip-shows-a-running-download-as-busy", DOWNLOADS_BUSY_JS, |r| {
+                check("strip-shows-a-running-download-as-busy", r == "true", &r);
+            });
+            let accepted = crate::native::control_download(crate::native::DownloadAction::Pause);
+            check("download-pause-is-accepted-by-webview2", accepted, "refused or no download");
+        }
+        419 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "download-pause-stops-counting-it-as-running",
+                started == 1 && active == 0,
+                format!("started {started}, running {active}"),
+            );
+            check(
+                "download-pause-is-not-counted-as-a-failure",
+                completed == 0 && failed == 0,
+                format!("completed {completed}, failed {failed}"),
+            );
+            ui_eval(app, "strip-shows-a-paused-download-as-not-busy", DOWNLOADS_IDLE_JS, |r| {
+                check("strip-shows-a-paused-download-as-not-busy", r == "true", &r);
+            });
+            let got = crate::native::download_progress().map_or(-1, |(got, _)| got);
+            remember("dl-paused-bytes", got);
+            let accepted = crate::native::control_download(crate::native::DownloadAction::Resume);
+            check("download-resume-is-accepted-by-webview2", accepted, "refused or no download");
+        }
+        420 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "download-resume-counts-it-as-running-again-without-a-new-start",
+                started == 1 && active == 1,
+                format!("started {started}, running {active}"),
+            );
+            check(
+                "download-resume-is-not-counted-as-an-end",
+                completed == 0 && failed == 0,
+                format!("completed {completed}, failed {failed}"),
+            );
+            let got = crate::native::download_progress().map_or(-1, |(got, _)| got);
+            check(
+                "download-resume-receives-more-bytes",
+                got > recall("dl-paused-bytes"),
+                format!("{got} bytes, {} when paused", recall("dl-paused-bytes")),
+            );
+            ui_eval(app, "strip-shows-a-resumed-download-as-busy", DOWNLOADS_BUSY_JS, |r| {
+                check("strip-shows-a-resumed-download-as-busy", r == "true", &r);
+            });
+            let accepted = crate::native::control_download(crate::native::DownloadAction::Cancel);
+            check("download-cancel-is-accepted-by-webview2", accepted, "refused or no download");
+        }
+        421 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "download-cancel-stops-it-running",
+                started == 1 && active == 0,
+                format!("started {started}, running {active}"),
+            );
+            // A cancel counts as stopped, as it did before pauses were told apart.
+            check(
+                "download-cancel-is-counted-as-stopped-not-completed",
+                completed == 0 && failed == 1,
+                format!("completed {completed}, failed {failed}"),
+            );
+            ui_eval(app, "strip-shows-no-busy-download-after-a-cancel", DOWNLOADS_IDLE_JS, |r| {
+                check("strip-shows-no-busy-download-after-a-cancel", r == "true", &r);
+            });
+            // The flyout opened by itself with the download: close it, and
+            // leave two tabs for the finale.
+            if app.active_view().is_some_and(crate::native::downloads_open) {
+                crate::downloads::toggle(app);
+            }
+            app.handle(UserEvent::Ui(UiCommand::NewTab));
+        }
+        422 => {
             crate::overlay::close(app);
             app.foreground = None;
             // The steps above left two tabs: close one, then the last.
@@ -10984,6 +11155,42 @@ fn serve_attachment() -> Option<u16> {
         );
         let _ = s.write_all(head.as_bytes());
         let _ = s.write_all(DOWNLOAD_BODY.as_bytes());
+    });
+    Some(port)
+}
+
+/// How many bytes `serve_slow_attachment` promises: far more than it sends
+/// while a step runs, so the download is still in flight when it is paused,
+/// resumed and cancelled.
+const SLOW_DOWNLOAD_LEN: usize = 64 * 1024 * 1024;
+
+/// A local server on 127.0.0.1 that answers every request with a large file
+/// as an attachment and sends it slowly (32 KiB every 25 ms, about 1.3 MB/s),
+/// so a download of it can be paused, resumed and cancelled. A cancelled one
+/// closes the connection and ends the sending; a stalled one (paused) times
+/// out after a minute. Nothing is fetched from the internet. Returns its port.
+fn serve_slow_attachment() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
+        let _ = s.read(&mut [0u8; 2048]);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"xb-slow.bin\"\r\n\
+             Content-Length: {SLOW_DOWNLOAD_LEN}\r\nConnection: close\r\n\r\n"
+        );
+        if s.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        let chunk = [0x5a_u8; 32 * 1024];
+        let mut sent = 0;
+        while sent < SLOW_DOWNLOAD_LEN && s.write_all(&chunk).is_ok() {
+            sent += chunk.len();
+            std::thread::sleep(Duration::from_millis(25));
+        }
     });
     Some(port)
 }
@@ -11927,8 +12134,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("language,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(400..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("downloads,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(417..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
