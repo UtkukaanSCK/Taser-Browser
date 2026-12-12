@@ -90,8 +90,23 @@
     return b;
   }
 
-  function row(x) {
+  /** `was`: the row this one replaces, if any: what it already told stays quiet. */
+  function row(x, was) {
     const busy = x.state === "pending";
+    // The failures this row says, kept on the row (data-told): a failure is an
+    // alert only the first time it is on the row, not when the row is drawn
+    // again with the same text (a switch turned, a question backed out of).
+    const told = [];
+    let before = [];
+    try {
+      before = was ? JSON.parse(was.dataset.told || "[]") : [];
+    } catch {
+      before = [];
+    }
+    const alert = (p, text) => {
+      told.push(text);
+      if (!before.includes(text)) p.setAttribute("role", "alert");
+    };
     const li = el("li", "flex flex-col gap-3 border-b border-line px-4 py-3.5 outline-none last:border-b-0");
     li.dataset.id = x.id;
     li.tabIndex = -1;
@@ -110,16 +125,18 @@
     top.append(text);
 
     const label = el("label", "flex shrink-0 items-center gap-2 text-muted");
+    const word = x.enabled ? xbT("extensions.on") : xbT("extensions.off");
     const sw = document.createElement("input");
     sw.type = "checkbox";
     sw.className = "switch";
     sw.setAttribute("role", "switch");
-    sw.setAttribute("aria-label", xbT("extensions.enabled", { name: x.name }));
+    // The name starts with the word on screen, then says whose switch it is.
+    sw.setAttribute("aria-label", xbT("extensions.switch", { state: word, name: x.name }));
     sw.dataset.ctl = "switch";
     sw.checked = x.enabled;
     sw.disabled = busy;
     sw.addEventListener("change", () => send(`ext-enable:${x.id}:${sw.checked ? "1" : "0"}`));
-    label.append(el("span", "", x.enabled ? xbT("extensions.on") : xbT("extensions.off")), sw);
+    label.append(el("span", "", word), sw);
     top.append(label);
     li.append(top);
 
@@ -138,22 +155,33 @@
       redraw();
     });
     actions.append(options, remove);
-    const state = el("p", "ml-auto leading-snug " + (busy ? "text-muted" : "text-danger"), STATES[x.state] || "");
-    state.setAttribute("role", "status");
-    actions.append(state);
+    // A row is drawn again only when it changed (see `rows`): a new failure
+    // is an alert, work under way a status.
+    if (STATES[x.state]) {
+      const state = el("p", "ml-auto leading-snug " + (busy ? "text-muted" : "text-danger"), STATES[x.state]);
+      if (busy) state.setAttribute("role", "status");
+      else alert(state, "state:" + x.state);
+      actions.append(state);
+    }
     li.append(actions);
 
     if (lastError && lastError.id === x.id) {
-      li.append(el("p", "pl-11 leading-snug text-danger", xbT("extensions.last-error", { message: lastError.message })));
+      const last = el("p", "pl-11 leading-snug text-danger", xbT("extensions.last-error", { message: lastError.message }));
+      alert(last, "last:" + lastError.message);
+      li.append(last);
     }
 
     if (confirming === x.id && !busy) {
       actions.hidden = true;
       const ask = el("div", "flex flex-wrap items-center gap-2 pl-11");
       ask.setAttribute("role", "group");
-      ask.setAttribute("aria-label", xbT("extensions.confirm"));
-      ask.append(el("span", "mr-auto leading-snug", xbT("extensions.confirm.text", { name: x.name })));
+      ask.setAttribute("aria-label", xbT("extensions.confirm", { name: x.name }));
+      // The question is what the two buttons are read with when one is focused.
+      const question = el("span", "mr-auto leading-snug", xbT("extensions.confirm.text", { name: x.name }));
+      question.id = "xq-" + x.id;
+      ask.append(question);
       const yes = button(xbT("common.remove"), "yes", "btn btn-danger");
+      yes.setAttribute("aria-describedby", question.id);
       yes.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };
@@ -161,6 +189,7 @@
         redraw();
       });
       const no = button(xbT("common.cancel"), "no");
+      no.setAttribute("aria-describedby", question.id);
       no.addEventListener("click", () => {
         confirming = null;
         want = { id: x.id, ctl: "remove" };
@@ -169,6 +198,7 @@
       ask.append(yes, no);
       li.append(ask);
     }
+    li.dataset.told = JSON.stringify(told);
     return li;
   }
 
@@ -216,11 +246,44 @@
     }
   }
 
+  // A row keeps what it was drawn from (data-sig), to tell a changed row from
+  // one that is the same: the same one stays as it is (its focus, and the
+  // alert it already gave), only a changed one is drawn again.
+
+  function rows() {
+    const old = new Map([...list.children].map((li) => [li.dataset.id, li]));
+    return items.map((x) => {
+      const mine = lastError && lastError.id === x.id ? lastError.message : null;
+      const sig = JSON.stringify([x, confirming === x.id, mine]);
+      const was = old.get(x.id);
+      if (was && was.dataset.sig === sig) {
+        // A switch pressed and refused is back as Rust has it.
+        const sw = was.querySelector('[data-ctl="switch"]');
+        if (sw && sw.checked !== x.enabled) sw.checked = x.enabled;
+        return was;
+      }
+      const li = row(x, was);
+      li.dataset.sig = sig;
+      return li;
+    });
+  }
+
+  /** Makes the list these rows, moving or removing only what differs. */
+  function place(next) {
+    const keep = new Set(next);
+    for (const li of [...list.children]) if (!keep.has(li)) li.remove();
+    let at = list.firstElementChild;
+    for (const li of next) {
+      if (li === at) at = at.nextElementSibling;
+      else list.insertBefore(li, at);
+    }
+  }
+
   function redraw() {
     const before = want ? [...list.children].findIndex((r) => r.dataset.id === want.id) : -1;
     const inside = page.contains(document.activeElement) && document.activeElement !== title;
     if (confirming && !items.some((x) => x.id === confirming && x.state !== "pending")) confirming = null;
-    list.replaceChildren(...items.map(row));
+    place(rows());
     list.hidden = items.length === 0;
     empty.hidden = items.length > 0;
     if (inside || (want && before >= 0)) refocus(Math.max(before, 0));
@@ -240,7 +303,10 @@
     lastError = cleanError(d.error);
     // Its id not in the list: on top of the page.
     const onTop = lastError && !items.some((x) => x.id === lastError.id);
-    error.textContent = onTop ? xbT("extensions.last-error-id", { id: lastError.id, message: lastError.message }) : "";
+    // Its alert (in overlay.html) is always there; the text comes into it, and
+    // only when it is another one.
+    const told = onTop ? xbT("extensions.last-error-id", { id: lastError.id, message: lastError.message }) : "";
+    if (error.textContent !== told) error.textContent = told;
     error.hidden = !onTop;
     menu.hidden = true;
     page.hidden = false;
@@ -255,7 +321,8 @@
     // The button waits while a check runs; the focus on it goes to the title.
     if (checking && document.activeElement === check) title.focus();
     check.disabled = checking;
-    status.textContent = checking ? CHECKING : say ? say(str(note.name)) : "";
+    const said = checking ? CHECKING : say ? say(str(note.name)) : "";
+    if (status.textContent !== said) status.textContent = said;
     if (!keep) {
       const first = list.querySelector('[data-ctl="switch"]');
       (first || title).focus();
