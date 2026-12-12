@@ -57,6 +57,10 @@ version's section into its GitHub release.
   failed. A paused download counts as not running (the downloads button
   stops saying "downloading" if it was the only one), resuming it counts it
   as running again, and cancelling it while it runs still counts as failed.
+- After a language change, the settings page that comes back no longer
+  sometimes stays empty. The overlay said it was ready before all its
+  scripts had run, so a page opened on a new overlay (as after a language
+  change) could be drawn before the script that draws it existed.
 
 ## [0.4.0] - 2026-12-09
 
