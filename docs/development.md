@@ -273,13 +273,14 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into ten suites, runs of consecutive steps that each start right after a step
+into eleven suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
 from `settings` with a second tab and an overlay page up, and its first step
-(377) clears them; and `language`: step 399 leaves two tabs and the list up,
-and its first step (400) closes them. `SUITES` in `src/selftest.rs` lists
+(377) clears them; `language`: step 399 leaves two tabs and the list up,
+and its first step (400) closes them; and `downloads`: step 416 leaves two
+tabs, and its first step (417) closes the second. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -287,15 +288,16 @@ sum of the `checks`, which a unit test keeps.
 | Suite | Steps | Covers | Checks | Last log line at |
 | --- | --- | --- | --- | --- |
 | `navigation` | 0-20 | the first tab, the "+" button, address bar, back and forward, `pushState`, blocked schemes, content IPC, popups, `target=_blank`, tab cycling, resize, search, stop, closing | 40 | +31 s |
-| `tabs` | 21-87 | the strip's facts, CSP, reload, address focus, shortcuts, `window.open`, hostile titles, 30 tabs at three widths, maximize and minimize, popups, renderer crashes, dragging, audio | 186 | +108 s |
+| `tabs` | 21-87 | the strip's facts, CSP, reload, address focus, shortcuts, `window.open`, hostile titles, 30 tabs at three widths, maximize and minimize, popups, renderer crashes, dragging, audio | 190 | +108 s |
 | `page-tools` | 88-136 | zoom, F11 and element full screen, the find bar | 89 | +79 s |
 | `session` | 137-144 | the saved session and window, the single-instance IPC, restoring tabs, a real second start | 38 | +20 s |
-| `overlay` | 145-211 | suggestions, history, bookmarks, the main menu, the settings page, downloads, Print | 129 | +89 s |
+| `overlay` | 145-211 | suggestions, history (its keys, Tab wrap and confirm row), bookmarks, the main menu, the settings page, downloads, Print | 136 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 126 | not measured |
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
-| `language` | 400-417 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; then the last tab closes | 25 | not measured |
+| `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
+| `downloads` | 417-422 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs; then the last tab closes | 19 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -320,7 +322,7 @@ of the update steps' stand-ins, launches going to the recorder. A suite with
 `needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
-has loaded they are lost. The other four (`navigation`, `tabs`, `page-tools`, `session`)
+has loaded they are lost. The other five (`navigation`, `tabs`, `page-tools`, `session`, `downloads`)
 never use the overlay, and are entered without one, as the full run has none at
 that point. A step of its own, with a gate, waits until all of that is there.
 `enter` and that step run once each, whatever the clock thread sends again
@@ -358,10 +360,10 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 417 (it closes the last tab and
-ends a full run), so it joins the last suite, `language`: see the
-`xb-selftest` skill for what to update. `language` makes the second tab the
-finale closes (its error page and new tab steps), so a step added to it must
+A new step goes in front of the finale, step 422 (it closes the last tab and
+ends a full run), so it joins the last suite, `downloads`: see the
+`xb-selftest` skill for what to update. `downloads` makes the second tab the
+finale closes (its last step opens it), so a step added to it must
 leave two tabs.
 
 #### Test hosts
@@ -813,8 +815,8 @@ Setup (`installer/`) is a separate crate and keeps its own tables:
 `installer/src/i18n/<language>.json`, read by `installer/src/i18n.rs`, a small
 copy of the browser's module: the same table format, `{name}` places,
 `{{key}}` page syntax, English fallback and page script. It leaves out the
-plural form (Setup shows no count), the switchable language in use
-(`set_current`) and the self-test helpers. Nothing is shared between the
+plural form (Setup shows no count), switching the language in use
+(`set_current`; Setup picks it once per run) and the self-test helpers. Nothing is shared between the
 crates but the page script `ui/js/i18n.js`, which Setup serves as it is. The
 same rules apply: keys named for what the text is, never built from data,
 English complete, and every table Setup ships holds every English key.
@@ -838,15 +840,21 @@ Left in English on purpose: the command-line usage line and every `eprintln!`
 text (`{detail}`, `{reason}`), the version resource of the exe (its
 `build.rs`), and product names.
 
-Setup shows English only. The browser has a `language` setting now
-(`settings::LanguageChoice`: `system`, `en`, `tr`), but Setup does not read it:
-`i18n::current` answers English. Setup has no settings of its own, so when it
-gets a second table it should take the `language` of an existing profile's
-`settings.json` if it is `en` or `tr` (an update or an uninstall then speaks
-the language chosen in Taser), and otherwise (`system`, no file, a file it
-cannot use) the Windows display language, `GetUserDefaultUILanguage` as the
-browser does for `system`, else English. Adding a language is a table and a
-`Language` variant, as for the browser.
+Setup speaks English and Turkish (`en.json`, `tr.json`). It has no settings of
+its own: `i18n::choose`, first thing in `main`, takes the browser's `language`
+from the profile's `settings.json` when it is `en` or `tr` (an update or an
+uninstall then speaks the language chosen in Taser), and otherwise (`system`,
+no file, a file it cannot use, any other value) the Windows display language,
+`GetUserDefaultUILanguage` matched by its primary language as the browser does
+for `system`, else English. The file is read through `choices::settings_text`,
+as leniently and size-capped as the answers are, and never written for this.
+The choice holds for the whole run; the unit tests, which never choose, see
+English, and a self-test build says Windows is English
+(`i18n::windows_language`). The texts Setup writes into Windows (shortcut
+tooltip, Default apps description, URL handler name) are in the run's
+language; uninstall finds them by key and file path, not by text. Adding a
+language is a table, a `Language` variant and its cases in
+`Language::from_setting` and `Language::from_windows`.
 
 ## Layout
 

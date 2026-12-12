@@ -127,8 +127,10 @@ as for history; only the first 1000 tabs in strip order are searched. A
 history or bookmark row for the same page as a tab row is left out. The
 list is what the tabs were when it was drawn: if a row's tab was closed
 meanwhile, picking it loads that address in the current tab instead.
-Choosing a tab row with ↑/↓ tells a screen reader "Switch to tab:" and the
-tab's title. Enter without a chosen row still loads what was typed. There
+The address box is a combobox (`aria-expanded` follows the list) and the list,
+a separate page, never takes focus, so a hidden status line says "N suggestions"
+when it opens and "<row>, 2 of 5" on each ↑/↓; a tab row says "Switch to tab:"
+and the tab's title in place of the address. Enter without a chosen row still loads what was typed. There
 is no prefix or shortcut for it: Ctrl+L then typing searches the open tabs
 too.
 
@@ -139,6 +141,10 @@ WebView2's cookies and all site data (local storage, IndexedDB, cache
 storage, service workers…), its disk cache and its own browsing history.
 Saved passwords, autofill and the download list are kept. Both also forget
 the recently closed tabs (Ctrl+Shift+T), and both ask for confirmation first.
+In the list, ↓ from the search box goes to the first row and ↑/↓ move between
+rows (↑ from the first goes back to the search box); Enter in the search box
+opens the first row. After a row is deleted the focus goes to the row that took
+its place.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
@@ -241,8 +247,9 @@ and everything Taser writes from then on (error pages, the file dialogs, the
 messages) is in it. An error page already in a tab keeps its text until the tab
 is reloaded. The names of products (Taser, Chrome Web Store, DuckDuckGo) are not
 translated; log lines, the technical reason inside some messages and the
-bookmark export are English in both. Setup has its own text and is not covered
-yet.
+bookmark export are English in both. Setup has its own text in both languages
+and follows this choice when Taser is already installed (an update, an
+uninstall), else the Windows display language; see [install.md](install.md).
 
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"

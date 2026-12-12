@@ -46,10 +46,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 834;
+const EXPECTED_CHECKS: u32 = 862;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 417;
+const FINAL_STEP: u32 = 422;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -76,15 +76,16 @@ struct Suite {
 /// `FINAL_STEP` once.
 const SUITES: &[Suite] = &[
     Suite { name: "navigation", first: 0, last: 20, needs_overlay: false, checks: 40 },
-    Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 186 },
+    Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 190 },
     Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 89 },
     Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
-    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 129 },
+    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
-    Suite { name: "language", first: 400, last: 417, needs_overlay: true, checks: 25 },
+    Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
+    Suite { name: "downloads", first: 417, last: 422, needs_overlay: false, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -734,7 +735,12 @@ const DELAYS: &[u64] = &[
     300, // 414 pick Same as Windows (gate: the checks are answered)
     600, // 415 check it is Turkish (gate: loaded); pick English with Windows still Turkish
     600, // 416 check the choice beats Windows (gate: loaded); Windows is English again
-    900, // 417 close one tab; last tab close quits
+    300, // 417 downloads: start a slow download in one tab (gate: the scripts of step 416 are answered)
+    300, // 418 check it runs, in flight, the strip busy (gate: started, bytes in, strip busy); pause it
+    600, // 419 check the pause is no running and no failure, the strip not busy (gate: not running, strip idle); resume it
+    600, // 420 check it runs again with more bytes, the strip busy (gate: running, more bytes, strip busy); cancel it
+    600, // 421 check the cancel counts as stopped, the strip not busy (gate: ended, strip idle); a second tab
+    900, // 422 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3107,6 +3113,55 @@ fn language_gate(n: u32) -> Option<Gate> {
     })
 }
 
+// ---- Pause, resume and cancel of a download (suite `downloads`) ----
+
+/// The strip's downloads button is shown and marked busy (`xb.downloads`).
+const DOWNLOADS_BUSY_JS: &str = "(() => { const b = document.getElementById('downloads-btn'); \
+    return String(!b.hidden && b.hasAttribute('data-busy')); })()";
+
+/// The strip's downloads button is shown and not marked busy.
+const DOWNLOADS_IDLE_JS: &str = "(() => { const b = document.getElementById('downloads-btn'); \
+    return String(!b.hidden && !b.hasAttribute('data-busy')); })()";
+
+/// What the counts have changed by since step 417 took them: the downloads
+/// started, running now, completed and failed.
+fn downloads_since(app: &App) -> (i64, i64, i64, i64) {
+    let d = &app.downloads;
+    (
+        i64::from(d.started) - recall("dl-started"),
+        i64::from(d.active),
+        i64::from(d.completed) - recall("dl-completed"),
+        i64::from(d.failed) - recall("dl-failed"),
+    )
+}
+
+/// WebView2 has received bytes of the download, more than `than`.
+fn download_has_more_than(than: i64) -> bool {
+    crate::native::download_progress().is_some_and(|(got, _)| got > than)
+}
+
+/// The gates of the downloads suite.
+fn download_gate(n: u32) -> Option<Gate> {
+    let busy = in_ui(|| DOWNLOADS_BUSY_JS.to_string(), |r| r == "true");
+    let idle = in_ui(|| DOWNLOADS_IDLE_JS.to_string(), |r| r == "true");
+    Some(match n {
+        // The scripts of the step before are answered: this step navigates
+        // the tab they may run in.
+        417 => Gate::app(|_| answered()),
+        // The download began, some of it is in, and the strip shows it busy.
+        418 => Gate::app(|app| downloads_since(app).0 == 1 && download_has_more_than(0)).and(busy),
+        // The pause was heard: nothing runs, and the strip shows it.
+        419 => Gate::app(|app| downloads_since(app).0 == 1 && downloads_since(app).1 == 0).and(idle),
+        // It runs again and more bytes came in than when it was paused.
+        420 => {
+            Gate::app(|app| downloads_since(app).1 == 1 && download_has_more_than(recall("dl-paused-bytes"))).and(busy)
+        }
+        // The cancel was heard: it ended, and the strip shows nothing busy.
+        421 => Gate::app(|app| downloads_since(app).1 == 0 && downloads_since(app).3 == 1).and(idle),
+        _ => return None,
+    })
+}
+
 /// `r` (`ERROR_PAGE_JS`) is Taser's error page with `title` as its heading.
 fn error_page_in(r: &str, title: &str) -> bool {
     field(r, "doc").starts_with("chrome-error:") && field(r, "h1") == title
@@ -3179,6 +3234,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| policy_gate(n))
                 .or_else(|| settings_gate(n))
                 .or_else(|| language_gate(n))
+                .or_else(|| download_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -3850,13 +3906,17 @@ fn run(app: &mut App, n: u32) {
             // A refused navigation (Rust answers with xb.blocked()) must leave the
             // text for the user to fix, even when the page updates right after.
             // `data-blocked` (set by xb.blocked()) fades after 900 ms, so a latch
-            // records the moment it appears; step 33 reads the latch, not the timer.
+            // records the moment it appears (and the status line's text then, and
+            // that it was emptied later); step 33 reads the latch, not the timer.
             ui_js(
                 app,
                 "(() => { const a = document.getElementById('address'); a.focus(); a.value = 'javascript:refused'; \
                  const box = document.getElementById('address-box'); window.__blocked = false; \
-                 new MutationObserver(() => { if (box.hasAttribute('data-blocked')) window.__blocked = true; }) \
+                 const say = document.getElementById('blocked-status'); window.__say = ''; window.__sayGone = false; \
+                 new MutationObserver(() => { if (box.hasAttribute('data-blocked')) { window.__blocked = true; window.__say = say.textContent; } }) \
                  .observe(box, { attributes: true, attributeFilter: ['data-blocked'] }); \
+                 new MutationObserver(() => { if (window.__say && !say.textContent) window.__sayGone = true; }) \
+                 .observe(say, { childList: true, characterData: true, subtree: true }); \
                  a.dispatchEvent(new Event('input', { bubbles: true })); \
                  a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()",
             );
@@ -3869,8 +3929,18 @@ fn run(app: &mut App, n: u32) {
             ui_eval(
                 app,
                 "refused-navigation-keeps-typed-text",
-                "`v=${document.getElementById('address').value};f=${document.activeElement.id};b=${window.__blocked}`",
+                "`v=${document.getElementById('address').value};f=${document.activeElement.id};b=${window.__blocked};say=${window.__say};role=${document.getElementById('address').getAttribute('role')};exp=${document.getElementById('address').getAttribute('aria-expanded')}`",
                 |r| {
+                    check(
+                        "refused-navigation-is-said-to-a-screen-reader",
+                        field(&r, "say") == "That can't be done here.",
+                        &r,
+                    );
+                    check(
+                        "address-is-a-combobox-closed-at-rest",
+                        field(&r, "role") == "combobox" && field(&r, "exp") == "false",
+                        &r,
+                    );
                     check(
                         "refused-navigation-keeps-typed-text",
                         field(&r, "v") == "javascript:refused"
@@ -3975,6 +4045,20 @@ fn run(app: &mut App, n: u32) {
             // address: the selection must still be intact and typing replaces it.
             let url = active_url(app);
             check("selection-setup-pushstate-reached-app", url.ends_with("/p3"), &url);
+            // The refusal's message went with its red flash (900 ms; the steps
+            // since have taken longer).
+            ui_eval(
+                app,
+                "refused-navigation-message-clears",
+                "`gone=${window.__sayGone};now=${document.getElementById('blocked-status').textContent}`",
+                |r| {
+                    check(
+                        "refused-navigation-message-clears",
+                        field(&r, "gone") == "true" && field(&r, "now").is_empty(),
+                        &r,
+                    );
+                },
+            );
             ui_eval(
                 app,
                 "focused-address-not-overwritten-by-url-update",
@@ -4481,9 +4565,15 @@ fn run(app: &mut App, n: u32) {
             ui_eval(
                 app,
                 "ui-max-button-shows-restore-state",
-                "`max=${document.getElementById('max').hasAttribute('data-max')};res_hidden=${document.getElementById('resizer').hidden}`",
+                "`max=${document.getElementById('max').hasAttribute('data-max')};res_hidden=${document.getElementById('resizer').hidden};\
+                 label=${document.getElementById('max').getAttribute('aria-label')};title=${document.getElementById('max').title}`",
                 |r| {
                     check("ui-max-button-shows-restore-state", field(&r, "max") == "true", &r);
+                    check(
+                        "ui-max-button-name-follows-its-title",
+                        field(&r, "label") == "Restore" && field(&r, "label") == field(&r, "title"),
+                        &r,
+                    );
                     check("top-resize-handles-hidden-when-maximized", field(&r, "res_hidden") == "true", &r);
                 },
             );
@@ -5246,10 +5336,12 @@ fn run(app: &mut App, n: u32) {
                 "(() => {{ const t = document.querySelector('[data-id=\"{opener}\"]'), m = getComputedStyle(t.querySelector('.tab-body'), '::after'); \
                  return [`w=${{t.getBoundingClientRect().width}}`, `sel=${{t.getAttribute('aria-selected')}}`, \
                  `speaker=${{getComputedStyle(t.querySelector('.audio')).display}}`, `content=${{m.content}}`, `display=${{m.display}}`, \
-                 `mw=${{parseFloat(m.width)}}`, `mh=${{parseFloat(m.height)}}`, `bg=${{m.backgroundColor}}`, \
+                 `mw=${{parseFloat(m.width)}}`, `mh=${{parseFloat(m.height)}}`, `bg=${{m.backgroundColor}}`, `bw=${{parseFloat(m.borderTopWidth)}}`, \
                  `title=${{t.title}}`, `label=${{t.getAttribute('aria-label')}}`].join(';'); }})()"
             );
             // Marked: the dot is generated, shown and sized, and the name says so.
+            // This tab is muted, so the dot is a ring (clear fill, a border), not
+            // the filled dot of a tab that is playing.
             let marked = |r: &str| {
                 num(r, "w") < 52.0
                     && field(r, "speaker") == "none"
@@ -5257,9 +5349,10 @@ fn run(app: &mut App, n: u32) {
                     && field(r, "display") != "none"
                     && num(r, "mw") >= 4.0
                     && num(r, "mh") >= 4.0
-                    && !field(r, "bg").contains("rgba(0, 0, 0, 0)")
-                    && field(r, "title").contains("(playing audio")
-                    && field(r, "label").contains("(playing audio")
+                    && field(r, "bg").contains("rgba(0, 0, 0, 0)")
+                    && num(r, "bw") >= 1.0
+                    && field(r, "title").contains("(playing audio, muted)")
+                    && field(r, "label").contains("(playing audio, muted)")
             };
             ui_eval(app, "narrow-inactive-tab-shows-audio-mark", &js, move |r| {
                 log(&format!("INFO narrow-audio-inactive {r}"));
@@ -6338,10 +6431,43 @@ fn run(app: &mut App, n: u32) {
                 app.win().overlay.mode == Mode::Suggest,
                 format!("mode {:?}", app.win().overlay.mode),
             );
+            // The address box is an expanded combobox, and a hidden status line
+            // tells a screen reader how many suggestions there are.
+            ui_eval(
+                app,
+                "suggest-open-expands-the-combobox-and-counts",
+                "`role=${document.getElementById('address').getAttribute('role')};exp=${document.getElementById('address').getAttribute('aria-expanded')};\
+                 say=${document.getElementById('suggest-status').textContent}`",
+                |r| {
+                    let say = field(&r, "say");
+                    let n: u32 = say.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    let word = if n == 1 { "suggestion" } else { "suggestions" };
+                    check(
+                        "suggest-open-expands-the-combobox-and-counts",
+                        field(&r, "role") == "combobox"
+                            && field(&r, "exp") == "true"
+                            && n >= 1
+                            && say == format!("{n} {word}"),
+                        &r,
+                    );
+                },
+            );
             address_key(app, "Escape");
         }
         152 => {
             check("suggest-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
+            ui_eval(
+                app,
+                "suggest-esc-collapses-the-combobox",
+                "`exp=${document.getElementById('address').getAttribute('aria-expanded')};say=${document.getElementById('suggest-status').textContent}`",
+                |r| {
+                    check(
+                        "suggest-esc-collapses-the-combobox",
+                        field(&r, "exp") == "false" && field(&r, "say").is_empty(),
+                        &r,
+                    );
+                },
+            );
             ui_eval(
                 app,
                 "suggest-esc-keeps-text-and-focus",
@@ -6439,13 +6565,16 @@ fn run(app: &mut App, n: u32) {
                 },
             );
             remember("history-pages", app.history.pages() as i64);
+            history_keyboard_checks(app);
             // × arms the delete, the second click deletes the newest address.
+            // The button has the focus first, as it has for a keyboard user.
             overlay_js(
                 app,
-                "(() => { const b = document.querySelector('#h-list li button:last-child'); b.click(); b.click(); })()",
+                "(() => { const b = document.querySelector('#h-list li button:last-child'); b.focus(); b.click(); b.click(); })()",
             );
         }
         161 => {
+            history_focus_after_delete_check(app);
             let (pages, was) = (app.history.pages() as i64, recall("history-pages"));
             check(
                 "history-delete-one",
@@ -8237,7 +8366,7 @@ fn run(app: &mut App, n: u32) {
                         && field(&r, "text").contains("Version 1.1")
                         && field(&r, "on") == "true"
                         && field(&r, "role") == "switch"
-                        && field(&r, "label") == "XB Selftest enabled"
+                        && field(&r, "label") == "On: XB Selftest"
                         && field(&r, "options") == "true"
                         && field(&r, "busy") == "false"
                         && field(&r, "focus") == "switch"
@@ -10397,7 +10526,7 @@ fn run(app: &mut App, n: u32) {
                 "tab-search-down-announces-the-tab",
                 "document.getElementById('suggest-status').textContent",
                 |r| {
-                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com", &r);
+                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com, 1 of 1", &r);
                 },
             );
             address_key(app, "Enter");
@@ -10808,7 +10937,122 @@ fn run(app: &mut App, n: u32) {
             );
             crate::settings::WINDOWS_LANGUAGE.store(WINDOWS_ENGLISH, Ordering::Relaxed);
         }
+        // Pause, resume and cancel of a real download (suite `downloads`): the
+        // counts of the strip (`downloads::Downloads`) follow what WebView2
+        // reports for the download operation, which the steps drive as the
+        // flyout's buttons do. A paused download is not running and is no
+        // failure; a cancelled one is counted as stopped (`step`).
         417 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            // The suite starts from one tab (the language steps leave two).
+            close_extra_tabs(app);
+            for (key, count) in [
+                ("dl-started", app.downloads.started),
+                ("dl-completed", app.downloads.completed),
+                ("dl-failed", app.downloads.failed),
+            ] {
+                remember(key, i64::from(count));
+            }
+            // Into the self-test's own folder, whatever the settings say.
+            let folder = dir().join("dl");
+            let _ = std::fs::create_dir_all(&folder);
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            let port = serve_slow_attachment();
+            check("slow-download-server-started", port.is_some(), "no local port");
+            if let Some(port) = port {
+                app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-slow.bin"))));
+            }
+        }
+        418 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "slow-download-starts-and-counts-as-running",
+                started == 1 && active == 1 && completed == 0 && failed == 0,
+                format!("started {started}, running {active}, completed {completed}, failed {failed}"),
+            );
+            let progress = crate::native::download_progress();
+            check(
+                "slow-download-is-in-flight-when-it-is-paused",
+                progress.is_some_and(|(got, total)| got > 0 && got < total),
+                format!("{progress:?}"),
+            );
+            ui_eval(app, "strip-shows-a-running-download-as-busy", DOWNLOADS_BUSY_JS, |r| {
+                check("strip-shows-a-running-download-as-busy", r == "true", &r);
+            });
+            let accepted = crate::native::control_download(crate::native::DownloadAction::Pause);
+            check("download-pause-is-accepted-by-webview2", accepted, "refused or no download");
+        }
+        419 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "download-pause-stops-counting-it-as-running",
+                started == 1 && active == 0,
+                format!("started {started}, running {active}"),
+            );
+            check(
+                "download-pause-is-not-counted-as-a-failure",
+                completed == 0 && failed == 0,
+                format!("completed {completed}, failed {failed}"),
+            );
+            ui_eval(app, "strip-shows-a-paused-download-as-not-busy", DOWNLOADS_IDLE_JS, |r| {
+                check("strip-shows-a-paused-download-as-not-busy", r == "true", &r);
+            });
+            let got = crate::native::download_progress().map_or(-1, |(got, _)| got);
+            remember("dl-paused-bytes", got);
+            let accepted = crate::native::control_download(crate::native::DownloadAction::Resume);
+            check("download-resume-is-accepted-by-webview2", accepted, "refused or no download");
+        }
+        420 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "download-resume-counts-it-as-running-again-without-a-new-start",
+                started == 1 && active == 1,
+                format!("started {started}, running {active}"),
+            );
+            check(
+                "download-resume-is-not-counted-as-an-end",
+                completed == 0 && failed == 0,
+                format!("completed {completed}, failed {failed}"),
+            );
+            let got = crate::native::download_progress().map_or(-1, |(got, _)| got);
+            check(
+                "download-resume-receives-more-bytes",
+                got > recall("dl-paused-bytes"),
+                format!("{got} bytes, {} when paused", recall("dl-paused-bytes")),
+            );
+            ui_eval(app, "strip-shows-a-resumed-download-as-busy", DOWNLOADS_BUSY_JS, |r| {
+                check("strip-shows-a-resumed-download-as-busy", r == "true", &r);
+            });
+            let accepted = crate::native::control_download(crate::native::DownloadAction::Cancel);
+            check("download-cancel-is-accepted-by-webview2", accepted, "refused or no download");
+        }
+        421 => {
+            let (started, active, completed, failed) = downloads_since(app);
+            check(
+                "download-cancel-stops-it-running",
+                started == 1 && active == 0,
+                format!("started {started}, running {active}"),
+            );
+            // A cancel counts as stopped, as it did before pauses were told apart.
+            check(
+                "download-cancel-is-counted-as-stopped-not-completed",
+                completed == 0 && failed == 1,
+                format!("completed {completed}, failed {failed}"),
+            );
+            ui_eval(app, "strip-shows-no-busy-download-after-a-cancel", DOWNLOADS_IDLE_JS, |r| {
+                check("strip-shows-no-busy-download-after-a-cancel", r == "true", &r);
+            });
+            // The flyout opened by itself with the download: close it, and
+            // leave two tabs for the finale.
+            if app.active_view().is_some_and(crate::native::downloads_open) {
+                crate::downloads::toggle(app);
+            }
+            app.handle(UserEvent::Ui(UiCommand::NewTab));
+        }
+        422 => {
             crate::overlay::close(app);
             app.foreground = None;
             // The steps above left two tabs: close one, then the last.
@@ -11110,8 +11354,9 @@ const DOWNLOAD_BODY: &str = "taser download test
 ";
 
 /// A local server on 127.0.0.1 that answers every request with a small file
-/// as an attachment (the only download the self-test makes; nothing is
-/// fetched from the internet and the file is never opened). Returns its port.
+/// as an attachment (the download of steps 202 and 203; `serve_slow_attachment`
+/// serves the one that is paused, resumed and cancelled). Nothing is fetched
+/// from the internet and the file is never opened. Returns its port.
 fn serve_attachment() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -11131,11 +11376,126 @@ fn serve_attachment() -> Option<u16> {
     Some(port)
 }
 
+/// How many bytes `serve_slow_attachment` promises: far more than it sends
+/// while a step runs, so the download is still in flight when it is paused,
+/// resumed and cancelled.
+const SLOW_DOWNLOAD_LEN: usize = 64 * 1024 * 1024;
+
+/// A local server on 127.0.0.1 that answers every request with a large file
+/// as an attachment and sends it slowly (32 KiB every 25 ms, about 1.3 MB/s),
+/// so a download of it can be paused, resumed and cancelled. A cancelled one
+/// closes the connection and ends the sending; a stalled one (paused) times
+/// out after a minute. Nothing is fetched from the internet. Returns its port.
+fn serve_slow_attachment() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = s.set_write_timeout(Some(Duration::from_secs(60)));
+        // A spare connection WebView2 opens and sends nothing on gets nothing.
+        if !matches!(s.read(&mut [0u8; 2048]), Ok(n) if n > 0) {
+            return;
+        }
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"xb-slow.bin\"\r\n\
+             Content-Length: {SLOW_DOWNLOAD_LEN}\r\nConnection: close\r\n\r\n"
+        );
+        if s.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        let chunk = [0x5a_u8; 32 * 1024];
+        let mut sent = 0;
+        while sent < SLOW_DOWNLOAD_LEN && s.write_all(&chunk).is_ok() {
+            sent += chunk.len();
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    });
+    Some(port)
+}
+
 /// JS that sends a key-down to the overlay page.
 fn key_js(key: &str) -> String {
     format!(
         "document.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}));"
     )
+}
+
+/// The history list by keyboard, in the overlay page, from synthetic
+/// key-downs and `activeElement` (the list is open with at least three rows
+/// and the search box has the focus; it has again when this is done):
+/// `down1`, `down2`, `up1` are the index of the row with the focus after ↓, ↓,
+/// ↑ from the search box and `up2` is the id of what has it after ↑ again;
+/// `sent` is what Enter in the search box reports to Rust (the page's
+/// `window.chrome.webview.postMessage` is stood in for while it does, so the
+/// row is not really opened); `wrap_end`, `wrap_start` and `mid_prevented` are
+/// where Tab at the last stop, Shift+Tab at the first and Tab in the middle go;
+/// the `desc` ones are the question's text and what each button of the
+/// confirm row is described by.
+const HISTORY_KEYS_JS: &str = "(() => { const g = (id) => document.getElementById(id), s = g('h-search'); \
+  const key = (el, k, more) => { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }); el.dispatchEvent(e); return e; }; \
+  const rows = () => [...document.querySelectorAll('#h-list button[data-open]')]; const at = () => rows().indexOf(document.activeElement); \
+  const o = []; s.focus(); \
+  key(s, 'ArrowDown'); o.push(`down1=${at()}`); key(document.activeElement, 'ArrowDown'); o.push(`down2=${at()}`); \
+  key(document.activeElement, 'ArrowUp'); o.push(`up1=${at()}`); key(document.activeElement, 'ArrowUp'); o.push(`up2=${document.activeElement.id}`); \
+  const wv = window.chrome.webview, real = wv.postMessage, sent = []; \
+  try { wv.postMessage = (m) => sent.push(m); } catch (e) {} \
+  if (wv.postMessage === real) { o.push('sent=not-replaced'); } else { key(s, 'Enter'); o.push(`sent=${sent.join('|')}`); wv.postMessage = real; } \
+  g('h-clear').focus(); o.push(`wrap_end=${key(g('h-clear'), 'Tab').defaultPrevented}/${document.activeElement.id}`); \
+  o.push(`wrap_start=${key(s, 'Tab', { shiftKey: true }).defaultPrevented}/${document.activeElement.id}`); \
+  s.focus(); o.push(`mid_prevented=${key(s, 'Tab').defaultPrevented}`); \
+  g('h-delete-all').click(); const no = g('h-no'), yes = g('h-yes'); \
+  const said = (b) => { const d = g(b.getAttribute('aria-describedby') || ''); return d ? d.textContent : ''; }; \
+  o.push(`desc_no=${said(no)}`, `desc_yes=${said(yes)}`, `desc_focus=${document.activeElement === no}`); \
+  no.click(); s.focus(); o.push(`desc_closed=${g('h-confirm').hidden}`); \
+  return o.join(';'); })()";
+
+/// The history list's keys, Tab and confirm row (step 160).
+fn history_keyboard_checks(app: &App) {
+    overlay_eval(app, "history-keys", HISTORY_KEYS_JS, |r| {
+        check(
+            "history-arrows-walk-the-rows",
+            field(&r, "down1") == "0"
+                && field(&r, "down2") == "1"
+                && field(&r, "up1") == "0"
+                && field(&r, "up2") == "h-search",
+            &r,
+        );
+        let sent = field(&r, "sent");
+        check(
+            "history-enter-in-search-opens-the-first-row",
+            sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0") && !rest.contains('|')),
+            &r,
+        );
+        check(
+            "history-tab-wraps-and-only-at-the-ends",
+            field(&r, "wrap_end") == "true/h-search"
+                && field(&r, "wrap_start") == "true/h-clear"
+                && field(&r, "mid_prevented") == "false",
+            &r,
+        );
+        check(
+            "history-confirm-buttons-described-by-the-question",
+            field(&r, "desc_no") == "Delete all history?"
+                && field(&r, "desc_yes") == "Delete all history?"
+                && field(&r, "desc_focus") == "true"
+                && field(&r, "desc_closed") == "true",
+            &r,
+        );
+    });
+}
+
+/// After the history list deleted a row from the focused ×, the focus is on
+/// the opener of the row that took its place, not on the page (step 161).
+fn history_focus_after_delete_check(app: &App) {
+    overlay_eval(
+        app,
+        "history-delete-keeps-focus-in-the-list",
+        "(() => { const a = document.activeElement, li = document.querySelector('#h-list li'); \
+          return `first=${!!li && !!a && li.contains(a) && a.hasAttribute('data-open')};el=${a ? a.id || a.tagName : ''}`; })()",
+        |r| check("history-delete-keeps-focus-in-the-list", field(&r, "first") == "true", &r),
+    );
 }
 
 /// The settings page's checked "Appearance" choice.
@@ -12070,8 +12430,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("language,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(400..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("downloads,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(417..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

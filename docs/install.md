@@ -57,6 +57,14 @@ removal that fails halfway can be run again from there. Once the entry is
 gone, `uninstall.exe` deletes itself and the install folder a moment after
 it closes.
 
+**Language.** Setup is in English or Turkish. When a Taser profile exists
+(an update, an uninstall), it uses the language chosen in Taser's settings;
+for a first install, or with "Same as Windows", it uses the Windows display
+language: Turkish when Windows is shown in Turkish, English otherwise. It
+only reads Taser's `settings.json` for this, never writes it. The
+shortcut's tooltip and the descriptions it writes into Windows are in that
+language; uninstall removes them whatever language wrote them.
+
 **Command line.**
 
 | Command | Does |

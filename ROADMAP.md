@@ -135,6 +135,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [x] Move UI strings into one table per language; English stays the default. This changes the "everything is English" rule for UI text only.
 - [x] Give Setup (its wizard page and messages) its own string tables; the browser's are done.
 - [x] Add Turkish (#27): a language setting, Same as Windows by default.
+- [x] Give Setup a Turkish table: it follows Taser's language setting, else the Windows display language.
 
 ### 0.5: Everyday browsing gaps close
 
