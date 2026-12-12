@@ -671,10 +671,9 @@ ours does.
   (`no_page_or_style_changes_the_case_of_a_text`) lists the only uses there
   are (a keyboard event's key, and the first letter of a host name on a
   new tab tile) and fails on a new one. A percentage is `common.percent`
-  (`%{n}` in Turkish). Not covered, and left as it is: the lists match a
-  search against titles lowercased with Rust's `to_lowercase`, which turns
-  "İ" into "i" and a combining dot, so a search for "istanbul" does not find
-  a page titled "İstanbul".
+  (`%{n}` in Turkish). Searches (history, bookmarks, open tabs) compare
+  through `history::search_fold`, not plain `to_lowercase`, so "I", "İ",
+  "ı" and "i" match each other and "istanbul" finds "İstanbul".
 
 - **Keys** are lower-case words joined by `.` and `-`, named for what the text
   is (`strip.new-tab.tip`, `settings.msg.folder-bad`), not for its English
