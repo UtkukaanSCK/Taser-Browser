@@ -7003,7 +7003,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("ArrowDown"));
         }
         186 => {
-            overlay_active(app, "menu-arrow-down-moves-on", "pin-tab");
+            overlay_active(app, "menu-arrow-down-moves-on", "new-window");
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
@@ -12293,7 +12293,10 @@ fn windows_step(app: &mut App, n: u32) {
         427 => {
             // The window focused last is saved first, the other after it.
             app.wins.focus(second);
+            // The full run has "clear on exit" on, which keeps the tabs out of the file.
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
             crate::session::save(app);
+            app.settings.value.exit_clear = held_clear;
             check("windows-store-flushes", crate::store::flush(Duration::from_secs(2)), "writer did not finish in 2 s");
             let Some((raw, session, window)) = read_session_file(app) else {
                 return check("windows-session-file-is-read-back", false, "no readable session.json and window.json");
