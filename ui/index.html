@@ -92,13 +92,17 @@
           <span id="security-text" aria-hidden="true" class="min-w-0 truncate text-ink empty:hidden"></span>
         </button>
         <button id="security-reload" type="button" hidden title="{{strip.reload-page.tip}}"
-                class="shrink-0 rounded-md px-1 text-ink underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">{{strip.reload}}</button>
+                class="h-6 shrink-0 rounded-md px-1.5 text-ink underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">{{strip.reload}}</button>
       </div>
       <!-- Outside the mark, so it is still there to say that a mark went away. -->
       <span id="security-status" role="status" aria-live="polite" class="sr-only"></span>
-      <!-- A chosen suggestion that switches to an open tab (suggest.js). -->
+      <!-- How many suggestions there are and which one is chosen (suggest.js);
+           the list is another webview, so this is how it is heard. -->
       <span id="suggest-status" role="status" aria-live="polite" class="sr-only"></span>
-      <input id="address" type="text" spellcheck="false" autocomplete="off" aria-label="{{strip.address}}"
+      <!-- Said when the address field refuses what was entered (core.js, xb.blocked). -->
+      <span id="blocked-status" role="status" aria-live="polite" class="sr-only"></span>
+      <input id="address" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-haspopup="listbox"
+             spellcheck="false" autocomplete="off" aria-label="{{strip.address}}"
              placeholder="{{strip.address.placeholder}}"
              class="h-full w-full min-w-0 bg-transparent text-[13.5px] text-ink outline-none select-text placeholder:text-muted">
       <!-- Page zoom other than 100% (core.js); a click resets it. -->
