@@ -12326,6 +12326,8 @@ fn windows_step(app: &mut App, n: u32) {
         }
         428 => {
             let third = newest_window(app);
+            // The window made before it: `newest_window` is the third now.
+            let second = app.wins.ids().get(1).copied().unwrap_or(WinId::FIRST);
             let saved_width = recall("win-saved-width");
             let url =
                 app.wins.get(third).and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t))).map(|t| t.url.clone());
