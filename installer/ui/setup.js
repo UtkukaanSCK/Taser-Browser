@@ -27,27 +27,38 @@
     finish: $("finish"),
   };
 
+  // The texts are keys of installer/src/i18n/en.json; xbT (ui/js/i18n.js)
+  // turns a key into the text of the language in use. Keys are literals, kept
+  // in the tables below where one of several is picked by a code from Rust.
+
   // What each install step is doing (install::install's progress 0..3).
-  const STEPS = ["Copying files", "Saving your choices", "Adding shortcuts", "Registering with Windows", "Done"];
+  const STEPS = [
+    "installing.step.files",
+    "installing.step.settings",
+    "installing.step.shortcuts",
+    "installing.step.windows",
+    "installing.step.done",
+  ];
   // Why an install failed, by install::Failure code.
   const FAILURES = {
-    running: "Taser is open. Close every Taser window, then try again.",
-    damaged: "This setup file is damaged. Download it again.",
-    files: "A file could not be written. Check that the disk is not full, then try again.",
-    registry: "Windows could not save Taser's settings. Try again; if it keeps failing, restart Windows first.",
+    running: "failed.running",
+    damaged: "failed.damaged",
+    files: "failed.files",
+    registry: "failed.registry",
   };
 
-  // What a finished install could not do, by install::Note code; the
-  // detail (a reason id or the system's message) follows.
+  // What a finished install could not do, by install::Note code; the detail
+  // (a reason id or the system's message) goes into the text.
   const NOTES = {
-    "settings-kept": "Your settings file was left as it is, so these answers were not saved",
-    "settings-failed": "Your settings file could not be saved, so these answers were not kept",
-    shortcut: "A shortcut could not be made or removed",
+    "settings-kept": "note.settings-kept",
+    "settings-failed": "note.settings-failed",
+    shortcut: "note.shortcut",
   };
+  // Why settings.json was kept as it is, by choices::Merge::Keep's reason.
   const REASONS = {
-    unreadable: "it could not be read",
-    newer: "it is from a newer Taser",
-    "too large": "it is too large",
+    unreadable: "note.reason.unreadable",
+    newer: "note.reason.newer",
+    "too large": "note.reason.too-large",
   };
 
   // Which footer buttons each page has.
@@ -66,12 +77,12 @@
 
   function show(v) {
     for (const p of pages) p.hidden = p.dataset.page !== v.page;
-    $("step").textContent = v.step ? `Step ${v.step} of ${v.steps}` : "";
+    $("step").textContent = v.step ? xbT("step.of", { step: v.step, steps: v.steps }) : "";
 
-    $("welcome-title").textContent = v.upgrade ? "Update Taser" : "Welcome to Taser";
+    $("welcome-title").textContent = v.upgrade ? xbT("welcome.title-update") : xbT("welcome.title");
     $("welcome-text").textContent = v.upgrade
-      ? `Taser is installed already. Setup updates it to version ${v.version}; your bookmarks, history and settings stay.`
-      : "A light, fast web browser. Answer a few questions and Taser is ready to use. No administrator rights are needed.";
+      ? xbT("welcome.text-update", { version: v.version })
+      : xbT("welcome.text");
     $("dir").textContent = v.dir;
 
     for (const g of groups) {
@@ -80,33 +91,34 @@
     $("startup-home").hidden = v.choices.startup !== "home";
     for (const s of switches) s.el.checked = !!v.choices[s.key];
 
-    $("installing-title").textContent = v.upgrade ? "Updating Taser…" : "Installing Taser…";
+    $("installing-title").textContent = v.upgrade ? xbT("installing.title-update") : xbT("installing.title");
     $("progress").max = v.progress_steps;
     $("progress").value = v.progress;
-    $("progress-text").textContent = STEPS[Math.min(v.progress, STEPS.length - 1)];
+    $("progress-text").textContent = xbT(STEPS[Math.min(v.progress, STEPS.length - 1)]);
 
-    $("done-title").textContent = v.upgrade ? "Taser is up to date" : "Taser is ready";
+    $("done-title").textContent = v.upgrade ? xbT("done.title-update") : xbT("done.title");
     launch.checked = !!v.launch;
     $("default-row").hidden = !v.choices.register;
     const notes = $("done-notes");
     notes.replaceChildren(
       ...(v.notes || []).map((n) => {
         const li = document.createElement("li");
-        const detail = n.code === "settings-kept" ? REASONS[n.detail] || "" : n.detail || "";
-        li.textContent = (NOTES[n.code] || NOTES.shortcut) + (detail ? " (" + detail + ")." : ".");
+        const reason = xbT(REASONS[n.detail] || REASONS.unreadable);
+        const detail = n.code === "settings-kept" ? reason : n.detail || xbT("note.no-detail");
+        li.textContent = xbT(NOTES[n.code] || NOTES.shortcut, { detail });
         return li;
       }),
     );
     notes.hidden = !notes.childElementCount;
 
     const failure = v.failure || {};
-    $("failed-text").textContent = FAILURES[failure.code] || FAILURES.files;
+    $("failed-text").textContent = xbT(FAILURES[failure.code] || FAILURES.files);
     $("failed-detail").textContent = failure.detail || "";
 
     const footer = FOOTER[v.page] || [];
     for (const [name, el] of Object.entries(buttons)) el.hidden = !footer.includes(name);
-    buttons.install.textContent = v.upgrade ? "Update" : "Install";
-    buttons.finish.textContent = v.page === "failed" ? "Close" : "Finish";
+    buttons.install.textContent = v.upgrade ? xbT("button.update") : xbT("button.install");
+    buttons.finish.textContent = v.page === "failed" ? xbT("button.close") : xbT("button.finish");
 
     if (drawn !== v.page) {
       drawn = v.page;

@@ -5,6 +5,12 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- Setup keeps its text (the wizard page, message boxes, and the shortcut and
+  Default apps descriptions it writes) in a string table of its own, as the
+  browser does. It still shows English only; nothing you see changes.
+
 ### Fixed
 
 - Pausing a download in WebView2's downloads flyout no longer counts it as

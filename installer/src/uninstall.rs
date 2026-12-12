@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::i18n;
 use crate::install;
 use crate::paths::Paths;
 use crate::system;
@@ -12,32 +13,28 @@ use crate::system;
 pub fn run(paths: &Paths, quiet: bool, delete_data: bool) -> i32 {
     if install::running(paths) {
         if !quiet {
-            system::tell_error("Taser is open. Close it, then remove it again.");
+            system::tell_error(i18n::t("removal.running"));
         }
         return 3;
     }
     let delete_data = if quiet {
         delete_data
     } else {
-        if !system::ask("Remove Taser from this computer?", false) {
+        if !system::ask(i18n::t("removal.confirm"), false) {
             return 1;
         }
-        system::ask(
-            "Also delete your Taser data: bookmarks, history, saved sessions and settings?\n\n\
-             Choose No to keep them for a later install.",
-            true,
-        )
+        system::ask(i18n::t("removal.delete-data"), true)
     };
     let install::Removal { left, entry_gone } = install::uninstall(paths, delete_data);
     let code = if left.is_empty() {
         if !quiet {
-            system::tell("Taser was removed.");
+            system::tell(i18n::t("removal.done"));
         }
         0
     } else {
         eprintln!("taser-setup: left behind:\n{}", left.join("\n"));
         if !quiet {
-            system::tell_error(&format!("Taser was removed, but some parts could not be:\n\n{}", left.join("\n")));
+            system::tell_error(&i18n::tf("removal.left", &[("list", &left.join("\n"))]));
         }
         4
     };

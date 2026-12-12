@@ -1,0 +1,100 @@
+{
+  "meta.lang": "en",
+
+  "app.title": "Taser Setup",
+
+  "button.back": "Back",
+  "button.cancel": "Cancel",
+  "button.close": "Close",
+  "button.finish": "Finish",
+  "button.install": "Install",
+  "button.next": "Next",
+  "button.update": "Update",
+
+  "step.of": "Step {step} of {steps}",
+
+  "welcome.title": "Welcome to Taser",
+  "welcome.title-update": "Update Taser",
+  "welcome.text": "A light, fast web browser. Answer a few questions and Taser is ready to use. No administrator rights are needed.",
+  "welcome.text-update": "Taser is installed already. Setup updates it to version {version}; your bookmarks, history and settings stay.",
+  "welcome.later": "You can change every answer later in Taser's settings.",
+  "welcome.folder": "Install folder",
+
+  "engine.title": "Which search engine should Taser use?",
+  "engine.legend": "Search engine",
+  "engine.hint": "Used for what you type in the address bar that is not a web address.",
+
+  "look.title": "How should Taser start and look?",
+  "startup.legend": "On startup",
+  "startup.last": "Open the last session",
+  "startup.blank": "Open a blank tab",
+  "startup.home": "Taser opens your home page now. Pick one here to change that.",
+  "appearance.legend": "Appearance",
+  "appearance.system": "Same as Windows",
+  "appearance.light": "Light",
+  "appearance.dark": "Dark",
+  "appearance.hint": "Sites that support a dark appearance follow it too.",
+
+  "privacy.title": "How much tracking should Taser block?",
+  "tracking.legend": "Tracker blocking",
+  "tracking.basic": "Basic: harmful trackers only",
+  "tracking.balanced": "Balanced (recommended)",
+  "tracking.strict": "Strict: most trackers",
+  "tracking.off": "Off: only extensions block",
+  "tracking.hint": "Some sites may not work properly on Strict.",
+
+  "shortcuts.title": "Where should Taser appear?",
+  "shortcuts.desktop": "Shortcut on the desktop",
+  "shortcuts.start-menu": "Shortcut in the Start menu",
+  "shortcuts.register": "List Taser among the browsers in Windows",
+  "shortcuts.register-hint": "So you can make it your default browser in Settings.",
+
+  "installing.title": "Installing Taser…",
+  "installing.title-update": "Updating Taser…",
+  "installing.step.files": "Copying files",
+  "installing.step.settings": "Saving your choices",
+  "installing.step.shortcuts": "Adding shortcuts",
+  "installing.step.windows": "Registering with Windows",
+  "installing.step.done": "Done",
+
+  "done.title": "Taser is ready",
+  "done.title-update": "Taser is up to date",
+  "done.launch": "Start Taser now",
+  "done.default-hint": "Windows lets only you change the default browser.",
+  "done.default-button": "Make Taser the default browser…",
+
+  "note.settings-kept": "Your settings file was left as it is, so these answers were not saved ({detail}).",
+  "note.settings-failed": "Your settings file could not be saved, so these answers were not kept ({detail}).",
+  "note.shortcut": "A shortcut could not be made or removed ({detail}).",
+  "note.reason.unreadable": "it could not be read",
+  "note.reason.newer": "it is from a newer Taser",
+  "note.reason.too-large": "it is too large",
+  "note.no-detail": "no details",
+
+  "failed.title": "Taser could not be installed",
+  "failed.running": "Taser is open. Close every Taser window, then try again.",
+  "failed.damaged": "This setup file is damaged. Download it again.",
+  "failed.files": "A file could not be written. Check that the disk is not full, then try again.",
+  "failed.registry": "Windows could not save Taser's settings. Try again; if it keeps failing, restart Windows first.",
+
+  "error.no-app-data": "Taser Setup cannot find your local app data folder (%LOCALAPPDATA%).",
+  "error.already-running": "Taser Setup is already running.",
+  "error.window": "Taser Setup could not open its window.\n\n{reason}",
+
+  "runtime.missing": "Taser Setup found no WebView2 Runtime on this PC.",
+  "runtime.unusable": "Taser Setup could not show its pages: the WebView2 Runtime may be missing or not working.\n\n{reason}",
+  "runtime.offer": "{why}\n\nTaser needs the Microsoft Edge WebView2 Runtime. Windows 11 includes it; on Windows 10 it is a free download from Microsoft (about 2 MB, signed by Microsoft).\n\nOpen Microsoft's download in your browser? Run the file it downloads, then run Taser Setup again.",
+  "runtime.link-failed": "Windows could not open the link. Copy it into a browser (Ctrl+C copies this message):\n\n{link}",
+
+  "removal.running": "Taser is open. Close it, then remove it again.",
+  "removal.confirm": "Remove Taser from this computer?",
+  "removal.delete-data": "Also delete your Taser data: bookmarks, history, saved sessions and settings?\n\nChoose No to keep them for a later install.",
+  "removal.done": "Taser was removed.",
+  "removal.left": "Taser was removed, but some parts could not be:\n\n{list}",
+  "removal.left-registry": "registry: {reason}",
+  "removal.left-not-profile": "{path}: not a Taser profile folder, left alone",
+
+  "shortcut.tip": "Browse the web with Taser",
+  "registry.description": "A light, fast web browser",
+  "registry.url-handler": "Taser web address"
+}
