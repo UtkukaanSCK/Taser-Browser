@@ -6,6 +6,7 @@
 //! from the popup a new one replaced, is ignored.
 
 use super::Proxy;
+use crate::win::WinId;
 use wry::WebView;
 
 /// External launches the popup's frames tried, all refused (self-test).
@@ -132,8 +133,8 @@ mod imp {
         Ok(())
     }
 
-    pub fn attach_popup_events(view: &WebView, generation: u32, proxy: &Proxy) -> windows::core::Result<()> {
-        let closed = move |refocus| UserEvent::Ui(UiCommand::Ext(ExtCmd::PopupClosed { generation, refocus }));
+    pub fn attach_popup_events(view: &WebView, win: WinId, generation: u32, proxy: &Proxy) -> windows::core::Result<()> {
+        let closed = move |refocus| UserEvent::Ui(win, UiCommand::Ext(ExtCmd::PopupClosed { generation, refocus }));
         let controller = view.controller();
         let mut token = 0i64;
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
@@ -186,7 +187,7 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn attach_popup_events(_: &WebView, _: u32, _: &Proxy) -> Result<(), ()> {
+    pub fn attach_popup_events(_: &WebView, _: WinId, _: u32, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
 

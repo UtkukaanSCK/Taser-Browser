@@ -15,7 +15,7 @@ use wry::Rect;
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 356.0;
+const MENU_H: f64 = 388.0;
 /// The "Update to Taser x.y.z" row, first while one is offered.
 const UPDATE_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
@@ -26,6 +26,8 @@ pub enum Item {
     /// "Update to Taser x.y.z": the update page (`update::page`).
     Update,
     NewTab,
+    /// Another window, as Ctrl+N does.
+    NewWindow,
     /// Pins the active tab, or unpins it.
     PinTab,
     Find,
@@ -41,9 +43,10 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 13] = [
+    const ALL: [(&'static str, Item); 14] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
+        ("new-window", Item::NewWindow),
         ("pin-tab", Item::PinTab),
         ("find", Item::Find),
         ("zoom-out", Item::ZoomOut),
@@ -149,6 +152,7 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         Item::History | Item::Bookmarks | Item::Settings | Item::Extensions => true,
         Item::Update => update_offered,
         Item::NewTab
+        | Item::NewWindow
         | Item::PinTab
         | Item::Find
         | Item::ZoomOut
@@ -183,6 +187,7 @@ pub fn pick(app: &mut App, item: Item) {
     match item {
         Item::Update => crate::update::page::open(app),
         Item::NewTab => app.on_shortcut(Shortcut::NewTab),
+        Item::NewWindow => app.on_shortcut(Shortcut::NewWindow),
         Item::PinTab => {
             if let Some(id) = app.win().tabs.active() {
                 crate::strip::on_command(app, crate::strip::StripCmd::TogglePin(id));
@@ -252,7 +257,7 @@ mod tests {
         for item in [Item::History, Item::Bookmarks, Item::Settings, Item::Extensions] {
             assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
         }
-        for item in [Item::NewTab, Item::PinTab, Item::Find, Item::Print, Item::Downloads] {
+        for item in [Item::NewTab, Item::NewWindow, Item::PinTab, Item::Find, Item::Print, Item::Downloads] {
             assert!(!hands_over(item, true), "{item:?}");
         }
     }
@@ -266,9 +271,9 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 356.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 388.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 388.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 420.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));

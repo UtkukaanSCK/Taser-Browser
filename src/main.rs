@@ -46,13 +46,13 @@ mod url_clean;
 mod webstore;
 mod win;
 
-use app::{App, UserEvent};
+use app::{App, NewWindow, UserEvent};
 use std::path::Path;
 use tabs::Placement;
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoop, EventLoopBuilder};
-use tao::window::WindowBuilder;
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopWindowTarget};
+use tao::window::{Window, WindowBuilder};
 
 fn main() {
     let dir = store::data_dir();
@@ -112,13 +112,13 @@ fn startup_error_message(e: &wry::Error) -> String {
 }
 
 /// The monitors now attached, the primary first.
-fn monitors(event_loop: &EventLoop<UserEvent>) -> Vec<session::Rect> {
+fn monitors(target: &EventLoopWindowTarget<UserEvent>) -> Vec<session::Rect> {
     let rect = |m: &tao::monitor::MonitorHandle| {
         let (p, s) = (m.position(), m.size());
         session::Rect { x: p.x, y: p.y, w: s.width as i32, h: s.height as i32 }
     };
-    let primary = event_loop.primary_monitor().map(|m| rect(&m));
-    let mut all: Vec<_> = event_loop.available_monitors().map(|m| rect(&m)).collect();
+    let primary = target.primary_monitor().map(|m| rect(&m));
+    let mut all: Vec<_> = target.available_monitors().map(|m| rect(&m)).collect();
     all.sort_by_key(|r| Some(*r) != primary);
     all
 }
@@ -131,35 +131,28 @@ fn icon(size: f64, scale: f64) -> Option<tao::window::Icon> {
     tao::window::Icon::from_resource(1, Some(PhysicalSize::new(px, px))).ok()
 }
 
-fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    if let Some(dir) = dir
-        && let Err(e) = instance::listen(dir, event_loop.create_proxy())
-    {
-        log!("later starts cannot reach this one: {e}");
-    }
-    #[cfg(feature = "selftest")]
-    selftest::prepare_profile(dir);
-    let (persist, saved_tabs, saved_window) = session::Persist::open(dir);
-    // Read before the window and the UI are made: both are made light or
-    // dark as it says.
-    let settings = settings::State::open(dir);
-
-    // Where the window opens, kept as its last normal rect (see `session::track_window`).
-    let mut placement = saved_window;
+/// A browser window, shown with the theme's background so the first frame
+/// is not white. It opens at `state`, moved onto a monitor that is still
+/// there, or where Windows puts it when `state` is unset. Returns the
+/// window and the place it was given (`state` as it is when none was saved).
+fn make_window(
+    target: &EventLoopWindowTarget<UserEvent>,
+    theme: Option<tao::window::Theme>,
+    state: session::WindowState,
+) -> wry::Result<(Window, session::WindowState)> {
+    let mut placement = state;
     let mut builder = WindowBuilder::new()
         .with_title("Taser")
         .with_min_inner_size(LogicalSize::new(570.0, 240.0))
         .with_decorations(false)
-        .with_theme(settings.value.appearance.window_theme());
-    // The last session's place, moved onto a monitor that is still there.
-    builder = if saved_window.is_set() {
-        let r = session::place(saved_window.rect(), &monitors(&event_loop));
-        placement = session::WindowState { x: r.x, y: r.y, width: r.w as u32, height: r.h as u32, ..saved_window };
+        .with_theme(theme);
+    builder = if state.is_set() {
+        let r = session::place(state.rect(), &monitors(target));
+        placement = session::WindowState { x: r.x, y: r.y, width: r.w as u32, height: r.h as u32, ..state };
         builder
             .with_position(PhysicalPosition::new(r.x, r.y))
             .with_inner_size(PhysicalSize::new(r.w as u32, r.h as u32))
-            .with_maximized(saved_window.maximized)
+            .with_maximized(state.maximized)
     } else {
         builder.with_inner_size(LogicalSize::new(1200.0, 800.0))
     };
@@ -169,15 +162,75 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
         // Keeps the native shadow and the invisible left/right/bottom resize
         // borders; the top edge is handled by the UI strip.
         builder = builder.with_undecorated_shadow(true);
-        let scale = event_loop.primary_monitor().map_or(1.0, |m| m.scale_factor());
+        let scale = target.primary_monitor().map_or(1.0, |m| m.scale_factor());
         // Caption/Alt+Tab (small) and taskbar (big) icons.
         builder = builder.with_window_icon(icon(16.0, scale)).with_taskbar_icon(icon(32.0, scale));
     }
     // Created hidden so the first frame already has the theme's background.
     let window =
-        builder.with_visible(false).build(&event_loop).map_err(|e| wry::Error::Io(std::io::Error::other(e)))?;
+        builder.with_visible(false).build(target).map_err(|e| wry::Error::Io(std::io::Error::other(e)))?;
     window.set_background_color(Some(app::background(window.theme())));
     window.set_visible(true);
+    Ok((window, placement))
+}
+
+/// Makes a window `app` asked for (`App::request_window`) and its first
+/// tab(s): the saved ones of a window of the last session, else one new tab.
+/// Done from the event loop, the only place a window can be made. A window
+/// that cannot be made is logged and left out.
+fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: NewWindow) {
+    let beside = app.wins.get(app.wins.focused()).map(|w| w.placement).unwrap_or_default();
+    let state = match &new.saved {
+        Some(saved) if saved.window.is_set() => saved.window,
+        _ => session::cascade(beside, &monitors(target)),
+    };
+    let theme = app.settings.value.appearance.window_theme();
+    let (window, placement) = match make_window(target, theme, state) {
+        Ok(made) => made,
+        Err(e) => return log!("cannot make a window: {e}"),
+    };
+    let id = match app.add_window(window, placement) {
+        Ok(id) => id,
+        Err(e) => return log!("cannot make a window's strip: {e}"),
+    };
+    let restored = new.saved.as_ref().and_then(|saved| session::restore_window(app, saved));
+    if restored.is_none() {
+        let start = app.settings.start_url().to_string();
+        if let Err(e) = app.open_tab(&start, Placement::End, true) {
+            // A window with no tab has nothing to show.
+            log!("cannot make a window's first tab: {e}");
+            app.close_window(id);
+            return;
+        }
+    }
+    session::track_window(app);
+    app.persist.changed();
+}
+
+/// Makes every window `app` has asked for.
+fn open_asked_windows(app: &mut App, target: &EventLoopWindowTarget<UserEvent>) {
+    while let Some(new) = app.take_new_window() {
+        open_window(app, target, new);
+    }
+}
+
+fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    if let Some(dir) = dir
+        && let Err(e) = instance::listen(dir, event_loop.create_proxy())
+    {
+        log!("later starts cannot reach this one: {e}");
+    }
+    #[cfg(feature = "selftest")]
+    selftest::prepare_profile(dir);
+    let (persist, saved, saved_window) = session::Persist::open(dir);
+    // Read before the window and the UI are made: both are made light or
+    // dark as it says.
+    let settings = settings::State::open(dir);
+
+    // The window focused last in the last session, at its place (see
+    // `session::track_window` for how it is kept).
+    let (window, placement) = make_window(&event_loop, settings.value.appearance.window_theme(), saved_window)?;
     timing::mark("window-shown");
 
     let mut app = App::new(window, event_loop.create_proxy())?;
@@ -199,7 +252,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // The last session's tabs (only the active one loads now), then the
     // address given on the command line in a new tab; else one blank tab
     // (or the home page, as the settings ask).
-    let restored = if forget_tabs { None } else { session::restore(&mut app, &saved_tabs) };
+    let restored = if forget_tabs { None } else { session::restore(&mut app, &saved) };
     match arg.and_then(instance::url_from_arg) {
         Some(start) => {
             app.open_tab(&start, Placement::End, true)?;
@@ -209,6 +262,17 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             app.open_tab(&start, Placement::End, true)?;
         }
         None => {}
+    }
+    // The other windows of the last session, as asked by the same settings.
+    // The first window stays the one focused last.
+    if !forget_tabs && app.settings.value.startup == settings::Startup::Last {
+        for other in saved.others {
+            app.request_window(NewWindow { saved: Some(other) });
+        }
+        open_asked_windows(&mut app, &event_loop);
+        app.wins.focus(win::WinId::FIRST);
+        app.wins.select(win::WinId::FIRST);
+        app.win().window.set_focus();
     }
     // The download folder is the content profile's: set through a tab.
     settings::apply(&mut app);
@@ -221,7 +285,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     #[cfg(not(feature = "selftest"))]
     webstore::start_update_timer(event_loop.create_proxy());
 
-    event_loop.run(move |event, _, flow| {
+    event_loop.run(move |event, target, flow| {
         *flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) => {}
@@ -229,7 +293,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             // A window event is for the window it names; one that is not ours
             // (it closed meanwhile) falls to the last arm and is dropped.
             Event::WindowEvent { window_id, event, .. } if app.select_window(window_id) => match event {
-                WindowEvent::CloseRequested => app.quit = true,
+                // Only this window; the last one's closing quits.
+                WindowEvent::CloseRequested => app.close_window(app.wins.current_id()),
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     overlay::on_window_changed(&mut app);
                     popup::on_window_changed(&mut app);
@@ -241,6 +306,13 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                     overlay::on_window_changed(&mut app);
                     popup::on_window_changed(&mut app);
                     session::track_window(&mut app);
+                }
+                WindowEvent::Focused(true) => {
+                    // This window was focused last: it is the one a second
+                    // start's address goes to and the first one saved.
+                    let id = app.wins.current_id();
+                    app.wins.focus(id);
+                    app.persist.changed();
                 }
                 WindowEvent::Focused(false) => {
                     overlay::on_window_unfocused(&mut app);
@@ -255,7 +327,9 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 #[cfg(feature = "selftest")]
                 testhosts::finish();
                 if let Some(message) = app.fatal.take() {
-                    app.win().window.set_visible(false);
+                    for (_, w) in app.wins.iter() {
+                        w.window.set_visible(false);
+                    }
                     if !timing::quit_when_ready() {
                         native::fatal(message);
                     }
@@ -263,6 +337,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             }
             _ => {}
         }
+        // Windows asked for during the event (Ctrl+N, the menu) are made now.
+        open_asked_windows(&mut app, target);
         if app.quit {
             // An update under way stops; its download is not run.
             update::page::on_quit(&mut app);

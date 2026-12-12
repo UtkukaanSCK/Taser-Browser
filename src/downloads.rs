@@ -71,12 +71,15 @@ pub fn on_event(app: &mut App, ev: Event) {
     sync_ui(app);
 }
 
-/// Tells the strip whether to show its downloads button, and whether a
-/// download is running.
+/// Tells every strip whether to show its downloads button, and whether a
+/// download is running: the counts are the profile's, not a window's.
 pub fn sync_ui(app: &App) {
     let d = &app.downloads;
     if d.started > 0 {
-        let _ = app.win().ui.evaluate_script(&format!("xb.downloads(true,{})", d.active > 0));
+        let js = format!("xb.downloads(true,{})", d.active > 0);
+        for (_, w) in app.wins.iter() {
+            let _ = w.ui.evaluate_script(&js);
+        }
     }
 }
 

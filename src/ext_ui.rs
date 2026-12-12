@@ -352,6 +352,14 @@ pub struct ExtStrip {
     popup_next: Option<(String, String)>,
 }
 
+#[cfg(feature = "selftest")]
+impl ExtStrip {
+    /// What the strip's button was last told (None: nothing yet).
+    pub fn button(&self) -> Option<bool> {
+        self.button
+    }
+}
+
 impl ExtUi {
     /// The page has a switch or removal of `id` that WebView2 has not
     /// answered yet, including one whose row gave up waiting. The Web Store
@@ -562,7 +570,7 @@ fn start(app: &mut App, id: String, remove: bool, on: bool) {
     let proxy = app.proxy().clone();
     std::thread::spawn(move || {
         std::thread::sleep(OP_TIMEOUT);
-        let _ = proxy.send_event(UserEvent::Ui(UiCommand::Ext(ExtCmd::Timeout(op))));
+        let _ = proxy.send_event(UserEvent::ExtTimeout(op));
     });
     // (It may have failed already: no content webview.)
     on_changed(app);
@@ -573,6 +581,11 @@ fn start(app: &mut App, id: String, remove: bool, on: bool) {
 /// blank page instead, so the page stays. (Left to WebView2, they would
 /// turn into error pages.)
 fn close_pages(app: &mut App, id: &str) {
+    // In every window (the active tab of each stays).
+    app.each_window(|app| close_pages_here(app, id));
+}
+
+fn close_pages_here(app: &mut App, id: &str) {
     let of = |t: &crate::tabs::Tab| extension_id_of(&t.url) == Some(id) || extension_id_of(&t.page_url) == Some(id);
     let tabs: Vec<_> = (0..app.win().tabs.len())
         .filter_map(|i| app.win().tabs.nth(i))
@@ -626,7 +639,8 @@ fn open_popup(app: &mut App, id: &str) {
     overlay::close(app);
     app.win_mut().ext_strip.popup_next = found.map(|p| (id.to_owned(), p));
     if app.win().ext_strip.popup_next.is_some() {
-        let _ = app.proxy().send_event(UserEvent::Ui(UiCommand::Ext(ExtCmd::OpenPopup)));
+        let win = app.win_id();
+        let _ = app.proxy().send_event(UserEvent::Ui(win, UiCommand::Ext(ExtCmd::OpenPopup)));
     } else {
         app.focus_after_switch();
     }
@@ -806,6 +820,12 @@ pub fn on_changed(app: &mut App) {
         .map(|l| l.id)
         .collect();
     *ALLOWED.write().unwrap_or_else(|e| e.into_inner()) = allowed;
+    // The extensions are the profile's: every window shows them.
+    app.each_window(window_changed);
+}
+
+/// `on_changed` for the current window: its button, its popup and its page.
+fn window_changed(app: &mut App) {
     sync_button(app);
     if let Some(ext) = crate::popup::extension(app).map(str::to_owned)
         && !with_popups(app).iter().any(|(l, _)| l.id == ext)

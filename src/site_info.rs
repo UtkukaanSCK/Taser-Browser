@@ -285,8 +285,9 @@ fn open(app: &mut App, left: f64) {
     s.status = "";
     let serial = s.serial;
     let proxy = app.proxy().clone();
+    let win = app.win_id();
     let done = move |list| {
-        let _ = proxy.send_event(UserEvent::Ui(UiCommand::Site(SiteCmd::Listed { serial, list })));
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Listed { serial, list })));
     };
     match app.content_view() {
         Some(v) => native::site_permissions(v, done),
@@ -349,8 +350,9 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             }
             let (serial, origin) = (app.win().site.serial, app.win().site.origin.clone());
             let proxy = app.proxy().clone();
+            let win = app.win_id();
             let done = move |ok| {
-                let _ = proxy.send_event(UserEvent::Ui(UiCommand::Site(SiteCmd::Set { serial, kind, state, ok })));
+                let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Set { serial, kind, state, ok })));
             };
             match app.content_view() {
                 Some(v) => native::set_site_permission(v, kind, &origin, state, done),
@@ -384,8 +386,9 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             app.win_mut().site.status = i18n::t(SAID_CLEARING);
             render(app, true);
             let proxy = app.proxy().clone();
+            let win = app.win_id();
             let done = move |ok| {
-                let _ = proxy.send_event(UserEvent::Ui(UiCommand::Site(SiteCmd::Cleared { serial, ok })));
+                let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Cleared { serial, ok })));
             };
             match app.content_view() {
                 Some(v) => native::clear_site_data(v, &origin, done),

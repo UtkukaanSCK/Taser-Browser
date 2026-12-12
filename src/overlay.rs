@@ -15,6 +15,7 @@ use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::history::Entry;
 use crate::native;
 use crate::tabs::TabId;
+use crate::win::Origin;
 use crate::ui;
 use serde::Serialize;
 use std::time::{Duration, Instant};
@@ -291,10 +292,11 @@ fn ensure_view(app: &mut App) -> bool {
     let started = Instant::now();
     let bg = surface(app.win().window.theme());
     let one = rect(0.0, 0.0, 1.0, 1.0);
+    let id = app.win_id();
     #[cfg(windows)]
-    let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &app.environment, &proxy, one, bg);
+    let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &app.environment, &proxy, id, one, bg);
     #[cfg(not(windows))]
-    let built = ui::build_overlay(&app.win().window, &mut app.context, &proxy, one, bg);
+    let built = ui::build_overlay(&app.win().window, &mut app.context, &proxy, id, one, bg);
     let view = match built {
         Ok(v) => v,
         Err(e) => {
@@ -303,8 +305,8 @@ fn ensure_view(app: &mut App) -> bool {
         }
     };
     // Its renderer is the UI's kind: a failure reloads the UI (and drops it).
-    let _ = native::attach_accelerators(&view, &proxy);
-    let _ = native::attach_process_failed(&view, None, &proxy);
+    let _ = native::attach_accelerators(&view, Origin::Win(id), &proxy);
+    let _ = native::attach_process_failed(&view, Origin::Win(id), &proxy);
     let o = &mut app.win_mut().overlay;
     o.view = Some(view);
     o.ready = false;
@@ -872,8 +874,9 @@ pub fn clear_data(app: &mut App) {
     app.history.clear();
     app.closed.clear();
     let proxy = app.proxy().clone();
+    let win = app.win_id();
     let done = move |ok| {
-        let _ = proxy.send_event(UserEvent::Ui(UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
     };
     // The pages' profile, not the UI's own (`ui::UI_PROFILE`).
     match app.content_view() {

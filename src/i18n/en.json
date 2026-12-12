@@ -128,6 +128,7 @@
 
   "menu.title": "Main menu",
   "menu.new-tab": "New tab",
+  "menu.new-window": "New window",
   "menu.pin": "Pin tab",
   "menu.unpin": "Unpin tab",
   "menu.find": "Find on page",
