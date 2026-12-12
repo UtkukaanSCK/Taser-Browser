@@ -19,16 +19,20 @@
 <!-- Address-bar suggestions: 30px rows (ROW_H in overlay.rs), 4px padding. -->
 <ul id="suggest" role="listbox" aria-label="{{suggest.list}}" class="py-1" hidden></ul>
 
-<section id="history" aria-label="{{history.title}}" class="flex h-full flex-col" hidden>
+<section id="history" role="dialog" aria-labelledby="h-title" class="flex h-full flex-col" hidden>
   <header class="panel-head">
-    <h1 class="panel-title">{{history.title}}</h1>
+    <h1 id="h-title" class="panel-title">{{history.title}}</h1>
     <input id="h-search" type="search" maxlength="128" spellcheck="false" autocomplete="off"
       placeholder="{{history.search}}" aria-label="{{history.search}}"
       class="field ml-auto w-56">
   </header>
   <ul id="h-list" aria-label="{{history.list}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
-  <p id="h-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{history.empty}}</p>
-  <p id="h-more" class="border-t border-line px-4 py-1.5 text-[12px] text-muted" hidden></p>
+  <!-- One live region round the two lines that come and go, so a filtered
+       list is told: `contents` leaves them in the panel's own layout. -->
+  <div role="status" class="contents">
+    <p id="h-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{history.empty}}</p>
+    <p id="h-more" class="border-t border-line px-4 py-1.5 text-[12px] text-muted" hidden></p>
+  </div>
   <footer class="flex flex-col gap-2 border-t border-line px-4 py-2.5">
     <div id="h-actions" class="flex flex-wrap gap-2">
       <button id="h-delete-all" type="button" class="btn btn-secondary">{{history.delete-all}}</button>
@@ -36,15 +40,15 @@
     </div>
     <div id="h-confirm" class="flex flex-wrap items-center gap-2" hidden>
       <span id="h-confirm-text" class="mr-auto leading-snug"></span>
-      <button id="h-yes" type="button" class="btn btn-danger">{{common.delete}}</button>
-      <button id="h-no" type="button" class="btn btn-secondary">{{common.cancel}}</button>
+      <button id="h-yes" type="button" aria-describedby="h-confirm-text" class="btn btn-danger">{{common.delete}}</button>
+      <button id="h-no" type="button" aria-describedby="h-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
     </div>
     <p id="h-status" role="status" class="leading-snug text-muted empty:hidden"></p>
   </footer>
 </section>
 
 <!-- Bookmark editor (bookmarks.js; EDITOR_W/EDITOR_H in bookmarks.rs). -->
-<section id="bm-edit" aria-labelledby="bm-heading" class="flex h-full flex-col gap-2 p-4 pb-3" hidden>
+<section id="bm-edit" role="dialog" aria-labelledby="bm-heading" class="flex h-full flex-col gap-2 p-4 pb-3" hidden>
   <h1 id="bm-heading" class="panel-title"></h1>
   <p id="bm-url" class="truncate text-[12px] text-muted"></p>
   <input id="bm-title" type="text" maxlength="512" spellcheck="false" autocomplete="off" aria-label="{{bookmarks.name}}"
@@ -56,16 +60,18 @@
 </section>
 
 <!-- Bookmark list (Ctrl+Shift+O). -->
-<section id="bm-list" aria-label="{{bookmarks.title}}" class="flex h-full flex-col" hidden>
+<section id="bm-list" role="dialog" aria-labelledby="bm-list-title" class="flex h-full flex-col" hidden>
   <header class="panel-head">
-    <h1 class="panel-title">{{bookmarks.title}}</h1>
+    <h1 id="bm-list-title" class="panel-title">{{bookmarks.title}}</h1>
     <input id="bm-search" type="search" maxlength="128" spellcheck="false" autocomplete="off"
       placeholder="{{bookmarks.search}}" aria-label="{{bookmarks.search}}"
       class="field ml-auto w-56">
   </header>
   <ul id="bm-rows" aria-label="{{bookmarks.title}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
-  <p id="bm-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{bookmarks.empty}}</p>
-  <p id="bm-more" class="border-t border-line px-4 py-1.5 text-[12px] text-muted" hidden></p>
+  <div role="status" class="contents">
+    <p id="bm-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{bookmarks.empty}}</p>
+    <p id="bm-more" class="border-t border-line px-4 py-1.5 text-[12px] text-muted" hidden></p>
+  </div>
   <!-- Import / export (Netscape bookmark HTML, bookmarks_html.rs). The file
        dialogs are Rust's; the note is a code and counts from Rust. -->
   <footer class="flex items-center gap-2 border-t border-line px-4 py-2.5">
@@ -111,13 +117,13 @@
 <!-- Settings (settings.js, src/settings.rs): titled groups, each a box of
      rows (.set-card in input.css). Radio rows pick with the whole row; an
      on/off setting is a switch at the row's end with its note under the name. -->
-<section id="settings" aria-label="{{settings.title}}" class="flex h-full flex-col" hidden>
+<section id="settings" role="dialog" aria-labelledby="s-title" class="flex h-full flex-col" hidden>
   <header class="panel-head">
-    <h1 class="panel-title">{{settings.title}}</h1>
+    <h1 id="s-title" class="panel-title">{{settings.title}}</h1>
   </header>
   <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4">
     <fieldset>
-      <legend class="set-title">{{settings.engine}}</legend>
+      <legend class="set-title"><h2>{{settings.engine}}</h2></legend>
       <div class="set-card">
         <label class="set-row"><input type="radio" name="s-engine" value="duckduckgo" class="radio">DuckDuckGo</label>
         <label class="set-row"><input type="radio" name="s-engine" value="google" class="radio">Google</label>
@@ -125,7 +131,7 @@
       </div>
     </fieldset>
     <fieldset>
-      <legend class="set-title">{{settings.startup}}</legend>
+      <legend class="set-title"><h2>{{settings.startup}}</h2></legend>
       <div class="set-card">
         <label class="set-row"><input type="radio" name="s-startup" value="last" class="radio">{{settings.startup.last}}</label>
         <label class="set-row"><input type="radio" name="s-startup" value="blank" class="radio">{{settings.startup.blank}}</label>
@@ -133,19 +139,19 @@
       </div>
     </fieldset>
     <div>
-      <label for="s-home" class="set-title">{{settings.home}}</label>
+      <h2 id="s-home-title" class="set-title"><label for="s-home">{{settings.home}}</label></h2>
       <div class="set-card">
         <div class="set-row gap-2">
           <input id="s-home" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="{{settings.home.placeholder}}"
             aria-describedby="s-home-hint" class="field flex-1">
-          <button id="s-home-apply" type="button" class="btn btn-secondary">{{common.apply}}</button>
-          <button id="s-home-reset" type="button" class="btn btn-secondary">{{settings.home.reset}}</button>
+          <button id="s-home-apply" type="button" aria-labelledby="s-home-apply s-home-title" class="btn btn-secondary">{{common.apply}}</button>
+          <button id="s-home-reset" type="button" aria-labelledby="s-home-reset s-home-title" class="btn btn-secondary">{{settings.home.reset}}</button>
         </div>
       </div>
       <p id="s-home-hint" class="set-hint px-1 pt-2">{{settings.home.hint}}</p>
     </div>
     <fieldset>
-      <legend class="set-title">{{settings.appearance}}</legend>
+      <legend class="set-title"><h2>{{settings.appearance}}</h2></legend>
       <div class="set-card">
         <label class="set-row"><input type="radio" name="s-appearance" value="system" class="radio">{{settings.appearance.system}}</label>
         <label class="set-row"><input type="radio" name="s-appearance" value="light" class="radio">{{settings.appearance.light}}</label>
@@ -154,7 +160,7 @@
       <p class="set-hint px-1 pt-2">{{settings.appearance.hint}}</p>
     </fieldset>
     <fieldset>
-      <legend class="set-title">{{settings.language}}</legend>
+      <legend class="set-title"><h2>{{settings.language}}</h2></legend>
       <div class="set-card">
         <label class="set-row"><input type="radio" name="s-language" value="system" class="radio">{{settings.language.system}}</label>
         <label class="set-row" lang="en"><input type="radio" name="s-language" value="en" class="radio">{{settings.language.en}}</label>
@@ -175,7 +181,7 @@
       </div>
     </div>
     <fieldset>
-      <legend class="set-title">{{settings.tracking}}</legend>
+      <legend class="set-title"><h2>{{settings.tracking}}</h2></legend>
       <div class="set-card">
         <label class="set-row"><input type="radio" name="s-tracking" value="basic" class="radio">{{settings.tracking.basic}}</label>
         <label class="set-row"><input type="radio" name="s-tracking" value="balanced" class="radio">{{settings.tracking.balanced}}</label>
@@ -185,7 +191,7 @@
       <p id="s-tracking-hint" class="set-hint px-1 pt-2">{{settings.tracking.hint}}</p>
     </fieldset>
     <fieldset>
-      <legend class="set-title">{{settings.privacy}}</legend>
+      <legend class="set-title"><h2>{{settings.privacy}}</h2></legend>
       <div class="set-card">
         <div class="set-row">
           <div class="set-text">
@@ -210,12 +216,12 @@
       </div>
     </fieldset>
     <div>
-      <label for="s-folder" class="set-title">{{settings.folder}}</label>
+      <h2 id="s-folder-title" class="set-title"><label for="s-folder">{{settings.folder}}</label></h2>
       <div class="set-card">
         <div class="set-row gap-2">
           <input id="s-folder" type="text" maxlength="1024" spellcheck="false" autocomplete="off" class="field flex-1">
-          <button id="s-folder-apply" type="button" class="btn btn-secondary">{{common.apply}}</button>
-          <button id="s-folder-reset" type="button" class="btn btn-secondary">{{settings.folder.default}}</button>
+          <button id="s-folder-apply" type="button" aria-labelledby="s-folder-apply s-folder-title" class="btn btn-secondary">{{common.apply}}</button>
+          <button id="s-folder-reset" type="button" aria-labelledby="s-folder-reset s-folder-title" class="btn btn-secondary">{{settings.folder.default}}</button>
         </div>
       </div>
       <p id="s-folder-hint" class="set-hint break-all px-1 pt-2"></p>
@@ -228,9 +234,9 @@
             <button id="s-clear" type="button" class="btn btn-secondary">{{browsing-data.clear}}</button>
           </div>
           <div id="s-confirm" class="flex flex-1 flex-wrap items-center gap-2" hidden>
-            <span class="mr-auto leading-snug">{{browsing-data.confirm}}</span>
-            <button id="s-yes" type="button" class="btn btn-danger">{{common.delete}}</button>
-            <button id="s-no" type="button" class="btn btn-secondary">{{common.cancel}}</button>
+            <span id="s-confirm-text" class="mr-auto leading-snug">{{browsing-data.confirm}}</span>
+            <button id="s-yes" type="button" aria-describedby="s-confirm-text" class="btn btn-danger">{{common.delete}}</button>
+            <button id="s-no" type="button" aria-describedby="s-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
           </div>
         </div>
         <div class="set-row">
@@ -272,11 +278,15 @@
 <!-- Extensions (extensions.js, src/ext_ui.rs). Rust sends the rows; each
      switch, button and question is drawn here. The confirm row of a removal
      sits under its own extension. -->
-<section id="extensions" aria-labelledby="xp-title" class="flex h-full flex-col" hidden>
+<section id="extensions" role="dialog" aria-labelledby="xp-title" class="flex h-full flex-col" hidden>
   <header class="panel-head">
     <h1 id="xp-title" tabindex="-1" class="panel-title outline-none">{{extensions.title}}</h1>
   </header>
-  <p id="x-error" class="border-b border-line px-4 py-2 leading-snug text-danger" hidden></p>
+  <!-- The alert is always there and the error comes into it: an alert that
+       appears with its text is not always told. -->
+  <div role="alert">
+    <p id="x-error" class="border-b border-line px-4 py-2 leading-snug text-danger" hidden></p>
+  </div>
   <ul id="x-list" aria-label="{{extensions.list}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
   <p id="x-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{extensions.empty}}</p>
   <footer class="flex items-center gap-3 border-t border-line px-4 py-2.5">
@@ -307,10 +317,10 @@
       <button id="si-clear" type="button" class="btn btn-secondary">{{site.clear}}</button>
     </div>
     <div id="si-confirm" class="flex flex-col gap-2" hidden>
-      <p class="leading-snug">{{site.confirm}}</p>
+      <p id="si-confirm-text" class="leading-snug">{{site.confirm}}</p>
       <div class="flex justify-end gap-2">
-        <button id="si-yes" type="button" class="btn btn-danger">{{common.delete}}</button>
-        <button id="si-no" type="button" class="btn btn-secondary">{{common.cancel}}</button>
+        <button id="si-yes" type="button" aria-describedby="si-confirm-text" class="btn btn-danger">{{common.delete}}</button>
+        <button id="si-no" type="button" aria-describedby="si-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
       </div>
     </div>
     <p id="si-status" role="status" class="min-h-4 leading-snug text-muted"></p>
@@ -323,7 +333,7 @@
   class="flex h-full flex-col gap-2 p-4" hidden>
   <h1 id="l-title" class="panel-title">{{launch.title}}</h1>
   <p id="l-desc" class="leading-snug"></p>
-  <p id="l-uri" tabindex="0" aria-label="{{launch.address}}"
+  <p id="l-uri" tabindex="0" role="group" aria-label="{{launch.address}}"
     class="min-h-0 flex-1 select-text overflow-y-auto break-all rounded-md border border-line px-2 py-1.5 font-mono text-[12px] leading-snug outline-none focus-visible:border-accent"></p>
   <div class="flex items-center justify-end gap-2">
     <!-- Said only when the application could not be started. -->
