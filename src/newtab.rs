@@ -71,6 +71,7 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #
   input::placeholder { color: var(--muted); } \
   input:focus-visible { background: var(--surface); border-color: var(--accent); \
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); } \
+  @media (forced-colors: active) { input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } } \
   section { margin: 0 0 28px; } \
   h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px 10px; } \
   ul { list-style: none; margin: 0; padding: 0; display: grid; \

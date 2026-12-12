@@ -65,11 +65,7 @@ impl Choices {
     /// none. Both the wizard and a quiet install start here, so an update
     /// keeps the answers the user gave last time.
     pub fn from_settings_file(path: Option<&std::path::Path>) -> Self {
-        let bytes = path.and_then(|p| {
-            let len = std::fs::metadata(p).ok()?.len();
-            (len <= SETTINGS_MAX_BYTES as u64).then(|| std::fs::read(p).ok()).flatten()
-        });
-        Self::default().with_settings(bytes.as_deref())
+        Self::default().with_settings(read_settings(path).as_deref())
     }
 
     /// Defaults, with the four settings taken from an existing settings.json
@@ -100,6 +96,28 @@ pub enum Merge {
     Write(Vec<u8>),
     /// Leave the file alone, for this reason.
     Keep(&'static str),
+}
+
+/// The settings.json at `path`; None when there is none, it cannot be read
+/// or it is bigger than Taser allows.
+fn read_settings(path: Option<&std::path::Path>) -> Option<Vec<u8>> {
+    let path = path?;
+    let len = std::fs::metadata(path).ok()?.len();
+    (len <= SETTINGS_MAX_BYTES as u64).then(|| std::fs::read(path).ok()).flatten()
+}
+
+/// The text value of `key` in the settings.json at `path`, read as leniently
+/// as the answers are: a missing, unreadable, oversized or malformed file, or
+/// a value that is not text, is None. Only reads.
+///
+/// It does not do what Taser's store does on load: it does not check the
+/// file's `"v"` version, and it does not fall back to `settings.json.bak`
+/// when the file is damaged. So on a damaged profile Setup may take the
+/// Windows language while Taser, reading the backup, shows the language
+/// chosen there. Left that way: the backup is Taser's to read.
+pub fn settings_text(path: Option<&std::path::Path>, key: &str) -> Option<String> {
+    let obj = read_object(&read_settings(path)?)?;
+    obj.get(key)?.as_str().map(str::to_string)
 }
 
 fn read_object(bytes: &[u8]) -> Option<Map<String, Value>> {
@@ -211,6 +229,42 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(Choices::from_settings_file(Some(&file)), Choices::default());
         assert_eq!(Choices::from_settings_file(None), Choices::default());
+    }
+
+    #[test]
+    fn one_setting_is_read_leniently_and_never_written() {
+        /// Removes the folder however the test ends, a failed assertion too.
+        struct Gone(std::path::PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("taser-setup-language-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gone = Gone(dir.clone());
+        let file = dir.join("settings.json");
+        let read = |bytes: &[u8]| {
+            std::fs::write(&file, bytes).unwrap();
+            let value = settings_text(Some(&file), "language");
+            assert_eq!(std::fs::read(&file).unwrap(), bytes, "the file is left as it was");
+            value
+        };
+        assert_eq!(read(br#"{"v":1,"language":"tr"}"#).as_deref(), Some("tr"));
+        assert_eq!(read(br#"{"language":"system"}"#).as_deref(), Some("system"));
+        assert_eq!(read(br#"{"v":1}"#), None);
+        assert_eq!(read(br#"{"language":1}"#), None, "not text");
+        assert_eq!(read(br#"["language","tr"]"#), None, "not an object");
+        assert_eq!(read(b"\xff\xfe junk"), None);
+        assert_eq!(read(b""), None);
+        // Taser never writes one; serde_json does not skip it, so as malformed.
+        assert_eq!(read(b"\xEF\xBB\xBF{\"language\":\"tr\"}"), None, "a byte order mark");
+        let big = format!(r#"{{"language":"tr","home":"{}"}}"#, "a".repeat(SETTINGS_MAX_BYTES));
+        assert_eq!(read(big.as_bytes()), None, "over the cap");
+        drop(gone);
+        assert!(!dir.exists());
+        assert_eq!(settings_text(Some(&file), "language"), None, "no file");
+        assert_eq!(settings_text(None, "language"), None, "no profile");
     }
 
     #[test]
