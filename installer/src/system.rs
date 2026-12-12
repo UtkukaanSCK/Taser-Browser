@@ -48,8 +48,9 @@ pub fn system32_dlls_only() {
 }
 
 /// The user's Windows display language (`GetUserDefaultUILanguage`), as
-/// Taser asks for it (`native::ui_language`).
-#[cfg_attr(feature = "selftest", allow(dead_code))]
+/// Taser asks for it (`native::ui_language`). Not in a self-test build, which
+/// says Windows is English (`i18n::windows_language`).
+#[cfg(not(feature = "selftest"))]
 pub fn ui_language() -> u16 {
     // SAFETY: no arguments, no pointers; it only reads the user's setting.
     unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() }

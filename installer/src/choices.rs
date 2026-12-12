@@ -109,6 +109,12 @@ fn read_settings(path: Option<&std::path::Path>) -> Option<Vec<u8>> {
 /// The text value of `key` in the settings.json at `path`, read as leniently
 /// as the answers are: a missing, unreadable, oversized or malformed file, or
 /// a value that is not text, is None. Only reads.
+///
+/// It does not do what Taser's store does on load: it does not check the
+/// file's `"v"` version, and it does not fall back to `settings.json.bak`
+/// when the file is damaged. So on a damaged profile Setup may take the
+/// Windows language while Taser, reading the backup, shows the language
+/// chosen there. Left that way: the backup is Taser's to read.
 pub fn settings_text(path: Option<&std::path::Path>, key: &str) -> Option<String> {
     let obj = read_object(&read_settings(path)?)?;
     obj.get(key)?.as_str().map(str::to_string)
@@ -227,8 +233,16 @@ mod tests {
 
     #[test]
     fn one_setting_is_read_leniently_and_never_written() {
+        /// Removes the folder however the test ends, a failed assertion too.
+        struct Gone(std::path::PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let dir = std::env::temp_dir().join(format!("taser-setup-language-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let gone = Gone(dir.clone());
         let file = dir.join("settings.json");
         let read = |bytes: &[u8]| {
             std::fs::write(&file, bytes).unwrap();
@@ -243,9 +257,12 @@ mod tests {
         assert_eq!(read(br#"["language","tr"]"#), None, "not an object");
         assert_eq!(read(b"\xff\xfe junk"), None);
         assert_eq!(read(b""), None);
+        // Taser never writes one; serde_json does not skip it, so as malformed.
+        assert_eq!(read(b"\xEF\xBB\xBF{\"language\":\"tr\"}"), None, "a byte order mark");
         let big = format!(r#"{{"language":"tr","home":"{}"}}"#, "a".repeat(SETTINGS_MAX_BYTES));
         assert_eq!(read(big.as_bytes()), None, "over the cap");
-        std::fs::remove_dir_all(&dir).unwrap();
+        drop(gone);
+        assert!(!dir.exists());
         assert_eq!(settings_text(Some(&file), "language"), None, "no file");
         assert_eq!(settings_text(None, "language"), None, "no profile");
     }
