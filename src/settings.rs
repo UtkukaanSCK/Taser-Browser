@@ -20,6 +20,10 @@
 //!   `exit_clear_cache` (all on by default; see `exit_clear`).
 //! - `appearance`: light or dark for the window, the UI and what sites are
 //!   told (system, light or dark; default system, which follows Windows).
+//! - `language`: the interface language (`system`, `en` or `tr`; default
+//!   `system`, which is Turkish when Windows is shown in Turkish and English
+//!   otherwise). A change applies at once: `i18n` switches, and the strip and
+//!   the overlay are loaded again to read their text anew.
 //! - `updates`: ask GitHub once a day whether a newer Taser exists (`update`;
 //!   default on).
 //!
@@ -28,10 +32,13 @@
 //! "Clear browsing data" is the history list's own command (`overlay`).
 
 use crate::app::App;
+use crate::i18n::{self, Language};
 use crate::overlay::{self, Mode};
 use crate::store::{self, Store, Stored};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+#[cfg(any(test, feature = "selftest"))]
+use std::sync::atomic::AtomicU16;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// Longest download folder path kept or accepted (characters).
@@ -199,6 +206,47 @@ impl Appearance {
     }
 }
 
+/// The language of the interface: Windows' own, or always one of ours
+/// (`i18n`). Each language is shown under its own name, never translated.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LanguageChoice {
+    /// Turkish when Windows is shown in Turkish, English otherwise. Read when
+    /// Taser starts and when this setting is picked, not while it runs.
+    #[default]
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "tr")]
+    Turkish,
+}
+
+impl LanguageChoice {
+    pub const ALL: [LanguageChoice; 3] = [LanguageChoice::System, LanguageChoice::English, LanguageChoice::Turkish];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            LanguageChoice::System => "system",
+            LanguageChoice::English => "en",
+            LanguageChoice::Turkish => "tr",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id)
+    }
+
+    /// The language this choice shows when Windows is shown in the language
+    /// with id `windows` (`Language::from_windows`).
+    pub fn resolve(self, windows: u16) -> Language {
+        match self {
+            LanguageChoice::System => Language::from_windows(windows),
+            LanguageChoice::English => Language::English,
+            LanguageChoice::Turkish => Language::Turkish,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -233,6 +281,8 @@ pub struct Settings {
     pub exit_clear_cache: bool,
     #[serde(deserialize_with = "lenient_default")]
     pub appearance: Appearance,
+    #[serde(deserialize_with = "lenient_default")]
+    pub language: LanguageChoice,
     /// The daily check for a new version (`update`).
     #[serde(rename = "updates", deserialize_with = "lenient_on")]
     pub update_check: bool,
@@ -274,6 +324,7 @@ impl Default for Settings {
             exit_clear_cookies: true,
             exit_clear_cache: true,
             appearance: Appearance::default(),
+            language: LanguageChoice::default(),
             update_check: true,
         }
     }
@@ -422,6 +473,33 @@ fn set_appearance(a: Appearance) {
     APPEARANCE.store(i as u8, Ordering::Relaxed);
 }
 
+/// What `GetUserDefaultUILanguage` would say, for a self-test build and a
+/// unit test: the runner's own language must not change a result, so Windows
+/// is English there unless a step says otherwise.
+#[cfg(any(test, feature = "selftest"))]
+pub static WINDOWS_LANGUAGE: AtomicU16 = AtomicU16::new(0x0409);
+
+/// The id of the language Windows is shown in.
+fn windows_language() -> u16 {
+    #[cfg(any(test, feature = "selftest"))]
+    {
+        WINDOWS_LANGUAGE.load(Ordering::Relaxed)
+    }
+    #[cfg(not(any(test, feature = "selftest")))]
+    {
+        crate::native::ui_language()
+    }
+}
+
+/// Makes the language `choice` stands for the one in use (`i18n`). True if
+/// that is another language than the one in use before.
+fn set_language(choice: LanguageChoice) -> bool {
+    let lang = choice.resolve(windows_language());
+    let changed = i18n::current() != lang;
+    i18n::set_current(lang);
+    changed
+}
+
 /// The theme the UI's webviews are built with: none for the default
 /// (WebView2 follows Windows unless told otherwise), the choice otherwise,
 /// so the strip's first paint is already in it.
@@ -457,6 +535,9 @@ pub struct State {
     tracking_pending: bool,
     /// What a quit that is not clean leaves to clear (`exit_clear`).
     pub exit_marker: crate::exit_clear::Marker,
+    /// The strip is being loaded again for a new language, and the settings
+    /// page, which was up, comes back when it is ready (`on_ui_loaded`).
+    reopen: bool,
 }
 
 impl State {
@@ -470,6 +551,7 @@ impl State {
         }
         set_engine(loaded.value.engine);
         set_appearance(loaded.value.appearance);
+        set_language(loaded.value.language);
         set_privacy(&loaded.value);
         Self {
             value: loaded.value,
@@ -478,6 +560,7 @@ impl State {
             folder_pending: false,
             tracking_pending: false,
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
+            reopen: false,
         }
     }
 
@@ -625,6 +708,7 @@ struct View<'a> {
     exit_cookies: bool,
     exit_cache: bool,
     appearance: &'a str,
+    language: &'a str,
     updates: bool,
     /// The running version, shown under "Updates".
     version: &'a str,
@@ -651,6 +735,7 @@ fn render(app: &mut App, keep: bool, status: &str) {
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
         appearance: s.value.appearance.id(),
+        language: s.value.language.id(),
         updates: s.value.update_check,
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
@@ -663,12 +748,30 @@ fn render(app: &mut App, keep: bool, status: &str) {
 
 /// The menu's "Settings": opens the settings page.
 pub fn open(app: &mut App) {
+    open_with(app, "");
+}
+
+fn open_with(app: &mut App, status: &str) {
     // (Hands over, never hides: the menu already did, and hide-then-show blurs the page.)
     overlay::hand_over(app);
     if app.fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    render(app, false, "");
+    render(app, false, status);
+}
+
+/// The strip has loaded again after a language change (it said `ready`):
+/// the settings page, which the change closed with the old overlay, comes
+/// back in the new language. Only if nothing else is up (the user may have
+/// opened a menu or the history with a shortcut meanwhile) and Taser is
+/// still the window in front; else it stays closed. False if the page did
+/// not open, for either reason.
+pub fn on_ui_loaded(app: &mut App) -> bool {
+    if !std::mem::take(&mut app.settings.reopen) || app.overlay.mode != Mode::Hidden || !app.in_front() {
+        return false;
+    }
+    open_with(app, "language-ok");
+    true
 }
 
 /// Messages from the settings page.
@@ -692,6 +795,8 @@ pub enum SettingsCmd {
     ExitCache(bool),
     /// "Appearance".
     Appearance(Appearance),
+    /// "Language": the interface language, at once.
+    Language(LanguageChoice),
     /// "Check for new versions once a day".
     Updates(bool),
 }
@@ -712,6 +817,7 @@ impl SettingsCmd {
         "st-exitcookies",
         "st-exitcache",
         "st-appearance",
+        "st-language",
         "st-updates",
     ];
 
@@ -732,6 +838,7 @@ impl SettingsCmd {
             ("st-exitcookies", a) => Self::ExitCookies(switch(a)?),
             ("st-exitcache", a) => Self::ExitCache(switch(a)?),
             ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
+            ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
             _ => return None,
         })
@@ -747,12 +854,30 @@ fn switch(a: &str) -> Option<bool> {
     }
 }
 
+/// A language was picked that is not the one in use. What Rust draws now is
+/// in the new language already; the rest is loaded again: the blank tabs'
+/// pages take their text anew, the strip is reloaded (its page reads its text
+/// at load) and with it the overlay, which is dropped with the settings page
+/// in it and made again for it (`on_ui_loaded`). An error page already in a
+/// tab is a finished document and keeps its text until the tab is reloaded.
+fn reload_for_language(app: &mut App) {
+    crate::newtab::refresh(app);
+    app.settings.reopen = true;
+    if app.reload_ui().is_err() {
+        // No `ready` is coming for this: a later one (after a crash, say)
+        // must not open the settings page.
+        log!("the strip could not be reloaded for the new language");
+        app.settings.reopen = false;
+    }
+}
+
 pub fn on_command(app: &mut App, cmd: SettingsCmd) {
     // Only while the settings page is what the overlay shows.
     if app.overlay.mode != Mode::Settings {
         return;
     }
     let mut status = "";
+    let mut language_changed = false;
     let exit_changed = matches!(
         cmd,
         SettingsCmd::ExitClear(_)
@@ -827,6 +952,12 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
                 status = "appearance-failed";
             }
         }
+        // Kept like the others; when the language in use is another one, the
+        // pages that drew their text in the old one are loaded again below.
+        SettingsCmd::Language(l) => {
+            app.settings.value.language = l;
+            language_changed = set_language(l);
+        }
         // Off: a check under way has its answer dropped (`update`); on:
         // the timer's next tick checks if one is due.
         SettingsCmd::Updates(on) => app.settings.value.update_check = on,
@@ -835,6 +966,10 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
         crate::exit_clear::on_settings_changed(app);
     }
     app.settings.save();
+    if language_changed {
+        reload_for_language(app);
+        return;
+    }
     render(app, true, status);
 }
 
@@ -942,6 +1077,7 @@ mod tests {
         assert_eq!(s.download_dir, "");
         assert_eq!(s.tracking, Tracking::Balanced);
         assert_eq!(s.appearance, Appearance::System);
+        assert_eq!(s.language, LanguageChoice::System, "Windows' own language until one is picked");
         assert!(s.update_check, "the daily update check is on");
         // Clearing at quit is off, with every kind chosen for when it is on.
         assert!(!s.exit_clear);
@@ -953,12 +1089,14 @@ mod tests {
     #[test]
     fn reads_what_was_saved() {
         let s = read(
-            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","updates":false}"#,
+            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false}"#,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(!s.update_check);
         assert!(serde_json::to_string(&s).unwrap().contains(r#""updates":false"#), "saved under its file name");
         assert_eq!(s.appearance, Appearance::Dark);
+        assert_eq!(s.language, LanguageChoice::Turkish);
+        assert!(serde_json::to_string(&s).unwrap().contains(r#""language":"tr""#), "saved by its id");
         assert_eq!((s.https_only, s.strip_params, s.gpc), (false, false, false));
         assert!(s.exit_clear);
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (false, true, false));
@@ -971,7 +1109,7 @@ mod tests {
     #[test]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","updates":"off"}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         for bad in ["0", r#""false""#, "null", "[]", "{}"] {
@@ -991,6 +1129,11 @@ mod tests {
             let s = read(&format!(r#"{{"appearance":{bad},"engine":"bing"}}"#));
             assert_eq!((s.appearance, s.engine), (Appearance::System, Engine::Bing), "{bad}");
         }
+        for bad in [r#""fr""#, r#""TR""#, r#""tr ""#, r#""turkish""#, r#""""#, "1", "true", "null", r#"["tr"]"#, "{}"] {
+            let s = read(&format!(r#"{{"language":{bad},"engine":"bing"}}"#));
+            assert_eq!((s.language, s.engine), (LanguageChoice::System, Engine::Bing), "{bad}");
+        }
+        assert_eq!(read(r#"{"language":"en"}"#).language, LanguageChoice::English);
     }
 
     #[test]
@@ -1030,6 +1173,43 @@ mod tests {
     }
 
     #[test]
+    fn the_language_follows_windows_only_when_asked_to() {
+        const TURKISH_TURKEY: u16 = 0x041F;
+        const ENGLISH_US: u16 = 0x0409;
+        const GERMAN: u16 = 0x0407;
+        for c in LanguageChoice::ALL {
+            assert_eq!(LanguageChoice::from_id(c.id()), Some(c));
+        }
+        assert_eq!(LanguageChoice::from_id("TR"), None);
+        assert_eq!(LanguageChoice::System.resolve(TURKISH_TURKEY), Language::Turkish);
+        assert_eq!(LanguageChoice::System.resolve(ENGLISH_US), Language::English);
+        assert_eq!(LanguageChoice::System.resolve(GERMAN), Language::English, "no table: English");
+        assert_eq!(LanguageChoice::System.resolve(0), Language::English);
+        for windows in [TURKISH_TURKEY, ENGLISH_US, GERMAN, 0] {
+            assert_eq!(LanguageChoice::English.resolve(windows), Language::English, "{windows:#x}");
+            assert_eq!(LanguageChoice::Turkish.resolve(windows), Language::Turkish, "{windows:#x}");
+        }
+    }
+
+    #[test]
+    fn setting_the_language_changes_the_text_and_says_so_once() {
+        assert_eq!(i18n::current(), Language::English);
+        assert!(set_language(LanguageChoice::Turkish));
+        assert_eq!(i18n::t("menu.settings"), "Ayarlar");
+        assert!(!set_language(LanguageChoice::Turkish), "the same language again changes nothing");
+        // "Same as Windows" asks Windows; a unit test's Windows is English.
+        assert!(set_language(LanguageChoice::System));
+        assert_eq!(i18n::t("menu.settings"), "Settings");
+        assert!(!set_language(LanguageChoice::English));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_says_which_language_it_is_shown_in() {
+        assert_ne!(crate::native::ui_language(), 0);
+    }
+
+    #[test]
     fn appearances_map_to_window_and_webview_themes() {
         for a in Appearance::ALL {
             assert_eq!(Appearance::from_id(a.id()), Some(a));
@@ -1065,6 +1245,9 @@ mod tests {
         assert_eq!(p("st-exitcookies", Some("1")), Some(SettingsCmd::ExitCookies(true)));
         assert_eq!(p("st-exitcache", Some("0")), Some(SettingsCmd::ExitCache(false)));
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
+        assert_eq!(p("st-language", Some("system")), Some(SettingsCmd::Language(LanguageChoice::System)));
+        assert_eq!(p("st-language", Some("en")), Some(SettingsCmd::Language(LanguageChoice::English)));
+        assert_eq!(p("st-language", Some("tr")), Some(SettingsCmd::Language(LanguageChoice::Turkish)));
         assert_eq!(p("st-appearance", Some("dark")), Some(SettingsCmd::Appearance(Appearance::Dark)));
         assert_eq!(p("st-appearance", Some("light")), Some(SettingsCmd::Appearance(Appearance::Light)));
         assert_eq!(p("st-updates", Some("0")), Some(SettingsCmd::Updates(false)));
@@ -1099,6 +1282,12 @@ mod tests {
             ("st-appearance", Some("auto")),
             ("st-appearance", Some("Dark")),
             ("st-appearance", Some("dark ")),
+            ("st-language", None),
+            ("st-language", Some("")),
+            ("st-language", Some("de")),
+            ("st-language", Some("TR")),
+            ("st-language", Some("tr ")),
+            ("st-language", Some("turkish")),
         ] {
             assert_eq!(p(n, a), None, "{n} {a:?}");
         }
