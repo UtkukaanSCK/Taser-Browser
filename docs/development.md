@@ -701,7 +701,11 @@ ours does.
   returns is set with `textContent` or an attribute only.
 - **Unit tests.** `i18n::tests` reads the sources: every key they use is in the
   English table (comments do not count), every English key is used, no table
-  has a key or a `{name}` English lacks, and no table has a key twice. `ui::tests` checks that both
+  has a key or a `{name}` English lacks, and no table has a key twice. Each
+  call passes exactly the places of its key's English text (a count may leave
+  `{n}` out of a form), written out as `&[("name", ..)]` or `{ name: .. }`
+  so the test can read them; a text `i18n::t` reads whole on purpose, places
+  and all, is listed in the test. `ui::tests` checks that both
   pages load `strings.js` and `i18n.js` first.
 - **Adding a language** is a complete table, a `Language` variant (the compiler
   shows the matches to extend, `Language::from_windows` among them) and a
