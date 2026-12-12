@@ -15,11 +15,14 @@
 # sees a step that leaves something behind for a later suite, only the full
 # run does, and without this that would show first on master.
 #
-# Every self-test job runs twice: on `windows-latest` (x64) and on
-# `windows-11-arm` (ARM64, built natively there; docs/development.md "The
-# self-test on ARM64"). Nobody has run Taser on ARM64 yet, so those jobs are
-# new information, not a gate: a red one stays red, but only the `check`
-# job of ci.yml is a required check, so it does not stop a merge.
+# On ARM64 (`windows-11-arm`, built natively there; docs/development.md "The
+# self-test on ARM64") one job runs the whole self-test, `Self-test ARM64
+# (all)`, on every pull request and every push, whatever `Plan` says: `all`
+# covers the suites, and it runs beside the x64 jobs, so it adds no time to
+# a pull request. `Tests ARM64` is the other ARM64 job. Nobody has run Taser
+# on ARM64 for long, so both are new information, not a gate: a red one stays
+# red, but only the `check` job of ci.yml is a required check, so they do not
+# stop a merge.
 #
 # A workflow of its own, not a job in ci.yml: it runs on pushes to master
 # and on pull requests only, and is not a required check yet
@@ -106,12 +109,15 @@ jobs:
         shell: bash
         run: |
           rustup toolchain install
+          # Belt and braces: on an ARM64 host the minimal profile already has
+          # this target's standard library, so this is probably a no-op. The
+          # host check below is what proves the target.
           rustup target add aarch64-pc-windows-msvc
           pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
           rustc --version
           rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
           rustc -vV
-          rustc -vV | grep -q '^host: aarch64-pc-windows-msvc$' || { echo "rustc does not run natively on ARM64"; exit 1; }
+          rustc -vV | grep -q "^host: aarch64-pc-windows-msvc[[:space:]]*\$" || { echo "rustc does not run natively on ARM64"; exit 1; }
       - name: The WebView2 Runtime is installed (Setup's own check)
         shell: bash
         run: cargo test --locked -p taser-setup a_runtime_is_found_only_by_a_real_version
@@ -130,7 +136,11 @@ jobs:
       fail-fast: false
       matrix:
         suite: ${{ fromJSON(needs.plan.outputs.suites) }}
-        arch: [x64, arm64]
+        arch: [x64]
+        include:
+          # ARM64: the whole self-test, one job, always (not the suites).
+          - suite: all
+            arch: arm64
     env:
       CARGO_TERM_COLOR: always
       ARCH: ${{ matrix.arch }}
@@ -140,9 +150,10 @@ jobs:
           persist-credentials: false
       # rust-toolchain.toml names the exact release, its components and
       # target; `rustup toolchain install` with no argument installs that.
-      # The ARM64 job builds natively (its host is ARM64): its target is added
-      # here, not in rust-toolchain.toml, which every other job installs from.
-      # The host line proves each job builds for the architecture it names.
+      # The ARM64 job builds natively (its host is ARM64). Its target is added
+      # here, not in rust-toolchain.toml, which every other job installs from;
+      # that is belt and braces, probably a no-op on an ARM64 host. What proves
+      # each job builds for the architecture it names is the host line check.
       - name: Rust toolchain (rust-toolchain.toml)
         shell: bash
         run: |

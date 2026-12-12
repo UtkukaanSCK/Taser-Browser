@@ -528,6 +528,17 @@ between the two parents of the pull request's merge commit (a checkout of depth
 pull request (a change to the browser itself) runs the suites only, as the
 whole self-test takes 11 to 12 minutes of a hosted runner (measured above).
 
+**What ARM64 adds to a pull request.** Two jobs on `windows-11-arm`, neither a
+required check ("The self-test on ARM64" below): `Self-test ARM64 (all)`, the
+whole self-test, on every pull request and every push to `master` whatever
+`Plan` says, and `Tests ARM64`. They run beside the x64 jobs, but the whole
+self-test is longer than any suite, so a pull request's checks are done when
+`Self-test ARM64 (all)` is, not when the longest x64 suite is. Merging does
+not wait for them. In the first run (run 48966962749, a pull request that
+changed the self-test) `Self-test ARM64 (all)` ran 8 min 6 s and `Tests
+ARM64` 3 min 8 s, from each job's start to its end; the jobs also waited in
+the runners' queue, which these figures do not include.
+
 **Not required yet.** The job is not among the required checks. It becomes
 one after three green runs in a row on `master`, the roadmap's bar; a
 maintainer then adds it to the ruleset (the jobs' names, `Self-test (<suite>)`
@@ -545,20 +556,25 @@ note](v0.5-design.md), "A Windows on ARM build (#34)"). Nobody has run
 Taser on ARM64 before these jobs; what they show is the first evidence,
 and it is written down here only after a run has shown it.
 
-- **`Self-test ARM64 (<suite>)`.** Every self-test job of `selftest.yml` is
-  also run on `windows-11-arm`, a matrix entry of the same job (`arch:
-  [x64, arm64]`), so the steps are the same: the `Plan` output, the `mailto`
-  handler, the misspelt suite, the 20 minute limit, the `DONE failures=0
-  checks=<n>` check and the artifact (`selftest-<suite>-arm64-...`). The
-  x64 jobs keep their names (`Self-test (<suite>)`).
+- **`Self-test ARM64 (all)`.** One job: the whole self-test, on every pull
+  request and every push to `master`, whatever `Plan` lists (not one job per
+  suite: `all` covers them, and it runs beside the x64 suites). It is an
+  `include` entry of the same job as the x64 ones (`suite: all, arch:
+  arm64`), so the steps are the same: the `mailto` handler, the misspelt
+  suite, the 20 minute limit, the `DONE failures=0 checks=<n>` check and the
+  artifact (`selftest-all-arm64-...`). The x64 jobs keep their names
+  (`Self-test (<suite>)`) and their behaviour.
 - **Native build.** The runner's host is ARM64, so `cargo build --release
   --locked --features selftest` makes an ARM64 `taser.exe` with no
   `--target`. `rust-toolchain.toml` is unchanged (it lists the x64 target
   only); the ARM64 jobs run `rustup target add aarch64-pc-windows-msvc`
-  after the toolchain install. Two steps keep a job from testing the wrong
-  thing: the toolchain step stops unless `rustc -vV` says `host:` is the
-  job's own triple, and `The binary is for <arch>` reads the machine field
-  of `taser.exe`'s PE header (0xAA64 for ARM64, 0x8664 for x64).
+  after the toolchain install. That line is belt and braces, probably a
+  no-op on an ARM64 host, which already has its own standard library; it
+  proves nothing. Two steps keep a job from testing the wrong thing: the
+  toolchain step stops unless `rustc -vV` says `host:` is the job's own
+  triple (the check that proves the target), and `The binary is for <arch>`
+  reads the machine field of `taser.exe`'s PE header (0xAA64 for ARM64,
+  0x8664 for x64).
 - **`Tests ARM64`.** `cargo test --workspace --locked`, once. It first runs
   Setup's test `a_runtime_is_found_only_by_a_real_version`, which asks
   WebView2 itself (`GetAvailableCoreWebView2BrowserVersionString`, the call
@@ -572,8 +588,7 @@ and it is written down here only after a run has shown it.
   `continue-on-error`: a failure shows red, with its log, and does not stop
   a merge. Unlike the design note's sketch, the self-test jobs do not wait
   for `Tests ARM64`: a test that fails on ARM64 for its own reason would
-  otherwise hide the self-test, the information this step is for. A pull
-  request that changes the self-test runs `Self-test ARM64 (all)` as well.
+  otherwise hide the self-test, the information this step is for.
 - **When they may become required.** After the self-test has passed on
   `windows-11-arm` three runs in a row on `master`, the same bar as x64
   ("Not required yet" above) and the design note's condition for shipping
