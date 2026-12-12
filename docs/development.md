@@ -778,6 +778,6 @@ crate and runs before any setting exists.
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
 | `installer/src/` | Setup: `main.rs` command line and dispatch, `wizard.rs` window and webview, `page.rs` the wizard's pages and commands, `choices.rs` the answers and the `settings.json` merge, `install.rs` files, shortcuts and registry, `uninstall.rs`, `system.rs` Win32 calls, `paths.rs`, `cli.rs` |
 | `installer/ui/` | the wizard page (`setup.html`, `setup.js`); styled by `ui/dist/app.css` |
-| `installer/build.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup |
+| `installer/build.rs`, `build/exe_path.rs` | packs the compressed `taser.exe` and notices, the logo and the version into Setup; `exe_path.rs` finds the `taser.exe` of the same profile from `OUT_DIR` (unit tests run with Setup's) |
 
 Profile data lives in `%LOCALAPPDATA%\Taser`.
