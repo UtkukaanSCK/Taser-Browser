@@ -14,6 +14,7 @@ mod imp {
     use crate::app::UserEvent;
     use crate::downloads::Event;
     use std::cell::Cell;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::Win32::Foundation::POINT;
@@ -23,14 +24,15 @@ mod imp {
     /// Where the flyout sits in the page area: its top-right corner, a little
     /// in from the edges, under the strip's downloads button.
     const MARGIN: POINT = POINT { x: 12, y: 6 };
-    /// Where one download stands in what Taser has counted for it.
+    /// Where one operation stands in what Taser has counted for it.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum Phase {
         /// Counted as running.
         Running,
         /// A pause was counted: not running.
         Paused,
-        /// An end was counted (completed or stopped): not running.
+        /// An end was counted (completed or stopped): not running, and nothing
+        /// more of this operation counts.
         Ended,
     }
 
@@ -41,17 +43,17 @@ mod imp {
         Ignore,
         /// The user paused it: no longer running.
         Pause,
-        /// It runs again, after a pause or after an end.
+        /// It runs again, after a pause.
         Resume,
         /// It ended: completed (`ok`) or stopped.
         Finish { ok: bool },
     }
 
-    /// Reads a state change of a download that stands at `prior`.
+    /// Reads a state change of an operation that stands at `prior`.
     ///
     /// WebView2 reports a pause as `INTERRUPTED` with the reason
-    /// `USER_PAUSED`, and a resume as `IN_PROGRESS` again with no new
-    /// `DownloadStarting`. Every other interruption ends the download as not
+    /// `USER_PAUSED`, and a resume of a pause as `IN_PROGRESS` again on the
+    /// same operation. Every other interruption ends the operation as not
     /// ok: a failure, or `USER_CANCELED` (the flyout's cancel), which counted
     /// as failed before pauses were told apart and still does.
     ///
@@ -60,13 +62,14 @@ mod imp {
     /// "still running until it ends": a lost event can then cost a failed
     /// count, but never leaves the strip showing a download that is gone.
     ///
-    /// An end counts once: a second one for the same download is ignored. An
-    /// interrupted download can run again (WebView2 may resume it itself, or
-    /// the user presses Resume), and `IN_PROGRESS` after an end counts it as
-    /// running again; the failure already counted stays.
+    /// An end counts once, and an ended operation never comes back: resuming
+    /// a failure starts a new operation with its own `DownloadStarting`
+    /// (probed, `docs/v0.5-design.md` "Probe 2"), and the old one only fires
+    /// one `IN_PROGRESS`. That one is ignored here; counting it as a resume
+    /// would add a second running download for the new operation's start.
     fn step(state: COREWEBVIEW2_DOWNLOAD_STATE, reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, prior: Phase) -> Step {
         match (state, prior) {
-            (_, Phase::Ended) if state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS => Step::Ignore,
+            (_, Phase::Ended) => Step::Ignore,
             (COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, _) => Step::Finish { ok: true },
             (COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, Phase::Running)
                 if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED =>
@@ -79,15 +82,59 @@ mod imp {
                 Step::Ignore
             }
             (COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, _) => Step::Finish { ok: false },
-            (COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, Phase::Paused | Phase::Ended) => Step::Resume,
+            (COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, Phase::Paused) => Step::Resume,
             _ => Step::Ignore,
         }
     }
+
+    /// Whether a download starts with the marks of an earlier attempt: an
+    /// interrupt reason, or bytes already received. WebView2's own retries
+    /// and a resume of a failure start a new operation that reads like this
+    /// (probed: `IN_PROGRESS`, the earlier reason and bytes); a download the
+    /// user begins reads `NONE` and 0. A retry of a download without ranges
+    /// restarts at 0 bytes, which its reason still gives away.
+    fn continues_earlier(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON, bytes: i64) -> bool {
+        reason != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE || bytes > 0
+    }
+
+    /// The address of a download that just started, and whether it carries
+    /// the marks of an earlier attempt (see `continues_earlier`). A read that
+    /// fails reads as "no marks": the download counts as a new one, as it did
+    /// before retries were joined.
+    fn describe_start(op: &ICoreWebView2DownloadOperation) -> (String, bool) {
+        let mut uri = windows::core::PWSTR::null();
+        // SAFETY: UI thread, `op` is a live interface of this handler call and
+        // the out parameter is a local; on success `take_pwstr` takes the
+        // string WebView2 allocated, once.
+        let uri = unsafe {
+            match op.Uri(&mut uri) {
+                Ok(()) => take_pwstr(uri),
+                Err(_) => String::new(),
+            }
+        };
+        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+        let mut bytes = 0i64;
+        // SAFETY: as above; both out parameters are locals, and a failed read
+        // leaves them at "no reason, no bytes".
+        let marked = unsafe {
+            let _ = op.InterruptReason(&mut reason);
+            let _ = op.BytesReceived(&mut bytes);
+            continues_earlier(reason, bytes)
+        };
+        (uri, marked)
+    }
+
+    /// Numbers the webviews that listen for downloads, and the operations
+    /// they see; both are the ids `downloads::Event` carries.
+    static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
+    static NEXT_OP: AtomicU64 = AtomicU64::new(1);
+
     pub fn attach_downloads(view: &WebView, proxy: &Proxy) -> windows::core::Result<()> {
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
         let mut token = 0i64;
         let p = proxy.clone();
+        let view_id = NEXT_VIEW.fetch_add(1, Ordering::Relaxed);
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
         // (module docs); the token of the per-download handler is a local
         // too.
@@ -100,10 +147,15 @@ mod imp {
                 &DownloadStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
                     args.SetHandled(false)?;
-                    let _ = p.send_event(UserEvent::Download(Event::Started));
+                    // Without an operation nothing could tell when it ends, so
+                    // it is not counted as running.
                     if let Ok(op) = args.DownloadOperation() {
+                        let id = NEXT_OP.fetch_add(1, Ordering::Relaxed);
+                        let (uri, continues) = describe_start(&op);
+                        let _ =
+                            p.send_event(UserEvent::Download(Event::Started { op: id, view: view_id, uri, continues }));
                         let done = p.clone();
-                        // What was counted for this download so far (see `step`).
+                        // What was counted for this operation so far (see `step`).
                         let phase = Cell::new(Phase::Running);
                         let mut t = 0i64;
                         op.add_StateChanged(
@@ -121,11 +173,11 @@ mod imp {
                                     Step::Ignore => return Ok(()),
                                     Step::Pause => {
                                         phase.set(Phase::Paused);
-                                        Event::Paused
+                                        Event::Paused { op: id }
                                     }
                                     Step::Resume => {
                                         phase.set(Phase::Running);
-                                        Event::Resumed
+                                        Event::Resumed { op: id }
                                     }
                                     Step::Finish { ok } => {
                                         let mut path = windows::core::PWSTR::null();
@@ -133,11 +185,8 @@ mod imp {
                                             .ResultFilePath(&mut path)
                                             .ok()
                                             .map(|()| std::path::PathBuf::from(take_pwstr(path)));
-                                        Event::Finished {
-                                            ok,
-                                            file,
-                                            was_paused: phase.replace(Phase::Ended) == Phase::Paused,
-                                        }
+                                        phase.set(Phase::Ended);
+                                        Event::Finished { op: id, ok, file }
                                     }
                                 };
                                 let _ = done.send_event(UserEvent::Download(ev));
@@ -247,18 +296,28 @@ mod imp {
         }
 
         #[test]
-        fn an_ended_download_that_runs_again_is_revived() {
-            // A network failure, WebView2 or the user resumes it, it completes.
+        fn an_ended_operation_never_comes_back() {
+            // A failure resumed is a new operation; the old one fires one
+            // IN_PROGRESS, which must not count as a second running download.
             assert_eq!(step(STOPPED, NETWORK, Running), Finish { ok: false });
-            assert_eq!(step(RUNNING, NONE, Ended), Resume);
-            assert_eq!(step(DONE, NONE, Running), Finish { ok: true });
+            for reason in [NONE, NETWORK] {
+                assert_eq!(step(RUNNING, reason, Ended), Ignore);
+            }
         }
 
         #[test]
-        fn a_revived_download_can_pause_and_end_again() {
-            assert_eq!(step(RUNNING, NONE, Ended), Resume);
+        fn a_resumed_pause_can_pause_and_end_again() {
+            assert_eq!(step(RUNNING, NONE, Paused), Resume);
             assert_eq!(step(STOPPED, PAUSED, Running), Pause);
             assert_eq!(step(STOPPED, CANCELED, Paused), Finish { ok: false });
+        }
+
+        #[test]
+        fn a_start_with_a_reason_or_bytes_continues_an_earlier_attempt() {
+            assert!(!continues_earlier(NONE, 0), "a download the user began");
+            assert!(continues_earlier(NETWORK, 212_992), "a retry that goes on from a range");
+            assert!(continues_earlier(NETWORK, 0), "a retry of a download without ranges");
+            assert!(continues_earlier(NONE, 1_277_952), "bytes alone");
         }
 
         #[test]
