@@ -142,18 +142,22 @@
       const del = el("button", "row-btn", "×");
       del.type = "button";
       del.title = xbT("bookmarks.row-delete.tip");
-      del.setAttribute("aria-label", xbT("bookmarks.row-delete", { name: name || url }));
+      const label = name || url;
+      del.setAttribute("aria-label", xbT("bookmarks.row-delete", { name: label }));
       del.addEventListener("click", () => {
         if (del.hasAttribute("data-armed")) {
           send(`bm-delete:${gen}:${i}`);
         } else {
           del.setAttribute("data-armed", "");
           del.textContent = xbT("common.delete-armed");
+          // The name says what the visible "Delete?" asks, and for which row.
+          del.setAttribute("aria-label", xbT("common.delete-armed-label", { name: label }));
         }
       });
       del.addEventListener("blur", () => {
         del.removeAttribute("data-armed");
         del.textContent = "×";
+        del.setAttribute("aria-label", xbT("bookmarks.row-delete", { name: label }));
       });
       li.append(btn, del);
       return li;
@@ -176,6 +180,10 @@
       return Object.hasOwn(NOTES, k) ? NOTES[k](num(n.a), num(n.s)) : "";
     }
 
+    function say(node, text) {
+      if (node.textContent !== text) node.textContent = text;
+    }
+
     /** The list; `keep`: an update of the open list (keep search, focus). */
     function list(data, keep) {
       hide();
@@ -189,12 +197,12 @@
       rows.replaceChildren(...items.map(row));
       rows.hidden = items.length === 0;
       empty.hidden = items.length > 0;
-      empty.textContent = filter ? xbT("bookmarks.empty-filtered") : xbT("bookmarks.empty");
+      // The two lines are a live region: set only when they change, so a
+      // redraw is not read out again.
+      say(empty, filter ? xbT("bookmarks.empty-filtered") : xbT("bookmarks.empty"));
       more.hidden = total <= items.length;
-      more.textContent = xbT("bookmarks.more", { shown: items.length, total });
-      // Set only when it changes, so a filter redraw is not read out again.
-      const told = noteText(data && data.note);
-      if (note.textContent !== told) note.textContent = told;
+      say(more, xbT("bookmarks.more", { shown: items.length, total }));
+      say(note, noteText(data && data.note));
       const a = document.activeElement;
       if (!keep || !a || a === document.body) search.focus();
     }

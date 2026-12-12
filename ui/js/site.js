@@ -75,7 +75,8 @@
     const focused = keep && active && active.type === "radio" && list.contains(active) ? active.name : null;
     const rows = Array.isArray(d.rows) ? d.rows : [];
     list.replaceChildren(...rows.map(row));
-    status.textContent = str(d.status);
+    // A live region: set only when it changes, so a redraw is not read out again.
+    if (status.textContent !== str(d.status)) status.textContent = str(d.status);
     if (focused) {
       const again = list.querySelector(`input[name="${CSS.escape(focused)}"]:checked`);
       if (again) again.focus();
