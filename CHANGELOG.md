@@ -23,6 +23,11 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A download folder typed with forward slashes, such as
+  `C:/Users/me/Downloads`, no longer makes every download fail. The folder
+  is kept and applied with backslashes, and a folder already saved with
+  forward slashes is read the same way. A network path (`//server/share`)
+  is still refused.
 - Pausing a download in WebView2's downloads flyout no longer counts it as
   failed. A paused download counts as not running (the downloads button
   stops saying "downloading" if it was the only one), resuming it counts it
