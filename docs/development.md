@@ -705,7 +705,9 @@ ours does.
   call passes exactly the places of its key's English text (a count may leave
   `{n}` out of a form), written out as `&[("name", ..)]` or `{ name: .. }`
   so the test can read them; a text `i18n::t` reads whole on purpose, places
-  and all, is listed in the test. `ui::tests` checks that both
+  and all, is listed in the test. So is any call whose key is not written in
+  it (`site_info`'s constant keys, whose texts must have no places); any
+  other such call fails the test. `ui::tests` checks that both
   pages load `strings.js` and `i18n.js` first.
 - **Adding a language** is a complete table, a `Language` variant (the compiler
   shows the matches to extend, `Language::from_windows` among them) and a

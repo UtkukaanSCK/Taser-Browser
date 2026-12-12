@@ -567,28 +567,36 @@ mod tests {
             .collect()
     }
 
-    /// Each `<call>"key"` in `text`: the key and the text right after its
-    /// closing quote.
-    fn call_sites<'t>(text: &'t str, call: &str) -> Vec<(&'t str, &'t str)> {
+    /// Each call of `call` (written up to its open parenthesis) in `text`:
+    /// `Ok((key, rest))` when its first argument is a string, with `rest` the
+    /// text right after the key's closing quote; else `Err` with that
+    /// argument, so a key the tests cannot see is not passed over in silence.
+    /// Space and line breaks may come before the key (rustfmt wraps a long
+    /// call).
+    fn call_sites<'t>(text: &'t str, call: &str, js: bool) -> Vec<Result<(&'t str, &'t str), &'t str>> {
         let mut found = Vec::new();
         let mut rest = text;
         while let Some(at) = rest.find(call) {
             rest = &rest[at + call.len()..];
-            if let Some(end) = rest.find('"') {
-                found.push((&rest[..end], &rest[end + 1..]));
+            let arg = rest.trim_start();
+            match arg.strip_prefix('"').and_then(|after| after.find('"').map(|end| (after, end))) {
+                Some((after, end)) => found.push(Ok((&after[..end], &after[end + 1..]))),
+                None => found.push(Err(top_level(arg, js)[0])),
             }
         }
         found
     }
 
     /// The keys written as `<call>"key"` in `text`, for each of `calls`.
-    fn called(text: &str, calls: &[&str]) -> Vec<String> {
-        calls.iter().flat_map(|call| call_sites(text, call)).map(|(key, _)| key.to_string()).collect()
+    fn called(text: &str, calls: &[&str], js: bool) -> Vec<String> {
+        calls.iter().flat_map(|call| call_sites(text, call, js)).filter_map(Result::ok).map(|(k, _)| k.into()).collect()
     }
 
     /// `text` cut at its commas outside brackets and strings, up to the first
-    /// closing bracket it did not open (or its end), each part trimmed.
-    fn top_level(text: &str) -> Vec<&str> {
+    /// closing bracket it did not open (or its end), each part trimmed. In a
+    /// script `'` and `` ` `` quote too; in Rust `'` starts a lifetime or a
+    /// label as often as a character.
+    fn top_level(text: &str, js: bool) -> Vec<&str> {
         let (mut parts, mut start, mut depth) = (Vec::new(), 0, 0u32);
         let (mut quote, mut escaped) = (None, false);
         let mut end = text.len();
@@ -604,7 +612,8 @@ mod tests {
                 continue;
             }
             match c {
-                '"' | '\'' | '`' => quote = Some(c),
+                '"' => quote = Some(c),
+                '\'' | '`' if js => quote = Some(c),
                 '(' | '[' | '{' => depth += 1,
                 ')' | ']' | '}' if depth == 0 => {
                     end = i;
@@ -626,22 +635,22 @@ mod tests {
     /// key; `vars` is which argument after the key holds them. Rust passes
     /// `&[("name", value), ...]`, a page script `{ name: value, shorthand }`.
     /// None when they are not written out that way, so they cannot be read.
-    fn passed(rest: &str, vars: usize) -> Option<BTreeSet<String>> {
+    fn passed(rest: &str, vars: usize, js: bool) -> Option<BTreeSet<String>> {
         // The first part is what lies between the key and its comma: nothing.
-        let args = top_level(rest);
+        let args = top_level(rest, js);
         let Some(arg) = args.get(1 + vars) else {
             return Some(BTreeSet::new());
         };
         let unquote = |s: &str| s.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
         let mut names = BTreeSet::new();
         if let Some(list) = arg.strip_prefix("&[") {
-            for item in top_level(list).into_iter().filter(|i| !i.is_empty()) {
-                let pair = top_level(item.strip_prefix('(')?);
+            for item in top_level(list, js).into_iter().filter(|i| !i.is_empty()) {
+                let pair = top_level(item.strip_prefix('(')?, js);
                 names.insert(unquote(pair.first()?));
             }
             return Some(names);
         }
-        for item in top_level(arg.strip_prefix('{')?).into_iter().filter(|i| !i.is_empty()) {
+        for item in top_level(arg.strip_prefix('{')?, js).into_iter().filter(|i| !i.is_empty()) {
             if item.starts_with("...") {
                 return None;
             }
@@ -653,13 +662,14 @@ mod tests {
     /// What is wrong with a call of `key` that passes `given`: a place of its
     /// English text left unfilled (it would show as `{name}`) or a name its
     /// text has no place for. A count passes `n` on its own and may leave it
-    /// out of a form ("one more site").
+    /// out of a form ("one more site"). A key English lacks is a bug of its
+    /// own (`every_key_the_sources_use_is_in_english...`), not a match.
     fn place_mismatch(en: &Table, key: &str, count: bool, given: &BTreeSet<String>) -> Option<String> {
         let forms: Vec<String> =
             if count { vec![format!("{key}.one"), format!("{key}.other")] } else { vec![key.into()] };
         let mut wrong = Vec::new();
         for form in forms {
-            let text = en.get(&form)?;
+            let text = en.get(&form).unwrap_or_else(|| panic!("{form} is called for but not in the English table"));
             let have = places(text);
             let unfilled: Vec<&String> = have.iter().filter(|p| !given.contains(*p) && !(count && *p == "n")).collect();
             let unused: Vec<&String> = given.iter().filter(|g| !have.contains(*g)).collect();
@@ -670,35 +680,74 @@ mod tests {
         (!wrong.is_empty()).then(|| wrong.join("; "))
     }
 
+    /// (call, a count, which argument after the key holds the places)
+    const RUST_CALLS: &[(&str, bool, usize)] =
+        &[("i18n::t(", false, 0), ("i18n::tf(", false, 0), ("i18n::plural(", true, 1)];
+    const JS_CALLS: &[(&str, bool, usize)] = &[("xbT(", false, 0), ("xbT.nodes(", false, 0), ("xbT.plural(", true, 1)];
+
     #[test]
     fn every_call_passes_exactly_the_places_its_english_text_has() {
-        // (call, a count, which argument after the key holds the places)
-        const RUST: &[(&str, bool, usize)] =
-            &[("i18n::t(\"", false, 0), ("i18n::tf(\"", false, 0), ("i18n::plural(\"", true, 1)];
-        const JS: &[(&str, bool, usize)] =
-            &[("xbT(\"", false, 0), ("xbT.nodes(\"", false, 0), ("xbT.plural(\"", true, 1)];
         // Texts read whole by `i18n::t` on purpose, places and all.
         const READ_WHOLE: &[&str] = &[
             // `page_tools::notice_parts` cuts it at `{site}` to set the site in bold.
             "fullscreen.page",
         ];
+        // Calls whose key is not written in the call, as (source, argument).
+        // Each is a `site_info` key: a constant (`CONN_*`, `SAID_*`, also read
+        // by the self-test) or a permission's `Kind.name`, all under
+        // `site.conn.`, `site.said.` or `site.perm.`. `i18n::t` fills nothing,
+        // so their texts must have no places (checked below);
+        // `site_info::every_text_has_its_key` checks that each is a key.
+        const KEY_ELSEWHERE: &[(&str, &str)] = &[
+            ("src/site_info.rs", "CONN_CRASHED"),
+            ("src/site_info.rs", "CONN_SECURE"),
+            ("src/site_info.rs", "CONN_INSECURE"),
+            ("src/site_info.rs", "CONN_CERT"),
+            ("src/site_info.rs", "SAID_LIST_FAILED"),
+            ("src/site_info.rs", "SAID_SAVED"),
+            ("src/site_info.rs", "SAID_SAVE_FAILED"),
+            ("src/site_info.rs", "SAID_CLEARING"),
+            ("src/site_info.rs", "if ok { SAID_CLEARED } else { SAID_CLEAR_FAILED }"),
+            // The name of each permission row.
+            ("src/site_info.rs", "k.name"),
+            // `every_text_has_its_key` itself, over all of the above.
+            ("src/site_info.rs", "key"),
+            ("src/selftest.rs", "crate::site_info::SAID_SAVED"),
+            ("src/selftest.rs", "crate::site_info::SAID_CLEARED"),
+        ];
+        const KEY_ELSEWHERE_UNDER: &[&str] = &["site.conn.", "site.said.", "site.perm."];
         let en = table(Language::DEFAULT);
         let mut bad = Vec::new();
         let mut checked = 0;
+        let mut elsewhere_seen = BTreeSet::new();
         for (name, text) in &sources() {
-            let calls = if name.ends_with(".rs") {
-                RUST
+            let name = name.replace('\\', "/");
+            let (calls, js) = if name.ends_with(".rs") {
+                (RUST_CALLS, false)
             } else if name.ends_with(".js") {
-                JS
+                (JS_CALLS, true)
             } else {
                 continue;
             };
             for &(call, count, vars) in calls {
-                for (key, rest) in call_sites(text, call) {
-                    if call == "i18n::t(\"" && READ_WHOLE.contains(&key) {
+                for site in call_sites(text, call, js) {
+                    let (key, rest) = match site {
+                        Ok(site) => site,
+                        Err(arg) if call == "i18n::t(" && KEY_ELSEWHERE.contains(&(name.as_str(), arg)) => {
+                            elsewhere_seen.insert((name.clone(), arg.to_string()));
+                            continue;
+                        }
+                        Err(arg) => {
+                            bad.push(format!(
+                                "{name}: {call}{arg}): the key is not written in the call, so not checked"
+                            ));
+                            continue;
+                        }
+                    };
+                    if call == "i18n::t(" && READ_WHOLE.contains(&key) {
                         continue;
                     }
-                    let Some(given) = passed(rest, vars) else {
+                    let Some(given) = passed(rest, vars, js) else {
                         bad.push(format!("{name}: {key}: places not written out, so not checked"));
                         continue;
                     };
@@ -709,19 +758,49 @@ mod tests {
                 }
             }
         }
+        for &(name, arg) in KEY_ELSEWHERE {
+            if !elsewhere_seen.contains(&(name.to_string(), arg.to_string())) {
+                bad.push(format!("{name}: i18n::t({arg}) is listed in KEY_ELSEWHERE but no longer called"));
+            }
+        }
+        for (key, text) in en {
+            if KEY_ELSEWHERE_UNDER.iter().any(|p| key.starts_with(p)) && !places(text).is_empty() {
+                bad.push(format!("{key}: has places, but its calls (KEY_ELSEWHERE) cannot pass them"));
+            }
+        }
         assert_eq!(bad, Vec::<String>::new());
         assert!(checked > 100, "only {checked} calls found: the call patterns no longer match the sources");
 
+        // Finding the calls: a key wrapped onto the next line, and one that
+        // is not written in the call.
+        let sites = |text| call_sites(text, "i18n::tf(", false);
+        assert_eq!(
+            sites("i18n::tf(\n    \"a.b\",\n    &[(\"x\", &y)],\n)"),
+            [Ok(("a.b", ",\n    &[(\"x\", &y)],\n)"))]
+        );
+        assert_eq!(sites("i18n::tf(KEY, &[])"), [Err("KEY")]);
+        assert_eq!(sites("i18n::tf(if a { B } else { C }, &[])"), [Err("if a { B } else { C }")]);
         // The reading itself.
-        let names = |rest: &str, vars| passed(rest, vars).map(|s| s.into_iter().collect::<Vec<_>>());
-        assert_eq!(names(r#", &[("list", &list), ("n", &f(a, b))]);"#, 0), Some(vec!["list".into(), "n".into()]));
-        assert_eq!(names(r#", n as u64, &[("list", &list)])"#, 1), Some(vec!["list".into()]));
-        assert_eq!(names(r#", { name: name || url, version, "x-y": f(a, { b: 1 }) }); z(1, 2)"#, 0).unwrap().len(), 3);
-        assert_eq!(names(r#", { a: ")", b: '}' })"#, 0).unwrap().len(), 2, "brackets in strings");
-        assert_eq!(names(r#", n)"#, 1), Some(vec![]), "a count with no places");
-        assert_eq!(names(r#");"#, 0), Some(vec![]));
-        assert_eq!(names(r#", vars)"#, 0), None);
-        assert_eq!(names(r#", { ...vars })"#, 0), None);
+        let names = |rest: &str, vars, js| passed(rest, vars, js).map(|s| s.into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            names(r#", &[("list", &list), ("n", &f(a, b))]);"#, 0, false),
+            Some(vec!["list".into(), "n".into()])
+        );
+        assert_eq!(names(r#", n as u64, &[("list", &list)])"#, 1, false), Some(vec!["list".into()]));
+        assert_eq!(
+            names(r#", &[("c", &'x'.to_string()), ("d", &v::<'a>())])"#, 0, false).unwrap().len(),
+            2,
+            "Rust ticks"
+        );
+        assert_eq!(
+            names(r#", { name: name || url, version, "x-y": f(a, { b: 1 }) }); z(1, 2)"#, 0, true).unwrap().len(),
+            3
+        );
+        assert_eq!(names(r#", { a: ")", b: '}', c: `]` })"#, 0, true).unwrap().len(), 3, "brackets in strings");
+        assert_eq!(names(r#", n)"#, 1, true), Some(vec![]), "a count with no places");
+        assert_eq!(names(r#");"#, 0, true), Some(vec![]));
+        assert_eq!(names(r#", vars)"#, 0, true), None);
+        assert_eq!(names(r#", { ...vars })"#, 0, true), None);
         // And the comparison: a place renamed, one too many, `n` of a count.
         let en = table_of(&[("a", "{reason}"), ("c.one", "one more"), ("c.other", "{n} more {x}")]);
         let set = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
@@ -732,14 +811,16 @@ mod tests {
         assert!(place_mismatch(&en, "c", true, &set(&["x"])).is_some(), "x not in the .one form");
         let en = table_of(&[("c.one", "one more {x}"), ("c.other", "{n} more {x}")]);
         assert_eq!(place_mismatch(&en, "c", true, &set(&["x"])), None);
+        let missing = std::panic::catch_unwind(|| place_mismatch(&en, "nope", false, &set(&[])));
+        assert!(missing.is_err(), "a key English lacks is not a match");
     }
 
     /// The keys a source asks for: (one text each, the base of a count).
     fn asked(name: &str, text: &str) -> (Vec<String>, Vec<String>) {
         if name.ends_with(".rs") {
-            (called(text, &["i18n::t(\"", "i18n::tf(\""]), called(text, &["i18n::plural(\""]))
+            (called(text, &["i18n::t(", "i18n::tf("], false), called(text, &["i18n::plural("], false))
         } else if name.ends_with(".js") {
-            (called(text, &["xbT(\"", "xbT.nodes(\""]), called(text, &["xbT.plural(\""]))
+            (called(text, &["xbT(", "xbT.nodes("], true), called(text, &["xbT.plural("], true))
         } else {
             // A page: `{{key}}`.
             let keys = text.split("{{").skip(1).filter_map(|part| part.split_once("}}").map(|(k, _)| k.to_string()));
