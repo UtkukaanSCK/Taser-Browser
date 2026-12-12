@@ -74,9 +74,10 @@ the `taser.exe` next to them, as it does for x64.
 
 Not verified: that these two exes link, start or pass the self-test on
 ARM64. The MSVC ARM64 build tools are not installed on the PC this was
-written on, so only the type-check and clippy above were run there. An
-ARM64 CI job that runs the self-test is a later step
-([design note](v0.5-design.md), "A Windows on ARM build (#34)").
+written on, so only the type-check and clippy above were run there. CI
+builds and self-tests Taser on a hosted ARM64 runner ("The self-test on
+ARM64" below; [design note](v0.5-design.md), "A Windows on ARM build
+(#34)"); read its runs for what works.
 
 ## Checks
 
@@ -496,7 +497,7 @@ own), runs `taser.exe` with `XB_SELFTEST_DIR` set and a 20 minute limit, and
 fails unless the last line of `selftest.log` ends `DONE failures=0 checks=<n>`,
 with `<n>` read from `src/selftest.rs`: `EXPECTED_CHECKS`, or the `checks` of
 the job's suite. `selftest.log`, the screenshots and Taser's own `taser.log` are
-kept for 7 days as the job's `selftest-<suite>-<run id>-<attempt>` artifact
+kept for 7 days as the job's `selftest-<suite>-<arch>-<run id>-<attempt>` artifact
 (`all` for the whole self-test), and the failing lines are in the job's summary.
 
 **One job per suite on a pull request.** A first job (`Plan`) reads the suite
@@ -536,6 +537,48 @@ Mapping the test hosts to a local server ("Test hosts" above) was not needed
 for a hosted runner to work (the network was fine); it was done for the
 roadmap's "no request to a live host". Splitting the self-test into suites
 ("Suites" above) was done for a faster pull request.
+
+### The self-test on ARM64
+
+Step 2 of "Build and ship Windows on ARM" ([design
+note](v0.5-design.md), "A Windows on ARM build (#34)"). Nobody has run
+Taser on ARM64 before these jobs; what they show is the first evidence,
+and it is written down here only after a run has shown it.
+
+- **`Self-test ARM64 (<suite>)`.** Every self-test job of `selftest.yml` is
+  also run on `windows-11-arm`, a matrix entry of the same job (`arch:
+  [x64, arm64]`), so the steps are the same: the `Plan` output, the `mailto`
+  handler, the misspelt suite, the 20 minute limit, the `DONE failures=0
+  checks=<n>` check and the artifact (`selftest-<suite>-arm64-...`). The
+  x64 jobs keep their names (`Self-test (<suite>)`).
+- **Native build.** The runner's host is ARM64, so `cargo build --release
+  --locked --features selftest` makes an ARM64 `taser.exe` with no
+  `--target`. `rust-toolchain.toml` is unchanged (it lists the x64 target
+  only); the ARM64 jobs run `rustup target add aarch64-pc-windows-msvc`
+  after the toolchain install. Two steps keep a job from testing the wrong
+  thing: the toolchain step stops unless `rustc -vV` says `host:` is the
+  job's own triple, and `The binary is for <arch>` reads the machine field
+  of `taser.exe`'s PE header (0xAA64 for ARM64, 0x8664 for x64).
+- **`Tests ARM64`.** `cargo test --workspace --locked`, once. It first runs
+  Setup's test `a_runtime_is_found_only_by_a_real_version`, which asks
+  WebView2 itself (`GetAvailableCoreWebView2BrowserVersionString`, the call
+  Setup makes) for the installed runtime. If the image has no WebView2
+  Runtime, that step fails with "this machine has no WebView2 Runtime"; no
+  registry key is read. The self-test jobs have no such step: without the
+  runtime they fail at once with no `selftest.log`, and show the tail of
+  Taser's own log.
+- **Not required, and not hidden.** The ARM64 jobs are not required checks
+  (only `check` is, and these are not part of it), and they have no
+  `continue-on-error`: a failure shows red, with its log, and does not stop
+  a merge. Unlike the design note's sketch, the self-test jobs do not wait
+  for `Tests ARM64`: a test that fails on ARM64 for its own reason would
+  otherwise hide the self-test, the information this step is for. A pull
+  request that changes the self-test runs `Self-test ARM64 (all)` as well.
+- **When they may become required.** After the self-test has passed on
+  `windows-11-arm` three runs in a row on `master`, the same bar as x64
+  ("Not required yet" above) and the design note's condition for shipping
+  ARM64. Until then the roadmap's ARM64 item stays open: step 3, the
+  release and the update check, is not done.
 
 ### Startup timing
 
