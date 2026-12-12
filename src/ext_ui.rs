@@ -338,6 +338,12 @@ pub struct ExtUi {
     error: Option<crate::webstore::LastError>,
     /// Manifest facts by folder (a new version is a new folder).
     cache: Vec<(String, Info)>,
+}
+
+/// What one window's strip keeps of the extensions button (`Win::ext_strip`);
+/// `ExtUi` holds the rest, which is the profile's.
+#[derive(Default)]
+pub struct ExtStrip {
     /// What the strip's button was last told (None: nothing yet).
     button: Option<bool>,
     /// The button's right edge when its list was last opened.
@@ -474,7 +480,7 @@ fn page_json(app: &mut App) -> String {
 /// Menu > Extensions: opens the page.
 pub fn open(app: &mut App) {
     overlay::hand_over(app);
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     app.ext_ui.failed.clear();
@@ -507,7 +513,7 @@ fn actions_rect(size: tao::dpi::LogicalSize<f64>, right: f64, rows: usize) -> wr
 
 /// The strip's button: opens its list, or closes it.
 fn toggle_actions(app: &mut App, right: f64) {
-    if app.overlay.mode == Mode::ExtActions {
+    if app.win().overlay.mode == Mode::ExtActions {
         overlay::close(app);
         app.focus_after_switch();
         return;
@@ -522,20 +528,20 @@ fn toggle_actions(app: &mut App, right: f64) {
         return;
     }
     overlay::hand_over_from_strip(app);
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    app.ext_ui.anchor = right;
+    app.win_mut().ext_strip.anchor = right;
     let bounds = actions_rect(overlay::win_size(app), right, rows.len());
     let json = serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into());
     overlay::show(app, Mode::ExtActions, format!("xbx.actions({json})"), bounds);
-    if app.overlay.mode == Mode::ExtActions {
-        let _ = app.ui.evaluate_script("xbExtBtn.expanded(true)");
+    if app.win().overlay.mode == Mode::ExtActions {
+        let _ = app.win().ui.evaluate_script("xbExtBtn.expanded(true)");
     }
 }
 
 fn start(app: &mut App, id: String, remove: bool, on: bool) {
-    if app.overlay.mode != Mode::Extensions || app.ext_ui.pending.iter().any(|p| p.id == id) {
+    if app.win().overlay.mode != Mode::Extensions || app.ext_ui.pending.iter().any(|p| p.id == id) {
         return;
     }
     let Some(name) = app.extensions.list().into_iter().find(|l| l.id == id).map(|l| l.name) else { return };
@@ -568,9 +574,11 @@ fn start(app: &mut App, id: String, remove: bool, on: bool) {
 /// turn into error pages.)
 fn close_pages(app: &mut App, id: &str) {
     let of = |t: &crate::tabs::Tab| extension_id_of(&t.url) == Some(id) || extension_id_of(&t.page_url) == Some(id);
-    let tabs: Vec<_> =
-        (0..app.tabs.len()).filter_map(|i| app.tabs.nth(i)).filter(|t| app.tabs.get(*t).is_some_and(of)).collect();
-    let active = app.tabs.active();
+    let tabs: Vec<_> = (0..app.win().tabs.len())
+        .filter_map(|i| app.win().tabs.nth(i))
+        .filter(|t| app.win().tabs.get(*t).is_some_and(of))
+        .collect();
+    let active = app.win().tabs.active();
     for t in tabs {
         if Some(t) != active {
             app.close_tab(t, false);
@@ -579,7 +587,7 @@ fn close_pages(app: &mut App, id: &str) {
         if let Some(v) = app.view(t) {
             let _ = v.load_url(crate::url::BLANK);
         }
-        if let Some(tab) = app.tabs.get_mut(t) {
+        if let Some(tab) = app.win_mut().tabs.get_mut(t) {
             tab.url = crate::url::BLANK.to_owned();
             tab.page_url = crate::url::BLANK.to_owned();
         }
@@ -588,13 +596,13 @@ fn close_pages(app: &mut App, id: &str) {
 }
 
 fn open_options(app: &mut App, id: &str) {
-    if app.overlay.mode != Mode::Extensions {
+    if app.win().overlay.mode != Mode::Extensions {
         return;
     }
     let on = app.extensions.list().iter().any(|l| l.id == id && l.enabled && l.installed);
     let Some(path) = info(app, id).and_then(|i| i.options).filter(|_| on) else { return };
     overlay::close(app);
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     if app.open_tab(&format!("{SCHEME}://{id}/{path}"), Placement::End, true).is_ok()
@@ -605,7 +613,7 @@ fn open_options(app: &mut App, id: &str) {
 }
 
 fn open_popup(app: &mut App, id: &str) {
-    if app.overlay.mode != Mode::ExtActions {
+    if app.win().overlay.mode != Mode::ExtActions {
         return;
     }
     let found = with_popups(app).into_iter().find(|(l, _)| l.id == id).map(|(_, p)| p);
@@ -616,8 +624,8 @@ fn open_popup(app: &mut App, id: &str) {
     // focus loss it did not cause). The hidden list's focus is no click
     // outside (`popup::on_closed`).
     overlay::close(app);
-    app.ext_ui.popup_next = found.map(|p| (id.to_owned(), p));
-    if app.ext_ui.popup_next.is_some() {
+    app.win_mut().ext_strip.popup_next = found.map(|p| (id.to_owned(), p));
+    if app.win().ext_strip.popup_next.is_some() {
         let _ = app.proxy().send_event(UserEvent::Ui(UiCommand::Ext(ExtCmd::OpenPopup)));
     } else {
         app.focus_after_switch();
@@ -625,16 +633,16 @@ fn open_popup(app: &mut App, id: &str) {
 }
 
 fn open_next_popup(app: &mut App) {
-    let Some((id, path)) = app.ext_ui.popup_next.take() else { return };
+    let Some((id, path)) = app.win_mut().ext_strip.popup_next.take() else { return };
     // Still enabled with that popup, and nothing else came up meanwhile.
     let still = with_popups(app).into_iter().any(|(l, p)| l.id == id && p == path);
-    if !still || app.overlay.mode != Mode::Hidden {
-        if app.overlay.mode == Mode::Hidden {
+    if !still || app.win().overlay.mode != Mode::Hidden {
+        if app.win().overlay.mode == Mode::Hidden {
             app.focus_after_switch();
         }
         return;
     }
-    crate::popup::open(app, &id, &path, app.ext_ui.anchor);
+    crate::popup::open(app, &id, &path, app.win().ext_strip.anchor);
 }
 
 pub fn on_command(app: &mut App, cmd: ExtCmd) {
@@ -654,7 +662,7 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
                     x.late.remove(0);
                 }
                 x.late.push(p);
-                if app.overlay.mode == Mode::Extensions {
+                if app.win().overlay.mode == Mode::Extensions {
                     render(app, true);
                 }
             }
@@ -672,11 +680,11 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
 /// The page's "Chrome Web Store": the store's front page in a new tab,
 /// where an extension's "Add to Chrome" installs it (`webstore`).
 fn open_store(app: &mut App) {
-    if app.overlay.mode != Mode::Extensions {
+    if app.win().overlay.mode != Mode::Extensions {
         return;
     }
     overlay::close(app);
-    if app.fullscreen.on() {
+    if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
     if app.open_tab(crate::cws::STORE_URL, Placement::End, true).is_ok()
@@ -690,8 +698,8 @@ fn open_store(app: &mut App) {
 /// took its place meanwhile and Taser is still in front. Its note about
 /// the check ("found") is over: the question answered it.
 fn back_to_page(app: &mut App) {
-    if app.overlay.mode != Mode::Hidden
-        || app.fullscreen.on()
+    if app.win().overlay.mode != Mode::Hidden
+        || app.win().fullscreen.on()
         || crate::popup::extension(app).is_some()
         || !app.in_front()
     {
@@ -704,7 +712,7 @@ fn back_to_page(app: &mut App) {
 /// The page's "Check for updates": the same check as the daily one.
 /// A check already running (the timer's) counts as this one.
 fn check_updates(app: &mut App) {
-    if app.overlay.mode != Mode::Extensions {
+    if app.win().overlay.mode != Mode::Extensions {
         return;
     }
     crate::webstore::check_updates(app);
@@ -731,25 +739,25 @@ pub fn on_update_checked(app: &mut App, found: Option<usize>) {
             None => ("check-failed", String::new()),
         });
     }
-    if app.overlay.mode == Mode::Extensions {
+    if app.win().overlay.mode == Mode::Extensions {
         render(app, true);
     }
 }
 
 /// The UI (re)loaded: its button starts hidden.
 pub fn on_ui_ready(app: &mut App) {
-    app.ext_ui.button = None;
+    app.win_mut().ext_strip.button = None;
     on_changed(app);
 }
 
 fn sync_button(app: &mut App) {
-    if !app.ui_ready {
+    if !app.win().ui_ready {
         return;
     }
     let show = !with_popups(app).is_empty();
-    if app.ext_ui.button != Some(show) {
-        app.ext_ui.button = Some(show);
-        let _ = app.ui.evaluate_script(&format!("xbExtBtn.show({show})"));
+    if app.win().ext_strip.button != Some(show) {
+        app.win_mut().ext_strip.button = Some(show);
+        let _ = app.win().ui.evaluate_script(&format!("xbExtBtn.show({show})"));
     }
 }
 
@@ -757,11 +765,11 @@ fn sync_button(app: &mut App) {
 /// when what it opened closes. False when the button is not there (no
 /// extension with a popup left, or the strip hidden in fullscreen).
 pub fn focus_button(app: &App) -> bool {
-    if app.ext_ui.button != Some(true) || app.fullscreen.on() {
+    if app.win().ext_strip.button != Some(true) || app.win().fullscreen.on() {
         return false;
     }
-    let _ = app.ui.focus();
-    let _ = app.ui.evaluate_script("xbExtBtn.focus()");
+    let _ = app.win().ui.focus();
+    let _ = app.win().ui.evaluate_script("xbExtBtn.focus()");
     true
 }
 
@@ -804,7 +812,7 @@ pub fn on_changed(app: &mut App) {
     {
         crate::popup::close(app, true);
     }
-    if app.overlay.mode == Mode::Extensions {
+    if app.win().overlay.mode == Mode::Extensions {
         render(app, true);
     }
 }

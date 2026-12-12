@@ -44,6 +44,7 @@ mod update;
 mod url;
 mod url_clean;
 mod webstore;
+mod win;
 
 use app::{App, UserEvent};
 use std::path::Path;
@@ -139,11 +140,13 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     }
     #[cfg(feature = "selftest")]
     selftest::prepare_profile(dir);
-    let (mut persist, saved_tabs, saved_window) = session::Persist::open(dir);
+    let (persist, saved_tabs, saved_window) = session::Persist::open(dir);
     // Read before the window and the UI are made: both are made light or
     // dark as it says.
     let settings = settings::State::open(dir);
 
+    // Where the window opens, kept as its last normal rect (see `session::track_window`).
+    let mut placement = saved_window;
     let mut builder = WindowBuilder::new()
         .with_title("Taser")
         .with_min_inner_size(LogicalSize::new(570.0, 240.0))
@@ -152,8 +155,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // The last session's place, moved onto a monitor that is still there.
     builder = if saved_window.is_set() {
         let r = session::place(saved_window.rect(), &monitors(&event_loop));
-        persist.placement =
-            session::WindowState { x: r.x, y: r.y, width: r.w as u32, height: r.h as u32, ..saved_window };
+        placement = session::WindowState { x: r.x, y: r.y, width: r.w as u32, height: r.h as u32, ..saved_window };
         builder
             .with_position(PhysicalPosition::new(r.x, r.y))
             .with_inner_size(PhysicalSize::new(r.w as u32, r.h as u32))
@@ -179,6 +181,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     timing::mark("window-shown");
 
     let mut app = App::new(window, event_loop.create_proxy())?;
+    app.win_mut().placement = placement;
     app.persist = persist;
     // Nothing read yet: that waits until the UI is up (see `history`).
     app.history = history::History::new(dir);
@@ -223,7 +226,9 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
         match event {
             Event::NewEvents(StartCause::Init) => {}
             Event::UserEvent(ev) => app.handle(ev),
-            Event::WindowEvent { event, .. } => match event {
+            // A window event is for the window it names; one that is not ours
+            // (it closed meanwhile) falls to the last arm and is dropped.
+            Event::WindowEvent { window_id, event, .. } if app.select_window(window_id) => match event {
                 WindowEvent::CloseRequested => app.quit = true,
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     overlay::on_window_changed(&mut app);
@@ -250,7 +255,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 #[cfg(feature = "selftest")]
                 testhosts::finish();
                 if let Some(message) = app.fatal.take() {
-                    app.window.set_visible(false);
+                    app.win().window.set_visible(false);
                     if !timing::quit_when_ready() {
                         native::fatal(message);
                     }

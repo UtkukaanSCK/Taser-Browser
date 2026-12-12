@@ -180,7 +180,7 @@ fn scratch_view(app: &mut App) -> Option<wry::WebView> {
         use wry::WebViewBuilderExtWindows;
         builder.with_environment(app.environment.clone())
     };
-    match builder.build_as_child(&app.window) {
+    match builder.build_as_child(&app.wins.current().window) {
         Ok(v) => Some(v),
         Err(e) => {
             log!("no webview to clear browsing data through: {e}");
@@ -224,7 +224,7 @@ pub fn at_exit(app: &mut App) {
     if !want.any() {
         return;
     }
-    app.window.set_visible(false);
+    app.win().window.set_visible(false);
     clear_for_quit(app, want);
 }
 
