@@ -17,6 +17,7 @@
 //! profile stay, the answers start from what settings.json says.
 
 use crate::choices::{self, Choices, Merge};
+use crate::i18n;
 use crate::paths::Paths;
 use crate::store;
 use crate::system::{self, REG_BASE, Value};
@@ -177,8 +178,7 @@ pub fn install(paths: &Paths, c: &Choices, mut progress: impl FnMut(usize)) -> R
     let _com = system::Com::init();
     for (want, link) in [(c.desktop, &paths.desktop_link), (c.start_menu, &paths.start_menu_link)] {
         let Some(link) = link else { continue };
-        let done =
-            if want { system::create_shortcut(link, &exe, "Browse the web with Taser") } else { remove_file(link) };
+        let done = if want { system::create_shortcut(link, &exe, i18n::t("shortcut.tip")) } else { remove_file(link) };
         if let Err(e) = done {
             eprintln!("taser-setup: shortcut {}: {e}", link.display());
             notes.push(Note::Shortcut(format!("{}: {e}", link.display())));
@@ -282,12 +282,12 @@ fn register_browser(exe: &Path) -> Result<(), Failure> {
         (format!(r"{client}\DefaultIcon"), None, Value::Str(&icon)),
         (format!(r"{client}\shell\open\command"), None, Value::Str(&open)),
         (caps.clone(), Some("ApplicationName"), Value::Str("Taser")),
-        (caps.clone(), Some("ApplicationDescription"), Value::Str("A light, fast web browser")),
+        (caps.clone(), Some("ApplicationDescription"), Value::Str(i18n::t("registry.description"))),
         (caps.clone(), Some("ApplicationIcon"), Value::Str(&icon)),
         (format!(r"{caps}\StartMenu"), Some("StartMenuInternet"), Value::Str("Taser")),
         (format!(r"{caps}\URLAssociations"), Some("http"), Value::Str("TaserURL")),
         (format!(r"{caps}\URLAssociations"), Some("https"), Value::Str("TaserURL")),
-        (prog_id.clone(), None, Value::Str("Taser web address")),
+        (prog_id.clone(), None, Value::Str(i18n::t("registry.url-handler"))),
         (format!(r"{prog_id}\DefaultIcon"), None, Value::Str(&icon)),
         (format!(r"{prog_id}\shell\open\command"), None, Value::Str(&open_url)),
         (format!(r"{prog_id}\Application"), Some("ApplicationName"), Value::Str("Taser")),
@@ -327,7 +327,7 @@ pub fn uninstall(paths: &Paths, delete_data: bool) -> Removal {
         }
     }
     if let Err(Failure::Registry(e)) = unregister_browser() {
-        left.push(format!("registry: {e}"));
+        left.push(i18n::tf("removal.left-registry", &[("reason", &e)]));
     }
     #[cfg(not(feature = "selftest"))]
     system::notify_associations_changed();
@@ -353,11 +353,11 @@ pub fn uninstall(paths: &Paths, delete_data: bool) -> Removal {
     if exe_gone {
         match system::reg_delete_tree(&uninstall_key()) {
             Ok(()) => entry_gone = true,
-            Err(e) => left.push(format!("registry: {e}")),
+            Err(e) => left.push(i18n::tf("removal.left-registry", &[("reason", &e.to_string())])),
         }
         #[cfg(feature = "selftest")]
         if let Err(e) = system::reg_delete_tree(system::SELFTEST_ROOT) {
-            left.push(format!("registry: {e}"));
+            left.push(i18n::tf("removal.left-registry", &[("reason", &e.to_string())]));
         }
     }
     if delete_data && let Some(profile) = paths.profile.as_deref() {
@@ -366,7 +366,7 @@ pub fn uninstall(paths: &Paths, delete_data: bool) -> Removal {
                 note(&mut left, profile, e);
             }
         } else {
-            left.push(format!("{}: not a Taser profile folder, left alone", profile.display()));
+            left.push(i18n::tf("removal.left-not-profile", &[("path", &profile.display().to_string())]));
         }
     }
     Removal { left, entry_gone }

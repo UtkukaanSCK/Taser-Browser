@@ -33,6 +33,7 @@ mod exe_path;
 
 mod choices;
 mod cli;
+mod i18n;
 mod install;
 mod page;
 mod paths;
@@ -63,13 +64,13 @@ fn run() -> i32 {
     let quiet = !matches!(mode, Mode::Wizard | Mode::Uninstall { quiet: false, .. });
     let Some(paths) = paths::Paths::current() else {
         if !quiet {
-            system::tell_error("Taser Setup cannot find your local app data folder (%LOCALAPPDATA%).");
+            system::tell_error(i18n::t("error.no-app-data"));
         }
         return 5;
     };
     let Some(_one) = system::single_instance() else {
         if !quiet {
-            system::tell("Taser Setup is already running.");
+            system::tell(i18n::t("error.already-running"));
         }
         return 6;
     };
