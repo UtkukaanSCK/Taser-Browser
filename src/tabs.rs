@@ -422,7 +422,7 @@ impl SuggestSource for OpenTabs<'_> {
         let now = history::now_secs();
         for o in &self.offers {
             let key = history::url_key(&o.url);
-            let tkey = o.title.to_lowercase();
+            let tkey = history::search_fold(o.title);
             f(Candidate { url: &o.url, title: o.title, key: &key, tkey: &tkey, last: now, count: 1, weight: 1.0 });
         }
     }
@@ -471,6 +471,23 @@ mod tests {
         // Once another tab is active, the first one is offered too.
         assert!(t.activate(docs));
         assert_eq!(found(&t, "news.example", 3), [active]);
+    }
+
+    #[test]
+    fn a_dotted_or_dotless_i_in_a_title_matches_any_i() {
+        let mut t = Tabs::new();
+        titled(&mut t, "about:blank", "");
+        let dotted = titled(&mut t, "https://a.example/", "İstanbul");
+        let dotless = titled(&mut t, "https://b.example/", "ıSTANBUL");
+        let english = titled(&mut t, "https://c.example/", "Inbox");
+        let mut both = found(&t, "istanbul", 3);
+        both.sort_unstable();
+        assert_eq!(both, [dotted, dotless]);
+        let mut both = found(&t, "ISTANBUL", 3);
+        both.sort_unstable();
+        assert_eq!(both, [dotted, dotless]);
+        assert_eq!(found(&t, "inbox", 3), [english]);
+        assert_eq!(found(&t, "INB", 3), [english]);
     }
 
     #[test]

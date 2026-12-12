@@ -118,9 +118,37 @@ fn clean(v: Visit, now: u64) -> Option<Visit> {
     (v.k <= VISIT_TITLE && recordable(&u)).then(|| Visit { t: clean_title(&v.t), ts: v.ts.min(now), u, k: v.k })
 }
 
-/// Lowercased address without scheme and `www.`: what typed text matches.
+/// Text as every search compares it (history, bookmarks, open tabs):
+/// `str::to_lowercase`, with the English and Turkish i's as one letter:
+/// "I", "İ" (U+0130), "ı" (U+0131) and "i" all fold to "i". Plain
+/// `to_lowercase` turns "İ" into "i" and a combining dot above (U+0307)
+/// and keeps "ı", so "istanbul" would not find "İstanbul" and "ISTANBUL"
+/// would not find "ıstanbul". Here "ı" becomes "i" and a combining dot
+/// right after an "i" is dropped, which also folds a decomposed "İ" (an
+/// "I" and a combining dot). Everything else is as `to_lowercase` has it,
+/// final sigma included. The cost: "ı" and "i" no longer tell words apart
+/// ("kır" also finds "kir"), which a search can live with.
+pub fn search_fold(text: &str) -> String {
+    // Most addresses and titles: no "İ", "ı" or combining dot to look for.
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let lower = text.to_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        match c {
+            '\u{131}' => out.push('i'),
+            '\u{307}' if out.ends_with('i') => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Folded address (`search_fold`) without scheme and `www.`: what typed
+/// text matches. Typed text goes through it too.
 pub fn url_key(url: &str) -> String {
-    let lower = url.to_lowercase();
+    let lower = search_fold(url);
     let rest = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")).unwrap_or(&lower);
     rest.strip_prefix("www.").unwrap_or(rest).to_string()
 }
@@ -135,7 +163,7 @@ pub struct Candidate<'s, 'k> {
     pub title: &'s str,
     /// `url_key(url)`.
     pub key: &'k str,
-    /// The title, lowercased.
+    /// `search_fold(title)`.
     pub tkey: &'k str,
     /// Last visit (unix seconds; 0 if never).
     pub last: u64,
@@ -274,7 +302,7 @@ impl Index {
                 }
                 if !v.t.is_empty() {
                     p.title.clone_from(&v.t);
-                    p.tkey = v.t.to_lowercase();
+                    p.tkey = search_fold(&v.t);
                 }
             }
             // A title for an address no longer kept (compacted away).
@@ -285,7 +313,7 @@ impl Index {
                     url: v.u.clone(),
                     title: v.t.clone(),
                     key: url_key(&v.u),
-                    tkey: v.t.to_lowercase(),
+                    tkey: search_fold(&v.t),
                     last: v.ts,
                     count: counted,
                 });
@@ -727,7 +755,7 @@ impl History {
         if page.title == title {
             return;
         }
-        page.tkey = title.to_lowercase();
+        page.tkey = search_fold(&title);
         page.title.clone_from(&title);
         let last = page.last;
         // The newest buffered line for this address takes the title...
@@ -1170,7 +1198,7 @@ mod tests {
     impl SuggestSource for Fixed {
         fn each<'s>(&'s self, f: &mut dyn FnMut(Candidate<'s, '_>)) {
             for (u, t) in &self.0 {
-                let (key, tkey) = (url_key(u), t.to_lowercase());
+                let (key, tkey) = (url_key(u), search_fold(t));
                 f(Candidate { url: u, title: t, key: &key, tkey: &tkey, last: 0, count: 0, weight: 3.0 });
             }
         }
@@ -1314,6 +1342,85 @@ mod tests {
         assert!(rank("ex", &[&index], now, 8).is_empty());
         assert_eq!(urls(&rank("exa", &[&index], now, 8)), ["https://zzz.com/"]);
         assert_eq!(urls(&rank("zz", &[&index], now, 8)), ["https://zzz.com/"], "addresses still match");
+    }
+
+    #[test]
+    fn the_fold_makes_every_i_one_letter() {
+        assert_eq!(search_fold("İstanbul"), "istanbul");
+        assert_eq!(search_fold("ISTANBUL"), "istanbul");
+        assert_eq!(search_fold("ıstanbul"), "istanbul");
+        assert_eq!(search_fold("Iı İi"), "ii ii");
+        // A decomposed "İ" (I and a combining dot) folds as the composed one.
+        assert_eq!(search_fold("I\u{307}stanbul"), "istanbul");
+        assert_eq!(search_fold("i\u{307}"), "i");
+        // A combining dot anywhere else is kept.
+        assert_eq!(search_fold("a\u{307}"), "a\u{307}");
+        // Everything else is as `to_lowercase` has it.
+        for text in ["Example Domain", "ÉCOLE Ünïcode ŞĞÇÖ", "Straße", "ΣΑΣ", "日本語", "", "MIXED case 123"]
+        {
+            let plain: String = text.chars().map(|c| if matches!(c, 'I' | 'i') { 'i' } else { c }).collect();
+            assert_eq!(search_fold(text), plain.to_lowercase(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_dotted_or_dotless_i_matches_any_i() {
+        let now = 1_000_000_000;
+        let index = Index::build(&[
+            visit("https://a.example/", "İstanbul hava durumu", now),
+            visit("https://b.example/", "ıstanbul", now),
+            visit("https://c.example/", "Example Domain", now),
+        ]);
+        let found = |q| {
+            let mut u = urls(&rank(q, &[&index], now, 8)).into_iter().map(String::from).collect::<Vec<_>>();
+            u.sort();
+            u
+        };
+        assert_eq!(found("istanbul"), ["https://a.example/", "https://b.example/"]);
+        assert_eq!(found("ISTANBUL"), ["https://a.example/", "https://b.example/"]);
+        assert_eq!(found("İstanbul"), ["https://a.example/", "https://b.example/"]);
+        assert_eq!(found("hava"), ["https://a.example/"]);
+        // English as before.
+        assert_eq!(found("domain"), ["https://c.example/"]);
+        assert_eq!(found("EXAMPLE DOM"), ["https://c.example/"]);
+        // The history list folds the same way.
+        let h = History { index, ..History::default() };
+        let (rows, total) = h.list("ISTANBUL");
+        assert_eq!(total, 2);
+        assert!(rows.iter().all(|r| r.u != "https://c.example/"));
+    }
+
+    #[test]
+    fn a_title_changed_later_is_folded_too() {
+        let now = 1_000_000_000;
+        let found =
+            |h: &History, q| urls(&rank(q, &[&h.index], now, 8)).into_iter().map(String::from).collect::<Vec<_>>();
+        let mut h = History {
+            index: Index::build(&[
+                visit("https://a.example/", "Loading", now),
+                visit("https://b.example/", "Loading", now),
+                visit("https://c.example/", "Loading", now),
+            ]),
+            ..History::default()
+        };
+        assert!(found(&h, "istanbul").is_empty());
+        // A later visit to the same address, and a title line, from the file.
+        h.index.add(&visit("https://a.example/", "İstanbul", now));
+        h.index.add(&Visit { k: VISIT_TITLE, ..visit("https://b.example/", "ıSTANBUL", now) });
+        // A title the page reports after its visit was recorded.
+        h.retitle("https://c.example/", "İstanbul hava durumu");
+        let mut all = found(&h, "istanbul");
+        all.sort();
+        assert_eq!(all, ["https://a.example/", "https://b.example/", "https://c.example/"]);
+        assert_eq!(found(&h, "hava"), ["https://c.example/"]);
+        assert!(found(&h, "loading").is_empty(), "the old titles are gone");
+    }
+
+    #[test]
+    fn ascii_takes_the_short_way_to_the_same_fold() {
+        for text in ["Example Domain", "HTTPS://WWW.Example.COM/Index?Q=1", "", "MIXED case 123 !@#"] {
+            assert_eq!(search_fold(text), text.to_lowercase(), "{text:?}");
+        }
     }
 
     #[test]
