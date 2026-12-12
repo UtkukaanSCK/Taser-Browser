@@ -53,9 +53,29 @@ The open tabs (order, active tab, titles, zoom, pinned) and the window's size,
 position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
 not kept either. Only the active tab loads at start; the others show their
-saved titles and load when first selected. Closing the last tab quits and
+saved titles and load when first selected. Closing the last tab of the last window quits and
 keeps that tab for the next start. While "Clear browsing data on exit" clears history, the tabs are not kept at all (see "Clearing at
 quit").
+
+**More than one window.** Ctrl+N (or "New window" in the menu) opens another
+window, with one tab on the home page or the new tab page, a little below and
+to the right of the one you are in. Each window has its own tabs, address
+bar, find bar, fullscreen and menu; what is Taser's as a whole is shown in
+every window: the update dot, the downloads button, the extensions' buttons,
+and a change in the settings (appearance, language) reaches all of them. A
+tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
+closes only that window; the tabs it had can be reopened with Ctrl+Shift+T
+from another window. Closing the last tab of a window closes the window, and
+closing the last window quits, as before. More than 20 windows are not
+opened.
+
+The session keeps every window: `session.json` holds the tabs of the window
+you used last (as before), and the others in `others`, each with its tabs and
+its own rect (at most 500 tabs and 20 windows in all). At the next start with
+"Last session" every window comes back where it was. `window.json` is still
+written, with the rect of the window you used last, for older versions. Going
+back to a version that has no windows keeps only one window: it opens the
+window you used last, and its next save forgets the others.
 
 Saved when the app closes and about 1.5 s after any change (in the
 background), so after a crash the last saved state comes back. A window whose
@@ -203,8 +223,8 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs | ~1.5 s after a change and at exit |
-| `window.json` | normal rect (physical px), maximized | same |
+| `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`) | ~1.5 s after a change and at exit |
+| `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |

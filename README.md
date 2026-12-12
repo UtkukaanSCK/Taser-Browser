@@ -149,7 +149,8 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Keys | Action |
 | --- | --- |
 | Ctrl+T | new tab |
-| Ctrl+W | close the active tab (closing the last one quits) |
+| Ctrl+N | new window |
+| Ctrl+W | close the active tab (closing the last tab of a window closes the window, and the last window quits) |
 | Ctrl+Shift+T | reopen the last closed tab |
 | Ctrl+Tab / Ctrl+PgDn | next tab |
 | Ctrl+Shift+Tab / Ctrl+PgUp | previous tab |

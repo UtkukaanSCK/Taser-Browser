@@ -7,6 +7,11 @@ version's section into its GitHub release.
 
 ### Added
 
+- More than one window. Ctrl+N or "New window" in the menu opens another
+  window with its own tabs; closing a window closes only it and closing the
+  last one quits. The update dot, the downloads button and the settings show
+  in every window, and the session brings all of them back at the next start.
+  Going back to an older version keeps only one window.
 - Taser speaks Turkish. "Language" in the settings picks Same as Windows
   (the default: Turkish when Windows is shown in Turkish, English
   otherwise), English or Türkçe, and the choice applies at once: the strip,
