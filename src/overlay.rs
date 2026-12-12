@@ -645,7 +645,8 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), found.len());
     show(app, Mode::Suggest, format!("xbo.suggest({json})"), bounds);
     if app.overlay.mode == Mode::Suggest {
-        let _ = app.ui.evaluate_script("xbSuggest.set(true,null)");
+        // The row count, no row chosen: the strip announces "N suggestions".
+        let _ = app.ui.evaluate_script(&format!("xbSuggest.set(true,null,null,-1,{})", found.len()));
     }
 }
 
@@ -729,7 +730,7 @@ fn on_key(app: &mut App, key: Key) {
     if let Some(view) = &o.view {
         let _ = view.evaluate_script(&format!("xbo.select({sel})"));
     }
-    let _ = app.ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab})"));
+    let _ = app.ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab},{sel},{n})"));
 }
 
 pub fn on_command(app: &mut App, cmd: OverlayCmd) {

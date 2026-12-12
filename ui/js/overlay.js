@@ -69,7 +69,7 @@
     const items = Array.isArray(data && data.items) ? data.items : [];
     suggestList.replaceChildren(
       ...items.map((it, i) => {
-        const row = el("li", "flex h-[30px] items-center gap-2 px-3 hover:bg-hover data-[sel]:bg-hover");
+        const row = el("li", "flex h-[30px] items-center gap-2 px-3 hover:bg-hover data-[sel]:bg-hover data-[sel]:outline-2 data-[sel]:-outline-offset-2 data-[sel]:outline-accent");
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", "false");
         const url = str(it && it.u);

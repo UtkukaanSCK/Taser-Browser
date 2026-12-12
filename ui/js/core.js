@@ -34,6 +34,7 @@ const ui = {
   const zoomLevel = $("zoom-level");
   const downloadsBtn = $("downloads-btn");
   const menuBtn = $("menu-btn");
+  const blockedStatus = $("blocked-status");
   const notice = $("fs-notice");
   const noticeSite = $("fs-notice-site");
   const noticeText = $("fs-notice-text");
@@ -68,7 +69,9 @@ const ui = {
     reload.setAttribute("aria-label", loading ? xbT("strip.stop") : xbT("strip.reload"));
     loadbar.toggleAttribute("data-on", loading);
     maxBtn.toggleAttribute("data-max", maximized);
-    maxBtn.title = maximized ? xbT("strip.restore") : xbT("strip.maximize");
+    const maxText = maximized ? xbT("strip.restore") : xbT("strip.maximize");
+    maxBtn.title = maxText;
+    maxBtn.setAttribute("aria-label", maxText);
     resizer.hidden = maximized;
     const zoom = t && Number.isInteger(t.zoom) ? t.zoom : 100;
     zoomBtn.hidden = zoom === 100;
@@ -171,13 +174,19 @@ const ui = {
     blocked() {
       addrBox.setAttribute("data-blocked", "");
       clearTimeout(blockedTimer);
-      blockedTimer = setTimeout(() => addrBox.removeAttribute("data-blocked"), 900);
+      // The red border is for the eyes; the status line says it to a screen reader.
+      blockedStatus.textContent = xbT("strip.blocked");
+      blockedTimer = setTimeout(() => {
+        addrBox.removeAttribute("data-blocked");
+        blockedStatus.textContent = "";
+      }, 900);
     },
     /** The downloads button: shown once there was a download; `busy`: one is running. */
     downloads(show, busy) {
       downloadsBtn.hidden = show !== true;
       downloadsBtn.toggleAttribute("data-busy", busy === true);
       downloadsBtn.title = busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads.tip");
+      downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));
     },
     /** The menu button's dot: `on` while a newer version of Taser is out. */
     update(on) {

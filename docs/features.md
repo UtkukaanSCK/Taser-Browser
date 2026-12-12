@@ -122,8 +122,10 @@ as for history; only the first 1000 tabs in strip order are searched. A
 history or bookmark row for the same page as a tab row is left out. The
 list is what the tabs were when it was drawn: if a row's tab was closed
 meanwhile, picking it loads that address in the current tab instead.
-Choosing a tab row with ↑/↓ tells a screen reader "Switch to tab:" and the
-tab's title. Enter without a chosen row still loads what was typed. There
+The address box is a combobox (`aria-expanded` follows the list) and the list,
+a separate page, never takes focus, so a hidden status line says "N suggestions"
+when it opens and "<row>, 2 of 5" on each ↑/↓; a tab row says "Switch to tab:"
+and the tab's title in place of the address. Enter without a chosen row still loads what was typed. There
 is no prefix or shortcut for it: Ctrl+L then typing searches the open tabs
 too.
 
