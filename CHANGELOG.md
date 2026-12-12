@@ -17,6 +17,16 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- The strip is easier to use with a screen reader, the keyboard and a
+  Windows contrast theme. The address box is a combobox that says how many
+  suggestions there are and, with ↑/↓, which one is chosen ("... 2 of 5");
+  a refused address is said as well as flashed red; the maximize and
+  downloads buttons keep their accessible name in step with their tooltip.
+  The menu, extension and suggestion rows show the keyboard's place with an
+  outline, the selected tab has a bar along its top, and a muted tab's sound
+  dot is a ring where a playing one is filled. In a contrast theme the
+  focused address box, menu row, tab and new tab page search box, and the
+  selected tab, are outlined in the theme's colours.
 - Pausing a download in WebView2's downloads flyout no longer counts it as
   failed. A paused download counts as not running (the downloads button
   stops saying "downloading" if it was the only one), resuming it counts it

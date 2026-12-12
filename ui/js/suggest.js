@@ -16,10 +16,31 @@
   /** What the user typed; ↑/↓ show a suggestion's address in its place. */
   let typed = "";
 
+  /** The input is a combobox: aria-expanded says whether the list is open. */
+  function setOpen(on) {
+    open = on;
+    addr.setAttribute("aria-expanded", String(on));
+  }
+
   function close() {
-    open = false;
+    setOpen(false);
     status.textContent = "";
     send("suggest-close");
+  }
+
+  /**
+   * What a screen reader hears, for the list's `count` rows and the chosen
+   * row `index` (-1: none). The list never takes focus (it is another
+   * webview), so the status line stands in for aria-activedescendant.
+   */
+  function announcement(text, tab, index, count) {
+    if (!Number.isSafeInteger(count) || count < 1) return "";
+    if (Number.isSafeInteger(index) && index >= 0 && index < count) {
+      // A row that switches tabs says so: its tab's title, not its address.
+      const row = typeof tab === "string" ? xbT("suggest.switch-status", { tab }) : typeof text === "string" ? text : "";
+      return xbT("suggest.position", { text: row, i: index + 1, n: count });
+    }
+    return xbT.plural("suggest.count", count);
   }
 
   addr.addEventListener("input", () => {
@@ -62,13 +83,14 @@
 
   window.xbSuggest = Object.freeze({
     /**
-     * The list is open (`on`); `text`, if a string, goes into the input.
-     * `tab`, if a string, names the open tab the chosen row switches to.
+     * The list is open (`on`) with `count` rows; `text`, if a string, goes
+     * into the input. `index` is the chosen row (-1: none) and `tab`, if a
+     * string, names the open tab that row switches to.
      */
-    set(on, text, tab) {
-      open = !!on;
+    set(on, text, tab, index, count) {
+      setOpen(!!on);
       if (typeof text === "string") addr.value = text;
-      status.textContent = open && typeof tab === "string" ? xbT("suggest.switch-status", { tab }) : "";
+      status.textContent = open ? announcement(text, tab, index, count) : "";
     },
   });
 })();
