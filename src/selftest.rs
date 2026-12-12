@@ -46,7 +46,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 856;
+const EXPECTED_CHECKS: u32 = 862;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 422;
@@ -76,10 +76,10 @@ struct Suite {
 /// `FINAL_STEP` once.
 const SUITES: &[Suite] = &[
     Suite { name: "navigation", first: 0, last: 20, needs_overlay: false, checks: 40 },
-    Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 186 },
+    Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 190 },
     Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 89 },
     Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
-    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 134 },
+    Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
@@ -3900,13 +3900,17 @@ fn run(app: &mut App, n: u32) {
             // A refused navigation (Rust answers with xb.blocked()) must leave the
             // text for the user to fix, even when the page updates right after.
             // `data-blocked` (set by xb.blocked()) fades after 900 ms, so a latch
-            // records the moment it appears; step 33 reads the latch, not the timer.
+            // records the moment it appears (and the status line's text then, and
+            // that it was emptied later); step 33 reads the latch, not the timer.
             ui_js(
                 app,
                 "(() => { const a = document.getElementById('address'); a.focus(); a.value = 'javascript:refused'; \
                  const box = document.getElementById('address-box'); window.__blocked = false; \
-                 new MutationObserver(() => { if (box.hasAttribute('data-blocked')) window.__blocked = true; }) \
+                 const say = document.getElementById('blocked-status'); window.__say = ''; window.__sayGone = false; \
+                 new MutationObserver(() => { if (box.hasAttribute('data-blocked')) { window.__blocked = true; window.__say = say.textContent; } }) \
                  .observe(box, { attributes: true, attributeFilter: ['data-blocked'] }); \
+                 new MutationObserver(() => { if (window.__say && !say.textContent) window.__sayGone = true; }) \
+                 .observe(say, { childList: true, characterData: true, subtree: true }); \
                  a.dispatchEvent(new Event('input', { bubbles: true })); \
                  a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()",
             );
@@ -3919,8 +3923,18 @@ fn run(app: &mut App, n: u32) {
             ui_eval(
                 app,
                 "refused-navigation-keeps-typed-text",
-                "`v=${document.getElementById('address').value};f=${document.activeElement.id};b=${window.__blocked}`",
+                "`v=${document.getElementById('address').value};f=${document.activeElement.id};b=${window.__blocked};say=${window.__say};role=${document.getElementById('address').getAttribute('role')};exp=${document.getElementById('address').getAttribute('aria-expanded')}`",
                 |r| {
+                    check(
+                        "refused-navigation-is-said-to-a-screen-reader",
+                        field(&r, "say") == "That can't be done here.",
+                        &r,
+                    );
+                    check(
+                        "address-is-a-combobox-closed-at-rest",
+                        field(&r, "role") == "combobox" && field(&r, "exp") == "false",
+                        &r,
+                    );
                     check(
                         "refused-navigation-keeps-typed-text",
                         field(&r, "v") == "javascript:refused"
@@ -4025,6 +4039,20 @@ fn run(app: &mut App, n: u32) {
             // address: the selection must still be intact and typing replaces it.
             let url = active_url(app);
             check("selection-setup-pushstate-reached-app", url.ends_with("/p3"), &url);
+            // The refusal's message went with its red flash (900 ms; the steps
+            // since have taken longer).
+            ui_eval(
+                app,
+                "refused-navigation-message-clears",
+                "`gone=${window.__sayGone};now=${document.getElementById('blocked-status').textContent}`",
+                |r| {
+                    check(
+                        "refused-navigation-message-clears",
+                        field(&r, "gone") == "true" && field(&r, "now").is_empty(),
+                        &r,
+                    );
+                },
+            );
             ui_eval(
                 app,
                 "focused-address-not-overwritten-by-url-update",
@@ -4531,9 +4559,15 @@ fn run(app: &mut App, n: u32) {
             ui_eval(
                 app,
                 "ui-max-button-shows-restore-state",
-                "`max=${document.getElementById('max').hasAttribute('data-max')};res_hidden=${document.getElementById('resizer').hidden}`",
+                "`max=${document.getElementById('max').hasAttribute('data-max')};res_hidden=${document.getElementById('resizer').hidden};\
+                 label=${document.getElementById('max').getAttribute('aria-label')};title=${document.getElementById('max').title}`",
                 |r| {
                     check("ui-max-button-shows-restore-state", field(&r, "max") == "true", &r);
+                    check(
+                        "ui-max-button-name-follows-its-title",
+                        field(&r, "label") == "Restore" && field(&r, "label") == field(&r, "title"),
+                        &r,
+                    );
                     check("top-resize-handles-hidden-when-maximized", field(&r, "res_hidden") == "true", &r);
                 },
             );
@@ -5296,10 +5330,12 @@ fn run(app: &mut App, n: u32) {
                 "(() => {{ const t = document.querySelector('[data-id=\"{opener}\"]'), m = getComputedStyle(t.querySelector('.tab-body'), '::after'); \
                  return [`w=${{t.getBoundingClientRect().width}}`, `sel=${{t.getAttribute('aria-selected')}}`, \
                  `speaker=${{getComputedStyle(t.querySelector('.audio')).display}}`, `content=${{m.content}}`, `display=${{m.display}}`, \
-                 `mw=${{parseFloat(m.width)}}`, `mh=${{parseFloat(m.height)}}`, `bg=${{m.backgroundColor}}`, \
+                 `mw=${{parseFloat(m.width)}}`, `mh=${{parseFloat(m.height)}}`, `bg=${{m.backgroundColor}}`, `bw=${{parseFloat(m.borderTopWidth)}}`, \
                  `title=${{t.title}}`, `label=${{t.getAttribute('aria-label')}}`].join(';'); }})()"
             );
             // Marked: the dot is generated, shown and sized, and the name says so.
+            // This tab is muted, so the dot is a ring (clear fill, a border), not
+            // the filled dot of a tab that is playing.
             let marked = |r: &str| {
                 num(r, "w") < 52.0
                     && field(r, "speaker") == "none"
@@ -5307,9 +5343,10 @@ fn run(app: &mut App, n: u32) {
                     && field(r, "display") != "none"
                     && num(r, "mw") >= 4.0
                     && num(r, "mh") >= 4.0
-                    && !field(r, "bg").contains("rgba(0, 0, 0, 0)")
-                    && field(r, "title").contains("(playing audio")
-                    && field(r, "label").contains("(playing audio")
+                    && field(r, "bg").contains("rgba(0, 0, 0, 0)")
+                    && num(r, "bw") >= 1.0
+                    && field(r, "title").contains("(playing audio, muted)")
+                    && field(r, "label").contains("(playing audio, muted)")
             };
             ui_eval(app, "narrow-inactive-tab-shows-audio-mark", &js, move |r| {
                 log(&format!("INFO narrow-audio-inactive {r}"));
@@ -6388,10 +6425,43 @@ fn run(app: &mut App, n: u32) {
                 app.win().overlay.mode == Mode::Suggest,
                 format!("mode {:?}", app.win().overlay.mode),
             );
+            // The address box is an expanded combobox, and a hidden status line
+            // tells a screen reader how many suggestions there are.
+            ui_eval(
+                app,
+                "suggest-open-expands-the-combobox-and-counts",
+                "`role=${document.getElementById('address').getAttribute('role')};exp=${document.getElementById('address').getAttribute('aria-expanded')};\
+                 say=${document.getElementById('suggest-status').textContent}`",
+                |r| {
+                    let say = field(&r, "say");
+                    let n: u32 = say.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                    let word = if n == 1 { "suggestion" } else { "suggestions" };
+                    check(
+                        "suggest-open-expands-the-combobox-and-counts",
+                        field(&r, "role") == "combobox"
+                            && field(&r, "exp") == "true"
+                            && n >= 1
+                            && say == format!("{n} {word}"),
+                        &r,
+                    );
+                },
+            );
             address_key(app, "Escape");
         }
         152 => {
             check("suggest-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
+            ui_eval(
+                app,
+                "suggest-esc-collapses-the-combobox",
+                "`exp=${document.getElementById('address').getAttribute('aria-expanded')};say=${document.getElementById('suggest-status').textContent}`",
+                |r| {
+                    check(
+                        "suggest-esc-collapses-the-combobox",
+                        field(&r, "exp") == "false" && field(&r, "say").is_empty(),
+                        &r,
+                    );
+                },
+            );
             ui_eval(
                 app,
                 "suggest-esc-keeps-text-and-focus",
@@ -10450,7 +10520,7 @@ fn run(app: &mut App, n: u32) {
                 "tab-search-down-announces-the-tab",
                 "document.getElementById('suggest-status').textContent",
                 |r| {
-                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com", &r);
+                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com, 1 of 1", &r);
                 },
             );
             address_key(app, "Enter");

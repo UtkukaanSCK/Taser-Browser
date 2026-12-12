@@ -28,6 +28,16 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- The strip is easier to use with a screen reader, the keyboard and a
+  Windows contrast theme. The address box is a combobox that says how many
+  suggestions there are and, with ↑/↓, which one is chosen ("... 2 of 5");
+  a refused address is said as well as flashed red; the maximize and
+  downloads buttons keep their accessible name in step with their tooltip.
+  The menu, extension and suggestion rows show the keyboard's place with an
+  outline, the selected tab has a bar along its top, and a muted tab's sound
+  dot is a ring where a playing one is filled. In a contrast theme the
+  focused address box, menu row, tab and new tab page search box, and the
+  selected tab, are outlined in the theme's colours.
 - The overlay pages (History, Bookmarks, Settings, Extensions, the site
   panel) work better with a screen reader and the keyboard. Each is a named
   dialog, and the overlay's page title is the name of what is open (these
