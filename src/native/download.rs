@@ -231,7 +231,7 @@ mod imp {
                         // else.
                         let last_sent = Cell::new(None::<Instant>);
                         let mut bt = 0i64;
-                        let _ = op.add_BytesReceivedChanged(
+                        if let Err(e) = op.add_BytesReceivedChanged(
                             &BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
                                 let now = Instant::now();
                                 if progress_due(last_sent.get(), now) {
@@ -241,7 +241,9 @@ mod imp {
                                 Ok(())
                             })),
                             &mut bt,
-                        );
+                        ) {
+                            log!("download {id}: no bytes events, it may show as not running: {e}");
+                        }
                     }
                     Ok(())
                 })),
