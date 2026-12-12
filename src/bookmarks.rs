@@ -492,7 +492,9 @@ impl Bookmarks {
             .items
             .iter()
             .rev()
-            .filter(|b| q.is_empty() || history::url_key(&b.url).contains(&q) || b.title.to_lowercase().contains(&q))
+            .filter(|b| {
+                q.is_empty() || history::url_key(&b.url).contains(&q) || history::search_fold(&b.title).contains(&q)
+            })
             .collect();
         // Stable: bookmarks added in the same second keep the later first.
         rows.sort_by_key(|b| std::cmp::Reverse(b.added));
@@ -510,7 +512,7 @@ impl SuggestSource for Bookmarks {
         let now = history::now_secs();
         for b in &self.file.items {
             let key = history::url_key(&b.url);
-            let tkey = b.title.to_lowercase();
+            let tkey = history::search_fold(&b.title);
             f(Candidate { url: &b.url, title: &b.title, key: &key, tkey: &tkey, last: now, count: 1, weight: WEIGHT });
         }
     }
@@ -1339,13 +1341,29 @@ mod tests {
         assert_eq!(b.list("example").1, 3);
     }
 
+    #[test]
+    fn the_list_matches_a_dotted_or_dotless_i_with_any_i() {
+        let mut b = Bookmarks { loaded: true, ..Bookmarks::default() };
+        b.set(vec![
+            bm("https://a.example/", "İstanbul", 10),
+            bm("https://b.example/", "ıstanbul", 20),
+            bm("https://c.example/", "Ice", 30),
+        ]);
+        let urls = |f: &str| b.list(f).0.into_iter().map(|b| b.url).collect::<Vec<_>>();
+        assert_eq!(urls("istanbul"), ["https://b.example/", "https://a.example/"]);
+        assert_eq!(urls("ISTANBUL"), ["https://b.example/", "https://a.example/"]);
+        assert_eq!(urls("İstanbul"), ["https://b.example/", "https://a.example/"]);
+        assert_eq!(urls("ice"), ["https://c.example/"], "English as before");
+        assert_eq!(urls("ICE"), ["https://c.example/"]);
+    }
+
     /// A stand-in for history in the ranking.
     struct Fake(Vec<(&'static str, &'static str, u32)>);
 
     impl SuggestSource for Fake {
         fn each<'s>(&'s self, f: &mut dyn FnMut(Candidate<'s, '_>)) {
             for (url, title, count) in &self.0 {
-                let (key, tkey) = (history::url_key(url), title.to_lowercase());
+                let (key, tkey) = (history::url_key(url), history::search_fold(title));
                 f(Candidate {
                     url,
                     title,

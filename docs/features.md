@@ -110,6 +110,11 @@ takes focus from the address bar, and closes when focus or the window moves,
 the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
 
+Every search (these suggestions and the history and bookmarks lists)
+ignores case and treats "I", "İ", "ı" and "i" as one letter: "istanbul"
+finds "İstanbul" and "ISTANBUL" finds "ıstanbul". The cost is that "kır"
+also finds "kir".
+
 **Open tabs.** The list also offers up to 3 other open tabs whose address or
 title matches, first and marked "Switch to tab"; picking one (Enter after ↑/↓,
 or a click) selects that tab instead of loading its address, so nothing is
