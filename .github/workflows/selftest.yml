@@ -15,6 +15,12 @@
 # sees a step that leaves something behind for a later suite, only the full
 # run does, and without this that would show first on master.
 #
+# Every self-test job runs twice: on `windows-latest` (x64) and on
+# `windows-11-arm` (ARM64, built natively there; docs/development.md "The
+# self-test on ARM64"). Nobody has run Taser on ARM64 yet, so those jobs are
+# new information, not a gate: a red one stays red, but only the `check`
+# job of ci.yml is a required check, so it does not stop a merge.
+#
 # A workflow of its own, not a job in ci.yml: it runs on pushes to master
 # and on pull requests only, and is not a required check yet
 # (docs/development.md "The self-test on a hosted runner" says when it
@@ -81,31 +87,77 @@ jobs:
           echo "$json"
           echo "suites=$json" >> "$GITHUB_OUTPUT"
 
-  selftest:
-    name: Self-test (${{ matrix.suite }})
-    needs: plan
-    runs-on: windows-latest
+  # The tests of the ARM64 build, once, in a job of their own (the x64 tests
+  # are in ci.yml). Setup's test `a_runtime_is_found_only_by_a_real_version`
+  # asks WebView2 itself for the installed runtime, the call Setup makes, so
+  # an image without the WebView2 Runtime fails here by name and with the
+  # reason, not through a guessed registry key.
+  test-arm64:
+    name: Tests ARM64
+    runs-on: windows-11-arm
     timeout-minutes: 35
-    strategy:
-      # A failing suite must not hide how the others did.
-      fail-fast: false
-      matrix:
-        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
     env:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # rust-toolchain.toml names the exact release, its components and
-      # target; `rustup toolchain install` with no argument installs that.
       - name: Rust toolchain (rust-toolchain.toml)
         shell: bash
         run: |
           rustup toolchain install
+          rustup target add aarch64-pc-windows-msvc
           pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
           rustc --version
           rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+          rustc -vV
+          rustc -vV | grep -q '^host: aarch64-pc-windows-msvc$' || { echo "rustc does not run natively on ARM64"; exit 1; }
+      - name: The WebView2 Runtime is installed (Setup's own check)
+        shell: bash
+        run: cargo test --locked -p taser-setup a_runtime_is_found_only_by_a_real_version
+      - name: Tests
+        shell: bash
+        run: cargo test --workspace --locked
+
+  selftest:
+    name: Self-test${{ matrix.arch == 'arm64' && ' ARM64' || '' }} (${{ matrix.suite }})
+    needs: plan
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
+    timeout-minutes: 35
+    strategy:
+      # A failing suite, or a failing architecture, must not hide how the
+      # others did.
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.suites) }}
+        arch: [x64, arm64]
+    env:
+      CARGO_TERM_COLOR: always
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rust-toolchain.toml names the exact release, its components and
+      # target; `rustup toolchain install` with no argument installs that.
+      # The ARM64 job builds natively (its host is ARM64): its target is added
+      # here, not in rust-toolchain.toml, which every other job installs from.
+      # The host line proves each job builds for the architecture it names.
+      - name: Rust toolchain (rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup toolchain install
+          if [ "$ARCH" = arm64 ]; then
+            want=aarch64-pc-windows-msvc
+            rustup target add "$want"
+          else
+            want=x86_64-pc-windows-msvc
+          fi
+          pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+          rustc -vV
+          rustc -vV | grep -q "^host: $want[[:space:]]*\$" || { echo "rustc does not run natively as $want"; exit 1; }
       # The runner image has no handler for `mailto:`, and without one
       # WebView2 never asks the question the launch steps answer. The
       # self-test only records the launches; this command is never run.
@@ -123,6 +175,19 @@ jobs:
         run: |
           cargo build --release --locked --features selftest
           ls -l target/release/taser.exe
+      # Not trusting the runner's label: the exe's PE header says which machine
+      # it is for (0x8664 x64, 0xAA64 ARM64).
+      - name: The binary is for ${{ matrix.arch }}
+        shell: pwsh
+        run: |
+          $want = if ($env:ARCH -eq 'arm64') { 0xAA64 } else { 0x8664 }
+          $fs = [IO.File]::OpenRead("$PWD\target\release\taser.exe")
+          try { $h = New-Object byte[] 1024; $n = $fs.Read($h, 0, 1024) } finally { $fs.Dispose() }
+          $pe = [BitConverter]::ToInt32($h, 0x3C)
+          if ($n -lt 0x40 -or $pe -lt 0 -or $pe + 6 -gt $n -or [BitConverter]::ToUInt32($h, $pe) -ne 0x00004550) { throw 'taser.exe has no PE header in its first 1024 bytes' }
+          $machine = [BitConverter]::ToUInt16($h, $pe + 4)
+          'machine: 0x{0:X4}, want 0x{1:X4}' -f $machine, $want
+          if ($machine -ne $want) { throw "taser.exe is not built for $env:ARCH" }
       # A name that is not a suite must stop the run before any window, with
       # exit code 2 and the reason in selftest.log, not pass with fewer steps.
       - name: A misspelt suite stops the run
@@ -177,7 +242,7 @@ jobs:
             exit 1
           fi
           {
-            echo "### Self-test ($SUITE)"
+            echo "### Self-test $ARCH ($SUITE)"
             echo "lines: $(wc -l < "$log"), PASS: $(grep -c ' PASS ' "$log" || true), FAIL: $(grep -c ' FAIL ' "$log" || true), expected checks: $expected"
             echo '```'
             grep ' FAIL ' "$log" | head -60 || true
@@ -188,7 +253,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: selftest-${{ matrix.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: selftest-${{ matrix.suite }}-${{ matrix.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}\selftest-out\*.log
             ${{ runner.temp }}\selftest-out\*.png
