@@ -34,6 +34,7 @@ use crate::app::{App, UI_HEIGHT, UserEvent};
 use crate::commands::UiCommand;
 use crate::ext_ui::ExtCmd;
 use crate::native;
+use crate::win::WinId;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -223,7 +224,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     // are shut: the page loads last.
     let ready = native::harden_content(&view).is_ok()
         && native::attach_popup_policy(&view).is_ok()
-        && native::attach_popup_events(&view, generation, app.proxy()).is_ok()
+        && native::attach_popup_events(&view, app.win_id(), generation, app.proxy()).is_ok()
         && view.load_url(&url).is_ok();
     if !ready {
         log!("cannot set up the extension popup");
@@ -238,12 +239,12 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     app.win_mut().popup.placed = Some(place(app));
     app.win_mut().popup.anchor = right;
     app.win_mut().popup.size = None;
-    app.win_mut().popup.alive = Some(start_measuring(app.proxy().clone(), generation));
+    app.win_mut().popup.alive = Some(start_measuring(app.proxy().clone(), app.win_id(), generation));
 }
 
 /// A timer that asks for popup `generation`'s page to be measured, until
 /// the flag it returns is cleared.
-fn start_measuring(proxy: native::Proxy, generation: u32) -> Arc<AtomicBool> {
+fn start_measuring(proxy: native::Proxy, win: WinId, generation: u32) -> Arc<AtomicBool> {
     let alive = Arc::new(AtomicBool::new(true));
     let flag = alive.clone();
     let spawned = std::thread::Builder::new().name("popup-measure".into()).spawn(move || {
@@ -251,7 +252,7 @@ fn start_measuring(proxy: native::Proxy, generation: u32) -> Arc<AtomicBool> {
         loop {
             std::thread::sleep(if n < FIRST_MEASURES { MEASURE_FIRST } else { MEASURE_EVERY });
             n = n.saturating_add(1);
-            let event = UserEvent::Ui(UiCommand::Ext(ExtCmd::PopupMeasure { generation }));
+            let event = UserEvent::Ui(win, UiCommand::Ext(ExtCmd::PopupMeasure { generation }));
             if !flag.load(Ordering::Relaxed) || proxy.send_event(event).is_err() {
                 return;
             }
@@ -271,9 +272,10 @@ pub fn measure(app: &mut App, generation: u32) {
     }
     let Some(v) = &app.win().popup.view else { return };
     let proxy = app.proxy().clone();
+    let win = app.win_id();
     let _ = v.evaluate_script_with_callback(MEASURE, move |r| {
         if let Some((w, h)) = parse_size(&r) {
-            let _ = proxy.send_event(UserEvent::Ui(UiCommand::Ext(ExtCmd::PopupSize { generation, w, h })));
+            let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Ext(ExtCmd::PopupSize { generation, w, h })));
         }
     });
 }

@@ -4,6 +4,7 @@
 use crate::app::UserEvent;
 use crate::commands::UiCommand;
 use crate::native::Proxy;
+use crate::win::WinId;
 use std::borrow::Cow;
 use tao::window::Window;
 use wry::http::{Request, Response, header};
@@ -153,10 +154,12 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
 /// What the UI and overlay webviews share: our assets on the `xb` protocol,
 /// the one IPC handler, and no way off the UI origin. `overlay` says which of
 /// the two this is: an answer to the launch question is taken from the
-/// overlay only, where the question is.
+/// overlay only, where the question is. `win` is the window they belong to, which
+/// every command they send names (held here, never read from a page).
 fn ui_builder<'a>(
     context: &'a mut WebContext,
     proxy: &Proxy,
+    win: WinId,
     url: &str,
     bounds: Rect,
     background: (u8, u8, u8, u8),
@@ -170,7 +173,7 @@ fn ui_builder<'a>(
         .with_background_color(background)
         .with_ipc_handler(move |req: Request<String>| {
             if let Some(cmd) = ipc_command(&req.uri().to_string(), req.body(), overlay) {
-                let _ = p.send_event(UserEvent::Ui(cmd));
+                let _ = p.send_event(UserEvent::Ui(win, cmd));
             }
         })
         // The UI never leaves its own origin; links can't open windows.
@@ -216,37 +219,46 @@ fn browser_args() -> String {
     }
 }
 
+/// The strip of window `win`. With no `environment` (the first window's)
+/// this creates the one every webview of the program shares; a later
+/// window's strip is made in that one.
 pub fn build(
     window: &Window,
     context: &mut WebContext,
+    #[cfg(windows)] environment: Option<&webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>,
     proxy: &Proxy,
+    win: WinId,
     bounds: Rect,
     background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
-    let builder = ui_builder(context, proxy, START_URL, bounds, background, false);
+    let builder = ui_builder(context, proxy, win, START_URL, bounds, background, false);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
-        // This builder creates the environment (content tabs reuse it), so
-        // its arguments are the ones every webview runs with. Extensions are
-        // an environment option too; only the content profile gets any.
-        builder.with_additional_browser_args(browser_args()).with_browser_extensions_enabled(true)
+        match environment {
+            Some(environment) => builder.with_environment(environment.clone()),
+            // This builder creates the environment (content tabs reuse it), so
+            // its arguments are the ones every webview runs with. Extensions are
+            // an environment option too; only the content profile gets any.
+            None => builder.with_additional_browser_args(browser_args()).with_browser_extensions_enabled(true),
+        }
     };
     builder.build_as_child(window)
 }
 
-/// The overlay webview: the UI's settings on its own page, created hidden
-/// and without taking focus (it is shown by `overlay`).
+/// The overlay webview of window `win`: the UI's settings on its own page,
+/// created hidden and without taking focus (it is shown by `overlay`).
 pub fn build_overlay(
     window: &Window,
     context: &mut WebContext,
     #[cfg(windows)] environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
     proxy: &Proxy,
+    win: WinId,
     bounds: Rect,
     background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
     let builder =
-        ui_builder(context, proxy, OVERLAY_URL, bounds, background, true).with_visible(false).with_focused(false);
+        ui_builder(context, proxy, win, OVERLAY_URL, bounds, background, true).with_visible(false).with_focused(false);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;

@@ -3,12 +3,11 @@
 //! history, bookmarks, extensions, downloads, the update state) and reaches a
 //! window's own state through `App::win` and `App::win_mut`.
 //!
-//! There is one window for now. The set is made so that more can be added
-//! without touching its users: each window has a `WinId` that Taser counts
-//! itself, and the window an event belongs to is chosen first (`select`),
-//! after which `win()` is that window. The id is for Rust code only: a page
-//! or a strip never sends one (see "Events and the trust model" in
-//! `docs/v0.5-design.md`).
+//! Each window has a `WinId` that Taser counts itself, and the window an
+//! event belongs to is chosen first (`select`, from `App::handle`), after
+//! which `win()` is that window. The id is for Rust code only: a page or a
+//! strip never sends one. It is held by the closure that made the webview
+//! (see `Origin` and "Events and the trust model" in `docs/v0.5-design.md`).
 
 use crate::ext_ui::ExtStrip;
 use crate::overlay::Overlay;
@@ -20,11 +19,44 @@ use crate::tabs::{TabId, Tabs};
 use tao::window::Window;
 use wry::WebView;
 
+/// At most this many windows are open at once (Ctrl+N asks for no more, and
+/// a saved session opens no more).
+pub const MAX_WINDOWS: usize = 20;
+
 /// Names a window of the running Taser. Counted by Taser, never reused, and
 /// not tao's `WindowId` (on Windows that is the window handle, which Windows
 /// may give to a later window).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WinId(u32);
+
+impl WinId {
+    /// The window the program starts with.
+    pub const FIRST: WinId = WinId(1);
+
+    /// Another id than `FIRST`, for tests of code that only compares them.
+    #[cfg(test)]
+    pub fn next_for_test(self) -> WinId {
+        WinId(self.0 + 1)
+    }
+}
+
+impl std::fmt::Display for WinId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// Where an event that carries no tab id of its own comes from: the closure
+/// that handles a webview's callbacks holds it, so it is never page data. A
+/// strip's or overlay's callbacks hold their window; a tab's hold the tab
+/// (not its window: a tab may move to another window, and its hooks move
+/// with the webview). A page's own tab id is Taser's counter, not a value
+/// the page chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Win(WinId),
+    Tab(TabId),
+}
 
 /// Everything that belongs to one window: its strip, its tabs and their
 /// webviews, and the display state around them.
@@ -67,6 +99,9 @@ pub struct Win {
     pub to_hide: Vec<TabId>,
     /// Keyboard focus follows a tab switch at the end of the pass (`flush`).
     pub focus_pending: bool,
+    /// What the strip's star was last told: (can bookmark this page, it is
+    /// bookmarked); None after the strip loads (see `bookmarks`).
+    pub star_sent: Option<(bool, bool)>,
 }
 
 impl Win {
@@ -92,31 +127,76 @@ impl Win {
             shown: None,
             to_hide: Vec::new(),
             focus_pending: false,
+            star_sent: None,
         }
     }
 }
 
 /// The windows, and which one is being worked on. Never empty: it is made
-/// with a first window, and closing the last one ends the program.
+/// with a first window, `remove` refuses to take the last, and closing the
+/// last one ends the program (`App::close_window`).
 ///
-/// `current` is sticky: it changes only through `select`, and today only an
-/// `Event::WindowEvent` selects. A `UserEvent` runs against the window last
-/// selected, which is right with one window. Before a second window exists,
-/// stage 2 must route each `UserEvent` by a `WinId` the event carries.
-///
-/// Whoever removes a window (stage 2) must first pick a new `current` with
-/// `select` if it is the one removed: `current` must always be in the list.
+/// `current` is sticky: it changes only through `select` (and `remove`, when
+/// the current window is the one removed). `App::handle` selects the window
+/// each event belongs to before it runs the event, and drops an event whose
+/// window is gone. `current` is always in the list.
 ///
 /// Generic only so the lookup can be tested without a window.
 pub struct Windows<W> {
     list: Vec<(WinId, W)>,
     current: WinId,
+    /// The next id to give out.
+    next: u32,
+    /// Every window, the one focused last first.
+    focus: Vec<WinId>,
 }
 
 impl<W> Windows<W> {
+    /// The set with its first window, which is `WinId::FIRST`.
     pub fn new(first: W) -> Self {
-        let id = WinId(1);
-        Self { list: vec![(id, first)], current: id }
+        let id = WinId::FIRST;
+        Self { list: vec![(id, first)], current: id, next: id.0 + 1, focus: vec![id] }
+    }
+
+    /// An id no window has had, and none will have again. The window is
+    /// added with `add` once it is made (its closures need the id first).
+    pub fn next_id(&mut self) -> WinId {
+        let id = WinId(self.next);
+        self.next = self.next.saturating_add(1);
+        id
+    }
+
+    /// Adds a window made under `id` (from `next_id`) and counts it as the
+    /// one focused last, as a new window takes the focus. False, and nothing
+    /// is added, if `id` is already there or the limit is reached.
+    pub fn add(&mut self, id: WinId, window: W) -> bool {
+        if self.list.len() >= MAX_WINDOWS || self.list.iter().any(|(i, _)| *i == id) {
+            return false;
+        }
+        self.list.push((id, window));
+        self.focus.insert(0, id);
+        true
+    }
+
+    /// Takes window `id` out, and makes the one focused last the current
+    /// one if `id` was. None, and nothing changes, for a window that is not
+    /// there and for the last one (the program ends with it instead).
+    pub fn remove(&mut self, id: WinId) -> Option<W> {
+        if self.list.len() <= 1 {
+            return None;
+        }
+        let at = self.list.iter().position(|(i, _)| *i == id)?;
+        let (_, window) = self.list.remove(at);
+        self.focus.retain(|i| *i != id);
+        if self.current == id {
+            // `focus` has every window left, so it is not empty.
+            self.current = self.focus.first().copied().unwrap_or(self.list[0].0);
+        }
+        Some(window)
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
     }
 
     /// The window being worked on.
@@ -129,6 +209,50 @@ impl<W> Windows<W> {
     pub fn current_mut(&mut self) -> &mut W {
         let found = self.list.iter_mut().find(|(id, _)| *id == self.current);
         &mut found.expect("`current` is always one of the windows: removing one selects another first").1
+    }
+
+    pub fn current_id(&self) -> WinId {
+        self.current
+    }
+
+    pub fn get(&self, id: WinId) -> Option<&W> {
+        self.list.iter().find(|(i, _)| *i == id).map(|(_, w)| w)
+    }
+
+    /// Every window, in the order they were made.
+    pub fn iter(&self) -> impl Iterator<Item = (WinId, &W)> {
+        self.list.iter().map(|(id, w)| (*id, w))
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (WinId, &mut W)> {
+        self.list.iter_mut().map(|(id, w)| (*id, w))
+    }
+
+    /// The ids of the windows, in the order they were made.
+    pub fn ids(&self) -> Vec<WinId> {
+        self.list.iter().map(|(id, _)| *id).collect()
+    }
+
+    /// The ids of the windows, the one focused last first.
+    #[cfg(test)]
+    pub fn by_focus(&self) -> &[WinId] {
+        &self.focus
+    }
+
+    /// The window focused last (a window that was made counts as focused).
+    pub fn focused(&self) -> WinId {
+        self.focus.first().copied().unwrap_or(self.current)
+    }
+
+    /// Window `id` has the focus now. Nothing happens for one that is gone.
+    /// True when it was not the window focused last, so the order changed.
+    pub fn focus(&mut self, id: WinId) -> bool {
+        if !self.list.iter().any(|(i, _)| *i == id) || self.focus.first() == Some(&id) {
+            return false;
+        }
+        self.focus.retain(|i| *i != id);
+        self.focus.insert(0, id);
+        true
     }
 
     /// The first window `is` accepts, if any.
@@ -154,7 +278,8 @@ mod tests {
     /// Two windows, as a later stage will have them.
     fn two() -> Windows<&'static str> {
         let mut w = Windows::new("a");
-        w.list.push((WinId(2), "b"));
+        let id = w.next_id();
+        assert!(w.add(id, "b"));
         w
     }
 
@@ -162,6 +287,7 @@ mod tests {
     fn starts_with_its_first_window_current() {
         let w = Windows::new("a");
         assert_eq!(*w.current(), "a");
+        assert_eq!(w.current_id(), WinId::FIRST);
     }
 
     #[test]
@@ -172,7 +298,7 @@ mod tests {
         assert_eq!(*w.current(), "b");
         *w.current_mut() = "c";
         assert_eq!(w.find(|w| *w == "c"), Some(b), "the change was made to the selected window");
-        assert_eq!(w.find(|w| *w == "a"), Some(WinId(1)));
+        assert_eq!(w.find(|w| *w == "a"), Some(WinId::FIRST));
     }
 
     #[test]
@@ -181,5 +307,68 @@ mod tests {
         assert!(!w.select(WinId(9)));
         assert_eq!(*w.current(), "a");
         assert_eq!(w.find(|w| *w == "z"), None);
+        assert_eq!(w.get(WinId(9)), None);
+    }
+
+    #[test]
+    fn ids_are_never_reused() {
+        let mut w = two();
+        let b = w.find(|w| *w == "b").expect("b is there");
+        assert!(w.remove(b).is_some());
+        let again = w.next_id();
+        assert_ne!(again, b, "the id of a closed window is not given out again");
+        assert!(w.add(again, "c"));
+        assert!(!w.add(again, "d"), "an id names one window");
+        assert_eq!(w.len(), 2);
+    }
+
+    #[test]
+    fn the_window_focused_last_is_first_and_a_new_one_counts_as_focused() {
+        let mut w = two();
+        let b = w.find(|w| *w == "b").expect("b is there");
+        assert_eq!(w.focused(), b, "a window just made has the focus");
+        assert!(w.focus(WinId::FIRST), "a change of window is reported");
+        assert!(!w.focus(WinId::FIRST), "the window focused last again is not one");
+        assert_eq!(w.by_focus(), [WinId::FIRST, b]);
+        assert!(!w.focus(WinId(9)));
+        assert_eq!(w.by_focus(), [WinId::FIRST, b], "an unknown window changes nothing");
+    }
+
+    #[test]
+    fn removing_the_current_window_selects_the_one_focused_last() {
+        let mut w = Windows::new("a");
+        let (b, c) = (w.next_id(), w.next_id());
+        assert!(w.add(b, "b") && w.add(c, "c"));
+        w.focus(b);
+        w.focus(c);
+        assert!(w.select(c));
+        assert_eq!(w.remove(c), Some("c"));
+        assert_eq!(w.current_id(), b, "the one focused before it");
+        assert_eq!(*w.current(), "b");
+        // Removing another window leaves the current one alone.
+        assert_eq!(w.remove(WinId::FIRST), Some("a"));
+        assert_eq!(w.current_id(), b);
+    }
+
+    #[test]
+    fn the_last_window_is_never_removed() {
+        let mut w = Windows::new("a");
+        assert_eq!(w.remove(WinId::FIRST), None);
+        assert_eq!(*w.current(), "a");
+        let mut w = two();
+        assert_eq!(w.remove(WinId(9)), None, "a window that is not there");
+        assert_eq!(w.len(), 2);
+    }
+
+    #[test]
+    fn there_is_a_limit_to_the_windows() {
+        let mut w = Windows::new(0usize);
+        while w.len() < MAX_WINDOWS {
+            let id = w.next_id();
+            assert!(w.add(id, w.len()));
+        }
+        let id = w.next_id();
+        assert!(!w.add(id, 99), "no more than MAX_WINDOWS");
+        assert_eq!(w.len(), MAX_WINDOWS);
     }
 }

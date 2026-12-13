@@ -340,7 +340,7 @@ mod imp {
     pub fn attach_content_events(view: &WebView, tab: TabId, proxy: &Proxy) -> windows::core::Result<()> {
         let wv = view.webview();
         let mut token = 0i64;
-        attach_process_failed(view, Some(tab), proxy)?;
+        attach_process_failed(view, crate::win::Origin::Tab(tab), proxy)?;
         crate::native::attach_policy(view, tab, proxy)?;
         if let Err(e) = crate::native::attach_error_page(view, tab) {
             log!("tab {tab}: no error page: {e}");
