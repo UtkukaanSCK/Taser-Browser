@@ -74,7 +74,7 @@
     if (handled) e.preventDefault();
   });
 
-  // The tab menu: `view` is { id, pinned, muted, movable } from Rust (strip.rs). Its items
+  // The tab menu: `view` is { id, pinned, muted, mutable, movable } from Rust (strip.rs). Its items
   // name the tab Rust drew it for; Rust checks the id again.
   let tabId = null;
 
@@ -83,6 +83,7 @@
     tabId = view.id;
     tabPin.textContent = pinText(view.pinned === true);
     tabMute.textContent = view.muted === true ? xbT("strip.tab-unmute") : xbT("strip.tab-mute");
+    tabMute.hidden = view.mutable !== true;
     tabWindow.hidden = view.movable !== true;
     tabClose.hidden = view.pinned === true;
     tabMenu.hidden = false;

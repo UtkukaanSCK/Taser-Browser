@@ -248,10 +248,14 @@ impl Tabs {
     /// at the end of the pinned tabs if it is pinned, and makes it active.
     /// It keeps its id, so the per-tab state kept by id stays valid. False,
     /// and nothing changes, if a tab with that id is here already.
-    pub fn adopt(&mut self, tab: Tab) -> bool {
+    pub fn adopt(&mut self, mut tab: Tab) -> bool {
         if self.index_of(tab.id).is_some() {
             return false;
         }
+        // This window's strip has not had the icon yet (even a strip that is
+        // ready), and the tab that opened it is in the other window.
+        tab.icon_dirty = true;
+        tab.opener = None;
         let at = if tab.pinned { self.pinned_count() } else { self.tabs.len() };
         self.active = Some(tab.id);
         self.tabs.insert(at, tab);
@@ -831,12 +835,17 @@ mod tests {
         a.activate(y);
         a.get_mut(y).unwrap().title = "Why".into();
         a.get_mut(y).unwrap().zoom = 150;
+        a.get_mut(y).unwrap().opener = Some(x);
+        a.set_favicon(y, Some("data:image/png;base64,AAAA".into()));
+        a.icons_sent();
         let tab = a.take(y).expect("y is there");
         assert_eq!((order(&a), a.active()), (vec![x, z], Some(z)), "the tab to its right is active now");
         assert!(a.take(y).is_none(), "gone");
         assert!(b.adopt(tab));
         let moved = b.get(y).expect("same id");
         assert_eq!((moved.title.as_str(), moved.zoom, b.active()), ("Why", 150, Some(y)));
+        assert_eq!(moved.opener, None, "the tab that opened it stayed behind");
+        assert!(b.render_json().contains("data:image/png;base64,AAAA"), "the new strip is sent the icon too");
     }
 
     #[test]

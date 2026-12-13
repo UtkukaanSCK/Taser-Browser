@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 918;
+const EXPECTED_CHECKS: u32 = 921;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 448;
+const FINAL_STEP: u32 = 449;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -87,7 +87,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
-    Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 58 },
+    Suite { name: "windows", first: 422, last: 449, needs_overlay: false, checks: 61 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -764,11 +764,12 @@ const DELAYS: &[u64] = &[
     300, // 441 check the menu offers the move and a mute (gate: the menu is up); a forged tab number, then the tab itself
     600, // 442 check the tab moved with its page, its pin and its events (gate: two windows, the new one ready); its tab menu there
     300, // 443 check no move item for a window's only tab (gate: the scripts of step 442 are answered); mute through the menu
-    300, // 444 check the mute and that the menu closed (gate: the tab is muted); F11 in the new window
-    300, // 445 check Esc is the moved tab's (gate: the new window is fullscreen); the new window closes
-    300, // 446 open the main menu as the strip's button does
-    300, // 447 Esc closes it; the keyboard is on the button (gate: the menu is up)
-    900, // 448 close one tab; last tab close quits
+    300, // 444 check the mute and that the menu closed (gate: the tab is muted); open its tab menu again
+    300, // 445 check the menu now says "Unmute tab" and the new strip lists the tab (gate: its tab menu is up); F11 in the new window
+    300, // 446 check Esc is the moved tab's (gate: the new window is fullscreen); the new window closes
+    300, // 447 open the main menu as the strip's button does
+    300, // 448 Esc closes it; the keyboard is on the button (gate: the menu is up)
+    900, // 449 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11134,7 +11135,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        448 => {
+        449 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11145,7 +11146,7 @@ fn run(app: &mut App, n: u32) {
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
-        422..=447 => windows_step(app, n),
+        422..=448 => windows_step(app, n),
         _ => {}
     }
 }
@@ -12488,7 +12489,7 @@ fn windows_gate(n: u32) -> Option<Gate> {
         }),
         442 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
         // The new window's tab menu is up, and the scripts of step 442 are answered.
-        443 => Gate::app(|app| {
+        443 | 445 => Gate::app(|app| {
             answered()
                 && app
                     .wins
@@ -12499,8 +12500,8 @@ fn windows_gate(n: u32) -> Option<Gate> {
             let tab = recall("win-move-tab") as TabId;
             answered() && app.wins.get(newest_window(app)).and_then(|w| w.tabs.get(tab)).is_some_and(|t| t.muted)
         }),
-        445 => Gate::app(|app| fullscreen_of(app, newest_window(app))),
-        447 => Gate::app(|app| {
+        446 => Gate::app(|app| fullscreen_of(app, newest_window(app))),
+        448 => Gate::app(|app| {
             app.wins
                 .get(WinId::FIRST)
                 .is_some_and(|w| w.overlay.mode == Mode::Menu && w.overlay.view().is_some_and(visible))
@@ -13053,6 +13054,23 @@ fn windows_step(app: &mut App, n: u32) {
                 "document.getElementById('t-window').hidden",
                 |r| check("windows-the-only-tab-has-no-move-item", r == "true", &r),
             );
+            // A real tab of the first window, named from this window's strip, is
+            // refused as a forged number is: nothing is asked for or muted, and
+            // the menu stays up for its own tab.
+            let other = app.wins.get(WinId::FIRST).and_then(|w| w.tabs.nth(0)).unwrap_or(0);
+            for text in [format!("tab-window:{other}"), format!("mute:{other}")] {
+                if let Some(cmd) = UiCommand::parse(&text) {
+                    app.handle(UserEvent::Ui(new, cmd));
+                }
+            }
+            check(
+                "windows-a-tab-of-another-window-is-refused-from-this-strip",
+                app.win().overlay.mode == Mode::TabMenu
+                    && app.take_new_window().is_none()
+                    && app.window_of_tab(other) == Some(WinId::FIRST)
+                    && app.wins.get(WinId::FIRST).and_then(|w| w.tabs.get(other)).is_some_and(|t| !t.muted),
+                "the other window's tab was moved or muted, or the menu closed",
+            );
             if let Some(cmd) = UiCommand::parse(&format!("mute:{tab}")) {
                 app.handle(UserEvent::Ui(new, cmd));
             }
@@ -13066,11 +13084,34 @@ fn windows_step(app: &mut App, n: u32) {
                     && app.wins.get(new).is_some_and(|w| w.overlay.mode == Mode::Hidden),
                 "not muted, or the menu is still up",
             );
-            // F11 in the new window: Esc is its tab's, not the first window's.
+            // Its menu again: the item now offers to undo the mute.
             app.wins.select(new);
-            crate::page_tools::on_key(app, PageKey::ToggleFullscreen);
+            if let Some(cmd) = UiCommand::parse(&format!("tab-menu:{tab}:120")) {
+                app.handle(UserEvent::Ui(new, cmd));
+            }
         }
         445 => {
+            let tab = recall("win-move-tab") as TabId;
+            let new = newest_window(app);
+            app.wins.select(new);
+            overlay_eval(
+                app,
+                "windows-the-menu-of-a-muted-tab-offers-unmute",
+                "document.getElementById('t-mute').textContent",
+                |r| check("windows-the-menu-of-a-muted-tab-offers-unmute", r == "Unmute tab", &r),
+            );
+            // The new window's own strip lists the tab it was given.
+            ui_eval(
+                app,
+                "windows-the-new-strip-lists-the-moved-tab",
+                &format!("document.querySelectorAll('[data-id=\"{tab}\"]').length"),
+                |r| check("windows-the-new-strip-lists-the-moved-tab", r == "1", &r),
+            );
+            crate::overlay::close(app);
+            // F11 in the new window: Esc is its tab's, not the first window's.
+            crate::page_tools::on_key(app, PageKey::ToggleFullscreen);
+        }
+        446 => {
             let tab = recall("win-move-tab") as TabId;
             let new = newest_window(app);
             check(
@@ -13086,7 +13127,7 @@ fn windows_step(app: &mut App, n: u32) {
             app.wins.select(WinId::FIRST);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
-        446 => {
+        447 => {
             // Esc closing a page that a strip button opened gives the keyboard
             // back to that button: the ⋮ button, as the strip sends it.
             app.wins.select(WinId::FIRST);
@@ -13095,7 +13136,7 @@ fn windows_step(app: &mut App, n: u32) {
                 app.handle(UserEvent::Ui(WinId::FIRST, cmd));
             }
         }
-        447 => {
+        448 => {
             app.wins.select(WinId::FIRST);
             if let Some(cmd) = UiCommand::parse("ov-esc") {
                 app.handle(UserEvent::Ui(WinId::FIRST, cmd));

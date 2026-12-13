@@ -1,6 +1,6 @@
-//! The browser: one UI webview and one content webview per tab in a window
-//! (one window for now, see `win`). All state lives here; webviews only send
-//! events in and get state pushed out.
+//! The browser: a UI webview and one content webview per tab in each window
+//! (the windows and what is one window's own are in `win`). All state lives
+//! here; webviews only send events in and get state pushed out.
 
 use crate::commands::{Shortcut, TopEdge, UiCommand};
 use crate::i18n;
@@ -388,11 +388,17 @@ impl App {
         }
     }
 
+    /// Whether one more window may be asked for: fewer than `MAX_WINDOWS`,
+    /// counting those asked for already.
+    pub fn can_open_window(&self) -> bool {
+        self.wins.len() + self.new_windows.len() < MAX_WINDOWS
+    }
+
     /// Asks for a new window, to be made after this event (see `NewWindow`).
     /// False when there are as many as `MAX_WINDOWS`, counting those asked
     /// for.
     pub fn request_window(&mut self, new: NewWindow) -> bool {
-        if self.wins.len() + self.new_windows.len() >= MAX_WINDOWS {
+        if !self.can_open_window() {
             return false;
         }
         self.new_windows.push(new);
@@ -531,23 +537,47 @@ impl App {
     }
 
     /// `move_tab` when the webview cannot be reparented: a new tab at the
-    /// same address, pinned state and zoom in `to`, and the old one closed
-    /// (not remembered: it did not go away). The page starts again, so what
-    /// was in it (scroll position, typed text, Back and Forward, playing
-    /// media) is lost, and the tab has a new id.
+    /// same address, pinned state, zoom and mute in `to`, and then the old one
+    /// closed (not remembered: it did not go away). The new tab comes first,
+    /// so a tab that cannot be made leaves the old one where it was. The page
+    /// starts again, so what was in it (scroll position, typed text, Back and
+    /// Forward, playing media) is lost, and the tab has a new id. Its first
+    /// load is not a new visit to the history: the user visited it before.
     fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
-        let Some((url, pinned, zoom)) = self.win().tabs.get(tab).map(|t| (t.url.clone(), t.pinned(), t.zoom)) else {
+        let from = self.wins.current_id();
+        let Some((url, pinned, zoom, muted)) =
+            self.win().tabs.get(tab).map(|t| (t.url.clone(), t.pinned(), t.zoom, t.muted))
+        else {
             return false;
         };
-        self.close_tab(tab, false);
         self.wins.select(to);
-        let Ok(id) = self.open_tab(&url, Placement::End, true) else { return false };
+        let id = match self.open_tab(&url, Placement::End, true) {
+            Ok(id) => id,
+            Err(e) => {
+                log!("tab {tab} stays in its window: no new tab in the other ({e})");
+                self.wins.select(from);
+                return false;
+            }
+        };
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.user_nav_next = false;
+        }
         if pinned {
             self.win_mut().tabs.set_pinned(id, true);
         }
         if zoom != 100 {
             page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
         }
+        if muted
+            && self.view(id).is_some_and(|v| native::set_muted(v, true))
+            && let Some(t) = self.win_mut().tabs.get_mut(id)
+        {
+            t.muted = true;
+        }
+        // Only now does the old tab go.
+        self.wins.select(from);
+        self.close_tab(tab, false);
+        self.wins.select(to);
         self.persist.changed();
         true
     }

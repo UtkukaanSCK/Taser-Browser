@@ -243,8 +243,10 @@ pub struct Overlay {
     /// The tab whose context menu is up (`Mode::TabMenu`).
     pub menu_tab: Option<crate::tabs::TabId>,
     /// The strip button that opened the page up, if one did: Esc gives the
-    /// keyboard back to it (`OverlayCmd::Esc`). Kept while a menu item hands the
-    /// page over to another, and dropped when the overlay closes.
+    /// keyboard back to it (`OverlayCmd::Esc`). Dropped when the overlay closes
+    /// and when a menu item hands the page over to another (⋮ > History): that
+    /// page was not opened by the button, so Esc there puts the keyboard where
+    /// a tab switch would.
     pub opener: Option<Opener>,
     /// Result of the last ClearBrowsingData.
     #[cfg(feature = "selftest")]
@@ -514,6 +516,7 @@ pub(crate) fn hand_over(app: &mut App) {
     // keyboard in the address input, so the next page must take it.
     let was_up = app.win().overlay.mode.owns_keyboard() && app.win().overlay.view.is_some();
     reset(app, false);
+    app.win_mut().overlay.opener = None;
     // (`|=`: a second hand-over of the same page, now Hidden, keeps the first.)
     app.win_mut().overlay.handed |= was_up;
 }

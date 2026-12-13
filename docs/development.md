@@ -299,7 +299,7 @@ sum of the `checks`, which a unit test keeps.
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
 | `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
 | `downloads` | 417-421 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs | 17 | not measured |
-| `windows` | 422-448 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu, fullscreen following the tab; Esc returning the keyboard to the menu button; then the last tab closes | 58 | not measured |
+| `windows` | 422-449 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu and its Unmute after, a tab of the other window refused from this strip, the new strip listing the tab, fullscreen following the tab; Esc returning the keyboard to the menu button; then the last tab closes | 61 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -362,7 +362,7 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 448 (it closes the last tab and
+A new step goes in front of the finale, step 449 (it closes the last tab and
 ends a full run), so it joins the last suite, `windows`: see the
 `xb-selftest` skill for what to update. `windows` leaves the second tab the
 finale closes (a new tab opened in the first window at its end), so a step
@@ -876,7 +876,7 @@ language is a table, a `Language` variant and its cases in
 | `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
 | `src/commands.rs` | closed IPC command and shortcut sets |
-| `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu |
+| `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu (with "Move to new window", which asks for the window; `App::move_tab` and `native::reparent` do the move) |
 | `src/page_tools.rs` | page zoom (keys, indicator) and fullscreen (F11, the page's own) |
 | `src/native/mod.rs` | WebView2 features wry does not expose (keys, crashes, window) |
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, popups |

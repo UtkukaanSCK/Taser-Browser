@@ -201,13 +201,16 @@ fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> wry::Rect
 }
 
 /// What the tab context menu draws (`xbm.tab`): whether the tab is pinned or
-/// muted (the wording of two items), and whether "Move to new window" is
-/// offered (not for a window's only tab).
+/// muted (the wording of an item), whether "Mute tab" is offered (not for a
+/// tab that has no page yet: a restored one nobody has shown), and whether
+/// "Move to new window" is offered (not for a window's only tab, nor at
+/// `MAX_WINDOWS` windows).
 #[derive(serde::Serialize)]
 struct MenuView {
     id: TabId,
     pinned: bool,
     muted: bool,
+    mutable: bool,
     movable: bool,
 }
 
@@ -217,15 +220,17 @@ struct MenuView {
 /// again, so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, x: u16) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
-    let movable = app.win().tabs.len() > 1;
+    let mutable = app.view(id).is_some();
+    let movable = app.win().tabs.len() > 1 && app.can_open_window();
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app, None);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let rows = 2 + usize::from(movable) + usize::from(!pinned);
+    let rows = 1 + usize::from(mutable) + usize::from(movable) + usize::from(!pinned);
     let bounds = menu_rect(overlay::win_size(app), f64::from(x), rows);
-    let json = serde_json::to_string(&MenuView { id, pinned, muted, movable }).unwrap_or_else(|_| "null".into());
+    let json =
+        serde_json::to_string(&MenuView { id, pinned, muted, mutable, movable }).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_tab = Some(id);
     overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
 }
@@ -302,8 +307,10 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             overlay::close(app);
             // Refused: the window's only tab. The window itself is made after this
             // event, and the tab moves into it there.
-            if app.win().tabs.len() > 1 {
-                app.request_window(NewWindow { saved: None, tab: Some(id) });
+            // (The menu offers it only below `MAX_WINDOWS` windows; a forged
+            // command at the limit is refused here, and logged as Ctrl+N is.)
+            if app.win().tabs.len() > 1 && !app.request_window(NewWindow { saved: None, tab: Some(id) }) {
+                log!("no new window for the tab: {} are open", crate::win::MAX_WINDOWS);
             }
             app.focus_after_switch();
         }
