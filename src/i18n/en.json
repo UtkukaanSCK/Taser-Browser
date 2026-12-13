@@ -141,6 +141,7 @@
   "downloads.say.failed": "{name} could not be downloaded.",
   "downloads.say.open-failed": "{name} could not be opened.",
   "downloads.say.folder-failed": "{name} could not be shown in its folder.",
+  "downloads.say.retry-failed": "{name} could not be tried again.",
 
   "bookmarks.title": "Bookmarks",
   "bookmarks.name": "Bookmark name",
