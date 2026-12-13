@@ -82,6 +82,9 @@ pub struct Win {
     pub tabs: Tabs,
     /// The window's last normal rect and maximized state (see `session`).
     pub placement: WindowState,
+    /// A private window (#29): its tabs live in the in-memory `XbPrivate`
+    /// profile and are never saved, recorded or reopened (see `private`).
+    pub private: bool,
     /// F11 / page fullscreen (see `page_tools`).
     pub fullscreen: Fullscreen,
     /// The site information panel (see `site_info`).
@@ -119,6 +122,7 @@ impl Win {
             popup: Popup::default(),
             tabs: Tabs::new(),
             placement: WindowState::default(),
+            private: false,
             fullscreen: Fullscreen::default(),
             site: SiteInfo::default(),
             ext_strip: ExtStrip::default(),
@@ -249,6 +253,11 @@ impl<W> Windows<W> {
         self.focus.first().copied().unwrap_or(self.current)
     }
 
+    /// The window focused last that `is` accepts, if any.
+    pub fn focused_where(&self, is: impl Fn(&W) -> bool) -> Option<WinId> {
+        self.focus.iter().copied().find(|id| self.get(*id).is_some_and(&is))
+    }
+
     /// Window `id` has the focus now. Nothing happens for one that is gone.
     /// True when it was not the window focused last, so the order changed.
     pub fn focus(&mut self, id: WinId) -> bool {
@@ -313,6 +322,18 @@ mod tests {
         assert_eq!(*w.current(), "a");
         assert_eq!(w.find(|w| *w == "z"), None);
         assert_eq!(w.get(WinId(9)), None);
+    }
+
+    #[test]
+    fn the_window_focused_last_that_fits_is_found() {
+        let mut w = two();
+        let b = w.find(|w| *w == "b").expect("b is there");
+        assert_eq!(w.focused(), b, "a window that was made counts as focused");
+        assert_eq!(w.focused_where(|w| *w == "a"), Some(WinId::FIRST));
+        assert_eq!(w.focused_where(|_| true), Some(b));
+        assert_eq!(w.focused_where(|_| false), None);
+        w.focus(WinId::FIRST);
+        assert_eq!(w.focused_where(|_| true), Some(WinId::FIRST));
     }
 
     #[test]

@@ -221,7 +221,9 @@ struct MenuView {
 fn open_menu(app: &mut App, id: TabId, x: u16) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
     let mutable = app.view(id).is_some();
-    let movable = app.win().tabs.len() > 1 && app.can_open_window();
+    // (A private tab is not moved out: the new window would be a normal one, and
+    // a page does not change profile, #29.)
+    let movable = app.win().tabs.len() > 1 && app.can_open_window() && !app.win().private;
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app, None);
     if app.win().fullscreen.on() {
@@ -305,11 +307,14 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             }
             app.win_mut().overlay.menu_tab = None;
             overlay::close(app);
+            if app.win().private {
+                return app.focus_after_switch();
+            }
             // Refused: the window's only tab. The window itself is made after this
             // event, and the tab moves into it there.
             // (The menu offers it only below `MAX_WINDOWS` windows; a forged
             // command at the limit is refused here, and logged as Ctrl+N is.)
-            if app.win().tabs.len() > 1 && !app.request_window(NewWindow { saved: None, tab: Some(id) }) {
+            if app.win().tabs.len() > 1 && !app.request_window(NewWindow { tab: Some(id), ..NewWindow::default() }) {
                 log!("no new window for the tab: {} are open", crate::win::MAX_WINDOWS);
             }
             app.focus_after_switch();

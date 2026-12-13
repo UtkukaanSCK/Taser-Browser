@@ -388,15 +388,16 @@ impl Persist {
 /// focused last first (its tabs are the file's own `tabs`), then the others
 /// in the order they were made. A window with only blank tabs has nothing
 /// to save and is left out (the first, as an empty `tabs`). At most
-/// `MAX_TABS` tabs and `MAX_WINDOWS` windows.
+/// `MAX_TABS` tabs and `MAX_WINDOWS` windows. A private window is not part of
+/// it, whichever it is: nothing of it comes back after a restart (#29).
 pub fn capture_all(app: &App) -> Session {
     let mut s = Session::default();
     let mut room = MAX_TABS;
     let mut first = true;
-    let focused = app.wins.focused();
-    let order = std::iter::once(focused).chain(app.wins.ids().into_iter().filter(|id| *id != focused));
+    let focused = app.wins.focused_where(|w| !w.private);
+    let order = focused.into_iter().chain(app.wins.ids().into_iter().filter(|id| Some(*id) != focused));
     for id in order {
-        let Some(w) = app.wins.get(id) else { continue };
+        let Some(w) = app.wins.get(id).filter(|w| !w.private) else { continue };
         let mut one = Session::capture(&w.tabs);
         if one.tabs.len() > room {
             one.tabs.truncate(room);
@@ -419,10 +420,13 @@ pub fn capture_all(app: &App) -> Session {
 /// tab was saved just before (`App::close_tab`) and stays saved.
 pub fn save(app: &mut App) {
     app.persist.due = None;
-    // The window focused last: its place also goes to `window.json`, for an
-    // older Taser, which opens one window.
-    let placement = app.wins.get(app.wins.focused()).map(|w| w.placement).unwrap_or_default();
-    let session = app.wins.iter().any(|(_, w)| !w.tabs.is_empty()).then(|| {
+    // The normal window focused last: its place also goes to `window.json`, for
+    // an older Taser, which opens one window. A private window is neither saved
+    // nor counted: with only private windows left (the last normal one was
+    // closed) the files stay as the last save left them.
+    let placement =
+        app.wins.focused_where(|w| !w.private).and_then(|id| app.wins.get(id)).map(|w| w.placement).unwrap_or_default();
+    let session = app.wins.iter().any(|(_, w)| !w.private && !w.tabs.is_empty()).then(|| {
         // Clearing history at quit forgets the open tabs too (`exit_clear`).
         if crate::exit_clear::forgets_tabs(&app.settings.value) { Session::default() } else { capture_all(app) }
     });

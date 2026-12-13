@@ -130,6 +130,9 @@ pub enum Shortcut {
     NewTab,
     /// Ctrl+N: another window (see `win`).
     NewWindow,
+    /// Ctrl+Shift+N and the menu's "New private window": a window whose
+    /// pages leave nothing behind (see `private`).
+    PrivateWindow,
     /// Ctrl+Shift+Q and the menu's "Exit": quits with every window open, so the
     /// next start brings them all back (closing windows one by one keeps only
     /// the last).
@@ -203,6 +206,7 @@ impl Shortcut {
         Some(match vk {
             T if ctrl_only && !m.shift => Self::NewTab,
             N if ctrl_only && !m.shift => Self::NewWindow,
+            N if ctrl_only && m.shift => Self::PrivateWindow,
             Q if ctrl_only && m.shift => Self::Quit,
             W if ctrl_only && !m.shift => Self::CloseTab,
             L if ctrl_only && !m.shift => Self::FocusAddress,
@@ -445,7 +449,7 @@ mod tests {
         use vk::*;
         assert_eq!(Shortcut::from_key(T, CTRL), Some(Shortcut::NewTab));
         assert_eq!(Shortcut::from_key(N, CTRL), Some(Shortcut::NewWindow));
-        assert_eq!(Shortcut::from_key(N, CTRL_SHIFT), None, "Ctrl+Shift+N is kept for the private window");
+        assert_eq!(Shortcut::from_key(N, CTRL_SHIFT), Some(Shortcut::PrivateWindow));
         assert_eq!(Shortcut::from_key(N, ALTGR), None, "AltGr+N is a character");
         assert_eq!(Shortcut::from_key(N, NONE), None, "plain N types a letter");
         assert_eq!(Shortcut::from_key(Q, CTRL_SHIFT), Some(Shortcut::Quit));
@@ -533,6 +537,7 @@ mod tests {
         assert!(!Shortcut::CloseTab.repeats());
         assert!(!Shortcut::NewTab.repeats());
         assert!(!Shortcut::NewWindow.repeats(), "a held Ctrl+N opens one window");
+        assert!(!Shortcut::PrivateWindow.repeats(), "a held Ctrl+Shift+N opens one window");
         assert!(!Shortcut::Quit.repeats());
         assert!(Shortcut::Tab(TabKey::MoveLeft).repeats());
         assert!(!Shortcut::Tab(TabKey::Reopen).repeats(), "a held Ctrl+Shift+T reopens one tab");

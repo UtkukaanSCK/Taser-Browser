@@ -2295,7 +2295,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         184 => Gate::app(|app| overlay_closed(app) && app.win().tabs.len() == 1 && idle(app)),
         // The menu is up, with the focus on its first item.
         185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
-        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "pin-tab")),
+        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-window")),
         187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "exit")),
         // The menu is closed and the page has the keys again.
         188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
@@ -12796,7 +12796,7 @@ fn windows_step(app: &mut App, n: u32) {
             );
             if let Some(o) = other {
                 remember("win-saved-width", i64::from(o.window.width));
-                app.request_window(crate::app::NewWindow { saved: Some(o.clone()), tab: None });
+                app.request_window(crate::app::NewWindow { saved: Some(o.clone()), ..Default::default() });
             }
         }
         433 => {
@@ -12869,7 +12869,7 @@ fn windows_step(app: &mut App, n: u32) {
             // one with its menu open.
             remember("win-first-tabs", tab_count(app, WinId::FIRST) as i64);
             for _ in 0..2 {
-                app.request_window(crate::app::NewWindow { saved: None, tab: None });
+                app.request_window(crate::app::NewWindow::default());
             }
         }
         435 => {
@@ -12922,7 +12922,7 @@ fn windows_step(app: &mut App, n: u32) {
         437 => {
             // Exit (Ctrl+Shift+Q, the menu) quits with every window open: a
             // second window for it to keep.
-            app.request_window(crate::app::NewWindow { saved: None, tab: None });
+            app.request_window(crate::app::NewWindow::default());
         }
         438 => {
             let second = newest_window(app);
@@ -13371,7 +13371,7 @@ fn download_list_step(app: &mut App, n: u32) {
             close_extra_tabs(app);
             // The list is the profile's: the downloads of the suites before are
             // in it, and the steps below count its rows.
-            app.downloads.clear_ended();
+            app.downloads.clear_ended(false);
             app.downloads.note = None;
             remember("dll-failed", i64::from(app.downloads.failed));
             let _ = std::fs::create_dir_all(dl_folder());
@@ -13594,7 +13594,7 @@ fn download_list_step(app: &mut App, n: u32) {
             // The two held rows go with their made-up tab; a failed one takes their
             // place, for "Try again" on an address that works.
             app.downloads.forget_view(MADE_UP_VIEW);
-            app.downloads.clear_ended();
+            app.downloads.clear_ended(false);
             let uri = format!("http://127.0.0.1:{}/xb-test.txt", recall("dll-port"));
             let lost = Detail { why: Some(Why::Network), ..Detail::default() };
             dl_told(app, 9200, uri, lost, 0);
@@ -13773,7 +13773,7 @@ fn download_list_step(app: &mut App, n: u32) {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             close_extra_tabs(app);
-            app.downloads.clear_ended();
+            app.downloads.clear_ended(false);
             // Tab numbers only grow: the five are the ones above this.
             remember("dll-base", app.win().tabs.ids().max().map_or(0, i64::from));
             let port = recall("dll-slow");
