@@ -14004,7 +14004,10 @@ fn private_gate(n: u32) -> Option<Gate> {
         479 => Gate::app(|app| {
             answered() && private_window(app).is_some_and(|p| page_is_in(app, p, "/set?priv-marker", "Set"))
         }),
-        480 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/read?priv-marker", "cookie="))),
+        480 => Gate::app(|app| {
+            page_is_in(app, WinId::FIRST, "/read?first-window", "cookie=")
+                && private_window(app).is_some_and(|p| page_is_in(app, p, "/read?priv-marker", "cookie="))
+        }),
         481 => Gate::app(|app| {
             private_window(app)
                 .is_some_and(|p| tab_count(app, p) == 2 && page_is_in(app, p, "/read?priv-closed", "cookie="))
@@ -14048,6 +14051,9 @@ fn private_window_step(app: &mut App, n: u32) {
             let port = serve_cookie_page();
             check("private-test-server-started", port.is_some(), format!("{port:?}"));
             remember("priv-port", port.map_or(0, i64::from));
+            // A page in the first window, which the session file must keep (a window
+            // of blank tabs is not saved, and the suites before leave only blank ones).
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(private_url("/read?first-window"))));
             check(
                 "private-ctrl-shift-n-asks-for-a-private-window",
                 press(app, vk::N, CTRL_SHIFT) == Some(Shortcut::PrivateWindow),
@@ -14158,8 +14164,14 @@ fn private_window_step(app: &mut App, n: u32) {
             );
             check(
                 "private-the-normal-window-is-saved-as-before",
-                flushed && read.as_ref().is_some_and(|(_, s, _)| !s.tabs.is_empty()),
-                format!("flushed {flushed}, {:?}", read.as_ref().map(|(_, s, _)| s.tabs.len())),
+                flushed
+                    && read
+                        .as_ref()
+                        .is_some_and(|(_, s, _)| s.tabs.iter().any(|t| t.url.contains("/read?first-window"))),
+                format!(
+                    "flushed {flushed}, {:?}",
+                    read.as_ref().map(|(_, s, _)| s.tabs.iter().map(|t| &t.url).collect::<Vec<_>>())
+                ),
             );
             check(
                 "private-window-json-has-the-normal-windows-place",
