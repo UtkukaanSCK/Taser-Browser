@@ -768,7 +768,6 @@ impl App {
         }
         fresh(&mut self.win_mut().tabs, true);
         if private {
-            self.downloads.mark_private(u64::from(id));
             crate::settings::on_private_view_created(self, &view);
         }
         let setup = |view: &WebView| -> wry::Result<()> {
@@ -793,6 +792,11 @@ impl App {
         };
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
+        if private {
+            // What this webview downloads is private (a download event comes
+            // after this, on the event loop).
+            self.downloads.mark_private(u64::from(id));
+        }
         self.win_mut().views.push((id, view));
         // Profile-wide work that found no content webview at start. A private
         // window's pages are in no such profile, and have no extensions.
