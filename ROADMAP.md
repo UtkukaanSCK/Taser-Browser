@@ -172,6 +172,25 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [x] SAFETY comments and tests for `src/native/`.
 - [x] Multiple windows (to investigate).
 
+### Later: Taser on a Mac
+
+**Outcome:** Taser runs on a Mac and feels like a Mac app, and nothing changes for Windows users.
+
+**We will know when:**
+- A macOS job in CI builds and tests the shared code on every pull request.
+- Someone on a Mac has gone through a macOS manual checklist before the first macOS release, which is a beta.
+
+**Candidate work** (in this order; the plan and what each needs are in `docs/macos-design.md`). Only #82 starts now: the others wait until someone on the project can run Taser on a Mac.
+- [x] A macOS build on WKWebView (to investigate, #81).
+- [ ] Build on macOS and check it in CI (#82).
+- [ ] The safety floor on macOS (#85): blocks any macOS release.
+- [ ] An HTTPS client and package checks on macOS (#86).
+- [ ] A Mac window: traffic lights, dragging and the Dock (#83).
+- [ ] A menu bar and Cmd shortcuts (#84).
+- [ ] Page tools on macOS (#87).
+- [ ] One Taser per profile, an app bundle and a macOS release (#88).
+- [ ] Extensions on macOS (to investigate, #89).
+
 ## Not planned
 
 - A bundled Chromium or any engine other than the system WebView.
@@ -179,7 +198,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - Accounts or sync.
 - A built-in password manager.
 - DevTools in release builds: they would expose the UI webview's IPC.
-- macOS or Linux builds for now: the crate is Windows-only.
+- Linux builds for now: the crate is Windows-only, and only macOS was looked into (`docs/macos-design.md`).
 - A paid tier, sponsorship or donations.
 
 ## How this roadmap changes
