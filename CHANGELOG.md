@@ -72,6 +72,10 @@ version's section into its GitHub release.
   many operations it takes, and a failure that is resumed stops counting as
   failed. A running download that reports nothing for 30 seconds is shown as
   not running until bytes arrive again.
+- After a language change, the settings page that comes back no longer
+  sometimes stays empty. The overlay said it was ready before all its
+  scripts had run, so a page opened on a new overlay (as after a language
+  change) could be drawn before the script that draws it existed.
 
 ## [0.4.0] - 2026-12-09
 
