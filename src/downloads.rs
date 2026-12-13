@@ -97,6 +97,22 @@ pub struct Detail {
     pub why: Option<Why>,
 }
 
+/// A line for the page's status line: what happened, to which download, and
+/// the kind of window it may be told to (a private download's name is never
+/// drawn in a normal window).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Said {
+    pub code: &'static str,
+    pub name: String,
+    pub private: bool,
+}
+
+impl Said {
+    fn new(code: &'static str, row: &Row) -> Said {
+        Said { code, name: row.name.clone(), private: row.private }
+    }
+}
+
 /// Where one download stands in the counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Standing {
@@ -208,8 +224,10 @@ pub struct Downloads {
     /// a code the page has a text for, and the name of the download it is
     /// about. A download that finished or failed, or an "Open" or "Show in
     /// folder" the shell would not do. The last one told stays until the page
-    /// is opened again.
-    pub note: Option<(&'static str, String)>,
+    /// is opened again. It is told only to windows of the kind of the download
+    /// it is about: a private download's name is never drawn in a normal
+    /// window (#29).
+    pub note: Option<Said>,
     /// Tabs opened by "Retry" with the address they were opened on: closed
     /// when their download ends (`close_retry_tabs`).
     retry_tabs: Vec<(crate::tabs::TabId, String)>,
@@ -314,7 +332,7 @@ impl Downloads {
                         Shell::Open => "open-failed",
                         Shell::Folder => "folder-failed",
                     };
-                    self.note = Some((code, r.name.clone()));
+                    self.note = Some(Said::new(code, r));
                 }
             }
         }
@@ -441,11 +459,11 @@ impl Downloads {
             let why = r.why.take().unwrap_or(Why::Other);
             r.state = RowState::Failed(why);
             if why != Why::Cancelled {
-                self.note = Some(("failed", r.name.clone()));
+                self.note = Some(Said::new("failed", r));
             }
         }
         if let Some(code) = said {
-            self.note = Some((code, r.name.clone()));
+            self.note = Some(Said::new(code, r));
         }
     }
 
@@ -568,6 +586,14 @@ impl Downloads {
         self.started = self.started.saturating_sub(self.started_private);
         self.started_private = 0;
         self.private_views.clear();
+        self.clear_note(true);
+    }
+
+    /// Forgets what the status line said to windows of the kind.
+    pub fn clear_note(&mut self, private: bool) {
+        if self.note.as_ref().is_some_and(|n| n.private == private) {
+            self.note = None;
+        }
     }
 
     /// How many downloads of the kind began this session (what shows a
@@ -865,15 +891,18 @@ pub fn open(app: &mut App) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    app.downloads.note = None;
+    let private = app.win().private;
+    app.downloads.clear_note(private);
     render(app, false);
 }
 
 /// Draws the rows in this window's overlay. `keep`: an update of the page that
 /// is up (the keyboard stays where it is).
 fn render(app: &mut App, keep: bool) {
-    let note = app.downloads.note.as_ref().map(|(code, name)| Note { code, name });
-    let page = Page { rows: app.downloads.views(Instant::now(), app.win().private), note };
+    let private = app.win().private;
+    let note =
+        app.downloads.note.as_ref().filter(|n| n.private == private).map(|n| Note { code: n.code, name: &n.name });
+    let page = Page { rows: app.downloads.views(Instant::now(), private), note };
     let Ok(json) = serde_json::to_string(&page) else { return };
     let bounds = crate::overlay::panel_rect(crate::overlay::win_size(app));
     crate::overlay::show(app, Mode::Downloads, format!("xbd.show({json},{keep})"), bounds);
@@ -895,8 +924,8 @@ pub fn on_command(app: &mut App, cmd: DlCmd) {
     if app.win().overlay.mode != Mode::Downloads {
         return;
     }
-    app.downloads.note = None;
     let private = app.win().private;
+    app.downloads.clear_note(private);
     match cmd {
         DlCmd::Pause(id) => control(app, id, native::DownloadAction::Pause),
         DlCmd::Resume(id) => control(app, id, native::DownloadAction::Resume),
@@ -971,7 +1000,7 @@ fn retry(app: &mut App, id: u64) {
             // The row stays as it was, "failed", and the status line says why
             // nothing happened.
             log!("download {id}: the tab for \"Try again\" could not be made: {e}");
-            app.downloads.note = Some(("retry-failed", name));
+            app.downloads.note = Some(Said { code: "retry-failed", name, private });
         }
     }
 }
@@ -1840,7 +1869,7 @@ mod tests {
             "the name is read again at the end"
         );
         assert_eq!(r.path.as_deref(), Some(std::path::Path::new(r"C:\dl\a.bin")));
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("done"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("done"));
         assert!(d.take_dropped().contains(&1), "a completed operation is let go");
         assert_eq!(d.take_ended_views(), [VIEW]);
     }
@@ -1860,7 +1889,7 @@ mod tests {
         at(&mut d, 2, finished(1, false));
         assert_eq!(row_state(&d, 0), RowState::Failed(Why::Network));
         assert!(d.rows[0].can_resume);
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("failed"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("failed"));
         assert!(!d.take_dropped().contains(&1), "a stopped one stays, for a resume");
         let mut c = Downloads::default();
         ap(&mut c, start(1));
@@ -2091,9 +2120,9 @@ mod tests {
         ap(&mut d, Event::Shell { row: id, what: Shell::Open, ok: true });
         assert_eq!(d.note, None);
         ap(&mut d, Event::Shell { row: id, what: Shell::Open, ok: false });
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("open-failed"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("open-failed"));
         ap(&mut d, Event::Shell { row: id, what: Shell::Folder, ok: false });
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("folder-failed"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("folder-failed"));
         d.note = None;
         ap(&mut d, Event::Shell { row: 999, what: Shell::Open, ok: false });
         assert_eq!(d.note, None, "a row that is gone says nothing");
@@ -2176,5 +2205,34 @@ mod tests {
         // The next private window begins afresh: a view number is not private any more.
         ap(&mut d, start_on(3, PRIVATE_VIEW, "https://example.com/other.zip", false));
         assert!(!d.rows.last().is_some_and(|r| r.private));
+    }
+
+    #[test]
+    fn a_status_line_is_told_to_the_kind_of_window_it_is_about() {
+        let mut d = one_of_each();
+        ap(&mut d, finished(2, true));
+        let said = d.note.as_ref().expect("a private download finished");
+        assert_eq!((said.code, said.private), ("done", true));
+        d.clear_note(false);
+        assert!(d.note.is_some(), "a normal window opening the page leaves a private line alone");
+        ap(&mut d, finished(1, true));
+        let said = d.note.as_ref().expect("a normal download finished");
+        assert!(!said.private && said.name != "private.zip");
+        d.clear_note(true);
+        assert!(d.note.is_some(), "and a private window one of the normal list");
+        d.clear_note(false);
+        assert_eq!(d.note, None);
+    }
+
+    #[test]
+    fn the_last_private_window_closing_forgets_a_private_status_line() {
+        let mut d = one_of_each();
+        ap(&mut d, finished(2, true));
+        d.forget_view(PRIVATE_VIEW);
+        d.forget_private();
+        assert_eq!(d.note, None);
+        ap(&mut d, finished(1, true));
+        d.forget_private();
+        assert!(d.note.is_some(), "a normal line stays");
     }
 }

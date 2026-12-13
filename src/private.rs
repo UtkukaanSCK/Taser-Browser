@@ -14,7 +14,9 @@
 //!   closing ends the private session. The strip and the overlay stay in the
 //!   UI's profile (`ui::UI_PROFILE`): they hold no page of the user's.
 //! - **Taser's files.** No history record (`App::on_page`), no entry on the
-//!   closed-tabs stack (Ctrl+Shift+T), and the window is left out of
+//!   closed-tabs stack (Ctrl+Shift+T does nothing in a private window), and
+//!   "Clear browsing data" is not offered there (it is the normal profile's);
+//!   the window is left out of
 //!   `session.json` and `window.json` (`session`). A bookmark added there is
 //!   the user's own choice and is kept (`bookmarks.json`).
 //! - **Other windows.** `App::content_view`, which stands for the default

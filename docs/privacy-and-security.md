@@ -170,12 +170,17 @@ What it does and does not do, so the name is not taken for more:
 - Its tabs run in WebView2's InPrivate mode, in a profile of their own
   (`XbPrivate`), apart from the one the normal windows use. Cookies, site data,
   the cache and WebView2's own history are in memory, shared by every private
-  window, and deleted when the last private window closes. Taser asks WebView2
+  window, and discarded when the last private window closes: the CI self-test
+  check `private-a-new-private-window-starts-without-the-old-cookies` (passed in
+  CI) sets a cookie in a private window, closes the last one, opens another and
+  finds the cookie gone. Taser asks WebView2
   for that mode and reads back that it got it before a private tab loads
   anything; on a runtime that cannot give it, the tab is not made.
 - Taser's own files hold nothing of it: no `history.jsonl` record, no entry in
   `session.json` or `window.json`, and a closed private tab is not remembered
-  for Ctrl+Shift+T. The window's place is not saved either.
+  for Ctrl+Shift+T, which does nothing in a private window (the list is the
+  normal windows's). "Clear browsing data" is not offered there either: it
+  clears the normal profile. The window's place is not saved either.
 - No extensions run there (they live in the normal profile), so a private page
   meets no extension's code, and there is no Web Store install from it.
 - Autofill and password saving are off.
@@ -187,7 +192,7 @@ What it does and does not do, so the name is not taken for more:
 
 | What | In a private window |
 | --- | --- |
-| Browsing data: cookies, storage, IndexedDB, cache, WebView2's history | memory only; none of it on disk after exit (probe, 2026-12-09: the same page's marker was found in the normal profile's files and in none of the private one's) |
+| Browsing data: cookies, storage, IndexedDB, cache, WebView2's history | held in memory and discarded with the last private window (the check above). That none of it is written to the profile's folder is not verified here: the 2026-12-09 probe in [v0.5-design.md](v0.5-design.md) saw no marker in the private profile's files, and the manual checklist repeats it |
 | The profile's folder `EBWebView\WV2Profile_xbprivate\` | created: databases with no data rows and preferences, about 0.9 MB. It stays after the window closes. |
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
 | Bookmarks | a bookmark you add is kept in `bookmarks.json`: adding one is your choice |
@@ -207,9 +212,9 @@ the normal history.
   extensions you installed in normal windows do not run there but are not
   removed).
 - The private profile is not deleted when the private window closes, only its
-  data: WebView2 discards the data when the profile's last webview closes, as
-  the 2026-12-09 probe saw (run 5), and the profile's folder, with its empty
-  databases, stays.
+  data: WebView2 discards the data when the profile's last webview closes (the
+  cookie check above), and the profile's folder, with its empty databases,
+  stays.
 - Programs, installers and scripts you download still open WebView2's own
   download window (see "Downloads" in [features.md](features.md)); that
   window lists the downloads of the profile it hangs on, and what WebView2
@@ -222,7 +227,9 @@ the normal history.
   first (below).
 
 **Not verified** (see [v0.5-design.md](v0.5-design.md), "A private window whose
-profile is never written"): crash dumps after a private renderer crashes; the
+profile is never written"): that no private page content is written to the
+private profile's folder or anywhere else on disk (the searches of the
+manual checklist were not done on a real profile); crash dumps after a private renderer crashes; the
 GPU and shader caches after a private page uses WebGL; an extension's
 `chrome.storage` in an InPrivate profile; what WebView2's download list keeps
 for a private profile. [v0.5-manual-checklist.md](v0.5-manual-checklist.md)

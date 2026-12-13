@@ -11,8 +11,9 @@ version's section into its GitHub release.
   window marked "Private" in its strip, in its caption and on its new tab page.
   Its pages are kept in memory only: they are not added to your history, the
   window is not saved for the next start, closing a private tab does not put it
-  on the Ctrl+Shift+T list, and its cookies and site data are deleted when the
-  last private window closes. Links and pop-ups open as private tabs in it.
+  on the Ctrl+Shift+T list (the key does nothing there), and its cookies and
+  site data are deleted when the last private window closes. "Clear browsing
+  data" is not offered there (it clears the normal profile). Links and pop-ups open as private tabs in it.
   It has no extensions (no Web Store install, button or popup), and a tab does
   not move between a private and a normal window. Downloads and bookmarks you
   add are kept: the file goes to the download folder as always, and a

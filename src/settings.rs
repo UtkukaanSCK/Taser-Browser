@@ -673,7 +673,11 @@ fn apply_autofill(app: &App) {
     for (_, w) in app.wins.iter() {
         for (_, v) in &w.views {
             // A private window's pages never offer to fill in or save anything.
-            let _ = crate::native::apply_content_settings(v, app.settings.value.autofill && !w.private);
+            if let Err(e) = crate::native::apply_content_settings(v, app.settings.value.autofill && !w.private) {
+                // A private view was made with it off (`App::create_view`), so a
+                // failure here leaves it as it was.
+                log!("the autofill setting was not applied to a view: {e:?}");
+            }
         }
     }
 }
@@ -770,6 +774,8 @@ struct View<'a> {
     default_folder: &'a str,
     /// A short code for the page to word (never text from here).
     status: &'a str,
+    /// A private window's page has no "Clear browsing data".
+    private: bool,
 }
 
 fn render(app: &mut App, keep: bool, status: &str) {
@@ -794,6 +800,7 @@ fn render(app: &mut App, keep: bool, status: &str) {
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         status,
+        private: app.win().private,
     };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let bounds = overlay::panel_rect(overlay::win_size(app));

@@ -780,7 +780,15 @@ impl App {
                 native::attach_content_events(view, id, &self.proxy)?;
                 native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
                 native::attach_downloads(view, u64::from(id), &self.proxy)?;
-                let _ = native::apply_content_settings(view, self.settings.value.autofill && !private);
+                // A private tab that could not have autofill and password saving
+                // switched off is not made (it would offer to keep what it is
+                // shown); a normal tab still works, and the failure is logged.
+                if let Err(e) = native::apply_content_settings(view, self.settings.value.autofill && !private) {
+                    if private {
+                        return Err(e.into());
+                    }
+                    log!("tab {id}: the autofill setting was not applied: {e}");
+                }
                 // Global Privacy Control: a tab without it still works.
                 if let Err(e) =
                     native::attach_privacy(view, id).and_then(|()| native::apply_gpc(view, id, self.settings.value.gpc))

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1000;
+const EXPECTED_CHECKS: u32 = 1007;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 493;
+const FINAL_STEP: u32 = 495;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -89,7 +89,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
-    Suite { name: "private-window", first: 476, last: 493, needs_overlay: false, checks: 42 },
+    Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 49 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -814,8 +814,10 @@ const DELAYS: &[u64] = &[
     600, // 489 check the page; the normal downloads page (gate: the private page is up)
     900, // 490 check the other page; close the private window; ask for a new one (gate: both pages are up)
     900, // 491 open the cookie page in it (gate: two windows, the new one ready)
-    900, // 492 check the cookie is gone; close it; two tabs (gate: the page is loaded)
-    900, // 493 close one tab; last tab close quits
+    900, // 492 check the history page has no clear button, the cookie is gone; the settings page (gate: the page is loaded, the history page is up)
+    600, // 493 check the settings page has no clear row (gate: the settings page is up)
+    900, // 494 close the private window; two tabs (gate: the answers are in)
+    900, // 495 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11187,7 +11189,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        493 => {
+        495 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11200,7 +11202,7 @@ fn run(app: &mut App, n: u32) {
         }
         422..=448 => windows_step(app, n),
         449..=475 => download_list_step(app, n),
-        476..=492 => private_window_step(app, n),
+        476..=494 => private_window_step(app, n),
         _ => {}
     }
 }
@@ -13345,9 +13347,7 @@ fn download_list_gate(n: u32) -> Option<Gate> {
         // Both asks of the shell were heard (one on each thread).
         465 => Gate::app(|_| crate::native::SHELL_LOG.lock().is_ok_and(|log| log.len() == 2)),
         // The shell could not open what is gone, and the page said so.
-        466 => {
-            Gate::app(|app| answered() && app.downloads.note.as_ref().is_some_and(|(code, _)| *code == "open-failed"))
-        }
+        466 => Gate::app(|app| answered() && app.downloads.note.as_ref().is_some_and(|n| n.code == "open-failed")),
         467 => Gate::app(|app| answered() && app.downloads.row(recall("dll-done") as u64).is_none()),
         // The program's download began, and WebView2 opened its flyout for it.
         468 => Gate::app(|app| dl_row(app, "xb-prog.exe").is_some() && flyout_open(app)),
@@ -13985,6 +13985,9 @@ const PRIVATE_BADGE_JS: &str = "(() => { const b = document.getElementById('priv
 const PRIVATE_NEWTAB_JS: &str = "(() => { const n = document.getElementById('xb-note'), s = document.getElementById('xb-sites'); \
     return (n && !n.hidden ? 'shown' : 'hidden') + ';' + (n ? n.textContent : '') + ';' + (s && !s.hidden ? 'sites' : 'nosites'); })()";
 
+/// The downloads page's status line.
+const DL_STATUS_JS: &str = "document.getElementById('d-status').textContent";
+
 /// The rows the downloads page draws.
 fn dl_rows(r: &str) -> usize {
     r.split(';').filter(|s| !s.is_empty()).count()
@@ -14029,7 +14032,12 @@ fn private_gate(n: u32) -> Option<Gate> {
                 && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Downloads))
         }),
         491 => Gate::app(|app| answered() && app.wins.len() == 2 && private_ready(app)),
-        492 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/read?priv-again", "cookie="))),
+        492 => Gate::app(|app| {
+            private_window(app)
+                .is_some_and(|p| page_is_in(app, p, "/read?priv-again", "cookie=") && overlay_of(app, p, Mode::History))
+        }),
+        493 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Settings))),
+        494 => Gate::app(|_| answered()),
         _ => return None,
     })
 }
@@ -14196,6 +14204,23 @@ fn private_window_step(app: &mut App, n: u32) {
                     && !app.closed.newest().is_some_and(|u| u.contains("priv-")),
                 format!("{} remembered, newest {:?}", app.closed.len(), app.closed.newest()),
             );
+            // Ctrl+Shift+T is the normal windows's: here it does nothing (a page the
+            // others closed is not reopened in private).
+            app.wins.select(p);
+            let (here_tabs, first_tabs, stack) = (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());
+            app.closed.push("https://example.com/closed-in-a-normal-window", 0);
+            press(app, vk::T, CTRL_SHIFT);
+            let (here_after, first_after, stack_after) =
+                (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());
+            app.closed.pop();
+            check(
+                "private-ctrl-shift-t-does-nothing-in-a-private-window",
+                here_after == here_tabs && first_after == first_tabs && stack_after == stack + 1,
+                format!(
+                    "{here_tabs}->{here_after} tabs, {first_tabs}->{first_after} in the first, stack {stack}->{stack_after}"
+                ),
+            );
+            app.wins.select(WinId::FIRST);
             remember("priv-first-tabs", tab_count(app, WinId::FIRST) as i64);
             // What a page's window.open and a Ctrl+click raise.
             if let Some(opener) = app.wins.get(p).and_then(|w| w.tabs.active()) {
@@ -14268,6 +14293,16 @@ fn private_window_step(app: &mut App, n: u32) {
                 "private-an-extension-popup-is-refused",
                 crate::popup::extension(app).is_none() && crate::popup::view(app).is_none(),
                 format!("{:?}", crate::popup::extension(app)),
+            );
+            // A forged "Clear browsing data" (the normal profile's): not obeyed.
+            let entries = app.history.list("").1;
+            app.win_mut().overlay.mode = Mode::History;
+            app.handle(UserEvent::Ui(p, UiCommand::Overlay(crate::overlay::OverlayCmd::ClearData)));
+            crate::overlay::close(app);
+            check(
+                "private-a-forged-clear-browsing-data-is-refused",
+                entries > 0 && app.history.list("").1 == entries,
+                format!("{entries} entries before, {} after", app.history.list("").1),
             );
             // The profile has the browser's own extensions and none of Taser's.
             let name = "private-profile-has-none-of-the-extensions";
@@ -14356,6 +14391,12 @@ fn private_window_step(app: &mut App, n: u32) {
                     && i64::from(app.downloads.started_in(false)) == recall("priv-dl-started"),
                 format!("{} private, {} normal", app.downloads.started_in(true), app.downloads.started_in(false)),
             );
+            // Its status line ("downloaded") is for private windows only.
+            check(
+                "private-the-status-line-of-a-private-download-is-private",
+                app.downloads.note.as_ref().is_some_and(|n| n.private && n.code == "done"),
+                format!("{:?}", app.downloads.note),
+            );
             app.wins.select(p);
             crate::downloads::open(app);
         }
@@ -14370,6 +14411,15 @@ fn private_window_step(app: &mut App, n: u32) {
         }
         490 => {
             let Some(p) = p else { return };
+            // Opening the normal page leaves the private line alone, and does not draw it.
+            check(
+                "private-opening-a-normal-downloads-page-keeps-the-private-status-line",
+                app.downloads.note.as_ref().is_some_and(|n| n.private),
+                format!("{:?}", app.downloads.note),
+            );
+            overlay_eval(app, "private-a-normal-downloads-page-does-not-tell-of-it", DL_STATUS_JS, |r| {
+                check("private-a-normal-downloads-page-does-not-tell-of-it", !r.contains("xb-test"), &r);
+            });
             overlay_eval(app, "private-a-normal-downloads-page-does-not-list-it", DL_PAGE_JS, |r| {
                 check(
                     "private-a-normal-downloads-page-does-not-list-it",
@@ -14386,7 +14436,8 @@ fn private_window_step(app: &mut App, n: u32) {
                     && app.downloads.started_in(true) == 0
                     && app.private_view().is_none()
                     && app.downloads.views(now, false).len() as i64 == recall("priv-dl-normal")
-                    && app.downloads.rows().iter().all(|r| !r.state.live() || !r.private),
+                    && app.downloads.rows().iter().all(|r| !r.state.live() || !r.private)
+                    && app.downloads.note.is_none(),
                 format!("{} private rows", app.downloads.views(now, true).len()),
             );
             check(
@@ -14401,9 +14452,21 @@ fn private_window_step(app: &mut App, n: u32) {
             let Some(p) = p else { return };
             crate::overlay::close(app);
             app.handle(UserEvent::Ui(p, UiCommand::Navigate(private_url("/read?priv-again"))));
+            // The history page of this window, to see what it offers.
+            app.wins.select(p);
+            crate::overlay::toggle_history(app);
         }
         492 => {
             let Some(p) = p else { return };
+            app.wins.select(p);
+            overlay_eval(
+                app,
+                "private-the-history-page-has-no-clear-browsing-data",
+                "document.getElementById('h-clear').hidden",
+                |r| {
+                    check("private-the-history-page-has-no-clear-browsing-data", r == "true", &r);
+                },
+            );
             let cookies = private_hits("/read?priv-again");
             check(
                 "private-a-new-private-window-starts-without-the-old-cookies",
@@ -14412,6 +14475,26 @@ fn private_window_step(app: &mut App, n: u32) {
                     && cookies.iter().all(|c| !c.contains("xbpriv")),
                 format!("{:?}, the server saw {cookies:?}", title_in(app, p)),
             );
+            // The settings page next.
+            crate::settings::open(app);
+        }
+        493 => {
+            let Some(p) = p else { return };
+            app.wins.select(p);
+            overlay_eval(
+                app,
+                "private-the-settings-page-has-no-clear-browsing-data",
+                "document.getElementById('s-clear').closest('.set-row').hidden",
+                |r| {
+                    check("private-the-settings-page-has-no-clear-browsing-data", r == "true", &r);
+                },
+            );
+        }
+        494 => {
+            let Some(p) = p else { return };
+            app.wins.select(p);
+            crate::overlay::close(app);
+            app.wins.select(WinId::FIRST);
             app.close_window(p);
             check(
                 "private-the-second-private-window-closes-too",

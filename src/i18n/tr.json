@@ -383,7 +383,7 @@
   "newtab.most-visited": "En çok ziyaret edilenler",
   "newtab.bookmarks": "Yer imleri",
   "newtab.private-title": "Gizli pencere",
-  "newtab.private-note": "Bu pencerede gezdiğiniz sayfalar geçmişe kaydedilmez. Çerezler ve site verileri pencereyi kapattığınızda silinir. İndirilen dosyalar ve eklediğiniz yer imleri korunur.",
+  "newtab.private-note": "Bu pencerede gezdiğiniz sayfalar geçmişe kaydedilmez. Çerezler ve site verileri tüm gizli pencereleri kapattığınızda silinir. İndirilen dosyalar ve eklediğiniz yer imleri korunur.",
 
   "fullscreen.f11": "Tam ekran — çıkmak için F11 veya Esc tuşuna basın",
   "fullscreen.page": "{site} tam ekranda — çıkmak için Esc tuşuna basın",
