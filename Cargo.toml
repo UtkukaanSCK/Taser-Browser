@@ -32,7 +32,7 @@ miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-a
 # they add no new code to the build graph or the binary.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
-windows = { version = "0.101.0", features = [
+windows = { version = "0.62.2", features = [
   "Win32_Foundation",
   # GetUserDefaultUILanguage: the language setting's "same as Windows".
   "Win32_Globalization",
