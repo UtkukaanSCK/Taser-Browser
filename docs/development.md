@@ -677,6 +677,30 @@ The README's banner and timing chart, and the architecture picture under
 "Layout" below (`docs/media/*.svg`, light and dark), are drawn the same way by
 `docs/media/make_media.py`.
 
+The README's screenshots (`docs/media/screenshot-light.png` and
+`screenshot-dark.png`) are taken from a real window by the self-test build,
+so they show only its local test pages, never a live site or a real
+profile. `XB_SELFTEST_SHOTS=1` runs `selftest::shots` instead of the
+self-test: it checks nothing and is outside the suites and
+`EXPECTED_CHECKS`. It opens three tabs at 1000x640, the main menu over the
+new tab page, and captures the strip, the page and the overlay in light and
+then in dark (the appearance is set directly, not through the settings page,
+which closes when the window is not in front). `docs/media/make_screenshots.ps1`
+puts the parts together and cuts them to the top 460 logical pixels:
+
+```bash
+cargo build --features selftest
+XB_SELFTEST_SHOTS=1 XB_SELFTEST_DIR="$(cygpath -w /c/tmp/shots)" target/debug/taser.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File docs/media/make_screenshots.ps1 -Shots "$(cygpath -w /c/tmp/shots)"
+```
+
+It needs the desktop for about ten seconds of fixed waits, plus the time the
+pages take to load (no keyboard or mouse input; the window need not be in
+front). Each run first deletes the `shot-*` files of the one before, logs a
+`FAIL` line for a part it could not take, and the script refuses to write a
+picture when a listed part is missing. At a display scale above 100% the
+pictures come out larger by that factor.
+
 ## Logging
 
 Taser logs with `log!` (`src/log.rs`), not `eprintln!` (only the

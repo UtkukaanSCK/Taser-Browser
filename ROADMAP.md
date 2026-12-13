@@ -58,7 +58,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 
 **Candidate work:**
 - [x] Fix the docs drift above in one pull request: the 1.84 MB size in the README against 1,656,832 B in the timing table, the old project name wherever it remains, the two Turkish strings.
-- [ ] Add light and dark screenshots of the main window, with tabs and the overlay open.
+- [x] Add light and dark screenshots of the main window, with tabs and the overlay open.
 - [x] Create a label set (`security`, `good first issue`, `roadmap`, with GitHub's `documentation` for docs, next to the existing `bug` and `enhancement`) and open one issue per unchecked task on this page (#12 to #36).
 
 ## Next (0.4)
