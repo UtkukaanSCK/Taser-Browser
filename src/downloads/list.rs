@@ -71,6 +71,9 @@ pub struct Row {
     pub view: u64,
     /// The address, cut to `downloads::MAX_URI`.
     pub uri: String,
+    /// The address was cut to `downloads::MAX_URI`: fetching it again would ask
+    /// for another address (a signed one fails with a 403), so no retry.
+    pub uri_cut: bool,
     pub name: String,
     pub path: Option<PathBuf>,
     pub received: i64,
@@ -96,6 +99,7 @@ impl Row {
             view,
             name: name_from_uri(&uri),
             uri,
+            uri_cut: false,
             path: None,
             received: 0,
             total: 0,
@@ -128,7 +132,7 @@ impl Row {
     /// The address can be fetched again: http or https only (a `blob:` or
     /// `data:` address is gone with its page).
     pub fn refetchable(&self) -> bool {
-        self.uri.starts_with("https://") || self.uri.starts_with("http://")
+        !self.uri_cut && (self.uri.starts_with("https://") || self.uri.starts_with("http://"))
     }
 
     pub fn view(&self, now: Instant) -> View<'_> {
@@ -195,17 +199,39 @@ pub struct View<'a> {
     pub flyout: bool,
 }
 
+/// How much of the end of a name that is too long is kept, so the extension
+/// (what tells a program from a picture) stays in sight.
+const NAME_TAIL: usize = 24;
+
 /// A text from outside, as kept: no control characters, no bidirectional
-/// marks, embeddings, overrides or isolates, no zero-width characters, at
-/// most `MAX_NAME` characters, and no space at either end.
+/// marks, embeddings, overrides or isolates, no invisible separators, joiners
+/// or filler characters (zero-width, invisible operators, Hangul fillers), at
+/// most `MAX_NAME` characters (a longer one is elided in the middle with `…`,
+/// the end kept), and no space at either end.
 pub fn clean_name(raw: &str) -> String {
     let hidden = |c: char| {
         matches!(
             c,
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}'
+            '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{206A}'..='\u{206F}'
+                | '\u{061C}'
+                | '\u{115F}'
+                | '\u{3164}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
         )
     };
-    raw.chars().filter(|&c| !c.is_control() && !hidden(c)).take(MAX_NAME).collect::<String>().trim().to_string()
+    let chars: Vec<char> = raw.chars().filter(|&c| !c.is_control() && !hidden(c)).collect();
+    let kept: String = if chars.len() > MAX_NAME {
+        let head = MAX_NAME - NAME_TAIL - 1;
+        chars[..head].iter().chain(&['\u{2026}']).chain(&chars[chars.len() - NAME_TAIL..]).collect()
+    } else {
+        chars.into_iter().collect()
+    };
+    kept.trim().to_string()
 }
 
 /// The file name at the end of `path`, cleaned. None when there is none.
@@ -223,6 +249,33 @@ fn name_from_uri(uri: &str) -> String {
     let last = path.rsplit('/').next().unwrap_or("");
     let name = if last.is_empty() || !path.contains('/') { host_of(uri) } else { last.to_string() };
     clean_name(&name)
+}
+
+/// Whether two addresses are the same page for a tab opened by "Try again":
+/// scheme and host in lower case, no `user:password@`, no default port, no
+/// fragment, and an empty path is `/`. (The tab's address and the one the
+/// download carries can differ in these without being another page.)
+pub fn same_address(a: &str, b: &str) -> bool {
+    fn norm(url: &str) -> String {
+        let url = url.split('#').next().unwrap_or("");
+        let url = crate::history::without_userinfo(url);
+        let Some((scheme, rest)) = url.split_once("://") else { return url };
+        let scheme = scheme.to_ascii_lowercase();
+        let end = rest.find(['/', '?']).unwrap_or(rest.len());
+        let (authority, tail) = rest.split_at(end);
+        let mut authority = authority.trim_end_matches('.').to_ascii_lowercase();
+        let default = match scheme.as_str() {
+            "http" => ":80",
+            "https" => ":443",
+            _ => "",
+        };
+        if !default.is_empty() && authority.ends_with(default) {
+            authority.truncate(authority.len() - default.len());
+        }
+        let tail = if tail.is_empty() || tail.starts_with('?') { format!("/{tail}") } else { tail.to_string() };
+        format!("{scheme}://{authority}{tail}")
+    }
+    norm(a) == norm(b)
 }
 
 /// The host of an address, cleaned and cut, for the second line of a row.
@@ -457,6 +510,31 @@ mod tests {
     }
 
     #[test]
+    fn a_name_loses_every_invisible_character_and_filler() {
+        for c in
+            ['\u{2061}', '\u{2062}', '\u{2063}', '\u{2064}', '\u{206A}', '\u{206F}', '\u{115F}', '\u{3164}', '\u{FFA0}']
+        {
+            assert_eq!(clean_name(&format!("a{c}b.exe")), "ab.exe", "{c:?}");
+        }
+        assert_eq!(clean_name("\u{3164}\u{FFA0}"), "", "a name of nothing but fillers is nothing");
+    }
+
+    #[test]
+    fn a_long_name_is_elided_in_the_middle_and_keeps_its_extension() {
+        let long = format!("{}.pdf.exe", "report".repeat(60));
+        let got = clean_name(&long);
+        assert_eq!(got.chars().count(), MAX_NAME);
+        assert!(got.ends_with(".pdf.exe") && got.starts_with("reportreport") && got.contains('\u{2026}'), "{got}");
+        // One that fits is left alone, one char over is elided.
+        let fits = "b".repeat(MAX_NAME - 4) + ".exe";
+        assert_eq!(clean_name(&fits), fits);
+        let over = "b".repeat(MAX_NAME - 3) + ".exe";
+        assert!(clean_name(&over).ends_with(".exe") && clean_name(&over).chars().count() == MAX_NAME);
+        // Only what is hidden is not counted.
+        assert_eq!(clean_name(&format!("{}x{}", "\u{200B}".repeat(500), "y".repeat(10))), "xyyyyyyyyyy");
+    }
+
+    #[test]
     fn a_name_comes_from_the_path_or_the_address() {
         assert_eq!(name_from_path(std::path::Path::new(r"C:\dl\a b.zip")).as_deref(), Some("a b.zip"));
         assert_eq!(name_from_path(std::path::Path::new("")), None);
@@ -464,6 +542,21 @@ mod tests {
         assert_eq!(name_from_uri("https://example.com/"), "example.com");
         assert_eq!(name_from_uri("https://example.com"), "example.com");
         assert_eq!(name_from_uri("blob:https://example.com/3b9a"), "3b9a");
+    }
+
+    #[test]
+    fn a_retry_tab_on_the_same_address_is_found_though_it_is_written_differently() {
+        let uri = "https://example.com/files/a.bin?x=1";
+        assert!(same_address(uri, uri));
+        assert!(same_address("HTTPS://Example.COM:443/files/a.bin?x=1#top", uri));
+        assert!(same_address("https://user:pw@example.com/files/a.bin?x=1", uri));
+        assert!(same_address("http://example.com", "http://example.com/"));
+        assert!(same_address("http://example.com?q=1", "http://example.com/?q=1"));
+        assert!(!same_address("https://example.com/files/b.bin?x=1", uri), "another path");
+        assert!(!same_address("https://example.com/files/a.bin?x=2", uri), "another query");
+        assert!(!same_address("http://example.com/files/a.bin?x=1", uri), "another scheme");
+        assert!(!same_address("https://example.com:8443/files/a.bin?x=1", uri), "another port");
+        assert!(!same_address("https://login.example.com/", uri));
     }
 
     #[test]
