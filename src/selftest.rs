@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 921;
+const EXPECTED_CHECKS: u32 = 955;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 449;
+const FINAL_STEP: u32 = 471;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -87,7 +87,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
-    Suite { name: "windows", first: 422, last: 449, needs_overlay: false, checks: 61 },
+    Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
+    Suite { name: "downloads-list", first: 449, last: 471, needs_overlay: false, checks: 36 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -769,7 +770,29 @@ const DELAYS: &[u64] = &[
     300, // 446 check Esc is the moved tab's (gate: the new window is fullscreen); the new window closes
     300, // 447 open the main menu as the strip's button does
     300, // 448 Esc closes it; the keyboard is on the button (gate: the menu is up)
-    900, // 449 close one tab; last tab close quits
+    300, // 449 downloads list: a slow download in one tab, into a folder of its own (gate: the scripts of step 448 are answered)
+    300, // 450 check its row; Ctrl+J opens the page (gate: some of it is in)
+    300, // 451 check the running row, the dialog and the names of its buttons (gate: the page is up); pause it
+    600, // 452 check the pause on the row and the page, the keyboard stays in the row (gate: paused); resume it
+    600, // 453 check it runs again (gate: running, more bytes); cancel it
+    600, // 454 check the row and the page after the cancel (gate: failed as cancelled); Try again
+    600, // 455 check the retry took a tab and a row of its own (gate: two rows, the new one running); close that tab
+    600, // 456 check the parked webview and that the download went on (gate: parked, more bytes); cancel it
+    600, // 457 check the parked webview is gone (gate: cancelled, none parked); Clear list
+    300, // 458 check the list is empty; a stuck file and a held program are told to the model (gate: the scripts are answered)
+    300, // 459 check both rows on the page (gate: the page is up); the flyout button
+    600, // 460 check the page gave way to the flyout (gate: page closed, flyout open); a failed download, Ctrl+J
+    300, // 461 check the failed row on the page (gate: the page is up); Try again
+    900, // 462 check the tab fetched the file and closed again (gate: done, tab count back)
+    300, // 463 check the done row, its status line and the down arrow (gate: the page is up); Open and Show in folder
+    300, // 464 check what the shell was asked (gate: both asked); the file goes; Open again
+    300, // 465 check the page says it could not open (gate: said); Delete on the row
+    600, // 466 check the row is gone (gate: it is); a program-named download
+    900, // 467 check its row and the flyout, close it; a window (gate: the row and the flyout are there)
+    600, // 468 the second window opens the page (gate: two windows, the new one ready)
+    300, // 469 check it lists the same rows; remove one there (gate: its page is up)
+    300, // 470 check the profile list lost it (gate: it is gone); the second window closes; a second tab
+    900, // 471 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -2298,17 +2321,18 @@ fn overlay_gate(n: u32) -> Option<Gate> {
                 && app.settings.value.tracking == crate::settings::Tracking::Off
                 && app.content_view().and_then(crate::native::tracking) == Some(0)
         }),
-        // The download (step 202) is done, the strip shows its button and
-        // WebView2 has opened its flyout.
-        203 => Gate::app(|app| app.downloads.completed == 1 && app.downloads.active == 0 && flyout_open(app))
+        // The download (step 202) is done and the strip shows its button (a
+        // plain file leaves WebView2's flyout shut).
+        203 => Gate::app(|app| app.downloads.completed == 1 && app.downloads.active == 0)
             .and(in_ui(|| "String(!document.getElementById('downloads-btn').hidden)".to_string(), |r| r == "true")),
-        204 => Gate::app(|app| !flyout_open(app)),
+        // Ctrl+J (step 203) and the menu item (step 205) opened the downloads page, drawn.
+        204 | 206 => Gate::app(|app| overlay_shows(app, Mode::Downloads) && answered()),
+        // Ctrl+J (steps 204 and 206) closed it again.
+        205 | 207 => Gate::app(overlay_closed),
         // The flyout is closed and the settings page shows the settings it was
         // opened with (its choices are clicked next).
         208 => Gate::app(|app| !flyout_open(app) && overlay_shows(app, Mode::Settings))
             .and(in_overlay(|| SETTINGS_SHOWN_JS.to_string(), |r| r == "google")),
-        205 | 207 => Gate::app(flyout_open),
-        206 => Gate::app(|app| !flyout_open(app) && overlay_closed(app)),
         209 => Gate::app(settings_default),
         _ => return None,
     })
@@ -3278,6 +3302,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| language_gate(n))
                 .or_else(|| download_gate(n))
                 .or_else(|| windows_gate(n))
+                .or_else(|| download_list_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -7436,46 +7461,49 @@ fn run(app: &mut App, n: u32) {
                     check("downloads-button-shows-after-a-download", r == "true", &r);
                 },
             );
-            // WebView2 opened its own flyout when the download began.
+            // A plain file does not meet WebView2's own flyout: Taser's page is
+            // where it shows (a program's does open it, step 467).
             let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check("download-flyout-opens-by-itself", open, "closed");
+            check("download-flyout-stays-shut-for-a-plain-file", !open, "open");
             let sc = press(app, vk::J, CTRL);
             check("ctrl-j-is-the-downloads-shortcut", sc == Some(Shortcut::Downloads), format!("{sc:?}"));
         }
         204 => {
-            let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check("ctrl-j-closes-the-download-flyout", !open, "still open");
+            check(
+                "ctrl-j-opens-the-downloads-page",
+                app.win().overlay.mode == Mode::Downloads,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             press(app, vk::J, CTRL);
         }
         205 => {
-            let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check("ctrl-j-opens-the-download-flyout", open, "closed");
+            check(
+                "ctrl-j-closes-the-downloads-page",
+                overlay_closed(app),
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             press(app, vk::F, ALT);
             overlay_click(app, "[data-item=downloads]");
         }
         206 => {
-            let open = app.active_view().is_some_and(crate::native::downloads_open);
             check(
-                "menu-downloads-closes-the-open-flyout",
-                !open && overlay_closed(app),
-                format!("open {open}, mode {:?}", app.win().overlay.mode),
-            );
-            press(app, vk::F, ALT);
-            overlay_click(app, "[data-item=downloads]");
-        }
-        207 => {
-            let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check(
-                "menu-downloads-opens-the-flyout",
-                open && overlay_closed(app),
-                format!("open {open}, mode {:?}", app.win().overlay.mode),
+                "menu-downloads-opens-the-downloads-page",
+                app.win().overlay.mode == Mode::Downloads && !flyout_open(app),
+                format!("mode {:?}", app.win().overlay.mode),
             );
             press(app, vk::J, CTRL);
+        }
+        207 => {
+            check(
+                "ctrl-j-closes-the-page-the-menu-opened",
+                overlay_closed(app),
+                format!("mode {:?}", app.win().overlay.mode),
+            );
             crate::settings::open(app);
         }
         208 => {
             let open = app.active_view().is_some_and(crate::native::downloads_open);
-            check("download-flyout-closes-again", !open, "still open");
+            check("download-flyout-stays-shut-through-the-page", !open, "open");
             // Back to the defaults through the page, then clear browsing data from it.
             app.win_mut().overlay.cleared = None;
             overlay_js(
@@ -11128,14 +11156,14 @@ fn run(app: &mut App, n: u32) {
             ui_eval(app, "strip-shows-no-busy-download-after-a-cancel", DOWNLOADS_IDLE_JS, |r| {
                 check("strip-shows-no-busy-download-after-a-cancel", r == "true", &r);
             });
-            // The flyout opened by itself with the download: close it, and
-            // leave two tabs for the finale.
+            // A cancelled download may leave WebView2's flyout open: close it,
+            // and leave two tabs for the next suite.
             if app.active_view().is_some_and(crate::native::downloads_open) {
-                crate::downloads::toggle(app);
+                crate::downloads::toggle_flyout(app);
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        449 => {
+        471 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11147,6 +11175,7 @@ fn run(app: &mut App, n: u32) {
             finish_run();
         }
         422..=448 => windows_step(app, n),
+        449..=470 => download_list_step(app, n),
         _ => {}
     }
 }
@@ -13154,6 +13183,563 @@ fn windows_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- The downloads page (suite `downloads-list`) ----
+//
+// Taser's own list of downloads (`downloads`), over the real download
+// machinery of suite `downloads`: a slow download from the local server is
+// paused, resumed and cancelled from the page's buttons, "Try again" fetches
+// it in a tab of its own, and a tab closed under a download leaves it "not
+// followed". A small attachment named like a program keeps WebView2's flyout,
+// the one place a held file can be decided. A download that has all its
+// bytes and no end, which a test cannot make SmartScreen do, is told to the
+// model as events with an old clock. Nothing is opened: the shell is asked on
+// a thread and the self-test's shell only writes down what it was asked.
+
+/// What the program-named download contains: no program.
+const PROGRAM_BODY: &str = "Taser self-test: this is not a program.\n";
+
+/// A made-up webview number for the downloads the steps tell the model of
+/// themselves: no tab has it.
+const MADE_UP_VIEW: u64 = 9999;
+
+/// A local server on 127.0.0.1 that answers every request with a small
+/// attachment named like a program (`holds_flyout`). Returns its port.
+fn serve_program() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = s.read(&mut [0u8; 2048]);
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"xb-prog.exe\"\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            PROGRAM_BODY.len()
+        );
+        let _ = s.write_all(head.as_bytes());
+        let _ = s.write_all(PROGRAM_BODY.as_bytes());
+    });
+    Some(port)
+}
+
+/// The folder the downloads of this suite go to.
+fn dl_folder() -> PathBuf {
+    dir().join("dl-list")
+}
+
+/// The newest row of the list named `name`.
+fn dl_row<'a>(app: &'a App, name: &str) -> Option<&'a crate::downloads::Row> {
+    app.downloads.rows().iter().rev().find(|r| r.name == name)
+}
+
+/// The newest row of the list.
+fn dl_newest(app: &App) -> Option<&crate::downloads::Row> {
+    app.downloads.rows().last()
+}
+
+fn dl_newest_state(app: &App) -> Option<crate::downloads::RowState> {
+    dl_newest(app).map(|r| r.state)
+}
+
+/// The page's rows, newest first: each as its state text, a `|` and its
+/// buttons joined by `+`; the rows joined by `;`.
+const DL_PAGE_JS: &str = "[...document.querySelectorAll('#d-list > li')].map((li) => \
+    li.querySelector('[data-part=state]').textContent + '|' + \
+    [...li.querySelectorAll('button')].map((b) => b.dataset.ctl).join('+')).join(';')";
+
+/// Presses `ctl` (a button's `data-ctl`) on the page's newest row.
+fn dl_click(app: &App, ctl: &str) {
+    overlay_click(app, &format!("#d-list > li:first-child [data-ctl={ctl}]"));
+}
+
+/// The first window shows the page, and every script asked of it was answered.
+fn downloads_page_up(app: &App) -> bool {
+    overlay_shows(app, Mode::Downloads) && answered()
+}
+
+/// The newest window shows the page, and every script was answered.
+fn second_downloads_page_up(app: &App) -> bool {
+    app.wins
+        .get(newest_window(app))
+        .is_some_and(|w| w.overlay.mode == Mode::Downloads && w.overlay.view().is_some_and(visible))
+        && answered()
+}
+
+/// The gates of the downloads page's suite.
+fn download_list_gate(n: u32) -> Option<Gate> {
+    use crate::downloads::{RowState, Why};
+    Some(match n {
+        // The scripts of the step before are answered: this step navigates the
+        // tab they may run in.
+        449 => Gate::app(|_| answered()),
+        // The slow download began and some of it is in.
+        450 => {
+            Gate::app(|app| dl_row(app, "xb-slow.bin").is_some_and(|r| r.state == RowState::Running && r.received > 0))
+        }
+        // The page is up, its rows drawn.
+        451 | 459 | 461 | 463 => Gate::app(downloads_page_up),
+        452 => Gate::app(|app| answered() && dl_newest_state(app) == Some(RowState::Paused)),
+        453 => Gate::app(|app| {
+            dl_newest(app).is_some_and(|r| r.state == RowState::Running && r.received > recall("dll-paused"))
+        }),
+        454 => Gate::app(|app| answered() && dl_newest_state(app) == Some(RowState::Failed(Why::Cancelled))),
+        // The retry's tab has begun the same download again, as a row of its own.
+        455 => Gate::app(|app| {
+            app.downloads.rows().len() == 2
+                && dl_newest(app).is_some_and(|r| r.state == RowState::Running && r.received > 0)
+        }),
+        // The tab closed under it, its webview is parked, and more of the file
+        // came in after that (the page it was on was freed, if it is).
+        456 => Gate::app(|app| {
+            answered()
+                && app.downloads.parked() == 1
+                && tab_count(app, WinId::FIRST) as i64 == recall("dll-tabs")
+                && dl_newest(app).is_some_and(|r| r.state == RowState::Running && r.received > recall("dll-bytes"))
+        }),
+        // The cancel reached the parked webview's download, and it let go.
+        457 => Gate::app(|app| {
+            answered() && dl_newest_state(app) == Some(RowState::Failed(Why::Cancelled)) && app.downloads.parked() == 0
+        }),
+        458 => Gate::app(|app| answered() && app.downloads.rows().is_empty()),
+        // The flyout button ran: the page is gone and the flyout is up.
+        460 => Gate::app(|app| overlay_closed(app) && flyout_open(app)),
+        // The tab "Try again" opened fetched the file, and closed after it.
+        462 => Gate::app(|app| {
+            answered()
+                && dl_row(app, "xb-test.txt").is_some_and(|r| r.state == RowState::Done)
+                && tab_count(app, WinId::FIRST) as i64 == recall("dll-tabs")
+        }),
+        // Both asks of the shell were heard (one on each thread).
+        464 => Gate::app(|_| crate::native::SHELL_LOG.lock().is_ok_and(|log| log.len() == 2)),
+        // The shell could not open what is gone, and the page said so.
+        465 => {
+            Gate::app(|app| answered() && app.downloads.note.as_ref().is_some_and(|(code, _)| *code == "open-failed"))
+        }
+        466 => Gate::app(|app| answered() && app.downloads.row(recall("dll-done") as u64).is_none()),
+        // The program's download began, and WebView2 opened its flyout for it.
+        467 => Gate::app(|app| dl_row(app, "xb-prog.exe").is_some() && flyout_open(app)),
+        468 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
+        469 => Gate::app(second_downloads_page_up),
+        470 => Gate::app(|app| answered() && dl_row(app, "xb-shared.bin").is_none()),
+        _ => return None,
+    })
+}
+
+/// A download the steps tell the model of by themselves, `ago` old: its start,
+/// and what WebView2 would have said of it.
+fn dl_told(app: &mut App, op: u64, uri: String, detail: crate::downloads::Detail, ago: u64) {
+    use crate::downloads::Event as Dl;
+    let at = std::time::Instant::now().checked_sub(Duration::from_secs(ago)).unwrap_or_else(std::time::Instant::now);
+    app.downloads.apply(Dl::Started { op, view: MADE_UP_VIEW, uri, continues: false }, at);
+    app.downloads.apply(Dl::Detail { op, detail }, at);
+}
+
+fn download_list_step(app: &mut App, n: u32) {
+    use crate::downloads::{Detail, Event as Dl, RowState, Why};
+    match n {
+        449 => {
+            app.wins.select(WinId::FIRST);
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            // The list is the profile's: the downloads of the suites before are
+            // in it, and the steps below count its rows.
+            app.downloads.clear_ended();
+            app.downloads.note = None;
+            remember("dll-failed", i64::from(app.downloads.failed));
+            let _ = std::fs::create_dir_all(dl_folder());
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &dl_folder().to_string_lossy());
+            }
+            let port = serve_attachment();
+            remember("dll-port", port.map_or(0, i64::from));
+            let slow = serve_slow_attachment();
+            check("downloads-list-servers-started", port.is_some() && slow.is_some(), format!("{port:?} {slow:?}"));
+            if let Some(slow) = slow {
+                app.handle(UserEvent::Ui(
+                    app.win_id(),
+                    UiCommand::Navigate(format!("http://127.0.0.1:{slow}/xb-slow.bin")),
+                ));
+            }
+        }
+        450 => {
+            let row = dl_row(app, "xb-slow.bin");
+            check(
+                "downloads-list-has-a-row-for-a-running-download",
+                row.is_some_and(|r| {
+                    r.total == SLOW_DOWNLOAD_LEN as i64
+                        && r.path.as_ref().and_then(|p| p.parent()).is_some_and(|d| d.ends_with("dl-list"))
+                }),
+                format!("{:?}", row.map(|r| (&r.name, r.total, &r.path))),
+            );
+            // A plain file never meets WebView2's flyout.
+            check(
+                "downloads-list-a-plain-file-leaves-the-flyout-shut",
+                !flyout_open(app) && row.is_some_and(|r| !r.flyout),
+                "the flyout is open, or the row says it holds it",
+            );
+            let sc = press(app, vk::J, CTRL);
+            check(
+                "downloads-list-ctrl-j-opens-the-page",
+                sc == Some(Shortcut::Downloads) && app.win().overlay.mode == Mode::Downloads,
+                format!("{sc:?} {:?}", app.win().overlay.mode),
+            );
+        }
+        451 => {
+            overlay_eval(app, "downloads-list-draws-a-running-row-with-pause-and-cancel", DL_PAGE_JS, |r| {
+                check("downloads-list-draws-a-running-row-with-pause-and-cancel", r == "Downloading|pause+cancel", &r);
+            });
+            overlay_eval(
+                app,
+                "downloads-list-is-a-dialog-with-a-status-line-and-the-keyboard-in-it",
+                "[document.getElementById('downloads').getAttribute('role'), \
+                 document.getElementById('d-list').getAttribute('aria-label'), \
+                 document.getElementById('d-status').getAttribute('role'), \
+                 document.activeElement.dataset.ctl].join('|')",
+                |r| {
+                    check(
+                        "downloads-list-is-a-dialog-with-a-status-line-and-the-keyboard-in-it",
+                        r == "dialog|Downloaded files|status|pause",
+                        &r,
+                    );
+                },
+            );
+            overlay_eval(
+                app,
+                "downloads-list-buttons-and-bar-name-their-download",
+                "[document.querySelector('[data-ctl=pause]').getAttribute('aria-label'), \
+                 document.querySelector('#d-list progress').getAttribute('aria-label')].join('|')",
+                |r| {
+                    check(
+                        "downloads-list-buttons-and-bar-name-their-download",
+                        r == "Pause: xb-slow.bin|Download progress: xb-slow.bin",
+                        &r,
+                    );
+                },
+            );
+            dl_click(app, "pause");
+        }
+        452 => {
+            let d = &app.downloads;
+            check(
+                "downloads-list-pause-button-pauses-the-download",
+                dl_newest_state(app) == Some(RowState::Paused)
+                    && d.active == 0
+                    && i64::from(d.failed) == recall("dll-failed"),
+                format!("{:?} running {} failed {}", dl_newest_state(app), d.active, d.failed),
+            );
+            overlay_eval(app, "downloads-list-draws-a-paused-row-with-resume-and-cancel", DL_PAGE_JS, |r| {
+                check("downloads-list-draws-a-paused-row-with-resume-and-cancel", r == "Paused|resume+cancel", &r);
+            });
+            overlay_eval(
+                app,
+                "downloads-list-keyboard-stays-in-the-row-when-its-buttons-change",
+                "document.activeElement.dataset.ctl",
+                |r| check("downloads-list-keyboard-stays-in-the-row-when-its-buttons-change", r == "resume", &r),
+            );
+            remember("dll-paused", dl_newest(app).map_or(0, |r| r.received));
+            dl_click(app, "resume");
+        }
+        453 => {
+            check(
+                "downloads-list-resume-button-resumes-the-download",
+                dl_newest_state(app) == Some(RowState::Running) && app.downloads.active == 1,
+                format!("{:?} running {}", dl_newest_state(app), app.downloads.active),
+            );
+            dl_click(app, "cancel");
+        }
+        454 => {
+            check(
+                "downloads-list-cancel-button-cancels-the-download",
+                dl_newest_state(app) == Some(RowState::Failed(Why::Cancelled)) && app.downloads.note.is_none(),
+                format!("{:?} {:?}", dl_newest_state(app), app.downloads.note),
+            );
+            overlay_eval(app, "downloads-list-draws-a-cancelled-row-with-retry-and-remove", DL_PAGE_JS, |r| {
+                check("downloads-list-draws-a-cancelled-row-with-retry-and-remove", r == "Cancelled|retry+remove", &r);
+            });
+            remember("dll-tabs", tab_count(app, WinId::FIRST) as i64);
+            dl_click(app, "retry");
+        }
+        455 => {
+            let tabs = tab_count(app, WinId::FIRST) as i64;
+            check(
+                "downloads-list-retry-fetches-the-address-in-a-tab-of-its-own",
+                tabs == recall("dll-tabs") + 1
+                    && app.downloads.rows().len() == 2
+                    && app.downloads.rows()[0].state == RowState::Failed(Why::Cancelled),
+                format!("{tabs} tabs, was {}; {} rows", recall("dll-tabs"), app.downloads.rows().len()),
+            );
+            // Its tab closes while the download is on its way: the webview is
+            // kept, hidden, so the download goes on and can be controlled.
+            remember("dll-bytes", dl_newest(app).map_or(0, |r| r.received));
+            if let Some(tab) = app.win().tabs.ids().last() {
+                app.close_tab(tab, false);
+            }
+        }
+        456 => {
+            let parked = (app.downloads.parked(), app.win().parked.len(), app.win().views.len());
+            check(
+                "downloads-list-a-closed-tab-keeps-its-download-going-in-a-parked-webview",
+                parked == (1, 1, 1)
+                    && dl_newest_state(app) == Some(RowState::Running)
+                    && dl_newest(app).is_some_and(|r| r.received > recall("dll-bytes")),
+                format!("{parked:?} {:?}", dl_newest(app).map(|r| (r.state, r.received))),
+            );
+            overlay_eval(app, "downloads-list-a-parked-download-still-has-its-buttons", DL_PAGE_JS, |r| {
+                check(
+                    "downloads-list-a-parked-download-still-has-its-buttons",
+                    r.starts_with("Downloading|pause+cancel;"),
+                    &r,
+                );
+            });
+            dl_click(app, "cancel");
+        }
+        457 => {
+            check(
+                "downloads-list-a-parked-webview-goes-when-its-download-ends",
+                app.downloads.parked() == 0 && app.win().parked.is_empty(),
+                format!("{} parked, {} in the window", app.downloads.parked(), app.win().parked.len()),
+            );
+            // The keyboard is on the button that empties the list.
+            overlay_js(app, "document.getElementById('d-clear').focus()");
+            overlay_click(app, "#d-clear");
+        }
+        458 => {
+            check("downloads-list-clear-takes-every-row-that-is-over", app.downloads.rows().is_empty(), "rows left");
+            overlay_eval(
+                app,
+                "downloads-list-empty-says-so-and-the-keyboard-is-on-the-title",
+                "[!document.getElementById('d-empty').hidden, document.getElementById('d-clear').hidden, \
+                 document.activeElement.id].join()",
+                |r| {
+                    check(
+                        "downloads-list-empty-says-so-and-the-keyboard-is-on-the-title",
+                        r == "true,true,d-title",
+                        &r,
+                    );
+                },
+            );
+            // Two downloads with all their bytes and no end for longer than a
+            // held one waits: a program (WebView2's flyout has the decision) and
+            // another type (nothing can, so only "Cancel").
+            for (op, name, flyout) in [(9001, "xb-held.exe", true), (9002, "xb-stuck.dat", false)] {
+                let detail = Detail {
+                    path: Some(dl_folder().join(name)),
+                    received: Some(100),
+                    total: Some(100),
+                    flyout: Some(flyout),
+                    ..Detail::default()
+                };
+                dl_told(app, op, format!("http://127.0.0.1/{name}"), detail, 40);
+            }
+            crate::downloads::tick(app);
+        }
+        459 => {
+            overlay_eval(
+                app,
+                "downloads-list-a-held-file-of-another-type-is-stuck-with-cancel-only",
+                DL_PAGE_JS,
+                |r| {
+                    check(
+                        "downloads-list-a-held-file-of-another-type-is-stuck-with-cancel-only",
+                        r.starts_with("Stuck: the file arrived but did not finish|cancel;"),
+                        &r,
+                    );
+                },
+            );
+            overlay_eval(app, "downloads-list-a-held-program-points-to-the-download-window", DL_PAGE_JS, |r| {
+                check(
+                    "downloads-list-a-held-program-points-to-the-download-window",
+                    r.ends_with(";Waiting for your decision in the download window|flyout+cancel"),
+                    &r,
+                );
+            });
+            overlay_click(app, "[data-ctl=flyout]");
+        }
+        460 => {
+            check(
+                "downloads-list-flyout-button-gives-the-page-up-for-the-flyout",
+                overlay_closed(app) && flyout_open(app),
+                format!("{:?}", app.win().overlay.mode),
+            );
+            crate::downloads::toggle_flyout(app);
+            // The two held rows go with their made-up tab; a failed one takes their
+            // place, for "Try again" on an address that works.
+            app.downloads.forget_view(MADE_UP_VIEW);
+            app.downloads.clear_ended();
+            let uri = format!("http://127.0.0.1:{}/xb-test.txt", recall("dll-port"));
+            let lost = Detail { why: Some(Why::Network), ..Detail::default() };
+            dl_told(app, 9200, uri, lost, 0);
+            app.downloads.apply(Dl::Finished { op: 9200, ok: false, file: None }, std::time::Instant::now());
+            remember("dll-tabs", tab_count(app, WinId::FIRST) as i64);
+            press(app, vk::J, CTRL);
+        }
+        461 => {
+            overlay_eval(app, "downloads-list-draws-a-failed-row-with-its-reason-retry-and-remove", DL_PAGE_JS, |r| {
+                check(
+                    "downloads-list-draws-a-failed-row-with-its-reason-retry-and-remove",
+                    r == "Failed: the connection was lost|retry+remove",
+                    &r,
+                );
+            });
+            dl_click(app, "retry");
+        }
+        462 => {
+            let row = dl_row(app, "xb-test.txt");
+            let text = row.and_then(|r| r.path.as_ref()).and_then(|p| std::fs::read_to_string(p).ok());
+            check(
+                "downloads-list-retry-brings-the-file-and-its-tab-closes-after-it",
+                text.as_deref() == Some(DOWNLOAD_BODY)
+                    && row
+                        .and_then(|r| r.path.as_ref())
+                        .and_then(|p| p.parent())
+                        .is_some_and(|d| d.ends_with("dl-list")),
+                format!(
+                    "{:?} tabs {} was {}",
+                    row.map(|r| (&r.state, &r.path)),
+                    tab_count(app, WinId::FIRST),
+                    recall("dll-tabs")
+                ),
+            );
+            remember("dll-done", row.map_or(-1, |r| r.id as i64));
+        }
+        463 => {
+            overlay_eval(app, "downloads-list-draws-a-done-row-with-open-folder-and-remove", DL_PAGE_JS, |r| {
+                check(
+                    "downloads-list-draws-a-done-row-with-open-folder-and-remove",
+                    r.starts_with("Done|open+folder+remove;"),
+                    &r,
+                );
+            });
+            overlay_eval(
+                app,
+                "downloads-list-says-a-download-is-done-in-its-status-line",
+                "document.getElementById('d-status').textContent",
+                |r| {
+                    check(
+                        "downloads-list-says-a-download-is-done-in-its-status-line",
+                        r == "xb-test.txt was downloaded.",
+                        &r,
+                    )
+                },
+            );
+            // The down arrow goes from a button to the next row.
+            overlay_eval(
+                app,
+                "downloads-list-down-arrow-moves-the-keyboard-to-the-next-row",
+                "(() => { const b = document.querySelector('#d-list > li:first-child [data-ctl=open]'); b.focus(); \
+                 b.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); \
+                 return String(document.activeElement.closest('li') === document.querySelector('#d-list > li:nth-child(2)')); })()",
+                |r| check("downloads-list-down-arrow-moves-the-keyboard-to-the-next-row", r == "true", &r),
+            );
+            if let Ok(mut log) = crate::native::SHELL_LOG.lock() {
+                log.clear();
+            }
+            dl_click(app, "open");
+            dl_click(app, "folder");
+        }
+        464 => {
+            let path = app.downloads.row(recall("dll-done") as u64).and_then(|r| r.path.clone());
+            let log = crate::native::SHELL_LOG.lock().map(|l| l.clone()).unwrap_or_default();
+            // Each ask has a thread of its own: in either order.
+            let asked = |folder: bool| log.iter().filter(|(p, f)| Some(p) == path.as_ref() && *f == folder).count();
+            check(
+                "downloads-list-open-and-show-in-folder-ask-the-shell-for-the-saved-file",
+                path.is_some() && asked(false) == 1 && asked(true) == 1,
+                format!("{log:?} for {path:?}"),
+            );
+            // The file goes away: the shell is not asked, and the page says so.
+            if let Some(path) = path {
+                let _ = std::fs::remove_file(path);
+            }
+            dl_click(app, "open");
+        }
+        465 => {
+            overlay_eval(
+                app,
+                "downloads-list-an-open-that-cannot-be-done-is-said-in-the-status-line",
+                "document.getElementById('d-status').textContent",
+                |r| {
+                    check(
+                        "downloads-list-an-open-that-cannot-be-done-is-said-in-the-status-line",
+                        r == "xb-test.txt could not be opened.",
+                        &r,
+                    );
+                },
+            );
+            // Delete takes the row that is over off the list.
+            overlay_js(
+                app,
+                "(() => { const b = document.querySelector('#d-list > li:first-child [data-ctl=remove]'); b.focus(); \
+                 b.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })); })()",
+            );
+        }
+        466 => {
+            check(
+                "downloads-list-delete-takes-the-row-off-the-list",
+                app.downloads.row(recall("dll-done") as u64).is_none(),
+                format!("{} rows", app.downloads.rows().len()),
+            );
+            // A download named like a program keeps WebView2's flyout (step 467),
+            // and is in the list too.
+            let port = serve_program();
+            check("downloads-list-program-server-started", port.is_some(), "no local port");
+            if let Some(port) = port {
+                app.handle(UserEvent::Ui(
+                    app.win_id(),
+                    UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-prog.exe")),
+                ));
+            }
+        }
+        467 => {
+            let row = dl_row(app, "xb-prog.exe");
+            check(
+                "downloads-list-a-program-keeps-the-flyout-and-is-in-the-list",
+                row.is_some_and(|r| r.flyout) && flyout_open(app),
+                format!("{:?}", row.map(|r| (r.state, r.flyout))),
+            );
+            crate::downloads::toggle_flyout(app);
+            // A download that is over, for the other window to remove, and the window.
+            let file = dl_folder().join("xb-shared.bin");
+            let told = Detail { path: Some(file.clone()), ..Detail::default() };
+            dl_told(app, 9300, "http://127.0.0.1/xb-shared.bin".into(), told, 0);
+            app.downloads.apply(Dl::Finished { op: 9300, ok: true, file: Some(file) }, std::time::Instant::now());
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
+        }
+        468 => {
+            let new = newest_window(app);
+            app.wins.select(new);
+            press(app, vk::J, CTRL);
+        }
+        469 => {
+            let new = newest_window(app);
+            app.wins.select(new);
+            let want = app.downloads.rows().len();
+            overlay_eval(
+                app,
+                "downloads-list-a-second-window-shows-the-same-list",
+                "String(document.querySelectorAll('#d-list > li').length)",
+                move |r| check("downloads-list-a-second-window-shows-the-same-list", r == want.to_string(), &r),
+            );
+            overlay_click(app, "#d-list > li[aria-label=\"xb-shared.bin\"] [data-ctl=remove]");
+        }
+        470 => {
+            check(
+                "downloads-list-a-row-removed-in-one-window-is-gone-for-the-profile",
+                dl_row(app, "xb-shared.bin").is_none(),
+                format!("{} rows", app.downloads.rows().len()),
+            );
+            // Back to the first window with two tabs, for the finale.
+            let new = newest_window(app);
+            app.close_window(new);
+            app.wins.select(WinId::FIRST);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 /// Esc, as the page tools name it.
 fn pk_escape() -> u32 {
     crate::page_tools::keys::ESCAPE
@@ -13272,8 +13858,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("windows,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(422..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("downloads-list,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(449..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

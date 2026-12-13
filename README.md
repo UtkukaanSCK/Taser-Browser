@@ -175,7 +175,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+H | history list |
 | Ctrl+D | bookmark the page and open its editor; on a bookmarked page, open the editor with Remove focused (Ctrl+D, Enter removes it) |
 | Ctrl+Shift+O | bookmark list, with a filter |
-| Ctrl+J | downloads (WebView2's flyout) |
+| Ctrl+J | downloads list (Ctrl+J again closes it) |
 | Alt+F / Alt+E | main menu (also the strip's ⋮ button) |
 
 Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts

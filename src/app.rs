@@ -468,11 +468,14 @@ impl App {
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);
+            crate::downloads::forget_tab(self, tab);
         }
+        crate::downloads::forget_parked_of(self, id);
         page_tools::forget_window(id);
         crate::bookmarks::on_window_closed(self, id);
         // The webviews go before their window (`Win`'s field order).
         drop(self.wins.remove(id));
+        crate::downloads::on_tabs_closed(self);
         // Closing another window leaves the one being worked on as it was.
         if was != id {
             self.wins.select(was);
@@ -634,7 +637,7 @@ impl App {
             // Not a tab a page opened.
             t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::After(_));
         }
-        if let Err(e) = self.create_view(id) {
+        if let Err(e) = self.create_view(id, activate) {
             self.win_mut().tabs.close(id);
             return Err(e);
         }
@@ -649,7 +652,11 @@ impl App {
     /// Builds tab `id`'s webview and starts loading the tab's URL at its
     /// zoom. Tabs restored from the last session get theirs here on first
     /// activation (`sync_visibility`).
-    fn create_view(&mut self, id: TabId) -> wry::Result<()> {
+    ///
+    /// `focused`: the new webview takes the keyboard when it is made (wry's
+    /// default). A tab opened in the background must not: it would take it from
+    /// the page the user is on, or from an overlay page that closes on losing it.
+    fn create_view(&mut self, id: TabId, focused: bool) -> wry::Result<()> {
         let Some((url, zoom)) = self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom)) else { return Ok(()) };
         // (`load_url` comes last, but its address is settled now.)
         let url = crate::privacy::before_load(id, &url);
@@ -661,6 +668,7 @@ impl App {
         let builder = WebViewBuilder::new_with_web_context(&mut self.context)
             .with_bounds(bounds)
             .with_visible(false)
+            .with_focused(focused)
             .with_initialization_script_for_main_only(page_tools::NO_KEYBOARD_LOCK, false)
             // The Web Store's install and remove buttons (`cws`): in every
             // frame, so a subframe cannot reach the native dialog either.
@@ -709,7 +717,7 @@ impl App {
                 crate::settings::give_appearance(view);
                 native::attach_content_events(view, id, &self.proxy)?;
                 native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
-                native::attach_downloads(view, &self.proxy)?;
+                native::attach_downloads(view, u64::from(id), &self.proxy)?;
                 let _ = native::apply_content_settings(view, self.settings.value.autofill);
                 // Global Privacy Control: a tab without it still works.
                 if let Err(e) =
@@ -761,12 +769,21 @@ impl App {
         crate::privacy::forget(id);
         native::forget_gpc(id);
         page_tools::forget_tab(id);
-        if let Some(i) = self.win().views.iter().position(|(v, _)| *v == id) {
-            // Hide first so the removal never flashes; drop destroys the webview.
-            let (_, view) = self.win_mut().views.remove(i);
-            let _ = view.set_visible(false);
-            drop(view);
+        let view = self.win().views.iter().position(|(v, _)| *v == id).map(|i| self.win_mut().views.remove(i).1);
+        match view {
+            // A download on its way dies with its webview: this one stays,
+            // hidden, until it ends (`downloads::park`).
+            Some(view) if crate::downloads::keeps_view(self, id) => crate::downloads::park(self, id, view),
+            view => {
+                crate::downloads::forget_tab(self, id);
+                if let Some(view) = view {
+                    // Hide first so the removal never flashes; drop destroys the webview.
+                    let _ = view.set_visible(false);
+                    drop(view);
+                }
+            }
         }
+        crate::downloads::on_tabs_closed(self);
         if self.win().shown == Some(id) {
             self.win_mut().shown = None;
         }
@@ -813,7 +830,7 @@ impl App {
         // the tab and coming back tries again.
         if let Some(id) = want
             && self.view(id).is_none()
-            && let Err(e) = self.create_view(id)
+            && let Err(e) = self.create_view(id, true)
         {
             log!("cannot create the webview of tab {id}: {e}");
             if let Some(t) = self.win_mut().tabs.get_mut(id) {
@@ -1187,6 +1204,7 @@ impl App {
             UiCommand::Ext(cmd) => crate::ext_ui::on_command(self, cmd),
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
             UiCommand::Update(cmd) => crate::update::page::on_command(self, cmd),
+            UiCommand::Downloads(cmd) => crate::downloads::on_command(self, cmd),
         }
     }
 
@@ -1222,11 +1240,7 @@ impl App {
             Shortcut::History => crate::overlay::toggle_history(self),
             Shortcut::Bookmark(key) => crate::bookmarks::on_key(self, key),
             Shortcut::Menu => crate::menu::toggle(self),
-            Shortcut::Downloads => {
-                // (An overlay page may hold the keyboard: give it back to the page first.)
-                self.focus_after_switch();
-                crate::downloads::toggle(self);
-            }
+            Shortcut::Downloads => crate::downloads::toggle(self),
         }
     }
 
@@ -1424,7 +1438,7 @@ impl App {
     /// Makes tab `id`'s missing webview (it failed before) and, for the
     /// active tab, shows and focuses it. On failure the tab stays as it was.
     fn revive(&mut self, id: TabId) {
-        if let Err(e) = self.create_view(id) {
+        if let Err(e) = self.create_view(id, true) {
             log!("cannot create the webview of tab {id}: {e}");
             self.win_mut().dirty = true;
             return;

@@ -69,6 +69,10 @@ pub enum Origin {
 pub struct Win {
     /// Content webviews, same order as nothing in particular; looked up by id.
     pub views: Vec<(TabId, WebView)>,
+    /// Webviews of closed tabs with a download still on its way, kept hidden
+    /// and muted until it ends (`downloads::park`): a download dies with its
+    /// webview. Dropped with the others, before the window.
+    pub parked: Vec<(TabId, WebView)>,
     pub ui: WebView,
     /// Suggestions and the history list (see `overlay`), made on first use.
     pub overlay: Overlay,
@@ -109,6 +113,7 @@ impl Win {
     pub fn new(window: Window, ui: WebView) -> Self {
         Self {
             views: Vec::new(),
+            parked: Vec::new(),
             ui,
             overlay: Overlay::default(),
             popup: Popup::default(),

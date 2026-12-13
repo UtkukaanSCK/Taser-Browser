@@ -1,9 +1,17 @@
-//! Downloads through WebView2's own flyout (see `downloads`).
+//! Downloads for the list (see `downloads`).
 //!
-//! `DownloadStarting` arrives with `Handled` already true; setting it back to
-//! false is what lets WebView2 show its download flyout (progress, pause,
-//! "open file", "open folder"). SmartScreen and the save check are WebView2's
+//! `DownloadStarting` arrives with `Handled` already true, which hides
+//! WebView2's own download flyout: Taser's list shows the download. For a
+//! program, installer, library or script type `Handled` is set back to false
+//! (`downloads::holds_flyout`): SmartScreen holds an unknown or flagged one
+//! until the user decides in the flyout, and no API makes that decision. The
+//! events arrive either way. SmartScreen and the save check are WebView2's
 //! and stay on: nothing here touches `SaveFileSecurityCheckStarting`.
+//!
+//! Each operation is kept (`OPS`, by the number its events carry) while the
+//! list may control it: pause, resume and cancel are `control_operation`.
+//! They die with their tab's webview (probed), so `forget_view` lets them go
+//! with it.
 
 use super::Proxy;
 use wry::WebView;
@@ -12,8 +20,9 @@ use wry::WebView;
 mod imp {
     use super::*;
     use crate::app::UserEvent;
-    use crate::downloads::Event;
-    use std::cell::Cell;
+    use crate::downloads::{Detail, Event, Why};
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashMap;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -21,6 +30,16 @@ mod imp {
     use windows::Win32::Foundation::POINT;
     use windows::core::{BOOL, Interface};
     use wry::WebViewExtWindows;
+
+    thread_local! {
+        /// The operations the list may still control: number (`Event::op`) to
+        /// the tab's number (`Event::Started::view`) and the operation. UI
+        /// thread only, like every WebView2 object.
+        static OPS: RefCell<HashMap<u64, (u64, ICoreWebView2DownloadOperation)>> = RefCell::new(HashMap::new());
+    }
+
+    /// The most operations kept: a few more than the list holds rows.
+    const MAX_OPS: usize = 256;
 
     #[cfg(feature = "selftest")]
     thread_local! {
@@ -135,9 +154,8 @@ mod imp {
         (uri, marked)
     }
 
-    /// Numbers the webviews that listen for downloads, and the operations
-    /// they see; both are the ids `downloads::Event` carries.
-    static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
+    /// Numbers the operations the webviews see: the id `downloads::Event`
+    /// carries. (A webview's number is its tab's.)
     static NEXT_OP: AtomicU64 = AtomicU64::new(1);
 
     /// The least time between two `Event::Progress` of one operation.
@@ -149,12 +167,144 @@ mod imp {
         last_sent.is_none_or(|t| now.saturating_duration_since(t) >= PROGRESS_EVERY)
     }
 
-    pub fn attach_downloads(view: &WebView, proxy: &Proxy) -> windows::core::Result<()> {
+    /// Why a download stopped, in the words the list has.
+    fn why(reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> Why {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        match reason {
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED => Why::Cancelled,
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED_BY_POLICY
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_MALICIOUS
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_SECURITY_CHECK_FAILED => Why::Blocked,
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_FAILED
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NAME_TOO_LONG
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_LARGE
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_SHORT
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TRANSIENT_ERROR
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_HASH_MISMATCH => Why::Disk,
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_INVALID_REQUEST => Why::Network,
+            COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_NO_RANGE
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CERTIFICATE_PROBLEM
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNEXPECTED_RESPONSE
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH
+            | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CROSS_ORIGIN_REDIRECT => Why::Server,
+            _ => Why::Other,
+        }
+    }
+
+    /// The file name of an operation's path, if it has one.
+    fn file_name(path: &std::path::Path) -> Option<String> {
+        path.file_name().map(|n| n.to_string_lossy().into_owned())
+    }
+
+    /// What the list shows of `op` now: where the file goes, the bytes, and
+    /// whether it can be resumed. A part that cannot be read is left out.
+    /// `reason`: the interrupt reason, for a download that stopped.
+    fn read_detail(
+        op: &ICoreWebView2DownloadOperation,
+        reason: Option<COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON>,
+    ) -> Detail {
+        let mut d = Detail::default();
+        let mut path = windows::core::PWSTR::null();
+        // SAFETY: UI thread, `op` is a live interface; each out parameter is
+        // a local of the type the call writes, alive for the call. A path
+        // WebView2 allocated is taken once (`take_pwstr`).
+        unsafe {
+            if op.ResultFilePath(&mut path).is_ok() {
+                d.path = Some(std::path::PathBuf::from(take_pwstr(path)));
+            }
+            let (mut received, mut total) = (0i64, 0i64);
+            if op.BytesReceived(&mut received).is_ok() {
+                d.received = Some(received);
+            }
+            if op.TotalBytesToReceive(&mut total).is_ok() {
+                d.total = Some(total);
+            }
+            let mut can = BOOL(0);
+            if op.CanResume(&mut can).is_ok() {
+                d.can_resume = Some(can.as_bool());
+            }
+        }
+        d.why = reason.map(why);
+        d
+    }
+
+    /// Keeps `op` for the list to control, within `MAX_OPS` (the lowest
+    /// number, the oldest, goes when there are too many).
+    fn keep(id: u64, tab: u64, op: ICoreWebView2DownloadOperation) {
+        OPS.with_borrow_mut(|ops| {
+            ops.insert(id, (tab, op));
+            while ops.len() > MAX_OPS {
+                let Some(oldest) = ops.keys().min().copied() else { break };
+                ops.remove(&oldest);
+            }
+        });
+    }
+
+    /// Lets go of operations nothing follows any more.
+    pub fn forget_operations(ids: &[u64]) {
+        OPS.with_borrow_mut(|ops| {
+            for id in ids {
+                ops.remove(id);
+            }
+        });
+    }
+
+    /// Lets go of every operation of tab `tab`: its webview is gone, and they
+    /// answer nothing (probed).
+    pub fn forget_tab_downloads(tab: u64) {
+        OPS.with_borrow_mut(|ops| ops.retain(|_, (t, _)| *t != tab));
+    }
+
+    /// Lets go of every operation (the program ends): a COM object left in a
+    /// thread-local would outlive COM's own shutdown.
+    pub fn forget_all_downloads() {
+        OPS.with_borrow_mut(HashMap::clear);
+        #[cfg(feature = "selftest")]
+        LAST.with(|last| last.borrow_mut().take());
+    }
+
+    /// What the list asks of a download.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DownloadAction {
+        Pause,
+        Resume,
+        Cancel,
+    }
+
+    /// Pauses, resumes or cancels operation `id` through its
+    /// `ICoreWebView2DownloadOperation`. False when it is not kept (it ended
+    /// or its tab closed) or WebView2 refused. The state change comes back as
+    /// an event, as for the flyout's own buttons.
+    pub fn control_operation(id: u64, action: DownloadAction) -> bool {
+        // Cloned out: the borrow ends before the call, which may bring a
+        // StateChanged (and a `forget`) in on this very stack.
+        let Some(op) = OPS.with_borrow(|ops| ops.get(&id).map(|(_, op)| op.clone())) else { return false };
+        // SAFETY: UI thread (the registry is only set and read there), an
+        // owned interface, no arguments.
+        unsafe {
+            match action {
+                DownloadAction::Pause => op.Pause().is_ok(),
+                DownloadAction::Resume => op.Resume().is_ok(),
+                DownloadAction::Cancel => op.Cancel().is_ok(),
+            }
+        }
+    }
+
+    pub fn attach_downloads(view: &WebView, tab: u64, proxy: &Proxy) -> windows::core::Result<()> {
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
         let mut token = 0i64;
         let p = proxy.clone();
-        let view_id = NEXT_VIEW.fetch_add(1, Ordering::Relaxed);
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
         // (module docs); the token of the per-download handler is a local
         // too.
@@ -166,84 +316,108 @@ mod imp {
             wv4.add_DownloadStarting(
                 &DownloadStartingEventHandler::create(Box::new(move |_, args| {
                     let Some(args) = args else { return Ok(()) };
-                    args.SetHandled(false)?;
                     // Without an operation nothing could tell when it ends, so
-                    // it is not counted as running.
-                    if let Ok(op) = args.DownloadOperation() {
-                        #[cfg(feature = "selftest")]
-                        LAST.with(|last| *last.borrow_mut() = Some(op.clone()));
-                        let id = NEXT_OP.fetch_add(1, Ordering::Relaxed);
-                        let (uri, continues) = describe_start(&op);
-                        let _ =
-                            p.send_event(UserEvent::Download(Event::Started { op: id, view: view_id, uri, continues }));
-                        let done = p.clone();
-                        let progress = p.clone();
-                        // What was counted for this operation so far (see `step`).
-                        let phase = Cell::new(Phase::Running);
-                        let mut t = 0i64;
-                        op.add_StateChanged(
-                            &StateChangedEventHandler::create(Box::new(move |sender, _| {
-                                let Some(op) = sender else { return Ok(()) };
-                                let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
-                                op.State(&mut state)?;
-                                // Only an interrupted download has a reason worth
-                                // reading; a failed read counts as "none".
-                                let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
-                                if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
-                                    let _ = op.InterruptReason(&mut reason);
+                    // it is not counted as running (and the flyout stays, the
+                    // one place left to see it).
+                    let Ok(op) = args.DownloadOperation() else {
+                        args.SetHandled(false)?;
+                        return Ok(());
+                    };
+                    let detail = read_detail(&op, None);
+                    // Hidden for the types WebView2 does not hold, shown for the
+                    // rest (see the module docs); a name that cannot be read
+                    // keeps it shown.
+                    let flyout = crate::downloads::holds_flyout(detail.path.as_deref().and_then(file_name).as_deref());
+                    args.SetHandled(!flyout)?;
+                    #[cfg(feature = "selftest")]
+                    LAST.with(|last| *last.borrow_mut() = Some(op.clone()));
+                    let id = NEXT_OP.fetch_add(1, Ordering::Relaxed);
+                    let (uri, continues) = describe_start(&op);
+                    keep(id, tab, op.clone());
+                    let _ = p.send_event(UserEvent::Download(Event::Started { op: id, view: tab, uri, continues }));
+                    let _ = p.send_event(UserEvent::Download(Event::Detail {
+                        op: id,
+                        detail: Detail { flyout: Some(flyout), ..detail },
+                    }));
+                    let done = p.clone();
+                    let progress = p.clone();
+                    // What was counted for this operation so far (see `step`).
+                    let phase = Cell::new(Phase::Running);
+                    let mut t = 0i64;
+                    op.add_StateChanged(
+                        &StateChangedEventHandler::create(Box::new(move |sender, _| {
+                            let Some(op) = sender else { return Ok(()) };
+                            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                            op.State(&mut state)?;
+                            // Only an interrupted download has a reason worth
+                            // reading; a failed read counts as "none".
+                            let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+                            if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                                let _ = op.InterruptReason(&mut reason);
+                            }
+                            let ev = match step(state, reason, phase.get()) {
+                                Step::Ignore => return Ok(()),
+                                Step::Pause => {
+                                    phase.set(Phase::Paused);
+                                    Event::Paused { op: id }
                                 }
-                                let ev = match step(state, reason, phase.get()) {
-                                    Step::Ignore => return Ok(()),
-                                    Step::Pause => {
-                                        phase.set(Phase::Paused);
-                                        Event::Paused { op: id }
-                                    }
-                                    Step::Resume => {
-                                        phase.set(Phase::Running);
-                                        Event::Resumed { op: id }
-                                    }
-                                    Step::Finish { ok } => {
-                                        // Not kept past its end: a COM object left in a
-                                        // thread-local would outlive COM's own shutdown.
-                                        #[cfg(feature = "selftest")]
-                                        LAST.with(|last| last.borrow_mut().take());
-                                        let mut path = windows::core::PWSTR::null();
-                                        let file = op
-                                            .ResultFilePath(&mut path)
-                                            .ok()
-                                            .map(|()| std::path::PathBuf::from(take_pwstr(path)));
-                                        phase.set(Phase::Ended);
-                                        Event::Finished { op: id, ok, file }
-                                    }
-                                };
-                                let _ = done.send_event(UserEvent::Download(ev));
-                                Ok(())
-                            })),
-                            &mut t,
-                        )?;
-                        // Bytes arrive about every 500 ms while they flow, and
-                        // the stall rule (`downloads::Downloads`) works in 30
-                        // s, so at most one in `PROGRESS_EVERY` is passed on:
-                        // many downloads would wake the loop for nothing. A
-                        // running download that sends none for a while stops
-                        // counting as running, so a failed registration costs
-                        // a download that shows as not running, and nothing
-                        // else.
-                        let last_sent = Cell::new(None::<Instant>);
-                        let mut bt = 0i64;
-                        if let Err(e) = op.add_BytesReceivedChanged(
-                            &BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
-                                let now = Instant::now();
-                                if progress_due(last_sent.get(), now) {
-                                    last_sent.set(Some(now));
-                                    let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
+                                Step::Resume => {
+                                    phase.set(Phase::Running);
+                                    Event::Resumed { op: id }
                                 }
-                                Ok(())
-                            })),
-                            &mut bt,
-                        ) {
-                            log!("download {id}: no bytes events, it may show as not running: {e}");
-                        }
+                                Step::Finish { ok } => {
+                                    // Not kept past its end: a COM object left in a
+                                    // thread-local would outlive COM's own shutdown.
+                                    #[cfg(feature = "selftest")]
+                                    LAST.with(|last| last.borrow_mut().take());
+                                    // A completed one is done with; a stopped one
+                                    // stays, for a resume (`CanResume`).
+                                    let stopped = (!ok).then_some(reason);
+                                    let detail = read_detail(&op, stopped);
+                                    if ok {
+                                        forget_operations(&[id]);
+                                    }
+                                    let file = detail.path.clone();
+                                    let _ = done.send_event(UserEvent::Download(Event::Detail { op: id, detail }));
+                                    phase.set(Phase::Ended);
+                                    Event::Finished { op: id, ok, file }
+                                }
+                            };
+                            let _ = done.send_event(UserEvent::Download(ev));
+                            Ok(())
+                        })),
+                        &mut t,
+                    )?;
+                    // Bytes arrive about every 500 ms while they flow, and
+                    // the stall rule (`downloads::Downloads`) works in 30
+                    // s, so at most one in `PROGRESS_EVERY` is passed on:
+                    // many downloads would wake the loop for nothing. A
+                    // running download that sends none for a while stops
+                    // counting as running, so a failed registration costs
+                    // a download that shows as not running, and nothing
+                    // else.
+                    let last_sent = Cell::new(None::<Instant>);
+                    let mut bt = 0i64;
+                    if let Err(e) = op.add_BytesReceivedChanged(
+                        &BytesReceivedChangedEventHandler::create(Box::new(move |sender, _| {
+                            let now = Instant::now();
+                            if progress_due(last_sent.get(), now) {
+                                last_sent.set(Some(now));
+                                let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
+                                if let Some(op) = sender {
+                                    // (Only the bytes: the rest cannot have changed.)
+                                    let d = read_detail(&op, None);
+                                    let _ = progress.send_event(UserEvent::Download(Event::Detail {
+                                        op: id,
+                                        detail: Detail { received: d.received, total: d.total, ..Detail::default() },
+                                    }));
+                                }
+                            }
+                            Ok(())
+                        })),
+                        &mut bt,
+                    ) {
+                        log!("download {id}: no bytes events, it may show as not running: {e}");
                     }
                     Ok(())
                 })),
@@ -269,6 +443,71 @@ mod imp {
         }
     }
 
+    /// What the self-test's shell was asked for: the file, and whether to show
+    /// it in its folder (else open it). The self-test never starts a program.
+    #[cfg(feature = "selftest")]
+    pub static SHELL_LOG: std::sync::Mutex<Vec<(std::path::PathBuf, bool)>> = std::sync::Mutex::new(Vec::new());
+
+    /// Opens `path` as a double click does, or shows it selected in its
+    /// folder (`folder`), on a thread of its own: Windows asks first about a
+    /// downloaded program or script (a `.bat`), and the call waits for the
+    /// answer (probed, design note "Probe 2" run 18), which the UI thread
+    /// must not. `done` says whether it was asked: false for a path that is
+    /// not an absolute path of a file that is there, or a shell that would
+    /// not. The thread ends with the call.
+    pub fn shell_file(path: std::path::PathBuf, folder: bool, done: impl FnOnce(bool) + Send + 'static) {
+        std::thread::spawn(move || {
+            let ok = path.is_absolute() && std::fs::metadata(&path).is_ok_and(|m| m.is_file()) && launch(&path, folder);
+            done(ok);
+        });
+    }
+
+    #[cfg(feature = "selftest")]
+    fn launch(path: &std::path::Path, folder: bool) -> bool {
+        if let Ok(mut log) = SHELL_LOG.lock() {
+            log.push((path.to_path_buf(), folder));
+        }
+        true
+    }
+
+    #[cfg(not(feature = "selftest"))]
+    fn launch(path: &std::path::Path, folder: bool) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use std::os::windows::process::CommandExt;
+        use windows::Win32::System::Com::{
+            COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+        };
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        use windows::core::{PCWSTR, w};
+        if folder {
+            // Explorer by its full path, the file selected: the quoting is the
+            // one Explorer reads (`/select,"path"`), which `arg` cannot make.
+            let root =
+                std::env::var_os("SystemRoot").map_or_else(|| std::path::PathBuf::from(r"C:\Windows"), Into::into);
+            let quoted = format!("/select,\"{}\"", path.display());
+            return std::process::Command::new(root.join("explorer.exe")).raw_arg(quoted).spawn().is_ok();
+        }
+        // NUL-terminated, and kept in a binding for the whole call.
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SAFETY: the shell wants COM on the calling thread, and this thread
+        // is ours: started and ended here, so the pair balances (a failed
+        // start is not ended). The verb is a NUL-terminated literal; `wide`
+        // is NUL-terminated and outlives the call; no parameters, folder or
+        // window. What it opens is a file a download saved: the shell asks
+        // the user first for a program or script, which is Windows' own.
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
+            let r =
+                ShellExecuteW(None, w!("open"), PCWSTR(wide.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+            if com {
+                CoUninitialize();
+            }
+            // "If the function succeeds, it returns a value greater than 32."
+            r.0 as usize > 32
+        }
+    }
+
     /// Whether the flyout is open on `view`.
     #[cfg(feature = "selftest")]
     pub fn downloads_open(view: &WebView) -> bool {
@@ -279,16 +518,6 @@ mod imp {
             let _ = wv9.IsDefaultDownloadDialogOpen(&mut open);
         }
         open.as_bool()
-    }
-
-    /// What the self-test asks of the download in flight, as the flyout's
-    /// buttons do.
-    #[cfg(feature = "selftest")]
-    #[derive(Clone, Copy, Debug)]
-    pub enum DownloadAction {
-        Pause,
-        Resume,
-        Cancel,
     }
 
     /// Pauses, resumes or cancels the last download through its
@@ -440,7 +669,7 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn attach_downloads(_: &WebView, _: &Proxy) -> Result<(), ()> {
+    pub fn attach_downloads(_: &WebView, _: u64, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn toggle_downloads(_: &WebView) -> bool {
@@ -450,12 +679,20 @@ mod imp {
     pub fn downloads_open(_: &WebView) -> bool {
         false
     }
-    #[cfg(feature = "selftest")]
-    #[derive(Clone, Copy, Debug)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum DownloadAction {
         Pause,
         Resume,
         Cancel,
+    }
+    pub fn control_operation(_: u64, _: DownloadAction) -> bool {
+        false
+    }
+    pub fn forget_operations(_: &[u64]) {}
+    pub fn forget_tab_downloads(_: u64) {}
+    pub fn forget_all_downloads() {}
+    pub fn shell_file(_: std::path::PathBuf, _: bool, done: impl FnOnce(bool) + Send + 'static) {
+        done(false);
     }
     #[cfg(feature = "selftest")]
     pub fn control_download(_: DownloadAction) -> bool {

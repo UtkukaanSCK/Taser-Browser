@@ -299,7 +299,8 @@ sum of the `checks`, which a unit test keeps.
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
 | `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
 | `downloads` | 417-421 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs | 17 | not measured |
-| `windows` | 422-449 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu and its Unmute after, a tab of the other window refused from this strip, the new strip listing the tab, fullscreen following the tab; Esc returning the keyboard to the menu button; then the last tab closes | 61 | not measured |
+| `windows` | 422-448 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu and its Unmute after, a tab of the other window refused from this strip, the new strip listing the tab, fullscreen following the tab; Esc returning the keyboard to the menu button | 59 | not measured |
+| `downloads-list` | 449-471 | the downloads page (Ctrl+J, the menu): a slow download paused, resumed and cancelled from its buttons with the row and the page following, a keyboard that stays in its row, Try again in a tab of its own that closes after it, a closed tab's webview parked while its download goes on, and dropped when it ends, Clear list, a held file told to the model (stuck, or waiting in the flyout), a program-named download keeping WebView2's flyout, Open and Show in folder asked of the shell (never started), Delete, the same rows in a second window; then the last tab closes | 36 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -362,10 +363,10 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 449 (it closes the last tab and
-ends a full run), so it joins the last suite, `windows`: see the
-`xb-selftest` skill for what to update. `windows` leaves the second tab the
-finale closes (a new tab opened in the first window at its end), so a step
+A new step goes in front of the finale, step 471 (it closes the last tab and
+ends a full run), so it joins the last suite, `downloads-list`: see the
+`xb-selftest` skill for what to update. `downloads-list` leaves the second tab
+the finale closes (a new tab opened in the first window at its end), so a step
 added to it must leave two tabs in the first window.
 
 #### Test hosts
@@ -896,7 +897,8 @@ language is a table, a `Language` variant and its cases in
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
-| `src/downloads.rs` | counts downloads (strip button) and opens/closes the flyout (Ctrl+J) |
+| `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |
+| `ui/js/downloads.js` | the downloads page: rows drawn from text, the keyboard kept on its row |
 | `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches, language |
 | `src/newtab.rs` | the new tab page written into blank tabs: search box, most visited sites, bookmarks |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
