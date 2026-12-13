@@ -294,14 +294,15 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             app.focus_after_switch();
         }
         StripCmd::MoveToWindow(id) => {
-            if app.win().overlay.mode != Mode::TabMenu {
+            // A tab of another window (a forged number) is refused, menu and all.
+            if app.win().overlay.mode != Mode::TabMenu || app.win().tabs.get(id).is_none() {
                 return;
             }
             app.win_mut().overlay.menu_tab = None;
             overlay::close(app);
-            // Refused: a tab of another window, or the window's only tab. The window
-            // itself is made after this event, and the tab moves into it there.
-            if app.win().tabs.get(id).is_some() && app.win().tabs.len() > 1 {
+            // Refused: the window's only tab. The window itself is made after this
+            // event, and the tab moves into it there.
+            if app.win().tabs.len() > 1 {
                 app.request_window(NewWindow { saved: None, tab: Some(id) });
             }
             app.focus_after_switch();

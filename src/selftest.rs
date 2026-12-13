@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 905;
+const EXPECTED_CHECKS: u32 = 917;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 440;
+const FINAL_STEP: u32 = 446;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -87,7 +87,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
-    Suite { name: "windows", first: 422, last: 440, needs_overlay: false, checks: 45 },
+    Suite { name: "windows", first: 422, last: 446, needs_overlay: false, checks: 57 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -760,7 +760,13 @@ const DELAYS: &[u64] = &[
     300, // 437 a second window to keep for Exit
     300, // 438 the second window goes to a page (gate: two windows, the new one ready)
     600, // 439 Exit through the menu command: it asks to quit; the exit save holds both windows (gate: the page is the tab's)
-    900, // 440 close one tab; last tab close quits
+    300, // 440 move a tab to a new window: a mark in its page, pin it, open its tab menu in the first window
+    300, // 441 check the menu offers the move and a mute (gate: the menu is up); a forged tab number, then the tab itself
+    600, // 442 check the tab moved with its page, its pin and its events (gate: two windows, the new one ready); its tab menu there
+    300, // 443 check no move item for a window's only tab (gate: the scripts of step 442 are answered); mute through the menu
+    300, // 444 check the mute and that the menu closed (gate: the tab is muted); F11 in the new window
+    300, // 445 check Esc is the moved tab's (gate: the new window is fullscreen); the new window closes
+    900, // 446 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11126,7 +11132,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        440 => {
+        446 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11137,7 +11143,7 @@ fn run(app: &mut App, n: u32) {
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
-        422..=439 => windows_step(app, n),
+        422..=445 => windows_step(app, n),
         _ => {}
     }
 }
@@ -12470,6 +12476,28 @@ fn windows_gate(n: u32) -> Option<Gate> {
                 .and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t)))
                 .is_some_and(|t| t.url.starts_with("https://example.com/?window-exit"))
         }),
+        // The first window's tab menu is up, and the page's mark is set.
+        441 => Gate::app(|app| {
+            answered()
+                && app
+                    .wins
+                    .get(WinId::FIRST)
+                    .is_some_and(|w| w.overlay.mode == Mode::TabMenu && w.overlay.view().is_some_and(visible))
+        }),
+        442 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
+        // The new window's tab menu is up, and the scripts of step 442 are answered.
+        443 => Gate::app(|app| {
+            answered()
+                && app
+                    .wins
+                    .get(newest_window(app))
+                    .is_some_and(|w| w.overlay.mode == Mode::TabMenu && w.overlay.view().is_some_and(visible))
+        }),
+        444 => Gate::app(|app| {
+            let tab = recall("win-move-tab") as TabId;
+            answered() && app.wins.get(newest_window(app)).and_then(|w| w.tabs.get(tab)).is_some_and(|t| t.muted)
+        }),
+        445 => Gate::app(|app| fullscreen_of(app, newest_window(app))),
         _ => return None,
     })
 }
@@ -12906,6 +12934,150 @@ fn windows_step(app: &mut App, n: u32) {
             );
             // Back to one window with its two tabs, for the finale.
             app.close_window(second);
+        }
+        440 => {
+            // "Move to new window" in a tab's context menu. The tab to move is
+            // the first one of the first window; its page gets a mark, to see
+            // later that the page was not loaded again, and the tab is pinned.
+            app.wins.select(WinId::FIRST);
+            crate::overlay::close(app);
+            let Some(tab) = app.win().tabs.nth(0) else {
+                return check("windows-move-has-a-tab-to-move", false, "no tab");
+            };
+            remember("win-move-tab", i64::from(tab));
+            remember("win-move-tabs", tab_count(app, WinId::FIRST) as i64);
+            if let Some(cmd) = UiCommand::parse(&format!("pin:{tab}")) {
+                app.handle(UserEvent::Ui(WinId::FIRST, cmd));
+            }
+            eval(
+                app.view(tab),
+                "windows-a-page-holds-state-before-it-moves",
+                "window.__xbMoved = 7; window.__xbMoved",
+                |r| check("windows-a-page-holds-state-before-it-moves", r == "7", &r),
+            );
+            if let Some(cmd) = UiCommand::parse(&format!("tab-menu:{tab}:120")) {
+                app.handle(UserEvent::Ui(WinId::FIRST, cmd));
+            }
+        }
+        441 => {
+            let tab = recall("win-move-tab") as TabId;
+            // What the menu offers: a move, and a mute that says "Mute tab".
+            overlay_eval(
+                app,
+                "windows-the-tab-menu-offers-move-and-mute",
+                "(() => { const w = document.getElementById('t-window'), m = document.getElementById('t-mute'); \
+                 return [w.hidden, w.textContent, m.hidden, m.textContent].join('|'); })()",
+                |r| {
+                    check(
+                        "windows-the-tab-menu-offers-move-and-mute",
+                        r == "false|Move to new window|false|Mute tab",
+                        &r,
+                    )
+                },
+            );
+            // A tab number of no tab of this window (a forged one) is refused, and the
+            // menu stays; the tab's own number moves it.
+            if let Some(cmd) = UiCommand::parse("tab-window:4000000") {
+                app.handle(UserEvent::Ui(WinId::FIRST, cmd));
+            }
+            if let Some(cmd) = UiCommand::parse(&format!("tab-window:{tab}")) {
+                app.handle(UserEvent::Ui(WinId::FIRST, cmd));
+            }
+        }
+        442 => {
+            let tab = recall("win-move-tab") as TabId;
+            let before = recall("win-move-tabs") as usize;
+            let new = newest_window(app);
+            check(
+                "windows-a-forged-tab-number-makes-no-window",
+                app.wins.len() == 2,
+                format!("{} windows", app.wins.len()),
+            );
+            check(
+                "windows-a-moved-tab-keeps-its-id-and-is-alone-in-its-window",
+                app.window_of_tab(tab) == Some(new) && tab_count(app, new) == 1,
+                format!("tab {tab} is in {:?}; {} tabs there", app.window_of_tab(tab), tab_count(app, new)),
+            );
+            check(
+                "windows-a-pinned-tab-stays-pinned-in-the-new-window",
+                app.wins.get(new).and_then(|w| w.tabs.get(tab)).is_some_and(|t| t.pinned()),
+                "not pinned",
+            );
+            check(
+                "windows-the-first-window-lost-the-tab-and-has-another-active",
+                tab_count(app, WinId::FIRST) + 1 == before
+                    && app
+                        .wins
+                        .get(WinId::FIRST)
+                        .is_some_and(|w| w.tabs.get(tab).is_none() && w.tabs.active().is_some()),
+                format!("{} tabs, was {before}", tab_count(app, WinId::FIRST)),
+            );
+            // The page was not loaded again: its mark is still there.
+            let view = app.wins.get(new).and_then(|w| w.views.iter().find(|(i, _)| *i == tab).map(|(_, v)| v));
+            eval(view, "windows-the-moved-page-was-not-loaded-again", "window.__xbMoved", |r| {
+                check("windows-the-moved-page-was-not-loaded-again", r == "7", &r);
+            });
+            // Its events find the new window.
+            app.handle(UserEvent::Page(tab, crate::app::PageEvent::Title("Moved tab".into())));
+            check(
+                "windows-the-moved-tab-events-reach-the-new-window",
+                app.wins.get(new).and_then(|w| w.tabs.get(tab)).is_some_and(|t| t.title == "Moved tab"),
+                "the title did not arrive",
+            );
+            // Its window's only tab does not move.
+            check(
+                "windows-a-windows-only-tab-is-not-moved",
+                !app.move_tab(tab, WinId::FIRST) && app.window_of_tab(tab) == Some(new),
+                "the only tab moved",
+            );
+            // Open the tab menu there: no move item, and "Mute tab" mutes through the menu.
+            app.wins.select(new);
+            if let Some(cmd) = UiCommand::parse(&format!("tab-menu:{tab}:120")) {
+                app.handle(UserEvent::Ui(new, cmd));
+            }
+        }
+        443 => {
+            let tab = recall("win-move-tab") as TabId;
+            let new = newest_window(app);
+            app.wins.select(new);
+            overlay_eval(
+                app,
+                "windows-the-only-tab-has-no-move-item",
+                "document.getElementById('t-window').hidden",
+                |r| check("windows-the-only-tab-has-no-move-item", r == "true", &r),
+            );
+            if let Some(cmd) = UiCommand::parse(&format!("mute:{tab}")) {
+                app.handle(UserEvent::Ui(new, cmd));
+            }
+        }
+        444 => {
+            let tab = recall("win-move-tab") as TabId;
+            let new = newest_window(app);
+            check(
+                "windows-mute-from-the-tab-menu-mutes-and-closes-it",
+                app.wins.get(new).and_then(|w| w.tabs.get(tab)).is_some_and(|t| t.muted)
+                    && app.wins.get(new).is_some_and(|w| w.overlay.mode == Mode::Hidden),
+                "not muted, or the menu is still up",
+            );
+            // F11 in the new window: Esc is its tab's, not the first window's.
+            app.wins.select(new);
+            crate::page_tools::on_key(app, PageKey::ToggleFullscreen);
+        }
+        445 => {
+            let tab = recall("win-move-tab") as TabId;
+            let new = newest_window(app);
+            check(
+                "windows-fullscreen-follows-the-moved-tab",
+                crate::page_tools::esc_exits_fullscreen(Origin::Tab(tab))
+                    && !crate::page_tools::esc_exits_fullscreen(Origin::Win(WinId::FIRST)),
+                "Esc is armed for the wrong window",
+            );
+            app.wins.select(new);
+            crate::page_tools::leave_fullscreen(app);
+            // Back to one window with two tabs, for the finale.
+            app.close_window(new);
+            app.wins.select(WinId::FIRST);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
     }
