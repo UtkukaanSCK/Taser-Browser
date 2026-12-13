@@ -13957,6 +13957,14 @@ fn private_page_view(app: &App) -> Option<&wry::WebView> {
     private_window(app).and_then(|id| view_in(app, id))
 }
 
+/// The overlay page of the private window.
+fn private_overlay_view(app: &App) -> Option<&wry::WebView> {
+    private_window(app).and_then(|id| app.wins.get(id)).and_then(|w| w.overlay.view())
+}
+
+/// Whether the history list has been drawn.
+const PRIVATE_HISTORY_JS: &str = "String(!document.getElementById('history').hidden)";
+
 fn tab_of(app: &App, id: WinId) -> Option<&crate::tabs::Tab> {
     app.wins.get(id).and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t)))
 }
@@ -14035,6 +14043,13 @@ fn private_gate(n: u32) -> Option<Gate> {
         492 => Gate::app(|app| {
             private_window(app)
                 .is_some_and(|p| page_is_in(app, p, "/read?priv-again", "cookie=") && overlay_of(app, p, Mode::History))
+        })
+        // The page has drawn the list (a window's first overlay page is shown
+        // when it reports ready).
+        .and(Script {
+            view: private_overlay_view,
+            js: || PRIVATE_HISTORY_JS.to_string(),
+            ok: |r| r == "true",
         }),
         493 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Settings))),
         494 => Gate::app(|_| answered()),
@@ -14407,6 +14422,11 @@ fn private_window_step(app: &mut App, n: u32) {
                 check("private-downloads-page-lists-the-private-download", dl_rows(&r) == 1, &r);
             });
             app.wins.select(WinId::FIRST);
+            // The private window's page took the private line when it opened (a
+            // page shows what it was told and forgets it): tell it again, as
+            // when a private download ends, and open the normal page.
+            app.downloads.note =
+                Some(crate::downloads::Said { code: "done", name: "xb-test.txt".to_string(), private: true });
             crate::downloads::open(app);
         }
         490 => {
