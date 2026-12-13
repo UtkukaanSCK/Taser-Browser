@@ -121,6 +121,12 @@ impl UiCommand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
     NewTab,
+    /// Ctrl+N: another window (see `win`).
+    NewWindow,
+    /// Ctrl+Shift+Q and the menu's "Exit": quits with every window open, so the
+    /// next start brings them all back (closing windows one by one keeps only
+    /// the last).
+    Quit,
     CloseTab,
     FocusAddress,
     Reload,
@@ -154,6 +160,8 @@ pub mod vk {
     pub const H: u32 = 0x48;
     pub const J: u32 = 0x4A;
     pub const L: u32 = 0x4C;
+    pub const N: u32 = 0x4E;
+    pub const Q: u32 = 0x51;
     pub const R: u32 = 0x52;
     pub const T: u32 = 0x54;
     pub const W: u32 = 0x57;
@@ -187,6 +195,8 @@ impl Shortcut {
         let none = !m.ctrl && !m.alt;
         Some(match vk {
             T if ctrl_only && !m.shift => Self::NewTab,
+            N if ctrl_only && !m.shift => Self::NewWindow,
+            Q if ctrl_only && m.shift => Self::Quit,
             W if ctrl_only && !m.shift => Self::CloseTab,
             L if ctrl_only && !m.shift => Self::FocusAddress,
             H if ctrl_only && !m.shift => Self::History,
@@ -257,6 +267,7 @@ mod tests {
             UiCommand::parse("menu-pick:downloads"),
             Some(UiCommand::Menu(MenuCmd::Pick(crate::menu::Item::Downloads)))
         );
+        assert_eq!(UiCommand::parse("menu-pick:exit"), Some(UiCommand::Menu(MenuCmd::Pick(crate::menu::Item::Exit))));
         assert_eq!(UiCommand::parse("st-autofill:0"), Some(UiCommand::Settings(SettingsCmd::Autofill(false))));
         assert_eq!(UiCommand::parse("st-https:0"), Some(UiCommand::Settings(SettingsCmd::HttpsOnly(false))));
         assert_eq!(UiCommand::parse("st-gpc:1"), Some(UiCommand::Settings(SettingsCmd::Gpc(true))));
@@ -342,7 +353,7 @@ mod tests {
             "menu-pick",
             "menu-pick:",
             "menu-pick:Find",
-            "menu-pick:exit",
+            "menu-pick:quit",
             "st-engine",
             "st-engine:yahoo",
             "st-startup:x",
@@ -425,6 +436,15 @@ mod tests {
     fn maps_required_shortcuts() {
         use vk::*;
         assert_eq!(Shortcut::from_key(T, CTRL), Some(Shortcut::NewTab));
+        assert_eq!(Shortcut::from_key(N, CTRL), Some(Shortcut::NewWindow));
+        assert_eq!(Shortcut::from_key(N, CTRL_SHIFT), None, "Ctrl+Shift+N is kept for the private window");
+        assert_eq!(Shortcut::from_key(N, ALTGR), None, "AltGr+N is a character");
+        assert_eq!(Shortcut::from_key(N, NONE), None, "plain N types a letter");
+        assert_eq!(Shortcut::from_key(Q, CTRL_SHIFT), Some(Shortcut::Quit));
+        assert_eq!(Shortcut::from_key(Q, CTRL), None, "Ctrl+Q is not Exit");
+        assert_eq!(Shortcut::from_key(Q, ALTGR), None, "AltGr+Q is a character (@ on Turkish layouts)");
+        assert_eq!(Shortcut::from_key(Q, Mods { shift: true, ..ALTGR }), None, "AltGr+Shift+Q is a character");
+        assert_eq!(Shortcut::from_key(Q, NONE), None, "plain Q types a letter");
         assert_eq!(Shortcut::from_key(W, CTRL), Some(Shortcut::CloseTab));
         assert_eq!(Shortcut::from_key(L, CTRL), Some(Shortcut::FocusAddress));
         assert_eq!(Shortcut::from_key(H, CTRL), Some(Shortcut::History));
@@ -504,6 +524,8 @@ mod tests {
         assert!(Shortcut::NextTab.repeats());
         assert!(!Shortcut::CloseTab.repeats());
         assert!(!Shortcut::NewTab.repeats());
+        assert!(!Shortcut::NewWindow.repeats(), "a held Ctrl+N opens one window");
+        assert!(!Shortcut::Quit.repeats());
         assert!(Shortcut::Tab(TabKey::MoveLeft).repeats());
         assert!(!Shortcut::Tab(TabKey::Reopen).repeats(), "a held Ctrl+Shift+T reopens one tab");
     }

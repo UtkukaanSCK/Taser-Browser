@@ -11,6 +11,7 @@
 use crate::app::App;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId, Tabs};
+use crate::win::MAX_WINDOWS;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -73,6 +74,11 @@ impl Default for SavedTab {
 
 /// The tab strip, in order. Blank tabs are not saved: an empty session
 /// starts with one blank tab.
+///
+/// `tabs` and `active` are the window focused last (it opens first, and an
+/// older Taser, which reads only these, opens it); `others` holds every
+/// other window. The first window's place is `window` (an older file has
+/// none: `window.json` is read then).
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(default)]
 pub struct Session {
@@ -80,11 +86,94 @@ pub struct Session {
     /// Index into `tabs` (anything but a whole number reads as 0).
     #[serde(deserialize_with = "lenient_usize")]
     pub active: usize,
+    /// Where the window was (unset: not saved, or not readable).
+    #[serde(deserialize_with = "lenient_window", skip_serializing_if = "unset")]
+    pub window: WindowState,
+    /// The other windows, at most `MAX_WINDOWS - 1`. Anything but a list
+    /// reads as none, and an entry that is not a window as left out.
+    #[serde(deserialize_with = "lenient_others", skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<SavedWindow>,
+}
+
+/// One of the other windows: the same as the first one's `tabs`, `active`
+/// and `window`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(default)]
+pub struct SavedWindow {
+    pub tabs: Vec<SavedTab>,
+    #[serde(deserialize_with = "lenient_usize")]
+    pub active: usize,
+    #[serde(deserialize_with = "lenient_window", skip_serializing_if = "unset")]
+    pub window: WindowState,
+}
+
+fn unset(w: &WindowState) -> bool {
+    !w.is_set()
+}
+
+/// A window's place, or unset for anything that is not one (a wrong type in
+/// any field too: it costs the place, not the file).
+fn lenient_window<'de, D: serde::Deserializer<'de>>(d: D) -> Result<WindowState, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).unwrap_or_default())
+}
+
+/// The other windows: the first `MAX_WINDOWS - 1` entries of the list that are
+/// windows (one that is not is skipped and does not count). The whole list is
+/// already read as JSON (the file is size-capped, `store`); entries are turned
+/// into windows one by one until that many are found, so the cap is on what is
+/// kept, not on what is read.
+fn lenient_others<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedWindow>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Array(list) = v else { return Ok(Vec::new()) };
+    Ok(list.into_iter().filter_map(|w| serde_json::from_value(w).ok()).take(MAX_WINDOWS - 1).collect())
 }
 
 /// A tab URL worth saving and safe to load again.
 fn restorable(url: &str) -> bool {
     crate::url::is_tab_url(url) && !crate::ui::is_ui_url(url) && !url.chars().any(char::is_control)
+}
+
+/// Cleans a window's saved tabs: at most `cap` of them, restorable addresses
+/// only, bounded titles and zoom, pinned tabs first, `active` still naming
+/// the tab it did.
+fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize) {
+    let mut kept = Vec::new();
+    let mut now_active = 0;
+    for (i, mut t) in std::mem::take(tabs).into_iter().enumerate() {
+        if kept.len() >= cap {
+            break;
+        }
+        if !restorable(&t.url) {
+            continue;
+        }
+        if t.title.chars().count() > MAX_TITLE {
+            t.title = t.title.chars().take(MAX_TITLE).collect();
+        }
+        if !ZOOM_RANGE.contains(&t.zoom) {
+            t.zoom = 100;
+        }
+        // The saved active tab, or if it was dropped the nearest kept
+        // one before it (else the first).
+        if i <= *active {
+            now_active = kept.len();
+        }
+        kept.push(t);
+    }
+    // Pinned tabs come first in the strip (a hand-edited file may mix
+    // them): a stable split that keeps the active tab the active one.
+    let pinned = kept.iter().filter(|t| t.pinned).count();
+    if kept.iter().skip(pinned).any(|t| t.pinned) {
+        let was_active = kept.get(now_active).map(|t| t.pinned);
+        let before =
+            kept[..now_active.min(kept.len())].iter().filter(|t| t.pinned == was_active.unwrap_or(false)).count();
+        now_active = if was_active == Some(true) { before } else { pinned + before };
+        let (mut first, rest): (Vec<_>, Vec<_>) = kept.into_iter().partition(|t| t.pinned);
+        first.extend(rest);
+        kept = first;
+    }
+    *tabs = kept;
+    *active = now_active;
 }
 
 impl Stored for Session {
@@ -93,42 +182,23 @@ impl Stored for Session {
     const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
     fn sanitize(&mut self) {
+        sanitize_tabs(&mut self.tabs, &mut self.active, MAX_TABS);
+        self.window.sanitize();
+        // At most `MAX_TABS` tabs in all windows together, the first
+        // window's first, and `MAX_WINDOWS` windows; a window left with no
+        // tab is no window.
+        let mut room = MAX_TABS - self.tabs.len();
         let mut kept = Vec::new();
-        let mut active = 0;
-        for (i, mut t) in std::mem::take(&mut self.tabs).into_iter().enumerate() {
-            if kept.len() >= MAX_TABS {
-                break;
-            }
-            if !restorable(&t.url) {
+        for mut w in std::mem::take(&mut self.others).into_iter().take(MAX_WINDOWS - 1) {
+            sanitize_tabs(&mut w.tabs, &mut w.active, room);
+            if w.tabs.is_empty() {
                 continue;
             }
-            if t.title.chars().count() > MAX_TITLE {
-                t.title = t.title.chars().take(MAX_TITLE).collect();
-            }
-            if !ZOOM_RANGE.contains(&t.zoom) {
-                t.zoom = 100;
-            }
-            // The saved active tab, or if it was dropped the nearest kept
-            // one before it (else the first).
-            if i <= self.active {
-                active = kept.len();
-            }
-            kept.push(t);
+            room -= w.tabs.len();
+            w.window.sanitize();
+            kept.push(w);
         }
-        // Pinned tabs come first in the strip (a hand-edited file may mix
-        // them): a stable split that keeps the active tab the active one.
-        let pinned = kept.iter().filter(|t| t.pinned).count();
-        if kept.iter().skip(pinned).any(|t| t.pinned) {
-            let was_active = kept.get(active).map(|t| t.pinned);
-            let before =
-                kept[..active.min(kept.len())].iter().filter(|t| t.pinned == was_active.unwrap_or(false)).count();
-            active = if was_active == Some(true) { before } else { pinned + before };
-            let (mut first, rest): (Vec<_>, Vec<_>) = kept.into_iter().partition(|t| t.pinned);
-            first.extend(rest);
-            kept = first;
-        }
-        self.tabs = kept;
-        self.active = active;
+        self.others = kept;
     }
 }
 
@@ -248,6 +318,22 @@ pub fn place(saved: Rect, monitors: &[Rect]) -> Rect {
     }
 }
 
+/// How far a new window is moved from the one it opens beside, down and to
+/// the right (physical pixels).
+const CASCADE: i32 = 32;
+
+/// Where a new window opens beside one at `from`: the same size, a little
+/// down and to the right, and onto a monitor if that leaves it off them
+/// (`place`). Unset (left to Windows) when `from` is unset.
+pub fn cascade(from: WindowState, monitors: &[Rect]) -> WindowState {
+    if !from.is_set() {
+        return WindowState::default();
+    }
+    let moved = Rect { x: from.x.saturating_add(CASCADE), y: from.y.saturating_add(CASCADE), ..from.rect() };
+    let r = place(moved, monitors);
+    WindowState { x: r.x, y: r.y, width: r.w.max(0) as u32, height: r.h.max(0) as u32, maximized: false }
+}
+
 /// The saving side, owned by `App`.
 #[derive(Default)]
 pub struct Persist {
@@ -260,7 +346,8 @@ pub struct Persist {
 
 impl Persist {
     /// Opens the files in `dir` (none: nothing is saved) and returns what
-    /// was in them.
+    /// was in them, and the first window's place: the one in `session.json`,
+    /// or (a file from before it was kept there) `window.json`'s.
     pub fn open(dir: Option<&std::path::Path>) -> (Self, Session, WindowState) {
         let Some(dir) = dir else { return (Self::default(), Session::default(), WindowState::default()) };
         let mut session = Store::<Session>::new(dir);
@@ -271,8 +358,10 @@ impl Persist {
                 log!("{name} restored from its backup");
             }
         }
-        let (tabs, placement) = (tabs.value, placement.value);
-        (Self { session: Some(session), window: Some(window), ..Self::default() }, tabs, placement)
+        // Two files written a moment apart may disagree after a crash
+        // between the saves: the window's place goes with its tabs.
+        let place = if tabs.value.window.is_set() { tabs.value.window } else { placement.value };
+        (Self { session: Some(session), window: Some(window), ..Self::default() }, tabs.value, place)
     }
 
     /// Something worth saving changed: save within `SAVE_DELAY`.
@@ -282,10 +371,47 @@ impl Persist {
         }
     }
 
+    /// The exit save may run again (the self-test checks it and goes on).
+    #[cfg(feature = "selftest")]
+    pub fn rearm_exit_save(&mut self) {
+        self.exit_saved = false;
+        crate::instance::set_quitting(false);
+    }
+
     #[cfg(feature = "selftest")]
     pub fn paths(&self) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
         Some((self.session.as_ref()?.path().to_path_buf(), self.window.as_ref()?.path().to_path_buf()))
     }
+}
+
+/// Every window's tabs and place as they would be restored: the window
+/// focused last first (its tabs are the file's own `tabs`), then the others
+/// in the order they were made. A window with only blank tabs has nothing
+/// to save and is left out (the first, as an empty `tabs`). At most
+/// `MAX_TABS` tabs and `MAX_WINDOWS` windows.
+pub fn capture_all(app: &App) -> Session {
+    let mut s = Session::default();
+    let mut room = MAX_TABS;
+    let mut first = true;
+    let focused = app.wins.focused();
+    let order = std::iter::once(focused).chain(app.wins.ids().into_iter().filter(|id| *id != focused));
+    for id in order {
+        let Some(w) = app.wins.get(id) else { continue };
+        let mut one = Session::capture(&w.tabs);
+        if one.tabs.len() > room {
+            one.tabs.truncate(room);
+            one.active = one.active.min(room.saturating_sub(1));
+        }
+        room -= one.tabs.len();
+        if first {
+            first = false;
+            (s.tabs, s.active, s.window) = (one.tabs, one.active, w.placement);
+        } else if !one.tabs.is_empty() {
+            s.others.push(SavedWindow { tabs: one.tabs, active: one.active, window: w.placement });
+        }
+    }
+    s.others.truncate(MAX_WINDOWS - 1);
+    s
 }
 
 /// Saves both files now (in the background; see `store::flush`). A tab list
@@ -293,13 +419,15 @@ impl Persist {
 /// tab was saved just before (`App::close_tab`) and stays saved.
 pub fn save(app: &mut App) {
     app.persist.due = None;
-    let placement = app.win().placement;
-    if !app.win().tabs.is_empty()
-        && let Some(s) = &mut app.persist.session
-    {
+    // The window focused last: its place also goes to `window.json`, for an
+    // older Taser, which opens one window.
+    let placement = app.wins.get(app.wins.focused()).map(|w| w.placement).unwrap_or_default();
+    let session = app.wins.iter().any(|(_, w)| !w.tabs.is_empty()).then(|| {
         // Clearing history at quit forgets the open tabs too (`exit_clear`).
-        let forget = crate::exit_clear::forgets_tabs(&app.settings.value);
-        s.save(&if forget { Session::default() } else { Session::capture(&app.wins.current().tabs) });
+        if crate::exit_clear::forgets_tabs(&app.settings.value) { Session::default() } else { capture_all(app) }
+    });
+    if let (Some(session), Some(s)) = (session, &mut app.persist.session) {
+        s.save(&session);
     }
     if placement.is_set()
         && let Some(w) = &mut app.persist.window
@@ -323,7 +451,7 @@ pub fn save_at_exit(app: &mut App) {
     // From here on a second start does not hand over to us (we would drop
     // its address): it waits and becomes the first instance itself.
     crate::instance::set_quitting(true);
-    track_window(app);
+    app.each_window(track_window);
     save(app);
     if !store::flush(EXIT_FLUSH) {
         log!("saving the session took too long; the previous save stays");
@@ -363,8 +491,18 @@ pub fn restore(app: &mut App, session: &Session) -> Option<TabId> {
     if app.settings.value.startup != crate::settings::Startup::Last {
         return None;
     }
+    restore_tabs(app, &session.tabs, session.active)
+}
+
+/// `restore` for a window the session saved after the first: its tabs go
+/// into the current window, which is the new one.
+pub fn restore_window(app: &mut App, saved: &SavedWindow) -> Option<TabId> {
+    restore_tabs(app, &saved.tabs, saved.active)
+}
+
+fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize) -> Option<TabId> {
     let mut active = None;
-    for (i, t) in session.tabs.iter().enumerate() {
+    for (i, t) in tabs.iter().enumerate() {
         let id = app.add_tab(&t.url, Placement::End);
         if let Some(tab) = app.win_mut().tabs.get_mut(id) {
             tab.title.clone_from(&t.title);
@@ -374,7 +512,7 @@ pub fn restore(app: &mut App, session: &Session) -> Option<TabId> {
         if t.pinned {
             app.win_mut().tabs.set_pinned(id, true);
         }
-        if i == session.active || active.is_none() {
+        if i == saved_active || active.is_none() {
             active = Some(id);
         }
     }
@@ -412,23 +550,29 @@ mod tests {
                 tab("HTTPS://D.example/"),
             ],
             active: 4,
+            ..Default::default()
         };
         s.sanitize();
         assert_eq!(urls(&s), ["https://a.example/", "http://b.example/", "HTTPS://D.example/"]);
         assert_eq!(s.active, 1);
 
         // The active tab was dropped: the nearest kept one before it.
-        let mut s = Session { tabs: vec![tab("https://a/"), tab("https://b/"), tab("file:///x")], active: 2 };
+        let mut s = Session {
+            tabs: vec![tab("https://a/"), tab("https://b/"), tab("file:///x")],
+            active: 2,
+            ..Default::default()
+        };
         s.sanitize();
         assert_eq!(s.active, 1);
         // ... or the first, if none before it; out-of-range indexes too.
-        let mut s = Session { tabs: vec![tab("file:///x"), tab("https://b/")], active: 0 };
+        let mut s = Session { tabs: vec![tab("file:///x"), tab("https://b/")], active: 0, ..Default::default() };
         s.sanitize();
         assert_eq!(s.active, 0);
-        let mut s = Session { tabs: vec![tab("https://a/"), tab("https://b/")], active: usize::MAX };
+        let mut s =
+            Session { tabs: vec![tab("https://a/"), tab("https://b/")], active: usize::MAX, ..Default::default() };
         s.sanitize();
         assert_eq!(s.active, 1);
-        let mut s = Session { tabs: vec![tab("file:///x")], active: 0 };
+        let mut s = Session { tabs: vec![tab("file:///x")], active: 0, ..Default::default() };
         s.sanitize();
         assert_eq!((s.tabs.len(), s.active), (0, 0));
     }
@@ -440,12 +584,16 @@ mod tests {
         t.zoom = 9000;
         let mut z = tab("https://b/");
         z.zoom = 150;
-        let mut s = Session { tabs: vec![t, z], active: 0 };
+        let mut s = Session { tabs: vec![t, z], active: 0, ..Default::default() };
         s.sanitize();
         assert_eq!(s.tabs[0].title.chars().count(), MAX_TITLE);
         assert_eq!((s.tabs[0].zoom, s.tabs[1].zoom), (100, 150));
 
-        let mut s = Session { tabs: (0..MAX_TABS + 50).map(|i| tab(&format!("https://t{i}/"))).collect(), active: 520 };
+        let mut s = Session {
+            tabs: (0..MAX_TABS + 50).map(|i| tab(&format!("https://t{i}/"))).collect(),
+            active: 520,
+            ..Default::default()
+        };
         s.sanitize();
         assert_eq!(s.tabs.len(), MAX_TABS);
         assert_eq!(s.active, MAX_TABS - 1);
@@ -474,7 +622,11 @@ mod tests {
     #[test]
     fn session_round_trips_through_the_store() {
         let dir = crate::store::tests::temp_dir("session");
-        let s = Session { tabs: vec![pin("https://a/"), SavedTab { zoom: 150, ..tab("https://b/") }], active: 1 };
+        let s = Session {
+            tabs: vec![pin("https://a/"), SavedTab { zoom: 150, ..tab("https://b/") }],
+            active: 1,
+            ..Default::default()
+        };
         Store::<Session>::new(&dir).save_now(&s).unwrap();
         let text = std::fs::read_to_string(dir.join("session.json")).unwrap();
         assert!(text.starts_with(r#"{"v":1,"tabs":[{"url":"https://a/""#), "{text}");
@@ -526,6 +678,7 @@ mod tests {
         let mut s = Session {
             tabs: vec![tab("https://a/"), pin("https://b/"), tab("https://c/"), pin("https://d/")],
             active: 2,
+            ..Default::default()
         };
         s.sanitize();
         assert_eq!(urls(&s), ["https://b/", "https://d/", "https://a/", "https://c/"]);
@@ -533,10 +686,11 @@ mod tests {
         let mut s = Session {
             tabs: vec![tab("https://a/"), pin("https://b/"), tab("https://c/"), pin("https://d/")],
             active: 3,
+            ..Default::default()
         };
         s.sanitize();
         assert_eq!(s.active, 1);
-        let mut s = Session { tabs: vec![pin("https://a/"), tab("https://b/")], active: 1 };
+        let mut s = Session { tabs: vec![pin("https://a/"), tab("https://b/")], active: 1, ..Default::default() };
         s.sanitize();
         assert_eq!((urls(&s), s.active), (vec!["https://a/", "https://b/"], 1), "already in order: untouched");
     }
@@ -615,5 +769,151 @@ mod tests {
         assert_eq!(place(r, &[PRIMARY, LEFT]), Rect { x: -1100, y: 200, w: 1100, h: 600 });
         // No monitors known: left to Windows as it was.
         assert_eq!(place(r, &[]), r);
+    }
+
+    fn saved_window(urls: &[&str], at: i32) -> SavedWindow {
+        SavedWindow {
+            tabs: urls.iter().map(|u| tab(u)).collect(),
+            active: 0,
+            window: WindowState { x: at, y: at, width: 1000, height: 700, maximized: false },
+        }
+    }
+
+    #[test]
+    fn other_windows_are_saved_with_their_places_and_read_back() {
+        let dir = crate::store::tests::temp_dir("others");
+        let s = Session {
+            tabs: vec![tab("https://a/")],
+            active: 0,
+            window: WindowState { x: 10, y: 20, width: 1200, height: 800, maximized: true },
+            others: vec![saved_window(&["https://b/", "https://c/"], 40), saved_window(&["https://d/"], 80)],
+        };
+        Store::<Session>::new(&dir).save_now(&s).unwrap();
+        let text = std::fs::read_to_string(dir.join("session.json")).unwrap();
+        assert!(
+            text.starts_with(r#"{"v":1,"tabs":[{"url":"https://a/""#),
+            "version and first window as before: {text}"
+        );
+        assert!(text.contains(r#""window":{"x":10,"y":20,"width":1200,"height":800,"maximized":true}"#), "{text}");
+        assert!(text.contains(r#""others":[{"tabs":[{"url":"https://b/""#), "{text}");
+        let l = Store::<Session>::new(&dir).load();
+        assert_eq!((l.source, l.value), (crate::store::Source::File, s));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn one_window_writes_no_others_and_an_old_file_reads_as_one_window() {
+        let json = serde_json::to_string(&Session { tabs: vec![tab("https://a/")], ..Default::default() }).unwrap();
+        assert!(!json.contains("others") && !json.contains("window"), "nothing unset is written: {json}");
+        let dir = crate::store::tests::temp_dir("one-window");
+        std::fs::write(dir.join("session.json"), r#"{"v":1,"active":0,"tabs":[{"url":"https://a/"}]}"#).unwrap();
+        let l = Store::<Session>::new(&dir).load();
+        assert_eq!(l.source, crate::store::Source::File);
+        assert!(l.value.others.is_empty() && !l.value.window.is_set(), "{:?}", l.value);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hostile_others_or_window_costs_only_itself() {
+        let dir = crate::store::tests::temp_dir("others-hostile");
+        let first = r#""tabs":[{"url":"https://a/"}],"active":0"#;
+        for bad in [
+            r#""others":5"#,
+            r#""others":"x""#,
+            r#""others":null"#,
+            r#""others":{"tabs":[{"url":"https://b/"}]}"#,
+            r#""others":[3,"x",null,[],{"tabs":5},{"tabs":null}]"#,
+            r#""others":[{"tabs":[{"url":"javascript:alert(1)"},{"url":"file:///C:/x"}]}]"#,
+            r#""window":5,"others":[]"#,
+            r#""window":{"x":"left","width":true}"#,
+            r#""window":[1,2,3]"#,
+        ] {
+            std::fs::write(dir.join("session.json"), format!(r#"{{"v":1,{first},{bad}}}"#)).unwrap();
+            let l = Store::<Session>::new(&dir).load();
+            assert_eq!(l.source, crate::store::Source::File, "{bad}: the file is read, not moved aside");
+            assert_eq!(urls(&l.value), ["https://a/"], "{bad}: the first window is whole");
+            assert!(l.value.others.is_empty(), "{bad}: {:?}", l.value.others);
+            assert!(!l.value.window.is_set(), "{bad}");
+        }
+        // A window that is not one among windows that are.
+        let text = format!(
+            r#"{{"v":1,{first},"others":[{{"tabs":5}},{{"tabs":[{{"url":"https://b/"}}],"window":{{"x":"a"}}}},
+            {{"tabs":[{{"url":"https://c/"}}],"active":"last","window":{{"x":7,"y":8,"width":900,"height":600}}}}]}}"#
+        );
+        std::fs::write(dir.join("session.json"), text).unwrap();
+        let l = Store::<Session>::new(&dir).load().value;
+        assert_eq!(l.others.len(), 2);
+        assert!(!l.others[0].window.is_set(), "a window whose place is junk opens where Windows puts it");
+        assert_eq!((l.others[1].window.x, l.others[1].window.width, l.others[1].active), (7, 900, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_windows_and_tabs_of_a_file_are_capped_and_the_first_window_comes_first() {
+        // More windows than allowed: the first MAX_WINDOWS - 1 are looked at.
+        let mut s = Session {
+            tabs: vec![tab("https://a/")],
+            others: (0..MAX_WINDOWS + 30).map(|i| saved_window(&["https://w/"], i as i32)).collect(),
+            ..Default::default()
+        };
+        s.sanitize();
+        assert_eq!(s.others.len(), MAX_WINDOWS - 1);
+        // ... and entries that are no window do not count against the cap.
+        let junk = r#"7,"x",null,[1],"#.repeat(MAX_WINDOWS + 30);
+        let many = junk + &r#"{"tabs":[{"url":"https://w/"}]},"#.repeat(MAX_WINDOWS + 30);
+        let read: Session =
+            serde_json::from_str(&format!(r#"{{"tabs":[],"others":[{}{{}}]}}"#, many)).expect("lenient");
+        assert_eq!(read.others.len(), MAX_WINDOWS - 1);
+
+        // All windows together hold MAX_TABS tabs, the first window's first.
+        let urls = |n: usize, tag: &str| (0..n).map(|i| format!("https://{tag}{i}/")).collect::<Vec<_>>();
+        let win = |tag: &str, n: usize| SavedWindow {
+            tabs: urls(n, tag).iter().map(|u| tab(u)).collect(),
+            ..Default::default()
+        };
+        let mut s = Session {
+            tabs: urls(200, "a").iter().map(|u| tab(u)).collect(),
+            others: vec![win("b", 200), win("c", 200), win("d", 50)],
+            ..Default::default()
+        };
+        s.sanitize();
+        let counts: Vec<usize> = std::iter::once(s.tabs.len()).chain(s.others.iter().map(|w| w.tabs.len())).collect();
+        assert_eq!(counts, [200, 200, 100], "the first window whole, then in order until the tabs run out");
+        assert_eq!(counts.iter().sum::<usize>(), MAX_TABS);
+    }
+
+    #[test]
+    fn a_window_with_no_tab_left_is_dropped_and_places_are_checked() {
+        let mut s = Session {
+            tabs: vec![tab("https://a/")],
+            window: WindowState { x: 5, y: 5, width: 1_000_000, height: 700, maximized: false },
+            others: vec![
+                saved_window(&["javascript:alert(1)", "about:blank"], 10),
+                SavedWindow {
+                    window: WindowState { x: i32::MAX, ..saved_window(&[], 0).window },
+                    ..saved_window(&["https://b/"], 0)
+                },
+                SavedWindow { active: 9, ..saved_window(&["https://c/", "https://d/"], 30) },
+            ],
+            ..Default::default()
+        };
+        s.sanitize();
+        assert!(!s.window.is_set(), "a first window of absurd size has no place");
+        assert_eq!(s.others.len(), 2, "the window with nothing to restore is gone");
+        assert!(!s.others[0].window.is_set(), "a place far off the screen is dropped");
+        assert_eq!((s.others[1].active, s.others[1].window.x), (1, 30), "an active tab past the end is the last one");
+    }
+
+    #[test]
+    fn a_new_window_opens_beside_the_one_it_was_asked_in() {
+        let from = WindowState { x: 100, y: 120, width: 1200, height: 800, maximized: true };
+        let at = cascade(from, &[PRIMARY]);
+        assert_eq!((at.x, at.y, at.width, at.height, at.maximized), (132, 152, 1200, 800, false));
+        // Near the screen's edge it is moved back so it can be grabbed.
+        let edge = WindowState { x: 1900, y: 1070, width: 600, height: 400, maximized: false };
+        let at = cascade(edge, &[PRIMARY]);
+        assert!(at.is_set() && at.x + at.width as i32 <= PRIMARY.w, "{at:?}");
+        // No place known: left to Windows.
+        assert!(!cascade(WindowState::default(), &[PRIMARY]).is_set());
     }
 }

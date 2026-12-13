@@ -20,7 +20,8 @@ use crate::commands::Mods;
 use crate::i18n;
 use crate::native;
 use crate::tabs::TabId;
-use std::cell::Cell;
+use crate::win::{Origin, WinId};
+use std::cell::RefCell;
 
 /// UI commands of the page tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,16 +211,70 @@ pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, String) 
     }
 }
 
-thread_local! {
-    /// Read by the native key hook (same thread): Esc leaves fullscreen.
-    static ESC_EXITS: Cell<bool> = const { Cell::new(false) };
+/// What the native key hook needs to know on its own, since it runs inside a
+/// WebView2 callback with no `App`: which windows are fullscreen, and which
+/// window each tab is in. Kept by `apply`, `tab_in_window` and the
+/// `forget_*` calls, read through `esc_exits_fullscreen`.
+#[derive(Default)]
+struct EscHome {
+    full: Vec<WinId>,
+    tabs: std::collections::HashMap<TabId, WinId>,
 }
 
-/// Whether Esc now leaves fullscreen: whenever the window is fullscreen, for
-/// either reason. The host restores the window itself, so a page cannot keep
-/// the screen by ignoring Esc. Outside fullscreen Esc is the page's.
-pub fn esc_exits_fullscreen() -> bool {
-    ESC_EXITS.get()
+impl EscHome {
+    fn exits(&self, origin: Origin) -> bool {
+        let win = match origin {
+            Origin::Win(w) => Some(w),
+            Origin::Tab(t) => self.tabs.get(&t).copied(),
+        };
+        win.is_some_and(|w| self.full.contains(&w))
+    }
+
+    fn set_full(&mut self, win: WinId, on: bool) {
+        self.full.retain(|w| *w != win);
+        if on {
+            self.full.push(win);
+        }
+    }
+
+    fn forget_window(&mut self, win: WinId) {
+        self.full.retain(|w| *w != win);
+        self.tabs.retain(|_, w| *w != win);
+    }
+}
+
+thread_local! {
+    /// Read by the native key hook (same thread): Esc leaves fullscreen.
+    static ESC: RefCell<EscHome> = RefCell::new(EscHome::default());
+}
+
+/// Whether Esc now leaves fullscreen for a key pressed in `origin`: whenever
+/// that window is fullscreen, for either reason. The host restores the
+/// window itself, so a page cannot keep the screen by ignoring Esc. Outside
+/// fullscreen Esc is the page's, and a window that is not fullscreen never
+/// takes it because another one is.
+pub fn esc_exits_fullscreen(origin: Origin) -> bool {
+    ESC.with_borrow(|e| e.exits(origin))
+}
+
+/// Tab `id` is in window `win` (a tab was made).
+pub fn tab_in_window(id: TabId, win: WinId) {
+    ESC.with_borrow_mut(|e| {
+        e.tabs.insert(id, win);
+    });
+}
+
+/// Tab `id` is closed.
+pub fn forget_tab(id: TabId) {
+    ESC.with_borrow_mut(|e| {
+        e.tabs.remove(&id);
+    });
+}
+
+/// Window `win` is closed: it is not fullscreen, and none of its tabs are
+/// its any more.
+pub fn forget_window(win: WinId) {
+    ESC.with_borrow_mut(|e| e.forget_window(win));
 }
 
 pub fn on_command(app: &mut App, cmd: PageCmd) {
@@ -351,7 +406,8 @@ fn exit_page(app: &App, id: TabId) {
 /// Puts the window, the strip and the page bounds in line with `fullscreen`.
 fn apply(app: &mut App) {
     let on = app.win().fullscreen.on();
-    ESC_EXITS.set(on);
+    let win = app.win_id();
+    ESC.with_borrow_mut(|e| e.set_full(win, on));
     if !on {
         hide_notice(app);
     }
@@ -405,9 +461,10 @@ fn show_notice(app: &mut App, page: bool) {
     focus_page(app);
     let generation = app.win().fullscreen.notice_gen;
     let proxy = app.proxy().clone();
+    let win = app.win_id();
     std::thread::spawn(move || {
         std::thread::sleep(NOTICE_TIME);
-        let _ = proxy.send_event(UserEvent::NoticeTimeout(generation));
+        let _ = proxy.send_event(UserEvent::NoticeTimeout(win, generation));
     });
 }
 
@@ -590,5 +647,22 @@ mod tests {
         assert_eq!(notice_host("https://аррӏе.com/").as_deref(), Some("xn--80ak6aa92e.com"));
         assert_eq!(notice_host("https://Example.COM./x").as_deref(), Some("example.com"));
         assert_eq!(notice_host("about:blank"), None);
+    }
+
+    #[test]
+    fn esc_leaves_only_the_fullscreen_window_it_was_pressed_in() {
+        let mut esc = EscHome::default();
+        let (a, b) = (WinId::FIRST, WinId::FIRST.next_for_test());
+        esc.tabs.insert(1, a);
+        esc.tabs.insert(2, b);
+        esc.set_full(a, true);
+        assert!(esc.exits(Origin::Win(a)) && esc.exits(Origin::Tab(1)), "the fullscreen window's strip and tab");
+        assert!(!esc.exits(Origin::Win(b)) && !esc.exits(Origin::Tab(2)), "the other window keeps its Esc");
+        assert!(!esc.exits(Origin::Tab(9)), "a tab nobody knows is no window's");
+        esc.set_full(b, true);
+        esc.set_full(a, false);
+        assert!(!esc.exits(Origin::Tab(1)) && esc.exits(Origin::Tab(2)));
+        esc.forget_window(b);
+        assert!(!esc.exits(Origin::Win(b)) && !esc.exits(Origin::Tab(2)), "a closed window leaves nothing behind");
     }
 }

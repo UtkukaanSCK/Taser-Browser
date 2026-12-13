@@ -548,9 +548,10 @@ pub struct State {
     tracking_pending: bool,
     /// What a quit that is not clean leaves to clear (`exit_clear`).
     pub exit_marker: crate::exit_clear::Marker,
-    /// The strip is being loaded again for a new language, and the settings
-    /// page, which was up, comes back when it is ready (`on_ui_loaded`).
-    reopen: bool,
+    /// The strips are being loaded again for a new language, and the settings
+    /// page, which was up in this window, comes back when its strip is ready
+    /// (`on_ui_loaded`).
+    reopen: Option<crate::win::WinId>,
 }
 
 impl State {
@@ -573,7 +574,7 @@ impl State {
             folder_pending: false,
             tracking_pending: false,
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
-            reopen: false,
+            reopen: None,
         }
     }
 
@@ -622,18 +623,21 @@ fn apply_tracking(app: &mut App) -> bool {
     ok
 }
 
-/// The window, the UI's profile (strip and overlay) and the content tabs'
+/// Every window, the UI's profile (strip and overlay) and the content tabs'
 /// profile (the tabs, their extensions and popups) take the appearance at
 /// once; webviews made later are made with it (`appearance`). Changing it
 /// only repaints: nothing reloads. False if WebView2 refused it.
 pub(crate) fn apply_appearance(app: &mut App) -> bool {
     let a = app.settings.value.appearance;
     set_appearance(a);
-    app.win().window.set_theme(a.window_theme());
-    // The window's own event says so too, but not when the theme it
-    // reports stays the same (Dark while Windows is dark, say).
-    app.on_theme(app.win().window.theme());
-    let mut ok = give_appearance(&app.win().ui);
+    let mut ok = true;
+    app.each_window(|app| {
+        app.win().window.set_theme(a.window_theme());
+        // The window's own event says so too, but not when the theme it
+        // reports stays the same (Dark while Windows is dark, say).
+        app.on_theme(app.win().window.theme());
+        ok &= give_appearance(&app.win().ui);
+    });
     // With no tab open, the next tab gives it.
     if let Some(v) = app.content_view() {
         ok &= give_appearance(v);
@@ -659,8 +663,10 @@ fn set_view_theme(view: &wry::WebView, a: Appearance) -> bool {
 }
 
 fn apply_autofill(app: &App) {
-    for (_, v) in &app.win().views {
-        let _ = crate::native::apply_content_settings(v, app.settings.value.autofill);
+    for (_, w) in app.wins.iter() {
+        for (_, v) in &w.views {
+            let _ = crate::native::apply_content_settings(v, app.settings.value.autofill);
+        }
     }
 }
 
@@ -668,8 +674,10 @@ fn apply_autofill(app: &App) {
 /// script into or out of every tab (new tabs get them when made).
 fn apply_privacy(app: &App) {
     set_privacy(&app.settings.value);
-    for (id, v) in &app.win().views {
-        let _ = crate::native::apply_gpc(v, *id, app.settings.value.gpc);
+    for (_, w) in app.wins.iter() {
+        for (id, v) in &w.views {
+            let _ = crate::native::apply_gpc(v, *id, app.settings.value.gpc);
+        }
     }
 }
 
@@ -780,7 +788,11 @@ fn open_with(app: &mut App, status: &str) {
 /// still the window in front; else it stays closed. False if the page did
 /// not open, for either reason.
 pub fn on_ui_loaded(app: &mut App) -> bool {
-    if !std::mem::take(&mut app.settings.reopen) || app.win().overlay.mode != Mode::Hidden || !app.in_front() {
+    if app.settings.reopen != Some(app.win_id()) {
+        return false;
+    }
+    app.settings.reopen = None;
+    if app.win().overlay.mode != Mode::Hidden || !app.in_front() {
         return false;
     }
     open_with(app, "language-ok");
@@ -869,19 +881,25 @@ fn switch(a: &str) -> Option<bool> {
 
 /// A language was picked that is not the one in use. What Rust draws now is
 /// in the new language already; the rest is loaded again: the blank tabs'
-/// pages take their text anew, the strip is reloaded (its page reads its text
-/// at load) and with it the overlay, which is dropped with the settings page
-/// in it and made again for it (`on_ui_loaded`). An error page already in a
-/// tab is a finished document and keeps its text until the tab is reloaded.
+/// pages take their text anew, every window's strip is reloaded (its page
+/// reads its text at load) and with it the overlay, which is dropped with the
+/// settings page in it and made again for it in the window that had it
+/// (`on_ui_loaded`). An error page already in a tab is a finished document
+/// and keeps its text until the tab is reloaded.
 fn reload_for_language(app: &mut App) {
     crate::newtab::refresh(app);
-    app.settings.reopen = true;
-    if app.reload_ui().is_err() {
-        // No `ready` is coming for this: a later one (after a crash, say)
-        // must not open the settings page.
-        log!("the strip could not be reloaded for the new language");
-        app.settings.reopen = false;
-    }
+    let asked = app.win_id();
+    app.settings.reopen = Some(asked);
+    app.each_window(|app| {
+        if app.reload_ui().is_err() {
+            // No `ready` is coming for this: a later one (after a crash,
+            // say) must not open the settings page.
+            log!("the strip could not be reloaded for the new language");
+            if app.win_id() == asked {
+                app.settings.reopen = None;
+            }
+        }
+    });
 }
 
 pub fn on_command(app: &mut App, cmd: SettingsCmd) {

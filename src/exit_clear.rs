@@ -224,7 +224,9 @@ pub fn at_exit(app: &mut App) {
     if !want.any() {
         return;
     }
-    app.win().window.set_visible(false);
+    for (_, w) in app.wins.iter() {
+        w.window.set_visible(false);
+    }
     clear_for_quit(app, want);
 }
 

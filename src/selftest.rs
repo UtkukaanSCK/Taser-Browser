@@ -32,6 +32,7 @@ use crate::page_tools::PageKey;
 use crate::policy::{Event, LaunchCmd, Refused};
 use crate::site_info::SiteCmd;
 use crate::tabs::TabId;
+use crate::win::{Origin, WinId};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -46,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 862;
+const EXPECTED_CHECKS: u32 = 905;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 422;
+const FINAL_STEP: u32 = 440;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -85,7 +86,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
-    Suite { name: "downloads", first: 417, last: 422, needs_overlay: false, checks: 19 },
+    Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
+    Suite { name: "windows", first: 422, last: 440, needs_overlay: false, checks: 45 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -740,7 +742,25 @@ const DELAYS: &[u64] = &[
     600, // 419 check the pause is no running and no failure, the strip not busy (gate: not running, strip idle); resume it
     600, // 420 check it runs again with more bytes, the strip busy (gate: running, more bytes, strip busy); cancel it
     600, // 421 check the cancel counts as stopped, the strip not busy (gate: ended, strip idle); a second tab
-    900, // 422 close one tab; last tab close quits
+    300, // 422 windows: one window, one tab on a page; Ctrl+N (gate: the scripts of step 421 are answered)
+    300, // 423 check the second window and its tab (gate: two windows, the second's strip ready); its strip posts two commands
+    600, // 424 check the commands acted on the second window only and refused the other's tab (gate: its second tab); F11 in the second window
+    300, // 425 check fullscreen and Esc are the second window's (gate: it is fullscreen); Esc from its tab's key hook
+    300, // 426 check it left fullscreen (gate: it has); downloads and the update dot, read in both strips
+    600, // 427 settings in the second window: appearance, then Türkçe (gate: the scripts of step 426 are answered)
+    600, // 428 check both strips are Turkish (gate: both loaded again, the settings page back in the second)
+    300, // 429 pick English (gate: the checks are answered)
+    600, // 430 check both strips are English (gate: loaded again)
+    300, // 431 the second window goes to a page (gate: the checks are answered)
+    300, // 432 save the session and read it back; ask for the saved other window
+    600, // 433 check it came back, then close it and the second window (gate: three windows, the new one ready)
+    300, // 434 windows: two more windows asked for
+    600, // 435 close the second window while the first is the one worked on (gate: three windows, all ready); the third opens its menu
+    600, // 436 close the third window with its menu open (gate: its menu is up); the first still works
+    300, // 437 a second window to keep for Exit
+    300, // 438 the second window goes to a page (gate: two windows, the new one ready)
+    600, // 439 Exit through the menu command: it asks to quit; the exit save holds both windows (gate: the page is the tab's)
+    900, // 440 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1195,9 +1215,10 @@ fn bm_export_check(app: &mut App) {
 fn bm_transfer_guards(app: &mut App) {
     // A result nobody asked for (no transfer under way) is dropped.
     let forged = crate::bookmarks_html::parse("<A HREF=\"https://xb-import-forged.example/\">x</A>");
-    app.handle(UserEvent::Ui(UiCommand::Bookmark(crate::bookmarks::BookmarkCmd::Transferred(
-        crate::bookmarks_html::Transfer::Read(forged),
-    ))));
+    app.handle(UserEvent::Ui(
+        app.win_id(),
+        UiCommand::Bookmark(crate::bookmarks::BookmarkCmd::Transferred(crate::bookmarks_html::Transfer::Read(forged))),
+    ));
     check("bm-transfer-ignores-stray-results", !app.bookmarks.contains("https://xb-import-forged.example/"), "added");
     // With the list closed the buttons' commands start nothing. The page
     // takes the focus first, as a click on it would: hiding the focused
@@ -1208,17 +1229,22 @@ fn bm_transfer_guards(app: &mut App) {
     }
     crate::overlay::close(app);
     app.bookmarks.test_pick = Some(dir().join("bm-import.html"));
-    app.handle(UserEvent::Ui(UiCommand::Bookmark(crate::bookmarks::BookmarkCmd::Import)));
+    app.handle(UserEvent::Ui(app.win_id(), UiCommand::Bookmark(crate::bookmarks::BookmarkCmd::Import)));
     let idle = !app.bookmarks.transferring() && app.bookmarks.test_pick.is_some();
     app.bookmarks.test_pick = None;
     check("bm-transfer-only-from-the-list", idle, "a transfer started with the list closed");
+}
+
+/// Where a key pressed in the window being driven comes from: its strip.
+fn here(app: &App) -> Origin {
+    Origin::Win(app.win_id())
 }
 
 /// A key-down as the native hook sees it: key + modifiers -> `Shortcut::from_key`
 /// -> the app's event handler. Returns what the key mapped to.
 fn press(app: &mut App, key: u32, mods: Mods) -> Option<Shortcut> {
     let sc = Shortcut::from_key(key, mods)?;
-    app.handle(UserEvent::Shortcut(sc));
+    app.handle(UserEvent::Shortcut(here(app), sc));
     Some(sc)
 }
 
@@ -1367,7 +1393,7 @@ fn min_track_width(app: &App) -> f64 {
 /// Sends `cmd` as the strip would; it has to parse (`UiCommand::parse`).
 fn send_ui(app: &mut App, cmd: &str) {
     match UiCommand::parse(cmd) {
-        Some(c) => app.handle(UserEvent::Ui(c)),
+        Some(c) => app.handle(UserEvent::Ui(app.win_id(), c)),
         None => check("ui-command-parses", false, cmd),
     }
 }
@@ -2233,7 +2259,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         // The menu is up, with the focus on its first item.
         185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
         186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "pin-tab")),
-        187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "extensions")),
+        187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "exit")),
         // The menu is closed and the page has the keys again.
         188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
         189 | 193 | 196 | 198 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
@@ -3242,6 +3268,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| settings_gate(n))
                 .or_else(|| language_gate(n))
                 .or_else(|| download_gate(n))
+                .or_else(|| windows_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -3378,7 +3405,7 @@ fn enter(app: &mut App, suite: &Suite) {
     app.win().window.set_minimized(false);
     app.win().window.set_maximized(false);
     app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
-    app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.net/".into())));
+    app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.net/".into())));
     if suite.needs_overlay {
         // Builds the overlay and loads its page.
         crate::menu::toggle(app);
@@ -3460,7 +3487,7 @@ fn run(app: &mut App, n: u32) {
             check("back", active_url(app).starts_with("https://example.com"), active_url(app));
             let t = app.win().tabs.get(app.win().tabs.active().unwrap()).unwrap();
             check("can-go-forward", t.can_forward, format!("{t:?}"));
-            app.handle(UserEvent::Shortcut(Shortcut::Forward));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Forward));
         }
         6 => {
             check("forward-shortcut", active_url(app).starts_with("https://example.org"), active_url(app));
@@ -3493,9 +3520,9 @@ fn run(app: &mut App, n: u32) {
             page_js(app, "location.hash = 'frag';");
             let before = active_url(app);
             SAVED.with(|s| s.borrow_mut().push(app.win().tabs.len() as u32));
-            app.handle(UserEvent::Ui(UiCommand::Navigate("javascript:document.title='pwned'".into())));
-            app.handle(UserEvent::Ui(UiCommand::Navigate("file:///C:/Windows/win.ini".into())));
-            app.handle(UserEvent::Ui(UiCommand::Navigate(r"C:\Windows\win.ini".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("javascript:document.title='pwned'".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("file:///C:/Windows/win.ini".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(r"C:\Windows\win.ini".into())));
             check("blocked-schemes-ignored", active_url(app) == before, active_url(app));
         }
         8 => {
@@ -3544,9 +3571,9 @@ fn run(app: &mut App, n: u32) {
         }
         12 => {
             let a = app.win().tabs.active();
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
             let b = app.win().tabs.active();
-            app.handle(UserEvent::Shortcut(Shortcut::PrevTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrevTab));
             app.flush(); // what the event loop does after every pass
             check("ctrl-tab-cycles", a != b && app.win().tabs.active() == a, format!("{a:?} {b:?}"));
             check("cycle-visibility", only_active_visible(app), "visibility mismatch");
@@ -3615,7 +3642,7 @@ fn run(app: &mut App, n: u32) {
             );
             capture(app, "03-resized");
             // Hidden tabs get correct bounds when shown.
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
             let v = app.view(app.win().tabs.active().unwrap()).unwrap();
             let cs = size(v.bounds().unwrap().size);
             check(
@@ -3623,7 +3650,7 @@ fn run(app: &mut App, n: u32) {
                 close(cs.width, 820.0) && close(cs.height, 520.0 - crate::app::UI_HEIGHT),
                 format!("{cs:?}"),
             );
-            app.handle(UserEvent::Shortcut(Shortcut::PrevTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrevTab));
         }
         15 => {
             type_in_address(app, "rust programming language");
@@ -4233,7 +4260,7 @@ fn run(app: &mut App, n: u32) {
             );
             remember("base", app.win().tabs.len() as i64);
             for _ in 0..29 {
-                app.handle(UserEvent::Ui(UiCommand::NewTab));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             }
             app.flush();
             check(
@@ -4777,7 +4804,7 @@ fn run(app: &mut App, n: u32) {
                 hosts == app.win().views.len() + 1 + overlay,
                 format!("{hosts} child windows, {} views + UI + {overlay} overlay", app.win().views.len()),
             );
-            app.handle(UserEvent::Ui(UiCommand::Navigate("http://xb.ui/index.html".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("http://xb.ui/index.html".into())));
         }
         65 => {
             // Refused before it starts: the old page stays (no network error page).
@@ -4888,7 +4915,7 @@ fn run(app: &mut App, n: u32) {
                 remember(k, id as i64);
             }
             // d gets a web page (for the icon and for Ctrl+Shift+T).
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?reopen=1".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?reopen=1".into())));
             let mut jump = |key: u32| {
                 press(app, key, CTRL);
                 app.win().tabs.active()
@@ -4997,7 +5024,7 @@ fn run(app: &mut App, n: u32) {
             // width to bring them under 52 px, and they still fit.)
             app.win().window.set_inner_size(LogicalSize::new(570.0, 520.0));
             for key in ["se", "sf", "sg", "sh"] {
-                app.handle(UserEvent::Ui(UiCommand::NewTab));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
                 remember(key, app.win().tabs.active().map_or(-1, |id| id as i64));
             }
             app.flush();
@@ -5327,7 +5354,7 @@ fn run(app: &mut App, n: u32) {
             // hidden on every tab. The playing tab must still be marked.
             app.win().window.set_inner_size(LogicalSize::new(MIN_W, 240.0));
             for _ in 0..29 {
-                app.handle(UserEvent::Ui(UiCommand::NewTab));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             }
             app.flush();
         }
@@ -5389,7 +5416,7 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "esc-is-the-pages-outside-fullscreen",
-                !crate::page_tools::esc_exits_fullscreen() && press_live(app, pk::ESCAPE, NONE).is_none(),
+                !crate::page_tools::esc_exits_fullscreen(here(app)) && press_live(app, pk::ESCAPE, NONE).is_none(),
                 "Esc mapped while not fullscreen",
             );
             let id = app.win().tabs.active().unwrap();
@@ -5400,7 +5427,7 @@ fn run(app: &mut App, n: u32) {
             check("devtools-off-in-ui-and-content", !content.0 && !ui.0, format!("content {content:?} ui {ui:?}"));
             check("zoom-control-on-content-not-ui", content.2 && !ui.2, format!("content {content:?} ui {ui:?}"));
             remember("zoom-a", i64::from(id));
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/".into())));
         }
         89 => {
             let a = recall("zoom-a") as TabId;
@@ -5448,9 +5475,9 @@ fn run(app: &mut App, n: u32) {
                 );
             });
             // Per tab or per origin: a second tab on the same origin.
-            app.handle(UserEvent::Ui(UiCommand::NewTab));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             remember("zoom-b", i64::from(app.win().tabs.active().unwrap()));
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?second-tab".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?second-tab".into())));
         }
         91 => {
             let (a, b) = (recall("zoom-a") as TabId, recall("zoom-b") as TabId);
@@ -5475,7 +5502,7 @@ fn run(app: &mut App, n: u32) {
                 );
             });
             // Does a zoom set by the host survive a navigation to another origin?
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.org/".into())));
         }
         92 => {
             let a = recall("zoom-a") as TabId;
@@ -5568,7 +5595,7 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
             // State only: the Esc mapping is armed (a real Esc key is on the manual list).
-            check("esc-mapping-armed-in-f11", crate::page_tools::esc_exits_fullscreen(), "Esc not armed");
+            check("esc-mapping-armed-in-f11", crate::page_tools::esc_exits_fullscreen(here(app)), "Esc not armed");
         }
         97 => {
             check_layout("f11-covers-screen", fullscreen_layout(app));
@@ -5621,7 +5648,7 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "esc-disarmed-after-fullscreen",
-                !crate::page_tools::esc_exits_fullscreen()
+                !crate::page_tools::esc_exits_fullscreen(here(app))
                     && press_live(app, crate::page_tools::keys::ESCAPE, NONE).is_none(),
                 "Esc still mapped",
             );
@@ -5652,7 +5679,7 @@ fn run(app: &mut App, n: u32) {
             check_layout("f11-again-restores-maximized", normal_layout(app, true));
             app.win().window.set_maximized(false);
             // The requestFullscreen page, on a real origin (the notice names it).
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?fullscreen".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?fullscreen".into())));
         }
         103 => {
             check_layout("unmaximized-after-fullscreen", normal_layout(app, false));
@@ -5689,7 +5716,7 @@ fn run(app: &mut App, n: u32) {
             );
             check(
                 "esc-mapping-armed-in-page-fullscreen",
-                crate::page_tools::esc_exits_fullscreen(),
+                crate::page_tools::esc_exits_fullscreen(here(app)),
                 "Esc left to the page",
             );
             capture(app, "17-fullscreen-page");
@@ -5716,12 +5743,12 @@ fn run(app: &mut App, n: u32) {
             });
             // A second tab to switch to while the page is fullscreen.
             let a = recall("zoom-a") as TabId;
-            app.handle(UserEvent::Ui(UiCommand::NewTab));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             remember("fs-other", i64::from(app.win().tabs.active().unwrap()));
             app.activate(a);
             app.flush();
             // A fresh document for the second request.
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?fullscreen-2".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?fullscreen-2".into())));
         }
         107 => write_fullscreen_page(app),
         108 => {
@@ -5761,13 +5788,16 @@ fn run(app: &mut App, n: u32) {
                 );
             });
             // Another tab's renderer failing leaves this tab's fullscreen alone.
-            app.handle(UserEvent::ProcessFailed { tab: Some(other), failure: crate::app::Failure::RendererExited });
+            app.handle(UserEvent::ProcessFailed {
+                origin: Origin::Tab(other),
+                failure: crate::app::Failure::RendererExited,
+            });
             check(
                 "other-tab-failure-keeps-fullscreen",
                 app.win().fullscreen.page == Some(a),
                 format!("{:?}", app.win().fullscreen),
             );
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
             check(
                 "tab-switch-ends-page-fullscreen",
                 app.win().tabs.active() == Some(other)
@@ -5787,7 +5817,7 @@ fn run(app: &mut App, n: u32) {
             // A third entry, for a renderer failure of the fullscreen tab itself.
             app.activate(a);
             app.flush();
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?fullscreen-3".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?fullscreen-3".into())));
         }
         111 => write_fullscreen_page(app),
         112 => {
@@ -5803,13 +5833,16 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?}", app.win().fullscreen),
             );
             // The event WebView2 raises when this tab's renderer dies.
-            app.handle(UserEvent::ProcessFailed { tab: Some(a), failure: crate::app::Failure::RendererExited });
+            app.handle(UserEvent::ProcessFailed {
+                origin: Origin::Tab(a),
+                failure: crate::app::Failure::RendererExited,
+            });
             check(
                 "failed-tab-gives-up-fullscreen",
                 !app.win().fullscreen.on()
                     && !app.win().fullscreen.notice_up()
                     && visible(&app.win().ui)
-                    && !crate::page_tools::esc_exits_fullscreen(),
+                    && !crate::page_tools::esc_exits_fullscreen(here(app)),
                 format!("{:?} ui visible {}", app.win().fullscreen, visible(&app.win().ui)),
             );
         }
@@ -5819,7 +5852,7 @@ fn run(app: &mut App, n: u32) {
             press(app, crate::page_tools::keys::F11, NONE);
         }
         115 => {
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
             check(
                 "f11-survives-tab-switch",
                 app.win().tabs.active() == Some(recall("fs-other") as TabId) && app.win().fullscreen.window,
@@ -6013,12 +6046,12 @@ fn run(app: &mut App, n: u32) {
             app.win()
                 .window
                 .set_outer_position(tao::dpi::PhysicalPosition::new(recall("win-x") as i32, recall("win-y") as i32));
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
         }
         134 => {
             let bar = find_bar(app);
             log(&format!("INFO find bar after switching to another tab: {bar:?}"));
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
         }
         135 => {
             let bar = find_bar(app);
@@ -6236,7 +6269,7 @@ fn run(app: &mut App, n: u32) {
                     );
                 },
             );
-            app.handle(UserEvent::Shortcut(Shortcut::NextTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NextTab));
             check(
                 "lazy-tab-gets-view-on-activate",
                 app.win().tabs.active() == Some(ids[2]) && app.view(ids[2]).is_some() && app.win().views.len() == 2,
@@ -6261,11 +6294,11 @@ fn run(app: &mut App, n: u32) {
             // gets one again from reload, and from navigate.
             if let Some(id) = app.win().tabs.active() {
                 drop_view(app, id);
-                app.handle(UserEvent::Shortcut(Shortcut::Reload));
+                app.handle(UserEvent::Shortcut(here(app), Shortcut::Reload));
                 let revived = app.view(id).is_some_and(visible);
                 check("reload-recreates-missing-view", revived, "no visible webview after reload");
                 drop_view(app, id);
-                app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?revived=1".into())));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?revived=1".into())));
                 let revived = app.view(id).is_some_and(visible);
                 check(
                     "navigate-recreates-missing-view",
@@ -6320,10 +6353,10 @@ fn run(app: &mut App, n: u32) {
         }
         145 => {
             // History and suggestions (task 5). Two visits of our own first.
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?h=1".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?h=1".into())));
         }
         146 => {
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?h=2".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?h=2".into())));
         }
         147 => {
             let (rows, _) = app.history.list("example.com/?h=");
@@ -6510,7 +6543,7 @@ fn run(app: &mut App, n: u32) {
                 app.win().overlay.mode == Mode::Suggest,
                 format!("mode {:?}", app.win().overlay.mode),
             );
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?h=3".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?h=3".into())));
             check("suggest-closes-on-navigation", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
         }
         156 => {
@@ -7118,11 +7151,11 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("ArrowDown"));
         }
         186 => {
-            overlay_active(app, "menu-arrow-down-moves-on", "pin-tab");
+            overlay_active(app, "menu-arrow-down-moves-on", "new-window");
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
-            overlay_active(app, "menu-arrow-up-wraps-to-the-last-item", "extensions");
+            overlay_active(app, "menu-arrow-up-wraps-to-the-last-item", "exit");
             overlay_js(app, &key_js("Escape"));
         }
         188 => {
@@ -7370,7 +7403,10 @@ fn run(app: &mut App, n: u32) {
                 app.win().views.last().is_some_and(|(_, v)| crate::native::content_settings(v) == Some((false, false)));
             check("autofill-off-reaches-new-tabs", new_view, "the new tab's webview differs");
             let port = recall("dl-port");
-            app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-test.txt"))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-test.txt")),
+            ));
         }
         203 => {
             let d = &app.downloads;
@@ -7506,7 +7542,7 @@ fn run(app: &mut App, n: u32) {
             // is up in it): back to one tab. (Not when the suite starts here:
             // the last tab closing would quit.)
             if app.win().tabs.len() > 1 {
-                app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+                app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             }
             LAUNCHED.lock().unwrap().clear();
             app.policy.launch.set_launcher(record_launch);
@@ -7514,7 +7550,10 @@ fn run(app: &mut App, n: u32) {
             // to https by itself when the site has it (example.com does).
             let port = serve_http_page();
             check("policy-http-server-started", port.is_ok(), format!("{port:?}"));
-            app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{}/policy", port.unwrap_or(0)))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate(format!("http://127.0.0.1:{}/policy", port.unwrap_or(0))),
+            ));
         }
         213 => {
             check(
@@ -7534,7 +7573,10 @@ fn run(app: &mut App, n: u32) {
             // would try (and fail) https first: off for this one (the
             // privacy steps take it on).
             crate::privacy::set(false, true, true);
-            app.handle(UserEvent::Ui(UiCommand::Navigate("http://www.msftconnecttest.com/connecttest.txt".into())));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate("http://www.msftconnecttest.com/connecttest.txt".into()),
+            ));
         }
         214 => {
             let s = &app.settings.value;
@@ -7564,7 +7606,7 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?policy".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?policy".into())));
         }
         215 => {
             check("policy-https-page-loaded", active_url(app).starts_with("https://example.com/"), active_url(app));
@@ -7652,7 +7694,7 @@ fn run(app: &mut App, n: u32) {
                 r == Err(Refused::Mismatch) && launched().is_empty() && app.policy.launch.pending(now).is_none(),
                 format!("{r:?}, launched {:?}", launched()),
             );
-            app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Launch(LaunchCmd::Open)));
         }
         218 => {
             check(
@@ -7706,7 +7748,7 @@ fn run(app: &mut App, n: u32) {
                 launched() == [MAIL_URI] && !waits && overlay_closed(app),
                 format!("launched {:?}, waits {waits}, {:?}", launched(), app.win().overlay.mode),
             );
-            app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Launch(LaunchCmd::Open)));
             let again = app.policy.launch.confirm(id, MAIL_URI, now);
             check(
                 "external-launch-one-answer-only",
@@ -7718,7 +7760,7 @@ fn run(app: &mut App, n: u32) {
                 id,
                 Event::ExternalLaunch { uri: MAIL_URI.into(), origin: String::new(), user: true },
             ));
-            app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Launch(LaunchCmd::Open)));
             let waits = app.policy.launch.pending(std::time::Instant::now()).is_some();
             check(
                 "launch-open-too-early-starts-the-wait-again",
@@ -7752,7 +7794,7 @@ fn run(app: &mut App, n: u32) {
                 format!("launched {:?}, waits {waits}, {:?}", launched(), app.win().overlay.mode),
             );
             app.policy.launch.set_launcher(|_| false);
-            app.handle(UserEvent::Ui(UiCommand::Launch(LaunchCmd::Open)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Launch(LaunchCmd::Open)));
         }
         225 => {
             let now = std::time::Instant::now();
@@ -7853,7 +7895,7 @@ fn run(app: &mut App, n: u32) {
             );
             // What WebView2 reports for a bad certificate, while its own
             // warning page is up.
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/?policy-cert".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/?policy-cert".into())));
             let uri = "https://example.com/?policy-cert";
             app.handle(UserEvent::Policy(id, Event::CertError { uri: uri.into(), navs: vec![uri.into()] }));
         }
@@ -7879,7 +7921,7 @@ fn run(app: &mut App, n: u32) {
                 id,
                 Event::CertError { uri: "https://example.org/a.png".into(), navs: vec![active_url(app)] },
             ));
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?policy".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.org/?policy".into())));
         }
         230 => {
             ui_eval(app, "indicator-certificate-error-is-per-host", SECURITY_JS, |r| {
@@ -7890,7 +7932,7 @@ fn run(app: &mut App, n: u32) {
                 );
             });
             // A host that cannot load: the address box shows what was typed.
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://bücher.example/yol".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://bücher.example/yol".into())));
             app.flush();
             log(&format!("INFO unicode host, right after typing: tab url {:?}", active_url(app)));
             ui_eval(app, "address-box-unicode-host-typed", SECURITY_JS, |r| {
@@ -7921,7 +7963,7 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?policy-crash".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.org/?policy-crash".into())));
         }
         232 => {
             let id = app.win().tabs.active().unwrap();
@@ -8009,7 +8051,7 @@ fn run(app: &mut App, n: u32) {
             let id = app.win().tabs.active().unwrap();
             check("crashed-tab-marked-a-third-time", app.policy.is_crashed(id), app.win().tabs.to_json());
             // This load fails: no page comes back to end the mark.
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://bücher.example/yol".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://bücher.example/yol".into())));
         }
         240 => {
             let id = app.win().tabs.active().unwrap();
@@ -8024,7 +8066,10 @@ fn run(app: &mut App, n: u32) {
         }
         // ---- Taser's own error page, not WebView2's ----
         241 => {
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?error-page-before".into())));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate("https://example.org/?error-page-before".into()),
+            ));
         }
         242 => {
             check(
@@ -8032,7 +8077,7 @@ fn run(app: &mut App, n: u32) {
                 active_url(app).starts_with("https://example.org/?error-page-before"),
                 active_url(app),
             );
-            app.handle(UserEvent::Ui(UiCommand::Navigate(ERROR_URL.into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(ERROR_URL.into())));
         }
         243 => {
             let t = app.win().tabs.active().and_then(|id| app.win().tabs.get(id));
@@ -8122,7 +8167,7 @@ fn run(app: &mut App, n: u32) {
         }
         // ---- v0.2 fixes: one contiguous block ----
         248 => {
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.org/?frag".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.org/?frag".into())));
         }
         249 => {
             press(app, vk::H, CTRL);
@@ -8464,7 +8509,7 @@ fn run(app: &mut App, n: u32) {
             });
         }
         271 => {
-            app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             // The tab under it tried the disabled extension's page and keeps
             // that address: give it a web page, for the popup's tabs.query.
             // (Loaded from Rust, as at step 267: no focus moves.)
@@ -8584,13 +8629,13 @@ fn run(app: &mut App, n: u32) {
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::Popup(EXT_ID.into()));
             crate::ext_ui::on_command(app, crate::ext_ui::ExtCmd::OpenPopup);
             let opened = crate::popup::view(app).is_some();
-            app.handle(UserEvent::Shortcut(Shortcut::NewTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewTab));
             check(
                 "ext-popup-closes-on-tab-switch",
                 opened && crate::popup::view(app).is_none(),
                 format!("opened {opened}"),
             );
-            app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
         }
         275 => {
             // Open again (a step after the tab close: the page's focus has
@@ -8761,7 +8806,10 @@ fn run(app: &mut App, n: u32) {
             }
             // Typed, its address is refused, not searched.
             let before = active_url(app);
-            app.handle(UserEvent::Ui(UiCommand::Navigate(format!("chrome-extension://{EXT_ID}/options.html"))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate(format!("chrome-extension://{EXT_ID}/options.html")),
+            ));
             check(
                 "ext-typed-address-of-a-removed-extension-refused",
                 active_url(app) == before,
@@ -8980,7 +9028,7 @@ fn run(app: &mut App, n: u32) {
             );
             // Loaded before the extension is added below: with Global Privacy
             // Control on, adding one cancels a page load still in flight.
-            app.handle(UserEvent::Ui(UiCommand::Navigate("https://example.com/".into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/".into())));
         }
         291 => {
             // The extension back, for the remove question below.
@@ -9050,7 +9098,7 @@ fn run(app: &mut App, n: u32) {
                     r,
                 );
             });
-            app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::No)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Store(crate::webstore::StoreCmd::No)));
         }
         295 => {
             check(
@@ -9340,7 +9388,7 @@ fn run(app: &mut App, n: u32) {
                     r,
                 );
             });
-            app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::No)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Store(crate::webstore::StoreCmd::No)));
         }
         308 => {
             let id = update_id();
@@ -9412,7 +9460,7 @@ fn run(app: &mut App, n: u32) {
                     app.webstore.busy_with()
                 ),
             );
-            app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::No)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Store(crate::webstore::StoreCmd::No)));
         }
         311 => {
             let id = update_id();
@@ -9477,7 +9525,7 @@ fn run(app: &mut App, n: u32) {
                 app.win().overlay.mode == Mode::Store && shown && app.webstore.busy_with() == Some(id.as_str()),
                 format!("{:?}, visible {shown}, job {:?}", app.win().overlay.mode, app.webstore.busy_with()),
             );
-            app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::No)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Store(crate::webstore::StoreCmd::No)));
         }
         315 => {
             // "No": the old version stays, and the page is back.
@@ -9520,7 +9568,7 @@ fn run(app: &mut App, n: u32) {
         }
         317 => {
             // "Update", once the answer delay is over.
-            app.handle(UserEvent::Ui(UiCommand::Store(crate::webstore::StoreCmd::Yes)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Store(crate::webstore::StoreCmd::Yes)));
         }
         318 => {
             // The install failed: not said in a question left over the page
@@ -9674,9 +9722,10 @@ fn run(app: &mut App, n: u32) {
             check("privacy-server-started", port.is_ok(), format!("{port:?}"));
             let port = port.unwrap_or(0);
             remember("privacy-port", i64::from(port));
-            app.handle(UserEvent::Ui(UiCommand::Navigate(format!(
-                "http://127.0.0.1:{port}/gpc?utm_source=x&a=1&fbclid=y#f"
-            ))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate(format!("http://127.0.0.1:{port}/gpc?utm_source=x&a=1&fbclid=y#f")),
+            ));
         }
         328 => {
             let port = recall("privacy-port");
@@ -9722,7 +9771,7 @@ fn run(app: &mut App, n: u32) {
             let hits = privacy_hits();
             let leaked = hits.iter().any(|(p, _)| p.contains("utm_") || p.contains("gclid"));
             log(&format!("INFO page link, server saw the tracked request first: {leaked} {hits:?}"));
-            app.handle(UserEvent::Ui(UiCommand::Navigate(HTTPS_ONLY_HTTP.into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(HTTPS_ONLY_HTTP.into())));
         }
         330 => {
             // msftconnecttest.com's https answers with a certificate the
@@ -9765,9 +9814,10 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "https-only-http-page-is-the-sites", "`doc=${document.URL}`", |r| {
                 check("https-only-http-page-is-the-sites", field(&r, "doc") == HTTPS_ONLY_HTTP, &r);
             });
-            app.handle(UserEvent::Ui(UiCommand::Navigate(
-                "http://www.msftconnecttest.com/connecttest.txt?again".into(),
-            )));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate("http://www.msftconnecttest.com/connecttest.txt?again".into()),
+            ));
         }
         332 => {
             check(
@@ -9817,7 +9867,10 @@ fn run(app: &mut App, n: u32) {
             crate::overlay::close(app);
             PRIVACY_HITS.lock().unwrap().clear();
             let port = recall("privacy-port");
-            app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/gpc?utm_source=x&a=1"))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Navigate(format!("http://127.0.0.1:{port}/gpc?utm_source=x&a=1")),
+            ));
         }
         336 => {
             let port = recall("privacy-port");
@@ -9837,7 +9890,7 @@ fn run(app: &mut App, n: u32) {
             // The site information panel, on the loopback page of the privacy
             // steps: something stored first, for the deletion to remove.
             page_js(app, "localStorage.setItem('xbsite', '1'); document.cookie = 'xbsite=1; max-age=3600; path=/';");
-            app.handle(UserEvent::Ui(UiCommand::Site(SiteCmd::Open(120))));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Site(SiteCmd::Open(120))));
         }
         338 => {
             let want = format!("http://127.0.0.1:{}", recall("privacy-port"));
@@ -9920,7 +9973,7 @@ fn run(app: &mut App, n: u32) {
                 );
             });
             // The mark again: the panel closes, the button says so.
-            app.handle(UserEvent::Ui(UiCommand::Site(SiteCmd::Open(120))));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Site(SiteCmd::Open(120))));
             check(
                 "site-info-mark-toggles-it-closed",
                 app.win().overlay.mode == Mode::Hidden,
@@ -9930,7 +9983,7 @@ fn run(app: &mut App, n: u32) {
                 check("site-info-button-collapsed", field(&r, "expanded") == "false", &r);
             });
             let url = active_url(app);
-            app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(url)));
         }
         342 => {
             page_eval(
@@ -10120,7 +10173,7 @@ fn run(app: &mut App, n: u32) {
                 },
             );
             // The main menu's item works on the active tab (`a`, pinned now).
-            app.handle(UserEvent::Shortcut(Shortcut::Menu));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Menu));
             overlay_eval(app, "menu-pin-item-says-unpin", "document.getElementById('m-pin').textContent", |r| {
                 check("menu-pin-item-says-unpin", r == "Unpin tab", &r);
             });
@@ -10215,7 +10268,7 @@ fn run(app: &mut App, n: u32) {
                 "history not chosen",
             );
             let url = active_url(app);
-            app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(url)));
         }
         359 => {
             page_eval(app, "exit-clear-site-data-gone", EXIT_DATA_JS, |r| {
@@ -10247,7 +10300,7 @@ fn run(app: &mut App, n: u32) {
             app.settings.value.exit_clear = true;
             crate::exit_clear::on_settings_changed(app);
             let url = active_url(app);
-            app.handle(UserEvent::Ui(UiCommand::Navigate(url)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(url)));
         }
         362 => {
             page_eval(app, "exit-clear-start-clears-site-data", EXIT_DATA_JS, |r| {
@@ -10356,7 +10409,10 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update)),
+            ));
         }
         369 => {
             check(
@@ -10389,7 +10445,7 @@ fn run(app: &mut App, n: u32) {
             // From here the session counts as not elevated, whatever it is:
             // the steps below press "Update" (see `override_elevated`).
             crate::update::page::override_elevated(Some(false));
-            app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Start)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Update(crate::update::page::UpdateCmd::Start)));
         }
         370 => {
             check(
@@ -10404,12 +10460,12 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Later)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Update(crate::update::page::UpdateCmd::Later)));
         }
         371 => {
             check("update-later-closes-the-page", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
             crate::settings::open(app);
-            app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
             check("update-switch-off-is-kept", !app.settings.value.update_check, "still on");
             ui_eval(app, "update-dot-goes-with-the-switch", MENU_BUTTON_LABEL_JS, |r| {
                 check("update-dot-goes-with-the-switch", r == "Menu", &r);
@@ -10432,17 +10488,20 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?}", app.win().overlay.mode),
             );
             crate::settings::open(app);
-            app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(true))));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Settings(crate::settings::SettingsCmd::Updates(true))));
             crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
-            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update)),
+            ));
         }
         374 => {
             // "Update", then the switch off before the (stand-in) download
             // ends: the update is told to stop.
-            app.handle(UserEvent::Ui(UiCommand::Update(crate::update::page::UpdateCmd::Start)));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Update(crate::update::page::UpdateCmd::Start)));
             let running = crate::update::page::view_state(app);
             crate::settings::open(app);
-            app.handle(UserEvent::Ui(UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
             let after = crate::update::page::view_state(app);
             check(
                 "update-switch-off-stops-the-update",
@@ -10466,7 +10525,10 @@ fn run(app: &mut App, n: u32) {
             // must be hidden, not left up empty.
             crate::overlay::close(app);
             crate::menu::toggle(app);
-            app.handle(UserEvent::Ui(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update))));
+            app.handle(UserEvent::Ui(
+                app.win_id(),
+                UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Update)),
+            ));
             check(
                 "update-row-picked-without-an-offer-hides-the-overlay",
                 overlay_closed(app),
@@ -10486,9 +10548,9 @@ fn run(app: &mut App, n: u32) {
             close_extra_tabs(app);
             for (i, (page, _)) in TAB_SEARCH_PAGES.iter().enumerate() {
                 if i > 0 {
-                    app.handle(UserEvent::Ui(UiCommand::NewTab));
+                    app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
                 }
-                app.handle(UserEvent::Ui(UiCommand::Navigate((*page).to_string())));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate((*page).to_string())));
             }
         }
         378 => {
@@ -10628,7 +10690,7 @@ fn run(app: &mut App, n: u32) {
                 tab_summary(app),
             );
             if let Some(id) = tab_on(app, TS_DELTA) {
-                app.handle(UserEvent::Ui(UiCommand::CloseTab(id)));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::CloseTab(id)));
             }
         }
         391 => {
@@ -10652,7 +10714,7 @@ fn run(app: &mut App, n: u32) {
             remember("tab-search-current", app.win().tabs.active().map_or(-1, |id| id as i64));
             // The list is up; its tab goes away.
             if let Some(id) = tab_on(app, TS_ECHO) {
-                app.handle(UserEvent::Ui(UiCommand::CloseTab(id)));
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::CloseTab(id)));
             }
         }
         394 => {
@@ -10826,7 +10888,7 @@ fn run(app: &mut App, n: u32) {
         }
         407 => {
             crate::overlay::close(app);
-            app.handle(UserEvent::Ui(UiCommand::Navigate(ERROR_URL.into())));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(ERROR_URL.into())));
         }
         408 => {
             page_eval(app, "language-error-page-is-in-turkish", ERROR_PAGE_JS, |r| {
@@ -10854,7 +10916,7 @@ fn run(app: &mut App, n: u32) {
                 check("language-error-page-has-no-english-left", left.is_empty(), format!("{left:?} in {r}"));
             });
         }
-        409 => app.handle(UserEvent::Ui(UiCommand::NewTab)),
+        409 => app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab)),
         410 => {
             page_eval(app, "language-new-tab-page-is-in-turkish", &language_newtab_js(), |r| {
                 // The lists' headings appear when there is something to list.
@@ -10972,7 +11034,10 @@ fn run(app: &mut App, n: u32) {
             let port = serve_slow_attachment();
             check("slow-download-server-started", port.is_some(), "no local port");
             if let Some(port) = port {
-                app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-slow.bin"))));
+                app.handle(UserEvent::Ui(
+                    app.win_id(),
+                    UiCommand::Navigate(format!("http://127.0.0.1:{port}/xb-slow.bin")),
+                ));
             }
         }
         418 => {
@@ -11059,18 +11124,20 @@ fn run(app: &mut App, n: u32) {
             if app.active_view().is_some_and(crate::native::downloads_open) {
                 crate::downloads::toggle(app);
             }
-            app.handle(UserEvent::Ui(UiCommand::NewTab));
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        422 => {
+        440 => {
+            app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
             // The steps above left two tabs: close one, then the last.
-            app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
-            app.handle(UserEvent::Shortcut(Shortcut::CloseTab));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
+        422..=439 => windows_step(app, n),
         _ => {}
     }
 }
@@ -11272,7 +11339,7 @@ fn ext_page_state_check(app: &App, name: &'static str, on: bool) {
 /// Loads the ad page, round `n`.
 fn ext_load(app: &mut App, n: u32) {
     let port = recall("ext-port");
-    app.handle(UserEvent::Ui(UiCommand::Navigate(format!("http://127.0.0.1:{port}/ext?n={n}"))));
+    app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(format!("http://127.0.0.1:{port}/ext?n={n}"))));
 }
 
 /// Checks round `n` of the ad page: with the extension on, the ad script
@@ -11703,8 +11770,8 @@ const LAUNCH_JS: &str = "(() => { const g = (id) => document.getElementById(id),
 /// A key-down with the live Esc state, as the native hook reads it
 /// (`Shortcut::from_key_in` with `esc_exits_fullscreen`).
 fn press_live(app: &mut App, key: u32, mods: Mods) -> Option<Shortcut> {
-    let sc = Shortcut::from_key_in(key, mods, crate::page_tools::esc_exits_fullscreen())?;
-    app.handle(UserEvent::Shortcut(sc));
+    let sc = Shortcut::from_key_in(key, mods, crate::page_tools::esc_exits_fullscreen(here(app)))?;
+    app.handle(UserEvent::Shortcut(here(app), sc));
     Some(sc)
 }
 
@@ -12326,6 +12393,529 @@ const a = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
 a.play().then(() => { window.__ap = 'played'; }, (e) => { window.__ap = e.name; });
 </script>"#;
 
+// ---- Several windows (suite `windows`) ----
+//
+// A second window made by Ctrl+N, its own IPC, fullscreen, the profile's
+// state in both strips, a language change, the session with `others` and the
+// closing of windows. Every step names the window it works on (`select`):
+// a window event or an event for another window may have changed which one
+// is current since the step before.
+
+/// The window made last (the second, and later the third).
+fn newest_window(app: &App) -> WinId {
+    app.wins.ids().last().copied().unwrap_or(WinId::FIRST)
+}
+
+fn tab_count(app: &App, id: WinId) -> usize {
+    app.wins.get(id).map_or(0, |w| w.tabs.len())
+}
+
+fn active_tab_of(app: &App, id: WinId) -> Option<TabId> {
+    app.wins.get(id).and_then(|w| w.tabs.active())
+}
+
+/// Window `id` has its strip loaded and a tab.
+fn window_ready(app: &App, id: WinId) -> bool {
+    app.wins.get(id).is_some_and(|w| w.ui_ready && !w.tabs.is_empty())
+}
+
+fn fullscreen_of(app: &App, id: WinId) -> bool {
+    app.wins.get(id).is_some_and(|w| w.fullscreen.on() && w.window.fullscreen().is_some())
+}
+
+/// Window `id`'s strip, to run a script in.
+fn strip_of(app: &App, id: WinId) -> Option<&wry::WebView> {
+    app.wins.get(id).map(|w| &w.ui)
+}
+
+/// Both windows are in `lang`, have loaded their strips again, and the second
+/// has the settings page back.
+fn windows_in(app: &App, lang: crate::i18n::Language) -> bool {
+    let second = newest_window(app);
+    crate::i18n::current() == lang
+        && app.wins.iter().all(|(_, w)| w.ui_ready)
+        && app
+            .wins
+            .get(second)
+            .is_some_and(|w| w.overlay.mode == Mode::Settings && w.overlay.view().is_some_and(visible))
+}
+
+fn windows_gate(n: u32) -> Option<Gate> {
+    use crate::i18n::Language::{English, Turkish};
+    Some(match n {
+        // The scripts of the step before are answered: this step ends the
+        // view they run in (a language change reloads the strips).
+        422 | 427 | 429 | 431 => Gate::app(|_| answered()),
+        423 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
+        // The second window has its new tab, and the forged command had time to be refused.
+        424 => Gate::app(|app| tab_count(app, newest_window(app)) == 2 && answered()),
+        425 => Gate::app(|app| fullscreen_of(app, newest_window(app))),
+        426 => Gate::app(|app| {
+            app.wins.get(newest_window(app)).is_some_and(|w| !w.fullscreen.on() && w.window.fullscreen().is_none())
+        }),
+        428 => Gate::app(|app| windows_in(app, Turkish)),
+        430 => Gate::app(|app| windows_in(app, English)),
+        433 => Gate::app(|app| app.wins.len() == 3 && window_ready(app, newest_window(app))),
+        435 => Gate::app(|app| app.wins.len() == 3 && app.wins.ids().into_iter().all(|id| window_ready(app, id))),
+        436 => Gate::app(|app| {
+            app.wins
+                .get(newest_window(app))
+                .is_some_and(|w| w.overlay.mode == Mode::Menu && w.overlay.view().is_some_and(visible))
+        }),
+        438 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
+        // The second window is on a page (a window of blank tabs is not saved).
+        439 => Gate::app(|app| {
+            app.wins
+                .get(newest_window(app))
+                .and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t)))
+                .is_some_and(|t| t.url.starts_with("https://example.com/?window-exit"))
+        }),
+        _ => return None,
+    })
+}
+
+/// Reads the profile's session file the way the next start does.
+fn read_session_file(app: &App) -> Option<(serde_json::Value, crate::session::Session, serde_json::Value)> {
+    let (session_path, window_path) = app.persist.paths()?;
+    let read =
+        |p: &std::path::Path| std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let raw = read(&session_path)?;
+    let session = serde_json::from_value(raw.clone()).ok()?;
+    Some((raw, session, read(&window_path)?))
+}
+
+/// The downloads button: `shown;busy`, as the strip draws it.
+const DOWNLOADS_BUTTON_JS: &str = "(() => { const b = document.getElementById('downloads-btn'); \
+    return (b.hidden ? 'hidden' : 'shown') + ';' + (b.hasAttribute('data-busy') ? 'busy' : 'idle'); })()";
+
+fn windows_step(app: &mut App, n: u32) {
+    use crate::win::Origin;
+    // The first window is the one being worked on, unless a step says so.
+    app.wins.select(WinId::FIRST);
+    let second = newest_window(app);
+    match n {
+        422 => {
+            app.foreground = Some(true);
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.org/?window-one".into())));
+            check("windows-start-with-one-window", app.wins.len() == 1, app.wins.len());
+            remember("win-first-tab", active_tab_of(app, WinId::FIRST).map_or(-1, i64::from));
+            // Ctrl+N, as the key hook sends it; the loop makes the window after this step.
+            check(
+                "windows-ctrl-n-asks-for-a-new-window",
+                press(app, vk::N, CTRL) == Some(Shortcut::NewWindow),
+                "Ctrl+N is not the new window shortcut",
+            );
+        }
+        423 => {
+            let first_tab = recall("win-first-tab") as TabId;
+            let second_tab = active_tab_of(app, second);
+            check(
+                "windows-ctrl-n-makes-a-second-window",
+                app.wins.len() == 2 && second != WinId::FIRST,
+                app.wins.len(),
+            );
+            check(
+                "windows-each-window-has-its-own-tab",
+                tab_count(app, WinId::FIRST) == 1
+                    && tab_count(app, second) == 1
+                    && second_tab.is_some_and(|t| t != first_tab),
+                format!("{second_tab:?} and {first_tab}"),
+            );
+            // Real script in the second strip: a new tab, and a close of the
+            // first window's tab, which it must not be able to reach.
+            let js = format!("window.ipc.postMessage('new'); window.ipc.postMessage('close:{first_tab}'); 'sent'");
+            eval(strip_of(app, second), "windows-second-strip-posts-its-commands", &js, |r| {
+                check("windows-second-strip-posts-its-commands", r == "sent", &r);
+            });
+        }
+        424 => {
+            let first_tab = recall("win-first-tab") as TabId;
+            check(
+                "windows-ipc-acts-on-the-window-it-came-from",
+                tab_count(app, second) == 2 && tab_count(app, WinId::FIRST) == 1,
+                format!("first {}, second {}", tab_count(app, WinId::FIRST), tab_count(app, second)),
+            );
+            check(
+                "windows-a-tab-of-another-window-is-refused",
+                app.window_of_tab(first_tab) == Some(WinId::FIRST) && tab_count(app, second) == 2,
+                format!("tab {first_tab} is in {:?}", app.window_of_tab(first_tab)),
+            );
+            // F11 in the second window.
+            app.wins.select(second);
+            crate::page_tools::on_key(app, PageKey::ToggleFullscreen);
+        }
+        425 => {
+            let (t1, t2) = (active_tab_of(app, WinId::FIRST), active_tab_of(app, second));
+            let armed = |o| crate::page_tools::esc_exits_fullscreen(o);
+            let (Some(t1), Some(t2)) = (t1, t2) else {
+                return check("windows-fullscreen-is-per-window", false, "no tabs");
+            };
+            check(
+                "windows-fullscreen-is-per-window",
+                fullscreen_of(app, second)
+                    && !fullscreen_of(app, WinId::FIRST)
+                    && app.wins.get(WinId::FIRST).is_some_and(|w| !w.fullscreen.on()),
+                "the first window is fullscreen too, or the second is not",
+            );
+            check(
+                "windows-esc-is-armed-only-in-the-fullscreen-window",
+                armed(Origin::Win(second))
+                    && armed(Origin::Tab(t2))
+                    && !armed(Origin::Win(WinId::FIRST))
+                    && !armed(Origin::Tab(t1)),
+                "Esc armed for the wrong window",
+            );
+            check(
+                "windows-esc-stays-the-pages-in-the-other-window",
+                Shortcut::from_key_in(pk_escape(), NONE, armed(Origin::Win(WinId::FIRST))).is_none()
+                    && Shortcut::from_key_in(pk_escape(), NONE, armed(Origin::Tab(t2)))
+                        == Some(Shortcut::Page(PageKey::ExitFullscreen)),
+                "Esc maps in the wrong window",
+            );
+            // Esc in the second window's page while the first is the one worked on.
+            app.handle(UserEvent::Shortcut(Origin::Tab(t2), Shortcut::Page(PageKey::ExitFullscreen)));
+            check("windows-an-event-selects-the-window-it-is-for", app.win_id() == second, app.win_id());
+        }
+        426 => {
+            let t2 = active_tab_of(app, second);
+            check(
+                "windows-esc-leaves-fullscreen-in-its-own-window",
+                !fullscreen_of(app, second)
+                    && !crate::page_tools::esc_exits_fullscreen(Origin::Win(second))
+                    && t2.is_some_and(|t| !crate::page_tools::esc_exits_fullscreen(Origin::Tab(t))),
+                "still fullscreen or armed",
+            );
+            // The profile's state reaches every strip: a download counted, a
+            // newer Taser on offer. The profile is put back right after the
+            // reads are asked for (the strips run them in order).
+            let held_downloads = std::mem::take(&mut app.downloads);
+            app.handle(UserEvent::Download(crate::downloads::Event::Started {
+                op: u64::MAX - 7,
+                view: 0,
+                uri: "http://127.0.0.1/windows-suite.bin".into(),
+                continues: false,
+            }));
+            let held_latest = app.update.latest.take();
+            let held_switch = std::mem::replace(&mut app.settings.value.update_check, true);
+            crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
+            eval(strip_of(app, WinId::FIRST), "windows-update-dot-in-the-first-strip", MENU_BUTTON_LABEL_JS, |r| {
+                check("windows-update-dot-in-the-first-strip", r == "Menu, update available", &r);
+            });
+            eval(strip_of(app, second), "windows-update-dot-in-the-second-strip", MENU_BUTTON_LABEL_JS, |r| {
+                check("windows-update-dot-in-the-second-strip", r == "Menu, update available", &r);
+            });
+            eval(
+                strip_of(app, WinId::FIRST),
+                "windows-downloads-button-in-the-first-strip",
+                DOWNLOADS_BUTTON_JS,
+                |r| {
+                    check("windows-downloads-button-in-the-first-strip", r == "shown;busy", &r);
+                },
+            );
+            eval(strip_of(app, second), "windows-downloads-button-in-the-second-strip", DOWNLOADS_BUTTON_JS, |r| {
+                check("windows-downloads-button-in-the-second-strip", r == "shown;busy", &r);
+            });
+            app.downloads = held_downloads;
+            app.update.latest = held_latest;
+            app.settings.value.update_check = held_switch;
+            crate::update::page::sync_ui(app);
+            crate::downloads::sync_ui(app);
+            let buttons: Vec<_> = app.wins.iter().map(|(_, w)| w.ext_strip.button()).collect();
+            check(
+                "windows-every-strip-is-told-about-the-extensions",
+                buttons.iter().all(|b| b.is_some() && *b == buttons[0]),
+                format!("{buttons:?}"),
+            );
+        }
+        427 => {
+            // Settings in the second window reach both.
+            app.wins.select(second);
+            crate::settings::open(app);
+            let before = app.settings.value.appearance;
+            let to = if before == crate::settings::Appearance::Dark {
+                crate::settings::Appearance::Light
+            } else {
+                crate::settings::Appearance::Dark
+            };
+            let themes = |app: &App| app.wins.iter().map(|(_, w)| w.window.theme()).collect::<Vec<_>>();
+            app.handle(UserEvent::Ui(second, UiCommand::Settings(crate::settings::SettingsCmd::Appearance(to))));
+            let want = to.window_theme();
+            check(
+                "windows-appearance-reaches-every-window",
+                themes(app).iter().all(|t| Some(*t) == want),
+                format!("{:?}, want {want:?}", themes(app)),
+            );
+            app.handle(UserEvent::Ui(second, UiCommand::Settings(crate::settings::SettingsCmd::Appearance(before))));
+            let back = before.window_theme();
+            check(
+                "windows-appearance-comes-back-in-every-window",
+                back.is_none() || themes(app).iter().all(|t| Some(*t) == back),
+                format!("{:?}, want {back:?}", themes(app)),
+            );
+            // And a language: every strip loads again.
+            app.handle(UserEvent::Ui(
+                second,
+                UiCommand::Settings(crate::settings::SettingsCmd::Language(crate::settings::LanguageChoice::Turkish)),
+            ));
+        }
+        428 => {
+            for (name, id) in [
+                ("windows-language-reaches-the-first-strip", WinId::FIRST),
+                ("windows-language-reaches-the-second-strip", second),
+            ] {
+                eval(strip_of(app, id), name, &language_strip_js(), move |r| {
+                    check(name, field(&r, "lang") == "tr" && field(&r, "tip") == "Yeni sekme (Ctrl+T)", &r);
+                });
+            }
+        }
+        429 => {
+            app.handle(UserEvent::Ui(
+                second,
+                UiCommand::Settings(crate::settings::SettingsCmd::Language(crate::settings::LanguageChoice::English)),
+            ));
+        }
+        430 => {
+            for (name, id) in [
+                ("windows-english-is-back-in-the-first-strip", WinId::FIRST),
+                ("windows-english-is-back-in-the-second-strip", second),
+            ] {
+                eval(strip_of(app, id), name, &language_strip_js(), move |r| {
+                    check(name, field(&r, "lang") == "en" && field(&r, "tip") == "New tab (Ctrl+T)", &r);
+                });
+            }
+            app.wins.select(second);
+            crate::overlay::close(app);
+        }
+        431 => {
+            app.wins.select(second);
+            app.handle(UserEvent::Ui(second, UiCommand::Navigate("https://example.com/?window-two".into())));
+        }
+        432 => {
+            // The window focused last is saved first, the other after it.
+            app.wins.focus(second);
+            // The full run has "clear on exit" on, which keeps the tabs out of the file.
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+            crate::session::save(app);
+            app.settings.value.exit_clear = held_clear;
+            check("windows-store-flushes", crate::store::flush(Duration::from_secs(2)), "writer did not finish in 2 s");
+            let Some((raw, session, window)) = read_session_file(app) else {
+                return check("windows-session-file-is-read-back", false, "no readable session.json and window.json");
+            };
+            let first_urls: Vec<&str> = session.tabs.iter().map(|t| t.url.as_str()).collect();
+            check("windows-session-keeps-version-1", raw["v"] == 1, &raw);
+            check(
+                "windows-session-starts-with-the-window-focused-last",
+                first_urls == ["https://example.com/?window-two"] && session.window.is_set(),
+                format!("{first_urls:?} {:?}", session.window),
+            );
+            let other = session.others.first();
+            check(
+                "windows-session-others-hold-the-other-window",
+                session.others.len() == 1
+                    && other.is_some_and(|o| {
+                        o.tabs.len() == 1 && o.tabs[0].url == "https://example.org/?window-one" && o.window.is_set()
+                    }),
+                format!("{:?}", session.others),
+            );
+            check(
+                "windows-window-json-is-still-written-for-older-versions",
+                window["width"] == session.window.width && window["height"] == session.window.height,
+                format!("{window} against {:?}", session.window),
+            );
+            if let Some(o) = other {
+                remember("win-saved-width", i64::from(o.window.width));
+                app.request_window(crate::app::NewWindow { saved: Some(o.clone()) });
+            }
+        }
+        433 => {
+            let third = newest_window(app);
+            // The window made before it: `newest_window` is the third now.
+            let second = app.wins.ids().get(1).copied().unwrap_or(WinId::FIRST);
+            let saved_width = recall("win-saved-width");
+            let url =
+                app.wins.get(third).and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t))).map(|t| t.url.clone());
+            check(
+                "windows-a-saved-window-comes-back-with-its-tab",
+                url.as_deref() == Some("https://example.org/?window-one"),
+                format!("{url:?}"),
+            );
+            // The size asked for, as far as the screen is wide: a window saved
+            // wider than the screen opens as wide as the screen.
+            let width = app.wins.get(third).map_or(0, |w| i64::from(w.window.inner_size().width));
+            let screen = app
+                .wins
+                .get(third)
+                .and_then(|w| w.window.current_monitor())
+                .map_or(i64::MAX, |m| i64::from(m.size().width));
+            check(
+                "windows-a-saved-window-comes-back-at-its-size",
+                (width - saved_width.min(screen)).abs() <= 16,
+                format!("{width}, saved {saved_width}, screen {screen}"),
+            );
+            // Closing the third window closes only it; its tab can be reopened.
+            app.wins.select(third);
+            app.handle(UserEvent::Ui(third, UiCommand::CloseWindow));
+            check(
+                "windows-closing-a-window-closes-only-it",
+                app.wins.len() == 2 && app.wins.get(third).is_none() && !app.quit,
+                format!("{} windows, quit {}", app.wins.len(), app.quit),
+            );
+            check(
+                "windows-a-closed-windows-tab-can-be-reopened",
+                app.closed.newest() == Some("https://example.org/?window-one"),
+                format!("{:?}", app.closed.newest()),
+            );
+            // The second window's tabs close one by one; the last takes the window.
+            for _ in 0..2 {
+                app.handle(UserEvent::Shortcut(Origin::Win(second), Shortcut::CloseTab));
+            }
+            check(
+                "windows-closing-the-last-tab-closes-the-window",
+                app.wins.len() == 1 && app.wins.get(second).is_none() && !app.quit,
+                format!("{} windows, quit {}", app.wins.len(), app.quit),
+            );
+            // Events for the closed windows and their tabs are dropped.
+            let before = tab_count(app, WinId::FIRST);
+            app.handle(UserEvent::Ui(second, UiCommand::NewTab));
+            app.handle(UserEvent::Shortcut(Origin::Win(third), Shortcut::NewTab));
+            app.handle(UserEvent::NoticeTimeout(second, 1));
+            app.handle(UserEvent::ProcessFailed {
+                origin: Origin::Win(second),
+                failure: crate::app::Failure::RendererExited,
+            });
+            app.handle(UserEvent::Page(u32::MAX, crate::app::PageEvent::Title("gone".into())));
+            check(
+                "windows-an-event-for-a-closed-window-is-dropped",
+                app.wins.len() == 1 && tab_count(app, WinId::FIRST) == before && !app.quit,
+                format!("{} windows, {} tabs, quit {}", app.wins.len(), tab_count(app, WinId::FIRST), app.quit),
+            );
+            // The finale needs two tabs.
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+        }
+        434 => {
+            // Two more windows, to close one that is not the one worked on, and
+            // one with its menu open.
+            remember("win-first-tabs", tab_count(app, WinId::FIRST) as i64);
+            for _ in 0..2 {
+                app.request_window(crate::app::NewWindow { saved: None });
+            }
+        }
+        435 => {
+            let [_, b, c] = app.wins.ids()[..] else {
+                return check("windows-closing-another-window-keeps-the-current-one", false, "not three windows");
+            };
+            let tabs = recall("win-first-tabs") as usize;
+            // The first window is the one worked on; the second is closed.
+            app.wins.select(WinId::FIRST);
+            app.close_window(b);
+            check(
+                "windows-closing-another-window-keeps-the-current-one",
+                app.wins.len() == 2 && app.wins.get(b).is_none() && app.win_id() == WinId::FIRST,
+                format!("{} windows, current {}", app.wins.len(), app.win_id()),
+            );
+            check(
+                "windows-closing-another-window-keeps-the-tabs-of-the-rest",
+                tab_count(app, WinId::FIRST) == tabs && tab_count(app, c) == 1,
+                format!("first {}, want {tabs}; third {}", tab_count(app, WinId::FIRST), tab_count(app, c)),
+            );
+            // The menu in the third window, which is closed next.
+            app.wins.select(c);
+            crate::menu::toggle(app);
+        }
+        436 => {
+            let c = newest_window(app);
+            check(
+                "windows-the-window-to-close-has-its-menu-open",
+                app.wins.get(c).is_some_and(|w| w.overlay.mode == Mode::Menu),
+                format!("{:?}", app.wins.get(c).map(|w| w.overlay.mode)),
+            );
+            app.wins.select(WinId::FIRST);
+            let tabs = tab_count(app, WinId::FIRST);
+            app.close_window(c);
+            check(
+                "windows-a-window-closes-with-its-menu-open",
+                app.wins.len() == 1 && app.wins.get(c).is_none() && !app.quit && app.win_id() == WinId::FIRST,
+                format!("{} windows, quit {}", app.wins.len(), app.quit),
+            );
+            // The window left still works: it takes a tab and gives it back.
+            app.handle(UserEvent::Shortcut(Origin::Win(WinId::FIRST), Shortcut::NewTab));
+            let more = tab_count(app, WinId::FIRST) == tabs + 1;
+            app.handle(UserEvent::Shortcut(Origin::Win(WinId::FIRST), Shortcut::CloseTab));
+            check(
+                "windows-the-window-left-still-works",
+                more && tab_count(app, WinId::FIRST) == tabs && app.win().overlay.mode == Mode::Hidden,
+                format!("{tabs} tabs, then {more}, now {}", tab_count(app, WinId::FIRST)),
+            );
+        }
+        437 => {
+            // Exit (Ctrl+Shift+Q, the menu) quits with every window open: a
+            // second window for it to keep.
+            app.request_window(crate::app::NewWindow { saved: None });
+        }
+        438 => {
+            let second = newest_window(app);
+            app.wins.select(second);
+            app.handle(UserEvent::Ui(second, UiCommand::Navigate("https://example.com/?window-exit".into())));
+        }
+        439 => {
+            let second = newest_window(app);
+            // The tabs a save keeps: pages, not blank tabs.
+            let total = app
+                .wins
+                .iter()
+                .flat_map(|(_, w)| {
+                    w.tabs.ids().filter_map(|t| w.tabs.get(t)).map(|t| t.url.clone()).collect::<Vec<_>>()
+                })
+                .filter(|u| u.starts_with("http"))
+                .count();
+            app.wins.select(second);
+            // As the menu page sends it.
+            let cmd = UiCommand::parse("menu-pick:exit");
+            check(
+                "windows-exit-is-a-menu-command",
+                cmd == Some(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Exit))),
+                format!("{cmd:?}"),
+            );
+            if let Some(cmd) = cmd {
+                app.handle(UserEvent::Ui(second, cmd));
+            }
+            check("windows-exit-asks-to-quit", app.quit, "Exit did not ask for a quit");
+            // The quit runs `save_at_exit` once this event is over. The run goes on
+            // to its finale, so the same save is made here and read back, with
+            // "clear on exit" off for it (the full run has it on).
+            app.quit = false;
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+            crate::session::save_at_exit(app);
+            app.settings.value.exit_clear = held_clear;
+            app.persist.rearm_exit_save();
+            let read = read_session_file(app);
+            let (windows, tabs) = read.as_ref().map_or((0, 0), |(_, s, _)| {
+                (1 + s.others.len(), s.tabs.len() + s.others.iter().map(|o| o.tabs.len()).sum::<usize>())
+            });
+            check(
+                "windows-exit-saves-every-window",
+                windows == 2 && read.as_ref().is_some_and(|(_, s, _)| s.others.iter().all(|o| o.window.is_set())),
+                format!("{windows} windows in the file"),
+            );
+            check(
+                "windows-exit-saves-every-tab",
+                tabs == total && tabs > 0,
+                format!("{tabs} tabs in the file, {total} open"),
+            );
+            // Back to one window with its two tabs, for the finale.
+            app.close_window(second);
+        }
+        _ => {}
+    }
+}
+
+/// Esc, as the page tools name it.
+fn pk_escape() -> u32 {
+    crate::page_tools::keys::ESCAPE
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -12439,8 +13029,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("downloads,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(417..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("windows,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(422..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

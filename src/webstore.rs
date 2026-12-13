@@ -312,6 +312,12 @@ impl State {
         self.checking
     }
 
+    /// The tab the running job was asked on (the Store page it started from),
+    /// if that is known: its question is shown in that tab's window.
+    pub fn job_tab(&self) -> Option<crate::tabs::TabId> {
+        self.job.as_ref().and_then(|j| j.tab)
+    }
+
     /// The id of the extension being installed, updated or removed.
     pub fn busy_with(&self) -> Option<&str> {
         self.job.as_ref().map(|j| j.id.as_str())
@@ -425,7 +431,7 @@ fn start_job(app: &mut App, id: &str, confirm: bool, tab: Option<TabId>, source:
         app.webstore.fetching.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         return end(app, Err(Failure::Install(e.to_string())));
     }
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 fn new_job(app: &mut App, id: &str, action: Action, confirm: bool, tab: Option<TabId>, stage: Stage) -> u64 {
@@ -472,7 +478,7 @@ fn ask_remove(app: &mut App, tab: TabId, id: &str) {
     let info = Info { name: clean_name(&l.name), version: l.version, permissions: Vec::new() };
     new_job(app, id, Action::Remove, true, Some(tab), Stage::Asking { bytes: None, info });
     show(app);
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 /// The strip's button, for the page shown.
@@ -724,7 +730,7 @@ pub fn on_event(app: &mut App, ev: Event) {
         // The unpacking of a job cancelled meanwhile.
         Event::Unpacked { .. } => {}
     }
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 fn fetched(app: &mut App, result: Result<Fetched, Failure>) {
@@ -871,7 +877,7 @@ fn job_progress(app: &mut App) {
     if removal {
         job_ended(app);
     }
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 /// A job ended, or a download of a cancelled one: the next queued update,
@@ -985,15 +991,17 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
     // Asked over the Extensions page: it comes back, later, as this may run
     // while the overlay is still closing the question (`overlay::reset`).
     if job.over_page {
-        let _ =
-            app.proxy().send_event(UserEvent::Ui(crate::commands::UiCommand::Ext(crate::ext_ui::ExtCmd::BackToPage)));
+        let win = app.win_id();
+        let _ = app
+            .proxy()
+            .send_event(UserEvent::Ui(win, crate::commands::UiCommand::Ext(crate::ext_ui::ExtCmd::BackToPage)));
     }
     match job.action {
         // `on_installed` moves the queue on, after first-run.
         Action::Install => report(app, &job.id, result),
         Action::Remove => job_ended(app),
     }
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 /// Tells whoever asked, later (`UserEvent::StoreInstalled`).
@@ -1014,7 +1022,7 @@ pub fn on_installed(app: &mut App, id: &str, result: &Result<String, Failure>) {
     // Then the next update, or a check the timer asked for, if first-run
     // did not start an install.
     job_ended(app);
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 // --- updates ----------------------------------------------------------------------
@@ -1414,7 +1422,7 @@ fn yes(app: &mut App, now: Instant) {
         }
         (Action::Install, None) => end(app, Err(Failure::Cancelled)),
     }
-    app.mark_dirty();
+    app.mark_all_dirty();
 }
 
 /// The strip button's state for the page shown, as the script `App::flush`

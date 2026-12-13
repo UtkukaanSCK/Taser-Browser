@@ -314,10 +314,13 @@ pub fn menu_version(app: &App) -> String {
     offered(app).map(|v| v.to_string()).unwrap_or_default()
 }
 
-/// The menu button's dot (on UI ready, after a check, and when the switch
-/// changes).
+/// The menu button's dot, in every window's strip (on UI ready, after a
+/// check, and when the switch changes).
 pub fn sync_ui(app: &App) {
-    let _ = app.win().ui.evaluate_script(&format!("xb.update({})", offered(app).is_some()));
+    let js = format!("xb.update({})", offered(app).is_some());
+    for (_, w) in app.wins.iter() {
+        let _ = w.ui.evaluate_script(&js);
+    }
 }
 
 /// Where the page goes: under the strip, in the middle.
@@ -353,11 +356,13 @@ fn render(app: &mut App) {
     overlay::show(app, Mode::Update, format!("xbUpdate.show({json})"), bounds);
 }
 
-/// Draws the page again if it is up.
+/// Draws the page again if it is up (in any window).
 pub(super) fn redraw(app: &mut App) {
-    if app.win().overlay.mode == Mode::Update {
-        render(app);
-    }
+    app.each_window(|app| {
+        if app.win().overlay.mode == Mode::Update {
+            render(app);
+        }
+    });
 }
 
 pub fn on_command(app: &mut App, cmd: UpdateCmd) {
@@ -520,7 +525,7 @@ pub(super) fn on_downloaded(app: &mut App, result: Result<Verified, Failure>) {
     let job = &app.update.job;
     let flag = job.cancel.as_ref().map(|c| c.load(Ordering::Relaxed));
     let got = result.as_ref().map(|_| ()).map_err(|f| *f);
-    let decided = next(got, job.phase, flag, app.quit, app.win().overlay.mode == Mode::Update);
+    let decided = next(got, job.phase, flag, app.quit, app.wins.iter().any(|(_, w)| w.overlay.mode == Mode::Update));
     let setup = result.ok();
     match decided {
         Next::Stale => {
