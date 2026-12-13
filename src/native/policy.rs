@@ -206,6 +206,24 @@ mod imp {
         };
         r.0 as usize > 32
     }
+
+    /// Whether Windows has a command to open `scheme` with, for the
+    /// self-test's log: without one, WebView2 never raises the launch
+    /// request, and the launch steps' gates wait in vain (issue #57).
+    #[cfg(feature = "selftest")]
+    pub fn scheme_has_handler(scheme: &str) -> bool {
+        use windows::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_COMMAND, AssocQueryStringW};
+        use windows::core::{HSTRING, w};
+        let mut len = 0u32;
+        // With no buffer it gives the command's length (with its NUL), or
+        // fails when nothing is associated.
+        // SAFETY: both texts are NUL-terminated and outlive the call; no
+        // buffer is passed, and `len` is a valid u32 it writes to.
+        let r = unsafe {
+            AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, &HSTRING::from(scheme), w!("open"), None, &mut len)
+        };
+        r.is_ok() && len > 1
+    }
 }
 
 #[cfg(not(windows))]
@@ -217,6 +235,10 @@ mod imp {
     }
     #[cfg(not(any(test, feature = "selftest")))]
     pub fn open_external(_: &str) -> bool {
+        false
+    }
+    #[cfg(feature = "selftest")]
+    pub fn scheme_has_handler(_: &str) -> bool {
         false
     }
 }
