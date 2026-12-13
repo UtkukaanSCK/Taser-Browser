@@ -11128,7 +11128,7 @@ fn run(app: &mut App, n: u32) {
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
-        422..=438 => windows_step(app, n),
+        422..=439 => windows_step(app, n),
         _ => {}
     }
 }
