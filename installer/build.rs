@@ -86,9 +86,15 @@ fn main() {
     if os == "windows" && target_env == "msvc" {
         res::require_static_crt();
         let license = fs::read_to_string(LICENSE).unwrap_or_else(|e| panic!("{LICENSE}: {e}"));
+        // The name the release ships this architecture's Setup under
+        // (.github/workflows/release.yml), as Explorer shows it.
+        let file_name = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+            Ok("aarch64") => "taser-setup-arm64.exe",
+            _ => "taser-setup.exe",
+        };
         let info = res::Version {
             description: "Taser Setup",
-            file_name: "taser-setup.exe",
+            file_name,
             version: &version,
             copyright: res::copyright_line(&license).unwrap_or_else(|| panic!("{LICENSE}: no copyright line")),
         };

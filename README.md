@@ -97,13 +97,23 @@ and the "Open" button only works after a short pause.
 
 ## Install
 
-Download `taser-setup.exe` from the
+Download the Setup for your PC from the
 [releases page](https://github.com/UtkukaanSCK/Taser-Browser/releases) and run
 it. It needs no administrator rights: Taser goes to
 `%LOCALAPPDATA%\Programs\Taser` for the current Windows user only.
 
-Each release lists the file's SHA-256 in `SHA256SUMS.txt`. This command
-prints the same value for an untouched download:
+| Your PC | Download |
+| --- | --- |
+| Intel or AMD (x64), most PCs | `taser-setup.exe` |
+| ARM (Snapdragon and other Windows on ARM PCs) | `taser-setup-arm64.exe`, in releases after 0.4.0 |
+
+Settings > System > About shows which one under "System type": "x64-based
+processor" or "ARM-based processor". The ARM64 build has passed the
+self-test in CI but has not been tried on an ARM PC yet.
+
+Each release lists the SHA-256 of each Setup in `SHA256SUMS.txt`. This
+command prints the same value for an untouched download (with
+`taser-setup-arm64.exe` for the ARM one):
 
 ```bat
 certutil -hashfile taser-setup.exe SHA256
@@ -111,7 +121,7 @@ certutil -hashfile taser-setup.exe SHA256
 
 From 0.3.1 on, each release also carries a signed record of where the file
 was built. With the [GitHub CLI](https://cli.github.com/), this command
-checks that `taser-setup.exe` came from this repository's release workflow:
+checks that a Setup came from this repository's release workflow:
 
 ```bat
 gh attestation verify taser-setup.exe --repo UtkukaanSCK/Taser-Browser
@@ -122,7 +132,7 @@ SmartScreen may say "Windows protected your PC". Choose "More info", then
 "Run anyway".
 
 Setup asks for the search engine, what opens at startup, the appearance,
-tracker blocking and shortcuts. Running a newer `taser-setup.exe` updates
+tracker blocking and shortcuts. Running a newer Setup updates
 Taser in place. Remove it from Settings > Apps > Installed apps. Setup's
 questions, updates, uninstalling and command line are in
 [docs/install.md](docs/install.md).

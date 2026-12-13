@@ -38,8 +38,9 @@ profile data. GitHub sees your IP address, as any site you visit does; if
 Windows is set to find a proxy automatically, finding it may fetch the
 network's proxy script first. From the answer Taser reads the version,
 whether it is a draft or pre-release, the release notes, and the
-addresses of the release page and of its `taser-setup.exe` and
-`SHA256SUMS.txt`. Those addresses are used only in the exact form GitHub
+addresses of the release page, of `SHA256SUMS.txt` and of the Setup
+for the architecture this Taser was built for (`taser-setup.exe` for
+x64, `taser-setup-arm64.exe` for ARM64). Those addresses are used only in the exact form GitHub
 gives them (see the known limits below), and of them only the
 repository's owner and name are kept; the check follows none of them.
 Turning the switch off stops the daily check and an update under way.
@@ -49,7 +50,7 @@ address once more (same host, limits and User-Agent), to be sure the
 release is still the newest, then downloads two files of that release from
 `github.com` (GitHub's file hosts `objects.githubusercontent.com` and
 `release-assets.githubusercontent.com` may answer the redirect), on port
-443 only: `SHA256SUMS.txt` (at most 4 KiB) and `taser-setup.exe` (at most
+443 only: `SHA256SUMS.txt` (at most 4 KiB) and that Setup (at most
 32 MiB). Their addresses are built from the version and the repository's
 owner and name that this answer gave. Setup is
 checked against the SHA-256 that `SHA256SUMS.txt` gives for it before it
@@ -121,7 +122,7 @@ Known limits, left as they are:
   "Releasing" in [development.md](development.md)), but Taser does not
   check it.
 - The check finds the latest release by the repository's number, which
-  GitHub never gives to another. The addresses of `taser-setup.exe`,
+  GitHub never gives to another. The addresses of the Setup,
   `SHA256SUMS.txt` and the release page come from that same answer, so
   they carry the repository's present owner and name. They are taken only
   in the exact form

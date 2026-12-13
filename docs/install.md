@@ -1,15 +1,26 @@
 # Installing Taser
 
-Download `taser-setup.exe` from the
+Download the Setup for your PC from the
 [releases page](https://github.com/UtkukaanSCK/Taser-Browser/releases) and run
 it. It needs no administrator rights: Taser goes to
 `%LOCALAPPDATA%\Programs\Taser` for the current Windows user only, with
-`LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` next to it. Each release lists
-the file's SHA-256 in `SHA256SUMS.txt`; `certutil -hashfile
-taser-setup.exe SHA256` prints the same value for an untouched download.
-From 0.3.1 on, the release workflow also signs a provenance attestation for
-`taser-setup.exe` and for the `taser.exe` inside it; `gh attestation verify
-<file> --repo UtkukaanSCK/Taser-Browser` checks either one, the installed
+`LICENSE.txt` and `THIRD-PARTY-NOTICES.txt` next to it.
+
+| Setup | Carries | For |
+| --- | --- | --- |
+| `taser-setup.exe` | the x64 `taser.exe` | Intel and AMD PCs ("x64-based processor" under Settings > System > About > "System type") |
+| `taser-setup-arm64.exe` | the ARM64 `taser.exe`, built natively on GitHub's ARM64 runner | Windows on ARM PCs ("ARM-based processor"); in releases after 0.4.0 |
+
+An ARM PC also runs the x64 build, under Windows' emulation. The ARM64
+build has passed the self-test in CI but has not been
+tried on an ARM PC yet.
+
+Each release lists the SHA-256 of both Setups in `SHA256SUMS.txt`;
+`certutil -hashfile taser-setup.exe SHA256` (or `taser-setup-arm64.exe`)
+prints the same value for an untouched download. From 0.3.1 on, the release
+workflow also signs a provenance attestation for each Setup and for the
+`taser.exe` inside it, one per architecture; `gh attestation verify <file>
+--repo UtkukaanSCK/Taser-Browser` checks any of them, the installed
 `taser.exe` included.
 
 Before it copies anything, Setup asks four pages of questions, each with
@@ -28,9 +39,14 @@ file Setup cannot read is left alone. Windows lets only the user change the
 default browser, so the last page has a button that opens Settings > Default
 apps at Taser instead of changing it.
 
-Running a newer `taser-setup.exe` updates Taser in place; Taser's own
+Running a newer Setup updates Taser in place; Taser's own
 "Update to Taser x.y.z" menu row downloads it, checks it and starts it
-(see ["Updating"](features.md#menu-downloads-and-settings)). The questions start
+(see ["Updating"](features.md#menu-downloads-and-settings)). That update
+is always the Setup of the build that runs: an x64 Taser gets
+`taser-setup.exe`, also on an ARM PC under emulation, and an ARM64 Taser
+gets `taser-setup-arm64.exe`. To move an x64 install on an ARM PC to the
+ARM64 build, run `taser-setup-arm64.exe` once; it installs into the same
+folder (not tried on an ARM PC). The questions start
 from the answers in the current `settings.json` and from the shortcuts and
 registration as they are now (a shortcut the user deleted is not made again),
 and bookmarks, history, sessions and extensions are not touched. Setup
