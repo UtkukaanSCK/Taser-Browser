@@ -166,13 +166,21 @@ your PC: `cargo +1.90 check --workspace --all-targets --locked` (also with
    bounds. The x64 Setup is `taser-setup.exe`, the name every released
    Taser looks for; the ARM64 one is `taser-setup-arm64.exe`
    (`src/update/download.rs` picks by the architecture Taser was built
-   for, and a test there checks the workflow uses both names). `release`
-   runs none of the repository's code and needs both builds: it checks the
-   files arrived as built, writes `SHA256SUMS.txt` with a line for each
-   Setup, signs one provenance attestation per architecture (its Setup and
-   the `taser.exe` inside), and makes a **draft** release with both
-   Setups, `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.txt` and that CHANGELOG
-   section.
+   for, and a test there checks the workflow uses both names). `verify`
+   needs both builds and has no token permission: it checks the files
+   arrived as built and writes `SHA256SUMS.txt` with a line for each
+   Setup. `release` runs none of the repository's code: it signs one
+   provenance attestation per architecture (its Setup and the `taser.exe`
+   inside), and makes a **draft** release with both Setups,
+   `SHA256SUMS.txt`, `THIRD-PARTY-NOTICES.txt` and that CHANGELOG section.
+
+   **Dry run.** A pull request that changes `release.yml` runs `build`
+   and `verify` on itself, and so can a manual run ("Run workflow" on the
+   Release workflow's page, or `gh workflow run release.yml --ref
+   <branch>`). Without a tag the version check and the release notes are
+   skipped, and `release` does not run, so nothing is attested or
+   drafted. Both Setups, `SHA256SUMS.txt` and the `taser.exe` of each
+   architecture are in the run's `release` artifact for 7 days.
 4. Try the draft's `taser-setup.exe` (and `taser-setup-arm64.exe` on an
    ARM PC, if one is at hand), check each with `gh attestation verify
    <file> --repo UtkukaanSCK/Taser-Browser`, then press "Publish

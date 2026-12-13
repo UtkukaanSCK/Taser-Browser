@@ -577,22 +577,44 @@ mod tests {
         assert_eq!(Asset::Setup.name(), SETUP);
     }
 
-    /// The release workflow ships each Setup under the name the update
-    /// check of its architecture looks for, with a line in the sums, and
-    /// checks both against the size bounds here.
+    /// The release workflow builds each Setup under the name the update
+    /// check of its architecture looks for, uploads it as that
+    /// architecture's artifact, writes a line for it in the sums, and checks
+    /// it against the size bounds here. Comment lines are skipped, so a
+    /// comment that names a file cannot stand in for the step.
     #[test]
     fn the_release_ships_both_setups_by_these_names() {
         let workflow = include_str!("../../.github/workflows/release.yml");
-        let sums = workflow
-            .lines()
-            .find(|l| l.contains("sha256sum ") && l.contains("SHA256SUMS.txt"))
-            .expect("release.yml writes SHA256SUMS.txt");
-        for setup in [SETUP_X64, SETUP_ARM64] {
-            assert!(sums.split_whitespace().any(|w| w == setup), "{setup} in: {sums}");
-            assert!(workflow.contains(&format!("out/release/{setup}")), "{setup} uploaded");
+        let lines: Vec<&str> = workflow.lines().map(str::trim).filter(|l| !l.starts_with('#')).collect();
+        // The matrix entry of `arch`: its lines up to the next entry.
+        let entry = |arch: &str| -> Vec<&str> {
+            let start = lines.iter().position(|l| *l == format!("- arch: {arch}")).expect("a matrix entry");
+            lines[start + 1..].iter().take_while(|l| !l.starts_with("- ")).copied().collect()
+        };
+        for (arch, runner, setup) in [("x64", "windows-latest", SETUP_X64), ("arm64", "windows-11-arm", SETUP_ARM64)] {
+            let entry = entry(arch);
+            assert!(entry.contains(&format!("setup: {setup}").as_str()), "{arch}: {entry:?}");
+            assert!(entry.contains(&format!("runner: {runner}").as_str()), "{arch}: {entry:?}");
         }
-        assert!(workflow.contains(&format!("min=$(({} * 1024))", MIN_SETUP / 1024)), "MIN_SETUP");
-        assert!(workflow.contains(&format!("max=$(({} * 1024 * 1024))", MAX_SETUP >> 20)), "MAX_SETUP");
+        assert!(lines.contains(&"name: release-${{ matrix.arch }}"), "each build's artifact");
+        for artifact in ["release-x64", "release-arm64"] {
+            assert!(lines.contains(&format!("name: {artifact}").as_str()), "{artifact} downloaded");
+        }
+        let sums: Vec<&str> =
+            lines.iter().filter(|l| l.contains("sha256sum ") && l.contains("> SHA256SUMS.txt")).copied().collect();
+        assert_eq!(sums.len(), 1, "one step writes SHA256SUMS.txt: {sums:?}");
+        let words: Vec<&str> = sums[0].split_whitespace().collect();
+        let written = &words[words.iter().position(|w| *w == "sha256sum").unwrap() + 1..];
+        assert_eq!(&written[..3], [SETUP_X64, SETUP_ARM64, ">"], "{}", sums[0]);
+        for setup in [SETUP_X64, SETUP_ARM64] {
+            assert!(lines.iter().any(|l| l.starts_with(&format!("out/release/{setup}"))), "{setup} uploaded");
+        }
+        assert!(
+            lines.contains(
+                &format!("min=$(({} * 1024)); max=$(({} * 1024 * 1024))", MIN_SETUP / 1024, MAX_SETUP >> 20).as_str()
+            ),
+            "the size bounds"
+        );
     }
 
     #[test]
