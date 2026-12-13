@@ -219,7 +219,7 @@ fn open_menu(app: &mut App, id: TabId, x: u16) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
     let movable = app.win().tabs.len() > 1;
     crate::popup::close(app, false);
-    overlay::hand_over_from_strip(app);
+    overlay::hand_over_from_strip(app, None);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }

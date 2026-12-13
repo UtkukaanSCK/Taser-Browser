@@ -294,7 +294,8 @@ below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
 print, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
-calls. Downloads use WebView2's own flyout (progress, pause/cancel, "open
+calls. Esc closes the menu (and the extensions list and the site information
+panel) and puts the keyboard back on the strip button that opened it. Downloads use WebView2's own flyout (progress, pause/cancel, "open
 file", "open folder"); SmartScreen stays on. The strip's downloads button
 appears once the session has had a download, and its tooltip says
 "downloading" while a download is running. A download you pause counts as not

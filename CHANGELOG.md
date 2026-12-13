@@ -32,6 +32,8 @@ version's section into its GitHub release.
 
 ### Changed
 
+- Esc in the main menu, the extensions list or the site information panel,
+  opened from the strip, puts the keyboard back on the button that opened it.
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and
   Default apps descriptions it writes) in a string table of its own, as the
   browser does.

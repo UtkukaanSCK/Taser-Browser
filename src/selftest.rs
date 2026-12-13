@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 917;
+const EXPECTED_CHECKS: u32 = 918;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 446;
+const FINAL_STEP: u32 = 448;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -87,7 +87,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
-    Suite { name: "windows", first: 422, last: 446, needs_overlay: false, checks: 57 },
+    Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 58 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -766,7 +766,9 @@ const DELAYS: &[u64] = &[
     300, // 443 check no move item for a window's only tab (gate: the scripts of step 442 are answered); mute through the menu
     300, // 444 check the mute and that the menu closed (gate: the tab is muted); F11 in the new window
     300, // 445 check Esc is the moved tab's (gate: the new window is fullscreen); the new window closes
-    900, // 446 close one tab; last tab close quits
+    300, // 446 open the main menu as the strip's button does
+    300, // 447 Esc closes it; the keyboard is on the button (gate: the menu is up)
+    900, // 448 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11132,7 +11134,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        446 => {
+        448 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11143,7 +11145,7 @@ fn run(app: &mut App, n: u32) {
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
-        422..=445 => windows_step(app, n),
+        422..=447 => windows_step(app, n),
         _ => {}
     }
 }
@@ -12498,6 +12500,11 @@ fn windows_gate(n: u32) -> Option<Gate> {
             answered() && app.wins.get(newest_window(app)).and_then(|w| w.tabs.get(tab)).is_some_and(|t| t.muted)
         }),
         445 => Gate::app(|app| fullscreen_of(app, newest_window(app))),
+        447 => Gate::app(|app| {
+            app.wins
+                .get(WinId::FIRST)
+                .is_some_and(|w| w.overlay.mode == Mode::Menu && w.overlay.view().is_some_and(visible))
+        }),
         _ => return None,
     })
 }
@@ -13078,6 +13085,29 @@ fn windows_step(app: &mut App, n: u32) {
             app.close_window(new);
             app.wins.select(WinId::FIRST);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        446 => {
+            // Esc closing a page that a strip button opened gives the keyboard
+            // back to that button: the ⋮ button, as the strip sends it.
+            app.wins.select(WinId::FIRST);
+            crate::overlay::close(app);
+            if let Some(cmd) = UiCommand::parse("menu-toggle") {
+                app.handle(UserEvent::Ui(WinId::FIRST, cmd));
+            }
+        }
+        447 => {
+            app.wins.select(WinId::FIRST);
+            if let Some(cmd) = UiCommand::parse("ov-esc") {
+                app.handle(UserEvent::Ui(WinId::FIRST, cmd));
+            }
+            ui_eval(
+                app,
+                "windows-esc-returns-the-keyboard-to-the-button-that-opened-the-menu",
+                "document.activeElement.id",
+                |r| {
+                    check("windows-esc-returns-the-keyboard-to-the-button-that-opened-the-menu", r == "menu-btn", &r);
+                },
+            );
         }
         _ => {}
     }
