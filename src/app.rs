@@ -434,7 +434,8 @@ impl App {
     /// Closes window `id` and only it; the last window closing quits. Its
     /// tabs go onto the closed-tabs stack (Ctrl+Shift+T reopens them in the
     /// window it is pressed in), and it is not part of the next session
-    /// save. After this, the window focused last is the current one.
+    /// save. The window being worked on stays so, unless it is the one closed:
+    /// then it is the window focused last.
     pub fn close_window(&mut self, id: WinId) {
         if self.wins.len() <= 1 {
             // The last window ends the program; its tabs stay saved.
@@ -443,6 +444,7 @@ impl App {
             }
             return;
         }
+        let was = self.wins.current_id();
         if !self.wins.select(id) {
             return;
         }
@@ -461,6 +463,10 @@ impl App {
         crate::bookmarks::on_window_closed(self, id);
         // The webviews go before their window (`Win`'s field order).
         drop(self.wins.remove(id));
+        // Closing another window leaves the one being worked on as it was.
+        if was != id {
+            self.wins.select(was);
+        }
         self.persist.changed();
     }
 

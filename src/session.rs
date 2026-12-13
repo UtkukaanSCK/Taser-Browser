@@ -118,13 +118,15 @@ fn lenient_window<'de, D: serde::Deserializer<'de>>(d: D) -> Result<WindowState,
     Ok(serde_json::from_value(v).unwrap_or_default())
 }
 
-/// The other windows: a list's first `MAX_WINDOWS - 1` entries that are
-/// windows. Only that many are looked at, so a hostile list costs nothing
-/// more than it takes to read it.
+/// The other windows: the first `MAX_WINDOWS - 1` entries of the list that are
+/// windows (one that is not is skipped and does not count). The whole list is
+/// already read as JSON (the file is size-capped, `store`); entries are turned
+/// into windows one by one until that many are found, so the cap is on what is
+/// kept, not on what is read.
 fn lenient_others<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedWindow>, D::Error> {
     let v = serde_json::Value::deserialize(d)?;
     let serde_json::Value::Array(list) = v else { return Ok(Vec::new()) };
-    Ok(list.into_iter().take(MAX_WINDOWS - 1).filter_map(|w| serde_json::from_value(w).ok()).collect())
+    Ok(list.into_iter().filter_map(|w| serde_json::from_value(w).ok()).take(MAX_WINDOWS - 1).collect())
 }
 
 /// A tab URL worth saving and safe to load again.
@@ -849,8 +851,9 @@ mod tests {
         };
         s.sanitize();
         assert_eq!(s.others.len(), MAX_WINDOWS - 1);
-        // ... and the entries beyond the cap are not even read.
-        let many = r#"{"tabs":[{"url":"https://w/"}]},"#.repeat(MAX_WINDOWS + 30);
+        // ... and entries that are no window do not count against the cap.
+        let junk = r#"7,"x",null,[1],"#.repeat(MAX_WINDOWS + 30);
+        let many = junk + &r#"{"tabs":[{"url":"https://w/"}]},"#.repeat(MAX_WINDOWS + 30);
         let read: Session =
             serde_json::from_str(&format!(r#"{{"tabs":[],"others":[{}{{}}]}}"#, many)).expect("lenient");
         assert_eq!(read.others.len(), MAX_WINDOWS - 1);

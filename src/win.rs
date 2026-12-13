@@ -245,11 +245,14 @@ impl<W> Windows<W> {
     }
 
     /// Window `id` has the focus now. Nothing happens for one that is gone.
-    pub fn focus(&mut self, id: WinId) {
-        if self.list.iter().any(|(i, _)| *i == id) {
-            self.focus.retain(|i| *i != id);
-            self.focus.insert(0, id);
+    /// True when it was not the window focused last, so the order changed.
+    pub fn focus(&mut self, id: WinId) -> bool {
+        if !self.list.iter().any(|(i, _)| *i == id) || self.focus.first() == Some(&id) {
+            return false;
         }
+        self.focus.retain(|i| *i != id);
+        self.focus.insert(0, id);
+        true
     }
 
     /// The first window `is` accepts, if any.
@@ -324,9 +327,10 @@ mod tests {
         let mut w = two();
         let b = w.find(|w| *w == "b").expect("b is there");
         assert_eq!(w.focused(), b, "a window just made has the focus");
-        w.focus(WinId::FIRST);
+        assert!(w.focus(WinId::FIRST), "a change of window is reported");
+        assert!(!w.focus(WinId::FIRST), "the window focused last again is not one");
         assert_eq!(w.by_focus(), [WinId::FIRST, b]);
-        w.focus(WinId(9));
+        assert!(!w.focus(WinId(9)));
         assert_eq!(w.by_focus(), [WinId::FIRST, b], "an unknown window changes nothing");
     }
 

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 896;
+const EXPECTED_CHECKS: u32 = 901;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 434;
+const FINAL_STEP: u32 = 437;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -87,7 +87,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
-    Suite { name: "windows", first: 422, last: 434, needs_overlay: false, checks: 36 },
+    Suite { name: "windows", first: 422, last: 437, needs_overlay: false, checks: 41 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -754,7 +754,10 @@ const DELAYS: &[u64] = &[
     300, // 431 the second window goes to a page (gate: the checks are answered)
     300, // 432 save the session and read it back; ask for the saved other window
     600, // 433 check it came back, then close it and the second window (gate: three windows, the new one ready)
-    900, // 434 close one tab; last tab close quits
+    300, // 434 windows: two more windows asked for
+    600, // 435 close the second window while the first is the one worked on (gate: three windows, all ready); the third opens its menu
+    600, // 436 close the third window with its menu open (gate: its menu is up); the first still works
+    900, // 437 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11111,7 +11114,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        434 => {
+        437 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11122,7 +11125,7 @@ fn run(app: &mut App, n: u32) {
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
-        422..=433 => windows_step(app, n),
+        422..=436 => windows_step(app, n),
         _ => {}
     }
 }
@@ -12441,6 +12444,12 @@ fn windows_gate(n: u32) -> Option<Gate> {
         428 => Gate::app(|app| windows_in(app, Turkish)),
         430 => Gate::app(|app| windows_in(app, English)),
         433 => Gate::app(|app| app.wins.len() == 3 && window_ready(app, newest_window(app))),
+        435 => Gate::app(|app| app.wins.len() == 3 && app.wins.ids().into_iter().all(|id| window_ready(app, id))),
+        436 => Gate::app(|app| {
+            app.wins
+                .get(newest_window(app))
+                .is_some_and(|w| w.overlay.mode == Mode::Menu && w.overlay.view().is_some_and(visible))
+        }),
         _ => return None,
     })
 }
@@ -12764,6 +12773,61 @@ fn windows_step(app: &mut App, n: u32) {
             );
             // The finale needs two tabs.
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+        }
+        434 => {
+            // Two more windows, to close one that is not the one worked on, and
+            // one with its menu open.
+            remember("win-first-tabs", tab_count(app, WinId::FIRST) as i64);
+            for _ in 0..2 {
+                app.request_window(crate::app::NewWindow { saved: None });
+            }
+        }
+        435 => {
+            let [_, b, c] = app.wins.ids()[..] else {
+                return check("windows-closing-another-window-keeps-the-current-one", false, "not three windows");
+            };
+            let tabs = recall("win-first-tabs") as usize;
+            // The first window is the one worked on; the second is closed.
+            app.wins.select(WinId::FIRST);
+            app.close_window(b);
+            check(
+                "windows-closing-another-window-keeps-the-current-one",
+                app.wins.len() == 2 && app.wins.get(b).is_none() && app.win_id() == WinId::FIRST,
+                format!("{} windows, current {}", app.wins.len(), app.win_id()),
+            );
+            check(
+                "windows-closing-another-window-keeps-the-tabs-of-the-rest",
+                tab_count(app, WinId::FIRST) == tabs && tab_count(app, c) == 1,
+                format!("first {}, want {tabs}; third {}", tab_count(app, WinId::FIRST), tab_count(app, c)),
+            );
+            // The menu in the third window, which is closed next.
+            app.wins.select(c);
+            crate::menu::toggle(app);
+        }
+        436 => {
+            let c = newest_window(app);
+            check(
+                "windows-the-window-to-close-has-its-menu-open",
+                app.wins.get(c).is_some_and(|w| w.overlay.mode == Mode::Menu),
+                format!("{:?}", app.wins.get(c).map(|w| w.overlay.mode)),
+            );
+            app.wins.select(WinId::FIRST);
+            let tabs = tab_count(app, WinId::FIRST);
+            app.close_window(c);
+            check(
+                "windows-a-window-closes-with-its-menu-open",
+                app.wins.len() == 1 && app.wins.get(c).is_none() && !app.quit && app.win_id() == WinId::FIRST,
+                format!("{} windows, quit {}", app.wins.len(), app.quit),
+            );
+            // The window left still works: it takes a tab and gives it back.
+            app.handle(UserEvent::Shortcut(Origin::Win(WinId::FIRST), Shortcut::NewTab));
+            let more = tab_count(app, WinId::FIRST) == tabs + 1;
+            app.handle(UserEvent::Shortcut(Origin::Win(WinId::FIRST), Shortcut::CloseTab));
+            check(
+                "windows-the-window-left-still-works",
+                more && tab_count(app, WinId::FIRST) == tabs && app.win().overlay.mode == Mode::Hidden,
+                format!("{tabs} tabs, then {more}, now {}", tab_count(app, WinId::FIRST)),
+            );
         }
         _ => {}
     }

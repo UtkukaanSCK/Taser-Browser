@@ -676,9 +676,12 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
                     x.late.remove(0);
                 }
                 x.late.push(p);
-                if app.win().overlay.mode == Mode::Extensions {
-                    render(app, true);
-                }
+                // The row may be in any window's page, not the one in front.
+                app.each_window(|app| {
+                    if app.win().overlay.mode == Mode::Extensions {
+                        render(app, true);
+                    }
+                });
             }
         }
         ExtCmd::PopupClosed { generation, refocus } => crate::popup::on_closed(app, generation, refocus),

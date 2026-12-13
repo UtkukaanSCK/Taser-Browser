@@ -309,9 +309,11 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 WindowEvent::Focused(true) => {
                     // This window was focused last: it is the one a second
                     // start's address goes to and the first one saved.
+                    // Only a change of window is worth a save, not every Alt+Tab back.
                     let id = app.wins.current_id();
-                    app.wins.focus(id);
-                    app.persist.changed();
+                    if app.wins.focus(id) {
+                        app.persist.changed();
+                    }
                 }
                 WindowEvent::Focused(false) => {
                     overlay::on_window_unfocused(&mut app);

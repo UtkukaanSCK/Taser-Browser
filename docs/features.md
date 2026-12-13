@@ -77,6 +77,12 @@ written, with the rect of the window you used last, for older versions. Going
 back to a version that has no windows keeps only one window: it opens the
 window you used last, and its next save forgets the others.
 
+Known limit: a window you close is not kept. Closing windows one by one leaves
+only the last one in `session.json`, so the next start opens that window
+alone; to get several windows back, quit with all of them open (closing the
+last window quits). Tabs of a closed window can still be reopened with
+Ctrl+Shift+T while Taser runs.
+
 Saved when the app closes and about 1.5 s after any change (in the
 background), so after a crash the last saved state comes back. A window whose
 saved place is on a screen that is no longer there opens on a visible one.
