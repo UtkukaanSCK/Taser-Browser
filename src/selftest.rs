@@ -14204,7 +14204,7 @@ fn private_window_step(app: &mut App, n: u32) {
                     && !app.closed.newest().is_some_and(|u| u.contains("priv-")),
                 format!("{} remembered, newest {:?}", app.closed.len(), app.closed.newest()),
             );
-            // Ctrl+Shift+T is the normal windows's: here it does nothing (a page the
+            // Ctrl+Shift+T is the normal windows': here it does nothing (a page the
             // others closed is not reopened in private).
             app.wins.select(p);
             let (here_tabs, first_tabs, stack) = (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());

@@ -179,7 +179,7 @@ What it does and does not do, so the name is not taken for more:
 - Taser's own files hold nothing of it: no `history.jsonl` record, no entry in
   `session.json` or `window.json`, and a closed private tab is not remembered
   for Ctrl+Shift+T, which does nothing in a private window (the list is the
-  normal windows's). "Clear browsing data" is not offered there either: it
+  normal windows'). "Clear browsing data" is not offered there either: it
   clears the normal profile. The window's place is not saved either.
 - No extensions run there (they live in the normal profile), so a private page
   meets no extension's code, and there is no Web Store install from it.

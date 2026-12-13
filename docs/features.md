@@ -94,9 +94,11 @@ bookmarks you add are kept."). What differs from a normal window:
   window, and deleted when the last private window closes (opening one again
   starts empty). If WebView2 cannot make that profile, the tab is not made.
 - Nothing of it reaches Taser's own files: pages are not added to the history
-  (the address bar still suggests from the normal history and the bookmarks),
+  (the address bar still suggests from the normal history and the bookmarks;
+  in a private window, History shows the normal windows' history; private pages
+  are never in it),
   a private tab closed is not on the Ctrl+Shift+T list (the key does nothing in a
-  private window: that list is the normal windows's), and the window is not
+  private window: that list is the normal windows'), and the window is not
   in `session.json` or `window.json`. With only private windows left (the last
   normal one was closed), the next start brings back what was saved before.
 - A link, Ctrl+click or pop-up from a private tab opens as a private tab in the

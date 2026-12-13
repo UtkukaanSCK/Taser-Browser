@@ -327,7 +327,7 @@ pub fn on_key(app: &mut App, key: TabKey) {
     match key.action(&app.win().tabs) {
         Some(KeyAction::Activate(id)) => app.activate(id),
         Some(KeyAction::Move { id, to }) => on_command(app, StripCmd::Move { id, to }),
-        // The stack is the normal windows's: a private window neither feeds it
+        // The stack is the normal windows': a private window neither feeds it
         // nor draws from it (it would open a normal page in private, or show a
         // private window what the others closed).
         Some(KeyAction::Reopen) if app.win().private => {}
