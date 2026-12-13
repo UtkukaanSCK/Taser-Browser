@@ -61,6 +61,8 @@ pub enum UiCommand {
     Site(SiteCmd),
     /// The update page (see `update::page`).
     Update(crate::update::page::UpdateCmd),
+    /// The downloads page (see `downloads`).
+    Downloads(crate::downloads::DlCmd),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +116,9 @@ impl UiCommand {
             (n, a) if crate::update::page::UpdateCmd::NAMES.contains(&n) => {
                 Self::Update(crate::update::page::UpdateCmd::parse(n, a)?)
             }
+            (n, a) if crate::downloads::DlCmd::NAMES.contains(&n) => {
+                Self::Downloads(crate::downloads::DlCmd::parse(n, a)?)
+            }
             _ => return None,
         };
         Some(cmd)
@@ -146,7 +151,7 @@ pub enum Shortcut {
     Bookmark(BookmarkKey),
     /// Alt+F / Alt+E: the main menu (see `menu`).
     Menu,
-    /// Ctrl+J: WebView2's download flyout (see `downloads`).
+    /// Ctrl+J: the downloads page (see `downloads`).
     Downloads,
 }
 

@@ -7,6 +7,20 @@ version's section into its GitHub release.
 
 ### Added
 
+- A downloads page of Taser's own. Ctrl+J, the menu's "Downloads" and the
+  strip's downloads button open a list of the session's downloads, in every
+  window: each row shows the file, the site and how far it has got, with the
+  buttons it can use (open, show in folder, pause, resume, try again, cancel,
+  remove from the list), and "Clear list" takes off the ones that are over.
+  It works from the keyboard (↑ and ↓ between rows, Delete removes) and with a
+  screen reader. Closing a tab does not end its download: the tab's page is
+  kept out of sight until the download is over, so it can still be paused or
+  cancelled from the list (at most four are kept; past that, a download shows
+  as "Not followed" and goes on to its file). Programs, installers and scripts
+  (by file extension, as Chromium's list of types it warns about) still open
+  WebView2's own download window, where Windows's SmartScreen is decided, and
+  their row points to it; any other file that arrives but does not finish shows
+  as stuck. The list ends with Taser.
 - "Move to new window" in a tab's context menu moves the tab, with its page as it
   was, into a window of its own (not for a window's only tab, nor at 20
   windows). The same menu
@@ -33,6 +47,8 @@ version's section into its GitHub release.
 
 ### Changed
 
+- Ctrl+J opens Taser's downloads page instead of WebView2's download window,
+  which now opens by itself only for a program, installer or script.
 - Esc in the main menu, the extensions list or the site information panel,
   opened from the strip, puts the keyboard back on the button that opened it.
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and

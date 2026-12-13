@@ -32,6 +32,7 @@ const EXTENSIONS_JS: &str = include_str!("../ui/js/extensions.js");
 const EXT_BUTTON_JS: &str = include_str!("../ui/js/ext-button.js");
 const SITE_JS: &str = include_str!("../ui/js/site.js");
 const UPDATE_JS: &str = include_str!("../ui/js/update.js");
+const DOWNLOADS_JS: &str = include_str!("../ui/js/downloads.js");
 const APP_CSS: &str = include_str!("../ui/dist/app.css");
 
 /// No network, no inline script, no eval, no frames, no forms, no plugins.
@@ -108,6 +109,7 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/js/ext-button.js" => (EXT_BUTTON_JS.into(), JS),
         "/js/site.js" => (SITE_JS.into(), JS),
         "/js/update.js" => (UPDATE_JS.into(), JS),
+        "/js/downloads.js" => (DOWNLOADS_JS.into(), JS),
         "/app.css" => (APP_CSS.into(), "text/css; charset=utf-8"),
         _ => return None,
     })

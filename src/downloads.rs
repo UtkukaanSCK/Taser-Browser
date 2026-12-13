@@ -1,21 +1,43 @@
-//! Downloads (design doc, "Not verified": probed). WebView2 saves the file and
-//! shows its own flyout: progress, pause/cancel and, once done, "open file"
-//! and "open folder" (`native::download`). SmartScreen stays on. This module
-//! only counts what happened, so the strip's downloads button appears once
-//! the session has had a download, and opens or closes the flyout (Ctrl+J,
-//! the button, the menu).
+//! Downloads (design doc, "A downloads list of Taser's own (#31)"). WebView2
+//! saves the file; Taser lists it in its own page (`ui/js/downloads.js`,
+//! opened by Ctrl+J, the strip's downloads button and the menu) and counts
+//! what happened, so the strip's downloads button appears once the session
+//! has had a download and shows whether one runs.
 //!
-//! The flyout is the page area's (its top-right corner), so it opens on the
-//! active tab's webview.
+//! One list for the profile, in memory only: every window's page draws the
+//! same rows (`render_all`). WebView2's own flyout stays shown only for the
+//! types it may hold for a decision (`list::holds_flyout`); it is the page
+//! area's (top-right corner) and opens on the active tab's webview.
+//!
+//! A download's operation dies with its tab's webview (probed), so a tab that
+//! is closed while one of its downloads is running or paused keeps its webview,
+//! hidden (`park`), until the download ends: at most `MAX_PARKED`, the oldest
+//! given up first. A download whose webview is given up (or its window closed)
+//! stays in the list as "not followed" (`Downloads::forget_view`): it goes on in
+//! the background, with no control and no end seen.
+
+mod list;
 
 use crate::app::App;
 use crate::native;
+use crate::overlay::Mode;
+use list::name_from_path;
+pub use list::{Row, RowState, Why, holds_flyout};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// How many downloads are followed at once. A page can start downloads as it
 /// likes, so what is kept per download is bounded.
 const MAX_SLOTS: usize = 64;
+/// How many downloads the list keeps, ended ones included.
+const MAX_ROWS: usize = 100;
+/// How many closed tabs' webviews are kept hidden for a download that is
+/// still on its way (`park`). One more, and the oldest goes: its rows show as
+/// not followed.
+pub const MAX_PARKED: usize = 4;
+/// Whether a parked webview goes to a blank page, to free the page it was on:
+/// the download must survive that (checked by the self-test, step 456).
+const FREE_PARKED_PAGE: bool = true;
 /// The longest address kept to tell downloads apart (bytes). A longer one is
 /// cut, so two addresses that agree up to here count as the same.
 const MAX_URI: usize = 2048;
@@ -48,6 +70,34 @@ pub enum Event {
     /// It ended: completed (`ok`) or stopped (interrupted, or cancelled).
     /// `file` is where it was saved.
     Finished { op: u64, ok: bool, file: Option<PathBuf> },
+    /// What the list shows of an operation, sent after the event it goes
+    /// with (`Started`, `Progress`, `Finished`). It counts nothing.
+    Detail { op: u64, detail: Detail },
+    /// "Open" or "Show in folder" of row `row` ended (it runs on a thread of
+    /// its own); `ok` false: the shell would not.
+    Shell { row: u64, what: Shell, ok: bool },
+}
+
+/// What the shell was asked for a downloaded file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    Open,
+    Folder,
+}
+
+/// What WebView2 says of one operation, for the list. Each part is present
+/// only if it was read.
+#[derive(Clone, Debug, Default)]
+pub struct Detail {
+    /// Where the file goes (or went): its name is the row's.
+    pub path: Option<PathBuf>,
+    pub received: Option<i64>,
+    pub total: Option<i64>,
+    /// The flyout was left shown for it (`list::holds_flyout`).
+    pub flyout: Option<bool>,
+    pub can_resume: Option<bool>,
+    /// Why it stopped, with an end that is not a completion.
+    pub why: Option<Why>,
 }
 
 /// Where one download stands in the counts.
@@ -73,6 +123,8 @@ struct Slot {
     /// When the operation last reported anything (a start, bytes, a pause, a
     /// resume).
     last: Instant,
+    /// The list's row for it (`Downloads::rows`).
+    row: u64,
 }
 
 impl Slot {
@@ -140,6 +192,29 @@ pub struct Downloads {
     /// The downloads that have not completed, oldest first (at most
     /// `MAX_SLOTS`).
     slots: Vec<Slot>,
+    /// The list: every download of the session, oldest first (at most
+    /// `MAX_ROWS`; the ended ones go first). A slot names its row.
+    rows: Vec<Row>,
+    next_row: u64,
+    /// Operations nothing follows any more (replaced, ended, dropped with their
+    /// row, or their tab closed): `on_event` lets `native` forget them.
+    dropped: Vec<u64>,
+    /// Webviews that had an operation end since `take_ended_views`.
+    ended_views: Vec<u64>,
+    /// What the page says in its status line (read aloud by a screen reader):
+    /// a code the page has a text for, and the name of the download it is
+    /// about. A download that finished or failed, or an "Open" or "Show in
+    /// folder" the shell would not do. The last one told stays until the page
+    /// is opened again.
+    pub note: Option<(&'static str, String)>,
+    /// Tabs opened by "Retry" with the address they were opened on: closed
+    /// when their download ends (`close_retry_tabs`).
+    retry_tabs: Vec<(crate::tabs::TabId, String)>,
+    /// How many rows the page was last told are held (`tick`).
+    held_seen: usize,
+    /// The tabs whose webviews are parked, oldest first (the webviews are in
+    /// their windows' `Win::parked`).
+    parked: Vec<crate::tabs::TabId>,
 }
 
 /// What a start belongs to.
@@ -168,6 +243,7 @@ impl Downloads {
                     && slot.standing == Standing::Running
                 {
                     slot.last = now;
+                    self.touch(op, now);
                 }
             }
             Event::Paused { op } => {
@@ -178,6 +254,7 @@ impl Downloads {
                 {
                     slot.last = now;
                     slot.standing = Standing::Paused;
+                    self.set_state(op, RowState::Paused, now);
                 }
             }
             Event::Resumed { op } => {
@@ -186,9 +263,21 @@ impl Downloads {
                 {
                     slot.last = now;
                     slot.standing = Standing::Running;
+                    self.set_state(op, RowState::Running, now);
                 }
             }
             Event::Finished { op, ok, file } => self.finish(op, ok, file, now),
+            Event::Detail { op, detail } => self.detail(op, detail, now),
+            Event::Shell { row, what, ok } => {
+                // Said only for a row still in the list.
+                if !ok && let Some(r) = self.rows.iter().find(|r| r.id == row) {
+                    let code = match what {
+                        Shell::Open => "open-failed",
+                        Shell::Folder => "folder-failed",
+                    };
+                    self.note = Some((code, r.name.clone()));
+                }
+            }
         }
         self.refresh(now);
     }
@@ -198,32 +287,237 @@ impl Downloads {
         self.active = self.slots.iter().filter(|s| s.counts_as_running(now)).count() as u32;
     }
 
-    /// When the next running download would stall, if none has yet: the time
-    /// to wake up and `refresh`. None when nothing runs, so an idle Taser
-    /// sleeps.
+    /// When the next running download would stall, or a row would count as
+    /// held, if none has yet: the time to wake up and `refresh`. None when
+    /// nothing runs, so an idle Taser sleeps.
     pub fn due(&self, now: Instant) -> Option<Instant> {
-        self.slots.iter().filter(|s| s.counts_as_running(now)).map(|s| s.last + STALL).min()
+        let stall = self.slots.iter().filter(|s| s.counts_as_running(now)).map(|s| s.last + STALL).min();
+        let held = self.rows.iter().filter_map(|r| r.held_due(now)).min();
+        [stall, held].into_iter().flatten().min()
     }
 
     fn slot_mut(&mut self, op: u64) -> Option<&mut Slot> {
         self.slots.iter_mut().find(|s| s.op == op)
     }
 
+    // ---- the list
+
+    /// The row that operation `op` stands for. None for an operation that was
+    /// taken over or let go: what it says is no longer the download's.
+    fn row_of_op(&mut self, op: u64) -> Option<&mut Row> {
+        let id = self.slots.iter().find(|s| s.op == op)?.row;
+        self.rows.iter_mut().find(|r| r.id == id)
+    }
+
+    /// A row for a download that just started. The list keeps at most
+    /// `MAX_ROWS`: an ended one goes first, the oldest.
+    fn add_row(&mut self, slot: &Slot, now: Instant) -> u64 {
+        self.next_row += 1;
+        let id = self.next_row;
+        self.rows.push(Row::new(id, slot.view, slot.uri.clone(), slot.op, now));
+        while self.rows.len() > MAX_ROWS {
+            let i = self.rows.iter().position(|r| !r.state.live()).unwrap_or(0);
+            let gone = self.rows.remove(i);
+            self.forget_row_ops(&gone);
+        }
+        id
+    }
+
+    /// Lets go of what follows row `gone`: its slot, if one is left, and its
+    /// operation.
+    fn forget_row_ops(&mut self, gone: &Row) {
+        self.slots.retain(|s| s.row != gone.id);
+        if gone.op != 0 {
+            self.dropped.push(gone.op);
+        }
+    }
+
+    /// Bytes or a sign of life for the row of `op`.
+    fn touch(&mut self, op: u64, now: Instant) {
+        if let Some(r) = self.row_of_op(op) {
+            r.last = now;
+        }
+    }
+
+    fn set_state(&mut self, op: u64, state: RowState, now: Instant) {
+        if let Some(r) = self.row_of_op(op)
+            && r.state.live()
+        {
+            r.state = state;
+            r.last = now;
+        }
+    }
+
+    /// What WebView2 says of `op`: the row takes what was read.
+    fn detail(&mut self, op: u64, d: Detail, now: Instant) {
+        let Some(r) = self.row_of_op(op) else { return };
+        if let Some(path) = d.path {
+            // WebView2 may rename the file (`a (1).bin`), so the name is read
+            // again whenever the path is.
+            if let Some(name) = name_from_path(&path) {
+                r.name = name;
+            }
+            r.path = Some(path);
+        }
+        if let Some(n) = d.received {
+            r.received = n.max(0);
+        }
+        if let Some(n) = d.total {
+            r.total = n.max(0);
+        }
+        if let Some(f) = d.flyout {
+            r.flyout = f;
+        }
+        if let Some(c) = d.can_resume {
+            r.can_resume = c;
+        }
+        if d.why.is_some() {
+            r.why = d.why;
+        }
+        r.last = now;
+    }
+
+    /// The row of a download that ended.
+    fn end_row(&mut self, row: u64, ok: bool, file: Option<PathBuf>, now: Instant) {
+        let Some(r) = self.rows.iter_mut().find(|r| r.id == row) else { return };
+        r.last = now;
+        // Said once, for a download the user did not stop themselves.
+        let said = if ok { Some("done") } else { None };
+        if ok {
+            r.state = RowState::Done;
+            if let Some(file) = file {
+                if let Some(name) = name_from_path(&file) {
+                    r.name = name;
+                }
+                r.path = Some(file);
+            }
+            if r.total > 0 {
+                r.received = r.total;
+            }
+            r.can_resume = false;
+        } else {
+            let why = r.why.take().unwrap_or(Why::Other);
+            r.state = RowState::Failed(why);
+            if why != Why::Cancelled {
+                self.note = Some(("failed", r.name.clone()));
+            }
+        }
+        if let Some(code) = said {
+            self.note = Some((code, r.name.clone()));
+        }
+    }
+
+    /// Webview `view` is gone (its tab closed): its downloads that were on
+    /// their way are not followed any more, and nothing can be asked of the
+    /// ones that ended either (their operations died with it).
+    pub fn forget_view(&mut self, view: u64) {
+        for r in self.rows.iter_mut().filter(|r| r.view == view) {
+            if r.state.live() {
+                r.state = RowState::NotFollowed;
+            }
+            r.can_resume = false;
+            r.op = 0;
+        }
+        let gone: Vec<u64> = self.slots.iter().filter(|s| s.view == view).map(|s| s.op).collect();
+        self.slots.retain(|s| s.view != view);
+        self.dropped.extend(gone);
+    }
+
+    /// Takes row `id` out of the list. Only one that is over, never one that
+    /// is on its way (it would still be there, with nothing showing it).
+    pub fn remove(&mut self, id: u64) -> bool {
+        let Some(i) = self.rows.iter().position(|r| r.id == id && !r.state.live()) else { return false };
+        let gone = self.rows.remove(i);
+        self.forget_row_ops(&gone);
+        true
+    }
+
+    /// Takes every row that is over out of the list.
+    pub fn clear_ended(&mut self) -> usize {
+        let before = self.rows.len();
+        let (live, ended): (Vec<Row>, Vec<Row>) =
+            std::mem::take(&mut self.rows).into_iter().partition(|r| r.state.live());
+        self.rows = live;
+        for gone in &ended {
+            self.forget_row_ops(gone);
+        }
+        before - self.rows.len()
+    }
+
+    /// The list, oldest first, for the self-test to read.
+    #[cfg(feature = "selftest")]
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// A download of webview `view` is on its way (running or paused) and its
+    /// operation can still be asked.
+    pub fn has_live(&self, view: u64) -> bool {
+        self.rows.iter().any(|r| r.view == view && r.state.live() && r.op != 0)
+    }
+
+    /// How many webviews are parked (the self-test reads it).
+    #[cfg(feature = "selftest")]
+    pub fn parked(&self) -> usize {
+        self.parked.len()
+    }
+
+    /// The row `id`, if it is in the list.
+    pub fn row(&self, id: u64) -> Option<&Row> {
+        self.rows.iter().find(|r| r.id == id)
+    }
+
+    /// The rows newest first, as the page draws them.
+    pub fn views(&self, now: Instant) -> Vec<list::View<'_>> {
+        self.rows.iter().rev().map(|r| r.view(now)).collect()
+    }
+
+    /// How many rows are held at `now` (the list redraws when it changes).
+    pub fn held_count(&self, now: Instant) -> usize {
+        self.rows.iter().filter(|r| r.held(now)).count()
+    }
+
+    /// Operations let go since the last call: `native` forgets them.
+    pub fn take_dropped(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.dropped)
+    }
+
+    /// Webviews that had a download end since the last call.
+    pub fn take_ended_views(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.ended_views)
+    }
+
     fn start(&mut self, op: u64, view: u64, uri: String, continues: bool, now: Instant) {
-        let slot = Slot { op, view, uri, standing: Standing::Running, last: now };
+        let mut slot = Slot { op, view, uri, standing: Standing::Running, last: now, row: 0 };
         match self.join(&slot.uri, slot.view, continues, now) {
             Join::New => {
                 self.started += 1;
+                slot.row = self.add_row(&slot, now);
                 self.push(slot, now);
             }
-            Join::Apart => self.push(slot, now),
+            Join::Apart => {
+                slot.row = self.add_row(&slot, now);
+                self.push(slot, now);
+            }
             Join::Slot(i) => {
                 let old = &mut self.slots[i];
                 // It was counted as failed; it runs, so it is no failure now.
                 if old.standing == Standing::Stopped {
                     self.failed = self.failed.saturating_sub(1);
                 }
+                // The same download goes on, as a new operation: the row stays
+                // and follows it, and the old operation is let go.
+                slot.row = old.row;
+                self.dropped.push(old.op);
                 *old = slot;
+                let (row, op) = (old.row, old.op);
+                if let Some(r) = self.rows.iter_mut().find(|r| r.id == row) {
+                    r.state = RowState::Running;
+                    r.op = op;
+                    r.why = None;
+                    r.can_resume = false;
+                    r.last = now;
+                }
             }
         }
     }
@@ -296,22 +590,35 @@ impl Downloads {
         if self.slots[i].standing == Standing::Stopped {
             return;
         }
-        let (view, uri) = (self.slots[i].view, self.slots[i].uri.clone());
+        let (view, uri, row) = (self.slots[i].view, self.slots[i].uri.clone(), self.slots[i].row);
+        self.ended_views.push(view);
         if ok {
             self.completed += 1;
-            self.last_file = file;
+            self.last_file = file.clone();
             // A completed download is not resumed.
             self.slots.remove(i);
+            self.dropped.push(op);
         } else {
             self.failed += 1;
             self.slots[i].standing = Standing::Stopped;
             // When it stopped: a resume goes to the latest (`join`).
             self.slots[i].last = now;
         }
+        self.end_row(row, ok, file, now);
         // A later operation of the same webview and address has ended, so a
         // stalled earlier one is a ghost: drop it, or a later resume could
-        // take its slot (`join`).
-        self.slots.retain(|s| !(s.view == view && s.uri == uri && s.op < op && s.stalled(now)));
+        // take its slot (`join`). Its row is a ghost too.
+        let ghosts: Vec<(u64, u64)> = self
+            .slots
+            .iter()
+            .filter(|s| s.view == view && s.uri == uri && s.op < op && s.stalled(now))
+            .map(|s| (s.op, s.row))
+            .collect();
+        for (ghost_op, ghost_row) in ghosts {
+            self.slots.retain(|s| s.op != ghost_op);
+            self.dropped.push(ghost_op);
+            self.rows.retain(|r| r.id != ghost_row);
+        }
     }
 
     /// Adds a slot, keeping the slots within `MAX_SLOTS`. What goes first is
@@ -326,7 +633,15 @@ impl Downloads {
                 .position(|s| s.stalled(now))
                 .or_else(|| self.slots.iter().position(|s| s.standing == Standing::Stopped))
                 .unwrap_or(0);
-            self.slots.remove(i);
+            let gone = self.slots.remove(i);
+            self.dropped.push(gone.op);
+            // Nothing follows it now: the list says so, if it was still on its way.
+            if let Some(r) = self.rows.iter_mut().find(|r| r.id == gone.row)
+                && r.state.live()
+            {
+                r.state = RowState::NotFollowed;
+                r.can_resume = false;
+            }
         }
     }
 }
@@ -343,12 +658,320 @@ fn cut(mut uri: String) -> String {
     uri
 }
 
+// ---- the page
+
+/// Messages from the downloads page (`ui/js/downloads.js`): closed, with the
+/// number of a row at most. Rust looks the row up in its own list, so a path or
+/// an address never comes from the page, and a number it does not hold is
+/// ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DlCmd {
+    Pause(u64),
+    Resume(u64),
+    Cancel(u64),
+    /// Ask again for a download that stopped.
+    Retry(u64),
+    /// Open the downloaded file.
+    Open(u64),
+    /// Show the downloaded file in its folder.
+    Folder(u64),
+    /// Take one row that is over out of the list.
+    Remove(u64),
+    /// Take every row that is over out of the list.
+    Clear,
+    /// Show WebView2's flyout, where a held download is decided.
+    Flyout,
+}
+
+impl DlCmd {
+    pub const NAMES: &[&str] = &[
+        "dl-pause",
+        "dl-resume",
+        "dl-cancel",
+        "dl-retry",
+        "dl-open",
+        "dl-folder",
+        "dl-remove",
+        "dl-clear",
+        "dl-flyout",
+    ];
+
+    pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
+        // A row number: digits only, as many as a u64 has at most.
+        let id = || {
+            let a = arg?;
+            (!a.is_empty() && a.len() <= 20 && a.bytes().all(|b| b.is_ascii_digit())).then(|| a.parse::<u64>().ok())?
+        };
+        Some(match (name, arg) {
+            ("dl-pause", Some(_)) => Self::Pause(id()?),
+            ("dl-resume", Some(_)) => Self::Resume(id()?),
+            ("dl-cancel", Some(_)) => Self::Cancel(id()?),
+            ("dl-retry", Some(_)) => Self::Retry(id()?),
+            ("dl-open", Some(_)) => Self::Open(id()?),
+            ("dl-folder", Some(_)) => Self::Folder(id()?),
+            ("dl-remove", Some(_)) => Self::Remove(id()?),
+            ("dl-clear", None) => Self::Clear,
+            ("dl-flyout", None) => Self::Flyout,
+            _ => return None,
+        })
+    }
+}
+
+/// What the page is sent.
+#[derive(serde::Serialize)]
+struct Page<'a> {
+    rows: Vec<list::View<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<Note<'a>>,
+}
+
+#[derive(serde::Serialize)]
+struct Note<'a> {
+    code: &'static str,
+    name: &'a str,
+}
+
+/// Ctrl+J, the strip button and the menu: the downloads page. Ctrl+J while it
+/// is up closes it.
+pub fn toggle(app: &mut App) {
+    if app.win().overlay.mode == Mode::Downloads {
+        crate::overlay::close(app);
+        app.focus_after_switch();
+        return;
+    }
+    open(app);
+}
+
+/// Opens the page in this window (the list is the profile's: another window
+/// may show it too).
+pub fn open(app: &mut App) {
+    // (Hands over, never hides: the menu may be up, and hide-then-show blurs the page.)
+    crate::overlay::hand_over(app);
+    // The page hangs under the strip, so fullscreen gives way (as for Ctrl+H).
+    if app.win().fullscreen.on() {
+        crate::page_tools::leave_fullscreen(app);
+    }
+    app.downloads.note = None;
+    render(app, false);
+}
+
+/// Draws the rows in this window's overlay. `keep`: an update of the page that
+/// is up (the keyboard stays where it is).
+fn render(app: &mut App, keep: bool) {
+    let note = app.downloads.note.as_ref().map(|(code, name)| Note { code, name });
+    let page = Page { rows: app.downloads.views(Instant::now()), note };
+    let Ok(json) = serde_json::to_string(&page) else { return };
+    let bounds = crate::overlay::panel_rect(crate::overlay::win_size(app));
+    crate::overlay::show(app, Mode::Downloads, format!("xbd.show({json},{keep})"), bounds);
+}
+
+/// Redraws the page in every window that shows it: one list for the profile.
+fn render_all(app: &mut App) {
+    app.each_window(|app| {
+        if app.win().overlay.mode == Mode::Downloads {
+            render(app, true);
+        }
+    });
+}
+
+/// `UiCommand::Downloads`: a button of the page. Only while this window shows
+/// the page (a late press from one that closed is ignored).
+pub fn on_command(app: &mut App, cmd: DlCmd) {
+    if app.win().overlay.mode != Mode::Downloads {
+        return;
+    }
+    app.downloads.note = None;
+    match cmd {
+        DlCmd::Pause(id) => control(app, id, native::DownloadAction::Pause),
+        DlCmd::Resume(id) => control(app, id, native::DownloadAction::Resume),
+        DlCmd::Cancel(id) => control(app, id, native::DownloadAction::Cancel),
+        DlCmd::Retry(id) => retry(app, id),
+        DlCmd::Open(id) => shell(app, id, Shell::Open),
+        DlCmd::Folder(id) => shell(app, id, Shell::Folder),
+        DlCmd::Remove(id) => {
+            app.downloads.remove(id);
+        }
+        DlCmd::Clear => {
+            app.downloads.clear_ended();
+        }
+        DlCmd::Flyout => {
+            // The page gives way to the flyout, which hangs on the active tab.
+            crate::overlay::close(app);
+            app.focus_after_switch();
+            toggle_flyout(app);
+        }
+    }
+    after(app);
+}
+
+/// Pause, resume or cancel row `id`, if it is in a state that allows it. The
+/// state change comes back as an event.
+fn control(app: &mut App, id: u64, action: native::DownloadAction) {
+    let Some(row) = app.downloads.row(id) else { return };
+    let allowed = match action {
+        native::DownloadAction::Pause => row.state == RowState::Running,
+        native::DownloadAction::Resume => row.state == RowState::Paused,
+        native::DownloadAction::Cancel => row.state.live(),
+    };
+    if allowed && row.op != 0 && !native::control_operation(row.op, action) {
+        log!("download {id}: WebView2 would not {action:?} it");
+    }
+}
+
+/// Asks again for a download that stopped: WebView2 resumes it if it says it
+/// can (a new operation, joined to the row); else the address opens in a new
+/// background tab, which downloads it, and closes when that download ends
+/// (`close_retry_tabs`).
+fn retry(app: &mut App, id: u64) {
+    let Some(row) = app.downloads.row(id).filter(|r| matches!(r.state, RowState::Failed(_))) else { return };
+    let (op, can_resume, uri, fetch) = (row.op, row.can_resume, row.uri.clone(), row.view(Instant::now()).retry);
+    if can_resume && op != 0 && native::control_operation(op, native::DownloadAction::Resume) {
+        return;
+    }
+    if !fetch {
+        return;
+    }
+    if let Ok(tab) = app.open_tab(&uri, crate::tabs::Placement::End, false) {
+        app.downloads.retry_tabs.push((tab, uri));
+        if app.downloads.retry_tabs.len() > MAX_SLOTS {
+            app.downloads.retry_tabs.remove(0);
+        }
+    }
+}
+
+/// Open the file of row `id`, or show it in its folder: on a thread of its
+/// own, and the page hears if the shell would not.
+fn shell(app: &mut App, id: u64, what: Shell) {
+    let Some(path) = app.downloads.row(id).filter(|r| r.state == RowState::Done).and_then(|r| r.path.clone()) else {
+        return;
+    };
+    let proxy = app.proxy().clone();
+    native::shell_file(path, what == Shell::Folder, move |ok| {
+        let _ = proxy.send_event(crate::app::UserEvent::Download(Event::Shell { row: id, what, ok }));
+    });
+}
+
+/// What follows any change of the list: operations let go are forgotten, a tab
+/// opened for a retry closes once its download ended, and the pages draw it.
+fn after(app: &mut App) {
+    let dropped = app.downloads.take_dropped();
+    if !dropped.is_empty() {
+        native::forget_operations(&dropped);
+    }
+    let ended = app.downloads.take_ended_views();
+    close_retry_tabs(app, &ended);
+    release_parked(app);
+    render_all(app);
+}
+
+/// A tab that was opened by "Retry" has done its work once its download ended
+/// (the download is the webview's, so the tab stays until then). One that
+/// ended up on a page of its own, not on the address asked for (or the blank
+/// page a download leaves a tab on: nothing is committed), stays.
+fn close_retry_tabs(app: &mut App, ended: &[u64]) {
+    let tabs: Vec<crate::tabs::TabId> = app
+        .downloads
+        .retry_tabs
+        .iter()
+        .filter(|(tab, _)| ended.contains(&u64::from(*tab)))
+        .map(|(tab, _)| *tab)
+        .collect();
+    for tab in tabs {
+        let Some(i) = app.downloads.retry_tabs.iter().position(|(t, _)| *t == tab) else { continue };
+        let (_, uri) = app.downloads.retry_tabs.remove(i);
+        let Some(win) = app.window_of_tab(tab) else { continue };
+        let was = app.wins.current_id();
+        if app.wins.select(win)
+            && app.win().tabs.get(tab).is_some_and(|t| t.url == uri || t.url == crate::url::BLANK)
+            && app.win().tabs.len() > 1
+        {
+            app.close_tab(tab, false);
+        }
+        app.wins.select(was);
+    }
+}
+
+/// Closing tab `tab` would end a download that is on its way (its operation
+/// dies with its webview): `park` keeps the webview instead.
+pub fn keeps_view(app: &App, tab: crate::tabs::TabId) -> bool {
+    app.downloads.has_live(u64::from(tab))
+}
+
+/// Keeps the webview of a closed tab, hidden, muted and (`FREE_PARKED_PAGE`)
+/// on a blank page, out of every strip, until its downloads end
+/// (`release_parked`). At `MAX_PARKED` the oldest goes, and its downloads are not
+/// followed any more. The caller draws the pages (`on_tabs_closed`).
+pub fn park(app: &mut App, tab: crate::tabs::TabId, view: wry::WebView) {
+    let _ = view.set_visible(false);
+    native::set_muted(&view, true);
+    if FREE_PARKED_PAGE {
+        let _ = view.load_url("about:blank");
+    }
+    // A retry that was waiting for this tab has nothing left to close.
+    app.downloads.retry_tabs.retain(|(t, _)| *t != tab);
+    app.win_mut().parked.push((tab, view));
+    app.downloads.parked.push(tab);
+    while app.downloads.parked.len() > MAX_PARKED {
+        let oldest = app.downloads.parked.remove(0);
+        drop_parked(app, oldest);
+    }
+}
+
+/// Lets go of the parked webview of `tab`: its downloads are not followed.
+fn drop_parked(app: &mut App, tab: crate::tabs::TabId) {
+    app.downloads.parked.retain(|t| *t != tab);
+    forget_tab(app, tab);
+    let view = app
+        .wins
+        .iter_mut()
+        .find_map(|(_, w)| w.parked.iter().position(|(t, _)| *t == tab).map(|i| w.parked.remove(i).1));
+    drop(view);
+}
+
+/// Drops every parked webview whose downloads have all ended: a parked
+/// webview is only kept for the ones on their way.
+fn release_parked(app: &mut App) {
+    let done: Vec<crate::tabs::TabId> =
+        app.downloads.parked.iter().copied().filter(|t| !app.downloads.has_live(u64::from(*t))).collect();
+    for tab in done {
+        drop_parked(app, tab);
+    }
+}
+
+/// Window `win` (the current one) is closing: its parked webviews go with it,
+/// and their downloads are not followed any more.
+pub fn forget_parked_of(app: &mut App, win: crate::win::WinId) {
+    let tabs: Vec<crate::tabs::TabId> =
+        app.wins.get(win).map(|w| w.parked.iter().map(|(t, _)| *t).collect()).unwrap_or_default();
+    for tab in tabs {
+        app.downloads.parked.retain(|t| *t != tab);
+        forget_tab(app, tab);
+    }
+}
+
+/// Tab `tab` closed: its downloads are not followed any more (their operations
+/// went with its webview), and a retry waiting for it is off. The pages are
+/// drawn by the caller's `on_tabs_closed`.
+pub fn forget_tab(app: &mut App, tab: crate::tabs::TabId) {
+    app.downloads.retry_tabs.retain(|(t, _)| *t != tab);
+    native::forget_tab_downloads(u64::from(tab));
+    app.downloads.forget_view(u64::from(tab));
+}
+
+/// After `forget_tab` for one tab or a window's: the pages draw the list.
+pub fn on_tabs_closed(app: &mut App) {
+    after(app);
+}
+
 /// A download event is the profile's, not a window's: `Event` names its webview
 /// (`view`) and operation (`op`), and what it changes is `app.downloads`, which
 /// every strip shows. Nothing here reads the current window, so the window an
 /// event is handled with (`App::select_for`) does not matter.
 pub fn on_event(app: &mut App, ev: Event) {
-    let progress = matches!(ev, Event::Progress { .. });
+    let progress = matches!(ev, Event::Progress { .. } | Event::Detail { .. });
+    // Bytes alone do not change what a page shows beyond the bar: `Detail`
+    // follows each and is what redraws.
+    let quiet = matches!(ev, Event::Progress { .. });
     let was_running = app.downloads.active > 0;
     app.downloads.apply(ev, Instant::now());
     // Bytes come about twice a second per download: the strip hears of them
@@ -356,16 +979,31 @@ pub fn on_event(app: &mut App, ev: Event) {
     if !progress || was_running != (app.downloads.active > 0) {
         sync_ui(app);
     }
+    if quiet {
+        // Still let go of what the counts dropped.
+        let dropped = app.downloads.take_dropped();
+        if !dropped.is_empty() {
+            native::forget_operations(&dropped);
+        }
+    } else {
+        after(app);
+    }
 }
 
 /// Lets downloads that have reported nothing for a while stop counting as
 /// running, and tells the strip if that changes it (each pass of the event
-/// loop, and its wake-up at `Downloads::due`).
+/// loop, and its wake-up at `Downloads::due`). A download that has all its bytes
+/// and no end for a while is held: the page says so.
 pub fn tick(app: &mut App) {
     let was_running = app.downloads.active > 0;
+    let held = app.downloads.held_count(Instant::now());
     app.downloads.refresh(Instant::now());
     if was_running != (app.downloads.active > 0) {
         sync_ui(app);
+    }
+    if held != app.downloads.held_seen {
+        app.downloads.held_seen = held;
+        render_all(app);
     }
 }
 
@@ -381,10 +1019,9 @@ pub fn sync_ui(app: &App) {
     }
 }
 
-/// Ctrl+J, the strip button, the menu: opens WebView2's download flyout, or
-/// closes it when it is open. False when there is no page to hang it on.
-pub fn toggle(app: &mut App) -> bool {
-    crate::overlay::close(app);
+/// WebView2's own flyout: opens it, or closes it when it is open. False when
+/// there is no page to hang it on.
+pub fn toggle_flyout(app: &mut App) -> bool {
     // The flyout hangs under the strip's corner, so fullscreen gives way (as
     // for the address bar and the history list).
     if app.win().fullscreen.on() {
@@ -1004,5 +1641,237 @@ mod tests {
         assert_eq!(d.slots[0].standing, Standing::Stopped);
         assert_eq!(d.slots[0].last, base() + Duration::from_secs(1), "the time it stopped");
         assert_eq!(counts(&d), (1, 0, 0, 1));
+    }
+
+    // ---- the list
+
+    fn detail(op: u64, path: Option<&str>, received: i64, total: i64) -> Event {
+        let detail =
+            Detail { path: path.map(PathBuf::from), received: Some(received), total: Some(total), ..Detail::default() };
+        Event::Detail { op, detail }
+    }
+
+    fn row_state(d: &Downloads, i: usize) -> RowState {
+        d.rows[i].state
+    }
+
+    #[test]
+    fn a_download_is_a_row_from_its_start_to_its_end() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        assert_eq!((d.rows.len(), row_state(&d, 0)), (1, RowState::Running));
+        assert_eq!(d.rows[0].name, "a.bin", "from the address until WebView2 says where it goes");
+        at(&mut d, 1, detail(1, Some(r"C:\dl\a (1).bin"), 10, 100));
+        assert_eq!((d.rows[0].name.as_str(), d.rows[0].received, d.rows[0].total), ("a (1).bin", 10, 100));
+        at(&mut d, 2, Event::Paused { op: 1 });
+        assert_eq!(row_state(&d, 0), RowState::Paused);
+        at(&mut d, 3, Event::Resumed { op: 1 });
+        assert_eq!(row_state(&d, 0), RowState::Running);
+        at(&mut d, 4, Event::Finished { op: 1, ok: true, file: Some(PathBuf::from(r"C:\dl\a.bin")) });
+        let r = &d.rows[0];
+        assert_eq!(
+            (r.state, r.name.as_str(), r.received),
+            (RowState::Done, "a.bin", 100),
+            "the name is read again at the end"
+        );
+        assert_eq!(r.path.as_deref(), Some(std::path::Path::new(r"C:\dl\a.bin")));
+        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("done"));
+        assert!(d.take_dropped().contains(&1), "a completed operation is let go");
+        assert_eq!(d.take_ended_views(), [VIEW]);
+    }
+
+    #[test]
+    fn a_stopped_download_says_why_and_a_cancel_says_nothing() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(
+            &mut d,
+            1,
+            Event::Detail {
+                op: 1,
+                detail: Detail { why: Some(Why::Network), can_resume: Some(true), ..Detail::default() },
+            },
+        );
+        at(&mut d, 2, finished(1, false));
+        assert_eq!(row_state(&d, 0), RowState::Failed(Why::Network));
+        assert!(d.rows[0].can_resume);
+        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("failed"));
+        assert!(!d.take_dropped().contains(&1), "a stopped one stays, for a resume");
+        let mut c = Downloads::default();
+        ap(&mut c, start(1));
+        at(&mut c, 1, Event::Detail { op: 1, detail: Detail { why: Some(Why::Cancelled), ..Detail::default() } });
+        at(&mut c, 2, finished(1, false));
+        assert_eq!(row_state(&c, 0), RowState::Failed(Why::Cancelled));
+        assert_eq!(c.note, None, "the user knows");
+    }
+
+    #[test]
+    fn a_resumed_failure_goes_on_the_same_row() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 1, finished(1, false));
+        let row = d.rows[0].id;
+        at(&mut d, 5, again(2));
+        assert_eq!(d.rows.len(), 1, "one download, one row");
+        assert_eq!((d.rows[0].id, d.rows[0].op, d.rows[0].state), (row, 2, RowState::Running));
+        assert!(d.take_dropped().contains(&1), "the old operation is let go");
+        at(&mut d, 6, detail(1, None, 5, 5));
+        assert_eq!(d.rows[0].received, 0, "the old operation says nothing more");
+        at(&mut d, 7, finished(2, true));
+        assert_eq!(row_state(&d, 0), RowState::Done);
+    }
+
+    #[test]
+    fn an_operation_that_was_let_go_changes_no_row() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start_on(2, VIEW, OTHER, false));
+        assert_eq!(d.rows.len(), 2);
+        at(&mut d, 1, finished(1, true));
+        at(&mut d, 2, detail(1, Some(r"C:\dl\late.bin"), 1, 1));
+        at(&mut d, 3, Event::Paused { op: 1 });
+        assert_eq!((row_state(&d, 0), d.rows[0].name.as_str()), (RowState::Done, "a.bin"));
+    }
+
+    #[test]
+    fn a_tab_is_kept_while_a_download_of_it_is_on_its_way() {
+        let mut d = Downloads::default();
+        assert!(!d.has_live(VIEW));
+        ap(&mut d, start(1));
+        assert!(d.has_live(VIEW), "running");
+        assert!(!d.has_live(VIEW + 1), "another tab's");
+        ap(&mut d, Event::Paused { op: 1 });
+        assert!(d.has_live(VIEW), "paused is on its way too");
+        at(&mut d, 1, finished(1, false));
+        assert!(!d.has_live(VIEW), "a failure is over: nothing to keep a webview for");
+        ap(&mut d, start_on(2, VIEW, OTHER, false));
+        at(&mut d, 2, finished(2, true));
+        assert!(!d.has_live(VIEW));
+    }
+
+    #[test]
+    fn a_closed_tab_leaves_its_running_downloads_not_followed() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start_on(2, 2, OTHER, false));
+        at(&mut d, 1, finished(2, true));
+        d.forget_view(VIEW);
+        assert_eq!(row_state(&d, 0), RowState::NotFollowed);
+        assert_eq!(row_state(&d, 1), RowState::Done, "an end that was seen stays");
+        assert_eq!(running_at(&mut d, 1), 0, "nothing is running that nothing can follow");
+        assert!(d.take_dropped().contains(&1));
+        assert!(!d.rows[0].state.live() && d.remove(d.rows[0].id), "and it can be taken off the list");
+    }
+
+    #[test]
+    fn only_a_row_that_is_over_leaves_the_list() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start_on(2, VIEW, OTHER, false));
+        let (running, other) = (d.rows[0].id, d.rows[1].id);
+        assert!(!d.remove(running), "it is on its way");
+        assert!(!d.remove(999), "no such row");
+        at(&mut d, 1, finished(2, true));
+        assert_eq!(d.clear_ended(), 1);
+        assert_eq!(d.rows.len(), 1);
+        assert!(d.row(other).is_none() && d.row(running).is_some());
+        assert_eq!(d.clear_ended(), 0);
+    }
+
+    #[test]
+    fn the_list_keeps_the_newest_hundred_and_ends_go_first() {
+        let mut d = Downloads::default();
+        for op in 1..=(MAX_ROWS as u64 + 20) {
+            ap(&mut d, start_on(op, VIEW, &format!("http://127.0.0.1/{op}.bin"), false));
+            ap(&mut d, finished(op, op % 2 == 0));
+        }
+        assert_eq!(d.rows.len(), MAX_ROWS);
+        let ids: Vec<u64> = d.rows.iter().map(|r| r.id).collect();
+        assert_eq!(ids.last().copied(), Some(MAX_ROWS as u64 + 20), "the newest is kept");
+        assert!(d.slots.len() <= MAX_SLOTS);
+    }
+
+    #[test]
+    fn a_running_row_goes_last_when_the_list_is_full() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        for op in 2..=(MAX_ROWS as u64 + 5) {
+            ap(&mut d, start_on(op, VIEW, &format!("http://127.0.0.1/{op}.bin"), false));
+            ap(&mut d, finished(op, true));
+        }
+        assert!(d.rows.iter().any(|r| r.op == 1 && r.state == RowState::Running), "the one on its way is still there");
+    }
+
+    #[test]
+    fn a_ghost_that_stalled_goes_with_its_row() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        // Two quiet retries of the same download: the dead one among them stalls.
+        at(&mut d, 10, again(2));
+        at(&mut d, 11, again(3));
+        let rows = d.rows.len();
+        assert!(rows >= 2, "{rows}");
+        at(&mut d, 60, finished(3, true));
+        assert!(d.rows.iter().all(|r| r.state != RowState::Running || r.op == 3), "no running ghost row is left");
+    }
+
+    #[test]
+    fn the_page_commands_are_closed_and_bounded() {
+        assert_eq!(DlCmd::parse("dl-pause", Some("7")), Some(DlCmd::Pause(7)));
+        assert_eq!(DlCmd::parse("dl-open", Some("0")), Some(DlCmd::Open(0)));
+        assert_eq!(DlCmd::parse("dl-clear", None), Some(DlCmd::Clear));
+        assert_eq!(DlCmd::parse("dl-flyout", None), Some(DlCmd::Flyout));
+        for bad in [
+            ("dl-pause", None),
+            ("dl-pause", Some("")),
+            ("dl-pause", Some("-1")),
+            ("dl-pause", Some("+1")),
+            ("dl-pause", Some("1.5")),
+            ("dl-pause", Some("x")),
+            ("dl-pause", Some("99999999999999999999999")),
+            ("dl-clear", Some("1")),
+            ("dl-flyout", Some("1")),
+            ("dl-nope", Some("1")),
+        ] {
+            assert_eq!(DlCmd::parse(bad.0, bad.1), None, "{bad:?}");
+        }
+        for name in DlCmd::NAMES {
+            assert!(
+                DlCmd::parse(name, Some("1")).is_some() || DlCmd::parse(name, None).is_some(),
+                "{name} parses with or without a number"
+            );
+        }
+    }
+
+    #[test]
+    fn a_shell_failure_is_told_once_for_a_row_that_is_there() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        let id = d.rows[0].id;
+        ap(&mut d, Event::Shell { row: id, what: Shell::Open, ok: true });
+        assert_eq!(d.note, None);
+        ap(&mut d, Event::Shell { row: id, what: Shell::Open, ok: false });
+        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("open-failed"));
+        ap(&mut d, Event::Shell { row: id, what: Shell::Folder, ok: false });
+        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("folder-failed"));
+        d.note = None;
+        ap(&mut d, Event::Shell { row: 999, what: Shell::Open, ok: false });
+        assert_eq!(d.note, None, "a row that is gone says nothing");
+    }
+
+    #[test]
+    fn a_row_with_all_its_bytes_and_no_end_wakes_the_loop_to_be_held() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        at(&mut d, 1, detail(1, Some(r"C:\dl\a.exe"), 100, 100));
+        let t = base() + Duration::from_secs(1);
+        assert_eq!(d.held_count(t), 0);
+        // Held is the stall (30 s, the one cue there is): the wake-up is at it.
+        assert_eq!(list::HELD_AFTER, STALL);
+        assert_eq!(d.due(t), Some(base() + STALL));
+        assert_eq!(d.held_count(t + STALL - Duration::from_millis(1)), 0);
+        let later = t + STALL;
+        assert_eq!(d.held_count(later), 1);
+        assert_eq!(d.views(later)[0].state, "held");
     }
 }

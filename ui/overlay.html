@@ -14,6 +14,7 @@
 <script src="/js/extensions.js" defer></script>
 <script src="/js/site.js" defer></script>
 <script src="/js/update.js" defer></script>
+<script src="/js/downloads.js" defer></script>
 </head>
 <body class="bg-surface text-ink font-sans text-[13px] leading-none border border-line">
 <!-- Address-bar suggestions: 30px rows (ROW_H in overlay.rs), 4px padding. -->
@@ -396,6 +397,21 @@
       <button id="u-start" type="button" class="btn btn-primary">{{common.update}}</button>
       <button id="u-cancel" type="button" class="btn btn-secondary" hidden>{{common.cancel}}</button>
     </div>
+  </footer>
+</section>
+
+<!-- The downloads page (downloads.js, src/downloads.rs): the profile's downloads,
+     newest first, each with the buttons Rust says it has. The status line is
+     a live region: a download that finished or failed is said there. -->
+<section id="downloads" role="dialog" aria-labelledby="d-title" class="flex h-full flex-col" hidden>
+  <header class="panel-head">
+    <h1 id="d-title" tabindex="-1" class="panel-title outline-none">{{downloads.title}}</h1>
+    <button id="d-clear" type="button" class="btn btn-secondary ml-auto" hidden>{{downloads.clear}}</button>
+  </header>
+  <ul id="d-list" aria-label="{{downloads.list}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
+  <p id="d-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{downloads.empty}}</p>
+  <footer class="flex items-center border-t border-line px-4 py-2.5">
+    <p id="d-status" role="status" class="min-h-4 min-w-0 flex-1 leading-snug text-muted"></p>
   </footer>
 </section>
 </body>

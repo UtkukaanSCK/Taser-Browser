@@ -297,8 +297,47 @@ print, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information
-panel) and puts the keyboard back on the strip button that opened it. Downloads use WebView2's own flyout (progress, pause/cancel, "open
-file", "open folder"); SmartScreen stays on. The strip's downloads button
+panel) and puts the keyboard back on the strip button that opened it.
+
+**Downloads.** Ctrl+J, the menu's "Downloads" and the strip's downloads button
+open Taser's own list of downloads, in the overlay; Ctrl+J or Esc closes it.
+It lists every download of this session, in every window, newest first: the
+file's name, the site, how far it has got and where it stands (downloading,
+paused, done, failed with the reason, cancelled). Each row has the buttons it
+can use: open, show in folder, pause, resume, try again, cancel and remove from
+the list; "Clear list" takes off every row that is over. The keyboard works
+the page: ↑ and ↓ move between rows (to the same button where the next row has
+it), Tab goes button by button, Delete removes the row that is over, and a
+screen reader hears each button with its file's name and a finished download or
+a refused "Open" in a status line. SmartScreen stays on. "Open" and "Show in
+folder" ask Windows on a thread of their own, as a double click does (a
+downloaded script gets Windows's security question first).
+
+- **Try again** asks WebView2 to resume the download when it can; else it fetches
+  the address again in a tab of its own, which closes when that download ends.
+- **A closed tab** would take its download with it (a download lives and dies
+  with its tab's webview). So while a download of the tab is running or paused,
+  the tab leaves the strip but its webview stays, hidden, muted and on a blank
+  page, and the row keeps working, with pause, resume and cancel. The webview
+  goes when the last download it holds ends. At most 4 are kept; past that the
+  oldest goes and its rows show "Not followed: its tab was closed" (the download
+  goes on unseen, to its file). So does closing the window: its kept webviews go
+  with it. Rows that had ended keep their buttons.
+- **Programs and installers** keep WebView2's own download window, because
+  WebView2 holds a file that SmartScreen does not know until it is decided there.
+  Whether a file is one is decided by the last extension of the name WebView2
+  proposes (`.exe`, `.msi`, `.dll`, scripts, packages, shortcuts, Office macro
+  files and the like: Chromium's list of file types it warns about, 175 of them),
+  never by the content type. Their row says "Waiting for your decision in the
+  download window", with a button that shows it. Any other file that has all
+  its bytes and does not finish within 30 seconds is shown as stuck, and can only
+  be cancelled: WebView2 does not say why, and deletes such a file when Taser
+  quits.
+- The list is kept in memory only: it ends with Taser. WebView2's own download
+  window (a program's, or "Show download window" on the page) still lists what
+  the profile has downloaded before.
+
+The strip's downloads button
 appears once the session has had a download, and its tooltip says
 "downloading" while a download is running. A download you pause counts as not
 running, not as failed; once you resume it, it counts as running again. A

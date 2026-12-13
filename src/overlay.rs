@@ -166,6 +166,8 @@ pub enum Mode {
     TabMenu,
     /// The update page (see `update::page`).
     Update,
+    /// The downloads page (see `downloads`).
+    Downloads,
 }
 
 impl Mode {
@@ -186,6 +188,7 @@ impl Mode {
                 | Mode::SiteInfo
                 | Mode::TabMenu
                 | Mode::Update
+                | Mode::Downloads
         )
     }
 }
@@ -913,7 +916,9 @@ pub fn refresh(app: &mut App) {
         | Mode::ExtActions
         | Mode::SiteInfo
         | Mode::TabMenu
-        | Mode::Update => {}
+        | Mode::Update
+        // The downloads page is redrawn by `downloads` itself on every change.
+        | Mode::Downloads => {}
     }
 }
 
@@ -956,6 +961,7 @@ mod tests {
             Mode::SiteInfo,
             Mode::TabMenu,
             Mode::Update,
+            Mode::Downloads,
         ] {
             assert!(m.owns_keyboard());
         }

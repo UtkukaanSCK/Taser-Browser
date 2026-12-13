@@ -309,6 +309,15 @@ mod imp {
             settings.SetIsWebMessageEnabled(false)?;
             settings.SetAreHostObjectsAllowed(false)?;
             settings.SetIsBuiltInErrorPageEnabled(false)?;
+            // Self-test builds only: SmartScreen's reputation check would
+            // contact Microsoft with the test's files. The steps look at
+            // Taser's own decision about the flyout, not at SmartScreen's
+            // verdict, so the check is off there (never in a release build,
+            // where `BROWSER_ARGS` and the defaults keep SmartScreen on).
+            #[cfg(feature = "selftest")]
+            if let Ok(settings) = windows::core::Interface::cast::<ICoreWebView2Settings8>(&settings) {
+                let _ = settings.SetIsReputationCheckingRequired(false);
+            }
         }
         Ok(())
     }

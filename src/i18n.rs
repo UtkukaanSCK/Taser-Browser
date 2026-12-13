@@ -898,8 +898,17 @@ mod tests {
         // Texts a translation may keep as they are: names, a version, a number
         // word that is the same in both, a template of nothing but its places, and
         // each language's own name.
-        const SAME: &[&str] =
-            &["settings.language.en", "settings.language.tr", "settings.version", "extensions.switch"];
+        const SAME: &[&str] = &[
+            "settings.language.en",
+            "settings.language.tr",
+            "settings.version",
+            "extensions.switch",
+            "downloads.action",
+            "downloads.size.b",
+            "downloads.size.kb",
+            "downloads.size.mb",
+            "downloads.size.gb",
+        ];
         let en = table(Language::DEFAULT);
         for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
             let mut same: Vec<&str> = table(lang)
