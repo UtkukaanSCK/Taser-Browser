@@ -152,8 +152,8 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [ ] Build the private window, after multiple windows (#36): see `docs/v0.5-design.md`.
 - [x] Tab search from the address bar.
 - [x] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
-- [ ] Probe a downloaded `.exe` and a file SmartScreen flags with the flyout hidden, before the list is built: WebView2 may wait for a decision the list cannot give, and that would keep the flyout (`docs/v0.5-design.md`, "A downloads list of Taser's own (#31)", "Probe 2").
-- [ ] Build the downloads list in the overlay, if that probe allows: the hidden-flyout probes hold. It must join a download's retries and decide what a closed tab's downloads do.
+- [x] Probe a downloaded `.exe` and a file SmartScreen flags with the flyout hidden, before the list is built: WebView2 does wait for a decision the list cannot give, for an unknown or flagged `.exe`, `.msi` or `.dll`, and no API shows the verdict (`docs/v0.5-design.md`, "A downloads list of Taser's own (#31)", "Probe 3").
+- [ ] Decide whether to build the downloads list in the overlay, and how: the flyout cannot be hidden for every file, so the list would keep it shown (`Handled` false) for program, installer and library types, or not be built. If built, it must also join a download's retries and decide what a closed tab's downloads do.
 
 ### Later: Wider reach and safer native code
 

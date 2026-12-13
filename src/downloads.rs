@@ -343,6 +343,10 @@ fn cut(mut uri: String) -> String {
     uri
 }
 
+/// A download event is the profile's, not a window's: `Event` names its webview
+/// (`view`) and operation (`op`), and what it changes is `app.downloads`, which
+/// every strip shows. Nothing here reads the current window, so the window an
+/// event is handled with (`App::select_for`) does not matter.
 pub fn on_event(app: &mut App, ev: Event) {
     let progress = matches!(ev, Event::Progress { .. });
     let was_running = app.downloads.active > 0;
@@ -365,12 +369,15 @@ pub fn tick(app: &mut App) {
     }
 }
 
-/// Tells the strip whether to show its downloads button, and whether a
-/// download is running.
+/// Tells every strip whether to show its downloads button, and whether a
+/// download is running: the counts are the profile's, not a window's.
 pub fn sync_ui(app: &App) {
     let d = &app.downloads;
     if d.started > 0 {
-        let _ = app.win().ui.evaluate_script(&format!("xb.downloads(true,{})", d.active > 0));
+        let js = format!("xb.downloads(true,{})", d.active > 0);
+        for (_, w) in app.wins.iter() {
+            let _ = w.ui.evaluate_script(&js);
+        }
     }
 }
 

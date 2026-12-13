@@ -248,8 +248,6 @@ pub struct Bookmarks {
     /// What the items take on disk, the file's frame not counted (see `BUDGET`).
     bytes: usize,
     loaded: bool,
-    /// What the star was last told: (can bookmark this page, it is bookmarked).
-    star_sent: Option<(bool, bool)>,
     /// The star's left edge and width in the UI webview (CSS px).
     anchor: (u16, u16),
     view: View,
@@ -270,6 +268,8 @@ pub struct Bookmarks {
     press_closes: Option<Instant>,
     /// An import or export is under way (its dialog is open).
     transferring: bool,
+    /// The window that asked for it: its answer comes back to that window.
+    transfer_win: Option<crate::win::WinId>,
     /// What the last import or export did, shown under the list.
     note: Option<Note>,
     /// The file the next import or export uses instead of asking (the
@@ -758,7 +758,7 @@ pub fn closing_on_blur(app: &mut App) {
 /// The UI page has (re)loaded: it knows no star state yet. (The file is
 /// being read meanwhile, see `Bookmarks::preload`; `sync_star` shows it.)
 pub fn on_ui_ready(app: &mut App) {
-    app.bookmarks.star_sent = None;
+    app.win_mut().star_sent = None;
 }
 
 fn showing(app: &App, view: View) -> bool {
@@ -797,12 +797,12 @@ pub fn sync_star(app: &mut App) {
         return;
     }
     let state = page_key(app).map_or((false, false), |u| (true, app.bookmarks.contains(&u)));
-    if app.bookmarks.star_sent == Some(state) {
+    if app.win().star_sent == Some(state) {
         return;
     }
     let js = format!("xbBm.star({},{})", state.0, state.1);
     if app.win().ui.evaluate_script(&js).is_ok() {
-        app.bookmarks.star_sent = Some(state);
+        app.win_mut().star_sent = Some(state);
     }
 }
 
@@ -953,17 +953,30 @@ fn start_transfer(app: &mut App, export: bool) {
     #[cfg(not(feature = "selftest"))]
     let preset: Option<PathBuf> = None;
     let proxy = app.proxy().clone();
+    // The answer goes back to the window that asked, which the dialog is
+    // owned by.
+    let win = app.win_id();
+    app.bookmarks.transfer_win = Some(win);
     let spawned = std::thread::Builder::new().name("xb-bm-transfer".into()).spawn(move || {
         let done = match preset.or_else(|| native::pick_file(owner, kind)) {
             None => Transfer::Cancelled,
             Some(path) if export => bookmarks_html::write_export(&path, &items),
             Some(path) => bookmarks_html::read_import(&path),
         };
-        let _ = proxy.send_event(UserEvent::Ui(UiCommand::Bookmark(BookmarkCmd::Transferred(done))));
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Bookmark(BookmarkCmd::Transferred(done))));
     });
     match spawned {
         Ok(_) => app.bookmarks.transferring = true,
         Err(e) => log!("no bookmark transfer thread: {e}"),
+    }
+}
+
+/// Window `id` is closing: a transfer it asked for has nobody to answer to
+/// (its answer is dropped), so it no longer holds up the next one.
+pub fn on_window_closed(app: &mut App, id: crate::win::WinId) {
+    if app.bookmarks.transfer_win == Some(id) {
+        app.bookmarks.transfer_win = None;
+        app.bookmarks.transferring = false;
     }
 }
 

@@ -134,6 +134,7 @@
 
   "menu.title": "Main menu",
   "menu.new-tab": "New tab",
+  "menu.new-window": "New window",
   "menu.pin": "Pin tab",
   "menu.unpin": "Unpin tab",
   "menu.find": "Find on page",
@@ -150,9 +151,11 @@
   "menu.downloads": "Downloads",
   "menu.settings": "Settings",
   "menu.extensions": "Extensions",
+  "menu.exit": "Exit",
   "menu.update": "Update to Taser {version}",
   "menu.tab": "Tab",
   "menu.tab-close": "Close tab",
+  "menu.tab-move-window": "Move to new window",
 
   "settings.title": "Settings",
   "settings.engine": "Search engine",

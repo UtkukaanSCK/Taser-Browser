@@ -14,6 +14,8 @@
   const tabMenu = document.getElementById("tab-menu");
   const tabPin = document.getElementById("t-pin");
   const tabClose = document.getElementById("t-close");
+  const tabMute = document.getElementById("t-mute");
+  const tabWindow = document.getElementById("t-window");
 
   const visible = () => !menu.hidden;
 
@@ -72,7 +74,7 @@
     if (handled) e.preventDefault();
   });
 
-  // The tab menu: `view` is { id, pinned } from Rust (strip.rs). Its items
+  // The tab menu: `view` is { id, pinned, muted, mutable, movable } from Rust (strip.rs). Its items
   // name the tab Rust drew it for; Rust checks the id again.
   let tabId = null;
 
@@ -80,15 +82,24 @@
     if (!view || !Number.isSafeInteger(view.id) || view.id < 0) return;
     tabId = view.id;
     tabPin.textContent = pinText(view.pinned === true);
+    tabMute.textContent = view.muted === true ? xbT("strip.tab-unmute") : xbT("strip.tab-mute");
+    tabMute.hidden = view.mutable !== true;
+    tabWindow.hidden = view.movable !== true;
     tabClose.hidden = view.pinned === true;
     tabMenu.hidden = false;
     tabPin.focus();
   }
 
-  const tabItems = () => [tabPin, tabClose].filter((b) => !b.hidden);
+  const tabItems = () => [tabPin, tabMute, tabWindow, tabClose].filter((b) => !b.hidden);
 
   tabPin.addEventListener("click", () => {
     if (tabId !== null) send("pin:" + tabId);
+  });
+  tabMute.addEventListener("click", () => {
+    if (tabId !== null) send("mute:" + tabId);
+  });
+  tabWindow.addEventListener("click", () => {
+    if (tabId !== null) send("tab-window:" + tabId);
   });
   tabClose.addEventListener("click", () => {
     if (tabId !== null) send("tab-close:" + tabId);

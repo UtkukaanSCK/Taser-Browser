@@ -1,6 +1,6 @@
-//! The browser: one UI webview and one content webview per tab in a window
-//! (one window for now, see `win`). All state lives here; webviews only send
-//! events in and get state pushed out.
+//! The browser: a UI webview and one content webview per tab in each window
+//! (the windows and what is one window's own are in `win`). All state lives
+//! here; webviews only send events in and get state pushed out.
 
 use crate::commands::{Shortcut, TopEdge, UiCommand};
 use crate::i18n;
@@ -10,7 +10,7 @@ use crate::strip::{self, ClosedTabs};
 use crate::tabs::{Placement, TabId, TabIds};
 use crate::ui;
 use crate::url::{self, Resolved};
-use crate::win::{Win, Windows};
+use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::window::{ResizeDirection, Theme, Window};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
@@ -19,34 +19,50 @@ use wry::{Rect, WebContext, WebView, WebViewBuilder};
 /// `#strip` (h-[76px]: a 36px tab bar over a 40px toolbar) in ui/index.html.
 pub const UI_HEIGHT: f64 = 76.0;
 
+/// What the program is told. Every event is for one window, or for none (the
+/// profile's own state), and `App::handle` picks the window first (`route`):
+/// - A window's strip, overlay and popup say which window in the event.
+///   The `WinId` is held by the Rust closure that made the webview, never
+///   read from a page, and `UiCommand` stays a closed set of strings.
+/// - A tab's events carry the tab's `TabId`, which Taser counted; the window
+///   is the one the tab is in when the event is handled.
+/// - An event for a window or tab that has closed meanwhile is dropped.
 #[derive(Debug)]
 pub enum UserEvent {
-    /// From the UI webview (already origin-checked and parsed).
-    Ui(UiCommand),
-    /// From a native key event in any of our webviews.
-    Shortcut(Shortcut),
+    /// From a window's UI webview (the strip, the overlay or the popup;
+    /// already origin-checked and parsed).
+    Ui(WinId, UiCommand),
+    /// From a native key event in one of our webviews: where it was pressed.
+    Shortcut(Origin, Shortcut),
     /// From a content webview. Untrusted: only updates that tab's display state.
     Page(TabId, PageEvent),
     /// A page asked for a new window (user-initiated, http/https only);
     /// `background` for Ctrl+click and middle click.
     OpenTab { opener: TabId, url: String, background: bool },
-    /// A WebView2 process died or hung. `tab` is `None` for the UI webview.
-    ProcessFailed { tab: Option<TabId>, failure: Failure },
-    /// The fullscreen notice's timer ran out (see `page_tools`).
-    NoticeTimeout(u32),
+    /// A WebView2 process died or hung: a tab's, or a window's UI (its
+    /// strip or overlay).
+    ProcessFailed { origin: Origin, failure: Failure },
+    /// The fullscreen notice's timer of a window ran out (see `page_tools`).
+    NoticeTimeout(WinId, u32),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
     /// Taser was started again (see `instance`): open this checked web
-    /// address in a new tab, or with None just come to the front.
+    /// address in a new tab of the window focused last, or with None just
+    /// bring it to the front.
     OpenFromOtherInstance(Option<String>),
     /// The history file has been read in the background (see `history`).
     HistoryLoaded,
     /// The bookmarks file has been read in the background (see `bookmarks`).
     BookmarksLoaded,
-    /// WebView2's download flyout state changed (see `downloads`).
+    /// WebView2's download flyout state changed (see `downloads`). The
+    /// counts are the profile's, shown in every window.
     Download(crate::downloads::Event),
     /// A WebView2 extension call has answered (see `extensions`).
     Extension(crate::extensions::Event),
+    /// An extension switch or removal has waited long enough for WebView2
+    /// (`ext_ui::OP_TIMEOUT`). The operation is the profile's, not a
+    /// window's: it ends even if the window that asked has closed.
+    ExtTimeout(crate::extensions::Op),
     /// A Web Store download or unpack has finished (see `webstore`).
     Store(crate::webstore::Event),
     /// A Web Store install ended: the version installed, or why not
@@ -59,6 +75,49 @@ pub enum UserEvent {
     Update(crate::update::Event),
     #[cfg(feature = "selftest")]
     Test(u32),
+}
+
+/// The window an event is for (see `route`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// This window; the event is dropped if it is gone.
+    Win(WinId),
+    /// The window this tab is in; dropped if the tab is gone.
+    Tab(TabId),
+    /// The profile's, not a window's: it runs with the window focused last
+    /// as the current one, and tells every window what it changes.
+    Profile,
+    /// The Web Store job's, which belongs to the window of the tab it was
+    /// asked on, else (that tab or window gone) to the one focused last.
+    Store,
+    /// No window: the current one stays (the self-test chooses its own).
+    #[cfg(feature = "selftest")]
+    Keep,
+}
+
+/// Every variant says here which window it is for, so a new one must choose.
+fn route(event: &UserEvent) -> Route {
+    let origin = |o: &Origin| match o {
+        Origin::Win(w) => Route::Win(*w),
+        Origin::Tab(t) => Route::Tab(*t),
+    };
+    match event {
+        UserEvent::Ui(win, _) | UserEvent::NoticeTimeout(win, _) => Route::Win(*win),
+        UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
+        UserEvent::Page(tab, _) | UserEvent::Policy(tab, _) | UserEvent::OpenTab { opener: tab, .. } => {
+            Route::Tab(*tab)
+        }
+        UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
+        UserEvent::OpenFromOtherInstance(_)
+        | UserEvent::ExtTimeout(_)
+        | UserEvent::HistoryLoaded
+        | UserEvent::BookmarksLoaded
+        | UserEvent::Download(_)
+        | UserEvent::UpdateTimer
+        | UserEvent::Update(_) => Route::Profile,
+        #[cfg(feature = "selftest")]
+        UserEvent::Test(_) => Route::Keep,
+    }
 }
 
 #[derive(Debug)]
@@ -174,7 +233,23 @@ pub struct App {
     pub update: crate::update::State,
     /// Addresses from other starts, to drop a late duplicate.
     handovers: crate::instance::Repeats,
+    /// Windows asked for and not made yet (see `NewWindow`).
+    new_windows: Vec<NewWindow>,
     pub quit: bool,
+}
+
+/// A window to open. The event handler cannot make one (a tao window needs
+/// the event loop's target), so it is asked for here and `main` makes it
+/// right after the event.
+#[derive(Debug)]
+pub struct NewWindow {
+    /// A window of the last session: its tabs and its place. None for a new
+    /// window with one new tab, beside the window focused last.
+    pub saved: Option<crate::session::SavedWindow>,
+    /// A tab to move into the window, from the window that has it (the tab's
+    /// context menu's "Move to new window"; `App::move_tab`). Then the window
+    /// has that tab alone, and no new one.
+    pub tab: Option<TabId>,
 }
 
 /// Palette background, so nothing flashes white in dark mode before first paint.
@@ -189,8 +264,19 @@ impl App {
     pub fn new(window: Window, proxy: Proxy) -> wry::Result<Self> {
         let mut context = WebContext::new(crate::store::data_dir());
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
-        let build =
-            |context: &mut WebContext| ui::build(&window, context, &proxy, ui_rect(size), background(window.theme()));
+        // The first strip makes the environment every other webview shares.
+        let build = |context: &mut WebContext| {
+            ui::build(
+                &window,
+                context,
+                #[cfg(windows)]
+                None,
+                &proxy,
+                WinId::FIRST,
+                ui_rect(size),
+                background(window.theme()),
+            )
+        };
         // Right after a previous instance exits, its WebView2 browser
         // processes may still hold the profile for a moment (ERROR_BUSY).
         // Retry briefly instead of failing to start.
@@ -213,8 +299,8 @@ impl App {
         crate::settings::give_appearance(&ui);
         #[cfg(windows)]
         {
-            native::attach_accelerators(&ui, &proxy)?;
-            native::attach_process_failed(&ui, None, &proxy)?;
+            native::attach_accelerators(&ui, Origin::Win(WinId::FIRST), &proxy)?;
+            native::attach_process_failed(&ui, Origin::Win(WinId::FIRST), &proxy)?;
         }
         Ok(Self {
             #[cfg(windows)]
@@ -228,6 +314,7 @@ impl App {
             proxy,
             context,
             handovers: crate::instance::Repeats::default(),
+            new_windows: Vec::new(),
             persist: Default::default(),
             history: Default::default(),
             bookmarks: Default::default(),
@@ -242,11 +329,8 @@ impl App {
         })
     }
 
-    /// The window the event being handled belongs to (the only one for now).
-    /// The choice is sticky: only a window event selects (`select_window`), so
-    /// a `UserEvent` runs against the window last selected. Stage 2 must route
-    /// each `UserEvent` by a `WinId` the event carries before a second window
-    /// exists.
+    /// The window the event being handled belongs to: `handle` picks it
+    /// first (`route`), and it stays the one until another event picks.
     pub fn win(&self) -> &Win {
         self.wins.current()
     }
@@ -255,12 +339,247 @@ impl App {
         self.wins.current_mut()
     }
 
+    /// The id of `win()`, for a closure that will send an event back for
+    /// this window (a webview's handler, a worker's answer).
+    pub fn win_id(&self) -> WinId {
+        self.wins.current_id()
+    }
+
     /// Makes the window tao says an event is for the one `win()` means. False,
     /// and nothing changes, if it is not one of ours (it closed meanwhile): the
     /// event is dropped, as an unknown tab id is.
     pub fn select_window(&mut self, id: tao::window::WindowId) -> bool {
         let Some(found) = self.wins.find(|w| w.window.id() == id) else { return false };
         self.wins.select(found)
+    }
+
+    /// The window tab `id` is in, if the tab is still there.
+    pub fn window_of_tab(&self, id: TabId) -> Option<WinId> {
+        self.wins.find(|w| w.tabs.get(id).is_some())
+    }
+
+    /// Runs `f` once with each window as `win()`, then makes the window that
+    /// was current current again. For what the profile changes and every
+    /// window shows (the update dot, the downloads button, the theme). `f`
+    /// must not close a window.
+    pub fn each_window(&mut self, mut f: impl FnMut(&mut App)) {
+        let keep = self.wins.current_id();
+        for id in self.wins.ids() {
+            if self.wins.select(id) {
+                f(self);
+            }
+        }
+        self.wins.select(keep);
+    }
+
+    /// Makes the window `event` is for the current one. False: the window or
+    /// tab is gone, and the event is dropped.
+    fn select_for(&mut self, event: &UserEvent) -> bool {
+        match route(event) {
+            Route::Win(id) => self.wins.select(id),
+            Route::Tab(tab) => self.window_of_tab(tab).is_some_and(|id| self.wins.select(id)),
+            Route::Profile => self.wins.select(self.wins.focused()),
+            Route::Store => {
+                let home = self.webstore.job_tab().and_then(|t| self.window_of_tab(t));
+                self.wins.select(home.unwrap_or_else(|| self.wins.focused()))
+            }
+            #[cfg(feature = "selftest")]
+            Route::Keep => true,
+        }
+    }
+
+    /// Whether one more window may be asked for: fewer than `MAX_WINDOWS`,
+    /// counting those asked for already.
+    pub fn can_open_window(&self) -> bool {
+        self.wins.len() + self.new_windows.len() < MAX_WINDOWS
+    }
+
+    /// Asks for a new window, to be made after this event (see `NewWindow`).
+    /// False when there are as many as `MAX_WINDOWS`, counting those asked
+    /// for.
+    pub fn request_window(&mut self, new: NewWindow) -> bool {
+        if !self.can_open_window() {
+            return false;
+        }
+        self.new_windows.push(new);
+        true
+    }
+
+    /// The next window asked for, to make.
+    pub fn take_new_window(&mut self) -> Option<NewWindow> {
+        (!self.new_windows.is_empty()).then(|| self.new_windows.remove(0))
+    }
+
+    /// Adds the window `window` (made by `main`) with its strip, and makes it
+    /// the current one. It has no tab yet. Its strip shares the first one's
+    /// WebView2 environment.
+    pub fn add_window(&mut self, window: Window, placement: crate::session::WindowState) -> wry::Result<WinId> {
+        let id = self.wins.next_id();
+        let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        let ui = ui::build(
+            &window,
+            &mut self.context,
+            #[cfg(windows)]
+            Some(&self.environment),
+            &self.proxy,
+            id,
+            ui_rect(size),
+            background(window.theme()),
+        )?;
+        crate::settings::give_appearance(&ui);
+        #[cfg(windows)]
+        {
+            native::attach_accelerators(&ui, Origin::Win(id), &self.proxy)?;
+            native::attach_process_failed(&ui, Origin::Win(id), &self.proxy)?;
+        }
+        let mut win = Win::new(window, ui);
+        win.placement = placement;
+        if !self.wins.add(id, win) {
+            return Err(wry::Error::Io(std::io::Error::other("too many windows")));
+        }
+        self.wins.select(id);
+        Ok(id)
+    }
+
+    /// Closes window `id` and only it; the last window closing quits. Its
+    /// tabs go onto the closed-tabs stack (Ctrl+Shift+T reopens them in the
+    /// window it is pressed in), and it is not part of the next session
+    /// save. The window being worked on stays so, unless it is the one closed:
+    /// then it is the window focused last.
+    pub fn close_window(&mut self, id: WinId) {
+        if self.wins.len() <= 1 {
+            // The last window ends the program; its tabs stay saved.
+            if self.wins.get(id).is_some() {
+                self.quit = true;
+            }
+            return;
+        }
+        let was = self.wins.current_id();
+        if !self.wins.select(id) {
+            return;
+        }
+        // What hangs from the window ends first (a question in the overlay
+        // is answered "no", a popup closes), while the window can still say.
+        crate::overlay::close(self);
+        crate::popup::close(self, false);
+        let tabs: Vec<TabId> = self.win().tabs.ids().collect();
+        for &tab in &tabs {
+            self.closed.remember(&self.wins.current().tabs, tab);
+            crate::privacy::forget(tab);
+            native::forget_gpc(tab);
+            page_tools::forget_tab(tab);
+        }
+        page_tools::forget_window(id);
+        crate::bookmarks::on_window_closed(self, id);
+        // The webviews go before their window (`Win`'s field order).
+        drop(self.wins.remove(id));
+        // Closing another window leaves the one being worked on as it was.
+        if was != id {
+            self.wins.select(was);
+        }
+        self.persist.changed();
+    }
+
+    /// Moves tab `tab` from the window that has it into window `to`, and
+    /// makes it the tab shown there, with its page as it was: the webview
+    /// goes to the new window without a reload (`native::reparent`), and the
+    /// tab keeps its id, so its events, downloads, prompts and fullscreen
+    /// follow it (they are found by that id, `window_of_tab`). Pinned stays
+    /// pinned. False, and nothing changes, for a tab that is not anywhere, a
+    /// window that is not there, or a tab that is its window's only one (the
+    /// window would be left with nothing). The order is the design note's
+    /// ("Moving tabs between windows"). If Windows refuses to reparent the
+    /// webview, the tab is reopened at its address in `to` instead
+    /// (`reopen_in`), which loses its page state.
+    pub fn move_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let Some(from) = self.window_of_tab(tab) else { return false };
+        if from == to || self.wins.get(to).is_none() || self.wins.get(from).is_none_or(|w| w.tabs.len() <= 1) {
+            return false;
+        }
+        // 1. What hangs from the tab in its window ends first.
+        self.wins.select(from);
+        if self.win().fullscreen.page == Some(tab) {
+            page_tools::on_switch(self, None);
+        }
+        crate::overlay::close(self);
+        crate::popup::close(self, false);
+        // The webview moves first: if it cannot, nothing has changed yet.
+        if let (Some(view), Some(target)) = (self.view(tab), self.wins.get(to))
+            && let Err(e) = native::reparent(view, &target.window)
+        {
+            log!("tab {tab} cannot move its page to another window ({e}); reopening it there");
+            return self.reopen_in(tab, to);
+        }
+        // 2. Out of the first window, whole, and its shown tab fixed.
+        let Some(entry) = self.win_mut().tabs.take(tab) else { return false };
+        let view = self.win().views.iter().position(|(v, _)| *v == tab).map(|i| self.win_mut().views.remove(i).1);
+        if self.win().shown == Some(tab) {
+            self.win_mut().shown = None;
+        }
+        self.win_mut().to_hide.retain(|id| *id != tab);
+        self.sync_visibility();
+        self.win_mut().focus_pending = true;
+        self.win_mut().dirty = true;
+        // 3. Into the other, under the same id, and shown there.
+        self.wins.select(to);
+        if !self.win_mut().tabs.adopt(entry) {
+            return false;
+        }
+        if let Some(view) = view {
+            self.win_mut().views.push((tab, view));
+        }
+        page_tools::tab_in_window(tab, to);
+        self.sync_visibility();
+        self.win_mut().focus_pending = true;
+        self.win_mut().dirty = true;
+        self.persist.changed();
+        true
+    }
+
+    /// `move_tab` when the webview cannot be reparented: a new tab at the
+    /// same address, pinned state, zoom and mute in `to`, and then the old one
+    /// closed (not remembered: it did not go away). The new tab comes first,
+    /// so a tab that cannot be made leaves the old one where it was. The page
+    /// starts again, so what was in it (scroll position, typed text, Back and
+    /// Forward, playing media) is lost, and the tab has a new id. Its first
+    /// load is not a new visit to the history: the user visited it before.
+    fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
+        let from = self.wins.current_id();
+        let Some((url, pinned, zoom, muted)) =
+            self.win().tabs.get(tab).map(|t| (t.url.clone(), t.pinned(), t.zoom, t.muted))
+        else {
+            return false;
+        };
+        self.wins.select(to);
+        let id = match self.open_tab(&url, Placement::End, true) {
+            Ok(id) => id,
+            Err(e) => {
+                log!("tab {tab} stays in its window: no new tab in the other ({e})");
+                self.wins.select(from);
+                return false;
+            }
+        };
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.user_nav_next = false;
+        }
+        if pinned {
+            self.win_mut().tabs.set_pinned(id, true);
+        }
+        if zoom != 100 {
+            page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
+        }
+        if muted
+            && self.view(id).is_some_and(|v| native::set_muted(v, true))
+            && let Some(t) = self.win_mut().tabs.get_mut(id)
+        {
+            t.muted = true;
+        }
+        // Only now does the old tab go.
+        self.wins.select(from);
+        self.close_tab(tab, false);
+        self.wins.select(to);
+        self.persist.changed();
+        true
     }
 
     fn size(&self) -> LogicalSize<f64> {
@@ -276,9 +595,12 @@ impl App {
     }
 
     /// A webview of the content profile (the tabs' one; the UI has its own,
-    /// `ui::UI_PROFILE`), for profile-wide calls: the active tab's, else any.
+    /// `ui::UI_PROFILE`), for profile-wide calls: the current window's active
+    /// tab, else any tab of it, else any tab of any window.
     pub fn content_view(&self) -> Option<&WebView> {
-        self.active_view().or_else(|| self.win().views.first().map(|(_, v)| v))
+        self.active_view()
+            .or_else(|| self.win().views.first().map(|(_, v)| v))
+            .or_else(|| self.wins.iter().find_map(|(_, w)| w.views.first().map(|(_, v)| v)))
     }
 
     pub fn proxy(&self) -> &Proxy {
@@ -294,6 +616,7 @@ impl App {
     /// list. No webview, not active.
     pub fn add_tab(&mut self, url: &str, placement: Placement) -> TabId {
         let id = self.tab_ids.next();
+        page_tools::tab_in_window(id, self.wins.current_id());
         self.win_mut().tabs.insert(id, url, placement)
     }
 
@@ -385,7 +708,7 @@ impl App {
                 // before the first page loads.
                 crate::settings::give_appearance(view);
                 native::attach_content_events(view, id, &self.proxy)?;
-                native::attach_accelerators(view, &self.proxy)?;
+                native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
                 native::attach_downloads(view, &self.proxy)?;
                 let _ = native::apply_content_settings(view, self.settings.value.autofill);
                 // Global Privacy Control: a tab without it still works.
@@ -427,8 +750,9 @@ impl App {
         if remember {
             self.closed.remember(&self.wins.current().tabs, id);
         }
-        if self.win().tabs.len() == 1 && self.win().tabs.get(id).is_some() {
-            // Closing the last tab quits: the next start brings that tab back.
+        if self.wins.len() == 1 && self.win().tabs.len() == 1 && self.win().tabs.get(id).is_some() {
+            // Closing the last tab of the last window quits: the next start
+            // brings that tab back.
             crate::session::save(self);
         }
         if !self.win_mut().tabs.close(id) {
@@ -436,6 +760,7 @@ impl App {
         }
         crate::privacy::forget(id);
         native::forget_gpc(id);
+        page_tools::forget_tab(id);
         if let Some(i) = self.win().views.iter().position(|(v, _)| *v == id) {
             // Hide first so the removal never flashes; drop destroys the webview.
             let (_, view) = self.win_mut().views.remove(i);
@@ -446,7 +771,9 @@ impl App {
             self.win_mut().shown = None;
         }
         if self.win().tabs.is_empty() {
-            self.quit = true;
+            // The window's last tab: the window closes, and with the last
+            // window the program quits.
+            self.close_window(self.wins.current_id());
             return;
         }
         self.sync_visibility();
@@ -567,11 +894,46 @@ impl App {
         self.win_mut().dirty = true;
     }
 
+    /// Every strip has something new to show (the Web Store's progress).
+    pub fn mark_all_dirty(&mut self) {
+        for (_, w) in self.wins.iter_mut() {
+            w.dirty = true;
+        }
+    }
+
     /// End of an event-loop pass. A tab switch has already put the new view
     /// on screen; the slower follow-up work happens here, in order of
     /// visibility: push state to the UI, move keyboard focus, then hide the
     /// previously shown view(s).
     pub fn flush(&mut self) {
+        // Each window's own part, then what is the profile's.
+        let keep = self.wins.current_id();
+        for id in self.wins.ids() {
+            if self.wins.select(id) {
+                self.flush_window();
+            }
+        }
+        self.wins.select(keep);
+        crate::session::save_if_due(self);
+        self.history.flush_if_due(std::time::Instant::now());
+        crate::downloads::tick(self);
+        // However the load got merged (`HistoryLoaded`, or a flush that
+        // polled first), a list or suggestions shown meanwhile lacked the file.
+        let history_merged = self.history.take_merged();
+        let bookmarks_merged = self.bookmarks.poll();
+        if history_merged {
+            self.each_window(crate::overlay::refresh);
+        }
+        // The new tab pages shown meanwhile lacked them too.
+        if history_merged || bookmarks_merged {
+            crate::newtab::refresh(self);
+        }
+        // (The star the same way: `bookmarks::sync_star` takes the file.)
+        self.each_window(crate::bookmarks::sync_star);
+    }
+
+    /// `flush` for the current window.
+    fn flush_window(&mut self) {
         if self.win().dirty {
             self.update_title();
             // Whatever the strip shows may be session state; identical
@@ -595,21 +957,6 @@ impl App {
             self.focus_after_switch();
         }
         self.hide_stale();
-        crate::session::save_if_due(self);
-        self.history.flush_if_due(std::time::Instant::now());
-        crate::downloads::tick(self);
-        // However the load got merged (`HistoryLoaded`, or a flush that
-        // polled first), a list or suggestions shown meanwhile lacked the file.
-        let history_merged = self.history.take_merged();
-        if history_merged {
-            crate::overlay::refresh(self);
-        }
-        let bookmarks_merged = self.bookmarks.poll();
-        crate::bookmarks::sync_star(self);
-        // The new tab pages shown meanwhile lacked them too.
-        if history_merged || bookmarks_merged {
-            crate::newtab::refresh(self);
-        }
     }
 
     /// Window caption (taskbar, Alt+Tab) follows the active tab.
@@ -637,8 +984,8 @@ impl App {
         self.win().ui.reload()
     }
 
-    fn on_process_failed(&mut self, tab: Option<TabId>, failure: Failure) {
-        match (failure, tab) {
+    fn on_process_failed(&mut self, origin: Origin, failure: Failure) {
+        match (failure, origin) {
             // Every webview reports it; the first report decides.
             (Failure::Browser, _) => {
                 if self.fatal.is_none() && !self.quit {
@@ -647,11 +994,17 @@ impl App {
                 }
                 self.quit = true;
             }
-            // The UI has no state of its own: reload it; it sends `ready`
-            // again and gets the current state re-rendered. Unless it keeps
-            // failing: then the app gives up instead of reloading forever.
-            (_, None) => {
+            // A window's UI has no state of its own: reload it; it sends
+            // `ready` again and gets the current state re-rendered. Unless it
+            // keeps failing: then that window is given up, or the whole app
+            // when it is the last one, instead of reloading forever.
+            (_, Origin::Win(win)) => {
                 if ui_failed_too_often(&mut self.win_mut().ui_failures, std::time::Instant::now()) {
+                    if self.wins.len() > 1 {
+                        log!("the strip of window {win} keeps failing: the window is closed");
+                        self.close_window(win);
+                        return;
+                    }
                     if self.fatal.is_none() && !self.quit {
                         // The UI renderer keeps dying or hanging, so reloading it is futile.
                         self.fatal = Some(i18n::t("fatal.ui-failed"));
@@ -665,7 +1018,7 @@ impl App {
             // off, and a dead renderer cannot be given Taser's); the
             // indicator offers the reload. The tab stays, but must not keep
             // spinning, nor keep the screen.
-            (_, Some(id)) => {
+            (_, Origin::Tab(id)) => {
                 if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.loading = false;
                     self.win_mut().dirty = true;
@@ -676,10 +1029,16 @@ impl App {
         }
     }
 
+    /// Runs an event: for the window it belongs to (`route`), which `win()`
+    /// is while it runs. An event for a window or tab that is gone is
+    /// dropped.
     pub fn handle(&mut self, event: UserEvent) {
+        if !self.select_for(&event) {
+            return;
+        }
         match event {
-            UserEvent::Ui(cmd) => self.on_ui(cmd),
-            UserEvent::Shortcut(sc) => self.on_shortcut(sc),
+            UserEvent::Ui(_, cmd) => self.on_ui(cmd),
+            UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::OpenTab { opener, url, background } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
@@ -690,8 +1049,8 @@ impl App {
                     }
                 }
             }
-            UserEvent::ProcessFailed { tab, failure } => self.on_process_failed(tab, failure),
-            UserEvent::NoticeTimeout(generation) => page_tools::on_notice_timeout(self, generation),
+            UserEvent::ProcessFailed { origin, failure } => self.on_process_failed(origin, failure),
+            UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
@@ -703,6 +1062,7 @@ impl App {
                 crate::ext_ui::on_changed(self);
             }
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),
+            UserEvent::ExtTimeout(op) => crate::ext_ui::on_command(self, crate::ext_ui::ExtCmd::Timeout(op)),
             UserEvent::OpenFromOtherInstance(url) => {
                 if let Some(url) = url
                     && crate::url::is_tab_url(&url)
@@ -789,7 +1149,7 @@ impl App {
                 self.win().window.set_maximized(!self.win().window.is_maximized());
                 self.win_mut().dirty = true;
             }
-            UiCommand::CloseWindow => self.quit = true,
+            UiCommand::CloseWindow => self.close_window(self.wins.current_id()),
             UiCommand::DragWindow => {
                 let _ = self.win().window.drag_window();
             }
@@ -833,6 +1193,9 @@ impl App {
     pub(crate) fn on_shortcut(&mut self, sc: Shortcut) {
         match sc {
             Shortcut::NewTab => self.new_blank_tab(),
+            Shortcut::NewWindow => self.new_window(),
+            // The quit path saves every window (`session::save_at_exit`).
+            Shortcut::Quit => self.quit = true,
             Shortcut::CloseTab => {
                 if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);
@@ -977,6 +1340,14 @@ impl App {
         }
         if self.open_tab(url::BLANK, Placement::End, true).is_ok() {
             self.focus_address();
+        }
+    }
+
+    /// Ctrl+N, the menu's "New window": a window with one new tab, made after
+    /// this event (`main`).
+    fn new_window(&mut self) {
+        if !self.request_window(NewWindow { saved: None, tab: None }) {
+            log!("no new window: {MAX_WINDOWS} are open");
         }
     }
 

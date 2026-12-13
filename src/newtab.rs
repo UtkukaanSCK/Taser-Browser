@@ -188,16 +188,19 @@ pub fn fill(app: &App, id: TabId) {
     }
 }
 
-/// Brings every blank tab's page up to date (the history or bookmarks
-/// finished loading, the search engine changed).
+/// Brings every blank tab's page, in every window, up to date (the history
+/// or bookmarks finished loading, the search engine changed).
 pub fn refresh(app: &App) {
     let mut js = None;
-    for id in app.win().tabs.ids() {
-        if !is_blank(app, id) {
-            continue;
-        }
-        if let Some(view) = app.view(id) {
-            let _ = view.evaluate_script(js.get_or_insert_with(|| app_script(app)));
+    for (_, w) in app.wins.iter() {
+        for id in w.tabs.ids() {
+            let blank = w.tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK);
+            if !blank {
+                continue;
+            }
+            if let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) {
+                let _ = view.evaluate_script(js.get_or_insert_with(|| app_script(app)));
+            }
         }
     }
 }

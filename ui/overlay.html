@@ -83,7 +83,7 @@
   </footer>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 356, or 388 with
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 420, or 452 with
      the update row): 32px rows, a 36px zoom row, two separators. The zoom row
      is one stop for ↑/↓: ←/→ zoom, Enter resets; the − and + buttons are for
      the mouse. The update row is first and there only while Rust knows of a
@@ -91,6 +91,7 @@
 <section id="menu" role="menu" aria-label="{{menu.title}}" class="h-full overflow-y-auto py-1" hidden>
   <button id="m-update" type="button" role="menuitem" data-item="update" data-stop class="mi font-semibold" hidden></button>
   <button type="button" role="menuitem" data-item="new-tab" data-stop class="mi">{{menu.new-tab}}<kbd>Ctrl+T</kbd></button>
+  <button type="button" role="menuitem" data-item="new-window" data-stop class="mi">{{menu.new-window}}<kbd>Ctrl+N</kbd></button>
   <button id="m-pin" type="button" role="menuitem" data-item="pin-tab" data-stop class="mi">{{menu.pin}}</button>
   <button type="button" role="menuitem" data-item="find" data-stop class="mi">{{menu.find}}<kbd>Ctrl+F</kbd></button>
   <div role="group" aria-label="{{menu.zoom}}" class="my-1 flex h-9 items-center gap-1 border-y border-line px-3">
@@ -105,12 +106,16 @@
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">{{menu.downloads}}<kbd>Ctrl+J</kbd></button>
   <button type="button" role="menuitem" data-item="settings" data-stop class="mi">{{menu.settings}}</button>
   <button type="button" role="menuitem" data-item="extensions" data-stop class="mi">{{menu.extensions}}</button>
+  <button type="button" role="menuitem" data-item="exit" data-stop class="mi">{{menu.exit}}<kbd>Ctrl+Shift+Q</kbd></button>
 </section>
 
 <!-- A tab's context menu (menu.js, src/strip.rs). Sized in strip.rs: 232px
-     wide, 32px rows; a pinned tab has no close item (it is unpinned first). -->
+     wide, 32px rows; a pinned tab has no close item (it is unpinned first),
+     and a window's only tab has no move item. -->
 <section id="tab-menu" role="menu" aria-label="{{menu.tab}}" class="h-full overflow-y-auto py-1" hidden>
   <button id="t-pin" type="button" role="menuitem" class="mi">{{menu.pin}}</button>
+  <button id="t-mute" type="button" role="menuitem" class="mi">{{strip.tab-mute}}</button>
+  <button id="t-window" type="button" role="menuitem" class="mi">{{menu.tab-move-window}}</button>
   <button id="t-close" type="button" role="menuitem" class="mi">{{menu.tab-close}}<kbd>Ctrl+W</kbd></button>
 </section>
 

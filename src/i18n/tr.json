@@ -134,6 +134,7 @@
 
   "menu.title": "Ana menü",
   "menu.new-tab": "Yeni sekme",
+  "menu.new-window": "Yeni pencere",
   "menu.pin": "Sekmeyi sabitle",
   "menu.unpin": "Sekmenin sabitlemesini kaldır",
   "menu.find": "Sayfada bul",
@@ -150,9 +151,11 @@
   "menu.downloads": "İndirilenler",
   "menu.settings": "Ayarlar",
   "menu.extensions": "Uzantılar",
+  "menu.exit": "Çıkış",
   "menu.update": "Taser {version} sürümüne güncelle",
   "menu.tab": "Sekme",
   "menu.tab-close": "Sekmeyi kapat",
+  "menu.tab-move-window": "Yeni pencereye taşı",
 
   "settings.title": "Ayarlar",
   "settings.engine": "Arama motoru",

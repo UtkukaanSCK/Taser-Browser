@@ -166,6 +166,14 @@ const ui = {
     focusTab(id) {
       ui.focusTab(id);
     },
+    /** An overlay page opened from one of the strip's buttons closed with Esc: the
+     *  keyboard goes back to that button. `which` is one of three names Rust
+     *  sends; anything else does nothing. */
+    focusButton(which) {
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info" }[which];
+      const el = id ? document.getElementById(id) : null;
+      if (el && !el.hidden) el.focus();
+    },
     focusAddress() {
       editing = true;
       addr.focus();

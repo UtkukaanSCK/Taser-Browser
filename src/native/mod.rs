@@ -34,7 +34,7 @@
 #![deny(clippy::undocumented_unsafe_blocks, clippy::missing_safety_doc, clippy::unnecessary_safety_comment)]
 
 use crate::app::UserEvent;
-use crate::tabs::TabId;
+use crate::win::Origin;
 use tao::event_loop::EventLoopProxy;
 use wry::WebView;
 
@@ -105,7 +105,7 @@ mod imp {
 
     /// Browser shortcuts, read from the native key event before the page sees
     /// it. Pages cannot synthesize these and the channel carries no data.
-    pub fn attach_accelerators(view: &WebView, proxy: &Proxy) -> windows::core::Result<()> {
+    pub fn attach_accelerators(view: &WebView, origin: Origin, proxy: &Proxy) -> windows::core::Result<()> {
         let controller = view.controller();
         let mut token = 0i64;
         let p = proxy.clone();
@@ -132,13 +132,13 @@ mod imp {
                         shift: down(VK_SHIFT.0),
                         alt: status.IsMenuKeyDown.as_bool() || down(VK_MENU.0),
                     };
-                    let esc_exits = crate::page_tools::esc_exits_fullscreen();
+                    let esc_exits = crate::page_tools::esc_exits_fullscreen(origin);
                     if let Some(sc) = Shortcut::from_key_in(key, mods, esc_exits) {
                         // Swallow it either way so the page / WebView defaults
                         // (e.g. its own Ctrl+R) never run twice.
                         args.SetHandled(true)?;
                         if !status.WasKeyDown.as_bool() || sc.repeats() {
-                            let _ = p.send_event(UserEvent::Shortcut(sc));
+                            let _ = p.send_event(UserEvent::Shortcut(origin, sc));
                         }
                     }
                     Ok(())
@@ -149,8 +149,9 @@ mod imp {
         Ok(())
     }
 
-    /// Reports WebView2 process failures. `tab` is `None` for the UI webview.
-    pub fn attach_process_failed(view: &WebView, tab: Option<TabId>, proxy: &Proxy) -> windows::core::Result<()> {
+    /// Reports WebView2 process failures of a tab's webview, or of a
+    /// window's strip or overlay (`origin`).
+    pub fn attach_process_failed(view: &WebView, origin: Origin, proxy: &Proxy) -> windows::core::Result<()> {
         let mut token = 0i64;
         let p = proxy.clone();
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
@@ -169,7 +170,7 @@ mod imp {
                         // only a subframe is affected.
                         _ => return Ok(()),
                     };
-                    let _ = p.send_event(UserEvent::ProcessFailed { tab, failure });
+                    let _ = p.send_event(UserEvent::ProcessFailed { origin, failure });
                     Ok(())
                 })),
                 &mut token,
@@ -184,6 +185,16 @@ mod imp {
         unsafe {
             let _ = view.webview().Stop();
         }
+    }
+
+    /// Moves the webview into `window`, without reloading its page: wry's
+    /// `reparent` takes the webview's host window to the new parent, and the
+    /// controller (its events, its page) stays as it is. The caller gives it
+    /// bounds in the new window.
+    pub fn reparent(view: &WebView, window: &tao::window::Window) -> wry::Result<()> {
+        use tao::platform::windows::WindowExtWindows;
+        use wry::WebViewExtWindows;
+        WebViewExtWindows::reparent(view, window.hwnd())
     }
 
     /// Puts the webview's host window above its siblings, so it can be shown
@@ -536,16 +547,19 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn attach_accelerators(_: &WebView, _: &Proxy) -> Result<(), ()> {
+    pub fn attach_accelerators(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
-    pub fn attach_process_failed(_: &WebView, _: Option<TabId>, _: &Proxy) -> Result<(), ()> {
+    pub fn attach_process_failed(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn stop(view: &WebView) {
         let _ = view.evaluate_script("window.stop()");
     }
     pub fn raise(_: &WebView) {}
+    pub fn reparent(_: &WebView, _: &tao::window::Window) -> wry::Result<()> {
+        Ok(())
+    }
     pub fn profile_busy(_: &wry::Error) -> Option<ProfileBusy> {
         None
     }
