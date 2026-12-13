@@ -337,6 +337,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             },
             Event::MainEventsCleared => app.flush(),
             Event::LoopDestroyed => {
+                native::forget_all_downloads();
                 // However the run ended, the keys do not stay.
                 #[cfg(feature = "selftest")]
                 testhosts::finish();

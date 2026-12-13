@@ -152,7 +152,7 @@ fn active_zoom(app: &App) -> u16 {
 /// other item, or the overlay would stay up empty.
 fn hands_over(item: Item, update_offered: bool) -> bool {
     match item {
-        Item::History | Item::Bookmarks | Item::Settings | Item::Extensions => true,
+        Item::History | Item::Bookmarks | Item::Settings | Item::Extensions | Item::Downloads => true,
         Item::Update => update_offered,
         Item::NewTab
         | Item::NewWindow
@@ -162,7 +162,6 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         | Item::ZoomIn
         | Item::ZoomReset
         | Item::Print
-        | Item::Downloads
         | Item::Exit => false,
     }
 }
@@ -213,10 +212,7 @@ pub fn pick(app: &mut App, item: Item) {
         }
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
-        Item::Downloads => {
-            app.focus_after_switch();
-            crate::downloads::toggle(app);
-        }
+        Item::Downloads => crate::downloads::open(app),
         Item::Settings => crate::settings::open(app),
         Item::Extensions => crate::ext_ui::open(app),
         Item::Exit => app.on_shortcut(Shortcut::Quit),
@@ -259,11 +255,10 @@ mod tests {
         assert!(hands_over(Item::Update, true));
         assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
-        for item in [Item::History, Item::Bookmarks, Item::Settings, Item::Extensions] {
+        for item in [Item::History, Item::Bookmarks, Item::Settings, Item::Extensions, Item::Downloads] {
             assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
         }
-        for item in [Item::NewTab, Item::NewWindow, Item::PinTab, Item::Find, Item::Print, Item::Downloads, Item::Exit]
-        {
+        for item in [Item::NewTab, Item::NewWindow, Item::PinTab, Item::Find, Item::Print, Item::Exit] {
             assert!(!hands_over(item, true), "{item:?}");
         }
     }
