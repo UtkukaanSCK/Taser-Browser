@@ -12852,7 +12852,15 @@ fn windows_step(app: &mut App, n: u32) {
         }
         439 => {
             let second = newest_window(app);
-            let total = tab_count(app, WinId::FIRST) + tab_count(app, second);
+            // The tabs a save keeps: pages, not blank tabs.
+            let total = app
+                .wins
+                .iter()
+                .flat_map(|(_, w)| {
+                    w.tabs.ids().filter_map(|t| w.tabs.get(t)).map(|t| t.url.clone()).collect::<Vec<_>>()
+                })
+                .filter(|u| u.starts_with("http"))
+                .count();
             app.wins.select(second);
             // As the menu page sends it.
             let cmd = UiCommand::parse("menu-pick:exit");
