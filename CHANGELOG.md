@@ -57,6 +57,14 @@ version's section into its GitHub release.
   failed. A paused download counts as not running (the downloads button
   stops saying "downloading" if it was the only one), resuming it counts it
   as running again, and cancelling it while it runs still counts as failed.
+- A download that WebView2 retried after a dropped connection, or that you
+  resumed after it failed, no longer keeps the downloads button saying
+  "downloading" for good. WebView2 starts a new operation for each retry
+  and for a resume of a failure; Taser counted each as one more running
+  download and only the last one ended. A download now counts once however
+  many operations it takes, and a failure that is resumed stops counting as
+  failed. A running download that reports nothing for 30 seconds is shown as
+  not running until bytes arrive again.
 - After a language change, the settings page that comes back no longer
   sometimes stays empty. The overlay said it was ready before all its
   scripts had run, so a page opened on a new overlay (as after a language

@@ -800,6 +800,9 @@ pub fn start(proxy: Proxy) {
     if reached_in_child("selftest") {
         return;
     }
+    if shots::wanted() {
+        return shots::start(proxy);
+    }
     // Zero of the log's `+s` prefix: the whole run, step 0's wait included.
     LOG_START.get_or_init(std::time::Instant::now);
     let _ = std::fs::create_dir_all(dir());
@@ -3298,6 +3301,9 @@ fn enter_at(items: &[(u32, u64)], k: usize) -> Option<(u32, &'static Suite)> {
 }
 
 pub fn step(app: &mut App, n: u32) {
+    if n >= shots::FIRST {
+        return shots::step(app, n);
+    }
     if n >= ENTER {
         // Not steps: no place among their numbers.
         if n == ENTER {
@@ -12513,5 +12519,164 @@ mod tests {
     #[test]
     fn the_update_answer_waits_out_the_answer_delay() {
         assert!(Duration::from_millis(DELAYS[317]) > crate::policy::ANSWER_DELAY);
+    }
+}
+
+/// The README's screenshots (`XB_SELFTEST_SHOTS=1`), taken by the self-test
+/// build so they show only its local test pages: never a live site, never a
+/// real profile. Not a test: it checks nothing, and it is outside `SUITES`
+/// and `EXPECTED_CHECKS`. It opens three tabs, the main menu over the new tab
+/// page, and captures each webview (strip, page, overlay) in light and then
+/// dark, with each one's place in the window, into the self-test folder.
+/// `docs/media/make_screenshots.ps1` puts the parts together.
+mod shots {
+    use super::{active_title, dir, log, send_ui, visible};
+    use crate::app::{App, UserEvent};
+    use crate::native::Proxy;
+    use crate::overlay::Mode;
+    use crate::settings::Appearance;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
+    use tao::dpi::LogicalSize;
+
+    /// Its step numbers, after every other number `step` knows.
+    pub const FIRST: u32 = 20_000;
+    /// The window (logical px).
+    const SIZE: LogicalSize<f64> = LogicalSize::new(1000.0, 640.0);
+    /// The wait before each step is first asked for (ms): time for what the
+    /// step before did to be drawn. After it, the step is asked for again
+    /// every `POLL` until what it needs is there (`ready`), for `GIVE_UP` at
+    /// most.
+    const WAITS: &[u64] = &[
+        2500, // 0 size the window, light, the first tab to example.com
+        0,    // 1 loaded: a new tab
+        500,  // 2 it goes to duckduckgo.com (a local page here)
+        0,    // 3 loaded: a new tab, left on the new tab page
+        1000, // 4 the main menu
+        1500, // 5 shown: capture, light
+        1000, // 6 dark, the menu left open (a repaint, nothing reloads)
+        2000, // 7 still shown: capture, dark
+        1500, // 8 quit
+    ];
+    const POLL: Duration = Duration::from_millis(250);
+    const GIVE_UP: Duration = Duration::from_secs(20);
+    /// The steps done so far.
+    static DONE: AtomicU32 = AtomicU32::new(0);
+
+    pub fn wanted() -> bool {
+        std::env::var_os("XB_SELFTEST_SHOTS").is_some_and(|v| v == "1")
+    }
+
+    pub fn start(proxy: Proxy) {
+        let _ = std::fs::create_dir_all(dir());
+        let _ = std::fs::remove_file(dir().join("selftest.log"));
+        // An earlier run's parts must not be put together with this one's.
+        for entry in std::fs::read_dir(dir()).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("shot-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        log("INFO screenshots only (XB_SELFTEST_SHOTS=1): no checks");
+        std::thread::spawn(move || {
+            let last = WAITS.len() as u32 - 1;
+            for (k, wait) in (0u32..).zip(WAITS) {
+                std::thread::sleep(Duration::from_millis(*wait));
+                let asked = Instant::now();
+                while DONE.load(Ordering::SeqCst) <= k {
+                    if asked.elapsed() > GIVE_UP {
+                        log(&format!("FAIL screenshot step {k} never became ready; quitting"));
+                        DONE.store(last, Ordering::SeqCst);
+                        let _ = proxy.send_event(UserEvent::Test(FIRST + last));
+                        return;
+                    }
+                    if proxy.send_event(UserEvent::Test(FIRST + k)).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(POLL);
+                }
+            }
+        });
+    }
+
+    /// What step `k` needs before it acts.
+    fn ready(app: &App, k: u32) -> bool {
+        let mode = app.win().overlay.mode;
+        match k {
+            1 => active_title(app) == "Example Domain",
+            3 => active_title(app) == "duckduckgo.com",
+            5 | 7 => mode == Mode::Menu && app.win().overlay.view().is_some_and(visible),
+            _ => true,
+        }
+    }
+
+    /// Light or dark at once, as the settings page would set it, but without
+    /// opening that page (it closes when the window is not in front, which on
+    /// a shared desktop it may not be) and without saving it.
+    fn look(app: &mut App, appearance: Appearance) {
+        app.settings.value.appearance = appearance;
+        crate::settings::apply_appearance(app);
+    }
+
+    pub fn step(app: &mut App, n: u32) {
+        let k = n - FIRST;
+        if DONE.load(Ordering::SeqCst) != k || !ready(app, k) {
+            return;
+        }
+        log(&format!("INFO screenshot step {k}"));
+        match k {
+            0 => {
+                app.win().window.set_inner_size(SIZE);
+                look(app, Appearance::Light);
+                send_ui(app, "navigate:example.com");
+            }
+            1 | 3 => send_ui(app, "new"),
+            2 => send_ui(app, "navigate:duckduckgo.com"),
+            4 => send_ui(app, "menu-toggle"),
+            5 => capture(app, "light"),
+            6 => look(app, Appearance::Dark),
+            7 => capture(app, "dark"),
+            _ => {
+                log("DONE screenshots");
+                app.quit = true;
+            }
+        }
+        DONE.store(k + 1, Ordering::SeqCst);
+    }
+
+    /// `shot-<theme>-<part>.png` for the strip, the page and the overlay
+    /// (when it shows), and `shot-<theme>.txt`: the window's size, then one
+    /// line per part, `<part> <x> <y> <width> <height> <file>`, in physical
+    /// pixels and in drawing order.
+    fn capture(app: &App, theme: &str) {
+        let win = app.win();
+        let scale = win.window.scale_factor();
+        let size = win.window.inner_size();
+        let mut lines = format!("window {} {} {scale}\n", size.width, size.height);
+        let mut parts = vec![("ui", &win.ui)];
+        parts.extend(app.active_view().map(|v| ("page", v)));
+        parts.extend(win.overlay.view().filter(|v| visible(v)).map(|v| ("overlay", v)));
+        // A part that cannot be taken is still listed, so the script finds
+        // its file missing and refuses to put the picture together.
+        for (part, view) in parts {
+            let file = format!("shot-{theme}-{part}.png");
+            let (x, y, w, h) = match view.bounds() {
+                Ok(rect) => {
+                    let at = rect.position.to_physical::<i32>(scale);
+                    let px = rect.size.to_physical::<u32>(scale);
+                    match crate::native::capture_png(view, &dir().join(&file)) {
+                        Ok(()) => {}
+                        Err(e) => log(&format!("FAIL screenshot part {part} ({theme}) skipped: capture: {e:?}")),
+                    }
+                    (at.x, at.y, px.width, px.height)
+                }
+                Err(e) => {
+                    log(&format!("FAIL screenshot part {part} ({theme}) skipped: no bounds: {e:?}"));
+                    (0, 0, 0, 0)
+                }
+            };
+            lines.push_str(&format!("{part} {x} {y} {w} {h} {file}\n"));
+        }
+        log(&format!("INFO shot-{theme}.txt:\n{lines}"));
+        let _ = std::fs::write(dir().join(format!("shot-{theme}.txt")), lines);
     }
 }
