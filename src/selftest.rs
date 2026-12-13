@@ -50,7 +50,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 const EXPECTED_CHECKS: u32 = 1007;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 495;
+const FINAL_STEP: u32 = 496;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -89,7 +89,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
-    Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 49 },
+    Suite { name: "private-window", first: 476, last: 496, needs_overlay: false, checks: 49 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -814,10 +814,11 @@ const DELAYS: &[u64] = &[
     600, // 489 check the page; the normal downloads page (gate: the private page is up)
     900, // 490 check the other page; close the private window; ask for a new one (gate: both pages are up)
     900, // 491 open the cookie page in it (gate: two windows, the new one ready)
-    900, // 492 check the history page has no clear button, the cookie is gone; the settings page (gate: the page is loaded, the history page is up)
-    600, // 493 check the settings page has no clear row (gate: the settings page is up)
-    900, // 494 close the private window; two tabs (gate: the answers are in)
-    900, // 495 close one tab; last tab close quits
+    600, // 492 check the cookie is gone; the history page (gate: the page is loaded)
+    900, // 493 check the history page has no clear button; the settings page (gate: the history list is drawn)
+    600, // 494 check the settings page has no clear row (gate: the settings page is up)
+    900, // 495 close the private window; two tabs (gate: the answers are in)
+    900, // 496 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11189,7 +11190,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        495 => {
+        496 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11202,7 +11203,7 @@ fn run(app: &mut App, n: u32) {
         }
         422..=448 => windows_step(app, n),
         449..=475 => download_list_step(app, n),
-        476..=494 => private_window_step(app, n),
+        476..=495 => private_window_step(app, n),
         _ => {}
     }
 }
@@ -14040,19 +14041,13 @@ fn private_gate(n: u32) -> Option<Gate> {
                 && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Downloads))
         }),
         491 => Gate::app(|app| answered() && app.wins.len() == 2 && private_ready(app)),
-        492 => Gate::app(|app| {
-            private_window(app)
-                .is_some_and(|p| page_is_in(app, p, "/read?priv-again", "cookie=") && overlay_of(app, p, Mode::History))
-        })
+        492 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/read?priv-again", "cookie="))),
         // The page has drawn the list (a window's first overlay page is shown
         // when it reports ready).
-        .and(Script {
-            view: private_overlay_view,
-            js: || PRIVATE_HISTORY_JS.to_string(),
-            ok: |r| r == "true",
-        }),
-        493 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Settings))),
-        494 => Gate::app(|_| answered()),
+        493 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::History)))
+            .and(Script { view: private_overlay_view, js: || PRIVATE_HISTORY_JS.to_string(), ok: |r| r == "true" }),
+        494 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Settings))),
+        495 => Gate::app(|_| answered()),
         _ => return None,
     })
 }
@@ -14472,21 +14467,9 @@ fn private_window_step(app: &mut App, n: u32) {
             let Some(p) = p else { return };
             crate::overlay::close(app);
             app.handle(UserEvent::Ui(p, UiCommand::Navigate(private_url("/read?priv-again"))));
-            // The history page of this window, to see what it offers.
-            app.wins.select(p);
-            crate::overlay::toggle_history(app);
         }
         492 => {
             let Some(p) = p else { return };
-            app.wins.select(p);
-            overlay_eval(
-                app,
-                "private-the-history-page-has-no-clear-browsing-data",
-                "document.getElementById('h-clear').hidden",
-                |r| {
-                    check("private-the-history-page-has-no-clear-browsing-data", r == "true", &r);
-                },
-            );
             let cookies = private_hits("/read?priv-again");
             check(
                 "private-a-new-private-window-starts-without-the-old-cookies",
@@ -14495,10 +14478,29 @@ fn private_window_step(app: &mut App, n: u32) {
                     && cookies.iter().all(|c| !c.contains("xbpriv")),
                 format!("{:?}, the server saw {cookies:?}", title_in(app, p)),
             );
+            // The history page of this window, to see what it offers. Only
+            // once the page has loaded: a page that starts loading closes the
+            // overlay (`PageEvent::Loading`), so asked for with the navigation
+            // it would never be drawn.
+            app.wins.select(p);
+            crate::overlay::toggle_history(app);
+        }
+        493 => {
+            let Some(p) = p else { return };
+            app.wins.select(p);
+            // The list is drawn (the button shows by default) and has no button.
+            overlay_eval(
+                app,
+                "private-the-history-page-has-no-clear-browsing-data",
+                &format!("{PRIVATE_HISTORY_JS} + ';' + document.getElementById('h-clear').hidden"),
+                |r| {
+                    check("private-the-history-page-has-no-clear-browsing-data", r == "true;true", &r);
+                },
+            );
             // The settings page next.
             crate::settings::open(app);
         }
-        493 => {
+        494 => {
             let Some(p) = p else { return };
             app.wins.select(p);
             overlay_eval(
@@ -14510,7 +14512,7 @@ fn private_window_step(app: &mut App, n: u32) {
                 },
             );
         }
-        494 => {
+        495 => {
             let Some(p) = p else { return };
             app.wins.select(p);
             crate::overlay::close(app);
