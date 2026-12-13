@@ -20,6 +20,11 @@ Windows), built with `wry` + `tao` only.**
 public one. Taser runs on Windows only, and `taser-setup.exe` is not
 code-signed, so Windows SmartScreen may warn before it runs.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/screenshot-dark.png">
+  <img alt="Taser's window with three tabs (Example Domain, duckduckgo.com and the active New tab), the new tab page with its search box and most visited sites, and the main menu open at the right" src="docs/media/screenshot-light.png" width="100%">
+</picture>
+
 ## Highlights
 
 <table>

@@ -627,7 +627,7 @@ fn apply_tracking(app: &mut App) -> bool {
 /// profile (the tabs, their extensions and popups) take the appearance at
 /// once; webviews made later are made with it (`appearance`). Changing it
 /// only repaints: nothing reloads. False if WebView2 refused it.
-fn apply_appearance(app: &mut App) -> bool {
+pub(crate) fn apply_appearance(app: &mut App) -> bool {
     let a = app.settings.value.appearance;
     set_appearance(a);
     let mut ok = true;
