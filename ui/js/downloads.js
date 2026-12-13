@@ -36,6 +36,7 @@
     failed: (n) => xbT("downloads.say.failed", { name: n }),
     "open-failed": (n) => xbT("downloads.say.open-failed", { name: n }),
     "folder-failed": (n) => xbT("downloads.say.folder-failed", { name: n }),
+    "retry-failed": (n) => xbT("downloads.say.retry-failed", { name: n }),
   };
   // The buttons a row may have, in the order they are drawn: the flag Rust sets,
   // the command it sends, and the text.

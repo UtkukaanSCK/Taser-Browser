@@ -141,6 +141,7 @@
   "downloads.say.failed": "{name} indirilemedi.",
   "downloads.say.open-failed": "{name} açılamadı.",
   "downloads.say.folder-failed": "{name} klasörde gösterilemedi.",
+  "downloads.say.retry-failed": "{name} yeniden denenemedi.",
 
   "bookmarks.title": "Yer imleri",
   "bookmarks.name": "Yer imi adı",

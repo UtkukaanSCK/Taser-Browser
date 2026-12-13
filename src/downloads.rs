@@ -35,9 +35,6 @@ const MAX_ROWS: usize = 100;
 /// still on its way (`park`). One more, and the oldest goes: its rows show as
 /// not followed.
 pub const MAX_PARKED: usize = 4;
-/// Whether a parked webview goes to a blank page, to free the page it was on:
-/// the download must survive that (checked by the self-test, step 456).
-const FREE_PARKED_PAGE: bool = true;
 /// The longest address kept to tell downloads apart (bytes). A longer one is
 /// cut, so two addresses that agree up to here count as the same.
 const MAX_URI: usize = 2048;
@@ -119,6 +116,8 @@ struct Slot {
     op: u64,
     view: u64,
     uri: String,
+    /// The address was longer than `MAX_URI` and is cut.
+    cut_short: bool,
     standing: Standing,
     /// When the operation last reported anything (a start, bytes, a pause, a
     /// resume).
@@ -214,7 +213,35 @@ pub struct Downloads {
     held_seen: usize,
     /// The tabs whose webviews are parked, oldest first (the webviews are in
     /// their windows' `Win::parked`).
-    parked: Vec<crate::tabs::TabId>,
+    parked: ParkedOrder,
+}
+
+/// The tabs whose webviews are parked, oldest first (the webviews are in their
+/// windows' `Win::parked`). Pure, so the cap and the order can be tested.
+#[derive(Debug, Default)]
+struct ParkedOrder(Vec<crate::tabs::TabId>);
+
+impl ParkedOrder {
+    /// Parks `tab` as the newest. Returns the tabs that must go to stay within
+    /// `cap`, oldest first.
+    fn add(&mut self, tab: crate::tabs::TabId, cap: usize) -> Vec<crate::tabs::TabId> {
+        self.0.retain(|t| *t != tab);
+        self.0.push(tab);
+        let over = self.0.len().saturating_sub(cap);
+        self.0.drain(..over).collect()
+    }
+
+    /// `tab` is no longer parked. False if it was not.
+    fn remove(&mut self, tab: crate::tabs::TabId) -> bool {
+        let before = self.0.len();
+        self.0.retain(|t| *t != tab);
+        self.0.len() != before
+    }
+
+    /// The parked tabs that nothing keeps (`kept` says no), oldest first.
+    fn unkept(&self, kept: impl Fn(crate::tabs::TabId) -> bool) -> Vec<crate::tabs::TabId> {
+        self.0.iter().copied().filter(|t| !kept(*t)).collect()
+    }
 }
 
 /// What a start belongs to.
@@ -234,7 +261,10 @@ enum Join {
 impl Downloads {
     pub fn apply(&mut self, ev: Event, now: Instant) {
         match ev {
-            Event::Started { op, view, uri, continues } => self.start(op, view, cut(uri), continues, now),
+            Event::Started { op, view, uri, continues } => {
+                let cut_short = uri.len() > MAX_URI;
+                self.start(op, view, cut(uri), cut_short, continues, now);
+            }
             Event::Progress { op } => {
                 // Bytes say something only of a running download: a paused or
                 // stopped one stays so (a stopped one's `last` is when it
@@ -314,7 +344,9 @@ impl Downloads {
     fn add_row(&mut self, slot: &Slot, now: Instant) -> u64 {
         self.next_row += 1;
         let id = self.next_row;
-        self.rows.push(Row::new(id, slot.view, slot.uri.clone(), slot.op, now));
+        let mut row = Row::new(id, slot.view, slot.uri.clone(), slot.op, now);
+        row.uri_cut = slot.cut_short;
+        self.rows.push(row);
         while self.rows.len() > MAX_ROWS {
             let i = self.rows.iter().position(|r| !r.state.live()).unwrap_or(0);
             let gone = self.rows.remove(i);
@@ -423,6 +455,22 @@ impl Downloads {
         self.dropped.extend(gone);
     }
 
+    /// Gives up following row `id`, which is on its way: WebView2 would not
+    /// cancel it (its operation is gone or refuses). The row becomes "not
+    /// followed", which can be removed, as a closed tab's does; the download, if
+    /// it is still there, goes on unseen. False for a row that is not on its way.
+    pub fn lose(&mut self, id: u64) -> bool {
+        let Some(row) = self.rows.iter_mut().find(|r| r.id == id && r.state.live()) else { return false };
+        row.state = RowState::NotFollowed;
+        row.can_resume = false;
+        let op = std::mem::take(&mut row.op);
+        self.slots.retain(|s| s.row != id);
+        if op != 0 {
+            self.dropped.push(op);
+        }
+        true
+    }
+
     /// Takes row `id` out of the list. Only one that is over, never one that
     /// is on its way (it would still be there, with nothing showing it).
     pub fn remove(&mut self, id: u64) -> bool {
@@ -452,14 +500,17 @@ impl Downloads {
 
     /// A download of webview `view` is on its way (running or paused) and its
     /// operation can still be asked.
-    pub fn has_live(&self, view: u64) -> bool {
-        self.rows.iter().any(|r| r.view == view && r.state.live() && r.op != 0)
+    pub fn has_live(&self, view: u64, now: Instant) -> bool {
+        // A file that is held and has no flyout to decide in can only be
+        // cancelled, which needs this very webview: not worth keeping it for
+        // (it is let go, and the row is "not followed").
+        self.rows.iter().any(|r| r.view == view && r.state.live() && r.op != 0 && !(r.held(now) && !r.flyout))
     }
 
     /// How many webviews are parked (the self-test reads it).
     #[cfg(feature = "selftest")]
     pub fn parked(&self) -> usize {
-        self.parked.len()
+        self.parked.0.len()
     }
 
     /// The row `id`, if it is in the list.
@@ -487,8 +538,8 @@ impl Downloads {
         std::mem::take(&mut self.ended_views)
     }
 
-    fn start(&mut self, op: u64, view: u64, uri: String, continues: bool, now: Instant) {
-        let mut slot = Slot { op, view, uri, standing: Standing::Running, last: now, row: 0 };
+    fn start(&mut self, op: u64, view: u64, uri: String, cut_short: bool, continues: bool, now: Instant) {
+        let mut slot = Slot { op, view, uri, cut_short, standing: Standing::Running, last: now, row: 0 };
         match self.join(&slot.uri, slot.view, continues, now) {
             Join::New => {
                 self.started += 1;
@@ -813,8 +864,17 @@ fn control(app: &mut App, id: u64, action: native::DownloadAction) {
         native::DownloadAction::Resume => row.state == RowState::Paused,
         native::DownloadAction::Cancel => row.state.live(),
     };
-    if allowed && row.op != 0 && !native::control_operation(row.op, action) {
+    if !allowed {
+        return;
+    }
+    let done = row.op != 0 && native::control_operation(row.op, action);
+    if !done {
         log!("download {id}: WebView2 would not {action:?} it");
+        // A row that cannot be cancelled would stay on the page for good, with
+        // nothing to remove it: it is not followed any more.
+        if action == native::DownloadAction::Cancel {
+            app.downloads.lose(id);
+        }
     }
 }
 
@@ -825,16 +885,25 @@ fn control(app: &mut App, id: u64, action: native::DownloadAction) {
 fn retry(app: &mut App, id: u64) {
     let Some(row) = app.downloads.row(id).filter(|r| matches!(r.state, RowState::Failed(_))) else { return };
     let (op, can_resume, uri, fetch) = (row.op, row.can_resume, row.uri.clone(), row.view(Instant::now()).retry);
+    let name = row.name.clone();
     if can_resume && op != 0 && native::control_operation(op, native::DownloadAction::Resume) {
         return;
     }
     if !fetch {
         return;
     }
-    if let Ok(tab) = app.open_tab(&uri, crate::tabs::Placement::End, false) {
-        app.downloads.retry_tabs.push((tab, uri));
-        if app.downloads.retry_tabs.len() > MAX_SLOTS {
-            app.downloads.retry_tabs.remove(0);
+    match app.open_tab(&uri, crate::tabs::Placement::End, false) {
+        Ok(tab) => {
+            app.downloads.retry_tabs.push((tab, uri));
+            if app.downloads.retry_tabs.len() > MAX_SLOTS {
+                app.downloads.retry_tabs.remove(0);
+            }
+        }
+        Err(e) => {
+            // The row stays as it was, "failed", and the status line says why
+            // nothing happened.
+            log!("download {id}: the tab for \"Try again\" could not be made: {e}");
+            app.downloads.note = Some(("retry-failed", name));
         }
     }
 }
@@ -882,7 +951,7 @@ fn close_retry_tabs(app: &mut App, ended: &[u64]) {
         let Some(win) = app.window_of_tab(tab) else { continue };
         let was = app.wins.current_id();
         if app.wins.select(win)
-            && app.win().tabs.get(tab).is_some_and(|t| t.url == uri || t.url == crate::url::BLANK)
+            && app.win().tabs.get(tab).is_some_and(|t| list::same_address(&t.url, &uri) || t.url == crate::url::BLANK)
             && app.win().tabs.len() > 1
         {
             app.close_tab(tab, false);
@@ -894,32 +963,29 @@ fn close_retry_tabs(app: &mut App, ended: &[u64]) {
 /// Closing tab `tab` would end a download that is on its way (its operation
 /// dies with its webview): `park` keeps the webview instead.
 pub fn keeps_view(app: &App, tab: crate::tabs::TabId) -> bool {
-    app.downloads.has_live(u64::from(tab))
+    app.downloads.has_live(u64::from(tab), Instant::now())
 }
 
-/// Keeps the webview of a closed tab, hidden, muted and (`FREE_PARKED_PAGE`)
-/// on a blank page, out of every strip, until its downloads end
+/// Keeps the webview of a closed tab, hidden, muted and on a blank page (to free
+/// the page it was on; the self-test checks that a download goes on after it),
+/// out of every strip, until its downloads end
 /// (`release_parked`). At `MAX_PARKED` the oldest goes, and its downloads are not
 /// followed any more. The caller draws the pages (`on_tabs_closed`).
 pub fn park(app: &mut App, tab: crate::tabs::TabId, view: wry::WebView) {
     let _ = view.set_visible(false);
     native::set_muted(&view, true);
-    if FREE_PARKED_PAGE {
-        let _ = view.load_url("about:blank");
-    }
+    let _ = view.load_url("about:blank");
     // A retry that was waiting for this tab has nothing left to close.
     app.downloads.retry_tabs.retain(|(t, _)| *t != tab);
     app.win_mut().parked.push((tab, view));
-    app.downloads.parked.push(tab);
-    while app.downloads.parked.len() > MAX_PARKED {
-        let oldest = app.downloads.parked.remove(0);
+    for oldest in app.downloads.parked.add(tab, MAX_PARKED) {
         drop_parked(app, oldest);
     }
 }
 
 /// Lets go of the parked webview of `tab`: its downloads are not followed.
 fn drop_parked(app: &mut App, tab: crate::tabs::TabId) {
-    app.downloads.parked.retain(|t| *t != tab);
+    app.downloads.parked.remove(tab);
     forget_tab(app, tab);
     let view = app
         .wins
@@ -931,8 +997,8 @@ fn drop_parked(app: &mut App, tab: crate::tabs::TabId) {
 /// Drops every parked webview whose downloads have all ended: a parked
 /// webview is only kept for the ones on their way.
 fn release_parked(app: &mut App) {
-    let done: Vec<crate::tabs::TabId> =
-        app.downloads.parked.iter().copied().filter(|t| !app.downloads.has_live(u64::from(*t))).collect();
+    let now = Instant::now();
+    let done = app.downloads.parked.unkept(|t| app.downloads.has_live(u64::from(t), now));
     for tab in done {
         drop_parked(app, tab);
     }
@@ -944,7 +1010,7 @@ pub fn forget_parked_of(app: &mut App, win: crate::win::WinId) {
     let tabs: Vec<crate::tabs::TabId> =
         app.wins.get(win).map(|w| w.parked.iter().map(|(t, _)| *t).collect()).unwrap_or_default();
     for tab in tabs {
-        app.downloads.parked.retain(|t| *t != tab);
+        app.downloads.parked.remove(tab);
         forget_tab(app, tab);
     }
 }
@@ -1003,6 +1069,8 @@ pub fn tick(app: &mut App) {
     }
     if held != app.downloads.held_seen {
         app.downloads.held_seen = held;
+        // A parked webview kept for a download that is now held has no use.
+        release_parked(app);
         render_all(app);
     }
 }
@@ -1309,6 +1377,25 @@ mod tests {
         let long = "x".repeat(MAX_URI * 2);
         ap(&mut d, start_on(1000, VIEW, &long, false));
         assert!(d.slots.iter().all(|s| s.uri.len() <= MAX_URI));
+    }
+
+    #[test]
+    fn a_cut_address_is_not_offered_for_a_retry() {
+        let mut d = Downloads::default();
+        let long = format!("https://example.com/a.bin?sig={}", "x".repeat(MAX_URI));
+        ap(&mut d, start_on(1, VIEW, &long, false));
+        ap(&mut d, start_on(2, 2, "https://example.com/b.bin", false));
+        at(&mut d, 1, finished(1, false));
+        at(&mut d, 1, finished(2, false));
+        let now = base() + Duration::from_secs(1);
+        assert!(d.rows[0].uri_cut && !d.rows[0].refetchable(), "the address in the row is not the one asked for");
+        assert!(!d.rows[0].view(now).retry);
+        assert!(d.rows[1].refetchable() && d.rows[1].view(now).retry);
+        // One of exactly the longest kept length was not cut.
+        let exact = format!("https://example.com/{}", "y".repeat(MAX_URI - "https://example.com/".len()));
+        assert_eq!(exact.len(), MAX_URI);
+        ap(&mut d, start_on(3, 3, &exact, false));
+        assert!(!d.rows[2].uri_cut);
     }
 
     #[test]
@@ -1736,17 +1823,74 @@ mod tests {
     #[test]
     fn a_tab_is_kept_while_a_download_of_it_is_on_its_way() {
         let mut d = Downloads::default();
-        assert!(!d.has_live(VIEW));
+        let now = base();
+        assert!(!d.has_live(VIEW, now));
         ap(&mut d, start(1));
-        assert!(d.has_live(VIEW), "running");
-        assert!(!d.has_live(VIEW + 1), "another tab's");
+        assert!(d.has_live(VIEW, now), "running");
+        assert!(!d.has_live(VIEW + 1, now), "another tab's");
         ap(&mut d, Event::Paused { op: 1 });
-        assert!(d.has_live(VIEW), "paused is on its way too");
+        assert!(d.has_live(VIEW, now), "paused is on its way too");
         at(&mut d, 1, finished(1, false));
-        assert!(!d.has_live(VIEW), "a failure is over: nothing to keep a webview for");
+        assert!(!d.has_live(VIEW, now), "a failure is over: nothing to keep a webview for");
         ap(&mut d, start_on(2, VIEW, OTHER, false));
         at(&mut d, 2, finished(2, true));
-        assert!(!d.has_live(VIEW));
+        assert!(!d.has_live(VIEW, now));
+    }
+
+    #[test]
+    fn a_held_file_without_a_flyout_does_not_keep_a_tab() {
+        let held = |flyout: bool| {
+            let mut d = Downloads::default();
+            ap(&mut d, start(1));
+            let detail = Detail {
+                path: Some(PathBuf::from(r"C:\dl\a.dat")),
+                received: Some(100),
+                total: Some(100),
+                flyout: Some(flyout),
+                ..Detail::default()
+            };
+            ap(&mut d, Event::Detail { op: 1, detail });
+            d
+        };
+        let (stuck, decide) = (held(false), held(true));
+        let early = base() + STALL - Duration::from_millis(1);
+        let late = base() + STALL;
+        assert!(stuck.has_live(VIEW, early) && decide.has_live(VIEW, early), "not held yet: kept");
+        assert!(!stuck.has_live(VIEW, late), "stuck: only a cancel is left, which needs the webview");
+        assert!(decide.has_live(VIEW, late), "the decision is made in the flyout: kept");
+    }
+
+    #[test]
+    fn at_most_four_webviews_are_parked_and_the_oldest_goes_first() {
+        let mut order = ParkedOrder::default();
+        for tab in 1..=4 {
+            assert!(order.add(tab, MAX_PARKED).is_empty(), "{tab}");
+        }
+        assert_eq!(order.add(5, MAX_PARKED), [1], "the fifth takes the first out");
+        assert_eq!(order.add(6, MAX_PARKED), [2]);
+        assert_eq!(order.0, [3, 4, 5, 6]);
+        // One that went by itself leaves room.
+        assert!(order.remove(4) && !order.remove(4));
+        assert!(order.add(7, MAX_PARKED).is_empty());
+        assert_eq!(order.add(8, MAX_PARKED), [3]);
+        assert_eq!(order.0, [5, 6, 7, 8]);
+        // Parking one again counts it once, as the newest.
+        assert!(order.add(5, MAX_PARKED).is_empty());
+        assert_eq!(order.0, [6, 7, 8, 5]);
+        // A smaller cap gives up several, oldest first.
+        assert_eq!(order.add(9, 2), [6, 7, 8]);
+        assert_eq!(order.0, [5, 9]);
+    }
+
+    #[test]
+    fn a_parked_webview_goes_when_nothing_keeps_it() {
+        let mut order = ParkedOrder::default();
+        for tab in [3, 1, 2] {
+            order.add(tab, MAX_PARKED);
+        }
+        assert_eq!(order.unkept(|t| t == 1), [3, 2], "the ones nothing keeps, oldest first");
+        assert!(order.unkept(|_| true).is_empty());
+        assert_eq!(order.unkept(|_| false), [3, 1, 2]);
     }
 
     #[test]
@@ -1761,6 +1905,24 @@ mod tests {
         assert_eq!(running_at(&mut d, 1), 0, "nothing is running that nothing can follow");
         assert!(d.take_dropped().contains(&1));
         assert!(!d.rows[0].state.live() && d.remove(d.rows[0].id), "and it can be taken off the list");
+    }
+
+    #[test]
+    fn a_row_that_cannot_be_cancelled_is_given_up_and_can_be_removed() {
+        let mut d = Downloads::default();
+        ap(&mut d, start(1));
+        ap(&mut d, start_on(2, 2, OTHER, false));
+        at(&mut d, 1, finished(2, true));
+        let (live, done) = (d.rows[0].id, d.rows[1].id);
+        assert!(!d.remove(live), "it is on its way: not removable");
+        assert!(!d.lose(done), "one that is over has nothing to give up");
+        assert!(d.lose(live));
+        assert_eq!(row_state(&d, 0), RowState::NotFollowed);
+        assert_eq!((d.rows[0].op, d.rows[0].can_resume), (0, false));
+        assert!(d.take_dropped().contains(&1), "its operation is let go");
+        assert_eq!(running_at(&mut d, 1), 0, "nothing counts it running");
+        assert!(!d.lose(live), "once");
+        assert!(d.remove(live), "and now it can be taken off the list");
     }
 
     #[test]

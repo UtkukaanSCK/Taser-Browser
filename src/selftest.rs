@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 955;
+const EXPECTED_CHECKS: u32 = 960;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 472;
+const FINAL_STEP: u32 = 476;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -88,7 +88,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
-    Suite { name: "downloads-list", first: 449, last: 472, needs_overlay: false, checks: 36 },
+    Suite { name: "downloads-list", first: 449, last: 476, needs_overlay: false, checks: 41 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -793,7 +793,11 @@ const DELAYS: &[u64] = &[
     600, // 469 the second window opens the page (gate: two windows, the new one ready)
     300, // 470 check it lists the same rows; remove one there (gate: its page is up)
     300, // 471 check the profile list lost it (gate: it is gone); the second window closes; a second tab
-    900, // 472 close one tab; last tab close quits
+    300, // 472 five slow downloads, each in a tab of its own (gate: the scripts are answered)
+    600, // 473 check all five run; close the five tabs (gate: five running, bytes in)
+    900, // 474 check four webviews are parked and the oldest download is not followed; cancel the four (gate: four parked)
+    900, // 475 check the parked webviews went with their downloads; a second tab (gate: none parked, four cancelled)
+    900, // 476 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11164,7 +11168,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        472 => {
+        476 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11176,7 +11180,7 @@ fn run(app: &mut App, n: u32) {
             finish_run();
         }
         422..=448 => windows_step(app, n),
-        449..=471 => download_list_step(app, n),
+        449..=475 => download_list_step(app, n),
         _ => {}
     }
 }
@@ -13234,6 +13238,11 @@ fn dl_row<'a>(app: &'a App, name: &str) -> Option<&'a crate::downloads::Row> {
     app.downloads.rows().iter().rev().find(|r| r.name == name)
 }
 
+/// The rows of the five tabs of step 472, oldest first.
+fn dl_five(app: &App) -> Vec<&crate::downloads::Row> {
+    app.downloads.rows().iter().filter(|r| r.view > recall("dll-base") as u64).collect()
+}
+
 /// The newest row of the list.
 fn dl_newest(app: &App) -> Option<&crate::downloads::Row> {
     app.downloads.rows().last()
@@ -13325,6 +13334,20 @@ fn download_list_gate(n: u32) -> Option<Gate> {
         469 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
         470 => Gate::app(second_downloads_page_up),
         471 => Gate::app(|app| answered() && dl_row(app, "xb-shared.bin").is_none()),
+        // The scripts of the step before are answered.
+        472 => Gate::app(|_| answered()),
+        // All five download in their tabs.
+        473 => Gate::app(|app| {
+            let five = dl_five(app);
+            five.len() == 5 && five.iter().all(|r| r.state == RowState::Running && r.received > 0)
+        }),
+        // The five tabs closed: four webviews are parked, the oldest was given up.
+        474 => Gate::app(|app| app.downloads.parked() == 4 && answered()),
+        // The four cancels reached their downloads, and the webviews went.
+        475 => Gate::app(|app| {
+            app.downloads.parked() == 0
+                && dl_five(app).iter().filter(|r| r.state == RowState::Failed(Why::Cancelled)).count() == 4
+        }),
         _ => return None,
     })
 }
@@ -13359,6 +13382,7 @@ fn download_list_step(app: &mut App, n: u32) {
             remember("dll-port", port.map_or(0, i64::from));
             let slow = serve_slow_attachment();
             check("downloads-list-servers-started", port.is_some() && slow.is_some(), format!("{port:?} {slow:?}"));
+            remember("dll-slow", slow.map_or(0, i64::from));
             if let Some(slow) = slow {
                 app.handle(UserEvent::Ui(
                     app.win_id(),
@@ -13741,6 +13765,86 @@ fn download_list_step(app: &mut App, n: u32) {
             let new = newest_window(app);
             app.close_window(new);
             app.wins.select(WinId::FIRST);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        // More webviews are parked than the cap allows: five downloads, each in
+        // a tab of its own, and the five tabs closed.
+        472 => {
+            app.wins.select(WinId::FIRST);
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.downloads.clear_ended();
+            // Tab numbers only grow: the five are the ones above this.
+            remember("dll-base", app.win().tabs.ids().max().map_or(0, i64::from));
+            let port = recall("dll-slow");
+            let made: Vec<bool> = (0..5)
+                .map(|n| {
+                    let url = format!("http://127.0.0.1:{port}/xb-slow.bin?n={n}");
+                    app.open_tab(&url, crate::tabs::Placement::End, false).is_ok()
+                })
+                .collect();
+            check("downloads-list-a-tab-opens-for-each-slow-download", made == [true; 5], format!("{made:?}"));
+        }
+        473 => {
+            let five = dl_five(app);
+            check(
+                "downloads-list-five-slow-downloads-run-at-once",
+                five.len() == 5 && five.iter().all(|r| r.state == RowState::Running) && app.downloads.parked() == 0,
+                format!("{:?}", five.iter().map(|r| (r.view, r.state)).collect::<Vec<_>>()),
+            );
+            let tabs: Vec<crate::tabs::TabId> = app.win().tabs.ids().skip(1).collect();
+            for tab in tabs {
+                app.close_tab(tab, false);
+            }
+        }
+        474 => {
+            let five = dl_five(app);
+            let states: Vec<RowState> = five.iter().map(|r| r.state).collect();
+            // The first tab closed is the oldest parked: its download is the one
+            // given up (the oldest tab goes first, whatever order the rows are in).
+            let first_closed = five.iter().map(|r| r.view).min();
+            let lost: Vec<u64> = five.iter().filter(|r| r.state == RowState::NotFollowed).map(|r| r.view).collect();
+            check(
+                "downloads-list-past-four-the-oldest-parked-webview-is-given-up",
+                states.iter().filter(|s| **s == RowState::Running).count() == 4
+                    && lost.len() == 1
+                    && lost.first().copied() == first_closed
+                    && app.downloads.parked() == 4
+                    && app.win().parked.len() == 4
+                    && tab_count(app, WinId::FIRST) == 1,
+                format!(
+                    "{states:?}, lost {lost:?}, {} parked, {} in the window",
+                    app.downloads.parked(),
+                    app.win().parked.len()
+                ),
+            );
+            // The four that are kept can still be controlled.
+            let cancelled: Vec<bool> = five
+                .iter()
+                .filter(|r| r.state == RowState::Running)
+                .map(|r| crate::native::control_operation(r.op, crate::native::DownloadAction::Cancel))
+                .collect();
+            check(
+                "downloads-list-parked-downloads-can-still-be-cancelled",
+                cancelled == [true; 4],
+                format!("{cancelled:?}"),
+            );
+        }
+        475 => {
+            let five = dl_five(app);
+            check(
+                "downloads-list-parked-webviews-go-with-their-downloads",
+                app.downloads.parked() == 0
+                    && app.win().parked.is_empty()
+                    && five.iter().filter(|r| r.state == RowState::NotFollowed).count() == 1,
+                format!(
+                    "{} parked, {} in the window, {:?}",
+                    app.downloads.parked(),
+                    app.win().parked.len(),
+                    five.iter().map(|r| r.state).collect::<Vec<_>>()
+                ),
+            );
+            // Two tabs for the finale.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}

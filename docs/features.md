@@ -314,7 +314,15 @@ folder" ask Windows on a thread of their own, as a double click does (a
 downloaded script gets Windows's security question first).
 
 - **Try again** asks WebView2 to resume the download when it can; else it fetches
-  the address again in a tab of its own, which closes when that download ends.
+  the address again in a tab of its own, which closes when that download ends
+  (unless the tab ended up on another page). It is not offered for an address
+  over 2,048 bytes, which the list keeps cut, nor for one that is not a web
+  address. If the tab cannot be made, the status line says so.
+- A row that cannot be cancelled (WebView2 no longer has its download) turns
+  into "Not followed", which can be removed.
+- A file name over 200 characters is shown elided in the middle, with its end
+  and so its extension kept; invisible and filler characters are dropped from
+  names.
 - **A closed tab** would take its download with it (a download lives and dies
   with its tab's webview). So while a download of the tab is running or paused,
   the tab leaves the strip but its webview stays, hidden, muted and on a blank
@@ -322,12 +330,18 @@ downloaded script gets Windows's security question first).
   goes when the last download it holds ends. At most 4 are kept; past that the
   oldest goes and its rows show "Not followed: its tab was closed" (the download
   goes on unseen, to its file). So does closing the window: its kept webviews go
-  with it. Rows that had ended keep their buttons.
+  with it. A download that is stuck (below) does not keep its tab's webview: the
+  only thing left to do with it is cancel it, which needs the webview, so it is
+  let go when the download is called stuck and its row shows "Not followed". (One
+  held for a decision in WebView2's download window keeps it: the decision is
+  made there.) Rows that had ended keep their buttons.
 - **Programs and installers** keep WebView2's own download window, because
   WebView2 holds a file that SmartScreen does not know until it is decided there.
   Whether a file is one is decided by the last extension of the name WebView2
-  proposes (`.exe`, `.msi`, `.dll`, scripts, packages, shortcuts, Office macro
-  files and the like: Chromium's list of file types it warns about, 175 of them),
+  proposes (`.exe`, `.msi`, `.dll`, scripts, packages, shortcuts, Access and Visio
+  macro files and the like: Chromium's list of file types it warns about, 175 of
+  them; Word, Excel and PowerPoint macro files such as `.docm` are not in it, so
+  they are not held),
   never by the content type. Their row says "Waiting for your decision in the
   download window", with a button that shows it. Any other file that has all
   its bytes and does not finish within 30 seconds is shown as stuck, and can only
