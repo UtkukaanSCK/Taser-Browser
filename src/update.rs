@@ -15,7 +15,9 @@
 //!   without a leading zero),
 //!   `draft` and `prerelease` (both must be false), the release notes, the
 //!   release's page (`html_url`) and the addresses of exactly two files
-//!   (`browser_download_url` of `taser-setup.exe` and `SHA256SUMS.txt`) are
+//!   (`browser_download_url` of `SHA256SUMS.txt` and of the Setup of the
+//!   architecture this Taser was built for, `download::SETUP`:
+//!   `taser-setup.exe` for x64, `taser-setup-arm64.exe` for ARM64) are
 //!   read. The page must be exactly
 //!   `https://github.com/<owner>/<repo>/releases/tag/v<version>` and each
 //!   file exactly `…/<owner>/<repo>/releases/download/v<version>/<file>`,
@@ -535,6 +537,7 @@ fn read_release(body: &[u8], current: Option<Version>) -> Result<Option<Release>
 mod tests {
     use super::*;
     use crate::net::NetError;
+    use download::SETUP;
 
     fn v(text: &str) -> Version {
         Version::parse(text).unwrap()
@@ -600,7 +603,7 @@ mod tests {
         let base = format!("https://github.com/{REPO}/releases");
         let page = format!("{base}/tag/{t}");
         let assets = format!(
-            r#"[{{"name":"THIRD-PARTY-NOTICES.txt","browser_download_url":"https://evil.example/n.txt"}},{{"url":"https://api.github.com/x","name":"taser-setup.exe","browser_download_url":"{base}/download/{t}/taser-setup.exe"}},{{"name":"SHA256SUMS.txt","browser_download_url":"{base}/download/{t}/SHA256SUMS.txt"}}]"#
+            r#"[{{"name":"THIRD-PARTY-NOTICES.txt","browser_download_url":"https://evil.example/n.txt"}},{{"url":"https://api.github.com/x","name":"{SETUP}","browser_download_url":"{base}/download/{t}/{SETUP}"}},{{"name":"SHA256SUMS.txt","browser_download_url":"{base}/download/{t}/SHA256SUMS.txt"}}]"#
         );
         answer_with(tag, draft, pre, body, &format!("{page:?}"), &assets)
     }
@@ -619,6 +622,24 @@ mod tests {
         assert_eq!(got, Checked::Newer(release("0.4.0", "Fixed\nthings")));
         let no_notes = outcome(Some(v("0.3.1")), Ok((200, answer(r#""v0.3.2""#, "false", "false", "null"))));
         assert_eq!(no_notes, Checked::Newer(release("0.3.2", "")));
+    }
+
+    /// A release with both Setups is offered by the Setup of this build's
+    /// architecture; one with only the other architecture's is not.
+    #[test]
+    fn a_release_is_read_for_the_setup_of_this_builds_architecture() {
+        let other = if SETUP == "taser-setup.exe" { "taser-setup-arm64.exe" } else { "taser-setup.exe" };
+        let base = format!("https://github.com/{REPO}/releases");
+        let page = format!("{:?}", format!("{base}/tag/v0.4.0"));
+        let one = |name: &str| {
+            format!(r#"{{"name":{name:?},"browser_download_url":{:?}}}"#, format!("{base}/download/v0.4.0/{name}"))
+        };
+        let check = |assets: String| {
+            outcome(Some(v("0.3.1")), Ok((200, answer_with(r#""v0.4.0""#, "false", "false", "null", &page, &assets))))
+        };
+        let both = format!("[{},{},{}]", one(other), one(SETUP), one("SHA256SUMS.txt"));
+        assert_eq!(check(both), Checked::Newer(release("0.4.0", "")));
+        assert_eq!(check(format!("[{},{}]", one(other), one("SHA256SUMS.txt"))), Checked::Failed);
     }
 
     #[test]
@@ -674,11 +695,10 @@ mod tests {
         let now = Some(v("0.3.1"));
         let base = "https://github.com/UtkukaanSCK/Taser-Browser/releases";
         let page = format!("{base}/tag/v0.4.0");
-        let setup = format!("{base}/download/v0.4.0/taser-setup.exe");
+        let setup = format!("{base}/download/v0.4.0/{SETUP}");
         let sums = format!("{base}/download/v0.4.0/SHA256SUMS.txt");
         let one = |name: &str, url: &str| format!(r#"{{"name":{name:?},"browser_download_url":{url:?}}}"#);
-        let files =
-            |setup: &str, sums: &str| format!("[{},{}]", one("taser-setup.exe", setup), one("SHA256SUMS.txt", sums));
+        let files = |setup: &str, sums: &str| format!("[{},{}]", one(SETUP, setup), one("SHA256SUMS.txt", sums));
         let check = |page: &str, assets: &str| {
             outcome(now, Ok((200, answer_with(r#""v0.4.0""#, "false", "false", "null", page, assets))))
         };
@@ -689,10 +709,7 @@ mod tests {
         let renamed = "https://github.com/someone-else/new.name/releases";
         let got = check(
             &quoted(&format!("{renamed}/tag/v0.4.0")),
-            &files(
-                &format!("{renamed}/download/v0.4.0/taser-setup.exe"),
-                &format!("{renamed}/download/v0.4.0/SHA256SUMS.txt"),
-            ),
+            &files(&format!("{renamed}/download/v0.4.0/{SETUP}"), &format!("{renamed}/download/v0.4.0/SHA256SUMS.txt")),
         );
         let moved = Repo::parse("someone-else/new.name").unwrap();
         assert_eq!(got, Checked::Newer(Release { version: v("0.4.0"), notes: String::new(), repo: moved }));
@@ -701,7 +718,7 @@ mod tests {
             "[{},{},{}]",
             one("x.zip", "https://evil.example/x"),
             one("SHA256SUMS.txt", &sums),
-            one("taser-setup.exe", &setup)
+            one(SETUP, &setup)
         );
         assert_eq!(check(&quoted(&page), &shuffled), Checked::Newer(release("0.4.0", "")));
 
@@ -746,21 +763,20 @@ mod tests {
         // Files that are not exactly where the page's repository and the version put them.
         let other_owner = "https://github.com/someone-else/Taser-Browser/releases";
         let urls = [
-            "https://github.com/UtkukaanSCK/Taser-Browser2/releases/download/v0.4.0/taser-setup.exe".to_string(),
-            format!("{other_owner}/download/v0.4.0/taser-setup.exe"),
-            "https://github.com/utkukaansck/Taser-Browser/releases/download/v0.4.0/taser-setup.exe".into(),
-            "https://evil.example/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/taser-setup.exe".into(),
-            "https://objects.githubusercontent.com/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/taser-setup.exe"
-                .into(),
-            "http://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/taser-setup.exe".into(),
-            format!("{base}/download/v0.4.1/taser-setup.exe"),
-            format!("{base}/download/v0.3.1/taser-setup.exe"),
-            format!("{base}/download/0.4.0/taser-setup.exe"),
-            format!("{base}/download/v0.4.0/taser-setup.exe.bak"),
+            format!("https://github.com/UtkukaanSCK/Taser-Browser2/releases/download/v0.4.0/{SETUP}"),
+            format!("{other_owner}/download/v0.4.0/{SETUP}"),
+            format!("https://github.com/utkukaansck/Taser-Browser/releases/download/v0.4.0/{SETUP}"),
+            format!("https://evil.example/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/{SETUP}"),
+            format!("https://objects.githubusercontent.com/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/{SETUP}"),
+            format!("http://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/{SETUP}"),
+            format!("{base}/download/v0.4.1/{SETUP}"),
+            format!("{base}/download/v0.3.1/{SETUP}"),
+            format!("{base}/download/0.4.0/{SETUP}"),
+            format!("{base}/download/v0.4.0/{SETUP}.bak"),
             format!("{base}/download/v0.4.0/Taser-Setup.exe"),
             format!("{base}/download/v0.4.0/other.exe"),
-            format!("{base}/download/v0.4.0/x/taser-setup.exe"),
-            format!("{base}/tag/v0.4.0/taser-setup.exe"),
+            format!("{base}/download/v0.4.0/x/{SETUP}"),
+            format!("{base}/tag/v0.4.0/{SETUP}"),
             format!("{setup}?x=1"),
             format!("{setup}#x"),
             format!("{setup}/"),
@@ -770,8 +786,7 @@ mod tests {
         ];
         for bad in urls {
             assert_eq!(check(&quoted(&page), &files(&bad, &sums)), Checked::Failed, "setup {bad:?}");
-            let bad_sums =
-                bad.replace("taser-setup.exe", "SHA256SUMS.txt").replace("Taser-Setup.exe", "sha256sums.txt");
+            let bad_sums = bad.replace(SETUP, "SHA256SUMS.txt").replace("Taser-Setup.exe", "sha256sums.txt");
             assert_eq!(check(&quoted(&page), &files(&setup, &bad_sums)), Checked::Failed, "sums {bad_sums:?}");
         }
         // Each file at the other's address.
@@ -779,19 +794,19 @@ mod tests {
         assert_eq!(check(&quoted(&page), &files(&sums, &sums)), Checked::Failed);
         // The page in one repository, the files in another.
         let elsewhere = |file: &str| format!("{other_owner}/download/v0.4.0/{file}");
-        let split = files(&elsewhere("taser-setup.exe"), &elsewhere("SHA256SUMS.txt"));
+        let split = files(&elsewhere(SETUP), &elsewhere("SHA256SUMS.txt"));
         assert_eq!(check(&quoted(&page), &split), Checked::Failed);
         assert_eq!(check(&quoted(&format!("{other_owner}/tag/v0.4.0")), &files(&setup, &sums)), Checked::Failed);
 
         // A file missing, named twice, without an address, or no list of files.
         let sums_one = one("SHA256SUMS.txt", &sums);
         for assets in [
-            format!("[{}]", one("taser-setup.exe", &setup)),
+            format!("[{}]", one(SETUP, &setup)),
             format!("[{sums_one}]"),
-            format!("[{},{},{sums_one}]", one("taser-setup.exe", &setup), one("taser-setup.exe", &setup)),
-            format!("[{},{sums_one},{sums_one}]", one("taser-setup.exe", &setup)),
-            format!(r#"[{{"name":"taser-setup.exe"}},{sums_one}]"#),
-            format!(r#"[{{"name":"taser-setup.exe","browser_download_url":null}},{sums_one}]"#),
+            format!("[{},{},{sums_one}]", one(SETUP, &setup), one(SETUP, &setup)),
+            format!("[{},{sums_one},{sums_one}]", one(SETUP, &setup)),
+            format!(r#"[{{"name":"{SETUP}"}},{sums_one}]"#),
+            format!(r#"[{{"name":"{SETUP}","browser_download_url":null}},{sums_one}]"#),
             format!(r#"[{{"browser_download_url":{setup:?}}},{sums_one}]"#),
             format!("[{},{sums_one}]", one("Taser-Setup.exe", &setup)),
             "[]".into(),

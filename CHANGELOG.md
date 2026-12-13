@@ -32,6 +32,12 @@ version's section into its GitHub release.
   all back. The update dot, the downloads button and the settings show
   in every window, and the session brings all of them back at the next start.
   Going back to an older version keeps only one window.
+- A Setup for Windows on ARM PCs: `taser-setup-arm64.exe`, next to
+  `taser-setup.exe` (x64) in each release, with its line in
+  `SHA256SUMS.txt` and its own provenance attestation. It carries a
+  `taser.exe` built natively for ARM64. Taser's update downloads the Setup
+  of the build that runs, so an x64 Taser keeps getting x64, also on an
+  ARM PC. The README and `docs/install.md` say which file to download.
 - Taser speaks Turkish. "Language" in the settings picks Same as Windows
   (the default: Turkish when Windows is shown in Turkish, English
   otherwise), English or Türkçe, and the choice applies at once: the strip,
