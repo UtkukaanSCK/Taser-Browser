@@ -1082,6 +1082,8 @@ impl App {
         match sc {
             Shortcut::NewTab => self.new_blank_tab(),
             Shortcut::NewWindow => self.new_window(),
+            // The quit path saves every window (`session::save_at_exit`).
+            Shortcut::Quit => self.quit = true,
             Shortcut::CloseTab => {
                 if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);

@@ -155,6 +155,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | --- | --- |
 | Ctrl+T | new tab |
 | Ctrl+N | new window |
+| Ctrl+Shift+Q | exit: quit with every window open (the next start brings them all back) |
 | Ctrl+W | close the active tab (closing the last tab of a window closes the window, and the last window quits) |
 | Ctrl+Shift+T | reopen the last closed tab |
 | Ctrl+Tab / Ctrl+PgDn | next tab |

@@ -299,7 +299,7 @@ sum of the `checks`, which a unit test keeps.
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
 | `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
 | `downloads` | 417-421 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs | 17 | not measured |
-| `windows` | 422-437 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; then the last tab closes | 41 | not measured |
+| `windows` | 422-440 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; then the last tab closes | 45 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -362,7 +362,7 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 437 (it closes the last tab and
+A new step goes in front of the finale, step 440 (it closes the last tab and
 ends a full run), so it joins the last suite, `windows`: see the
 `xb-selftest` skill for what to update. `windows` leaves the second tab the
 finale closes (a new tab opened in the first window at its end), so a step

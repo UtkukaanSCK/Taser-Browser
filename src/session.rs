@@ -371,6 +371,13 @@ impl Persist {
         }
     }
 
+    /// The exit save may run again (the self-test checks it and goes on).
+    #[cfg(feature = "selftest")]
+    pub fn rearm_exit_save(&mut self) {
+        self.exit_saved = false;
+        crate::instance::set_quitting(false);
+    }
+
     #[cfg(feature = "selftest")]
     pub fn paths(&self) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
         Some((self.session.as_ref()?.path().to_path_buf(), self.window.as_ref()?.path().to_path_buf()))

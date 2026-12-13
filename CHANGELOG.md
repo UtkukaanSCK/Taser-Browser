@@ -9,7 +9,9 @@ version's section into its GitHub release.
 
 - More than one window. Ctrl+N or "New window" in the menu opens another
   window with its own tabs; closing a window closes only it and closing the
-  last one quits. The update dot, the downloads button and the settings show
+  last one quits. "Exit" in the menu
+  (Ctrl+Shift+Q) quits with every window open, so the next start brings them
+  all back. The update dot, the downloads button and the settings show
   in every window, and the session brings all of them back at the next start.
   Going back to an older version keeps only one window.
 - Taser speaks Turkish. "Language" in the settings picks Same as Windows

@@ -151,6 +151,7 @@
   "menu.downloads": "Downloads",
   "menu.settings": "Settings",
   "menu.extensions": "Extensions",
+  "menu.exit": "Exit",
   "menu.update": "Update to Taser {version}",
   "menu.tab": "Tab",
   "menu.tab-close": "Close tab",

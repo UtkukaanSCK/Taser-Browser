@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 901;
+const EXPECTED_CHECKS: u32 = 905;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 437;
+const FINAL_STEP: u32 = 440;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -87,7 +87,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
-    Suite { name: "windows", first: 422, last: 437, needs_overlay: false, checks: 41 },
+    Suite { name: "windows", first: 422, last: 440, needs_overlay: false, checks: 45 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -757,7 +757,10 @@ const DELAYS: &[u64] = &[
     300, // 434 windows: two more windows asked for
     600, // 435 close the second window while the first is the one worked on (gate: three windows, all ready); the third opens its menu
     600, // 436 close the third window with its menu open (gate: its menu is up); the first still works
-    900, // 437 close one tab; last tab close quits
+    300, // 437 a second window to keep for Exit
+    300, // 438 the second window goes to a page (gate: two windows, the new one ready)
+    600, // 439 Exit through the menu command: it asks to quit; the exit save holds both windows (gate: the page is the tab's)
+    900, // 440 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -2256,7 +2259,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         // The menu is up, with the focus on its first item.
         185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
         186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "pin-tab")),
-        187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "extensions")),
+        187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "exit")),
         // The menu is closed and the page has the keys again.
         188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
         189 | 193 | 196 | 198 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
@@ -7145,7 +7148,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
-            overlay_active(app, "menu-arrow-up-wraps-to-the-last-item", "extensions");
+            overlay_active(app, "menu-arrow-up-wraps-to-the-last-item", "exit");
             overlay_js(app, &key_js("Escape"));
         }
         188 => {
@@ -11114,7 +11117,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        437 => {
+        440 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11125,7 +11128,7 @@ fn run(app: &mut App, n: u32) {
             check("last-tab-close-quits", app.quit, "app still running");
             finish_run();
         }
-        422..=436 => windows_step(app, n),
+        422..=438 => windows_step(app, n),
         _ => {}
     }
 }
@@ -12450,6 +12453,14 @@ fn windows_gate(n: u32) -> Option<Gate> {
                 .get(newest_window(app))
                 .is_some_and(|w| w.overlay.mode == Mode::Menu && w.overlay.view().is_some_and(visible))
         }),
+        438 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
+        // The second window is on a page (a window of blank tabs is not saved).
+        439 => Gate::app(|app| {
+            app.wins
+                .get(newest_window(app))
+                .and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t)))
+                .is_some_and(|t| t.url.starts_with("https://example.com/?window-exit"))
+        }),
         _ => return None,
     })
 }
@@ -12828,6 +12839,56 @@ fn windows_step(app: &mut App, n: u32) {
                 more && tab_count(app, WinId::FIRST) == tabs && app.win().overlay.mode == Mode::Hidden,
                 format!("{tabs} tabs, then {more}, now {}", tab_count(app, WinId::FIRST)),
             );
+        }
+        437 => {
+            // Exit (Ctrl+Shift+Q, the menu) quits with every window open: a
+            // second window for it to keep.
+            app.request_window(crate::app::NewWindow { saved: None });
+        }
+        438 => {
+            let second = newest_window(app);
+            app.wins.select(second);
+            app.handle(UserEvent::Ui(second, UiCommand::Navigate("https://example.com/?window-exit".into())));
+        }
+        439 => {
+            let second = newest_window(app);
+            let total = tab_count(app, WinId::FIRST) + tab_count(app, second);
+            app.wins.select(second);
+            // As the menu page sends it.
+            let cmd = UiCommand::parse("menu-pick:exit");
+            check(
+                "windows-exit-is-a-menu-command",
+                cmd == Some(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Exit))),
+                format!("{cmd:?}"),
+            );
+            if let Some(cmd) = cmd {
+                app.handle(UserEvent::Ui(second, cmd));
+            }
+            check("windows-exit-asks-to-quit", app.quit, "Exit did not ask for a quit");
+            // The quit runs `save_at_exit` once this event is over. The run goes on
+            // to its finale, so the same save is made here and read back, with
+            // "clear on exit" off for it (the full run has it on).
+            app.quit = false;
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+            crate::session::save_at_exit(app);
+            app.settings.value.exit_clear = held_clear;
+            app.persist.rearm_exit_save();
+            let read = read_session_file(app);
+            let (windows, tabs) = read.as_ref().map_or((0, 0), |(_, s, _)| {
+                (1 + s.others.len(), s.tabs.len() + s.others.iter().map(|o| o.tabs.len()).sum::<usize>())
+            });
+            check(
+                "windows-exit-saves-every-window",
+                windows == 2 && read.as_ref().is_some_and(|(_, s, _)| s.others.iter().all(|o| o.window.is_set())),
+                format!("{windows} windows in the file"),
+            );
+            check(
+                "windows-exit-saves-every-tab",
+                tabs == total && tabs > 0,
+                format!("{tabs} tabs in the file, {total} open"),
+            );
+            // Back to one window with its two tabs, for the finale.
+            app.close_window(second);
         }
         _ => {}
     }

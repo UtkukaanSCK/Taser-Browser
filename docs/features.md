@@ -79,9 +79,10 @@ window you used last, and its next save forgets the others.
 
 Known limit: a window you close is not kept. Closing windows one by one leaves
 only the last one in `session.json`, so the next start opens that window
-alone; to get several windows back, quit with all of them open (closing the
-last window quits). Tabs of a closed window can still be reopened with
-Ctrl+Shift+T while Taser runs.
+alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves every open
+window and quits the way closing the last window does (clearing at quit and
+so on). Tabs of a closed window can still be reopened with Ctrl+Shift+T while
+Taser runs.
 
 Saved when the app closes and about 1.5 s after any change (in the
 background), so after a crash the last saved state comes back. A window whose
@@ -280,8 +281,9 @@ uninstall), else the Windows display language; see [install.md](install.md).
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
-print, history, bookmarks, downloads, settings and "Extensions" (see
-["Extensions"](extensions.md)). Each item calls what its own shortcut
+print, history, bookmarks, downloads, settings, "Extensions" (see
+["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
+every window open. Each item calls what its own shortcut
 calls. Downloads use WebView2's own flyout (progress, pause/cancel, "open
 file", "open folder"); SmartScreen stays on. The strip's downloads button
 appears once the session has had a download, and its tooltip says
