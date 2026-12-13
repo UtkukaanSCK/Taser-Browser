@@ -18,7 +18,9 @@ Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
 always types its character.
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
-key on a focused tab) has "Pin tab" (or "Unpin tab") and "Close tab"; the main menu's "Pin tab" does the same
+key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
+which has no page to mute), "Move to new window"
+(not for a window's only tab, nor at 20 windows) and "Close tab"; the main menu's "Pin tab" does the same
 for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
@@ -68,6 +70,16 @@ closes only that window; the tabs it had can be reopened with Ctrl+Shift+T
 from another window. Closing the last tab of a window closes the window, and
 closing the last window quits, as before. More than 20 windows are not
 opened.
+
+**Move to new window.** The tab's context menu moves that tab into a window of
+its own, next to the one it came from. The page is not loaded again (the same
+webview moves, so what the page holds stays), and the tab keeps its pin and
+zoom. Its keys, fullscreen and events are its new window's from then on;
+downloads are the browser's and show in every window. A window's only tab is not offered the move (it would leave
+the window empty), and nor is it at 20 windows. If Windows cannot move the
+page (not seen so far), the tab is opened again at its address in the new
+window instead (the old one closes only once that worked), with its pin, zoom
+and mute; that starts the page over and loses what it held.
 
 The session keeps every window: `session.json` holds the tabs of the window
 you used last (as before), and the others in `others`, each with its tabs and
@@ -284,7 +296,8 @@ below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
 print, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
-calls. Downloads use WebView2's own flyout (progress, pause/cancel, "open
+calls. Esc closes the menu (and the extensions list and the site information
+panel) and puts the keyboard back on the strip button that opened it. Downloads use WebView2's own flyout (progress, pause/cancel, "open
 file", "open folder"); SmartScreen stays on. The strip's downloads button
 appears once the session has had a download, and its tooltip says
 "downloading" while a download is running. A download you pause counts as not

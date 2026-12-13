@@ -190,6 +190,28 @@ impl Mode {
     }
 }
 
+/// A strip button that opens an overlay page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opener {
+    /// The ⋮ button: the main menu.
+    Menu,
+    /// The extensions button: its list.
+    Extensions,
+    /// The padlock: the site information panel.
+    Site,
+}
+
+impl Opener {
+    /// The name `xb.focusButton` knows it by.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Menu => "menu",
+            Self::Extensions => "extensions",
+            Self::Site => "site",
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Overlay {
     view: Option<WebView>,
@@ -220,6 +242,12 @@ pub struct Overlay {
     handed: bool,
     /// The tab whose context menu is up (`Mode::TabMenu`).
     pub menu_tab: Option<crate::tabs::TabId>,
+    /// The strip button that opened the page up, if one did: Esc gives the
+    /// keyboard back to it (`OverlayCmd::Esc`). Dropped when the overlay closes
+    /// and when a menu item hands the page over to another (⋮ > History): that
+    /// page was not opened by the button, so Esc there puts the keyboard where
+    /// a tab switch would.
+    pub opener: Option<Opener>,
     /// Result of the last ClearBrowsingData.
     #[cfg(feature = "selftest")]
     pub cleared: Option<bool>,
@@ -488,6 +516,7 @@ pub(crate) fn hand_over(app: &mut App) {
     // keyboard in the address input, so the next page must take it.
     let was_up = app.win().overlay.mode.owns_keyboard() && app.win().overlay.view.is_some();
     reset(app, false);
+    app.win_mut().overlay.opener = None;
     // (`|=`: a second hand-over of the same page, now Hidden, keeps the first.)
     app.win_mut().overlay.handed |= was_up;
 }
@@ -496,13 +525,29 @@ pub(crate) fn hand_over(app: &mut App) {
 /// keyboard is in the strip then, not in the overlay, even when an overlay
 /// page that does not close on blur (the launch question) is still up. So
 /// the next page takes the keyboard.
-pub(crate) fn hand_over_from_strip(app: &mut App) {
+pub(crate) fn hand_over_from_strip(app: &mut App, opener: Option<Opener>) {
     reset(app, false);
     app.win_mut().overlay.handed = false;
+    app.win_mut().overlay.opener = opener;
+}
+
+/// Gives the keyboard back to the strip button that opened the page `opener`,
+/// after Esc closed it. False when there is none or the strip is hidden
+/// (fullscreen): the caller puts it where a tab switch would.
+fn focus_opener(app: &App, opener: Option<Opener>) -> bool {
+    let Some(opener) = opener else { return false };
+    if app.win().fullscreen.on() {
+        return false;
+    }
+    let _ = app.win().ui.focus();
+    app.win().ui.evaluate_script(&format!("xb.focusButton('{}')", opener.name())).is_ok()
 }
 
 fn reset(app: &mut App, hide: bool) {
     let o = &mut app.win_mut().overlay;
+    if hide {
+        o.opener = None;
+    }
     let was = std::mem::take(&mut o.mode);
     o.pending = None;
     o.sel = None;
@@ -791,8 +836,12 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         // While it downloads, Esc is "Cancel"; else it closes the page.
         OverlayCmd::Esc if app.win().overlay.mode == Mode::Update => crate::update::page::on_esc(app),
         OverlayCmd::Esc => {
+            // Back to the strip button that opened the page, if one did.
+            let opener = app.win().overlay.opener;
             close(app);
-            app.focus_after_switch();
+            if !focus_opener(app, opener) {
+                app.focus_after_switch();
+            }
         }
         OverlayCmd::Filter(text) => {
             if app.win().overlay.mode == Mode::History {
