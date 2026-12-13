@@ -25,7 +25,7 @@ miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-a
 # Already in the graph through wry, same version: Setup names its error type
 # to tell "no WebView2 Runtime" from other failures of the version check.
 webview2-com = "0.39.1"
-windows = { version = "0.101.0", features = [
+windows = { version = "0.62.2", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Security",

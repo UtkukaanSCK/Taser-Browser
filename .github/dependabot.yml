@@ -18,6 +18,15 @@ updates:
       cargo:
         patterns: ["*"]
         exclude-patterns: ["wry", "tao", "windows*", "webview2-com*"]
+    # `windows` and `webview2-com` must stay at the versions wry and tao use
+    # themselves (Cargo.toml): a second copy of `windows-result` breaks the
+    # build (#120 moved `windows` alone to 0.101.0). They are moved by hand,
+    # with wry, when it moves to a new `windows`.
+    ignore:
+      - dependency-name: "windows"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "webview2-com"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
