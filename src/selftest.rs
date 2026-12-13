@@ -7677,6 +7677,13 @@ fn run(app: &mut App, n: u32) {
             );
         }
         216 => {
+            // WebView2 asks about a launch only for a scheme Windows can
+            // open: without a mailto handler step 217's gate waits in vain
+            // and the launch checks fail; this line says why (issue #57).
+            log(&format!(
+                "INFO step 216: Windows has a mailto handler: {}",
+                crate::native::scheme_has_handler("mailto")
+            ));
             // Nothing grants these without WebView2's own question.
             page_eval(app, "permissions-are-never-pre-granted", "`perm=${window.__perm}`", |r| {
                 check("permissions-are-never-pre-granted", field(&r, "perm") == "prompt,prompt,prompt,prompt", &r);

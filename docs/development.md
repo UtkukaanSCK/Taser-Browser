@@ -502,7 +502,13 @@ has been dealt with:
 
 Every failure in every job belonged to one of the three. Why WebView2 skips
 the launch question without a handler was not traced; only the handler's
-presence was shown to decide it. The timing group was read from the values
+presence was shown to decide it. Step 216 logs whether Windows has a
+`mailto` handler (`INFO step 216: Windows has a mailto handler: …`), so a
+run without one says why its launch checks fail. Issue 57 was a run, with
+the handler, whose launch checks failed once before the steps had gates:
+step 217 ran a fixed time after the click, before WebView2's launch request
+came (the tab was still loading), and the question was up by step 218. The
+gate of step 217 now waits for the question and its request. The timing group was read from the values
 in the log (the UI still 1200 px wide two seconds after the resize, the
 test server not yet asked, the popup page not yet filled in), not proven;
 the server that took one connection at a time is the cause that fits the
