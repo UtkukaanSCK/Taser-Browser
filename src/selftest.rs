@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 960;
+const EXPECTED_CHECKS: u32 = 1000;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 476;
+const FINAL_STEP: u32 = 493;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -88,7 +88,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
-    Suite { name: "downloads-list", first: 449, last: 476, needs_overlay: false, checks: 41 },
+    Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
+    Suite { name: "private-window", first: 476, last: 493, needs_overlay: false, checks: 42 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -797,7 +798,24 @@ const DELAYS: &[u64] = &[
     600, // 473 check all five run; close the five tabs (gate: five running, bytes in)
     900, // 474 check four webviews are parked and the oldest download is not followed; cancel the four (gate: four parked)
     900, // 475 check the parked webviews went with their downloads; a second tab (gate: none parked, four cancelled)
-    900, // 476 close one tab; last tab close quits
+    600, // 476 start the page server; Ctrl+Shift+N asks for a private window
+    900, // 477 check the window, its profile, caption and strip mark (gate: two windows, the new one ready)
+    600, // 478 check the new tab page says what is kept; open the cookie page (gate: the note is drawn)
+    600, // 479 read the cookie back (gate: the cookie page is loaded)
+    900, // 480 check the cookie, the history and the session files; a second private tab (gate: the reading page is loaded)
+    900, // 481 close the second private tab (gate: two tabs, its page loaded)
+    300, // 482 check the closed tab is not remembered; open a page from the private tab (gate: one tab left)
+    900, // 483 check the opened tab is private and no tab moves; its tab menu (gate: two tabs, its page loaded)
+    300, // 484 check the tab menu has no move item (gate: the menu is up)
+    600, // 485 forged commands, the popup, the profile's extensions, a handover; the main menu (gate: the answer is in)
+    300, // 486 check the menu, the handover and that no window came; the cookie page in the first window (gate: the menu is up)
+    600, // 487 check the cookie is not sent there and the history; a private download (gate: its page is loaded)
+    600, // 488 check the two lists; the private downloads page (gate: the download is done)
+    600, // 489 check the page; the normal downloads page (gate: the private page is up)
+    900, // 490 check the other page; close the private window; ask for a new one (gate: both pages are up)
+    900, // 491 open the cookie page in it (gate: two windows, the new one ready)
+    900, // 492 check the cookie is gone; close it; two tabs (gate: the page is loaded)
+    900, // 493 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3308,6 +3326,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| download_gate(n))
                 .or_else(|| windows_gate(n))
                 .or_else(|| download_list_gate(n))
+                .or_else(|| private_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11168,7 +11187,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        476 => {
+        493 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11181,6 +11200,7 @@ fn run(app: &mut App, n: u32) {
         }
         422..=448 => windows_step(app, n),
         449..=475 => download_list_step(app, n),
+        476..=492 => private_window_step(app, n),
         _ => {}
     }
 }
@@ -13851,6 +13871,550 @@ fn download_list_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- The private window (suite `private-window`) ----
+
+/// What the private-window suite's server was asked: each request's target
+/// and the `Cookie` header it came with ("" for none).
+static PRIVATE_HITS: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// The cookies sent with the requests whose target starts with `prefix`.
+fn private_hits(prefix: &str) -> Vec<String> {
+    let hits = PRIVATE_HITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    hits.iter().filter(|(target, _)| target.starts_with(prefix)).map(|(_, cookie)| cookie.clone()).collect()
+}
+
+/// A local server on 127.0.0.1 for the private-window steps. A request for
+/// `/set...` gets the cookie `xbpriv=1` and a page titled "Set"; any other
+/// gets a page titled `cookie=` and the cookies it came with (`none` for
+/// none), and every request is noted (`private_hits`). Cookies do not follow
+/// ports, so the page shows what the browser would send any 127.0.0.1 server.
+/// Nothing is fetched from the internet. Returns its port.
+fn serve_cookie_page() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            match s.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let target = text.split(' ').nth(1).unwrap_or("").to_string();
+        if target.is_empty() {
+            // One of the spare connections WebView2 opens and sends nothing on.
+            return;
+        }
+        let cookie = text
+            .lines()
+            .find_map(|l| l.get(..8).filter(|h| h.eq_ignore_ascii_case("cookie: ")).map(|_| l[8..].trim()))
+            .unwrap_or("")
+            .to_string();
+        PRIVATE_HITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((target.clone(), cookie.clone()));
+        let (extra, title) = if target.starts_with("/set") {
+            ("Set-Cookie: xbpriv=1; Path=/; Max-Age=3600\r\n", "Set".to_string())
+        } else {
+            ("", format!("cookie={}", if cookie.is_empty() { "none" } else { &cookie }))
+        };
+        let body = format!("<!doctype html><title>{title}</title><body>{title}</body>");
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n{extra}\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Some(port)
+}
+
+/// An address on the suite's server.
+fn private_url(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("priv-port"))
+}
+
+/// The private window, if one is open.
+fn private_window(app: &App) -> Option<WinId> {
+    app.wins.iter().find(|(_, w)| w.private).map(|(id, _)| id)
+}
+
+/// The private window has its strip loaded and a tab.
+fn private_ready(app: &App) -> bool {
+    private_window(app).is_some_and(|id| window_ready(app, id))
+}
+
+/// The webview of window `id`'s shown tab.
+fn view_in(app: &App, id: WinId) -> Option<&wry::WebView> {
+    let w = app.wins.get(id)?;
+    let tab = w.tabs.active()?;
+    w.views.iter().find(|(t, _)| *t == tab).map(|(_, v)| v)
+}
+
+fn private_page_view(app: &App) -> Option<&wry::WebView> {
+    private_window(app).and_then(|id| view_in(app, id))
+}
+
+fn tab_of(app: &App, id: WinId) -> Option<&crate::tabs::Tab> {
+    app.wins.get(id).and_then(|w| w.tabs.active().and_then(|t| w.tabs.get(t)))
+}
+
+fn title_in(app: &App, id: WinId) -> String {
+    tab_of(app, id).map(|t| t.title.clone()).unwrap_or_default()
+}
+
+/// Window `id` shows the page of `path` on the suite's server, loaded, with
+/// the title the server gave it starting `title`.
+fn page_is_in(app: &App, id: WinId, path: &str, title: &str) -> bool {
+    tab_of(app, id).is_some_and(|t| t.url.contains(path) && t.title.starts_with(title) && !t.loading)
+}
+
+/// Window `id` shows `mode` in its overlay, on screen.
+fn overlay_of(app: &App, id: WinId, mode: Mode) -> bool {
+    app.wins.get(id).is_some_and(|w| w.overlay.mode == mode && w.overlay.view().is_some_and(visible))
+}
+
+/// The strip's "Private" mark: whether it shows, and its text.
+const PRIVATE_BADGE_JS: &str = "(() => { const b = document.getElementById('private-badge'); \
+    return (b.hidden ? 'hidden' : 'shown') + ';' + b.textContent.trim(); })()";
+
+/// The private new tab page: whether its note shows, what it says, and whether
+/// most-visited sites are drawn.
+const PRIVATE_NEWTAB_JS: &str = "(() => { const n = document.getElementById('xb-note'), s = document.getElementById('xb-sites'); \
+    return (n && !n.hidden ? 'shown' : 'hidden') + ';' + (n ? n.textContent : '') + ';' + (s && !s.hidden ? 'sites' : 'nosites'); })()";
+
+/// The rows the downloads page draws.
+fn dl_rows(r: &str) -> usize {
+    r.split(';').filter(|s| !s.is_empty()).count()
+}
+
+fn private_gate(n: u32) -> Option<Gate> {
+    use crate::downloads::RowState;
+    Some(match n {
+        476 => Gate::app(|_| answered()),
+        477 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
+        // The new tab page has been written into the private window's blank tab.
+        478 => Gate::app(|app| private_ready(app) && answered()).and(Script {
+            view: private_page_view,
+            js: || PRIVATE_NEWTAB_JS.to_string(),
+            ok: |r| r.starts_with("shown;"),
+        }),
+        479 => Gate::app(|app| {
+            answered() && private_window(app).is_some_and(|p| page_is_in(app, p, "/set?priv-marker", "Set"))
+        }),
+        480 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/read?priv-marker", "cookie="))),
+        481 => Gate::app(|app| {
+            private_window(app)
+                .is_some_and(|p| tab_count(app, p) == 2 && page_is_in(app, p, "/read?priv-closed", "cookie="))
+        }),
+        482 => Gate::app(|app| private_window(app).is_some_and(|p| tab_count(app, p) == 1)),
+        483 => Gate::app(|app| {
+            private_window(app)
+                .is_some_and(|p| tab_count(app, p) == 2 && page_is_in(app, p, "/read?priv-opened", "cookie="))
+        }),
+        484 => Gate::app(|app| private_window(app).is_some_and(|p| overlay_of(app, p, Mode::TabMenu))),
+        485 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::TabMenu))),
+        486 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Menu))),
+        487 => Gate::app(|app| answered() && page_is_in(app, WinId::FIRST, "/read?priv-normal", "cookie=")),
+        488 => Gate::app(|app| app.downloads.rows().iter().any(|r| r.private && r.state == RowState::Done)),
+        489 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Downloads))),
+        490 => Gate::app(|app| {
+            answered()
+                && overlay_of(app, WinId::FIRST, Mode::Downloads)
+                && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Downloads))
+        }),
+        491 => Gate::app(|app| answered() && app.wins.len() == 2 && private_ready(app)),
+        492 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/read?priv-again", "cookie="))),
+        _ => return None,
+    })
+}
+
+fn private_window_step(app: &mut App, n: u32) {
+    // The first window is the one being worked on, unless a step says so.
+    app.wins.select(WinId::FIRST);
+    let p = private_window(app);
+    let now = std::time::Instant::now();
+    match n {
+        476 => {
+            app.foreground = Some(true);
+            crate::overlay::close(app);
+            // Two tabs in the first window: the finale needs them, and a tab
+            // that is not its window's only one is what a move would take.
+            if tab_count(app, WinId::FIRST) < 2 {
+                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            }
+            let port = serve_cookie_page();
+            check("private-test-server-started", port.is_some(), format!("{port:?}"));
+            remember("priv-port", port.map_or(0, i64::from));
+            check(
+                "private-ctrl-shift-n-asks-for-a-private-window",
+                press(app, vk::N, CTRL_SHIFT) == Some(Shortcut::PrivateWindow),
+                "Ctrl+Shift+N is not the private window shortcut",
+            );
+        }
+        477 => {
+            let want = crate::settings::download_dir_in_effect(app);
+            let w = p.and_then(|id| app.wins.get(id));
+            check(
+                "private-ctrl-shift-n-makes-a-private-window",
+                app.wins.len() == 2 && w.is_some() && app.wins.get(WinId::FIRST).is_some_and(|w| !w.private),
+                format!("{} windows, private {:?}", app.wins.len(), p),
+            );
+            check(
+                "private-window-caption-says-private",
+                w.is_some_and(|w| w.window.title() == "Taser (private)" && w.title == "Taser (private)"),
+                format!("{:?}", w.map(|w| w.window.title())),
+            );
+            let private_view = p.and_then(|id| view_in(app, id));
+            let first_view = view_in(app, WinId::FIRST);
+            check(
+                "private-webview-is-in-the-private-profile",
+                private_view.is_some_and(|v| {
+                    crate::native::is_private(v) && crate::native::profile_name(v).as_deref() == Some("XbPrivate")
+                }),
+                format!("{:?}", private_view.map(crate::native::profile_name)),
+            );
+            check(
+                "private-the-first-windows-webview-is-not-private",
+                first_view.is_some_and(|v| {
+                    !crate::native::is_private(v) && crate::native::profile_name(v).as_deref() != Some("XbPrivate")
+                }),
+                format!("{:?}", first_view.map(crate::native::profile_name)),
+            );
+            let norm = |s: String| s.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+            let folder = private_view.and_then(crate::native::download_folder);
+            check(
+                "private-profile-saves-downloads-where-the-setting-says",
+                want.is_some() && folder.clone().map(norm) == want.clone().map(norm),
+                format!("{folder:?} against {want:?}"),
+            );
+            let level = app.settings.value.tracking.level();
+            let tracking = private_view.and_then(crate::native::tracking);
+            check(
+                "private-profile-has-the-tracking-level-of-the-setting",
+                tracking == Some(level),
+                format!("{tracking:?} against {level}"),
+            );
+            check(
+                "private-autofill-and-password-saving-are-off",
+                private_view.and_then(crate::native::content_settings) == Some((false, false)),
+                format!("{:?}", private_view.and_then(crate::native::content_settings)),
+            );
+            eval(p.and_then(|id| strip_of(app, id)), "private-strip-shows-the-private-mark", PRIVATE_BADGE_JS, |r| {
+                check("private-strip-shows-the-private-mark", r == "shown;Private", &r);
+            });
+            eval(strip_of(app, WinId::FIRST), "private-a-normal-strip-has-no-private-mark", PRIVATE_BADGE_JS, |r| {
+                check("private-a-normal-strip-has-no-private-mark", r == "hidden;Private", &r);
+            });
+        }
+        478 => {
+            let Some(p) = p else { return check("private-new-tab-page-says-what-is-kept", false, "no private window") };
+            eval(view_in(app, p), "private-new-tab-page-says-what-is-kept", PRIVATE_NEWTAB_JS, |r| {
+                check(
+                    "private-new-tab-page-says-what-is-kept",
+                    r.starts_with("shown;") && r.contains("not added to your history") && r.ends_with(";nosites"),
+                    &r,
+                );
+            });
+            app.handle(UserEvent::Ui(p, UiCommand::Navigate(private_url("/set?priv-marker"))));
+        }
+        479 => {
+            let Some(p) = p else { return };
+            app.handle(UserEvent::Ui(p, UiCommand::Navigate(private_url("/read?priv-marker"))));
+        }
+        480 => {
+            let Some(p) = p else { return };
+            let cookies = private_hits("/read?priv-marker");
+            check(
+                "private-a-cookie-set-in-a-private-window-is-sent-back",
+                title_in(app, p) == "cookie=xbpriv=1" && cookies.iter().any(|c| c.contains("xbpriv=1")),
+                format!("{:?}, the server saw {cookies:?}", title_in(app, p)),
+            );
+            check(
+                "private-pages-leave-no-history",
+                app.history.list("priv-marker").1 == 0,
+                format!("{} entries", app.history.list("priv-marker").1),
+            );
+            // The first window's place is known, and the file is written as it
+            // would be (the windows suite does the same).
+            crate::session::track_window(app);
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+            crate::session::save(app);
+            app.settings.value.exit_clear = held_clear;
+            let flushed = crate::store::flush(Duration::from_secs(2));
+            let read = read_session_file(app);
+            let first = app.wins.get(WinId::FIRST).map(|w| w.placement).unwrap_or_default();
+            check(
+                "private-tabs-are-not-in-the-session-file",
+                read.as_ref().is_some_and(|(raw, _, _)| !raw.to_string().contains("priv-")),
+                format!("{:?}", read.as_ref().map(|(raw, _, _)| raw.to_string())),
+            );
+            check(
+                "private-window-is-not-in-the-session-file",
+                read.as_ref().is_some_and(|(_, s, _)| s.others.is_empty() && s.window == first),
+                format!("{:?}", read.as_ref().map(|(_, s, _)| (&s.others, s.window))),
+            );
+            check(
+                "private-the-normal-window-is-saved-as-before",
+                flushed && read.as_ref().is_some_and(|(_, s, _)| !s.tabs.is_empty()),
+                format!("flushed {flushed}, {:?}", read.as_ref().map(|(_, s, _)| s.tabs.len())),
+            );
+            check(
+                "private-window-json-has-the-normal-windows-place",
+                read.as_ref()
+                    .is_some_and(|(_, _, w)| w["x"] == first.x && w["y"] == first.y && w["width"] == first.width),
+                format!("{:?} against {first:?}", read.as_ref().map(|(_, _, w)| w.to_string())),
+            );
+            // A second private tab, to close and to open from.
+            app.handle(UserEvent::Shortcut(Origin::Win(p), Shortcut::NewTab));
+            app.handle(UserEvent::Ui(p, UiCommand::Navigate(private_url("/read?priv-closed"))));
+        }
+        481 => {
+            let Some(p) = p else { return };
+            remember("priv-closed", app.closed.len() as i64);
+            app.handle(UserEvent::Shortcut(Origin::Win(p), Shortcut::CloseTab));
+        }
+        482 => {
+            let Some(p) = p else { return };
+            check(
+                "private-closing-a-private-tab-is-not-remembered",
+                app.closed.len() as i64 == recall("priv-closed")
+                    && !app.closed.newest().is_some_and(|u| u.contains("priv-")),
+                format!("{} remembered, newest {:?}", app.closed.len(), app.closed.newest()),
+            );
+            remember("priv-first-tabs", tab_count(app, WinId::FIRST) as i64);
+            // What a page's window.open and a Ctrl+click raise.
+            if let Some(opener) = app.wins.get(p).and_then(|w| w.tabs.active()) {
+                app.handle(UserEvent::OpenTab { opener, url: private_url("/read?priv-opened"), background: false });
+            }
+        }
+        483 => {
+            let Some(p) = p else { return };
+            let opened = app.wins.get(p).and_then(|w| w.tabs.active());
+            check(
+                "private-a-page-opened-from-a-private-tab-is-a-private-tab",
+                tab_count(app, p) == 2
+                    && tab_count(app, WinId::FIRST) as i64 == recall("priv-first-tabs")
+                    && opened.is_some_and(|t| app.window_of_tab(t) == Some(p))
+                    && view_in(app, p).is_some_and(crate::native::is_private),
+                format!("{} tabs in it, {} in the first", tab_count(app, p), tab_count(app, WinId::FIRST)),
+            );
+            let moved = opened.is_some_and(|t| app.move_tab(t, WinId::FIRST));
+            check(
+                "private-a-private-tab-does-not-move-to-a-normal-window",
+                !moved && opened.is_some_and(|t| app.window_of_tab(t) == Some(p)) && tab_count(app, p) == 2,
+                format!("moved {moved}"),
+            );
+            let normal = app.wins.get(WinId::FIRST).and_then(|w| w.tabs.active());
+            let moved = normal.is_some_and(|t| app.move_tab(t, p));
+            check(
+                "private-a-normal-tab-does-not-move-to-a-private-window",
+                !moved
+                    && normal.is_some_and(|t| app.window_of_tab(t) == Some(WinId::FIRST))
+                    && tab_count(app, p) == 2
+                    && view_in(app, WinId::FIRST).is_some_and(|v| !crate::native::is_private(v)),
+                format!("moved {moved}"),
+            );
+            // The tab menu of a private tab.
+            if let Some(t) = opened {
+                app.wins.select(p);
+                crate::strip::on_command(app, crate::strip::StripCmd::Menu { id: t, x: 100 });
+            }
+        }
+        484 => {
+            app.wins.select(p.unwrap_or(WinId::FIRST));
+            overlay_eval(
+                app,
+                "private-the-tab-menu-has-no-move-to-new-window",
+                "document.getElementById('t-window').hidden",
+                |r| {
+                    check("private-the-tab-menu-has-no-move-to-new-window", r == "true", &r);
+                },
+            );
+        }
+        485 => {
+            let Some(p) = p else { return };
+            app.wins.select(p);
+            // A forged "move to new window" from the menu that is open.
+            if let Some(t) = app.win().tabs.active() {
+                app.handle(UserEvent::Ui(p, UiCommand::Strip(crate::strip::StripCmd::MoveToWindow(t))));
+            }
+            crate::overlay::close(app);
+            app.handle(UserEvent::Ui(p, UiCommand::Ext(crate::ext_ui::ExtCmd::Actions(100))));
+            let hidden = app.win().overlay.mode == Mode::Hidden;
+            check("private-the-extensions-button-is-refused", hidden, format!("{:?}", app.win().overlay.mode));
+            app.handle(UserEvent::Ui(p, UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Extensions))));
+            check(
+                "private-the-extensions-page-is-refused",
+                app.win().overlay.mode == Mode::Hidden,
+                format!("{:?}", app.win().overlay.mode),
+            );
+            crate::popup::open(app, "abcdefghijklmnopabcdefghijklmnop", "popup.html", 100.0);
+            check(
+                "private-an-extension-popup-is-refused",
+                crate::popup::extension(app).is_none() && crate::popup::view(app).is_none(),
+                format!("{:?}", crate::popup::extension(app)),
+            );
+            // The profile has the browser's own extensions and none of Taser's.
+            let name = "private-profile-has-none-of-the-extensions";
+            if let Some(view) = view_in(app, p) {
+                eval_started(name);
+                crate::native::list_extensions(view, move |r| {
+                    let ids = r.map(|all| all.into_iter().map(|e| e.id).collect::<Vec<_>>());
+                    let own =
+                        ids.as_ref().map(|ids| ids.iter().filter(|id| !crate::extensions::is_builtin(id)).count());
+                    check(name, own == Ok(0), format!("{ids:?}"));
+                    eval_answered(name);
+                });
+            } else {
+                check(name, false, "no private webview");
+            }
+            remember("priv-first-tabs", tab_count(app, WinId::FIRST) as i64);
+            // An address another program hands over goes to a normal window.
+            app.handle(UserEvent::OpenFromOtherInstance(Some(private_url("/read?priv-handover"))));
+            app.wins.select(p);
+            crate::menu::toggle(app);
+        }
+        486 => {
+            let Some(p) = p else { return };
+            check("private-a-forged-move-to-new-window-makes-no-window", app.wins.len() == 2, app.wins.len());
+            check(
+                "private-an-address-from-another-program-opens-in-a-normal-window",
+                tab_count(app, WinId::FIRST) as i64 == recall("priv-first-tabs") + 1 && tab_count(app, p) == 2,
+                format!("{} tabs in the first, {} in the private", tab_count(app, WinId::FIRST), tab_count(app, p)),
+            );
+            app.wins.select(p);
+            overlay_eval(
+                app,
+                "private-menu-has-no-extensions-row-and-offers-a-private-window",
+                "document.getElementById('m-extensions').hidden + ';' + \
+                 !!document.querySelector('[data-item=new-private-window]')",
+                |r| {
+                    check("private-menu-has-no-extensions-row-and-offers-a-private-window", r == "true;true", &r);
+                },
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(private_url("/read?priv-normal"))));
+        }
+        487 => {
+            let Some(p) = p else { return };
+            let cookies = private_hits("/read?priv-normal");
+            check(
+                "private-a-private-cookie-is-not-sent-from-a-normal-window",
+                !title_in(app, WinId::FIRST).contains("xbpriv")
+                    && !cookies.is_empty()
+                    && cookies.iter().all(|c| !c.contains("xbpriv")),
+                format!("{:?}, the server saw {cookies:?}", title_in(app, WinId::FIRST)),
+            );
+            check(
+                "private-normal-visits-are-still-recorded-in-the-history",
+                app.history.list("priv-normal").1 >= 1,
+                format!("{} entries", app.history.list("priv-normal").1),
+            );
+            app.wins.select(p);
+            crate::overlay::close(app);
+            app.wins.select(WinId::FIRST);
+            // A download from a private tab, into the suite's folder.
+            let _ = std::fs::create_dir_all(dl_folder());
+            if let Some(view) = view_in(app, p) {
+                crate::native::set_download_folder(view, &dl_folder().to_string_lossy());
+            }
+            remember("priv-dl-normal", app.downloads.views(now, false).len() as i64);
+            remember("priv-dl-started", i64::from(app.downloads.started_in(false)));
+            let port = serve_attachment();
+            let url = format!("http://127.0.0.1:{}/", port.unwrap_or(0));
+            app.handle(UserEvent::Ui(p, UiCommand::Navigate(url)));
+        }
+        488 => {
+            let Some(p) = p else { return };
+            check(
+                "private-download-is-in-the-private-list-only",
+                app.downloads.views(now, true).len() == 1
+                    && app.downloads.views(now, false).len() as i64 == recall("priv-dl-normal"),
+                format!(
+                    "{} private rows, {} normal",
+                    app.downloads.views(now, true).len(),
+                    app.downloads.views(now, false).len()
+                ),
+            );
+            check(
+                "private-download-is-counted-for-private-windows-only",
+                app.downloads.started_in(true) == 1
+                    && i64::from(app.downloads.started_in(false)) == recall("priv-dl-started"),
+                format!("{} private, {} normal", app.downloads.started_in(true), app.downloads.started_in(false)),
+            );
+            app.wins.select(p);
+            crate::downloads::open(app);
+        }
+        489 => {
+            let Some(p) = p else { return };
+            app.wins.select(p);
+            overlay_eval(app, "private-downloads-page-lists-the-private-download", DL_PAGE_JS, |r| {
+                check("private-downloads-page-lists-the-private-download", dl_rows(&r) == 1, &r);
+            });
+            app.wins.select(WinId::FIRST);
+            crate::downloads::open(app);
+        }
+        490 => {
+            let Some(p) = p else { return };
+            overlay_eval(app, "private-a-normal-downloads-page-does-not-list-it", DL_PAGE_JS, |r| {
+                check(
+                    "private-a-normal-downloads-page-does-not-list-it",
+                    dl_rows(&r) as i64 == recall("priv-dl-normal"),
+                    &r,
+                );
+            });
+            // The last private window closes: its downloads leave the list, and
+            // no private webview is left.
+            app.close_window(p);
+            check(
+                "private-closing-the-last-private-window-ends-its-downloads",
+                app.downloads.views(now, true).is_empty()
+                    && app.downloads.started_in(true) == 0
+                    && app.private_view().is_none()
+                    && app.downloads.views(now, false).len() as i64 == recall("priv-dl-normal")
+                    && app.downloads.rows().iter().all(|r| !r.state.live() || !r.private),
+                format!("{} private rows", app.downloads.views(now, true).len()),
+            );
+            check(
+                "private-closing-the-private-window-leaves-the-normal-one",
+                app.wins.len() == 1 && !app.quit && private_window(app).is_none(),
+                format!("{} windows, quit {}", app.wins.len(), app.quit),
+            );
+            // Another private window, in the profile that has just lost its last webview.
+            press(app, vk::N, CTRL_SHIFT);
+        }
+        491 => {
+            let Some(p) = p else { return };
+            crate::overlay::close(app);
+            app.handle(UserEvent::Ui(p, UiCommand::Navigate(private_url("/read?priv-again"))));
+        }
+        492 => {
+            let Some(p) = p else { return };
+            let cookies = private_hits("/read?priv-again");
+            check(
+                "private-a-new-private-window-starts-without-the-old-cookies",
+                !title_in(app, p).contains("xbpriv")
+                    && !cookies.is_empty()
+                    && cookies.iter().all(|c| !c.contains("xbpriv")),
+                format!("{:?}, the server saw {cookies:?}", title_in(app, p)),
+            );
+            app.close_window(p);
+            check(
+                "private-the-second-private-window-closes-too",
+                app.wins.len() == 1 && private_window(app).is_none() && !app.quit,
+                format!("{} windows", app.wins.len()),
+            );
+            // Two tabs for the finale.
+            app.foreground = None;
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 /// Esc, as the page tools name it.
 fn pk_escape() -> u32 {
     crate::page_tools::keys::ESCAPE
@@ -13969,8 +14533,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("downloads-list,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(449..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("private-window,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(476..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
