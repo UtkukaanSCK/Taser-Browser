@@ -7,6 +7,9 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Move to new window" in a tab's context menu moves the tab, with its page as it
+  was, into a window of its own (not for a window's only tab). The same menu
+  has "Mute tab" and "Unmute tab".
 - More than one window. Ctrl+N or "New window" in the menu opens another
   window with its own tabs; closing a window closes only it and closing the
   last one quits. "Exit" in the menu
