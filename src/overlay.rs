@@ -1013,4 +1013,24 @@ mod tests {
         assert!(spots.iter().all(|&(x, y)| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)));
         assert!(spots.windows(2).any(|w| w[0] != w[1]));
     }
+
+    /// A page says it is ready only once all its deferred scripts have run:
+    /// what was waiting for it (a settings page opened on a new overlay, as
+    /// after a language change) is drawn with functions the later scripts
+    /// define, and a call before they exist draws nothing (issue #106).
+    #[test]
+    fn the_pages_say_ready_after_all_their_scripts() {
+        for (page, script, ready) in [
+            ("overlay.html", include_str!("../ui/js/overlay.js"), r#"send("ov-ready")"#),
+            ("index.html", include_str!("../ui/js/core.js"), r#"send("ready")"#),
+        ] {
+            let sends: Vec<&str> = script.lines().filter(|l| l.contains(ready)).collect();
+            assert_eq!(sends.len(), 1, "{page}: one {ready}");
+            assert!(
+                sends[0].contains(r#"addEventListener("DOMContentLoaded""#),
+                "{page}: {ready} waits for DOMContentLoaded: {}",
+                sends[0].trim()
+            );
+        }
+    }
 }

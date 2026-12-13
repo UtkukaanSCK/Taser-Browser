@@ -416,5 +416,8 @@
   }
 
   window.xbo = Object.freeze({ suggest, select, history, launch, launchGuard, launchFailed, clear, cleared });
-  send("ov-ready");
+  // Ready once every script of the page has run (they are deferred, and this
+  // one is not the last): Rust then draws what was waiting with the other
+  // scripts' calls (`xbs.show`, `xbm.show`, ...), which must exist by then.
+  document.addEventListener("DOMContentLoaded", () => send("ov-ready"), { once: true });
 })();
