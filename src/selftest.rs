@@ -3061,6 +3061,13 @@ const OVERLAY_KEYS: &[&str] = &[
 ];
 const STRIP_KEYS: &[&str] = &["strip.", "security.", "suggest.", "common."];
 
+/// The overlay as Rust has it, for a check on what its page shows: tells a
+/// page that was closed from one that is up but was never drawn (#106).
+fn overlay_state(app: &App) -> String {
+    let o = &app.win().overlay;
+    format!("mode={:?};visible={};ready={}", o.mode, o.view().is_some_and(visible), o.is_ready())
+}
+
 /// The app is in `lang`, the strip has said `ready` again after the language
 /// changed, and the settings page is up on the new overlay.
 fn language_loaded(app: &App, lang: crate::i18n::Language) -> bool {
@@ -10762,7 +10769,8 @@ fn run(app: &mut App, n: u32) {
                     && settings_file().contains(r#""language":"tr""#),
                 format!("{:?} {:?}; file: {}", crate::i18n::current(), s.language, settings_file()),
             );
-            overlay_eval(app, "language-settings-page-is-back-in-turkish", &language_settings_js(), |r| {
+            let state = overlay_state(app);
+            overlay_eval(app, "language-settings-page-is-back-in-turkish", &language_settings_js(), move |r| {
                 check(
                     "language-settings-page-is-back-in-turkish",
                     field(&r, "title") == "Ayarlar"
@@ -10770,7 +10778,7 @@ fn run(app: &mut App, n: u32) {
                         && field(&r, "checked") == "tr"
                         && field(&r, "status") == "Dil değiştirildi."
                         && field(&r, "focus") == "s-language/tr",
-                    &r,
+                    format!("{state};{r}"),
                 );
                 let left = left_over(
                     &texts_of(&r),
@@ -10883,13 +10891,14 @@ fn run(app: &mut App, n: u32) {
                     && settings_file().contains(r#""language":"en""#),
                 format!("{:?} {:?}; file: {}", crate::i18n::current(), s.language, settings_file()),
             );
-            overlay_eval(app, "language-settings-page-is-english-again", &language_settings_js(), |r| {
+            let state = overlay_state(app);
+            overlay_eval(app, "language-settings-page-is-english-again", &language_settings_js(), move |r| {
                 check(
                     "language-settings-page-is-english-again",
                     field(&r, "lang") == "en"
                         && field(&r, "status") == "Language changed."
                         && field(&r, "focus") == "s-language/en",
-                    &r,
+                    format!("{state};{r}"),
                 );
                 let left = left_over(&texts_of(&r), OVERLAY_KEYS, Turkish, English);
                 check("language-overlay-page-has-no-turkish-left", left.is_empty(), format!("{left:?}"));
