@@ -3,11 +3,13 @@
 //! - Both addresses are built from a checked `Version` and the checked
 //!   `Repo` the release's by-number answer named (`Repo::file_url`):
 //!   `https://github.com/<owner>/<repo>/releases/download/v<version>/SHA256SUMS.txt`
-//!   and `…/taser-setup.exe`. The requests may reach `DOWNLOAD_HOSTS` only,
-//!   on port 443, redirects included (GitHub sends the files from its asset
-//!   hosts).
+//!   and `…/<Setup>`, where `<Setup>` is the release's Setup for the
+//!   architecture this Taser was built for (`SETUP`): `taser-setup.exe` for
+//!   x64, `taser-setup-arm64.exe` for ARM64. The requests may reach
+//!   `DOWNLOAD_HOSTS` only, on port 443, redirects included (GitHub sends
+//!   the files from its asset hosts).
 //! - `SHA256SUMS.txt` (at most 4 KiB; missing or larger is `Sums`) must name
-//!   `taser-setup.exe` on exactly one line. Setup (at most `MAX_SETUP`, at
+//!   that Setup on exactly one line. Setup (at most `MAX_SETUP`, at
 //!   least `MIN_SETUP`; `.github/workflows/release.yml` refuses to publish
 //!   one outside them) is hashed in memory; on a mismatch nothing is written.
 //! - The bytes go to a new file in `<profile>\update\` (a folder that is a
@@ -42,8 +44,41 @@ use std::time::Duration;
 /// The only hosts the downloads may reach, on port 443, redirects included.
 pub const DOWNLOAD_HOSTS: &[&str] =
     &["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"];
-/// The release's Setup program, as `SHA256SUMS.txt` names it.
-const SETUP: &str = "taser-setup.exe";
+/// The release's x64 Setup, as the release and `SHA256SUMS.txt` name it.
+/// Every released Taser looks for this name, so it never changes.
+const SETUP_X64: &str = "taser-setup.exe";
+/// The release's ARM64 Setup. Released Tasers before ARM64 builds skip its
+/// line in `SHA256SUMS.txt` (`parse_sums` compares names exactly).
+const SETUP_ARM64: &str = "taser-setup-arm64.exe";
+
+/// An architecture a release has a Setup for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arch {
+    X64,
+    Arm64,
+}
+
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("the update check knows a release Setup for x86_64 and aarch64 only");
+
+impl Arch {
+    /// The architecture this Taser was built for. An x64 Taser run under
+    /// emulation on an ARM64 PC is still x64 here, so it keeps updating to
+    /// the x64 Setup, which installs the build it runs as.
+    const BUILT: Self = if cfg!(target_arch = "aarch64") { Self::Arm64 } else { Self::X64 };
+
+    /// The name of the release's Setup for this architecture.
+    const fn setup(self) -> &'static str {
+        match self {
+            Self::X64 => SETUP_X64,
+            Self::Arm64 => SETUP_ARM64,
+        }
+    }
+}
+
+/// The release's Setup this build downloads: the one of its own
+/// architecture (`Arch::BUILT`), fixed when it is compiled.
+pub(super) const SETUP: &str = Arch::BUILT.setup();
 const SUMS: &str = "SHA256SUMS.txt";
 /// The release files the check reads the addresses of (`read_release`).
 pub(super) const FILES: [&str; 2] = [SETUP, SUMS];
@@ -222,7 +257,7 @@ fn steps(
     mut download: impl FnMut(Asset) -> Result<Vec<u8>, Failure>,
 ) -> Result<Verified, Failure> {
     let sums = download(Asset::Sums)?;
-    let want = parse_sums(&sums).ok_or(Failure::Sums)?;
+    let want = parse_sums(&sums, SETUP).ok_or(Failure::Sums)?;
     let setup = download(Asset::Setup)?;
     check_bytes(&setup, &want, MIN_SETUP)?;
     if cancel.load(Ordering::Relaxed) {
@@ -261,18 +296,19 @@ fn answer_to(asset: Asset, got: Result<(u16, Vec<u8>), NetError>) -> Result<Vec<
     }
 }
 
-/// The SHA-256 `SHA256SUMS.txt` gives for Setup: exactly one line
-/// `<64 hex>  taser-setup.exe` or `<64 hex> *taser-setup.exe` (either case
-/// of hex, LF or CRLF). Lines for other files are passed over; a bad line
-/// for Setup, or two, is no answer.
-fn parse_sums(text: &[u8]) -> Option<[u8; 32]> {
+/// The SHA-256 `SHA256SUMS.txt` gives for the Setup named `setup`: exactly
+/// one line `<64 hex>  <setup>` or `<64 hex> *<setup>` (either case of hex,
+/// LF or CRLF), the name compared exactly. Lines for other files (the other
+/// architecture's Setup included) are passed over; a bad line for `setup`,
+/// or two, is no answer.
+fn parse_sums(text: &[u8], setup: &str) -> Option<[u8; 32]> {
     let text = std::str::from_utf8(text).ok()?;
     let mut found = None;
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
         let Some((hex, rest)) = line.split_once(' ') else { continue };
         let name = rest.strip_prefix(' ').or_else(|| rest.strip_prefix('*'));
-        if name != Some(SETUP) {
+        if name != Some(setup) {
             continue;
         }
         if found.is_some() {
@@ -478,35 +514,85 @@ mod tests {
     #[test]
     fn the_sums_name_setup_on_one_line() {
         let want = bytes_of(HEX);
-        for good in [
-            format!("{HEX}  taser-setup.exe\n"),
-            format!("{HEX} *taser-setup.exe"),
-            format!("{HEX}  taser-setup.exe\r\n"),
-            format!("{}  taser-setup.exe\n", HEX.to_uppercase()),
-            format!("{HEX}  THIRD-PARTY-NOTICES.txt\n{HEX}  taser-setup.exe\n\n"),
-            format!("garbage line\r\n{HEX}  taser.exe\r\n{HEX} *taser-setup.exe\r\n"),
-        ] {
-            assert_eq!(parse_sums(good.as_bytes()), Some(want), "{good:?}");
+        for setup in [SETUP_X64, SETUP_ARM64] {
+            for good in [
+                format!("{HEX}  {setup}\n"),
+                format!("{HEX} *{setup}"),
+                format!("{HEX}  {setup}\r\n"),
+                format!("{}  {setup}\n", HEX.to_uppercase()),
+                format!("{HEX}  THIRD-PARTY-NOTICES.txt\n{HEX}  {setup}\n\n"),
+                format!("garbage line\r\n{HEX}  taser.exe\r\n{HEX} *{setup}\r\n"),
+            ] {
+                assert_eq!(parse_sums(good.as_bytes(), setup), Some(want), "{good:?}");
+            }
+            for bad in [
+                String::new(),
+                "\n\n".to_string(),
+                format!("{HEX}  {setup}\n{HEX}  {setup}\n"),
+                format!("{HEX}  {setup}\n{HEX} *{setup}\n"),
+                format!("{HEX}  {}\n", setup.to_uppercase()),
+                format!("{HEX}  {setup}.bak\n"),
+                format!("{HEX}  x{setup}\n"),
+                format!("{HEX} {setup}\n"),
+                format!("{HEX}   {setup}\n"),
+                format!("{}  {setup}\n", &HEX[..63]),
+                format!("{HEX}0  {setup}\n"),
+                format!("{}g  {setup}\n", &HEX[..63]),
+                format!(" {HEX}  {setup}\n"),
+                format!("{HEX}  {setup} \n"),
+                format!("{HEX}  {setup}\n{}  {setup}\n", &HEX[..10]),
+            ] {
+                assert_eq!(parse_sums(bad.as_bytes(), setup), None, "{bad:?}");
+            }
+            assert_eq!(parse_sums(&[0xff, 0xfe, b'a'], setup), None, "not UTF-8");
         }
-        for bad in [
-            String::new(),
-            "\n\n".to_string(),
-            format!("{HEX}  taser-setup.exe\n{HEX}  taser-setup.exe\n"),
-            format!("{HEX}  taser-setup.exe\n{HEX} *taser-setup.exe\n"),
-            format!("{HEX}  Taser-Setup.exe\n"),
-            format!("{HEX}  taser-setup.exe.bak\n"),
-            format!("{HEX} taser-setup.exe\n"),
-            format!("{HEX}   taser-setup.exe\n"),
-            format!("{}  taser-setup.exe\n", &HEX[..63]),
-            format!("{HEX}0  taser-setup.exe\n"),
-            format!("{}g  taser-setup.exe\n", &HEX[..63]),
-            format!(" {HEX}  taser-setup.exe\n"),
-            format!("{HEX}  taser-setup.exe \n"),
-            format!("{HEX}  taser-setup.exe\n{}  taser-setup.exe\n", &HEX[..10]),
-        ] {
-            assert_eq!(parse_sums(bad.as_bytes()), None, "{bad:?}");
+    }
+
+    /// A release's sums name both Setups: each build takes the line of its
+    /// own, and a file that names only the other one is no answer.
+    #[test]
+    fn each_setup_is_found_by_its_own_name_only() {
+        let other = "0".repeat(64);
+        let both = format!("{HEX}  {SETUP_X64}\n{other}  {SETUP_ARM64}\n");
+        assert_eq!(parse_sums(both.as_bytes(), SETUP_X64), Some(bytes_of(HEX)));
+        assert_eq!(parse_sums(both.as_bytes(), SETUP_ARM64), Some(bytes_of(&other)));
+        let reversed = format!("{other}  {SETUP_ARM64}\r\n{HEX} *{SETUP_X64}\r\n");
+        assert_eq!(parse_sums(reversed.as_bytes(), SETUP_X64), Some(bytes_of(HEX)));
+        assert_eq!(parse_sums(format!("{HEX}  {SETUP_ARM64}\n").as_bytes(), SETUP_X64), None);
+        assert_eq!(parse_sums(format!("{HEX}  {SETUP_X64}\n").as_bytes(), SETUP_ARM64), None);
+        // The release's sums with both Setups stay far under what is read.
+        assert!(both.len() * 4 < MAX_SUMS);
+    }
+
+    #[test]
+    fn each_build_fetches_the_setup_of_its_own_architecture() {
+        assert_eq!(Arch::X64.setup(), "taser-setup.exe");
+        assert_eq!(Arch::Arm64.setup(), "taser-setup-arm64.exe");
+        assert_eq!(SETUP, Arch::BUILT.setup());
+        #[cfg(target_arch = "x86_64")]
+        assert_eq!((Arch::BUILT, SETUP), (Arch::X64, "taser-setup.exe"));
+        #[cfg(target_arch = "aarch64")]
+        assert_eq!((Arch::BUILT, SETUP), (Arch::Arm64, "taser-setup-arm64.exe"));
+        assert_eq!(FILES, [SETUP, SUMS]);
+        assert_eq!(Asset::Setup.name(), SETUP);
+    }
+
+    /// The release workflow ships each Setup under the name the update
+    /// check of its architecture looks for, with a line in the sums, and
+    /// checks both against the size bounds here.
+    #[test]
+    fn the_release_ships_both_setups_by_these_names() {
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        let sums = workflow
+            .lines()
+            .find(|l| l.contains("sha256sum ") && l.contains("SHA256SUMS.txt"))
+            .expect("release.yml writes SHA256SUMS.txt");
+        for setup in [SETUP_X64, SETUP_ARM64] {
+            assert!(sums.split_whitespace().any(|w| w == setup), "{setup} in: {sums}");
+            assert!(workflow.contains(&format!("out/release/{setup}")), "{setup} uploaded");
         }
-        assert_eq!(parse_sums(&[0xff, 0xfe, b'a']), None, "not UTF-8");
+        assert!(workflow.contains(&format!("min=$(({} * 1024))", MIN_SETUP / 1024)), "MIN_SETUP");
+        assert!(workflow.contains(&format!("max=$(({} * 1024 * 1024))", MAX_SETUP >> 20)), "MAX_SETUP");
     }
 
     #[test]
@@ -515,9 +601,9 @@ mod tests {
         let sums = repo.file_url(v("0.4.0"), Asset::Sums.name());
         assert_eq!(sums, "https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v0.4.0/SHA256SUMS.txt");
         let setup = repo.file_url(v("10.20.300"), Asset::Setup.name());
-        assert_eq!(setup, "https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v10.20.300/taser-setup.exe");
-        let moved = Repo::parse("someone-else/new.name").unwrap().file_url(v("0.4.0"), SETUP);
-        assert_eq!(moved, "https://github.com/someone-else/new.name/releases/download/v0.4.0/taser-setup.exe");
+        assert_eq!(setup, format!("https://github.com/UtkukaanSCK/Taser-Browser/releases/download/v10.20.300/{SETUP}"));
+        let moved = Repo::parse("someone-else/new.name").unwrap().file_url(v("0.4.0"), SETUP_ARM64);
+        assert_eq!(moved, "https://github.com/someone-else/new.name/releases/download/v0.4.0/taser-setup-arm64.exe");
         assert_eq!(FILES, [SETUP, SUMS]);
         for url in [sums, setup, moved] {
             let t = crate::net::parse_https(&url).unwrap();
@@ -749,7 +835,7 @@ mod tests {
 
     fn sums_for(body: &[u8]) -> Vec<u8> {
         let hex: String = crate::crx::sha256(&[body]).unwrap().iter().map(|b| format!("{b:02x}")).collect();
-        format!("{hex}  taser-setup.exe\n").into_bytes()
+        format!("{hex}  {SETUP}\n").into_bytes()
     }
 
     #[test]
