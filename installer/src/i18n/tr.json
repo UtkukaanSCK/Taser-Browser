@@ -83,7 +83,7 @@
 
   "runtime.missing": "Taser Kurulumu bu bilgisayarda WebView2 Runtime bulamadı.",
   "runtime.unusable": "Taser Kurulumu sayfalarını gösteremedi: WebView2 Runtime eksik olabilir ya da çalışmıyor olabilir.\n\n{reason}",
-  "runtime.offer": "{why}\n\nTaser için Microsoft Edge WebView2 Runtime gerekir. Windows 11'de yüklü gelir; Windows 10'da Microsoft'tan ücretsiz indirilebilir (yaklaşık 2 MB, Microsoft imzalı).\n\nMicrosoft'un indirme sayfası tarayıcınızda açılsın mı? İndirilen dosyayı çalıştırın, sonra Taser Kurulumunu yeniden çalıştırın.",
+  "runtime.offer": "{why}\n\nTaser için Microsoft Edge WebView2 Runtime gerekir. Windows 11'de yüklü gelir; Windows 10'da Microsoft'tan ücretsiz indirilebilir (yaklaşık 2 MB, Microsoft imzalı).\n\nMicrosoft'un indirme sayfası tarayıcınızda açılsın mı? İndirilen dosyayı çalıştırın, sonra Taser Kurulumu'nu yeniden çalıştırın.",
   "runtime.link-failed": "Windows bağlantıyı açamadı. Bağlantıyı bir tarayıcıya kopyalayın (Ctrl+C bu iletiyi kopyalar):\n\n{link}",
 
   "removal.running": "Taser açık. Kapatın, sonra yeniden kaldırmayı deneyin.",
