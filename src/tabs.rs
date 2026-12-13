@@ -232,6 +232,32 @@ impl Tabs {
         true
     }
 
+    /// Takes tab `id` out of the list, whole (title, zoom, pinned state, opener),
+    /// for another window's list (`adopt`). Like `close`, the tab to its right (or
+    /// else left) becomes active if it was.
+    pub fn take(&mut self, id: TabId) -> Option<Tab> {
+        let i = self.index_of(id)?;
+        let tab = self.tabs.remove(i);
+        if self.active == Some(id) {
+            self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
+        }
+        Some(tab)
+    }
+
+    /// Puts a tab from another window's list (`take`) at the end of this one, or
+    /// at the end of the pinned tabs if it is pinned, and makes it active.
+    /// It keeps its id, so the per-tab state kept by id stays valid. False,
+    /// and nothing changes, if a tab with that id is here already.
+    pub fn adopt(&mut self, tab: Tab) -> bool {
+        if self.index_of(tab.id).is_some() {
+            return false;
+        }
+        let at = if tab.pinned { self.pinned_count() } else { self.tabs.len() };
+        self.active = Some(tab.id);
+        self.tabs.insert(at, tab);
+        true
+    }
+
     /// Moves tab `id` to strip position `to` (the others close up around it).
     /// False, and nothing changes, for an unknown tab, a position past the
     /// end, the position it already has, or one in the other group (pinned
@@ -793,6 +819,49 @@ mod tests {
 
     fn pinned(t: &Tabs) -> Vec<TabId> {
         t.ids().filter(|&id| t.get(id).unwrap().pinned()).collect()
+    }
+
+    #[test]
+    fn a_tab_taken_from_one_list_is_adopted_whole_by_another() {
+        let mut ids = TabIds::default();
+        let (mut a, mut b) = (Tabs::new(), Tabs::new());
+        let x = a.insert(ids.next(), "x", Placement::End);
+        let y = a.insert(ids.next(), "y", Placement::End);
+        let z = a.insert(ids.next(), "z", Placement::End);
+        a.activate(y);
+        a.get_mut(y).unwrap().title = "Why".into();
+        a.get_mut(y).unwrap().zoom = 150;
+        let tab = a.take(y).expect("y is there");
+        assert_eq!((order(&a), a.active()), (vec![x, z], Some(z)), "the tab to its right is active now");
+        assert!(a.take(y).is_none(), "gone");
+        assert!(b.adopt(tab));
+        let moved = b.get(y).expect("same id");
+        assert_eq!((moved.title.as_str(), moved.zoom, b.active()), ("Why", 150, Some(y)));
+    }
+
+    #[test]
+    fn an_adopted_pinned_tab_stays_pinned_and_goes_after_the_pinned_ones() {
+        let mut ids = TabIds::default();
+        let (mut a, mut b) = (Tabs::new(), Tabs::new());
+        let p = a.insert(ids.next(), "p", Placement::End);
+        let q = a.insert(ids.next(), "q", Placement::End);
+        let r = b.insert(ids.next(), "r", Placement::End);
+        let s = b.insert(ids.next(), "s", Placement::End);
+        assert!(a.set_pinned(p, true));
+        assert!(b.set_pinned(s, true));
+        let tab = a.take(p).expect("p");
+        assert!(b.adopt(tab));
+        assert!(b.get(p).unwrap().pinned());
+        assert_eq!(order(&b), vec![s, p, r], "among the pinned ones, before the others");
+        assert_eq!(b.pinned_count(), 2);
+        // An unpinned one goes to the end.
+        let tab = a.take(q).expect("q");
+        assert!(b.adopt(tab));
+        assert_eq!(order(&b), vec![s, p, r, q]);
+        // The same id twice is refused.
+        let copy = b.get(q).unwrap().clone();
+        assert!(!b.adopt(copy));
+        assert_eq!(b.len(), 4);
     }
 
     #[test]

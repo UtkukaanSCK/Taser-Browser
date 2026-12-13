@@ -12726,7 +12726,7 @@ fn windows_step(app: &mut App, n: u32) {
             );
             if let Some(o) = other {
                 remember("win-saved-width", i64::from(o.window.width));
-                app.request_window(crate::app::NewWindow { saved: Some(o.clone()) });
+                app.request_window(crate::app::NewWindow { saved: Some(o.clone()), tab: None });
             }
         }
         433 => {
@@ -12799,7 +12799,7 @@ fn windows_step(app: &mut App, n: u32) {
             // one with its menu open.
             remember("win-first-tabs", tab_count(app, WinId::FIRST) as i64);
             for _ in 0..2 {
-                app.request_window(crate::app::NewWindow { saved: None });
+                app.request_window(crate::app::NewWindow { saved: None, tab: None });
             }
         }
         435 => {
@@ -12852,7 +12852,7 @@ fn windows_step(app: &mut App, n: u32) {
         437 => {
             // Exit (Ctrl+Shift+Q, the menu) quits with every window open: a
             // second window for it to keep.
-            app.request_window(crate::app::NewWindow { saved: None });
+            app.request_window(crate::app::NewWindow { saved: None, tab: None });
         }
         438 => {
             let second = newest_window(app);

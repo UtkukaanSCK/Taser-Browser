@@ -6,7 +6,7 @@
 //! `commands`: `StripCmd` comes from the trusted UI (bounds-checked numbers
 //! only), `TabKey` from a native key event (no data at all).
 
-use crate::app::{App, UI_HEIGHT};
+use crate::app::{App, NewWindow, UI_HEIGHT};
 use crate::commands::{Mods, vk};
 use crate::native;
 use crate::overlay::{self, Mode};
@@ -31,6 +31,8 @@ pub enum StripCmd {
     Menu { id: TabId, x: u16 },
     /// `tab-close:<id>`: "Sekmeyi kapat" in the tab's context menu.
     Close(TabId),
+    /// `tab-window:<id>`: "Move to new window" in the tab's context menu.
+    MoveToWindow(TabId),
 }
 
 impl StripCmd {
@@ -49,6 +51,7 @@ impl StripCmd {
                 Some(Self::Menu { id: id.parse().ok()?, x: x.parse().ok()? })
             }
             "tab-close" => Some(Self::Close(arg.parse().ok()?)),
+            "tab-window" => Some(Self::MoveToWindow(arg.parse().ok()?)),
             _ => None,
         }
     }
@@ -197,26 +200,32 @@ fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> wry::Rect
     overlay::rect(x, y, w, h)
 }
 
-/// What the tab context menu draws (`xbm.tab`).
+/// What the tab context menu draws (`xbm.tab`): whether the tab is pinned or
+/// muted (the wording of two items), and whether "Move to new window" is
+/// offered (not for a window's only tab).
 #[derive(serde::Serialize)]
 struct MenuView {
     id: TabId,
     pinned: bool,
+    muted: bool,
+    movable: bool,
 }
 
-/// Opens tab `id`'s context menu: pin or unpin, and close (not for a
-/// pinned tab, which is unpinned first). Asked again while up, it is drawn
+/// Opens tab `id`'s context menu: pin or unpin, mute or unmute, move to a new
+/// window (not for a window's only tab), and close (not for a pinned tab,
+/// which is unpinned first). Asked again while up, it is drawn
 /// again, so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, x: u16) {
-    let Some(pinned) = app.win().tabs.get(id).map(|t| t.pinned()) else { return };
+    let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
+    let movable = app.win().tabs.len() > 1;
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let rows = if pinned { 1 } else { 2 };
+    let rows = 2 + usize::from(movable) + usize::from(!pinned);
     let bounds = menu_rect(overlay::win_size(app), f64::from(x), rows);
-    let json = serde_json::to_string(&MenuView { id, pinned }).unwrap_or_else(|_| "null".into());
+    let json = serde_json::to_string(&MenuView { id, pinned, muted, movable }).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_tab = Some(id);
     overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
 }
@@ -263,6 +272,8 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
                 }
                 app.mark_dirty();
             }
+            // (From the tab's context menu, this closes it; the speaker button has none.)
+            leave_menu(app);
         }
         StripCmd::TogglePin(id) => {
             let Some(on) = app.win().tabs.get(id).map(|t| !t.pinned()) else { return };
@@ -280,6 +291,19 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             overlay::close(app);
             // (Refused for a pinned tab: the menu offers no close for one.)
             app.close_tab(id, true);
+            app.focus_after_switch();
+        }
+        StripCmd::MoveToWindow(id) => {
+            if app.win().overlay.mode != Mode::TabMenu {
+                return;
+            }
+            app.win_mut().overlay.menu_tab = None;
+            overlay::close(app);
+            // Refused: a tab of another window, or the window's only tab. The window
+            // itself is made after this event, and the tab moves into it there.
+            if app.win().tabs.get(id).is_some() && app.win().tabs.len() > 1 {
+                app.request_window(NewWindow { saved: None, tab: Some(id) });
+            }
             app.focus_after_switch();
         }
     }
@@ -324,6 +348,7 @@ mod tests {
         assert_eq!(StripCmd::parse("tab-menu", "12:0"), Some(StripCmd::Menu { id: 12, x: 0 }));
         assert_eq!(StripCmd::parse("tab-menu", "12:65535"), Some(StripCmd::Menu { id: 12, x: 65535 }));
         assert_eq!(StripCmd::parse("tab-close", "12"), Some(StripCmd::Close(12)));
+        assert_eq!(StripCmd::parse("tab-window", "12"), Some(StripCmd::MoveToWindow(12)));
         for (name, arg) in [
             ("move", ""),
             ("move", "3"),
@@ -352,6 +377,10 @@ mod tests {
             ("tab-menu", "1:65536"),
             ("tab-menu", "1:2:3"),
             ("tab-menu", "1:2.5"),
+            ("tab-window", ""),
+            ("tab-window", "-1"),
+            ("tab-window", "1:2"),
+            ("tab-window", "a"),
             ("tab-close", ""),
             ("tab-close", "-1"),
             ("tab-close", "1:2"),

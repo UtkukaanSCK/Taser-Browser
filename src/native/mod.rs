@@ -187,6 +187,16 @@ mod imp {
         }
     }
 
+    /// Moves the webview into `window`, without reloading its page: wry's
+    /// `reparent` takes the webview's host window to the new parent, and the
+    /// controller (its events, its page) stays as it is. The caller gives it
+    /// bounds in the new window.
+    pub fn reparent(view: &WebView, window: &tao::window::Window) -> wry::Result<()> {
+        use tao::platform::windows::WindowExtWindows;
+        use wry::WebViewExtWindows;
+        WebViewExtWindows::reparent(view, window.hwnd())
+    }
+
     /// Puts the webview's host window above its siblings, so it can be shown
     /// before the previous tab is hidden (hiding is the slow part).
     pub fn raise(view: &WebView) {
@@ -547,6 +557,9 @@ mod imp {
         let _ = view.evaluate_script("window.stop()");
     }
     pub fn raise(_: &WebView) {}
+    pub fn reparent(_: &WebView, _: &tao::window::Window) -> wry::Result<()> {
+        Ok(())
+    }
     pub fn profile_busy(_: &wry::Error) -> Option<ProfileBusy> {
         None
     }
