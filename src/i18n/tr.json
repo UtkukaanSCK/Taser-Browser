@@ -155,6 +155,7 @@
   "menu.update": "Taser {version} sürümüne güncelle",
   "menu.tab": "Sekme",
   "menu.tab-close": "Sekmeyi kapat",
+  "menu.tab-move-window": "Yeni pencereye taşı",
 
   "settings.title": "Ayarlar",
   "settings.engine": "Arama motoru",

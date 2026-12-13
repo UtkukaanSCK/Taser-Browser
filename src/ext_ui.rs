@@ -535,7 +535,7 @@ fn toggle_actions(app: &mut App, right: f64) {
         sync_button(app);
         return;
     }
-    overlay::hand_over_from_strip(app);
+    overlay::hand_over_from_strip(app, Some(overlay::Opener::Extensions));
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }

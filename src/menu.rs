@@ -124,7 +124,7 @@ fn toggle_from(app: &mut App, strip: bool) {
     }
     // (Another overlay page may be up: keep its webview, show the menu in it.)
     if strip {
-        overlay::hand_over_from_strip(app);
+        overlay::hand_over_from_strip(app, Some(overlay::Opener::Menu));
     } else {
         overlay::hand_over(app);
     }

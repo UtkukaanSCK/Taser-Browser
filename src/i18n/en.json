@@ -155,6 +155,7 @@
   "menu.update": "Update to Taser {version}",
   "menu.tab": "Tab",
   "menu.tab-close": "Close tab",
+  "menu.tab-move-window": "Move to new window",
 
   "settings.title": "Settings",
   "settings.engine": "Search engine",

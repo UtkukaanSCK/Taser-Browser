@@ -178,7 +178,9 @@ fn make_window(
 /// Done from the event loop, the only place a window can be made. A window
 /// that cannot be made is logged and left out.
 fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: NewWindow) {
-    let beside = app.wins.get(app.wins.focused()).map(|w| w.placement).unwrap_or_default();
+    // Beside the window a moved tab comes from, else the one focused last.
+    let home = new.tab.and_then(|tab| app.window_of_tab(tab)).unwrap_or_else(|| app.wins.focused());
+    let beside = app.wins.get(home).map(|w| w.placement).unwrap_or_default();
     let state = match &new.saved {
         Some(saved) if saved.window.is_set() => saved.window,
         _ => session::cascade(beside, &monitors(target)),
@@ -192,6 +194,17 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
         Ok(id) => id,
         Err(e) => return log!("cannot make a window's strip: {e}"),
     };
+    if let Some(tab) = new.tab {
+        // The window has the moved tab alone; one that cannot move (it is gone,
+        // or the only one of its window now) leaves no window behind.
+        if app.move_tab(tab, id) {
+            session::track_window(app);
+        } else {
+            log!("tab {tab} did not move to a new window");
+            app.close_window(id);
+        }
+        return;
+    }
     let restored = new.saved.as_ref().and_then(|saved| session::restore_window(app, saved));
     if restored.is_none() {
         let start = app.settings.start_url().to_string();
@@ -266,7 +279,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // The first window stays the one focused last.
     if !forget_tabs && app.settings.value.startup == settings::Startup::Last {
         for other in saved.others {
-            app.request_window(NewWindow { saved: Some(other) });
+            app.request_window(NewWindow { saved: Some(other), tab: None });
         }
         open_asked_windows(&mut app, &event_loop);
         app.wins.focus(win::WinId::FIRST);

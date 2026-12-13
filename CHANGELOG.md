@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Move to new window" in a tab's context menu moves the tab, with its page as it
+  was, into a window of its own (not for a window's only tab, nor at 20
+  windows). The same menu
+  has "Mute tab" and "Unmute tab".
 - More than one window. Ctrl+N or "New window" in the menu opens another
   window with its own tabs; closing a window closes only it and closing the
   last one quits. "Exit" in the menu
@@ -29,6 +33,8 @@ version's section into its GitHub release.
 
 ### Changed
 
+- Esc in the main menu, the extensions list or the site information panel,
+  opened from the strip, puts the keyboard back on the button that opened it.
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and
   Default apps descriptions it writes) in a string table of its own, as the
   browser does.

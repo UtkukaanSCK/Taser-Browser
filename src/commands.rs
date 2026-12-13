@@ -97,7 +97,9 @@ impl UiCommand {
             ("resize", Some("nw")) => Self::ResizeTop(TopEdge::Left),
             ("resize", Some("ne")) => Self::ResizeTop(TopEdge::Right),
             ("focus-content", None) => Self::FocusContent,
-            ("move" | "mute" | "pin" | "tab-menu" | "tab-close", Some(a)) => Self::Strip(StripCmd::parse(name, a)?),
+            ("move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-window", Some(a)) => {
+                Self::Strip(StripCmd::parse(name, a)?)
+            }
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
@@ -241,6 +243,7 @@ mod tests {
         assert_eq!(UiCommand::parse("ready"), Some(UiCommand::Ready));
         assert_eq!(UiCommand::parse("new"), Some(UiCommand::NewTab));
         assert_eq!(UiCommand::parse("close:7"), Some(UiCommand::CloseTab(7)));
+        assert_eq!(UiCommand::parse("tab-window:7"), Some(UiCommand::Strip(crate::strip::StripCmd::MoveToWindow(7))));
         assert_eq!(UiCommand::parse("activate:2"), Some(UiCommand::Activate(2)));
         assert_eq!(
             UiCommand::parse("navigate:a:b c"),

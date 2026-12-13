@@ -309,7 +309,7 @@ fn render(app: &mut App, keep: bool) {
     let Ok(json) = serde_json::to_string(&view) else { return };
     if !keep {
         crate::popup::close(app, false);
-        overlay::hand_over_from_strip(app);
+        overlay::hand_over_from_strip(app, Some(overlay::Opener::Site));
         if app.win().fullscreen.on() {
             crate::page_tools::leave_fullscreen(app);
         }
