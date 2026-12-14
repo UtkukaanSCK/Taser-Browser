@@ -309,7 +309,7 @@ pub fn id_from_key(key: &str) -> Option<String> {
 }
 
 /// Standard base64 (padding optional, whitespace ignored), or None.
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
+pub(crate) fn base64_decode(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() / 4 * 3);
     let (mut acc, mut bits) = (0u32, 0u32);
     let mut padding = false;

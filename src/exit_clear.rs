@@ -140,8 +140,13 @@ pub fn run(app: &mut App, what: Kinds, wait: Duration) -> Kinds {
     let mut failed = Kinds::default();
     if what.history {
         app.closed.clear();
-        app.history.clear();
-        if !app.history.flush_now(wait) {
+        app.clear_history();
+        // Both files are written (and both are tried: no `||` short cut).
+        let history = app.history.flush_now(wait);
+        let icons = app.icons.flush_now(wait);
+        // The open tabs are history too; `session.json.bak` holds the last run's.
+        let session = app.persist.wipe_session();
+        if !(history && icons && session) {
             failed.history = true;
         }
     }
@@ -197,11 +202,15 @@ pub fn at_start(app: &mut App) -> bool {
     let owed = owed_at_start(app.settings.exit_marker.found.take(), wanted);
     if owed.any() {
         if owed.history {
-            // `clear` starts the history load: it must wake the app as the
-            // UI's own start would have (`UiCommand::Ready`).
+            // `clear` starts the history and icons loads: they must wake the app
+            // as the UI's own start would have (`UiCommand::Ready`).
             let proxy = app.proxy().clone();
             app.history.on_loaded(move || {
                 let _ = proxy.send_event(crate::app::UserEvent::HistoryLoaded);
+            });
+            let proxy = app.proxy().clone();
+            app.icons.on_loaded(move || {
+                let _ = proxy.send_event(crate::app::UserEvent::IconsLoaded);
             });
         }
         let failed = run(app, owed, START_WAIT);
