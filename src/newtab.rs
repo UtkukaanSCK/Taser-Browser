@@ -17,7 +17,14 @@
 //! has not navigated since (`Tab::new_tab_page`): running the script gives
 //! the page a user gesture, which no site's blank page may get from us.
 //!
-//! The tiles are letters, not site icons: drawing the page loads nothing.
+//! A tile shows the site's own small icon when Taser has seen one, and a
+//! coloured letter when it has not or the image does not load. The icons are
+//! the ones WebView2 gave tabs Taser showed (`siteicons`), sent with the
+//! lists as `data:image/png;base64,` strings and drawn as `<img>`s; drawing
+//! the page still loads nothing (no address is fetched, no service asked).
+//! The page is written into the tab's `about:blank`, which has no content
+//! policy of its own, so a `data:` image is allowed there (the self-test
+//! checks that the image decodes).
 
 use crate::app::App;
 use crate::i18n;
@@ -29,13 +36,15 @@ pub const TILES: usize = 8;
 /// Characters of a tile's label at most.
 const MAX_LABEL: usize = 80;
 
-/// One tile: where it goes, what it says, and the site its letter and
-/// color come from.
+/// One tile: where it goes, what it says, the site its letter and color
+/// come from, and the site's icon if one is kept (`siteicons`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tile {
     pub url: String,
     pub label: String,
     pub site: String,
+    /// A `data:image/png;base64,` URL, as `SiteIcons::get` gives it.
+    pub icon: Option<String>,
 }
 
 impl Tile {
@@ -48,7 +57,7 @@ impl Tile {
         let site = crate::history::site_of(url).to_string();
         let title = title.trim();
         let label = if title.is_empty() { site.clone() } else { title.chars().take(MAX_LABEL).collect() };
-        Some(Tile { url: url.to_string(), label, site })
+        Some(Tile { url: url.to_string(), label, site, icon: None })
     }
 }
 
@@ -57,9 +66,11 @@ impl Tile {
 /// page above the fold read as one surface; the search box is a field set
 /// into it, like the address field.
 const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #e9ebee; --surface: #ffffff; \
-  --ink: #1b1f24; --muted: #575f69; --line: #d6d9de; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; } \
+  --ink: #1b1f24; --muted: #575f69; --line: #d6d9de; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; \
+  --tile: #ffffff; } \
   @media (prefers-color-scheme: dark) { :root { --page: #212428; --field: #191b1f; --surface: #2a2d32; \
-  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; } } \
+  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; \
+  --tile: #e8eaed; } } \
   html, body { margin: 0; min-height: 100%; } \
   body { background: var(--page); color: var(--ink); \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \
@@ -84,6 +95,8 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #
   .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } \
   .icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff; \
   font-weight: 600; font-size: 18px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06); } \
+  .icon.pic { background: var(--tile); } \
+  .icon img { width: 32px; height: 32px; object-fit: contain; } \
   .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }";
 
 fn lit(s: &str) -> String {
@@ -104,6 +117,11 @@ fn push_tiles(out: &mut String, tiles: &[Tile]) {
         push_json_str(out, &t.label);
         out.push(',');
         push_json_str(out, &t.site);
+        out.push(',');
+        match &t.icon {
+            Some(icon) => push_json_str(out, icon),
+            None => out.push_str("null"),
+        }
         out.push(']');
     }
     out.push(']');
@@ -158,11 +176,17 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
          d.getElementById('xb-search').dataset.search = data.search; \
          const list = (id, heading, tiles) => {{ const sec = d.getElementById(id); sec.hidden = !tiles.length; \
            const ul = make('ul', {{}}); \
-           for (const [url, label, site] of tiles) {{ \
+           for (const [url, label, site, src] of tiles) {{ \
              const a = make('a', {{ href: url, title: label === site ? url : label + '\\n' + url, className: 'tile' }}); \
              let hue = 0; for (const c of site) hue = (hue * 31 + c.codePointAt(0)) % 80; \
-             const icon = make('span', {{ className: 'icon', textContent: (site[0] || '?').toUpperCase() }}); \
-             icon.style.background = 'oklch(0.58 0.14 ' + (205 + hue) + ')'; icon.setAttribute('aria-hidden', 'true'); \
+             const icon = make('span', {{}}); icon.setAttribute('aria-hidden', 'true'); \
+             const letter = () => {{ icon.className = 'icon'; icon.style.background = 'oklch(0.58 0.14 ' + (205 + hue) + ')'; \
+               icon.replaceChildren(d.createTextNode((site[0] || '?').toUpperCase())); }}; \
+             if (typeof src === 'string' && src.startsWith('data:image/png;base64,')) {{ \
+               icon.className = 'icon pic'; \
+               const img = make('img', {{ alt: '', width: 32, height: 32, draggable: false }}); \
+               img.addEventListener('error', letter); img.src = src; icon.append(img); \
+             }} else letter(); \
              a.append(icon, make('span', {{ className: 'label', textContent: label }})); \
              const li = make('li', {{}}); li.append(a); ul.append(li); }} \
            sec.replaceChildren(...(tiles.length ? [make('h2', {{ textContent: heading }}), ul] : [])); }}; \
@@ -183,15 +207,17 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
 
 /// The page's script with the app's current lists and search engine. A
 /// private window's page has no most-visited sites (the history is not the
-/// window's to show); its bookmarks are the user's own, and shown.
+/// window's to show); its bookmarks are the user's own, and shown. Both lists
+/// take their icons from the same cache, by site; a private window only reads
+/// it (`SiteIcons::record` is never given its icons).
 fn app_script(app: &App, private: bool) -> String {
+    let tile = |url: &str, title: &str| Tile::new(url, title).map(|t| Tile { icon: app.icons.get(&t.site), ..t });
     let sites: Vec<Tile> = if private {
         Vec::new()
     } else {
-        app.history.top_sites(TILES).iter().filter_map(|s| Tile::new(&s.u, &s.t)).collect()
+        app.history.top_sites(TILES).iter().filter_map(|s| tile(&s.u, &s.t)).collect()
     };
-    let marks: Vec<Tile> =
-        app.bookmarks.items().iter().filter_map(|b| Tile::new(&b.url, &b.title)).take(TILES).collect();
+    let marks: Vec<Tile> = app.bookmarks.items().iter().filter_map(|b| tile(&b.url, &b.title)).take(TILES).collect();
     script(crate::settings::engine().search_url(), &sites, &marks, private)
 }
 
@@ -235,7 +261,12 @@ mod tests {
     fn only_web_addresses_make_tiles() {
         assert_eq!(
             Tile::new("https://www.example.com/a", "  Example  "),
-            Some(Tile { url: "https://www.example.com/a".into(), label: "Example".into(), site: "example.com".into() })
+            Some(Tile {
+                url: "https://www.example.com/a".into(),
+                label: "Example".into(),
+                site: "example.com".into(),
+                icon: None
+            })
         );
         assert_eq!(Tile::new("http://h:8080/", "").map(|t| t.label), Some("h:8080".into()));
         assert_eq!(Tile::new("https://x.com/", &"a".repeat(500)).map(|t| t.label.chars().count()), Some(MAX_LABEL));
@@ -250,6 +281,7 @@ mod tests {
             url: "https://e.com/</script>\"".into(),
             label: "<img onerror=x>\u{2028}".into(),
             site: "e.com".into(),
+            icon: None,
         };
         let js = script("https://duckduckgo.com/?q=", &[evil], &[], false);
         assert!(js.starts_with(
@@ -258,9 +290,42 @@ mod tests {
         // A blank document that already holds a page is not filled.
         assert!(js.contains("if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip';"));
         assert!(!js.contains("</script>") && !js.contains("<img") && !js.contains('\u{2028}'));
-        assert!(js.contains(r#""search":"https://duckduckgo.com/?q=","sites":[["https://e.com/\u003c/script>\"","\u003cimg onerror=x>\u2028","e.com"]],"marks":[]"#));
+        assert!(js.contains(r#""search":"https://duckduckgo.com/?q=","sites":[["https://e.com/\u003c/script>\"","\u003cimg onerror=x>\u2028","e.com",null]],"marks":[]"#));
         // Text goes in as text, never as markup.
         assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
+    }
+
+    #[test]
+    fn a_tiles_icon_goes_in_as_a_string_and_is_drawn_as_an_image_with_the_letter_behind_it() {
+        let png = "data:image/png;base64,iVBORw0KGgo=";
+        let tile = |site: &str, icon: Option<&str>| Tile {
+            url: format!("https://{site}/"),
+            label: site.into(),
+            site: site.into(),
+            icon: icon.map(str::to_string),
+        };
+        let js = script("https://duckduckgo.com/?q=", &[tile("a.com", Some(png))], &[tile("b.org", None)], false);
+        // Escaped like every other string: inside the JSON the script holds.
+        let lists = format!(
+            r#""sites":[["https://a.com/","a.com","a.com","{png}"]],"marks":[["https://b.org/","b.org","b.org",null]]"#
+        );
+        assert!(js.contains(&lists));
+        // Drawn as an image with no alt text (the label names the site), only
+        // from the exact `data:` shape, and the letter when it fails to load.
+        assert!(js.contains("src.startsWith('data:image/png;base64,')"));
+        assert!(js.contains("make('img', { alt: '', width: 32, height: 32, draggable: false })"));
+        assert!(js.contains("img.addEventListener('error', letter)") && js.contains("} else letter();"));
+        // An icon with a quote in it cannot leave its string.
+        let hostile = tile("c.com", Some("data:image/png;base64,\"</script><img src=x onerror=y>"));
+        let js = script("https://duckduckgo.com/?q=", &[hostile], &[], false);
+        assert!(!js.contains("</script>") && !js.contains("<img src=x"));
+        // `<` is written as a unicode escape and the quote as `\"`.
+        let escaped = format!(r#"base64,\"{lt}/script>{lt}img src=x onerror=y>"]]"#, lt = format!("{}u003c", '\\'));
+        assert!(js.contains(&escaped), "{escaped}");
+        assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
+        // The tile keeps its size: the icon is a square inside the same box.
+        assert!(CSS.contains(".icon { width: 48px; height: 48px;"));
+        assert!(CSS.contains(".icon img { width: 32px; height: 32px;"));
     }
 
     #[test]

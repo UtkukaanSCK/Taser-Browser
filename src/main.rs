@@ -34,6 +34,7 @@ mod selftest;
 mod session;
 mod settings;
 mod site_info;
+mod siteicons;
 mod store;
 mod strip;
 mod tabs;
@@ -264,6 +265,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // Nothing read yet: that waits until the UI is up (see `history`).
     app.history = history::History::new(dir);
     app.bookmarks = bookmarks::Bookmarks::new(dir);
+    app.icons = siteicons::SiteIcons::new(dir);
     app.settings = settings;
     app.extensions = extensions::Extensions::open(dir);
     app.update = update::State::open(dir);
@@ -376,9 +378,15 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             if !app.history.flush_now(std::time::Duration::from_secs(2)) {
                 log!("history not fully written at exit");
             }
+            if !app.icons.flush_now(std::time::Duration::from_secs(2)) {
+                log!("site icons not fully written at exit");
+            }
             *flow = ControlFlow::Exit;
         } else if let Some(due) =
-            [app.persist.due, app.history.due, app.downloads.due(std::time::Instant::now())].into_iter().flatten().min()
+            [app.persist.due, app.history.due, app.icons.due, app.downloads.due(std::time::Instant::now())]
+                .into_iter()
+                .flatten()
+                .min()
         {
             // Wake up for the pending saves even if nothing else happens.
             *flow = ControlFlow::WaitUntil(due);

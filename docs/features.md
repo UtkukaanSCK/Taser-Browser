@@ -220,7 +220,8 @@ too.
 
 Ctrl+H opens the history list (one row per address, newest first, with a
 search box). × then "Delete?" removes every visit to that address; "Delete
-all history" removes all history. "Clear browsing data" removes history plus
+all history" removes all history and the site icons of the new tab page.
+"Clear browsing data" removes history (and those icons) plus
 WebView2's cookies and all site data (local storage, IndexedDB, cache
 storage, service workers…), its disk cache and its own browsing history.
 Saved passwords, autofill and the download list are kept. Both also forget
@@ -232,7 +233,7 @@ its place.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
-(all three when the switch is turned on): "History and open tabs" (history,
+(all three when the switch is turned on): "History and open tabs" (history and the new tab page's site icons,
 the recently closed tabs, the open tabs saved for the next start and
 WebView2's own browsing history), "Cookies and site data" (cookies and all
 site data, as above; sites sign you out) and "Cache" (the disk cache).
@@ -296,6 +297,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`) | ~1.5 s after a change and at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
+| `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new or changed icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
@@ -430,7 +432,20 @@ goes to what looks like an address), the eight most visited sites (one tile
 per site) and the first eight bookmarks. The tab itself stays `about:blank`,
 with the address bar empty and focused; the page is written into it only when
 it is the app's own empty blank document, so a site's blank page never gets
-it, and the tiles are letters, so drawing it loads nothing. The strip's home
+it. Each tile shows the site's own small icon (32 px in the 48 px square, on a
+neutral background) when Taser has seen one, and a coloured letter when it has
+not or the image does not load. The icons are the ones WebView2 already gave
+tabs Taser showed, the PNG the tab strip draws too, kept by site in
+`site-icons.json` (see "Data files"); Taser never asks a site or a service for
+one, so a site you have not opened since this was added shows its letter, and
+drawing the page still loads nothing. The icons go to the page as `data:`
+images with the lists (the blank document has no content policy that would
+refuse them) and are drawn as `<img>` elements with no alternative text, as the
+label already names the site; the bookmarks' tiles use the same icons, by
+site. A private window never adds to them: its icons are not recorded, and its
+page shows the ones the normal windows saw. "Clear browsing data", clearing
+history at quit and "Delete all history" clear the icons with the history;
+deleting a single history entry leaves its site's icon. The strip's home
 button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
 address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
 

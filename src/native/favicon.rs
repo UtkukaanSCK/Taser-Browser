@@ -29,6 +29,9 @@ fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
     Some((be(16), be(20)))
 }
 
+/// What every icon `data:` URL starts with (the only shape the UI accepts).
+pub const PNG_DATA_PREFIX: &str = "data:image/png;base64,";
+
 /// `data:image/png;base64,...` for a PNG of at most `MAX_ICON_BYTES` and at
 /// most `MAX_ICON_SIDE` pixels a side, else None. The UI accepts nothing but
 /// this exact shape (see strip.js).
@@ -40,9 +43,8 @@ pub fn png_data_url(bytes: &[u8]) -> Option<String> {
     if !(1..=MAX_ICON_SIDE).contains(&w) || !(1..=MAX_ICON_SIDE).contains(&h) {
         return None;
     }
-    const PREFIX: &str = "data:image/png;base64,";
-    let mut s = String::with_capacity(PREFIX.len() + bytes.len().div_ceil(3) * 4);
-    s.push_str(PREFIX);
+    let mut s = String::with_capacity(PNG_DATA_PREFIX.len() + bytes.len().div_ceil(3) * 4);
+    s.push_str(PNG_DATA_PREFIX);
     push_base64(&mut s, bytes);
     Some(s)
 }
@@ -108,11 +110,12 @@ mod imp {
         Some(buf)
     }
 
-    /// Whether the page in `wv` has an icon of its own: it is a web page and
-    /// WebView2 has an icon URL for it (FaviconUri is empty for about:blank
-    /// and for pages that link no icon and have no `/favicon.ico`). The URL
-    /// is only tested for emptiness, never passed on.
-    fn has_own_icon(wv: &ICoreWebView2_15) -> bool {
+    /// The site (see `history::site_of`) of the page in `wv` if it has an
+    /// icon of its own: it is a web page and WebView2 has an icon URL for it
+    /// (FaviconUri is empty for about:blank and for pages that link no icon
+    /// and have no `/favicon.ico`). The icon's URL is only tested for
+    /// emptiness, never passed on.
+    fn own_icon_site(wv: &ICoreWebView2_15) -> Option<String> {
         let read = |get: &dyn Fn(&mut PWSTR) -> windows::core::Result<()>| {
             let mut s = PWSTR::null();
             get(&mut s).map(|_| take_pwstr(s)).unwrap_or_default()
@@ -122,7 +125,7 @@ mod imp {
         let source = read(&|s| unsafe { wv.Source(s) });
         // SAFETY: as for Source just above.
         let icon = read(&|s| unsafe { wv.FaviconUri(s) });
-        is_web_url(&source) && !icon.is_empty()
+        (is_web_url(&source) && !icon.is_empty()).then(|| crate::history::site_of(&source).to_string())
     }
 
     /// Asks WebView2 for the current icon. Only the newest request's answer
@@ -137,10 +140,10 @@ mod imp {
         let Ok(wv) = wv.cast::<ICoreWebView2_15>() else { return };
         let me = latest.get() + 1;
         latest.set(me);
-        if !has_own_icon(&wv) {
-            let _ = proxy.send_event(UserEvent::Page(tab, PageEvent::Favicon(None)));
+        let Some(site) = own_icon_site(&wv) else {
+            let _ = proxy.send_event(UserEvent::Page(tab, PageEvent::Favicon { icon: None, site: String::new() }));
             return;
-        }
+        };
         let (p, latest) = (proxy.clone(), latest.clone());
         let done = GetFaviconCompletedHandler::create(Box::new(move |hr, stream| {
             if latest.get() != me {
@@ -150,7 +153,7 @@ mod imp {
                 (Ok(()), Some(s)) => read_capped(&s).and_then(|b| png_data_url(&b)),
                 _ => None,
             };
-            let _ = p.send_event(UserEvent::Page(tab, PageEvent::Favicon(icon)));
+            let _ = p.send_event(UserEvent::Page(tab, PageEvent::Favicon { icon, site: site.clone() }));
             Ok(())
         }));
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
@@ -205,7 +208,8 @@ mod imp {
                     if new_doc.as_bool() {
                         // Any answer still in flight belongs to the old page.
                         l.set(l.get() + 1);
-                        let _ = p.send_event(UserEvent::Page(tab, PageEvent::Favicon(None)));
+                        let _ =
+                            p.send_event(UserEvent::Page(tab, PageEvent::Favicon { icon: None, site: String::new() }));
                     }
                     Ok(())
                 })),

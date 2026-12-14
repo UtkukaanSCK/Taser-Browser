@@ -7,6 +7,11 @@ version's section into its GitHub release.
 
 ### Added
 
+- The new tab page's tiles show each site's own small icon instead of a
+  coloured letter. They are the icons the sites gave tabs you opened (Taser
+  asks no site and no service for one), kept in `site-icons.json` (at most 300
+  sites); a site without one keeps its letter. A private window keeps none, and
+  "Delete all history" and "Clear browsing data" clear them too.
 - A private window. Ctrl+Shift+N or "New private window" in the menu opens a
   window marked "Private" in its strip, in its caption and on its new tab page.
   Its pages are kept in memory only: they are not added to your history, the

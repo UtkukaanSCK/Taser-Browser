@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1007;
+const EXPECTED_CHECKS: u32 = 1013;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 496;
+const FINAL_STEP: u32 = 501;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -89,7 +89,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
-    Suite { name: "private-window", first: 476, last: 496, needs_overlay: false, checks: 49 },
+    Suite { name: "private-window", first: 476, last: 501, needs_overlay: false, checks: 55 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -199,6 +199,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "session.json",
         "window.json",
         "history.jsonl",
+        "site-icons.json",
         "bookmarks.json",
         "settings.json",
         "extensions.json",
@@ -818,7 +819,12 @@ const DELAYS: &[u64] = &[
     900, // 493 check the history page has no clear button; the settings page (gate: the history list is drawn)
     600, // 494 check the settings page has no clear row (gate: the settings page is up)
     900, // 495 close the private window; two tabs (gate: the answers are in)
-    900, // 496 close one tab; last tab close quits
+    300, // 496 start the icon pages; clear history and icons; the page with an icon (gate: two tabs, the blank one loaded)
+    300, // 497 check its icon is kept for its site; the page without one (gate: loaded, the icon kept)
+    300, // 498 check no icon is kept for it; close the first tab; a new tab (gate: loaded)
+    300, // 499 check the new tab page's tiles (gate: drawn, the icon decoded)
+    300, // 500 clear history; check the icons went (gate: the answers are in)
+    900, // 501 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11197,7 +11203,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        496 => {
+        501 => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -11210,7 +11216,7 @@ fn run(app: &mut App, n: u32) {
         }
         422..=448 => windows_step(app, n),
         449..=475 => download_list_step(app, n),
-        476..=495 => private_window_step(app, n),
+        476..=500 => private_window_step(app, n),
         _ => {}
     }
 }
@@ -14055,6 +14061,15 @@ fn private_gate(n: u32) -> Option<Gate> {
             .and(Script { view: private_overlay_view, js: || PRIVATE_HISTORY_JS.to_string(), ok: |r| r == "true" }),
         494 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Settings))),
         495 => Gate::app(|_| answered()),
+        // The steps above left a window of two tabs, the second blank and loaded.
+        496 => Gate::app(|app| app.wins.len() == 1 && tab_count(app, WinId::FIRST) == 2 && idle(app) && answered()),
+        // The page with an icon is loaded, and WebView2's icon for it reached the cache.
+        497 => Gate::app(|app| loaded(app, &icon_page_url("/with-icon")) && app.icons.get(&icon_site()).is_some()),
+        498 => Gate::app(|app| loaded(app, NO_ICON_URL)),
+        // The new tab page is drawn, with the icon decoded in its first tile.
+        499 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
+            .and(in_page(newtab_icons_js, |r| field(r, "icon") == "img|true|true|true" && field(r, "plain") != "none")),
+        500 => Gate::app(|_| answered()),
         _ => return None,
     })
 }
@@ -14534,6 +14549,140 @@ fn private_window_step(app: &mut App, n: u32) {
             app.foreground = None;
             close_extra_tabs(app);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        496..=500 => newtab_icons_step(app, n),
+        _ => {}
+    }
+}
+
+// ---- The new tab page's site icons (steps of the suite `private-window`) ----
+
+/// A page without an icon: a test host, whose `/favicon.ico` is a 404.
+const NO_ICON_URL: &str = "https://example.org/?no-icon";
+
+/// An address on the icon pages' server.
+fn icon_page_url(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("icon-port"))
+}
+
+/// The site (`history::site_of`) of the server's pages.
+fn icon_site() -> String {
+    format!("127.0.0.1:{}", recall("icon-port"))
+}
+
+/// A local server on 127.0.0.1 for the icon steps: `/with-icon` is a page
+/// that links `/icon.png`, a 16x16 PNG; anything else is a 404 (also the
+/// `/favicon.ico` WebView2 asks every page for). Nothing is fetched from the
+/// internet. Returns its port.
+fn serve_icon_pages() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            match s.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let target = text.split(' ').nth(1).unwrap_or("");
+        if target.is_empty() {
+            // One of the spare connections WebView2 opens and sends nothing on.
+            return;
+        }
+        let png = ICON_PNG
+            .strip_prefix(crate::native::PNG_DATA_PREFIX)
+            .and_then(crate::extensions::base64_decode)
+            .unwrap_or_default();
+        let (status, kind, body) = if target.starts_with("/with-icon") {
+            let page = "<!doctype html><title>Icon</title><link rel=\"icon\" href=\"/icon.png\"><body>icon</body>";
+            ("200 OK", "text/html", page.as_bytes().to_vec())
+        } else if target.starts_with("/icon.png") {
+            ("200 OK", "image/png", png)
+        } else {
+            ("404 Not Found", "text/plain", b"not found".to_vec())
+        };
+        let _ = write!(
+            s,
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = s.write_all(&body);
+    });
+    Some(port)
+}
+
+/// What the new tab page's tiles show for the two pages the steps visited:
+/// `icon` (the local page's tile: `img`, its alt text is empty, its `src` is
+/// a PNG `data:` URL, and the image decoded) and `plain` (example.org's:
+/// `letter` and the letter), or `none` for a tile that is not there.
+fn newtab_icons_js() -> String {
+    format!(
+        "(() => {{ const tiles = [...document.querySelectorAll('#xb-sites a.tile')]; \
+         const of = (h) => tiles.find((a) => a.href.startsWith(h)); \
+         const shows = (a) => {{ if (!a) return 'none'; const img = a.querySelector('.icon img'); \
+           if (!img) return 'letter|' + a.querySelector('.icon').textContent; \
+           return ['img', img.getAttribute('alt') === '', \
+             (img.getAttribute('src') || '').startsWith('data:image/png;base64,'), \
+             img.complete && img.naturalWidth > 0].join('|'); }}; \
+         return 'icon=' + shows(of('http://{site}/')) + ';plain=' + shows(of('https://example.org/')); }})()",
+        site = icon_site()
+    )
+}
+
+fn newtab_icons_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        496 => {
+            let port = serve_icon_pages();
+            check("newtab-icons-test-server-started", port.is_some(), format!("{port:?}"));
+            remember("icon-port", port.map_or(0, i64::from));
+            // Nothing from the steps before: the two pages below are the
+            // history, and the only sites with an icon.
+            app.clear_history();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(icon_page_url("/with-icon"))));
+        }
+        497 => {
+            let icon = app.icons.get(&icon_site());
+            check(
+                "visited-page-icon-is-kept-for-its-site",
+                icon.as_deref().is_some_and(|u| u.starts_with(crate::native::PNG_DATA_PREFIX)),
+                format!("{} icon(s) kept, for {}: {:?}", app.icons.len(), icon_site(), icon.map(|u| u.len())),
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(NO_ICON_URL.to_string())));
+        }
+        498 => {
+            let tab = app.win().tabs.active().and_then(|id| app.win().tabs.get(id));
+            check(
+                "page-without-an-icon-leaves-no-site-icon",
+                app.icons.get("example.org").is_none() && tab.is_some_and(|t| t.favicon.is_none()),
+                format!("{} icon(s) kept, tab icon {:?}", app.icons.len(), tab.map(|t| t.favicon.is_some())),
+            );
+            // The finale needs two tabs: this one and the new tab page.
+            let (first, active) = (app.win().tabs.ids().next(), app.win().tabs.active());
+            if let Some(first) = first.filter(|id| Some(*id) != active) {
+                app.close_tab(first, false);
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        499 => {
+            page_eval(app, "newtab-icon-tiles", &newtab_icons_js(), |r| {
+                check("newtab-tile-shows-the-sites-icon", field(&r, "icon") == "img|true|true|true", &r);
+                check("newtab-tile-without-an-icon-keeps-its-letter", field(&r, "plain") == "letter|E", &r);
+            });
+        }
+        500 => {
+            app.clear_history();
+            check(
+                "clearing-history-clears-the-site-icons",
+                app.icons.len() == 0 && app.icons.get(&icon_site()).is_none() && app.history.pages() == 0,
+                format!("{} icon(s), {} page(s)", app.icons.len(), app.history.pages()),
+            );
         }
         _ => {}
     }
