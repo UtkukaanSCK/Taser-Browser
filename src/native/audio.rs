@@ -1,5 +1,10 @@
 //! Per-tab audio state (ICoreWebView2_8): whether the page is playing sound,
 //! and muting it. Runtimes without that interface show no indicator.
+//!
+//! Self-test checks: no unit test can play sound in a live WebView2, so the
+//! in-app self-test does: `sound-button-mutes-tab`,
+//! `audio-indicator-follows-playback`,
+//! `windows-mute-from-the-tab-menu-mutes-and-closes-it`.
 
 use super::Proxy;
 use crate::tabs::TabId;

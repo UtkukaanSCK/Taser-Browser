@@ -1,5 +1,16 @@
 //! Settings-driven and menu-driven WebView2 calls: autofill, the download
 //! folder, tracking prevention, Find and Print. Elsewhere (no WebView2) they do nothing.
+//!
+//! Self-test checks: every function reads or sets a live WebView2 profile
+//! or opens its UI, so the in-app self-test calls them and reads back what
+//! WebView2 reports: `autofill-on-and-password-save-off-by-default`,
+//! `settings-autofill-off-reaches-open-views`,
+//! `tracking-prevention-balanced-by-default`,
+//! `settings-tracking-strict-reaches-the-profile`,
+//! `settings-download-folder-reaches-webview2`,
+//! `private-webview-is-in-the-private-profile`,
+//! `appearance-dark-sets-both-profiles`, `find-api-starts`,
+//! `print-preview-opens`.
 
 use wry::WebView;
 

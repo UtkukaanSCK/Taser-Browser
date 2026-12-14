@@ -4,6 +4,11 @@
 //! ZoomFactorChanged, as does a per-site zoom WebView2 restores on
 //! navigation. A factor set here raises no event (WebView2 documents this);
 //! `page_tools` updates the tab itself.
+//!
+//! Self-test checks: each call needs a live WebView2's controller, so the
+//! in-app self-test makes them: `zoom-control-on-content-not-ui`,
+//! `zoom-in-shortcut-moves-one-step`, `zoom-state-matches-webview2`,
+//! `zoom-state-matches-webview2-after-navigation`, `ctrl-0-resets-zoom`.
 
 use super::Proxy;
 use crate::tabs::TabId;
