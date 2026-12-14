@@ -19,10 +19,15 @@
 //!   say which sites it went to.
 //! - Clearing history clears the icons too (`App::clear_history`). Deleting
 //!   one history entry leaves its icon, which says no more than the entry.
+//!   The wipe also deletes the file's `.bak` and `.corrupt` copies
+//!   (`store::remove_copies`), which would otherwise keep the icons.
 //! - All file work happens on one background thread, started by `preload`:
 //!   the read, the encoding and the writes. New icons are written 2 s after
 //!   the first of them (and at exit); seeing a known icon again only changes
-//!   the order, which is written along with the next change and at exit.
+//!   the order, which is written along with the next change and at exit. A
+//!   site whose icon was recorded already in this run and changes again (a
+//!   badge) only updates the copy in memory: it is written at most once a
+//!   minute, with the next write, or at exit.
 //!   Nothing on the UI thread waits for the file except the exit flush.
 
 use crate::native::{PNG_DATA_PREFIX, png_data_url};
@@ -53,6 +58,11 @@ const FILE_FRAME: usize = 64;
 const BUDGET: usize = MAX_FILE_BYTES as usize - FILE_FRAME;
 /// New icons are written this long after the first of them.
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
+/// A site whose icon was seen already in this run and changes (a page that
+/// puts a badge on it) is written at most this often.
+const CHURN_EVERY: Duration = Duration::from_secs(60);
+/// Sites remembered as seen in this run, at most (then the memory restarts).
+const MAX_SEEN: usize = 1000;
 /// How long the file thread waits for the store's writer, for a flush.
 const WRITER_WAIT: Duration = Duration::from_secs(2);
 
@@ -170,6 +180,8 @@ fn trim(icons: &mut Vec<Arc<Icon>>) {
 enum Job {
     /// Write these icons, replacing the file's.
     Write(Vec<Arc<Icon>>),
+    /// Write an empty file, and leave no copy of what it replaces (`.bak`...).
+    Wipe,
     /// Say so when everything before is on disk.
     Flush(mpsc::Sender<()>),
 }
@@ -181,7 +193,10 @@ enum Dirty {
     Clean,
     /// Only the order differs (a known icon was seen again).
     Order,
-    /// An icon was added or changed.
+    /// The icon of a site seen in this run changed: written at most once a
+    /// minute (`CHURN_EVERY`), with the next other write, and at exit.
+    Churn,
+    /// An icon was added, or changed for a site not seen in this run yet.
     Content,
 }
 
@@ -206,6 +221,10 @@ pub struct SiteIcons {
     /// The tiles drawn meanwhile are out of date (`take_redraw`).
     redraw: bool,
     dirty: Dirty,
+    /// The sites whose icon was recorded in this run.
+    seen: HashSet<String>,
+    /// When the icons were last handed to the file thread.
+    last_write: Option<Instant>,
     /// When the changes are due to be written.
     pub due: Option<Instant>,
 }
@@ -327,15 +346,22 @@ impl SiteIcons {
     /// `site`, as the newest. Nothing from a `private` window is kept, and
     /// nothing that is not fit to keep (`Icon::new`).
     pub fn record(&mut self, private: bool, site: &str, icon: &str) {
+        self.record_at(Instant::now(), private, site, icon);
+    }
+
+    /// `record` at time `now` (a test's clock).
+    fn record_at(&mut self, now: Instant, private: bool, site: &str, icon: &str) {
         if private {
             return;
         }
         let Some(new) = icon.strip_prefix(PNG_DATA_PREFIX).and_then(|payload| Icon::new(site, payload)) else {
             return;
         };
-        match self.icons.iter().position(|i| i.site == new.site) {
-            // Seen again: the newest, written along with the next change.
-            Some(at) if self.icons[at].png == new.png => {
+        let seen_before = self.note_seen(&new.site);
+        let at = self.icons.iter().position(|i| i.site == new.site);
+        if let Some(at) = at {
+            if self.icons[at].png == new.png {
+                // Seen again: the newest, written along with the next change.
                 if at + 1 < self.icons.len() {
                     let same = self.icons.remove(at);
                     self.icons.push(same);
@@ -343,27 +369,48 @@ impl SiteIcons {
                 }
                 return;
             }
-            Some(at) => {
-                self.icons.remove(at);
-            }
-            None => {}
+            self.icons.remove(at);
         }
         self.icons.push(Arc::new(new));
         trim(&mut self.icons);
-        self.dirty = Dirty::Content;
-        self.due.get_or_insert_with(|| Instant::now() + FLUSH_EVERY);
+        // A page that keeps changing its icon (an unread badge) must not
+        // rewrite the file every time: the memory has the latest, the file
+        // gets it later.
+        let (kind, due) = if seen_before {
+            let quiet = self.last_write.map_or(now, |w| w + CHURN_EVERY);
+            (Dirty::Churn, (now + FLUSH_EVERY).max(quiet))
+        } else {
+            (Dirty::Content, now + FLUSH_EVERY)
+        };
+        self.dirty = self.dirty.max(kind);
+        self.due = Some(self.due.map_or(due, |d| d.min(due)));
     }
 
-    /// Forgets every icon, and empties the file (queued behind the read; it
-    /// never waits for it).
+    /// Notes that `site`'s icon was recorded in this run; true if it already was.
+    fn note_seen(&mut self, site: &str) -> bool {
+        if self.seen.len() >= MAX_SEEN && !self.seen.contains(site) {
+            self.seen.clear();
+        }
+        !self.seen.insert(site.to_string())
+    }
+
+    /// Forgets every icon, and empties the file and its copies (queued
+    /// behind the read; it never waits for it).
     pub fn clear(&mut self) {
         self.preload();
         self.cleared = !self.loaded;
         self.redraw = true;
         self.icons.clear();
+        self.seen.clear();
         self.dirty = Dirty::Clean;
         self.due = None;
-        self.send(Job::Write(Vec::new()));
+        self.send(Job::Wipe);
+    }
+
+    /// Where the file is (None without a data folder).
+    #[cfg(feature = "selftest")]
+    pub fn path(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|d| d.join(FILE))
     }
 
     fn send(&self, job: Job) {
@@ -376,20 +423,21 @@ impl SiteIcons {
     pub fn flush_if_due(&mut self, now: Instant) {
         self.poll();
         if self.due.is_some_and(|due| due <= now) {
-            self.write_pending();
+            self.write_pending(now);
         }
     }
 
     /// Hands the icons to the file thread (after the read: it would replace
     /// the file's icons with only this run's).
-    fn write_pending(&mut self) {
+    fn write_pending(&mut self, now: Instant) {
         if !self.loaded {
             self.preload();
-            self.due = Some(Instant::now() + FLUSH_EVERY);
+            self.due = Some(now + FLUSH_EVERY);
             return;
         }
         self.due = None;
         if std::mem::take(&mut self.dirty) != Dirty::Clean {
+            self.last_write = Some(now);
             self.send(Job::Write(self.icons.clone()));
         }
     }
@@ -404,7 +452,7 @@ impl SiteIcons {
             if !self.loaded && !self.wait_loaded(timeout) {
                 return false;
             }
-            self.write_pending();
+            self.write_pending(Instant::now());
         }
         let Some(jobs) = &self.jobs else { return true };
         let (done_tx, done_rx) = mpsc::channel();
@@ -425,18 +473,24 @@ fn work(dir: &Path, jobs: &mpsc::Receiver<Job>, loaded: &mpsc::Sender<Vec<Arc<Ic
         wake();
     }
     while let Ok(first) = jobs.recv() {
-        // Everything queued meanwhile: only the newest write counts, and a
-        // flush is answered after it.
-        let mut write = None;
+        // Everything queued meanwhile: a write is dropped when a later write
+        // or wipe replaces it, and a flush is answered after all of it.
+        let batch: Vec<Job> = std::iter::once(first).chain(jobs.try_iter()).collect();
+        let last = batch.iter().rposition(|job| matches!(job, Job::Write(_) | Job::Wipe));
         let mut flushes = Vec::new();
-        for job in std::iter::once(first).chain(jobs.try_iter()) {
+        for (i, job) in batch.into_iter().enumerate() {
             match job {
-                Job::Write(icons) => write = Some(icons),
+                Job::Write(icons) if Some(i) == last => {
+                    file.save(&IconFile { icons: icons.iter().map(|i| (**i).clone()).collect() });
+                }
+                Job::Write(_) => {}
+                Job::Wipe => {
+                    if let Err(e) = file.wipe_with(&IconFile::default()) {
+                        log!("cannot empty {FILE}: {e}");
+                    }
+                }
                 Job::Flush(done) => flushes.push(done),
             }
-        }
-        if let Some(icons) = write {
-            file.save(&IconFile { icons: icons.iter().map(|i| (**i).clone()).collect() });
         }
         if !flushes.is_empty() {
             store::flush(WRITER_WAIT);
@@ -600,13 +654,16 @@ mod tests {
         icons.dirty = Dirty::Clean;
         icons.record(false, "a.com", &url(40, 1));
         assert_eq!(icons.dirty, Dirty::Clean);
-        // Another icon for the site: replaced, newest, written.
+        // Another icon for the site: replaced and newest at once.
         icons.record(false, "b.com", &url(40, 9));
         assert_eq!(sites(&icons), ["c.com", "a.com", "b.com"]);
         assert_eq!(icons.get("b.com"), Some(url(40, 9)));
+        assert_eq!(icons.dirty, Dirty::Churn, "b.com was seen in this run: its change is not written at once");
+        // The same for a site that is new in this run.
+        icons.record(false, "d.com", &url(40, 1));
         assert_eq!((icons.dirty, icons.due.is_some()), (Dirty::Content, true));
         // A site seen again outlives newer ones when the cap is reached.
-        for i in 0..MAX_SITES - 3 {
+        for i in 0..MAX_SITES - 4 {
             icons.record(false, &format!("n{i}.com"), &url(40, 1));
         }
         icons.record(false, "c.com", &url(40, 1));
@@ -769,11 +826,95 @@ mod tests {
         assert_eq!(sites(&icons), ["after.com"], "the file's icon stayed gone");
         assert!(icons.flush_now(Duration::from_secs(5)));
         assert_eq!(load(&dir).0, [good("after.com", 3)]);
-        // Cleared once everything is merged: the file is emptied.
+        let copy = |suffix: &str| dir.join(format!("{FILE}{suffix}"));
+        assert!(!copy(".bak").exists(), "no copy of the file the clear replaced");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The store copies the file to `.bak` before a run's first save: what a
+    /// clear must not leave behind (nor a `.corrupt` or `.bak.tmp` of it).
+    #[test]
+    fn clearing_leaves_no_copy_of_the_icons_on_disk() {
+        let dir = temp_dir("icons-clear-copies");
+        let copy = |suffix: &str| dir.join(format!("{FILE}{suffix}"));
+        std::fs::write(dir.join(FILE), file_of(&[good("old.com", 1)])).unwrap();
+        let mut icons = SiteIcons::new(Some(&dir));
+        icons.preload();
+        assert!(icons.wait_loaded(Duration::from_secs(5)));
+        icons.record(false, "new.com", &url(40, 2));
+        assert!(icons.flush_now(Duration::from_secs(5)));
+        let bak = std::fs::read_to_string(copy(".bak")).expect("the run's first save keeps the old file");
+        assert!(bak.contains("\"old.com\""), "{bak}");
+        for suffix in [".bak.tmp", ".corrupt", ".bak.corrupt"] {
+            std::fs::write(copy(suffix), bak.as_bytes()).unwrap();
+        }
         icons.clear();
-        assert_eq!(icons.len(), 0);
         assert!(icons.flush_now(Duration::from_secs(5)));
         assert!(load(&dir).0.is_empty());
+        for suffix in [".bak", ".bak.tmp", ".tmp", ".corrupt", ".bak.corrupt"] {
+            assert!(!copy(suffix).exists(), "{suffix} is gone");
+        }
+        let text = std::fs::read_to_string(copy("")).unwrap();
+        assert!(!text.contains("old.com") && !text.contains("new.com"), "{text}");
+        // An icon seen after the clear is written, and brings no copy back.
+        icons.record(false, "later.com", &url(40, 3));
+        assert!(icons.flush_now(Duration::from_secs(5)));
+        assert_eq!(load(&dir).0, [good("later.com", 3)]);
+        assert!(!copy(".bak").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An unread-count badge changes a page's icon every few seconds.
+    #[test]
+    fn an_icon_that_keeps_changing_is_written_once_a_minute_at_most() {
+        let dir = temp_dir("icons-churn");
+        let mut icons = SiteIcons::new(Some(&dir));
+        icons.preload();
+        assert!(icons.wait_loaded(Duration::from_secs(5)));
+        let t0 = Instant::now();
+        let s = Duration::from_secs;
+        let kept = |icons: &SiteIcons| icons.icons.iter().find(|i| i.site == "mail.com").map(|i| i.png.clone());
+        // First sight of the site in this run: written 2 s later.
+        icons.record_at(t0, false, "mail.com", &url(40, 1));
+        assert_eq!((icons.dirty, icons.due), (Dirty::Content, Some(t0 + s(2))));
+        icons.flush_if_due(t0 + s(2));
+        assert_eq!((icons.dirty, icons.due, icons.last_write), (Dirty::Clean, None, Some(t0 + s(2))));
+        // A badge: the memory follows at once, the file is not asked.
+        icons.record_at(t0 + s(5), false, "mail.com", &url(40, 2));
+        assert_eq!(icons.get("mail.com"), Some(url(40, 2)));
+        assert_eq!((icons.dirty, icons.due), (Dirty::Churn, Some(t0 + s(62))), "a minute after the last write");
+        for (at, seed) in [(8, 3), (20, 4), (33, 1), (59, 5)] {
+            icons.record_at(t0 + s(at), false, "mail.com", &url(40, seed));
+            icons.flush_if_due(t0 + s(at));
+            assert_eq!((icons.dirty, icons.due), (Dirty::Churn, Some(t0 + s(62))), "at {at} s: not written, not moved");
+        }
+        assert_eq!(icons.get("mail.com"), Some(url(40, 5)));
+        // Not even asked for when a minute has not gone by...
+        icons.flush_if_due(t0 + s(61));
+        assert_eq!(icons.dirty, Dirty::Churn);
+        // ...and then written once, with the latest.
+        icons.flush_if_due(t0 + s(62));
+        assert_eq!((icons.dirty, icons.due, icons.last_write), (Dirty::Clean, None, Some(t0 + s(62))));
+        assert!(icons.flush_now(s(5)));
+        assert_eq!(load(&dir).0.iter().map(|i| i.png.clone()).collect::<Vec<_>>(), [kept(&icons).unwrap()]);
+        // The change after a long quiet is due 2 s later, not at once.
+        icons.record_at(t0 + s(300), false, "mail.com", &url(40, 6));
+        assert_eq!(icons.due, Some(t0 + s(302)));
+        // Another site's new icon is not held back, and takes the change with it.
+        icons.record_at(t0 + s(301), false, "other.com", &url(40, 7));
+        assert_eq!((icons.dirty, icons.due), (Dirty::Content, Some(t0 + s(302))));
+        icons.record_at(t0 + s(301), false, "mail.com", &url(40, 8));
+        icons.flush_if_due(t0 + s(302));
+        assert_eq!((icons.dirty, icons.due), (Dirty::Clean, None));
+        assert!(icons.flush_now(s(5)));
+        let back = load(&dir).0;
+        assert_eq!(back.len(), 2);
+        assert_eq!(back.iter().find(|i| i.site == "mail.com").map(|i| i.png.clone()), kept(&icons));
+        // A change still waiting is written at exit, whatever the time.
+        icons.record_at(t0 + s(310), false, "mail.com", &url(40, 9));
+        assert_eq!(icons.dirty, Dirty::Churn);
+        assert!(icons.flush_now(s(5)));
+        assert_eq!(load(&dir).0.iter().find(|i| i.site == "mail.com").map(|i| i.png.clone()), kept(&icons));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

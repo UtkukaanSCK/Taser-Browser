@@ -65,12 +65,16 @@ impl Tile {
 /// The page has the toolbar's color, so the active tab, the toolbar and the
 /// page above the fold read as one surface; the search box is a field set
 /// into it, like the address field.
+///
+/// A tile with an icon draws it 24 px in the 48 px square, on one mid grey
+/// (`--tile`, the same in both themes): a pure white logo and a pure black
+/// one both keep at least 3:1 against it, which no light or dark tile
+/// colour gives. The letter tiles keep their own colours.
 const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #e9ebee; --surface: #ffffff; \
   --ink: #1b1f24; --muted: #575f69; --line: #d6d9de; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; \
-  --tile: #ffffff; } \
+  --tile: #8b9199; } \
   @media (prefers-color-scheme: dark) { :root { --page: #212428; --field: #191b1f; --surface: #2a2d32; \
-  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; \
-  --tile: #e8eaed; } } \
+  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; } } \
   html, body { margin: 0; min-height: 100%; } \
   body { background: var(--page); color: var(--ink); \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \
@@ -96,7 +100,7 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #
   .icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff; \
   font-weight: 600; font-size: 18px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06); } \
   .icon.pic { background: var(--tile); } \
-  .icon img { width: 32px; height: 32px; object-fit: contain; } \
+  .icon img { width: 24px; height: 24px; object-fit: contain; } \
   .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }";
 
 fn lit(s: &str) -> String {
@@ -184,7 +188,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
                icon.replaceChildren(d.createTextNode((site[0] || '?').toUpperCase())); }}; \
              if (typeof src === 'string' && src.startsWith('data:image/png;base64,')) {{ \
                icon.className = 'icon pic'; \
-               const img = make('img', {{ alt: '', width: 32, height: 32, draggable: false }}); \
+               const img = make('img', {{ alt: '', width: 24, height: 24, draggable: false }}); \
                img.addEventListener('error', letter); img.src = src; icon.append(img); \
              }} else letter(); \
              a.append(icon, make('span', {{ className: 'label', textContent: label }})); \
@@ -313,7 +317,7 @@ mod tests {
         // Drawn as an image with no alt text (the label names the site), only
         // from the exact `data:` shape, and the letter when it fails to load.
         assert!(js.contains("src.startsWith('data:image/png;base64,')"));
-        assert!(js.contains("make('img', { alt: '', width: 32, height: 32, draggable: false })"));
+        assert!(js.contains("make('img', { alt: '', width: 24, height: 24, draggable: false })"));
         assert!(js.contains("img.addEventListener('error', letter)") && js.contains("} else letter();"));
         // An icon with a quote in it cannot leave its string.
         let hostile = tile("c.com", Some("data:image/png;base64,\"</script><img src=x onerror=y>"));
@@ -325,7 +329,7 @@ mod tests {
         assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
         // The tile keeps its size: the icon is a square inside the same box.
         assert!(CSS.contains(".icon { width: 48px; height: 48px;"));
-        assert!(CSS.contains(".icon img { width: 32px; height: 32px;"));
+        assert!(CSS.contains(".icon img { width: 24px; height: 24px;"));
     }
 
     #[test]

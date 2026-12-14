@@ -144,7 +144,9 @@ pub fn run(app: &mut App, what: Kinds, wait: Duration) -> Kinds {
         // Both files are written (and both are tried: no `||` short cut).
         let history = app.history.flush_now(wait);
         let icons = app.icons.flush_now(wait);
-        if !(history && icons) {
+        // The open tabs are history too; `session.json.bak` holds the last run's.
+        let session = app.persist.wipe_session();
+        if !(history && icons && session) {
             failed.history = true;
         }
     }
