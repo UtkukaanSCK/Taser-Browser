@@ -438,17 +438,28 @@ fn empty(folder: &Path) {
     }
 }
 
+#[cfg(windows)]
 fn attributes(m: &std::fs::Metadata) -> u32 {
     use std::os::windows::fs::MetadataExt;
     m.file_attributes()
 }
 
+/// Other systems have no attributes: a link, from `symlink_metadata`, is
+/// what Windows calls a reparse point.
+#[cfg(not(windows))]
+fn attributes(m: &std::fs::Metadata) -> u32 {
+    let kind = m.file_type();
+    (if kind.is_symlink() { ATTR_REPARSE } else { 0 }) | (if kind.is_dir() { ATTR_DIRECTORY } else { 0 })
+}
+
 /// Sharing read access only: while a handle with it is open, no other
 /// handle may write, delete or rename the file (nor map it for writing).
+#[cfg(windows)]
 const READ_SHARING: u32 = windows::Win32::Storage::FileSystem::FILE_SHARE_READ.0;
 
 /// A new file (never an existing one) with `bytes`, synced and closed;
 /// nobody else may write or delete it while it is written.
+#[cfg(windows)]
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
     let mut f = OpenOptions::new().write(true).create_new(true).share_mode(READ_SHARING).open(path)?;
@@ -456,7 +467,16 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
+/// Other systems have no sharing modes: a new file only, synced and closed.
+#[cfg(not(windows))]
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 /// `FILE_FLAG_OPEN_REPARSE_POINT`: open a link itself, do not follow it.
+#[cfg(windows)]
 const OPEN_REPARSE_POINT: u32 = windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT.0;
 
 /// `path` opened for reading, sharing read access only. A symbolic link or
@@ -464,6 +484,7 @@ const OPEN_REPARSE_POINT: u32 = windows::Win32::Storage::FileSystem::FILE_FLAG_O
 /// opened as itself, not followed, and refused: the handle returned is the
 /// file at that name, and (read sharing only) nothing can take the name
 /// from it while it is held.
+#[cfg(windows)]
 fn hold(path: &Path) -> std::io::Result<File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     let file = OpenOptions::new().read(true).share_mode(READ_SHARING).custom_flags(OPEN_REPARSE_POINT).open(path)?;
@@ -472,6 +493,13 @@ fn hold(path: &Path) -> std::io::Result<File> {
         return Err(std::io::Error::other("a link, not the file"));
     }
     Ok(file)
+}
+
+/// Nothing on other systems keeps a file from being changed while it is
+/// held, so no Setup is kept there (#86).
+#[cfg(not(windows))]
+fn hold(_: &Path) -> std::io::Result<File> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "a file cannot be held here"))
 }
 
 /// Whether the file behind `held` holds exactly `bytes`, read from its
@@ -805,6 +833,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&profile);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_link_in_the_files_place_is_not_held() {
         use std::os::windows::fs::symlink_file;

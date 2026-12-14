@@ -443,6 +443,7 @@ fn parse_signed_data(buf: &[u8]) -> Result<[u8; 16], CrxError> {
 
 /// A DER `ECDSA-Sig-Value` (SEQUENCE { INTEGER r, INTEGER s }), as CRX and
 /// Chromium carry it, to the fixed `r || s` CNG expects. Strict DER only.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn ecdsa_der_to_raw(der: &[u8], half: usize) -> Option<Vec<u8>> {
     fn int<'a>(b: &'a [u8], at: &mut usize, half: usize) -> Option<&'a [u8]> {
         if *b.get(*at)? != 0x02 {
@@ -483,6 +484,7 @@ fn ecdsa_der_to_raw(der: &[u8], half: usize) -> Option<Vec<u8>> {
 }
 
 /// Windows CNG: SHA-256 and the proof checks.
+#[cfg(windows)]
 mod cng {
     use super::{Alg, CrxError, ecdsa_der_to_raw};
     use core::ffi::c_void;
@@ -607,6 +609,21 @@ mod cng {
             }
         };
         if ok { Ok(()) } else { Err(CrxError::BadSignature) }
+    }
+}
+
+/// No SHA-256 or proof check on other systems yet (#86): every package is
+/// refused, as a crypto failure.
+#[cfg(not(windows))]
+mod cng {
+    use super::{Alg, CrxError};
+
+    pub fn sha256(_: &[&[u8]]) -> Option<[u8; 32]> {
+        None
+    }
+
+    pub fn verify(_: Alg, _: &[u8], _: &[u8], _: &[u8; 32], _: u32) -> Result<(), CrxError> {
+        Err(CrxError::Crypto)
     }
 }
 

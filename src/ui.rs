@@ -203,12 +203,12 @@ fn ui_builder<'a>(
 /// `BROWSER_ARGS`, and in a self-test build the arguments that map the test
 /// hosts to servers of this process (`testhosts`). A run that cannot map
 /// them stops: it would reach live hosts.
-#[cfg(not(feature = "selftest"))]
+#[cfg(all(windows, not(feature = "selftest")))]
 fn browser_args() -> &'static str {
     BROWSER_ARGS
 }
 
-#[cfg(feature = "selftest")]
+#[cfg(all(windows, feature = "selftest"))]
 fn browser_args() -> String {
     match crate::testhosts::browser_args() {
         Ok(hosts) => format!("{BROWSER_ARGS} {hosts}"),
