@@ -88,6 +88,8 @@ Setup for Windows on ARM PCs (a beta: not yet tried on an ARM PC).
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and
   Default apps descriptions it writes) in a string table of its own, as the
   browser does.
+- Taser is compiled, linted and unit-tested on macOS in CI; it does not run
+  there yet.
 
 ### Fixed
 

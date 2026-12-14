@@ -187,7 +187,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 
 **Candidate work** (in this order; the plan and what each needs are in `docs/macos-design.md`). Only #82 starts now: the others wait until someone on the project can run Taser on a Mac.
 - [x] A macOS build on WKWebView (to investigate, #81).
-- [ ] Build on macOS and check it in CI (#82).
+- [x] Build on macOS and check it in CI (#82).
 - [ ] The safety floor on macOS (#85): blocks any macOS release.
 - [ ] An HTTPS client and package checks on macOS (#86).
 - [ ] A Mac window: traffic lights, dragging and the Dock (#83).
