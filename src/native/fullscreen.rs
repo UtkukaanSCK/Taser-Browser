@@ -1,6 +1,10 @@
 //! Element fullscreen of a content page (`requestFullscreen`, a video's
 //! fullscreen button). WebView2 only reports it; making the window
 //! fullscreen around it is up to `page_tools`.
+//!
+//! Self-test checks: only a page in a live WebView2 can ask for
+//! fullscreen, so the in-app self-test does: `page-fullscreen-reported`,
+//! `page-fullscreen-state-cleared`, `tab-switch-ends-page-fullscreen`.
 
 use super::Proxy;
 use crate::tabs::TabId;
