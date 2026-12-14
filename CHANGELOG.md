@@ -5,6 +5,12 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-14
+
+More than one window and a private window, a downloads page of Taser's own,
+Taser and Setup in Turkish, and a Setup for Windows on ARM PCs (a beta: not
+yet tried on an ARM PC).
+
 ### Added
 
 - A private window. Ctrl+Shift+N or "New private window" in the menu opens a
