@@ -76,16 +76,21 @@ jobs:
           rustup toolchain install
           if [ "$ARCH" = arm64 ]; then rustup target add "$TRIPLE"; fi
           pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
-          rustc --version
-          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
-          rustc -vV
-          rustc -vV | grep -q "^host: $TRIPLE[[:space:]]*\$" || { echo "rustc does not run natively as $TRIPLE"; exit 1; }
+          # Captured first, then searched: `rustc -vV | grep -q` closes the
+          # pipe while rustc is still printing, and pipefail fails the step
+          # with "The pipe is being closed. (os error 232)".
+          version=$(rustc --version)
+          echo "$version"
+          grep -q "^rustc $pinned " <<< "$version" || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+          verbose=$(rustc -vV)
+          echo "$verbose"
+          grep -q "^host: $TRIPLE[[:space:]]*\$" <<< "$verbose" || { echo "rustc does not run natively as $TRIPLE"; exit 1; }
       - name: Tag matches Cargo.toml
         if: github.ref_type == 'tag'
         id: version
         shell: bash
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | sed -n 1p)
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, Cargo.toml $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Tests
