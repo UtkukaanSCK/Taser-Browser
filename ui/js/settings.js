@@ -61,6 +61,8 @@
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
     for (const r of languages) r.checked = r.value === d.language;
+    // "Clear browsing data" is the normal profile's: no row for it in a private window.
+    $("s-clear").closest(".set-row").hidden = d.private === true;
     autofill.checked = d.autofill !== false;
     for (const s of switches) s.el.checked = d[s.key] !== false;
     // The running version is data from Rust: text only, and no row without it.

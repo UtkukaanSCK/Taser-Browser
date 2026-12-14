@@ -73,6 +73,8 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #
   box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); } \
   @media (forced-colors: active) { input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } } \
   section { margin: 0 0 28px; } \
+  #xb-note { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; } \
+  #xb-note h2 { margin: 0 0 4px; } #xb-note p { margin: 0; } \
   h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px 10px; } \
   ul { list-style: none; margin: 0; padding: 0; display: grid; \
   grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; } \
@@ -115,8 +117,15 @@ fn push_tiles(out: &mut String, tiles: &[Tile]) {
 /// What the box sends: an `http(s)://` address as it is; a word with a dot
 /// and no spaces ("example.com/x") as an `https://` address; anything else
 /// as a search.
-pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
-    let mut data = String::from("{\"search\":");
+///
+/// `private`: the page of a private window. It says what is and is not kept
+/// (a titled box, so the window is not marked by colour alone), and the
+/// caller gives it no most-visited sites: the history it would show is not
+/// the window's.
+pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> String {
+    let mut data = String::from("{\"private\":");
+    data.push_str(if private { "true" } else { "false" });
+    data.push_str(",\"search\":");
     push_json_str(&mut data, search);
     data.push_str(",\"sites\":");
     push_tiles(&mut data, sites);
@@ -139,7 +148,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
              location.href = /^https?:\\/\\/\\S+$/i.test(t) ? t \
                : /^[^\\s\\/?#@]+\\.[a-z][a-z0-9-]*(:\\d+)?([\\/?#]\\S*)?$/i.test(t) ? 'https://' + t \
                : form.dataset.search + encodeURIComponent(t); }}); \
-           main.append(form, make('section', {{ id: 'xb-sites' }}), make('section', {{ id: 'xb-marks' }})); \
+           main.append(form, make('section', {{ id: 'xb-note' }}), make('section', {{ id: 'xb-sites' }}), \
+             make('section', {{ id: 'xb-marks' }})); \
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
@@ -156,6 +166,9 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
              a.append(icon, make('span', {{ className: 'label', textContent: label }})); \
              const li = make('li', {{}}); li.append(a); ul.append(li); }} \
            sec.replaceChildren(...(tiles.length ? [make('h2', {{ textContent: heading }}), ul] : [])); }}; \
+         const note = d.getElementById('xb-note'); note.hidden = !data.private; \
+         note.replaceChildren(...(data.private ? [make('h2', {{ textContent: {note_h} }}), \
+           make('p', {{ textContent: {note_t} }})] : [])); \
          list('xb-sites', {sites_h}, data.sites); list('xb-marks', {marks_h}, data.marks); \
          return 'shown'; }})()",
         css = lit(CSS),
@@ -163,15 +176,23 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile]) -> String {
         label = lit(i18n::t("newtab.search")),
         sites_h = lit(i18n::t("newtab.most-visited")),
         marks_h = lit(i18n::t("newtab.bookmarks")),
+        note_h = lit(i18n::t("newtab.private-title")),
+        note_t = lit(i18n::t("newtab.private-note")),
     )
 }
 
-/// The page's script with the app's current lists and search engine.
-fn app_script(app: &App) -> String {
-    let sites: Vec<Tile> = app.history.top_sites(TILES).iter().filter_map(|s| Tile::new(&s.u, &s.t)).collect();
+/// The page's script with the app's current lists and search engine. A
+/// private window's page has no most-visited sites (the history is not the
+/// window's to show); its bookmarks are the user's own, and shown.
+fn app_script(app: &App, private: bool) -> String {
+    let sites: Vec<Tile> = if private {
+        Vec::new()
+    } else {
+        app.history.top_sites(TILES).iter().filter_map(|s| Tile::new(&s.u, &s.t)).collect()
+    };
     let marks: Vec<Tile> =
         app.bookmarks.items().iter().filter_map(|b| Tile::new(&b.url, &b.title)).take(TILES).collect();
-    script(crate::settings::engine().search_url(), &sites, &marks)
+    script(crate::settings::engine().search_url(), &sites, &marks, private)
 }
 
 fn is_blank(app: &App, id: TabId) -> bool {
@@ -184,14 +205,14 @@ pub fn fill(app: &App, id: TabId) {
         return;
     }
     if let Some(view) = app.view(id) {
-        let _ = view.evaluate_script(&app_script(app));
+        let _ = view.evaluate_script(&app_script(app, app.win().private));
     }
 }
 
 /// Brings every blank tab's page, in every window, up to date (the history
 /// or bookmarks finished loading, the search engine changed).
 pub fn refresh(app: &App) {
-    let mut js = None;
+    let mut js: [Option<String>; 2] = [None, None];
     for (_, w) in app.wins.iter() {
         for id in w.tabs.ids() {
             let blank = w.tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK);
@@ -199,7 +220,8 @@ pub fn refresh(app: &App) {
                 continue;
             }
             if let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) {
-                let _ = view.evaluate_script(js.get_or_insert_with(|| app_script(app)));
+                let _ =
+                    view.evaluate_script(js[usize::from(w.private)].get_or_insert_with(|| app_script(app, w.private)));
             }
         }
     }
@@ -229,7 +251,7 @@ mod tests {
             label: "<img onerror=x>\u{2028}".into(),
             site: "e.com".into(),
         };
-        let js = script("https://duckduckgo.com/?q=", &[evil], &[]);
+        let js = script("https://duckduckgo.com/?q=", &[evil], &[], false);
         assert!(js.starts_with(
             "(() => { if (location.href !== 'about:blank' || window.top !== window || self.origin !== 'null') return 'skip';"
         ));
@@ -242,12 +264,25 @@ mod tests {
     }
 
     #[test]
+    fn a_private_window_page_says_what_is_kept_and_has_no_sites() {
+        let normal = script("https://duckduckgo.com/?q=", &[], &[], false);
+        let private = script("https://duckduckgo.com/?q=", &[], &[], true);
+        assert!(normal.contains("\"private\":false") && private.contains("\"private\":true"));
+        // The text is in both: the page decides by the flag, and shows it only when set.
+        let note = crate::i18n::t("newtab.private-note");
+        assert!(note.contains("not added to your history"), "the note says what is kept: {note}");
+        assert!(private.contains(&lit(note)) && private.contains(&lit(crate::i18n::t("newtab.private-title"))));
+        assert!(private.contains("note.hidden = !data.private"));
+        assert!(!private.contains("innerHTML") && !private.contains("insertAdjacentHTML"));
+    }
+
+    #[test]
     fn the_script_sets_the_language_each_time_it_runs() {
         // A language change runs it again in the blank tabs that are open: the
         // box's label and the page's language are not only set when the page
         // is made.
         crate::i18n::set_current(crate::i18n::Language::Turkish);
-        let js = script("https://duckduckgo.com/?q=", &[], &[]);
+        let js = script("https://duckduckgo.com/?q=", &[], &[], false);
         let made = js.find("d.body.replaceChildren(main)").expect("the page is made");
         let label = js.find("q.placeholder = \"Arayın veya adres girin\"").expect("the label is set");
         assert!(label > made, "after the block that makes the page, so a page that is there gets it too");

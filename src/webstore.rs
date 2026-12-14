@@ -458,6 +458,11 @@ fn new_job(app: &mut App, id: &str, action: Action, confirm: bool, tab: Option<T
 /// The store page's button, through the hook script and its sentinel
 /// (`policy::Event::Store`), from the page the user is looking at.
 pub fn on_store_button(app: &mut App, tab: TabId, action: Action, id: &str) {
+    // An install would go to the default profile, not into this private
+    // window, which has no extensions.
+    if app.win().private {
+        return;
+    }
     if app.webstore.job.is_some() || app.ext_ui.is_busy_with(id) {
         // One at a time; the strip's button shows that one is under way.
         // The Extensions page's own switch or removal of it ends first.
@@ -1431,7 +1436,9 @@ fn yes(app: &mut App, now: Instant) {
 pub fn render_js(app: &App) -> String {
     let id = app.win().tabs.active().and_then(|t| app.win().tabs.get(t)).and_then(|t| cws::detail_id(&t.url));
     let state = match id {
+        // (No button in a private window: it has no extensions.)
         None => "",
+        Some(_) if app.win().private => "",
         Some(_) if app.webstore.job.is_some() => "busy",
         Some(id) if has(app, &id) => "remove",
         Some(_) => "add",

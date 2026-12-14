@@ -198,6 +198,10 @@ const ui = {
       downloadsBtn.title = busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads.tip");
       downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));
     },
+    /** A private window's mark at the start of the tab bar (a normal window never sets it). */
+    private(on) {
+      $("private-badge").hidden = on !== true;
+    },
     /** The menu button's dot: `on` while a newer version of Taser is out. */
     update(on) {
       const dot = on === true;

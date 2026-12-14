@@ -97,6 +97,22 @@ pub struct Detail {
     pub why: Option<Why>,
 }
 
+/// A line for the page's status line: what happened, to which download, and
+/// the kind of window it may be told to (a private download's name is never
+/// drawn in a normal window).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Said {
+    pub code: &'static str,
+    pub name: String,
+    pub private: bool,
+}
+
+impl Said {
+    fn new(code: &'static str, row: &Row) -> Said {
+        Said { code, name: row.name.clone(), private: row.private }
+    }
+}
+
 /// Where one download stands in the counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Standing {
@@ -178,6 +194,10 @@ impl Slot {
 pub struct Downloads {
     /// Downloads begun this session. A retry or a resume is not a new one.
     pub started: u32,
+    /// Of those, the ones begun in a private window (`mark_private`): their
+    /// rows and the strip's button are the private windows' alone, and the
+    /// normal ones' are the rest (`started_in`).
+    pub started_private: u32,
     /// Running right now: not done, not paused, not stalled. Kept up to date
     /// by `apply` and `refresh`, and derived from the slots each time.
     pub active: u32,
@@ -204,8 +224,10 @@ pub struct Downloads {
     /// a code the page has a text for, and the name of the download it is
     /// about. A download that finished or failed, or an "Open" or "Show in
     /// folder" the shell would not do. The last one told stays until the page
-    /// is opened again.
-    pub note: Option<(&'static str, String)>,
+    /// is opened again. It is told only to windows of the kind of the download
+    /// it is about: a private download's name is never drawn in a normal
+    /// window (#29).
+    pub note: Option<Said>,
     /// Tabs opened by "Retry" with the address they were opened on: closed
     /// when their download ends (`close_retry_tabs`).
     retry_tabs: Vec<(crate::tabs::TabId, String)>,
@@ -214,6 +236,11 @@ pub struct Downloads {
     /// The tabs whose webviews are parked, oldest first (the webviews are in
     /// their windows' `Win::parked`).
     parked: ParkedOrder,
+    /// The webviews of private windows (#29), while they are open: what begins
+    /// in one is private, and shown only in the private windows' list. Tab ids
+    /// are never reused, so an id here is one webview; `forget_view` takes it
+    /// out.
+    private_views: Vec<u64>,
 }
 
 /// The tabs whose webviews are parked, oldest first (the webviews are in their
@@ -305,7 +332,7 @@ impl Downloads {
                         Shell::Open => "open-failed",
                         Shell::Folder => "folder-failed",
                     };
-                    self.note = Some((code, r.name.clone()));
+                    self.note = Some(Said::new(code, r));
                 }
             }
         }
@@ -346,6 +373,7 @@ impl Downloads {
         let id = self.next_row;
         let mut row = Row::new(id, slot.view, slot.uri.clone(), slot.op, now);
         row.uri_cut = slot.cut_short;
+        row.private = self.is_private(slot.view);
         self.rows.push(row);
         while self.rows.len() > MAX_ROWS {
             let i = self.rows.iter().position(|r| !r.state.live()).unwrap_or(0);
@@ -431,11 +459,11 @@ impl Downloads {
             let why = r.why.take().unwrap_or(Why::Other);
             r.state = RowState::Failed(why);
             if why != Why::Cancelled {
-                self.note = Some(("failed", r.name.clone()));
+                self.note = Some(Said::new("failed", r));
             }
         }
         if let Some(code) = said {
-            self.note = Some((code, r.name.clone()));
+            self.note = Some(Said::new(code, r));
         }
     }
 
@@ -443,6 +471,7 @@ impl Downloads {
     /// their way are not followed any more, and nothing can be asked of the
     /// ones that ended either (their operations died with it).
     pub fn forget_view(&mut self, view: u64) {
+        self.private_views.retain(|v| *v != view);
         for r in self.rows.iter_mut().filter(|r| r.view == view) {
             if r.state.live() {
                 r.state = RowState::NotFollowed;
@@ -473,19 +502,23 @@ impl Downloads {
 
     /// Takes row `id` out of the list. Only one that is over, never one that
     /// is on its way (it would still be there, with nothing showing it).
-    pub fn remove(&mut self, id: u64) -> bool {
-        let Some(i) = self.rows.iter().position(|r| r.id == id && !r.state.live()) else { return false };
+    /// `private`: the window asking is a private one; a row of the other kind
+    /// is not its to remove.
+    pub fn remove(&mut self, id: u64, private: bool) -> bool {
+        let Some(i) = self.rows.iter().position(|r| r.id == id && r.private == private && !r.state.live()) else {
+            return false;
+        };
         let gone = self.rows.remove(i);
         self.forget_row_ops(&gone);
         true
     }
 
-    /// Takes every row that is over out of the list.
-    pub fn clear_ended(&mut self) -> usize {
+    /// Takes every row of the kind that is over out of the list.
+    pub fn clear_ended(&mut self, private: bool) -> usize {
         let before = self.rows.len();
-        let (live, ended): (Vec<Row>, Vec<Row>) =
-            std::mem::take(&mut self.rows).into_iter().partition(|r| r.state.live());
-        self.rows = live;
+        let (ended, kept): (Vec<Row>, Vec<Row>) =
+            std::mem::take(&mut self.rows).into_iter().partition(|r| r.private == private && !r.state.live());
+        self.rows = kept;
         for gone in &ended {
             self.forget_row_ops(gone);
         }
@@ -514,13 +547,64 @@ impl Downloads {
     }
 
     /// The row `id`, if it is in the list.
+    #[cfg(any(test, feature = "selftest"))]
     pub fn row(&self, id: u64) -> Option<&Row> {
         self.rows.iter().find(|r| r.id == id)
     }
 
-    /// The rows newest first, as the page draws them.
-    pub fn views(&self, now: Instant) -> Vec<list::View<'_>> {
-        self.rows.iter().rev().map(|r| r.view(now)).collect()
+    /// The row `id` of the kind a window asks for: a private window's page
+    /// cannot name a normal row, nor the other way round, whatever id it sends.
+    pub fn row_in(&self, id: u64, private: bool) -> Option<&Row> {
+        self.rows.iter().find(|r| r.id == id && r.private == private)
+    }
+
+    /// The rows of one kind, newest first, as the page draws them.
+    pub fn views(&self, now: Instant, private: bool) -> Vec<list::View<'_>> {
+        self.rows.iter().rev().filter(|r| r.private == private).map(|r| r.view(now)).collect()
+    }
+
+    /// Marks webview `view` as a private window's: its downloads are private.
+    pub fn mark_private(&mut self, view: u64) {
+        if !self.private_views.contains(&view) {
+            self.private_views.push(view);
+        }
+    }
+
+    fn is_private(&self, view: u64) -> bool {
+        self.private_views.contains(&view)
+    }
+
+    /// The last private window closed: its downloads leave the list, as its
+    /// pages and cookies leave the profile. The files stay where they were
+    /// saved. Nothing of them is followed any more (their tabs are gone).
+    pub fn forget_private(&mut self) {
+        let (gone, kept): (Vec<Row>, Vec<Row>) = std::mem::take(&mut self.rows).into_iter().partition(|r| r.private);
+        self.rows = kept;
+        for row in &gone {
+            self.forget_row_ops(row);
+        }
+        self.started = self.started.saturating_sub(self.started_private);
+        self.started_private = 0;
+        self.private_views.clear();
+        self.clear_note(true);
+    }
+
+    /// Forgets what the status line said to windows of the kind.
+    pub fn clear_note(&mut self, private: bool) {
+        if self.note.as_ref().is_some_and(|n| n.private == private) {
+            self.note = None;
+        }
+    }
+
+    /// How many downloads of the kind began this session (what shows a
+    /// strip's button).
+    pub fn started_in(&self, private: bool) -> u32 {
+        if private { self.started_private } else { self.started.saturating_sub(self.started_private) }
+    }
+
+    /// Whether a download of the kind is running at `now`.
+    pub fn running_in(&self, private: bool, now: Instant) -> bool {
+        self.slots.iter().any(|s| self.is_private(s.view) == private && s.counts_as_running(now))
     }
 
     /// How many rows are held at `now` (the list redraws when it changes).
@@ -543,6 +627,9 @@ impl Downloads {
         match self.join(&slot.uri, slot.view, continues, now) {
             Join::New => {
                 self.started += 1;
+                if self.is_private(slot.view) {
+                    self.started_private += 1;
+                }
                 slot.row = self.add_row(&slot, now);
                 self.push(slot, now);
             }
@@ -793,8 +880,10 @@ pub fn toggle(app: &mut App) {
     open(app);
 }
 
-/// Opens the page in this window (the list is the profile's: another window
-/// may show it too).
+/// Opens the page in this window. The list is the profile's: another window
+/// of the same kind may show it too. A private window's list is its own: it
+/// shows only the downloads begun in private windows, and a normal window's
+/// list shows none of them (#29).
 pub fn open(app: &mut App) {
     // (Hands over, never hides: the menu may be up, and hide-then-show blurs the page.)
     crate::overlay::hand_over(app);
@@ -802,21 +891,25 @@ pub fn open(app: &mut App) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    app.downloads.note = None;
+    let private = app.win().private;
+    app.downloads.clear_note(private);
     render(app, false);
 }
 
 /// Draws the rows in this window's overlay. `keep`: an update of the page that
 /// is up (the keyboard stays where it is).
 fn render(app: &mut App, keep: bool) {
-    let note = app.downloads.note.as_ref().map(|(code, name)| Note { code, name });
-    let page = Page { rows: app.downloads.views(Instant::now()), note };
+    let private = app.win().private;
+    let note =
+        app.downloads.note.as_ref().filter(|n| n.private == private).map(|n| Note { code: n.code, name: &n.name });
+    let page = Page { rows: app.downloads.views(Instant::now(), private), note };
     let Ok(json) = serde_json::to_string(&page) else { return };
     let bounds = crate::overlay::panel_rect(crate::overlay::win_size(app));
     crate::overlay::show(app, Mode::Downloads, format!("xbd.show({json},{keep})"), bounds);
 }
 
-/// Redraws the page in every window that shows it: one list for the profile.
+/// Redraws the page in every window that shows it: each kind of window has one
+/// list (`render` draws the right one).
 fn render_all(app: &mut App) {
     app.each_window(|app| {
         if app.win().overlay.mode == Mode::Downloads {
@@ -831,7 +924,8 @@ pub fn on_command(app: &mut App, cmd: DlCmd) {
     if app.win().overlay.mode != Mode::Downloads {
         return;
     }
-    app.downloads.note = None;
+    let private = app.win().private;
+    app.downloads.clear_note(private);
     match cmd {
         DlCmd::Pause(id) => control(app, id, native::DownloadAction::Pause),
         DlCmd::Resume(id) => control(app, id, native::DownloadAction::Resume),
@@ -840,10 +934,10 @@ pub fn on_command(app: &mut App, cmd: DlCmd) {
         DlCmd::Open(id) => shell(app, id, Shell::Open),
         DlCmd::Folder(id) => shell(app, id, Shell::Folder),
         DlCmd::Remove(id) => {
-            app.downloads.remove(id);
+            app.downloads.remove(id, private);
         }
         DlCmd::Clear => {
-            app.downloads.clear_ended();
+            app.downloads.clear_ended(private);
         }
         DlCmd::Flyout => {
             // The page gives way to the flyout, which hangs on the active tab.
@@ -858,7 +952,7 @@ pub fn on_command(app: &mut App, cmd: DlCmd) {
 /// Pause, resume or cancel row `id`, if it is in a state that allows it. The
 /// state change comes back as an event.
 fn control(app: &mut App, id: u64, action: native::DownloadAction) {
-    let Some(row) = app.downloads.row(id) else { return };
+    let Some(row) = app.downloads.row_in(id, app.win().private) else { return };
     let allowed = match action {
         native::DownloadAction::Pause => row.state == RowState::Running,
         native::DownloadAction::Resume => row.state == RowState::Paused,
@@ -883,7 +977,10 @@ fn control(app: &mut App, id: u64, action: native::DownloadAction) {
 /// background tab, which downloads it, and closes when that download ends
 /// (`close_retry_tabs`).
 fn retry(app: &mut App, id: u64) {
-    let Some(row) = app.downloads.row(id).filter(|r| matches!(r.state, RowState::Failed(_))) else { return };
+    let private = app.win().private;
+    let Some(row) = app.downloads.row_in(id, private).filter(|r| matches!(r.state, RowState::Failed(_))) else {
+        return;
+    };
     let (op, can_resume, uri, fetch) = (row.op, row.can_resume, row.uri.clone(), row.view(Instant::now()).retry);
     let name = row.name.clone();
     if can_resume && op != 0 && native::control_operation(op, native::DownloadAction::Resume) {
@@ -903,7 +1000,7 @@ fn retry(app: &mut App, id: u64) {
             // The row stays as it was, "failed", and the status line says why
             // nothing happened.
             log!("download {id}: the tab for \"Try again\" could not be made: {e}");
-            app.downloads.note = Some(("retry-failed", name));
+            app.downloads.note = Some(Said { code: "retry-failed", name, private });
         }
     }
 }
@@ -911,9 +1008,9 @@ fn retry(app: &mut App, id: u64) {
 /// Open the file of row `id`, or show it in its folder: on a thread of its
 /// own, and the page hears if the shell would not.
 fn shell(app: &mut App, id: u64, what: Shell) {
-    let Some(path) = app.downloads.row(id).filter(|r| r.state == RowState::Done).and_then(|r| r.path.clone()) else {
-        return;
-    };
+    let private = app.win().private;
+    let done = app.downloads.row_in(id, private).filter(|r| r.state == RowState::Done);
+    let Some(path) = done.and_then(|r| r.path.clone()) else { return };
     let proxy = app.proxy().clone();
     native::shell_file(path, what == Shell::Folder, move |ok| {
         let _ = proxy.send_event(crate::app::UserEvent::Download(Event::Shell { row: id, what, ok }));
@@ -1038,11 +1135,11 @@ pub fn on_event(app: &mut App, ev: Event) {
     // Bytes alone do not change what a page shows beyond the bar: `Detail`
     // follows each and is what redraws.
     let quiet = matches!(ev, Event::Progress { .. });
-    let was_running = app.downloads.active > 0;
+    let was_running = running(app);
     app.downloads.apply(ev, Instant::now());
     // Bytes come about twice a second per download: the strip hears of them
     // only when they change whether a download runs.
-    if !progress || was_running != (app.downloads.active > 0) {
+    if !progress || was_running != running(app) {
         sync_ui(app);
     }
     if quiet {
@@ -1061,10 +1158,10 @@ pub fn on_event(app: &mut App, ev: Event) {
 /// loop, and its wake-up at `Downloads::due`). A download that has all its bytes
 /// and no end for a while is held: the page says so.
 pub fn tick(app: &mut App) {
-    let was_running = app.downloads.active > 0;
+    let was_running = running(app);
     let held = app.downloads.held_count(Instant::now());
     app.downloads.refresh(Instant::now());
-    if was_running != (app.downloads.active > 0) {
+    if was_running != running(app) {
         sync_ui(app);
     }
     if held != app.downloads.held_seen {
@@ -1075,13 +1172,23 @@ pub fn tick(app: &mut App) {
     }
 }
 
+/// Whether a download runs, for the normal windows and for the private ones:
+/// the strips hear of a change in either.
+fn running(app: &App) -> [bool; 2] {
+    let now = Instant::now();
+    [app.downloads.running_in(false, now), app.downloads.running_in(true, now)]
+}
+
 /// Tells every strip whether to show its downloads button, and whether a
-/// download is running: the counts are the profile's, not a window's.
+/// download is running. The counts are the kind of window's: a private
+/// window's strip hears of private downloads only, and a normal one of the
+/// others (#29).
 pub fn sync_ui(app: &App) {
     let d = &app.downloads;
-    if d.started > 0 {
-        let js = format!("xb.downloads(true,{})", d.active > 0);
-        for (_, w) in app.wins.iter() {
+    let now = Instant::now();
+    for (_, w) in app.wins.iter() {
+        if d.started_in(w.private) > 0 {
+            let js = format!("xb.downloads(true,{})", d.running_in(w.private, now));
             let _ = w.ui.evaluate_script(&js);
         }
     }
@@ -1762,7 +1869,7 @@ mod tests {
             "the name is read again at the end"
         );
         assert_eq!(r.path.as_deref(), Some(std::path::Path::new(r"C:\dl\a.bin")));
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("done"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("done"));
         assert!(d.take_dropped().contains(&1), "a completed operation is let go");
         assert_eq!(d.take_ended_views(), [VIEW]);
     }
@@ -1782,7 +1889,7 @@ mod tests {
         at(&mut d, 2, finished(1, false));
         assert_eq!(row_state(&d, 0), RowState::Failed(Why::Network));
         assert!(d.rows[0].can_resume);
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("failed"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("failed"));
         assert!(!d.take_dropped().contains(&1), "a stopped one stays, for a resume");
         let mut c = Downloads::default();
         ap(&mut c, start(1));
@@ -1904,7 +2011,7 @@ mod tests {
         assert_eq!(row_state(&d, 1), RowState::Done, "an end that was seen stays");
         assert_eq!(running_at(&mut d, 1), 0, "nothing is running that nothing can follow");
         assert!(d.take_dropped().contains(&1));
-        assert!(!d.rows[0].state.live() && d.remove(d.rows[0].id), "and it can be taken off the list");
+        assert!(!d.rows[0].state.live() && d.remove(d.rows[0].id, false), "and it can be taken off the list");
     }
 
     #[test]
@@ -1914,7 +2021,7 @@ mod tests {
         ap(&mut d, start_on(2, 2, OTHER, false));
         at(&mut d, 1, finished(2, true));
         let (live, done) = (d.rows[0].id, d.rows[1].id);
-        assert!(!d.remove(live), "it is on its way: not removable");
+        assert!(!d.remove(live, false), "it is on its way: not removable");
         assert!(!d.lose(done), "one that is over has nothing to give up");
         assert!(d.lose(live));
         assert_eq!(row_state(&d, 0), RowState::NotFollowed);
@@ -1922,7 +2029,7 @@ mod tests {
         assert!(d.take_dropped().contains(&1), "its operation is let go");
         assert_eq!(running_at(&mut d, 1), 0, "nothing counts it running");
         assert!(!d.lose(live), "once");
-        assert!(d.remove(live), "and now it can be taken off the list");
+        assert!(d.remove(live, false), "and now it can be taken off the list");
     }
 
     #[test]
@@ -1931,13 +2038,13 @@ mod tests {
         ap(&mut d, start(1));
         ap(&mut d, start_on(2, VIEW, OTHER, false));
         let (running, other) = (d.rows[0].id, d.rows[1].id);
-        assert!(!d.remove(running), "it is on its way");
-        assert!(!d.remove(999), "no such row");
+        assert!(!d.remove(running, false), "it is on its way");
+        assert!(!d.remove(999, false), "no such row");
         at(&mut d, 1, finished(2, true));
-        assert_eq!(d.clear_ended(), 1);
+        assert_eq!(d.clear_ended(false), 1);
         assert_eq!(d.rows.len(), 1);
         assert!(d.row(other).is_none() && d.row(running).is_some());
-        assert_eq!(d.clear_ended(), 0);
+        assert_eq!(d.clear_ended(false), 0);
     }
 
     #[test]
@@ -2013,9 +2120,9 @@ mod tests {
         ap(&mut d, Event::Shell { row: id, what: Shell::Open, ok: true });
         assert_eq!(d.note, None);
         ap(&mut d, Event::Shell { row: id, what: Shell::Open, ok: false });
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("open-failed"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("open-failed"));
         ap(&mut d, Event::Shell { row: id, what: Shell::Folder, ok: false });
-        assert_eq!(d.note.as_ref().map(|(c, _)| *c), Some("folder-failed"));
+        assert_eq!(d.note.as_ref().map(|n| n.code), Some("folder-failed"));
         d.note = None;
         ap(&mut d, Event::Shell { row: 999, what: Shell::Open, ok: false });
         assert_eq!(d.note, None, "a row that is gone says nothing");
@@ -2034,6 +2141,98 @@ mod tests {
         assert_eq!(d.held_count(t + STALL - Duration::from_millis(1)), 0);
         let later = t + STALL;
         assert_eq!(d.held_count(later), 1);
-        assert_eq!(d.views(later)[0].state, "held");
+        assert_eq!(d.views(later, false)[0].state, "held");
+    }
+
+    const PRIVATE_VIEW: u64 = 9;
+
+    /// One normal download (op 1) and one begun in a private window (op 2).
+    fn one_of_each() -> Downloads {
+        let mut d = Downloads::default();
+        d.mark_private(PRIVATE_VIEW);
+        ap(&mut d, start(1));
+        ap(&mut d, start_on(2, PRIVATE_VIEW, "https://example.com/private.zip", false));
+        d
+    }
+
+    #[test]
+    fn a_private_download_is_in_the_private_list_only() {
+        let d = one_of_each();
+        let now = base();
+        assert_eq!(d.views(now, false).len(), 1);
+        assert_eq!(d.views(now, true).len(), 1);
+        let (normal, private) = (d.rows[0].id, d.rows[1].id);
+        assert!(d.row_in(normal, false).is_some() && d.row_in(normal, true).is_none());
+        assert!(d.row_in(private, true).is_some() && d.row_in(private, false).is_none());
+        assert_eq!((d.started, d.started_in(false), d.started_in(true)), (2, 1, 1));
+    }
+
+    #[test]
+    fn each_kind_of_window_hears_of_its_own_downloads_running() {
+        let mut d = one_of_each();
+        let now = base();
+        assert!(d.running_in(false, now) && d.running_in(true, now));
+        ap(&mut d, finished(1, true));
+        assert!(!d.running_in(false, now), "the normal download is over");
+        assert!(d.running_in(true, now), "the private one goes on");
+        ap(&mut d, finished(2, true));
+        assert!(!d.running_in(true, now));
+    }
+
+    #[test]
+    fn a_window_cannot_remove_or_clear_the_other_kinds_rows() {
+        let mut d = one_of_each();
+        ap(&mut d, finished(1, true));
+        ap(&mut d, finished(2, true));
+        let (normal, private) = (d.rows[0].id, d.rows[1].id);
+        assert!(!d.remove(private, false), "a normal window cannot name a private row");
+        assert!(!d.remove(normal, true), "nor a private window a normal one");
+        assert_eq!(d.clear_ended(true), 1, "only the private row goes");
+        assert!(d.row_in(normal, false).is_some() && d.row_in(private, true).is_none());
+        assert_eq!(d.clear_ended(true), 0);
+        assert_eq!(d.clear_ended(false), 1);
+    }
+
+    #[test]
+    fn the_last_private_window_closing_takes_its_downloads_off_the_list() {
+        let mut d = one_of_each();
+        d.forget_view(PRIVATE_VIEW);
+        d.forget_private();
+        assert_eq!(d.views(base(), true).len(), 0);
+        assert_eq!(d.views(base(), false).len(), 1, "the normal list is as it was");
+        assert_eq!((d.started, d.started_in(true), d.started_in(false)), (1, 0, 1));
+        assert!(d.take_dropped().contains(&2), "its operation is let go");
+        // The next private window begins afresh: a view number is not private any more.
+        ap(&mut d, start_on(3, PRIVATE_VIEW, "https://example.com/other.zip", false));
+        assert!(!d.rows.last().is_some_and(|r| r.private));
+    }
+
+    #[test]
+    fn a_status_line_is_told_to_the_kind_of_window_it_is_about() {
+        let mut d = one_of_each();
+        ap(&mut d, finished(2, true));
+        let said = d.note.as_ref().expect("a private download finished");
+        assert_eq!((said.code, said.private), ("done", true));
+        d.clear_note(false);
+        assert!(d.note.is_some(), "a normal window opening the page leaves a private line alone");
+        ap(&mut d, finished(1, true));
+        let said = d.note.as_ref().expect("a normal download finished");
+        assert!(!said.private && said.name != "private.zip");
+        d.clear_note(true);
+        assert!(d.note.is_some(), "and a private window one of the normal list");
+        d.clear_note(false);
+        assert_eq!(d.note, None);
+    }
+
+    #[test]
+    fn the_last_private_window_closing_forgets_a_private_status_line() {
+        let mut d = one_of_each();
+        ap(&mut d, finished(2, true));
+        d.forget_view(PRIVATE_VIEW);
+        d.forget_private();
+        assert_eq!(d.note, None);
+        ap(&mut d, finished(1, true));
+        d.forget_private();
+        assert!(d.note.is_some(), "a normal line stays");
     }
 }

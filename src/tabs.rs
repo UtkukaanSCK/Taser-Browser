@@ -96,12 +96,13 @@ pub enum Placement {
 }
 
 /// Window caption for the active tab: `<title> - Taser`, or just the app
-/// name for a blank tab or one without a title yet.
-pub fn window_title(tab: Option<&Tab>) -> String {
-    const APP: &str = "Taser";
+/// name for a blank tab or one without a title yet. A private window's name
+/// says so ("Taser (private)"; the taskbar and Alt+Tab show it).
+pub fn window_title(tab: Option<&Tab>, private: bool) -> String {
+    let app = if private { crate::i18n::t("window.title-private") } else { "Taser" };
     match tab {
-        Some(t) if t.url != crate::url::BLANK && !t.title.trim().is_empty() => format!("{} - {APP}", t.title.trim()),
-        _ => APP.to_string(),
+        Some(t) if t.url != crate::url::BLANK && !t.title.trim().is_empty() => format!("{} - {app}", t.title.trim()),
+        _ => app.to_string(),
     }
 }
 
@@ -684,15 +685,20 @@ mod tests {
     fn window_title_follows_active_tab() {
         let mut t = Tabs::new();
         let a = t.add(crate::url::BLANK, Placement::End);
-        assert_eq!(window_title(None), "Taser");
-        assert_eq!(window_title(t.get(a)), "Taser", "blank tab");
+        assert_eq!(window_title(None, false), "Taser");
+        assert_eq!(window_title(t.get(a), false), "Taser", "blank tab");
         t.get_mut(a).unwrap().title = "about:blank".into();
-        assert_eq!(window_title(t.get(a)), "Taser", "blank tab with WebView2's URL title");
+        assert_eq!(window_title(t.get(a), false), "Taser", "blank tab with WebView2's URL title");
         t.get_mut(a).unwrap().url = "https://example.com/".into();
         t.get_mut(a).unwrap().title = "  ".into();
-        assert_eq!(window_title(t.get(a)), "Taser", "no title yet");
+        assert_eq!(window_title(t.get(a), false), "Taser", "no title yet");
         t.get_mut(a).unwrap().title = " Example Domain ".into();
-        assert_eq!(window_title(t.get(a)), "Example Domain - Taser");
+        assert_eq!(window_title(t.get(a), false), "Example Domain - Taser");
+        // The language tables have the private name; a private window says so.
+        let private = crate::i18n::t("window.title-private");
+        assert_ne!(private, "Taser");
+        assert_eq!(window_title(None, true), private);
+        assert_eq!(window_title(t.get(a), true), format!("Example Domain - {private}"));
     }
 
     #[test]

@@ -75,11 +75,56 @@ opened.
 its own, next to the one it came from. The page is not loaded again (the same
 webview moves, so what the page holds stays), and the tab keeps its pin and
 zoom. Its keys, fullscreen and events are its new window's from then on;
-downloads are the browser's and show in every window. A window's only tab is not offered the move (it would leave
+downloads show in every window of the same kind (normal or private, see "Private window"). A window's only tab is not offered the move (it would leave
 the window empty), and nor is it at 20 windows. If Windows cannot move the
 page (not seen so far), the tab is opened again at its address in the new
 window instead (the old one closes only once that worked), with its pin, zoom
 and mute; that starts the page over and loses what it held.
+
+**Private window.** Ctrl+Shift+N (or "New private window" in the menu) opens a
+window whose pages are kept in memory only. It is marked three ways, none of
+them by colour alone: a "Private" label with an icon at the start of its strip,
+the caption "Taser (private)" in the taskbar and Alt+Tab, and a new tab page
+that says what is kept ("Pages you visit here are not added to your history.
+Cookies and site data are deleted when you close this window. Downloads and
+bookmarks you add are kept."). What differs from a normal window:
+
+- Its tabs are in a WebView2 profile of their own, `XbPrivate`, in InPrivate
+  mode: cookies, site data and cache are in memory, shared by every private
+  window, and deleted when the last private window closes (opening one again
+  starts empty). If WebView2 cannot make that profile, the tab is not made.
+- Nothing of it reaches Taser's own files: pages are not added to the history
+  (the address bar still suggests from the normal history and the bookmarks;
+  in a private window, History shows the normal windows' history; private pages
+  are never in it),
+  a private tab closed is not on the Ctrl+Shift+T list (the key does nothing in a
+  private window: that list is the normal windows'), and the window is not
+  in `session.json` or `window.json`. With only private windows left (the last
+  normal one was closed), the next start brings back what was saved before.
+- A link, Ctrl+click or pop-up from a private tab opens as a private tab in the
+  same window. An address another program hands to Taser opens in the normal
+  window used last, never in a private one.
+- No extensions run there: no extensions button, popup or page, no
+  "Extensions" row in the menu, no Web Store install. Pages rely on WebView2's
+  tracking prevention, set from the same setting.
+- A tab does not move between a private and a normal window, either way, and a
+  private tab's menu has no "Move to new window".
+- Autofill and password saving are off. Tracking prevention, appearance, the
+  download folder, HTTPS-only, tracking parameters and Global Privacy Control are
+  the settings', as everywhere.
+- Bookmarks you add are kept (`bookmarks.json`), and a bookmark's star works as
+  usual. Clearing at quit and "Clear browsing data" act on the normal profile
+  only (a private window's history and settings pages do not offer the button).
+- Downloads are saved to the download folder like any other. Their list is the
+  private windows' own: a private window's downloads page and strip button show
+  private downloads only, a normal window's show none of them, and the list is
+  emptied when the last private window closes (the files stay). "Try again" in
+  a private window fetches in a private tab. WebView2's own download window
+  (opened for a program or installer) is the one place that may still list a
+  private download: see "Private window" in
+  [privacy-and-security.md](privacy-and-security.md#private-window).
+
+Up to 20 windows, private ones included, are opened.
 
 The session keeps every window: `session.json` holds the tabs of the window
 you used last (as before), and the others in `others`, each with its tabs and
@@ -301,7 +346,8 @@ panel) and puts the keyboard back on the strip button that opened it.
 
 **Downloads.** Ctrl+J, the menu's "Downloads" and the strip's downloads button
 open Taser's own list of downloads, in the overlay; Ctrl+J or Esc closes it.
-It lists every download of this session, in every window, newest first: the
+It lists every download of this session, in every window of its kind (a private
+window lists only private downloads, a normal window the others), newest first: the
 file's name, the site, how far it has got and where it stands (downloading,
 paused, done, failed with the reason, cancelled). Each row has the buttons it
 can use: open, show in folder, pause, resume, try again, cancel and remove from

@@ -191,6 +191,11 @@ pub fn shim(app: &App) -> String {
 /// `ext_ui::page_path`), its right edge at `right`.
 pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     close(app, false);
+    // The popup is built in the default profile, where the extensions are: a
+    // private window has none, and would show a page of the other profile.
+    if app.win().private {
+        return;
+    }
     let prefix = format!("chrome-extension://{id}/");
     let url = format!("{prefix}{path}");
     let bounds = popup_rect(crate::overlay::win_size(app), right, POPUP_W, POPUP_H);

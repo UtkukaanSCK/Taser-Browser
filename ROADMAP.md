@@ -148,8 +148,9 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 **Candidate work:**
 - [x] Keep bookmark folders on import and export.
 - [x] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
-- [ ] Build multiple windows in four stages, the first after PRs #78 (Turkish) and #76 (downloads) merge: see `docs/v0.5-design.md`.
-- [ ] Build the private window, after multiple windows (#36): see `docs/v0.5-design.md`.
+- [x] Build multiple windows in four stages, the first after PRs #78 (Turkish) and #76 (downloads) merge: see `docs/v0.5-design.md`. The fourth stage is the private window.
+- [x] Build the private window (#29), after multiple windows (#36): Ctrl+Shift+N and the menu open a window whose tabs are in memory only; see `docs/v0.5-design.md`, "Status" of the private window.
+- [ ] Test what the private window's "Not verified" list names (crash dumps, shader caches, `chrome.storage`, WebView2's download list), and decide on "Allow in private windows" for extensions: see `docs/privacy-and-security.md`.
 - [x] Tab search from the address bar.
 - [x] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
 - [x] Probe a downloaded `.exe` and a file SmartScreen flags with the flyout hidden, before the list is built: WebView2 does wait for a decision the list cannot give, for an unknown or flagged `.exe`, `.msi` or `.dll`, and no API shows the verdict (`docs/v0.5-design.md`, "A downloads list of Taser's own (#31)", "Probe 3").

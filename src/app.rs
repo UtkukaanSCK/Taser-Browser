@@ -241,7 +241,7 @@ pub struct App {
 /// A window to open. The event handler cannot make one (a tao window needs
 /// the event loop's target), so it is asked for here and `main` makes it
 /// right after the event.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct NewWindow {
     /// A window of the last session: its tabs and its place. None for a new
     /// window with one new tab, beside the window focused last.
@@ -250,6 +250,14 @@ pub struct NewWindow {
     /// context menu's "Move to new window"; `App::move_tab`). Then the window
     /// has that tab alone, and no new one.
     pub tab: Option<TabId>,
+    /// A private window (#29): in-memory profile, nothing saved or recorded
+    /// (see `private`). It never has `saved` or `tab`: its tabs are not kept,
+    /// and a tab does not move into one.
+    pub private: bool,
+    /// An address for the window's first tab, instead of the start page: an
+    /// address another program handed over when no normal window was left
+    /// to take it.
+    pub url: Option<String>,
 }
 
 /// Palette background, so nothing flashes white in dark mode before first paint.
@@ -413,7 +421,12 @@ impl App {
     /// Adds the window `window` (made by `main`) with its strip, and makes it
     /// the current one. It has no tab yet. Its strip shares the first one's
     /// WebView2 environment.
-    pub fn add_window(&mut self, window: Window, placement: crate::session::WindowState) -> wry::Result<WinId> {
+    pub fn add_window(
+        &mut self,
+        window: Window,
+        placement: crate::session::WindowState,
+        private: bool,
+    ) -> wry::Result<WinId> {
         let id = self.wins.next_id();
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let ui = ui::build(
@@ -434,6 +447,7 @@ impl App {
         }
         let mut win = Win::new(window, ui);
         win.placement = placement;
+        win.private = private;
         if !self.wins.add(id, win) {
             return Err(wry::Error::Io(std::io::Error::other("too many windows")));
         }
@@ -463,8 +477,13 @@ impl App {
         crate::overlay::close(self);
         crate::popup::close(self, false);
         let tabs: Vec<TabId> = self.win().tabs.ids().collect();
+        let private = self.win().private;
         for &tab in &tabs {
-            self.closed.remember(&self.wins.current().tabs, tab);
+            // A private tab is not remembered: Ctrl+Shift+T would bring it
+            // back into a normal window.
+            if !private {
+                self.closed.remember(&self.wins.current().tabs, tab);
+            }
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);
@@ -475,6 +494,11 @@ impl App {
         crate::bookmarks::on_window_closed(self, id);
         // The webviews go before their window (`Win`'s field order).
         drop(self.wins.remove(id));
+        // The last private window ended the private session: its downloads
+        // leave the list too, as its cookies leave the profile (#29).
+        if private && !self.wins.iter().any(|(_, w)| w.private) {
+            self.downloads.forget_private();
+        }
         crate::downloads::on_tabs_closed(self);
         // Closing another window leaves the one being worked on as it was.
         if was != id {
@@ -497,6 +521,11 @@ impl App {
     pub fn move_tab(&mut self, tab: TabId, to: WinId) -> bool {
         let Some(from) = self.window_of_tab(tab) else { return false };
         if from == to || self.wins.get(to).is_none() || self.wins.get(from).is_none_or(|w| w.tabs.len() <= 1) {
+            return false;
+        }
+        // Never between a private and a normal window: the page's profile,
+        // cookies and downloads would cross over (#29).
+        if self.wins.get(from).map(|w| w.private) != self.wins.get(to).map(|w| w.private) {
             return false;
         }
         // 1. What hangs from the tab in its window ends first.
@@ -599,11 +628,29 @@ impl App {
 
     /// A webview of the content profile (the tabs' one; the UI has its own,
     /// `ui::UI_PROFILE`), for profile-wide calls: the current window's active
-    /// tab, else any tab of it, else any tab of any window.
+    /// tab, else any tab of it, else any tab of any window. Never a private
+    /// window's: its webviews are in a profile of their own, and a
+    /// profile-wide call (clearing data, extensions, a store install, the
+    /// download folder) must not land there (#29; `private_view`).
     pub fn content_view(&self) -> Option<&WebView> {
-        self.active_view()
-            .or_else(|| self.win().views.first().map(|(_, v)| v))
-            .or_else(|| self.wins.iter().find_map(|(_, w)| w.views.first().map(|(_, v)| v)))
+        let own = (!self.win().private)
+            .then(|| self.active_view().or_else(|| self.win().views.first().map(|(_, v)| v)))
+            .flatten();
+        own.or_else(|| self.wins.iter().filter(|(_, w)| !w.private).find_map(|(_, w)| w.views.first().map(|(_, v)| v)))
+    }
+
+    /// A webview of the private profile, from any private window: for the
+    /// settings that must reach it as well (`settings`). None when there is
+    /// no private window (the profile is gone with its last webview).
+    pub fn private_view(&self) -> Option<&WebView> {
+        self.wins.iter().filter(|(_, w)| w.private).find_map(|(_, w)| w.views.first().map(|(_, v)| v))
+    }
+
+    /// A webview of the current window's own profile, private or not: the
+    /// active tab, else any tab of the window. For what is about the window's
+    /// own pages (the site panel's permissions and cookies).
+    pub fn window_view(&self) -> Option<&WebView> {
+        self.active_view().or_else(|| self.win().views.first().map(|(_, v)| v))
     }
 
     pub fn proxy(&self) -> &Proxy {
@@ -663,12 +710,15 @@ impl App {
         let url = url.as_str();
         let p = self.proxy.clone();
         let bounds = self.content_bounds();
+        // A private window's tabs are in the in-memory `XbPrivate` profile.
+        let private = self.win().private;
         // No `with_url`: the content settings below must be in place before
         // the first navigation starts, so `load_url` comes last.
         let builder = WebViewBuilder::new_with_web_context(&mut self.context)
             .with_bounds(bounds)
             .with_visible(false)
             .with_focused(focused)
+            .with_incognito(private)
             .with_initialization_script_for_main_only(page_tools::NO_KEYBOARD_LOCK, false)
             // The Web Store's install and remove buttons (`cws`): in every
             // frame, so a subframe cannot reach the native dialog either.
@@ -680,7 +730,8 @@ impl App {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             // Reusing the UI's environment skips creating a new one per tab.
-            builder.with_environment(self.environment.clone())
+            let builder = builder.with_environment(self.environment.clone());
+            if private { builder.with_profile_name(crate::private::PROFILE) } else { builder }
         };
         #[cfg(not(windows))]
         let builder = {
@@ -707,7 +758,18 @@ impl App {
                 return Err(e);
             }
         };
+        // A runtime without the options interface gives the default profile
+        // without an error: a private tab must never load there, so the view
+        // is dropped before its first navigation (#29).
+        if private && !native::is_private(&view) {
+            fresh(&mut self.win_mut().tabs, false);
+            drop(view);
+            return Err(wry::Error::Io(std::io::Error::other("the private profile is not available")));
+        }
         fresh(&mut self.win_mut().tabs, true);
+        if private {
+            crate::settings::on_private_view_created(self, &view);
+        }
         let setup = |view: &WebView| -> wry::Result<()> {
             #[cfg(windows)]
             {
@@ -718,7 +780,15 @@ impl App {
                 native::attach_content_events(view, id, &self.proxy)?;
                 native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
                 native::attach_downloads(view, u64::from(id), &self.proxy)?;
-                let _ = native::apply_content_settings(view, self.settings.value.autofill);
+                // A private tab that could not have autofill and password saving
+                // switched off is not made (it would offer to keep what it is
+                // shown); a normal tab still works, and the failure is logged.
+                if let Err(e) = native::apply_content_settings(view, self.settings.value.autofill && !private) {
+                    if private {
+                        return Err(e.into());
+                    }
+                    log!("tab {id}: the autofill setting was not applied: {e}");
+                }
                 // Global Privacy Control: a tab without it still works.
                 if let Err(e) =
                     native::attach_privacy(view, id).and_then(|()| native::apply_gpc(view, id, self.settings.value.gpc))
@@ -730,10 +800,18 @@ impl App {
         };
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
+        if private {
+            // What this webview downloads is private (a download event comes
+            // after this, on the event loop).
+            self.downloads.mark_private(u64::from(id));
+        }
         self.win_mut().views.push((id, view));
-        // Profile-wide work that found no content webview at start.
-        crate::settings::on_view_created(self);
-        crate::extensions::on_view_created(self);
+        // Profile-wide work that found no content webview at start. A private
+        // window's pages are in no such profile, and have no extensions.
+        if !private {
+            crate::settings::on_view_created(self);
+            crate::extensions::on_view_created(self);
+        }
         if zoom != 100 {
             page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
         }
@@ -755,10 +833,14 @@ impl App {
             return;
         }
         let was_active = self.win().tabs.active();
-        if remember {
+        if remember && !self.win().private {
             self.closed.remember(&self.wins.current().tabs, id);
         }
-        if self.wins.len() == 1 && self.win().tabs.len() == 1 && self.win().tabs.get(id).is_some() {
+        if self.wins.len() == 1
+            && self.win().tabs.len() == 1
+            && self.win().tabs.get(id).is_some()
+            && !self.win().private
+        {
             // Closing the last tab of the last window quits: the next start
             // brings that tab back.
             crate::session::save(self);
@@ -978,7 +1060,8 @@ impl App {
 
     /// Window caption (taskbar, Alt+Tab) follows the active tab.
     fn update_title(&mut self) {
-        let title = crate::tabs::window_title(self.win().tabs.active().and_then(|id| self.win().tabs.get(id)));
+        let active = self.win().tabs.active().and_then(|id| self.win().tabs.get(id));
+        let title = crate::tabs::window_title(active, self.win().private);
         if title != self.win().title {
             self.win().window.set_title(&title);
             self.win_mut().title = title;
@@ -1085,13 +1168,31 @@ impl App {
                     && crate::url::is_tab_url(&url)
                     && self.handovers.fresh(&url, std::time::Instant::now())
                 {
-                    // The strip (and the new tab in it) must be on screen.
-                    if self.win().fullscreen.on() {
-                        page_tools::leave_fullscreen(self);
+                    // Into the normal window focused last, never a private one
+                    // (its page would be a private tab, and an address from
+                    // another program is not private); with none left, a new
+                    // window takes it.
+                    match self.wins.focused_where(|w| !w.private) {
+                        Some(id) => {
+                            self.wins.select(id);
+                            // The strip (and the new tab in it) must be on screen.
+                            if self.win().fullscreen.on() {
+                                page_tools::leave_fullscreen(self);
+                            }
+                            if self.open_tab(&url, Placement::End, true).is_ok() {
+                                self.win_mut().focus_pending = true;
+                            }
+                        }
+                        None => {
+                            let new = NewWindow { url: Some(url), ..NewWindow::default() };
+                            if !self.request_window(new) {
+                                log!("no new window for an address from another program: {MAX_WINDOWS} are open");
+                            }
+                        }
                     }
-                    if self.open_tab(&url, Placement::End, true).is_ok() {
-                        self.win_mut().focus_pending = true;
-                    }
+                }
+                if let Some(id) = self.wins.focused_where(|w| !w.private) {
+                    self.wins.select(id);
                 }
                 crate::instance::bring_forward(&self.win().window);
             }
@@ -1127,6 +1228,7 @@ impl App {
                 // A (re)loaded UI has no icons yet.
                 self.win_mut().tabs.resend_icons();
                 crate::downloads::sync_ui(self);
+                crate::private::sync_ui(self);
                 crate::timing::mark("ui-ready");
                 crate::extensions::on_ui_ready(self);
                 crate::ext_ui::on_ui_ready(self);
@@ -1212,6 +1314,7 @@ impl App {
         match sc {
             Shortcut::NewTab => self.new_blank_tab(),
             Shortcut::NewWindow => self.new_window(),
+            Shortcut::PrivateWindow => self.new_private_window(),
             // The quit path saves every window (`session::save_at_exit`).
             Shortcut::Quit => self.quit = true,
             Shortcut::CloseTab => {
@@ -1295,6 +1398,10 @@ impl App {
                 let Some(tab) = self.win_mut().tabs.get_mut(id) else { return };
                 let user = tab.user_nav == Some(nav);
                 tab.page_url = crate::url::cap_url(&url);
+                // A private window leaves no history.
+                if self.win().private {
+                    return;
+                }
                 return self.history.record(&url, &title, user);
             }
             // (Not the Extensions page: it is about the browser, not this
@@ -1311,6 +1418,7 @@ impl App {
         if let PageEvent::Loading(false) = ev {
             crate::newtab::fill(self, id);
         }
+        let private = self.wins.current().private;
         let Some(tab) = self.wins.current_mut().tabs.get_mut(id) else { return };
         match ev {
             PageEvent::CloseRequested
@@ -1328,7 +1436,9 @@ impl App {
                 tab.title = t.chars().take(512).collect();
                 // Not `tab.url`: a typed address shows there before it
                 // commits, while the old page may still retitle itself.
-                self.history.retitle(&tab.page_url, &tab.title);
+                if !private {
+                    self.history.retitle(&tab.page_url, &tab.title);
+                }
             }
             PageEvent::Url(u) => {
                 if u != url::BLANK {
@@ -1360,8 +1470,15 @@ impl App {
     /// Ctrl+N, the menu's "New window": a window with one new tab, made after
     /// this event (`main`).
     fn new_window(&mut self) {
-        if !self.request_window(NewWindow { saved: None, tab: None }) {
+        if !self.request_window(NewWindow::default()) {
             log!("no new window: {MAX_WINDOWS} are open");
+        }
+    }
+
+    /// Ctrl+Shift+N, the menu's "New private window": the same, private.
+    fn new_private_window(&mut self) {
+        if !self.request_window(NewWindow { private: true, ..NewWindow::default() }) {
+            log!("no new private window: {MAX_WINDOWS} are open");
         }
     }
 

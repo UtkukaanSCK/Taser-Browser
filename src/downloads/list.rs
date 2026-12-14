@@ -69,6 +69,9 @@ pub struct Row {
     pub id: u64,
     /// The tab (webview) it began in.
     pub view: u64,
+    /// It began in a private window: the list of that window shows it, and no
+    /// other (`Downloads::mark_private`).
+    pub private: bool,
     /// The address, cut to `downloads::MAX_URI`.
     pub uri: String,
     /// The address was cut to `downloads::MAX_URI`: fetching it again would ask
@@ -97,6 +100,7 @@ impl Row {
         Row {
             id,
             view,
+            private: false,
             name: name_from_uri(&uri),
             uri,
             uri_cut: false,

@@ -280,6 +280,8 @@ struct HistoryView<'a> {
     items: &'a [Entry],
     total: usize,
     filter: &'a str,
+    /// A private window's page has no "Clear browsing data".
+    private: bool,
 }
 
 /// Background before the first paint: the panel's surface colour.
@@ -651,11 +653,12 @@ pub fn toggle_history(app: &mut App) {
 
 fn render_history(app: &mut App, keep: bool) {
     let (items, total) = app.history.list(&app.win().overlay.filter);
+    let private = app.win().private;
     let o = &mut app.win_mut().overlay;
     o.serial = o.serial.wrapping_add(1);
     o.items = items.iter().map(|e| e.u.clone()).collect();
     o.switch.clear();
-    let view = HistoryView { serial: o.serial, items: &items, total, filter: &o.filter };
+    let view = HistoryView { serial: o.serial, items: &items, total, filter: &o.filter, private };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let js = format!("xbo.history({json},{keep})");
     let bounds = panel_rect(win_size(app));
@@ -872,6 +875,9 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 render_history(app, true);
             }
         }
+        // It clears the normal profile: not from a private window, whose page
+        // has no button for it (a command that comes anyway is not obeyed).
+        OverlayCmd::ClearData if app.win().private => {}
         OverlayCmd::ClearData => match app.win().overlay.mode {
             Mode::History => {
                 clear_data(app);

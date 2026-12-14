@@ -165,6 +165,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | --- | --- |
 | Ctrl+T | new tab |
 | Ctrl+N | new window |
+| Ctrl+Shift+N | new private window (also in the menu): its pages leave no history and no session, and its cookies and site data go when the last private window closes |
 | Ctrl+Shift+Q | exit: quit with every window open (the next start brings them all back) |
 | Ctrl+W | close the active tab (closing the last tab of a window closes the window, and the last window quits) |
 | Ctrl+Shift+T | reopen the last closed tab |

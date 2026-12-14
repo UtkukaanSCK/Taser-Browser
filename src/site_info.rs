@@ -289,7 +289,7 @@ fn open(app: &mut App, left: f64) {
     let done = move |list| {
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Listed { serial, list })));
     };
-    match app.content_view() {
+    match app.window_view() {
         Some(v) => native::site_permissions(v, done),
         None => done(None),
     }
@@ -354,7 +354,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             let done = move |ok| {
                 let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Set { serial, kind, state, ok })));
             };
-            match app.content_view() {
+            match app.window_view() {
                 Some(v) => native::set_site_permission(v, kind, &origin, state, done),
                 None => done(false),
             }
@@ -390,7 +390,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             let done = move |ok| {
                 let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Cleared { serial, ok })));
             };
-            match app.content_view() {
+            match app.window_view() {
                 Some(v) => native::clear_site_data(v, &origin, done),
                 None => done(false),
             }

@@ -52,6 +52,30 @@ mod imp {
         unsafe { view.webview().cast::<ICoreWebView2_13>()?.Profile() }
     }
 
+    /// Whether the view's profile is an InPrivate one (its data in memory).
+    /// WebView2 falls back to the default profile on a runtime that cannot
+    /// make a private one (`ICoreWebView2Environment10` is missing), without
+    /// an error: a private tab must be refused when this is false (`app`).
+    pub fn is_private(view: &WebView) -> bool {
+        use windows::core::BOOL;
+        // SAFETY: UI thread, owned interfaces, out parameter (module docs).
+        unsafe {
+            let mut on = BOOL(0);
+            profile(view).and_then(|p| p.IsInPrivateModeEnabled(&mut on)).is_ok() && on.as_bool()
+        }
+    }
+
+    /// The profile's name as WebView2 reports it (the selftest reads it).
+    #[cfg(feature = "selftest")]
+    pub fn profile_name(view: &WebView) -> Option<String> {
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
+        unsafe {
+            let mut name = PWSTR::null();
+            profile(view).ok()?.ProfileName(&mut name).ok()?;
+            Some(take_pwstr(name))
+        }
+    }
+
     /// Where the profile saves downloads right now (the selftest reads it).
     #[cfg_attr(not(feature = "selftest"), allow(dead_code))]
     pub fn download_folder(view: &WebView) -> Option<String> {
@@ -164,6 +188,13 @@ mod imp {
 
     pub fn apply_content_settings(_: &WebView, _: bool) -> Result<(), ()> {
         Ok(())
+    }
+    pub fn is_private(_: &WebView) -> bool {
+        false
+    }
+    #[cfg(feature = "selftest")]
+    pub fn profile_name(_: &WebView) -> Option<String> {
+        None
     }
     pub fn download_folder(_: &WebView) -> Option<String> {
         None
