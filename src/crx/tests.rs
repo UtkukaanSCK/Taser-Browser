@@ -22,6 +22,7 @@ fn zip_err(ents: &[Ent]) -> CrxError {
 // --- verify_crx3 -------------------------------------------------------------
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn verifies_rsa_package() {
     let key = TestKey::rsa();
     let z = sample_zip();
@@ -34,6 +35,7 @@ fn verifies_rsa_package() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn verifies_rsa_plus_ecdsa_and_ecdsa_developer_key() {
     let (rsa, ec) = (TestKey::rsa(), TestKey::p256());
     let z = sample_zip();
@@ -48,6 +50,7 @@ fn verifies_rsa_plus_ecdsa_and_ecdsa_developer_key() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn rejects_wrong_or_invalid_expected_id() {
     let (key, other) = (TestKey::rsa(), TestKey::rsa());
     let c = crx(&sample_zip(), &[&key]);
@@ -58,6 +61,7 @@ fn rejects_wrong_or_invalid_expected_id() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn rejects_id_not_backed_by_a_proof_key() {
     // Signed data claims key A's id, but only key B signed it.
     let (a, b) = (TestKey::rsa(), TestKey::rsa());
@@ -69,6 +73,7 @@ fn rejects_id_not_backed_by_a_proof_key() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn rejects_bad_magic_version_and_sizes() {
     let key = TestKey::rsa();
     let good = crx(&sample_zip(), &[&key]);
@@ -105,6 +110,7 @@ fn rejects_bad_magic_version_and_sizes() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn rejects_tampered_zip_or_signature() {
     let key = TestKey::rsa();
     let z = sample_zip();
@@ -138,6 +144,7 @@ fn rejects_tampered_zip_or_signature() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn every_proof_must_hold() {
     let (dev, other) = (TestKey::rsa(), TestKey::p256());
     let z = sample_zip();
@@ -151,6 +158,7 @@ fn every_proof_must_hold() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn rejects_key_of_the_wrong_kind() {
     let (rsa, ec) = (TestKey::rsa(), TestKey::p256());
     let z = sample_zip();
@@ -498,6 +506,7 @@ fn enforces_limits() {
 // --- policy ------------------------------------------------------------------
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn web_store_policy_needs_the_publisher_proof() {
     let (rsa, ec) = (TestKey::rsa(), TestKey::p256());
     let z = sample_zip();
@@ -512,6 +521,7 @@ fn web_store_policy_needs_the_publisher_proof() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn rsa_key_size_depends_on_policy() {
     let small = TestKey::rsa1024();
     let c = crx(&sample_zip(), &[&small]);
@@ -572,6 +582,7 @@ fn unpacks_into_new_or_empty_folder() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn unpack_gives_the_manifest_the_developer_key() {
     // A signed package whose manifest brings someone else's key.
     let (dev, other) = (TestKey::rsa(), TestKey::p256());

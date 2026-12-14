@@ -539,6 +539,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn a_name_comes_from_the_path_or_the_address() {
         assert_eq!(name_from_path(std::path::Path::new(r"C:\dl\a b.zip")).as_deref(), Some("a b.zip"));
         assert_eq!(name_from_path(std::path::Path::new("")), None);

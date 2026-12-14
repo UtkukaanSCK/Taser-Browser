@@ -4,6 +4,12 @@
 //! has completed, the page is written into it. When the address that
 //! failed was an `http://` one tried as https (`privacy`), the page is the
 //! HTTPS-only one, which offers the http address.
+//!
+//! Self-test checks: the events come from a failed load in a live
+//! WebView2, so the in-app self-test makes one: `error-page-shown`,
+//! `error-page-is-not-webview2s`, `error-page-retry-keeps-the-address`.
+//!
+//! The page's text is `crate::error_page`'s, unit-tested there.
 
 use crate::tabs::TabId;
 use wry::WebView;

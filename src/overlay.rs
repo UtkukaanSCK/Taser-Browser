@@ -329,7 +329,7 @@ fn ensure_view(app: &mut App) -> bool {
     #[cfg(windows)]
     let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &app.environment, &proxy, id, one, bg);
     #[cfg(not(windows))]
-    let built = ui::build_overlay(&app.win().window, &mut app.context, &proxy, id, one, bg);
+    let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &proxy, id, one, bg);
     let view = match built {
         Ok(v) => v,
         Err(e) => {
@@ -869,7 +869,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         }
         OverlayCmd::DeleteAll => {
             if app.win().overlay.mode == Mode::History {
-                app.history.clear();
+                app.clear_history();
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
@@ -932,7 +932,7 @@ pub fn refresh(app: &mut App) {
 /// and DOM storage plus the disk cache, not the extensions' own storage
 /// (see `native::clear_browsing_data`).
 pub fn clear_data(app: &mut App) {
-    app.history.clear();
+    app.clear_history();
     app.closed.clear();
     let proxy = app.proxy().clone();
     let win = app.win_id();

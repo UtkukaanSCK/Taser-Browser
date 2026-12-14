@@ -438,17 +438,28 @@ fn empty(folder: &Path) {
     }
 }
 
+#[cfg(windows)]
 fn attributes(m: &std::fs::Metadata) -> u32 {
     use std::os::windows::fs::MetadataExt;
     m.file_attributes()
 }
 
+/// Other systems have no attributes: a link, from `symlink_metadata`, is
+/// what Windows calls a reparse point.
+#[cfg(not(windows))]
+fn attributes(m: &std::fs::Metadata) -> u32 {
+    let kind = m.file_type();
+    (if kind.is_symlink() { ATTR_REPARSE } else { 0 }) | (if kind.is_dir() { ATTR_DIRECTORY } else { 0 })
+}
+
 /// Sharing read access only: while a handle with it is open, no other
 /// handle may write, delete or rename the file (nor map it for writing).
+#[cfg(windows)]
 const READ_SHARING: u32 = windows::Win32::Storage::FileSystem::FILE_SHARE_READ.0;
 
 /// A new file (never an existing one) with `bytes`, synced and closed;
 /// nobody else may write or delete it while it is written.
+#[cfg(windows)]
 fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::os::windows::fs::OpenOptionsExt;
     let mut f = OpenOptions::new().write(true).create_new(true).share_mode(READ_SHARING).open(path)?;
@@ -456,7 +467,16 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
+/// Other systems have no sharing modes: a new file only, synced and closed.
+#[cfg(not(windows))]
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut f = OpenOptions::new().write(true).create_new(true).open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
 /// `FILE_FLAG_OPEN_REPARSE_POINT`: open a link itself, do not follow it.
+#[cfg(windows)]
 const OPEN_REPARSE_POINT: u32 = windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT.0;
 
 /// `path` opened for reading, sharing read access only. A symbolic link or
@@ -464,6 +484,7 @@ const OPEN_REPARSE_POINT: u32 = windows::Win32::Storage::FileSystem::FILE_FLAG_O
 /// opened as itself, not followed, and refused: the handle returned is the
 /// file at that name, and (read sharing only) nothing can take the name
 /// from it while it is held.
+#[cfg(windows)]
 fn hold(path: &Path) -> std::io::Result<File> {
     use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
     let file = OpenOptions::new().read(true).share_mode(READ_SHARING).custom_flags(OPEN_REPARSE_POINT).open(path)?;
@@ -472,6 +493,13 @@ fn hold(path: &Path) -> std::io::Result<File> {
         return Err(std::io::Error::other("a link, not the file"));
     }
     Ok(file)
+}
+
+/// Nothing on other systems keeps a file from being changed while it is
+/// held, so no Setup is kept there (#86).
+#[cfg(not(windows))]
+fn hold(_: &Path) -> std::io::Result<File> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "a file cannot be held here"))
 }
 
 /// Whether the file behind `held` holds exactly `bytes`, read from its
@@ -634,6 +662,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
     fn only_the_bytes_the_sums_name_pass() {
         let body = b"pretend setup".repeat(100);
         let want = crate::crx::sha256(&[&body]).unwrap();
@@ -707,6 +736,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows only: a junction or a Windows program")]
     fn a_junction_is_never_followed() {
         let profile = temp_dir("update-junction");
         let outside = temp_dir("update-junction-target");
@@ -729,6 +759,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_kept_setup_cannot_change_until_it_is_let_go() {
         let profile = temp_dir("update-keep");
         let body = b"pretend setup".repeat(1000);
@@ -751,6 +782,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_kept_file_windows_will_not_run_is_a_start_failure() {
         // Not a program: Windows refuses it, nothing runs, and it is deleted.
         let profile = temp_dir("update-start");
@@ -763,6 +795,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows only: a junction or a Windows program")]
     fn a_kept_program_starts_while_it_is_held() {
         // A copy of a harmless system program that prints a line and exits:
         // held with read-only sharing, Windows still runs it.
@@ -782,6 +815,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_held_file_must_hold_exactly_the_checked_bytes() {
         let profile = temp_dir("update-readback");
         let path = profile.join("f.exe");
@@ -805,6 +839,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&profile);
     }
 
+    #[cfg(windows)]
     #[test]
     fn a_link_in_the_files_place_is_not_held() {
         use std::os::windows::fs::symlink_file;
@@ -828,6 +863,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_discarded_setup_is_deleted() {
         let profile = temp_dir("update-discard");
         let verified = keep(&profile, v("0.4.0"), b"pretend setup").unwrap();
@@ -861,6 +897,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
     fn nothing_is_written_until_setup_is_checked() {
         let setup = vec![7u8; MIN_SETUP + 1];
         let no = AtomicBool::new(false);

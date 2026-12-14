@@ -212,6 +212,26 @@ pub fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<
     rename_retry(&tmp, path)
 }
 
+/// How long `wipe_with` waits for the saves queued before it.
+const WIPE_WAIT: Duration = Duration::from_secs(2);
+
+/// Deletes the copies a store keeps next to `path`: `.bak`, `.bak.tmp`, `.tmp`,
+/// `.corrupt` and `.bak.corrupt`. A missing one is fine; one that cannot be
+/// deleted is logged (not by name).
+pub fn remove_copies(path: &Path) {
+    for suffix in [".bak", ".bak.tmp", ".tmp", ".corrupt", ".bak.corrupt"] {
+        let copy = sibling(path, suffix);
+        if let Err(e) = std::fs::remove_file(&copy)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            log!(
+                "cannot delete a copy of {}{suffix}: {e}",
+                path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+            );
+        }
+    }
+}
+
 /// What is on disk, and what will be once the queued writes land.
 #[derive(Default)]
 struct Written {
@@ -362,6 +382,28 @@ impl<T: Stored> Store<T> {
             Some(bytes) => write_tracked(&self.path, &bytes, &self.written),
             None => Ok(()),
         }
+    }
+
+    /// Replaces the file with `value` (what a "clear" leaves) so that nothing
+    /// of what was there stays on disk: the write is made right now on this
+    /// thread, after the saves queued so far, with no `.bak` of the old file,
+    /// and every copy the store keeps of it (`.bak`, `.bak.tmp`, `.tmp`,
+    /// `.corrupt`, `.bak.corrupt`) is deleted. Saves after it make no `.bak`
+    /// either until the next run has read the file. A file from a newer
+    /// version is left alone, as for any save.
+    pub fn wipe_with(&mut self, value: &T) -> std::io::Result<()> {
+        if self.read_only {
+            return Ok(());
+        }
+        // A queued save must not land after this, nor copy the old file.
+        flush(WIPE_WAIT);
+        lock(&self.written).backup_pending = false;
+        let written = match self.encode(value) {
+            Some(bytes) => write_tracked(&self.path, &bytes, &self.written),
+            None => Ok(()),
+        };
+        remove_copies(&self.path);
+        written
     }
 }
 
@@ -522,6 +564,48 @@ pub mod tests {
         assert_eq!(read(&dir.join("demo.json")), r#"{"v":1,"items":["c"]}"#);
         assert_eq!(read(&dir.join("demo.json.bak")), r#"{"v":1,"items":["a"]}"#);
         assert!(!dir.join("demo.json.tmp").exists() && !dir.join("demo.json.bak.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wipe_leaves_no_copy_of_what_it_replaced() {
+        let dir = temp_dir("wipe");
+        let file = dir.join("demo.json");
+        std::fs::write(&file, r#"{"v":1,"items":["old"]}"#).unwrap();
+        for suffix in [".bak.tmp", ".corrupt", ".bak.corrupt", ".tmp"] {
+            std::fs::write(dir.join(format!("demo.json{suffix}")), "old").unwrap();
+        }
+        let mut s = Store::<Demo>::new(&dir);
+        assert_eq!(s.load().value, demo(&["old"]));
+        // The first save of a run keeps the old file as .bak: what a wipe must undo.
+        s.save_now(&demo(&["a"])).unwrap();
+        assert_eq!(read(&dir.join("demo.json.bak")), r#"{"v":1,"items":["old"]}"#);
+        s.wipe_with(&demo(&[])).unwrap();
+        assert_eq!(read(&file), r#"{"v":1,"items":[]}"#);
+        for suffix in [".bak", ".bak.tmp", ".tmp", ".corrupt", ".bak.corrupt"] {
+            assert!(!dir.join(format!("demo.json{suffix}")).exists(), "{suffix} is gone");
+        }
+        // A save after it makes no .bak (of the emptied file, nor of anything).
+        s.save_now(&demo(&["b"])).unwrap();
+        assert!(!dir.join("demo.json.bak").exists());
+        // A wipe as the first write of a run: the old file is not copied either.
+        let mut again = Store::<Demo>::new(&dir);
+        again.load();
+        again.wipe_with(&demo(&[])).unwrap();
+        assert_eq!(read(&file), r#"{"v":1,"items":[]}"#);
+        assert!(!dir.join("demo.json.bak").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wipe_leaves_a_newer_versions_file_alone() {
+        let dir = temp_dir("wipe-newer");
+        let file = dir.join("demo.json");
+        std::fs::write(&file, r#"{"v":2,"items":["new"]}"#).unwrap();
+        let mut s = Store::<Demo>::new(&dir);
+        s.load();
+        s.wipe_with(&demo(&[])).unwrap();
+        assert_eq!(read(&file), r#"{"v":2,"items":["new"]}"#);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

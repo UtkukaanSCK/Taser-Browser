@@ -89,6 +89,7 @@ fn names_cannot_hide_or_flood() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn inspects_a_package() {
     let key = TestKey::rsa();
     let id = key.id();
@@ -121,6 +122,7 @@ fn inspects_a_package() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn unpacks_into_a_version_folder() {
     let root = temp_dir("webstore-unpack").join("ext");
     let key = TestKey::rsa();
@@ -336,6 +338,7 @@ fn update_for(bytes: &[u8], version: &str) -> Source {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn verifies_an_update() {
     let key = TestKey::rsa();
     let id = key.id();
@@ -428,6 +431,7 @@ fn reads_the_installed_manifest_within_its_cap() {
 /// The install flow without an `App`: download, check, unpack, for a first
 /// install and then an update, through the pieces the worker threads run.
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn installs_and_updates_through_the_pure_pieces() {
     let root = temp_dir("webstore-flow").join("ext");
     let key = TestKey::rsa();
@@ -476,6 +480,7 @@ fn installs_and_updates_through_the_pure_pieces() {
 }
 
 #[test]
+#[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
 fn keeps_the_last_unseen_error_leniently() {
     use crate::extensions::{ExtFile, Extensions};
     let id = TestKey::rsa().id();

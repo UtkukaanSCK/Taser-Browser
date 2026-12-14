@@ -114,8 +114,14 @@ that `taser-setup.exe` for a week as the run's `taser-setup-<commit>`
 artifact. A second job, `msrv`, runs
 `cargo check --workspace --all-targets --locked` (also with
 `--features selftest`) with the `rust-version` in `Cargo.toml`, so code or a
-dependency update that needs a newer Rust fails there. The in-app self-test
-runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
+dependency update that needs a newer Rust fails there. A third job,
+`macos`, runs `cargo clippy -p taser --all-targets --locked` and
+`cargo test -p taser --locked` on `macos-latest`, with `-D warnings`. Taser
+compiles there on the stand-ins in `src/native/`, which do nothing yet, and
+does not run (`docs/macos-design.md`); Setup and the self-test stay
+Windows-only. That job does not block a pull request yet
+(`continue-on-error`): its failure shows, but the workflow passes. The
+in-app self-test runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
 runner" below).
 
 Every `unsafe` block in `src/native/` has a `// SAFETY:` comment saying
@@ -125,7 +131,13 @@ and `clippy::unnecessary_safety_comment`, so clippy fails without them (a
 private `unsafe fn` keeps its section by hand). The facts most of them rest on (the UI
 thread, owned interfaces, out parameters, handlers) are named once at the
 top of `src/native/mod.rs`. What runs without a webview has unit tests
-there; the WebView2 calls are the in-app self-test's.
+there; the WebView2 calls are the in-app self-test's. A file with no unit
+tests says so in its module docs: a "Self-test checks:" paragraph names
+the checks that cover it, or a "Manual checklist:" one names the section
+of a checklist (the system file dialog, which no test may open). The unit
+tests in `native::coverage` fail when a file has neither, when a named
+check or section no longer exists, or when `mod.rs` stops denying the
+lints above.
 
 ### The Rust toolchain
 
@@ -299,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as does `newtab`'s (496), after `private-window`'s second tab. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -319,7 +331,8 @@ sum of the `checks`, which a unit test keeps.
 | `downloads` | 417-421 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs | 17 | not measured |
 | `windows` | 422-448 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu and its Unmute after, a tab of the other window refused from this strip, the new strip listing the tab, fullscreen following the tab; Esc returning the keyboard to the menu button | 59 | not measured |
 | `downloads-list` | 449-475 | the downloads page (Ctrl+J, the menu): a slow download paused, resumed and cancelled from its buttons with the row and the page following, a keyboard that stays in its row, Try again in a tab of its own that closes after it, a closed tab's webview parked while its download goes on, and dropped when it ends, five parked at once with the oldest given up and the four kept still cancelled, Clear list, a held file told to the model (stuck, or waiting in the flyout), a program-named download keeping WebView2's flyout, Open and Show in folder asked of the shell (never started), Delete, the same rows in a second window | 39 | not measured |
-| `private-window` | 476-496 | Ctrl+Shift+N and a private window: its webview InPrivate in the profile `XbPrivate` with the setting's tracking level and download folder and autofill off, the "Private" mark in its strip only, its caption, the new tab page's note; a cookie set there sent back there and never from a normal window, and gone in a new private window after the last one closed; no history, no session entry, no entry on the closed-tabs stack, and `window.json` the normal window's; a page opened from a private tab a private tab; no tab moves between a private and a normal window either way, and the private tab menu has no move item; no extensions (the profile lists only the browser's own, the button, the page and the popup are refused, no menu row); an address from another program going to a normal window; a private download in the private list and the private strip only, and the list gone with the last private window; a private download's "downloaded" line told to private windows only, and a forged "Clear browsing data", Ctrl+Shift+T and the history and settings pages' clear buttons all absent or refused there; then the last tab closes | 49 | not measured |
+| `private-window` | 476-495 | Ctrl+Shift+N and a private window: its webview InPrivate in the profile `XbPrivate` with the setting's tracking level and download folder and autofill off, the "Private" mark in its strip only, its caption, the new tab page's note; a cookie set there sent back there and never from a normal window, and gone in a new private window after the last one closed; no history, no session entry, no entry on the closed-tabs stack, and `window.json` the normal window's; a page opened from a private tab a private tab; no tab moves between a private and a normal window either way, and the private tab menu has no move item; no extensions (the profile lists only the browser's own, the button, the page and the popup are refused, no menu row); an address from another program going to a normal window; a private download in the private list and the private strip only, and the list gone with the last private window; a private download's "downloaded" line told to private windows only, and a forged "Clear browsing data", Ctrl+Shift+T and the history and settings pages' clear buttons all absent or refused there; a private tab's icon not kept for the new tab page; then a second tab opens | 48 | not measured |
+| `newtab` | 496-501 | the new tab page's site icons, from one tab of its own: a local page with a favicon kept under its site and drawn as an image in its tile (alt text empty, a PNG `data:` source, decoded), the next page, of another site, with no icon getting none (not the one before it) and keeping its letter, "Delete all history" emptying the cache and deleting the copies of its file (`.bak`, `.corrupt`); then the last tab closes | 9 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -382,11 +395,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 496 (it closes the last tab and
-ends a full run), so it joins the last suite, `private-window`: see the
-`xb-selftest` skill for what to update. `private-window` leaves the second tab
-the finale closes (a new tab opened in the first window at its end), so a step
-added to it must leave two tabs in the first window.
+A new step goes in front of the finale, step 501 (it closes the last tab and
+ends a full run), so it joins the last suite, `newtab`: see the
+`xb-selftest` skill for what to update. `newtab` starts from one window of its
+own making (its first step closes what the suite before left, the second tab
+of `private-window`) and ends with two tabs in the first window, which the
+finale closes, so a step added to it must leave two tabs there.
 
 #### Test hosts
 
@@ -926,10 +940,11 @@ language is a table, a `Language` variant and its cases in
 | `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |
 | `ui/js/downloads.js` | the downloads page: rows drawn from text, the keyboard kept on its row |
 | `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches, language |
-| `src/newtab.rs` | the new tab page written into blank tabs: search box, most visited sites, bookmarks |
+| `src/newtab.rs` | the new tab page written into blank tabs: search box, most visited sites and bookmarks, each tile with its site icon (`siteicons`) or a letter |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
 | `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |
+| `src/siteicons.rs` | the new tab page's site icons: kept by site from the icons tabs got, read, written and capped on their own thread, not recorded for a private window, cleared with the history |
 | `src/extensions.rs` | `extensions.json`, install/remove/enable, start-up reconcile with WebView2's list |
 | `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |
 | `src/ext_ui.rs` | the Extensions page and the strip's extensions button; which `chrome-extension://` pages a tab may load |
@@ -973,7 +988,7 @@ language is a table, a `Language` variant and its cases in
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
 | `rust-toolchain.toml` | the exact Rust release CI and releases build with, its components and target; `rust-version` in `Cargo.toml` is the oldest one the `msrv` job still builds with |
-| `.github/workflows/` | `ci.yml` lint and tests on Windows, and the `msrv` build with the oldest Rust; `release.yml` a draft release for a `v*` tag |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows, the `msrv` build with the oldest Rust, and Taser's lint and tests on macOS; `release.yml` a draft release for a `v*` tag |
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
