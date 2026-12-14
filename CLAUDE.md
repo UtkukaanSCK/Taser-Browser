@@ -1,7 +1,9 @@
 # Taser
 
 A light desktop browser in Rust on the system WebView (WebView2), built with
-`wry` + `tao` only. **Windows-only**: the crate does not compile for Linux.
+`wry` + `tao` only. **Runs on Windows only**: it also compiles and is
+checked on macOS in CI, but does not run there yet; it does not compile for
+Linux.
 The spec lives in `docs/` (index: `docs/README.md`; the keyboard shortcuts
 table is in the README): read the section for what you are changing first.
 
