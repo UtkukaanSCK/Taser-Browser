@@ -7,6 +7,20 @@ version's section into its GitHub release.
 
 ### Added
 
+- A private window. Ctrl+Shift+N or "New private window" in the menu opens a
+  window marked "Private" in its strip, in its caption and on its new tab page.
+  Its pages are kept in memory only: they are not added to your history, the
+  window is not saved for the next start, closing a private tab does not put it
+  on the Ctrl+Shift+T list (the key does nothing there), and its cookies and
+  site data are deleted when the last private window closes. "Clear browsing
+  data" is not offered there (it clears the normal profile). Links and pop-ups open as private tabs in it.
+  It has no extensions (no Web Store install, button or popup), and a tab does
+  not move between a private and a normal window. Downloads and bookmarks you
+  add are kept: the file goes to the download folder as always, and a
+  private window's downloads list shows only private downloads (a normal
+  window's shows none of them). Not a hiding place from your computer, your
+  network or the sites: see "Private window" in
+  [docs/privacy-and-security.md](docs/privacy-and-security.md).
 - A downloads page of Taser's own. Ctrl+J, the menu's "Downloads" and the
   strip's downloads button open a list of the session's downloads, in every
   window: each row shows the file, the site and how far it has got, with the

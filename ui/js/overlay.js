@@ -164,6 +164,9 @@
     const items = Array.isArray(data && data.items) ? data.items : [];
     const total = num(data && data.total);
     const filter = str(data && data.filter);
+    // "Clear browsing data" is the normal profile's: a private window has no
+    // button for it (Rust refuses it too).
+    $("h-clear").hidden = !!data && data.private === true;
     if (!keep) {
       search.value = filter;
       hideConfirm();

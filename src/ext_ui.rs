@@ -112,6 +112,27 @@ pub enum ExtCmd {
 }
 
 impl ExtCmd {
+    /// Whether the command acts on the extensions (a private window has none:
+    /// they are refused there, #29). The others only end what an operation or
+    /// a popup already under way asked for.
+    fn needs_extensions(&self) -> bool {
+        match self {
+            Self::Actions(_)
+            | Self::Enable { .. }
+            | Self::Remove(_)
+            | Self::Options(_)
+            | Self::Popup(_)
+            | Self::OpenPopup
+            | Self::CheckUpdates
+            | Self::Store => true,
+            Self::Timeout(_)
+            | Self::PopupClosed { .. }
+            | Self::PopupMeasure { .. }
+            | Self::PopupSize { .. }
+            | Self::BackToPage => false,
+        }
+    }
+
     pub const NAMES: &[&str] =
         &["ext-actions", "ext-enable", "ext-remove", "ext-options", "ext-popup", "ext-check-updates", "ext-open-store"];
 
@@ -487,6 +508,10 @@ fn page_json(app: &mut App) -> String {
 
 /// Menu > Extensions: opens the page.
 pub fn open(app: &mut App) {
+    // A private window has no extensions, and no page for them.
+    if app.win().private {
+        return overlay::close(app);
+    }
     overlay::hand_over(app);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
@@ -660,6 +685,9 @@ fn open_next_popup(app: &mut App) {
 }
 
 pub fn on_command(app: &mut App, cmd: ExtCmd) {
+    if app.win().private && cmd.needs_extensions() {
+        return;
+    }
     match cmd {
         ExtCmd::Actions(right) => toggle_actions(app, f64::from(right)),
         ExtCmd::Enable { id, on } => start(app, id, false, on),
@@ -771,7 +799,8 @@ fn sync_button(app: &mut App) {
     if !app.win().ui_ready {
         return;
     }
-    let show = !with_popups(app).is_empty();
+    // (A private window has no extensions: no button.)
+    let show = !app.win().private && !with_popups(app).is_empty();
     if app.win().ext_strip.button != Some(show) {
         app.win_mut().ext_strip.button = Some(show);
         let _ = app.win().ui.evaluate_script(&format!("xbExtBtn.show({show})"));

@@ -9,6 +9,7 @@
   const zoom = document.getElementById("m-zoom");
   const pin = document.getElementById("m-pin");
   const updateItem = document.getElementById("m-update");
+  const extensionsItem = document.getElementById("m-extensions");
   // The keyboard stops, in order: the update row is one only while it shows.
   const stops = () => [...menu.querySelectorAll("[data-stop]")].filter((b) => !b.hidden);
   const tabMenu = document.getElementById("tab-menu");
@@ -23,8 +24,10 @@
 
   // `pinned`: whether the active tab is pinned (the pin item's wording).
   // `update`: the newer version Rust knows of, or "" for none (no first row).
-  function show(percent, pinned, update) {
+  // `inPrivate`: a private window's menu has no Extensions row (it has none).
+  function show(percent, pinned, update, inPrivate) {
     menu.hidden = false;
+    extensionsItem.hidden = inPrivate === true;
     setZoom(percent);
     pin.textContent = pinText(pinned === true);
     const version = typeof update === "string" ? update : "";

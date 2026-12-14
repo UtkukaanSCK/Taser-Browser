@@ -611,6 +611,10 @@ pub fn apply(app: &mut App) {
 /// `ICoreWebView2Profile3`); with no tab yet it waits and counts as done.
 fn apply_tracking(app: &mut App) -> bool {
     let level = app.settings.value.tracking.level();
+    // The private profile has its own level; it follows the setting too.
+    if let Some(v) = app.private_view() {
+        crate::native::set_tracking(v, level);
+    }
     let Some(v) = app.content_view() else {
         app.settings.tracking_pending = true;
         return true;
@@ -642,6 +646,9 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
     if let Some(v) = app.content_view() {
         ok &= give_appearance(v);
     }
+    if let Some(v) = app.private_view() {
+        ok &= give_appearance(v);
+    }
     if !ok {
         log!("appearance not set");
     }
@@ -665,7 +672,12 @@ fn set_view_theme(view: &wry::WebView, a: Appearance) -> bool {
 fn apply_autofill(app: &App) {
     for (_, w) in app.wins.iter() {
         for (_, v) in &w.views {
-            let _ = crate::native::apply_content_settings(v, app.settings.value.autofill);
+            // A private window's pages never offer to fill in or save anything.
+            if let Err(e) = crate::native::apply_content_settings(v, app.settings.value.autofill && !w.private) {
+                // A private view was made with it off (`App::create_view`), so a
+                // failure here leaves it as it was.
+                log!("the autofill setting was not applied to a view: {e:?}");
+            }
         }
     }
 }
@@ -686,18 +698,43 @@ fn apply_privacy(app: &App) {
 /// none yet (the restored tab's webview could not be made), the first one
 /// made later does it (`on_view_created`).
 fn apply_folder(app: &mut App) {
-    let s = &mut app.settings;
-    if s.system_dir.is_none() {
-        s.system_dir = os_downloads();
+    let Some(dir) = download_dir(&mut app.settings) else { return };
+    if let Some(v) = app.private_view() {
+        crate::native::set_download_folder(v, &dir);
     }
-    let chosen = Some(s.value.download_dir.as_str()).filter(|d| valid_dir(d) && Path::new(d).is_dir());
-    let Some(dir) = chosen.or(s.system_dir.as_deref()).map(str::to_owned) else { return };
     match app.content_view() {
         Some(v) => {
             crate::native::set_download_folder(v, &dir);
             app.settings.folder_pending = false;
         }
         None => app.settings.folder_pending = true,
+    }
+}
+
+/// The folder downloads go to: the chosen one if it is there, else Windows'.
+fn download_dir(s: &mut State) -> Option<String> {
+    if s.system_dir.is_none() {
+        s.system_dir = os_downloads();
+    }
+    let chosen = Some(s.value.download_dir.as_str()).filter(|d| valid_dir(d) && Path::new(d).is_dir());
+    chosen.or(s.system_dir.as_deref()).map(str::to_owned)
+}
+
+/// The folder downloads go to now (the self-test compares the private profile's).
+#[cfg(feature = "selftest")]
+pub fn download_dir_in_effect(app: &mut App) -> Option<String> {
+    download_dir(&mut app.settings)
+}
+
+/// A private window's webview was made, in a profile of its own (`XbPrivate`)
+/// that the other settings did not reach: gives it the tracking level, the
+/// download folder and the appearance, before its first page loads. Private
+/// downloads are kept (the folder is the same), and tracking prevention is
+/// the setting's, as for any tab.
+pub fn on_private_view_created(app: &mut App, view: &wry::WebView) {
+    crate::native::set_tracking(view, app.settings.value.tracking.level());
+    if let Some(dir) = download_dir(&mut app.settings) {
+        crate::native::set_download_folder(view, &dir);
     }
 }
 
@@ -737,6 +774,8 @@ struct View<'a> {
     default_folder: &'a str,
     /// A short code for the page to word (never text from here).
     status: &'a str,
+    /// A private window's page has no "Clear browsing data".
+    private: bool,
 }
 
 fn render(app: &mut App, keep: bool, status: &str) {
@@ -761,6 +800,7 @@ fn render(app: &mut App, keep: bool, status: &str) {
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         status,
+        private: app.win().private,
     };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let bounds = overlay::panel_rect(overlay::win_size(app));

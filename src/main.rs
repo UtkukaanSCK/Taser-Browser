@@ -28,6 +28,7 @@ mod page_tools;
 mod policy;
 mod popup;
 mod privacy;
+mod private;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;
@@ -135,14 +136,16 @@ fn icon(size: f64, scale: f64) -> Option<tao::window::Icon> {
 /// is not white. It opens at `state`, moved onto a monitor that is still
 /// there, or where Windows puts it when `state` is unset. Returns the
 /// window and the place it was given (`state` as it is when none was saved).
+/// A private window says so in its caption from the start.
 fn make_window(
     target: &EventLoopWindowTarget<UserEvent>,
     theme: Option<tao::window::Theme>,
     state: session::WindowState,
+    private: bool,
 ) -> wry::Result<(Window, session::WindowState)> {
     let mut placement = state;
     let mut builder = WindowBuilder::new()
-        .with_title("Taser")
+        .with_title(if private { i18n::t("window.title-private") } else { "Taser" })
         .with_min_inner_size(LogicalSize::new(570.0, 240.0))
         .with_decorations(false)
         .with_theme(theme);
@@ -178,6 +181,11 @@ fn make_window(
 /// Done from the event loop, the only place a window can be made. A window
 /// that cannot be made is logged and left out.
 fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: NewWindow) {
+    // A private window has no saved tabs and takes no tab from another window:
+    // nothing of it is kept, and a page does not change profile.
+    if new.private && (new.saved.is_some() || new.tab.is_some()) {
+        return log!("a private window was asked for with tabs: refused");
+    }
     // Beside the window a moved tab comes from, else the one focused last.
     let home = new.tab.and_then(|tab| app.window_of_tab(tab)).unwrap_or_else(|| app.wins.focused());
     let beside = app.wins.get(home).map(|w| w.placement).unwrap_or_default();
@@ -186,11 +194,11 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
         _ => session::cascade(beside, &monitors(target)),
     };
     let theme = app.settings.value.appearance.window_theme();
-    let (window, placement) = match make_window(target, theme, state) {
+    let (window, placement) = match make_window(target, theme, state, new.private) {
         Ok(made) => made,
         Err(e) => return log!("cannot make a window: {e}"),
     };
-    let id = match app.add_window(window, placement) {
+    let id = match app.add_window(window, placement, new.private) {
         Ok(id) => id,
         Err(e) => return log!("cannot make a window's strip: {e}"),
     };
@@ -207,7 +215,12 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
     }
     let restored = new.saved.as_ref().and_then(|saved| session::restore_window(app, saved));
     if restored.is_none() {
-        let start = app.settings.start_url().to_string();
+        // A private window opens on its new tab page, which says what is kept.
+        let start = match (&new.url, new.private) {
+            (Some(address), _) => address.clone(),
+            (None, true) => url::BLANK.to_string(),
+            (None, false) => app.settings.start_url().to_string(),
+        };
         if let Err(e) = app.open_tab(&start, Placement::End, true) {
             // A window with no tab has nothing to show.
             log!("cannot make a window's first tab: {e}");
@@ -242,7 +255,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
 
     // The window focused last in the last session, at its place (see
     // `session::track_window` for how it is kept).
-    let (window, placement) = make_window(&event_loop, settings.value.appearance.window_theme(), saved_window)?;
+    let (window, placement) = make_window(&event_loop, settings.value.appearance.window_theme(), saved_window, false)?;
     timing::mark("window-shown");
 
     let mut app = App::new(window, event_loop.create_proxy())?;
@@ -279,7 +292,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // The first window stays the one focused last.
     if !forget_tabs && app.settings.value.startup == settings::Startup::Last {
         for other in saved.others {
-            app.request_window(NewWindow { saved: Some(other), tab: None });
+            app.request_window(NewWindow { saved: Some(other), ..NewWindow::default() });
         }
         open_asked_windows(&mut app, &event_loop);
         app.wins.focus(win::WinId::FIRST);

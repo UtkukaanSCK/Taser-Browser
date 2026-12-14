@@ -28,6 +28,12 @@
   </div>
 
   <div id="tabbar" class="flex h-9 min-w-0 shrink-0 items-stretch pl-2">
+    <!-- A private window's mark (xb.private): an icon and a word, so it does not
+         rest on colour alone. Hidden in a normal window. -->
+    <div id="private-badge" hidden title="{{strip.private.tip}}" class="mr-1.5 flex h-6 shrink-0 items-center gap-1.5 self-center rounded-md bg-accent px-2 text-xs font-semibold text-on-accent">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM3 13.5l10-11"/></svg>
+      <span>{{strip.private}}</span>
+    </div>
     <!-- Tab zone: never narrower than the scroll arrows + one tab + "+" + pr-8
          of empty drag area. Tabs that do not fit scroll inside #tablist; the
          arrows show only then (data-overflow, set by strip.js). -->
