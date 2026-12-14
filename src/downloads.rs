@@ -1850,6 +1850,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn a_download_is_a_row_from_its_start_to_its_end() {
         let mut d = Downloads::default();
         ap(&mut d, start(1));

@@ -662,6 +662,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
     fn only_the_bytes_the_sums_name_pass() {
         let body = b"pretend setup".repeat(100);
         let want = crate::crx::sha256(&[&body]).unwrap();
@@ -735,6 +736,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows only: a junction or a Windows program")]
     fn a_junction_is_never_followed() {
         let profile = temp_dir("update-junction");
         let outside = temp_dir("update-junction-target");
@@ -757,6 +759,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_kept_setup_cannot_change_until_it_is_let_go() {
         let profile = temp_dir("update-keep");
         let body = b"pretend setup".repeat(1000);
@@ -779,6 +782,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_kept_file_windows_will_not_run_is_a_start_failure() {
         // Not a program: Windows refuses it, nothing runs, and it is deleted.
         let profile = temp_dir("update-start");
@@ -791,6 +795,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows only: a junction or a Windows program")]
     fn a_kept_program_starts_while_it_is_held() {
         // A copy of a harmless system program that prints a line and exits:
         // held with read-only sharing, Windows still runs it.
@@ -810,6 +815,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_held_file_must_hold_exactly_the_checked_bytes() {
         let profile = temp_dir("update-readback");
         let path = profile.join("f.exe");
@@ -857,6 +863,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn a_discarded_setup_is_deleted() {
         let profile = temp_dir("update-discard");
         let verified = keep(&profile, v("0.4.0"), b"pretend setup").unwrap();
@@ -890,6 +897,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
     fn nothing_is_written_until_setup_is_checked() {
         let setup = vec![7u8; MIN_SETUP + 1];
         let no = AtomicBool::new(false);

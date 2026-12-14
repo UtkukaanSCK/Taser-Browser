@@ -658,6 +658,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "holds Setup through Windows sharing modes (#86)")]
     fn another_release_drops_a_failure_and_a_held_setup() {
         for (from, to) in [
             (Phase::Failed("gone"), Phase::Idle),

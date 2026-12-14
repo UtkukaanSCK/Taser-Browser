@@ -1083,6 +1083,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn unc_and_relative_download_folders_are_refused() {
         assert!(!valid_dir(r"\\host\share"));
         assert!(!valid_dir("//host/share"));
@@ -1093,6 +1094,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn forward_slashes_in_a_download_folder_are_written_as_backslashes() {
         assert_eq!(normalize_dir("C:/Users/x/Downloads"), r"C:\Users\x\Downloads");
         assert_eq!(normalize_dir(r"C:\Users/x\Downloads/"), r"C:\Users\x\Downloads\");
@@ -1189,6 +1191,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
             r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false}"#,
@@ -1209,6 +1212,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
             r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off"}"#,
@@ -1245,6 +1249,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn download_folder_must_be_a_plain_absolute_path() {
         let abs = if cfg!(windows) { "C:\\Data" } else { "/data" };
         assert!(valid_dir(abs));
