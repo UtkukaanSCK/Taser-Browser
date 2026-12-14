@@ -114,10 +114,15 @@ jobs:
           # host check below is what proves the target.
           rustup target add aarch64-pc-windows-msvc
           pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
-          rustc --version
-          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
-          rustc -vV
-          rustc -vV | grep -q "^host: aarch64-pc-windows-msvc[[:space:]]*\$" || { echo "rustc does not run natively on ARM64"; exit 1; }
+          # Captured first, then searched: `rustc -vV | grep -q` closes the
+          # pipe while rustc is still printing, and pipefail fails the step
+          # with "The pipe is being closed. (os error 232)".
+          version=$(rustc --version)
+          echo "$version"
+          grep -q "^rustc $pinned " <<< "$version" || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+          verbose=$(rustc -vV)
+          echo "$verbose"
+          grep -q "^host: aarch64-pc-windows-msvc[[:space:]]*\$" <<< "$verbose" || { echo "rustc does not run natively on ARM64"; exit 1; }
       - name: The WebView2 Runtime is installed (Setup's own check)
         shell: bash
         run: cargo test --locked -p taser-setup a_runtime_is_found_only_by_a_real_version
@@ -165,10 +170,15 @@ jobs:
             want=x86_64-pc-windows-msvc
           fi
           pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
-          rustc --version
-          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
-          rustc -vV
-          rustc -vV | grep -q "^host: $want[[:space:]]*\$" || { echo "rustc does not run natively as $want"; exit 1; }
+          # Captured first, then searched: `rustc -vV | grep -q` closes the
+          # pipe while rustc is still printing, and pipefail fails the step
+          # with "The pipe is being closed. (os error 232)".
+          version=$(rustc --version)
+          echo "$version"
+          grep -q "^rustc $pinned " <<< "$version" || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+          verbose=$(rustc -vV)
+          echo "$verbose"
+          grep -q "^host: $want[[:space:]]*\$" <<< "$verbose" || { echo "rustc does not run natively as $want"; exit 1; }
       # The runner image has no handler for `mailto:`, and without one
       # WebView2 never asks the question the launch steps answer. The
       # self-test only records the launches; this command is never run.
@@ -256,11 +266,12 @@ jobs:
             echo "### Self-test $ARCH ($SUITE)"
             echo "lines: $(wc -l < "$log"), PASS: $(grep -c ' PASS ' "$log" || true), FAIL: $(grep -c ' FAIL ' "$log" || true), expected checks: $expected"
             echo '```'
-            grep ' FAIL ' "$log" | head -60 || true
+            grep ' FAIL ' "$log" | sed -n '1,60p' || true
             tail -n 3 "$log"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
-          tail -n 1 "$log" | grep -Eq " DONE failures=0 checks=$expected\$" || { echo "the self-test did not end with DONE failures=0 checks=$expected"; exit 1; }
+          last=$(tail -n 1 "$log")
+          grep -Eq " DONE failures=0 checks=$expected\$" <<< "$last" || { echo "the self-test did not end with DONE failures=0 checks=$expected"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

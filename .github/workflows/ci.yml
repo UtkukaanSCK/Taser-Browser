@@ -29,8 +29,12 @@ jobs:
         run: |
           rustup toolchain install
           pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
-          rustc --version
-          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+          # Captured first, then searched: a reader that stops early
+          # (`grep -q`, `head`) makes rustc fail with "The pipe is being
+          # closed. (os error 232)", and pipefail fails the step.
+          version=$(rustc --version)
+          echo "$version"
+          grep -q "^rustc $pinned " <<< "$version" || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
       - name: Formatted (rustfmt.toml)
         shell: bash
         run: cargo fmt --all --check
@@ -116,14 +120,15 @@ jobs:
         run: |
           versions=$(sed -n 's/^rust-version *= *"\(.*\)"$/\1/p' Cargo.toml installer/Cargo.toml)
           test "$(echo "$versions" | wc -l)" = 2 -a "$(echo "$versions" | sort -u | wc -l)" = 1 || { echo "Cargo.toml and installer/Cargo.toml need one and the same rust-version, got: $versions"; exit 1; }
-          msrv=$(echo "$versions" | head -1)
+          msrv=$(sed -n 1p <<< "$versions")
           rustup toolchain install "$msrv" --profile minimal --target x86_64-pc-windows-msvc
           echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
       - name: Which Rust is this
         shell: bash
         run: |
-          rustc --version
-          rustc --version | grep -q "^rustc $RUSTUP_TOOLCHAIN\." || { echo "rustc is not $RUSTUP_TOOLCHAIN"; exit 1; }
+          version=$(rustc --version)
+          echo "$version"
+          grep -q "^rustc $RUSTUP_TOOLCHAIN\." <<< "$version" || { echo "rustc is not $RUSTUP_TOOLCHAIN"; exit 1; }
       - name: Check (rust-version)
         shell: bash
         run: cargo check --workspace --all-targets --locked
