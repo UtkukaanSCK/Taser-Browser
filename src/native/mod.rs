@@ -593,3 +593,81 @@ mod imp {
 }
 
 pub use imp::*;
+
+// Keeps "every unsafe block has a SAFETY comment, and every file has tests"
+// true. The comments themselves are clippy's to check (the `deny` above
+// works on the syntax tree, so formatting cannot fool it); this checks the
+// `deny` is still there, and that each file has unit tests or names the
+// self-test checks or manual checklist section that cover it, and that
+// those still exist.
+#[cfg(test)]
+mod coverage {
+    use std::path::Path;
+
+    fn read(path: &Path) -> String {
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    }
+
+    /// The module docs (`//!` lines) as one line of text.
+    fn module_docs(source: &str) -> String {
+        source.lines().filter_map(|l| l.trim_start().strip_prefix("//!")).map(str::trim).collect::<Vec<_>>().join(" ")
+    }
+
+    /// The paragraph of `docs` that starts with `label`, up to the next
+    /// paragraph (an empty doc line joins as two spaces).
+    fn paragraph<'a>(docs: &'a str, label: &str) -> Option<&'a str> {
+        let rest = &docs[docs.find(label)? + label.len()..];
+        Some(rest.split("  ").next().unwrap_or(rest))
+    }
+
+    /// The `code` spans of `text`.
+    fn spans(text: &str) -> Vec<&str> {
+        text.split('`').skip(1).step_by(2).collect()
+    }
+
+    #[test]
+    fn unsafe_code_here_must_say_why_it_is_sound() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let source: String = read(&root.join("src/native/mod.rs")).split_whitespace().collect();
+        let deny = source.find("#![deny(").map(|at| &source[at..]).expect("an inner deny attribute");
+        let deny = &deny[..deny.find(")]").expect("the attribute ends")];
+        for lint in ["undocumented_unsafe_blocks", "missing_safety_doc", "unnecessary_safety_comment"] {
+            assert!(deny.contains(&format!("clippy::{lint}")), "src/native/mod.rs no longer denies clippy::{lint}");
+        }
+    }
+
+    #[test]
+    fn every_file_is_tested_or_says_what_tests_it() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let selftest = read(&root.join("src/selftest.rs"));
+        let mut files = 0;
+        for entry in std::fs::read_dir(root.join("src/native")).expect("src/native") {
+            let path = entry.expect("a directory entry").path();
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            files += 1;
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let source = read(&path);
+            let docs = module_docs(&source);
+            let checks = paragraph(&docs, "Self-test checks:").map(spans).unwrap_or_default();
+            for check in &checks {
+                assert!(selftest.contains(&format!("\"{check}\"")), "{name}: no self-test check `{check}`");
+            }
+            let manual = paragraph(&docs, "Manual checklist:").map(|text| {
+                let doc = spans(text).into_iter().find(|s| s.starts_with("docs/")).expect("names a docs/ file");
+                let heading = text.split('"').nth(1).expect("names a section in quotes");
+                let page = read(&root.join(doc));
+                assert!(
+                    page.lines().any(|l| l == format!("## {heading}")),
+                    "{name}: no section \"{heading}\" in {doc}"
+                );
+            });
+            assert!(
+                source.contains("#[cfg(test)]") || !checks.is_empty() || manual.is_some(),
+                "{name} has no unit tests, and its module docs name no self-test checks or manual checklist"
+            );
+        }
+        assert!(files >= 15, "found only {files} files in src/native");
+    }
+}

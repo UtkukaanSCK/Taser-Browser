@@ -131,7 +131,13 @@ and `clippy::unnecessary_safety_comment`, so clippy fails without them (a
 private `unsafe fn` keeps its section by hand). The facts most of them rest on (the UI
 thread, owned interfaces, out parameters, handlers) are named once at the
 top of `src/native/mod.rs`. What runs without a webview has unit tests
-there; the WebView2 calls are the in-app self-test's.
+there; the WebView2 calls are the in-app self-test's. A file with no unit
+tests says so in its module docs: a "Self-test checks:" paragraph names
+the checks that cover it, or a "Manual checklist:" one names the section
+of a checklist (the system file dialog, which no test may open). The unit
+tests in `native::coverage` fail when a file has neither, when a named
+check or section no longer exists, or when `mod.rs` stops denying the
+lints above.
 
 ### The Rust toolchain
 

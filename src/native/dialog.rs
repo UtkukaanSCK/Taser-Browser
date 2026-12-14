@@ -5,6 +5,12 @@
 //! by the browser window (which it disables while it is open), the way
 //! Chromium shows its file dialogs: the event loop keeps running and is
 //! never re-entered from a nested modal loop.
+//!
+//! Manual checklist: the dialog is a system window no script answers, and
+//! no unit test may risk opening one. The self-test gives import and export
+//! a preset file instead (`bookmarks::transfer`); both dialogs are opened by
+//! hand in `docs/v0.3-manual-checklist.md`, "Bookmark import and export
+//! (real dialogs)".
 
 use std::path::PathBuf;
 
