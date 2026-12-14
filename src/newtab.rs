@@ -66,15 +66,15 @@ impl Tile {
 /// page above the fold read as one surface; the search box is a field set
 /// into it, like the address field.
 ///
-/// A tile with an icon draws it 24 px in the 48 px square, on one mid grey
-/// (`--tile`, the same in both themes): a pure white logo and a pure black
-/// one both keep at least 3:1 against it, which no light or dark tile
-/// colour gives. The letter tiles keep their own colours.
+/// A tile with an icon draws it 24 px in the 48 px square, on the grey of
+/// Chrome's new tab page (`--tile`: #f1f3f4 light, #3c4043 dark). A pure white
+/// logo on the light theme has little contrast; that is accepted, as Chrome
+/// does. The letter tiles keep their own colours.
 const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #e9ebee; --surface: #ffffff; \
   --ink: #1b1f24; --muted: #575f69; --line: #d6d9de; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; \
-  --tile: #8b9199; } \
+  --tile: #f1f3f4; } \
   @media (prefers-color-scheme: dark) { :root { --page: #212428; --field: #191b1f; --surface: #2a2d32; \
-  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; } } \
+  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; --tile: #3c4043; } } \
   html, body { margin: 0; min-height: 100%; } \
   body { background: var(--page); color: var(--ink); \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \

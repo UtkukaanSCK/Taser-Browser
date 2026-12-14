@@ -434,14 +434,14 @@ per site) and the first eight bookmarks. The tab itself stays `about:blank`,
 with the address bar empty and focused; the page is written into it only when
 it is the app's own empty blank document, so a site's blank page never gets
 it. Each tile shows the site's own small icon (24 px in the 48 px square, on a
-mid-grey background that keeps a white and a black logo visible in both themes) when Taser has seen one, and a coloured letter when it has
+light grey, #f1f3f4, or in the dark theme a dark grey, #3c4043, like Chrome's new tab page) when Taser has seen one, and a coloured letter when it has
 not or the image does not load. The icons are the ones WebView2 already gave
 tabs Taser showed, the PNG the tab strip draws too, kept by site in
 `site-icons.json` (see "Data files"); Taser never asks a site or a service for
 one, so a site you have not opened since this was added shows its letter, and
 drawing the page still loads nothing. An icon larger than 16 KiB as a PNG is
 shown in the tab strip (which takes up to 32 KiB) but not kept, so its site's
-tile keeps the letter. The icons go to the page as `data:`
+tile keeps the letter. Known limit: a pure white logo on the light theme's grey has low contrast, as in Chrome; it is not corrected. The icons go to the page as `data:`
 images with the lists (the blank document has no content policy that would
 refuse them) and are drawn as `<img>` elements with no alternative text, as the
 label already names the site; the bookmarks' tiles use the same icons, by
