@@ -5,7 +5,9 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
 use super::*;
+#[cfg(windows)]
 use core::ffi::c_void;
+#[cfg(windows)]
 use windows::Win32::Security::Cryptography::{
     BCRYPT_ECDSA_P256_ALG_HANDLE, BCRYPT_FLAGS, BCRYPT_KEY_HANDLE, BCRYPT_PAD_PKCS1, BCRYPT_PKCS1_PADDING_INFO,
     BCRYPT_RSA_ALG_HANDLE, BCRYPT_SHA256_ALGORITHM, BCryptDestroyKey, BCryptFinalizeKeyPair, BCryptGenerateKeyPair,
@@ -16,11 +18,13 @@ use windows::Win32::Security::Cryptography::{
 // --- keys ------------------------------------------------------------------
 
 pub(crate) struct TestKey {
+    #[cfg(windows)]
     h: BCRYPT_KEY_HANDLE,
     alg: Alg,
     pub(crate) spki: Vec<u8>,
 }
 
+#[cfg(windows)]
 impl Drop for TestKey {
     fn drop(&mut self) {
         unsafe {
@@ -42,6 +46,26 @@ impl TestKey {
         Self::generate(Alg::Rsa, 1024)
     }
 
+    /// The 16-byte id prefix of this key's SHA-256.
+    pub(crate) fn crx_id(&self) -> [u8; 16] {
+        cng::sha256(&[&self.spki]).unwrap()[..16].try_into().unwrap()
+    }
+
+    pub(crate) fn id(&self) -> String {
+        id_from_hash(&self.crx_id())
+    }
+
+    pub(crate) fn slot(&self) -> u64 {
+        match self.alg {
+            Alg::Rsa => 2,
+            Alg::EcdsaP256 => 3,
+        }
+    }
+}
+
+/// Keys are made and used through CNG.
+#[cfg(windows)]
+impl TestKey {
     fn generate(alg: Alg, bits: u32) -> Self {
         unsafe {
             let (handle, oid) = match alg {
@@ -97,15 +121,6 @@ impl TestKey {
         }
     }
 
-    /// The 16-byte id prefix of this key's SHA-256.
-    pub(crate) fn crx_id(&self) -> [u8; 16] {
-        cng::sha256(&[&self.spki]).unwrap()[..16].try_into().unwrap()
-    }
-
-    pub(crate) fn id(&self) -> String {
-        id_from_hash(&self.crx_id())
-    }
-
     /// The CRX signature (DER for ECDSA, as CRX carries it).
     pub(crate) fn sign(&self, digest: &[u8; 32]) -> Vec<u8> {
         unsafe {
@@ -125,12 +140,17 @@ impl TestKey {
             }
         }
     }
+}
 
-    pub(crate) fn slot(&self) -> u64 {
-        match self.alg {
-            Alg::Rsa => 2,
-            Alg::EcdsaP256 => 3,
-        }
+/// No test keys on other systems yet (#86): a test that needs one stops.
+#[cfg(not(windows))]
+impl TestKey {
+    fn generate(_: Alg, _: u32) -> Self {
+        unimplemented!("test keys need CNG, which only Windows has")
+    }
+
+    pub(crate) fn sign(&self, _: &[u8; 32]) -> Vec<u8> {
+        unimplemented!("test keys need CNG, which only Windows has")
     }
 }
 

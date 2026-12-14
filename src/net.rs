@@ -9,7 +9,6 @@
 // so none of the network code runs there.
 #![cfg_attr(feature = "selftest", allow(dead_code))]
 
-use std::ffi::c_void;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -284,7 +283,7 @@ fn is_redirect(status: u16) -> bool {
     matches!(status, 301 | 302 | 303 | 307 | 308)
 }
 
-// --- WinHTTP -----------------------------------------------------------------------
+// --- Fetching -----------------------------------------------------------------------
 
 /// Fetches `url`, following up to [`MAX_REDIRECTS`] HTTPS redirects with GET.
 /// Any status other than a redirect is returned as is, with its body.
@@ -315,200 +314,236 @@ enum Fetched {
     Done(u16, Vec<u8>),
 }
 
-use windows::Win32::Networking::WinHttp::*;
-use windows::core::{HSTRING, PCWSTR};
+#[cfg(windows)]
+use winhttp::Session;
 
-const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
-const READ_CHUNK: usize = 64 * 1024;
+/// No HTTPS client on this system yet (#86): every request fails, after the
+/// checks WinHTTP's session makes before it connects.
+#[cfg(not(windows))]
+struct Session;
 
-fn win32_code(e: &windows::core::Error) -> u32 {
-    let hr = e.code().0 as u32;
-    if hr & 0xffff_0000 == 0x8007_0000 { hr & 0xffff } else { hr }
-}
-
-fn os_err(stage: &'static str) -> impl Fn(windows::core::Error) -> NetError {
-    move |e| match win32_code(&e) {
-        ERROR_WINHTTP_TIMEOUT => NetError::Timeout,
-        code => NetError::Os { stage, code },
-    }
-}
-
-/// Closes a WinHTTP handle on drop.
-struct Handle(*mut c_void);
-
-impl Handle {
-    fn new(h: *mut c_void, stage: &'static str) -> Result<Self, NetError> {
-        if h.is_null() { Err(os_err(stage)(windows::core::Error::from_thread())) } else { Ok(Self(h)) }
-    }
-
-    fn set_u32(&self, option: u32, value: u32, stage: &'static str) -> Result<(), NetError> {
-        // SAFETY: a live handle and a 4-byte buffer, as these options expect.
-        unsafe { WinHttpSetOption(Some(self.0 as *const c_void), option, Some(&value.to_ne_bytes())) }
-            .map_err(os_err(stage))
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        // SAFETY: the handle came from WinHTTP and is closed once.
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
-}
-
-struct Session(Handle);
-
-/// Milliseconds left of `limit`, capped by what is left of the deadline.
-/// Never 0, which WinHTTP reads as "no timeout".
-fn ms(limit: Duration, left: Duration) -> i32 {
-    limit.min(left).as_millis().clamp(1, i32::MAX as u128) as i32
-}
-
+#[cfg(not(windows))]
 impl Session {
     fn open() -> Result<Self, NetError> {
-        // SAFETY: plain FFI with valid wide strings.
-        let h = unsafe {
-            WinHttpOpen(
-                &HSTRING::from(USER_AGENT),
-                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                PCWSTR::null(),
-                PCWSTR::null(),
-                0,
-            )
-        };
-        let s = Self(Handle::new(h, "WinHttpOpen")?);
-        // TLS 1.2 or later. Older Windows 10 builds refuse the 1.3 flag.
-        if s.0
-            .set_u32(
-                WINHTTP_OPTION_SECURE_PROTOCOLS,
-                WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
-                "tls",
-            )
-            .is_err()
-        {
-            s.0.set_u32(WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, "tls")?;
-        }
-        Ok(s)
+        Ok(Self)
     }
 
-    fn fetch(&self, t: &Target, limits: &Limits, start: Instant) -> Result<Fetched, NetError> {
-        let left = || limits.deadline.checked_sub(start.elapsed()).filter(|d| !d.is_zero()).ok_or(NetError::Timeout);
-        let remaining = left()?;
-        let (connect_ms, io_ms) = (ms(limits.connect_timeout, remaining), ms(limits.receive_timeout, remaining));
-        // SAFETY: plain FFI on live handles; strings outlive the calls.
-        unsafe {
-            WinHttpSetTimeouts(self.0.0, connect_ms, connect_ms, io_ms, io_ms).map_err(os_err("timeouts"))?;
-            limits.check_cancel()?;
-            let connect = Handle::new(WinHttpConnect(self.0.0, &HSTRING::from(&*t.host), t.port, 0), "WinHttpConnect")?;
-            let req = Handle::new(
-                WinHttpOpenRequest(
-                    connect.0,
-                    &HSTRING::from("GET"),
-                    &HSTRING::from(&*t.path),
-                    PCWSTR::null(),
-                    PCWSTR::null(),
-                    std::ptr::null(),
-                    WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
-                ),
-                "WinHttpOpenRequest",
-            )?;
-            req.set_u32(
-                WINHTTP_OPTION_DISABLE_FEATURE,
-                WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION,
-                "options",
-            )?;
-            req.set_u32(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER, "options")?;
-            req.set_u32(WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, "options")?;
-            WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(os_err("send"))?;
-            WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(os_err("receive"))?;
-
-            let mut status = 0u32;
-            let mut len = 4u32;
-            WinHttpQueryHeaders(
-                req.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                PCWSTR::null(),
-                Some(&mut status as *mut u32 as *mut c_void),
-                &mut len,
-                std::ptr::null_mut(),
-            )
-            .map_err(os_err("status"))?;
-            let status = u16::try_from(status).map_err(|_| NetError::Os { stage: "status", code: status })?;
-            if is_redirect(status) {
-                return match header(&req, WINHTTP_QUERY_LOCATION, MAX_URL)? {
-                    Some(loc) => Ok(Fetched::Redirect(loc)),
-                    None => Err(NetError::BadRedirect),
-                };
-            }
-
-            let declared = header(&req, WINHTTP_QUERY_CONTENT_LENGTH, 32)?.and_then(|v| v.trim().parse::<u64>().ok());
-            if declared.is_some_and(|n| n > limits.max_body as u64) {
-                return Err(NetError::TooLarge);
-            }
-            let mut body = Vec::with_capacity(declared.map_or(0, |n| n as usize));
-            let mut buf = vec![0u8; READ_CHUNK];
-            loop {
-                limits.check_cancel()?;
-                req.set_u32(WINHTTP_OPTION_RECEIVE_TIMEOUT, ms(limits.receive_timeout, left()?) as u32, "timeouts")?;
-                // Wait for some data, then read only what has arrived, so one
-                // read never waits to fill the whole buffer and the deadline is
-                // checked again after every arrival.
-                let mut avail = 0u32;
-                WinHttpQueryDataAvailable(req.0, &mut avail).map_err(os_err("read"))?;
-                if avail == 0 {
-                    break;
-                }
-                let want = (avail as usize).min(buf.len()) as u32;
-                let mut n = 0u32;
-                WinHttpReadData(req.0, buf.as_mut_ptr() as *mut c_void, want, &mut n).map_err(os_err("read"))?;
-                if n == 0 {
-                    break;
-                }
-                if body.len() + n as usize > limits.max_body {
-                    return Err(NetError::TooLarge);
-                }
-                body.extend_from_slice(&buf[..n as usize]);
-            }
-            // A dropped connection can look like a clean end of data.
-            if declared.is_some_and(|n| n != body.len() as u64) {
-                return Err(NetError::Truncated);
-            }
-            Ok(Fetched::Done(status, body))
-        }
+    fn fetch(&self, _: &Target, limits: &Limits, start: Instant) -> Result<Fetched, NetError> {
+        limits.deadline.checked_sub(start.elapsed()).filter(|d| !d.is_zero()).ok_or(NetError::Timeout)?;
+        Err(NetError::Os { stage: "no HTTPS client on this system", code: 0 })
     }
 }
 
-/// A response header as text, or `None` if absent. `max` caps it in UTF-16 units.
-fn header(req: &Handle, level: u32, max: usize) -> Result<Option<String>, NetError> {
-    let mut bytes = 0u32;
-    // SAFETY: the size query with no buffer, then a buffer of the reported size.
-    unsafe {
-        match WinHttpQueryHeaders(req.0, level, PCWSTR::null(), None, &mut bytes, std::ptr::null_mut()) {
-            Ok(()) => return Ok(Some(String::new())),
-            Err(e) => match win32_code(&e) {
-                ERROR_WINHTTP_HEADER_NOT_FOUND => return Ok(None),
-                ERROR_INSUFFICIENT_BUFFER => {}
-                code => return Err(NetError::Os { stage: "headers", code }),
-            },
+/// WinHTTP: the only HTTPS client so far. Other systems get the stand-in
+/// `Session` above until they have one of their own (#86).
+#[cfg(windows)]
+mod winhttp {
+    use super::{Fetched, Limits, MAX_URL, NetError, Target, USER_AGENT, is_redirect};
+    use std::ffi::c_void;
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Networking::WinHttp::*;
+    use windows::core::{HSTRING, PCWSTR};
+
+    const ERROR_INSUFFICIENT_BUFFER: u32 = 122;
+    const READ_CHUNK: usize = 64 * 1024;
+
+    fn win32_code(e: &windows::core::Error) -> u32 {
+        let hr = e.code().0 as u32;
+        if hr & 0xffff_0000 == 0x8007_0000 { hr & 0xffff } else { hr }
+    }
+
+    fn os_err(stage: &'static str) -> impl Fn(windows::core::Error) -> NetError {
+        move |e| match win32_code(&e) {
+            ERROR_WINHTTP_TIMEOUT => NetError::Timeout,
+            code => NetError::Os { stage, code },
         }
-        let units = bytes as usize / 2;
-        if units > max + 1 {
-            return Err(if level == WINHTTP_QUERY_LOCATION { NetError::BadRedirect } else { NetError::TooLarge });
+    }
+
+    /// Closes a WinHTTP handle on drop.
+    struct Handle(*mut c_void);
+
+    impl Handle {
+        fn new(h: *mut c_void, stage: &'static str) -> Result<Self, NetError> {
+            if h.is_null() { Err(os_err(stage)(windows::core::Error::from_thread())) } else { Ok(Self(h)) }
         }
-        let mut buf = vec![0u16; units.max(1)];
-        let mut bytes = (buf.len() * 2) as u32;
-        WinHttpQueryHeaders(
-            req.0,
-            level,
-            PCWSTR::null(),
-            Some(buf.as_mut_ptr() as *mut c_void),
-            &mut bytes,
-            std::ptr::null_mut(),
-        )
-        .map_err(os_err("headers"))?;
-        buf.truncate(bytes as usize / 2);
-        String::from_utf16(&buf).map(Some).map_err(|_| NetError::BadRedirect)
+
+        fn set_u32(&self, option: u32, value: u32, stage: &'static str) -> Result<(), NetError> {
+            // SAFETY: a live handle and a 4-byte buffer, as these options expect.
+            unsafe { WinHttpSetOption(Some(self.0 as *const c_void), option, Some(&value.to_ne_bytes())) }
+                .map_err(os_err(stage))
+        }
+    }
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: the handle came from WinHTTP and is closed once.
+            unsafe {
+                let _ = WinHttpCloseHandle(self.0);
+            }
+        }
+    }
+
+    pub(super) struct Session(Handle);
+
+    /// Milliseconds left of `limit`, capped by what is left of the deadline.
+    /// Never 0, which WinHTTP reads as "no timeout".
+    pub(super) fn ms(limit: Duration, left: Duration) -> i32 {
+        limit.min(left).as_millis().clamp(1, i32::MAX as u128) as i32
+    }
+
+    impl Session {
+        pub(super) fn open() -> Result<Self, NetError> {
+            // SAFETY: plain FFI with valid wide strings.
+            let h = unsafe {
+                WinHttpOpen(
+                    &HSTRING::from(USER_AGENT),
+                    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    0,
+                )
+            };
+            let s = Self(Handle::new(h, "WinHttpOpen")?);
+            // TLS 1.2 or later. Older Windows 10 builds refuse the 1.3 flag.
+            if s.0
+                .set_u32(
+                    WINHTTP_OPTION_SECURE_PROTOCOLS,
+                    WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3,
+                    "tls",
+                )
+                .is_err()
+            {
+                s.0.set_u32(WINHTTP_OPTION_SECURE_PROTOCOLS, WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2, "tls")?;
+            }
+            Ok(s)
+        }
+
+        pub(super) fn fetch(&self, t: &Target, limits: &Limits, start: Instant) -> Result<Fetched, NetError> {
+            let left =
+                || limits.deadline.checked_sub(start.elapsed()).filter(|d| !d.is_zero()).ok_or(NetError::Timeout);
+            let remaining = left()?;
+            let (connect_ms, io_ms) = (ms(limits.connect_timeout, remaining), ms(limits.receive_timeout, remaining));
+            // SAFETY: plain FFI on live handles; strings outlive the calls.
+            unsafe {
+                WinHttpSetTimeouts(self.0.0, connect_ms, connect_ms, io_ms, io_ms).map_err(os_err("timeouts"))?;
+                limits.check_cancel()?;
+                let connect =
+                    Handle::new(WinHttpConnect(self.0.0, &HSTRING::from(&*t.host), t.port, 0), "WinHttpConnect")?;
+                let req = Handle::new(
+                    WinHttpOpenRequest(
+                        connect.0,
+                        &HSTRING::from("GET"),
+                        &HSTRING::from(&*t.path),
+                        PCWSTR::null(),
+                        PCWSTR::null(),
+                        std::ptr::null(),
+                        WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
+                    ),
+                    "WinHttpOpenRequest",
+                )?;
+                req.set_u32(
+                    WINHTTP_OPTION_DISABLE_FEATURE,
+                    WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION,
+                    "options",
+                )?;
+                req.set_u32(WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER, "options")?;
+                req.set_u32(WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, "options")?;
+                WinHttpSendRequest(req.0, None, None, 0, 0, 0).map_err(os_err("send"))?;
+                WinHttpReceiveResponse(req.0, std::ptr::null_mut()).map_err(os_err("receive"))?;
+
+                let mut status = 0u32;
+                let mut len = 4u32;
+                WinHttpQueryHeaders(
+                    req.0,
+                    WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                    PCWSTR::null(),
+                    Some(&mut status as *mut u32 as *mut c_void),
+                    &mut len,
+                    std::ptr::null_mut(),
+                )
+                .map_err(os_err("status"))?;
+                let status = u16::try_from(status).map_err(|_| NetError::Os { stage: "status", code: status })?;
+                if is_redirect(status) {
+                    return match header(&req, WINHTTP_QUERY_LOCATION, MAX_URL)? {
+                        Some(loc) => Ok(Fetched::Redirect(loc)),
+                        None => Err(NetError::BadRedirect),
+                    };
+                }
+
+                let declared =
+                    header(&req, WINHTTP_QUERY_CONTENT_LENGTH, 32)?.and_then(|v| v.trim().parse::<u64>().ok());
+                if declared.is_some_and(|n| n > limits.max_body as u64) {
+                    return Err(NetError::TooLarge);
+                }
+                let mut body = Vec::with_capacity(declared.map_or(0, |n| n as usize));
+                let mut buf = vec![0u8; READ_CHUNK];
+                loop {
+                    limits.check_cancel()?;
+                    req.set_u32(
+                        WINHTTP_OPTION_RECEIVE_TIMEOUT,
+                        ms(limits.receive_timeout, left()?) as u32,
+                        "timeouts",
+                    )?;
+                    // Wait for some data, then read only what has arrived, so one
+                    // read never waits to fill the whole buffer and the deadline is
+                    // checked again after every arrival.
+                    let mut avail = 0u32;
+                    WinHttpQueryDataAvailable(req.0, &mut avail).map_err(os_err("read"))?;
+                    if avail == 0 {
+                        break;
+                    }
+                    let want = (avail as usize).min(buf.len()) as u32;
+                    let mut n = 0u32;
+                    WinHttpReadData(req.0, buf.as_mut_ptr() as *mut c_void, want, &mut n).map_err(os_err("read"))?;
+                    if n == 0 {
+                        break;
+                    }
+                    if body.len() + n as usize > limits.max_body {
+                        return Err(NetError::TooLarge);
+                    }
+                    body.extend_from_slice(&buf[..n as usize]);
+                }
+                // A dropped connection can look like a clean end of data.
+                if declared.is_some_and(|n| n != body.len() as u64) {
+                    return Err(NetError::Truncated);
+                }
+                Ok(Fetched::Done(status, body))
+            }
+        }
+    }
+
+    /// A response header as text, or `None` if absent. `max` caps it in UTF-16 units.
+    fn header(req: &Handle, level: u32, max: usize) -> Result<Option<String>, NetError> {
+        let mut bytes = 0u32;
+        // SAFETY: the size query with no buffer, then a buffer of the reported size.
+        unsafe {
+            match WinHttpQueryHeaders(req.0, level, PCWSTR::null(), None, &mut bytes, std::ptr::null_mut()) {
+                Ok(()) => return Ok(Some(String::new())),
+                Err(e) => match win32_code(&e) {
+                    ERROR_WINHTTP_HEADER_NOT_FOUND => return Ok(None),
+                    ERROR_INSUFFICIENT_BUFFER => {}
+                    code => return Err(NetError::Os { stage: "headers", code }),
+                },
+            }
+            let units = bytes as usize / 2;
+            if units > max + 1 {
+                return Err(if level == WINHTTP_QUERY_LOCATION { NetError::BadRedirect } else { NetError::TooLarge });
+            }
+            let mut buf = vec![0u16; units.max(1)];
+            let mut bytes = (buf.len() * 2) as u32;
+            WinHttpQueryHeaders(
+                req.0,
+                level,
+                PCWSTR::null(),
+                Some(buf.as_mut_ptr() as *mut c_void),
+                &mut bytes,
+                std::ptr::null_mut(),
+            )
+            .map_err(os_err("headers"))?;
+            buf.truncate(bytes as usize / 2);
+            String::from_utf16(&buf).map(Some).map_err(|_| NetError::BadRedirect)
+        }
     }
 }
 
@@ -667,8 +702,10 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn timeouts_never_become_infinite() {
+        use super::winhttp::ms;
         let s = Duration::from_secs;
         assert_eq!(ms(s(30), s(300)), 30_000);
         assert_eq!(ms(s(30), Duration::from_millis(1500)), 1500);

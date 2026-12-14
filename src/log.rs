@@ -240,6 +240,7 @@ fn below_root(value: Option<String>) -> Option<String> {
 }
 
 /// The short (8.3) form of an existing path, as Windows gives it.
+#[cfg(windows)]
 fn short_path(long: &str) -> Option<String> {
     use windows::Win32::Storage::FileSystem::GetShortPathNameW;
     use windows::core::HSTRING;
@@ -252,6 +253,12 @@ fn short_path(long: &str) -> Option<String> {
     // 0 is a failure; a length at or above the buffer's means it was too
     // small (the needed size, with its NUL).
     (n > 0 && n < buf.len()).then(|| String::from_utf16_lossy(&buf[..n]))
+}
+
+/// Other systems have no short form of a path.
+#[cfg(not(windows))]
+fn short_path(_: &str) -> Option<String> {
+    None
 }
 
 /// `line` with every address replaced by `<url>` and each of `folders`
@@ -721,6 +728,7 @@ mod tests {
         assert!(known_folders(None, Some("C:\\".into()), |_| None).is_empty());
     }
 
+    #[cfg(windows)]
     #[test]
     fn short_paths_come_from_windows() {
         let temp = std::env::temp_dir();

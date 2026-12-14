@@ -1,6 +1,7 @@
 # Lint, unit tests and the release build of Taser and Setup, on Windows for
 # every push and pull request; the built taser-setup.exe is kept as a
-# workflow artifact for a week. The in-app self-test is not here: it has a
+# workflow artifact for a week. Taser's lint and unit tests on macOS too,
+# in a job that does not block yet (the `macos` job below). The in-app self-test is not here: it has a
 # workflow of its own, selftest.yml (docs/development.md "The self-test on a
 # hosted runner").
 name: CI
@@ -135,3 +136,29 @@ jobs:
       - name: Check (rust-version, selftest)
         shell: bash
         run: cargo check --workspace --all-targets --locked --features selftest
+
+  # Taser compiles on macOS, on the stand-ins in src/native that do nothing
+  # yet, but does not run there (docs/macos-design.md). This job keeps the
+  # shared code building for it: clippy and the unit tests of Taser alone
+  # (Setup and the self-test are Windows-only). It does not block a pull
+  # request yet: a failure here shows, but the workflow still passes.
+  macos:
+    runs-on: macos-latest
+    continue-on-error: true
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          pinned=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustc --version
+          rustc --version | grep -q "^rustc $pinned " || { echo "rustc is not the $pinned that rust-toolchain.toml pins"; exit 1; }
+      - name: Clippy
+        run: cargo clippy -p taser --all-targets --locked
+      - name: Tests
+        run: cargo test -p taser --locked

@@ -1,5 +1,9 @@
 // No console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// On other systems the stand-ins in `src/native` do nothing yet
+// (docs/macos-design.md), so much of the shared code is never reached there.
+// Windows, where all of it runs, keeps both lints.
+#![cfg_attr(not(windows), allow(dead_code, unused_imports))]
 
 // First: its `log!` macro is used by every module below.
 #[macro_use]

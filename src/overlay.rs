@@ -329,7 +329,7 @@ fn ensure_view(app: &mut App) -> bool {
     #[cfg(windows)]
     let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &app.environment, &proxy, id, one, bg);
     #[cfg(not(windows))]
-    let built = ui::build_overlay(&app.win().window, &mut app.context, &proxy, id, one, bg);
+    let built = ui::build_overlay(&app.wins.current().window, &mut app.context, &proxy, id, one, bg);
     let view = match built {
         Ok(v) => v,
         Err(e) => {

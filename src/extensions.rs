@@ -1048,6 +1048,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
     fn key_gives_the_chrome_id() {
         // The self-test extension's key (test-assets/selftest-ext).
         let key = include_str!("../test-assets/selftest-ext/manifest.json");
@@ -1069,6 +1070,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn a_bad_entry_loses_only_itself() {
         let dir = temp_dir("ext-lenient");
         let good = r"C:\\x\\extensions\\mmbkafeccnpmgicaldnppdljpaogpjdm\\1.0";
@@ -1099,6 +1101,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn an_unreadable_file_falls_back_to_the_backup() {
         let dir = temp_dir("ext-bak");
         let mut store = Store::<ExtFile>::new(&dir);
@@ -1174,6 +1177,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn a_folder_left_by_a_removal_is_deleted_at_the_next_start() {
         let dir = temp_dir("ext-retry");
         let root = dir.join(DIR);
@@ -1338,6 +1342,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn only_folders_under_the_root_are_owned() {
         let root = Path::new(r"C:\data\extensions");
         let mine = root.join(ID);
@@ -1355,6 +1360,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "needs CNG: no SHA-256 or test keys on other systems yet (#86)")]
     fn manifest_reading() {
         let dir = temp_dir("ext-manifest");
         assert!(read_manifest(&dir).is_err(), "missing");
@@ -1390,6 +1396,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn valid_dirs() {
         assert!(valid_dir(r"C:\a\b") && valid_dir(r"\\server\share\x"));
         assert!(!valid_dir("") && !valid_dir(r"a\b") && !valid_dir(r"C:\a\..\b") && !valid_dir("C:\\a\u{1}"));

@@ -114,8 +114,14 @@ that `taser-setup.exe` for a week as the run's `taser-setup-<commit>`
 artifact. A second job, `msrv`, runs
 `cargo check --workspace --all-targets --locked` (also with
 `--features selftest`) with the `rust-version` in `Cargo.toml`, so code or a
-dependency update that needs a newer Rust fails there. The in-app self-test
-runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
+dependency update that needs a newer Rust fails there. A third job,
+`macos`, runs `cargo clippy -p taser --all-targets --locked` and
+`cargo test -p taser --locked` on `macos-latest`, with `-D warnings`. Taser
+compiles there on the stand-ins in `src/native/`, which do nothing yet, and
+does not run (`docs/macos-design.md`); Setup and the self-test stay
+Windows-only. That job does not block a pull request yet
+(`continue-on-error`): its failure shows, but the workflow passes. The
+in-app self-test runs in a workflow of its own, `selftest.yml` ("The self-test on a hosted
 runner" below).
 
 Every `unsafe` block in `src/native/` has a `// SAFETY:` comment saying
@@ -973,7 +979,7 @@ language is a table, a `Language` variant and its cases in
 | `CONTRIBUTING.md` | how to build, check and send a change |
 | `ROADMAP.md` | what is planned next, as outcomes |
 | `rust-toolchain.toml` | the exact Rust release CI and releases build with, its components and target; `rust-version` in `Cargo.toml` is the oldest one the `msrv` job still builds with |
-| `.github/workflows/` | `ci.yml` lint and tests on Windows, and the `msrv` build with the oldest Rust; `release.yml` a draft release for a `v*` tag |
+| `.github/workflows/` | `ci.yml` lint and tests on Windows, the `msrv` build with the oldest Rust, and Taser's lint and tests on macOS; `release.yml` a draft release for a `v*` tag |
 | `.github/dependabot.yml` | weekly, grouped update pull requests for Cargo (the WebView stack apart) and GitHub Actions, a week after each release (security updates at once) |
 | `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/` | pull request and issue forms |
 | `.github/CODEOWNERS`, `.github/rulesets/` | who reviews pull requests; the branch and tag rules to import in the repository settings |
