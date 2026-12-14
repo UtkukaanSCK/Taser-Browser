@@ -54,6 +54,8 @@ pub enum UserEvent {
     HistoryLoaded,
     /// The bookmarks file has been read in the background (see `bookmarks`).
     BookmarksLoaded,
+    /// The site icons file has been read in the background (see `siteicons`).
+    IconsLoaded,
     /// WebView2's download flyout state changed (see `downloads`). The
     /// counts are the profile's, shown in every window.
     Download(crate::downloads::Event),
@@ -112,6 +114,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::ExtTimeout(_)
         | UserEvent::HistoryLoaded
         | UserEvent::BookmarksLoaded
+        | UserEvent::IconsLoaded
         | UserEvent::Download(_)
         | UserEvent::UpdateTimer
         | UserEvent::Update(_) => Route::Profile,
@@ -132,8 +135,13 @@ pub enum PageEvent {
     /// The page called `window.close()` (and WebView2 allowed it).
     CloseRequested,
     /// The page's icon as a checked PNG `data:` URL (see `native::png_data_url`);
-    /// None while a new document has none yet.
-    Favicon(Option<String>),
+    /// None while a new document has none yet. `site` is the site (see
+    /// `history::site_of`) of the page WebView2 gave the icon for: the key the
+    /// icon is kept under for the new tab page (see `siteicons`). Empty with no icon.
+    Favicon {
+        icon: Option<String>,
+        site: String,
+    },
     Audio {
         playing: bool,
         muted: bool,
@@ -216,6 +224,8 @@ pub struct App {
     pub history: crate::history::History,
     /// bookmarks.json (see `bookmarks`).
     pub bookmarks: crate::bookmarks::Bookmarks,
+    /// site-icons.json: the icons of the new tab page's tiles (see `siteicons`).
+    pub icons: crate::siteicons::SiteIcons,
     /// settings.json (see `settings`).
     pub settings: crate::settings::State,
     /// Downloads of this session (see `downloads`).
@@ -326,6 +336,7 @@ impl App {
             persist: Default::default(),
             history: Default::default(),
             bookmarks: Default::default(),
+            icons: Default::default(),
             settings: Default::default(),
             downloads: Default::default(),
             policy: Default::default(),
@@ -1000,6 +1011,15 @@ impl App {
         }
     }
 
+    /// Deletes all history: the visits, and the site icons the new tab page
+    /// kept with them (one entry's deletion leaves its icon). The file work is
+    /// queued behind each one's load, as `History::clear` and
+    /// `SiteIcons::clear` have it.
+    pub fn clear_history(&mut self) {
+        self.history.clear();
+        self.icons.clear();
+    }
+
     /// End of an event-loop pass. A tab switch has already put the new view
     /// on screen; the slower follow-up work happens here, in order of
     /// visibility: push state to the UI, move keyboard focus, then hide the
@@ -1015,16 +1035,18 @@ impl App {
         self.wins.select(keep);
         crate::session::save_if_due(self);
         self.history.flush_if_due(std::time::Instant::now());
+        self.icons.flush_if_due(std::time::Instant::now());
         crate::downloads::tick(self);
         // However the load got merged (`HistoryLoaded`, or a flush that
         // polled first), a list or suggestions shown meanwhile lacked the file.
         let history_merged = self.history.take_merged();
         let bookmarks_merged = self.bookmarks.poll();
+        let icons_merged = self.icons.take_redraw();
         if history_merged {
             self.each_window(crate::overlay::refresh);
         }
         // The new tab pages shown meanwhile lacked them too.
-        if history_merged || bookmarks_merged {
+        if history_merged || bookmarks_merged || icons_merged {
             crate::newtab::refresh(self);
         }
         // (The star the same way: `bookmarks::sync_star` takes the file.)
@@ -1154,7 +1176,7 @@ impl App {
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
-            UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded => {}
+            UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
             UserEvent::Extension(ev) => {
                 crate::extensions::on_event(self, ev);
@@ -1218,6 +1240,12 @@ impl App {
                     let _ = proxy.send_event(UserEvent::HistoryLoaded);
                 });
                 self.history.preload();
+                // The icons of the new tab page's tiles, the same way.
+                let proxy = self.proxy.clone();
+                self.icons.on_loaded(move || {
+                    let _ = proxy.send_event(UserEvent::IconsLoaded);
+                });
+                self.icons.preload();
                 // The bookmarks too (for the star; a few ms, but off this thread).
                 let proxy = self.proxy.clone();
                 self.bookmarks.preload(move || {
@@ -1355,7 +1383,12 @@ impl App {
             return;
         }
         match ev {
-            PageEvent::Favicon(icon) => {
+            PageEvent::Favicon { icon, site } => {
+                // Kept for the new tab page, except from a private window.
+                if let Some(icon) = &icon {
+                    let private = self.win().private;
+                    self.icons.record(private, &site, icon);
+                }
                 if self.win_mut().tabs.set_favicon(id, icon) {
                     self.win_mut().dirty = true;
                 }
@@ -1422,7 +1455,7 @@ impl App {
         let Some(tab) = self.wins.current_mut().tabs.get_mut(id) else { return };
         match ev {
             PageEvent::CloseRequested
-            | PageEvent::Favicon(_)
+            | PageEvent::Favicon { .. }
             | PageEvent::Zoom(_)
             | PageEvent::Fullscreen(_)
             | PageEvent::Navigating { .. }

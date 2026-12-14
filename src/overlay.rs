@@ -869,7 +869,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         }
         OverlayCmd::DeleteAll => {
             if app.win().overlay.mode == Mode::History {
-                app.history.clear();
+                app.clear_history();
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
@@ -932,7 +932,7 @@ pub fn refresh(app: &mut App) {
 /// and DOM storage plus the disk cache, not the extensions' own storage
 /// (see `native::clear_browsing_data`).
 pub fn clear_data(app: &mut App) {
-    app.history.clear();
+    app.clear_history();
     app.closed.clear();
     let proxy = app.proxy().clone();
     let win = app.win_id();

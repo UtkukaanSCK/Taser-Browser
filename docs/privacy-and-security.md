@@ -176,7 +176,8 @@ What it does and does not do, so the name is not taken for more:
   finds the cookie gone. Taser asks WebView2
   for that mode and reads back that it got it before a private tab loads
   anything; on a runtime that cannot give it, the tab is not made.
-- Taser's own files hold nothing of it: no `history.jsonl` record, no entry in
+- Taser's own files hold nothing of it: no `history.jsonl` record, no site icon in
+  `site-icons.json`, no entry in
   `session.json` or `window.json`, and a closed private tab is not remembered
   for Ctrl+Shift+T, which does nothing in a private window (the list is the
   normal windows'). "Clear browsing data" is not offered there either: it

@@ -364,6 +364,23 @@ impl Persist {
         (Self { session: Some(session), window: Some(window), ..Self::default() }, tabs.value, place)
     }
 
+    /// Replaces `session.json` with an empty session now, on this thread, and
+    /// deletes its `.bak` and other copies: the store keeps the previous
+    /// run's file as `.bak`, whose tabs are what "clear history and open tabs"
+    /// must not leave on disk. False if it could not be written.
+    pub fn wipe_session(&mut self) -> bool {
+        match &mut self.session {
+            Some(s) => match s.wipe_with(&Session::default()) {
+                Ok(()) => true,
+                Err(e) => {
+                    log!("cannot empty {}: {e}", Session::NAME);
+                    false
+                }
+            },
+            None => true,
+        }
+    }
+
     /// Something worth saving changed: save within `SAVE_DELAY`.
     pub fn changed(&mut self) {
         if self.due.is_none() {
@@ -633,6 +650,31 @@ mod tests {
         let mut only_blank = Tabs::new();
         only_blank.add("about:blank", Placement::End);
         assert_eq!(Session::capture(&only_blank), Session::default());
+    }
+
+    #[test]
+    fn wiping_the_session_leaves_no_old_tabs_in_a_backup() {
+        let dir = crate::store::tests::temp_dir("session-wipe");
+        let old = Session { tabs: vec![tab("https://old.example/")], ..Default::default() };
+        Store::<Session>::new(&dir).save_now(&old).unwrap();
+        // A later run: its first save keeps the old file as `.bak`.
+        let (mut persist, saved, _) = Persist::open(Some(&dir));
+        assert_eq!(saved, old);
+        persist
+            .session
+            .as_mut()
+            .unwrap()
+            .save_now(&Session { tabs: vec![tab("https://new.example/")], ..Default::default() })
+            .unwrap();
+        let bak = dir.join("session.json.bak");
+        assert!(std::fs::read_to_string(&bak).unwrap().contains("old.example"));
+        std::fs::write(dir.join("session.json.corrupt"), "old.example").unwrap();
+        assert!(persist.wipe_session());
+        let text = std::fs::read_to_string(dir.join("session.json")).unwrap();
+        assert!(!text.contains("example"), "{text}");
+        assert!(!bak.exists() && !dir.join("session.json.corrupt").exists());
+        assert!(Persist::default().wipe_session(), "without a folder there is nothing to wipe");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
