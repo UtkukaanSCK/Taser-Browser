@@ -9,7 +9,7 @@ it. It needs no administrator rights: Taser goes to
 | Setup | Carries | For |
 | --- | --- | --- |
 | `taser-setup.exe` | the x64 `taser.exe` | Intel and AMD PCs ("x64-based processor" under Settings > System > About > "System type") |
-| `taser-setup-arm64.exe` | the ARM64 `taser.exe`, built natively on GitHub's ARM64 runner | Windows on ARM PCs ("ARM-based processor"); in releases after 0.4.0 |
+| `taser-setup-arm64.exe` | the ARM64 `taser.exe`, built natively on GitHub's ARM64 runner | Windows on ARM PCs ("ARM-based processor"); from 0.5.0 on |
 
 An ARM PC also runs the x64 build, under Windows' emulation. The ARM64
 build has passed the self-test in CI but has not been
