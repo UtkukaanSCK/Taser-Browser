@@ -454,11 +454,17 @@ address, not a search) or, with none, to the new tab page. "On startup: Open the
 
 A new tab is shown before its page is written in. Until then its webview shows
 the page's own background (#f6f7f8 light, #212428 dark), not WebView2's white,
-so a new tab does not flash white in the dark theme. Once the page is in, the
-tab goes back to white underneath: a site that sets no background of its own
-is drawn on white, as in any browser. Known limit: in the dark theme the blank
-document itself is drawn for a frame or two in Chromium's own dark grey
-(#121212) before the page goes in; it is not hidden.
+so a new tab does not flash white in the dark theme. This is for a tab opened
+as a new tab page (Ctrl+T, the strip's +, a new window's first tab, a blank
+tab of the last session when it is first shown). Once the page is in, the tab
+goes back to white underneath, and at once if an address is typed or loaded
+before that: a site that sets no background of its own is drawn on white, as
+in any browser. Known limits: in the dark theme the blank document itself is
+drawn for a frame or two in Chromium's own dark grey (#121212) before the page
+goes in; it is not hidden. A tab that already has a page and goes back to the
+new tab page (the home button with no home address), or a new tab page
+reloaded with F5, is drawn on white until the page is in again, so it can
+still flash white; so can Back to a blank page, which gets no new tab page.
 
 Tracker blocking is WebView2's tracking prevention for the content
 profile (the tabs and their extensions, not the UI's own profile): Basic (known harmful trackers only), Balanced (the default, also trackers from

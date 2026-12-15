@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1018;
+const EXPECTED_CHECKS: u32 = 1020;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 501;
@@ -83,7 +83,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 128 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 130 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
@@ -9719,6 +9719,44 @@ fn run(app: &mut App, n: u32) {
                 made == Some(page),
                 format!("{made:?}, the page's {page:?}"),
             );
+            // A new tab that leaves its blank page before that page is in
+            // (its load has not even completed: this is the same step) gets
+            // white back at once, so a site with no background of its own is
+            // never drawn on the dark colour. Two more new tabs, closed again,
+            // so the one above is still the only new one for step 320.
+            let ctrl_t = app.win().tabs.active();
+            let white = Some((255, 255, 255, 255));
+            let background = |app: &App, id: Option<TabId>| {
+                id.and_then(|id| app.view(id)).and_then(crate::native::default_background)
+            };
+            // An address that commits (as a link or a script would make it).
+            let other = app.open_tab(crate::url::BLANK, crate::tabs::Placement::End, false).ok();
+            let before = background(app, other);
+            if let Some(id) = other {
+                app.handle(UserEvent::Page(id, crate::app::PageEvent::Url("https://example.com/".into())));
+            }
+            let after = background(app, other);
+            check(
+                "new-tab-left-for-an-address-gets-white-back-at-once",
+                before == Some(page) && after == white,
+                format!("{before:?} -> {after:?}"),
+            );
+            // An address typed into the address bar.
+            let typed = app.open_tab(crate::url::BLANK, crate::tabs::Placement::End, true).ok();
+            let before = background(app, typed);
+            app.navigate("https://example.com/");
+            let after = background(app, typed);
+            check(
+                "new-tab-given-a-typed-address-gets-white-back-at-once",
+                before == Some(page) && after == white && app.win().tabs.active() == typed,
+                format!("{before:?} -> {after:?}"),
+            );
+            for id in [other, typed].into_iter().flatten() {
+                app.close_tab(id, false);
+            }
+            if let Some(id) = ctrl_t {
+                app.activate(id);
+            }
         }
         320 => {
             check(

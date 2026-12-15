@@ -1753,8 +1753,6 @@ mod tests {
         let dark = js.find("@media (prefers-color-scheme: dark)").expect("the page has a dark scheme");
         assert!(js[..dark].contains(&page(blank_background(Theme::Light))), "light: {js}");
         assert!(js[dark..].contains(&page(blank_background(Theme::Dark))), "dark: {js}");
-        // And every other page is drawn on WebView2's own white.
-        assert_eq!(PAGE_BACKGROUND, (0xff, 0xff, 0xff, 0xff));
     }
 
     #[test]
