@@ -10,7 +10,8 @@
 //! `settings-download-folder-reaches-webview2`,
 //! `private-webview-is-in-the-private-profile`,
 //! `appearance-dark-sets-both-profiles`, `find-api-starts`,
-//! `print-preview-opens`.
+//! `print-preview-opens`, `new-tab-starts-on-the-new-tab-page-colour`,
+//! `new-tab-gives-white-back-once-its-page-is-in`.
 
 use wry::WebView;
 
@@ -142,6 +143,18 @@ mod imp {
         }
     }
 
+    /// What `view` shows where its page draws nothing (before the first
+    /// paint, or a page with no background), as WebView2 reports it.
+    #[cfg(feature = "selftest")]
+    pub fn default_background(view: &WebView) -> Option<(u8, u8, u8, u8)> {
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
+        unsafe {
+            let mut c = COREWEBVIEW2_COLOR::default();
+            view.controller().cast::<ICoreWebView2Controller2>().ok()?.DefaultBackgroundColor(&mut c).ok()?;
+            Some((c.R, c.G, c.B, c.A))
+        }
+    }
+
     /// Opens WebView2's find bar on `view` (what Ctrl+F does in a page).
     pub fn find(view: &WebView) -> bool {
         // SAFETY: UI thread, owned interfaces and handlers (module docs); the
@@ -217,6 +230,10 @@ mod imp {
         false
     }
     pub fn color_scheme(_: &WebView) -> Option<i32> {
+        None
+    }
+    #[cfg(feature = "selftest")]
+    pub fn default_background(_: &WebView) -> Option<(u8, u8, u8, u8)> {
         None
     }
     pub fn find(_: &WebView) -> bool {
