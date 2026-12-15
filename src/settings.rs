@@ -286,6 +286,13 @@ pub struct Settings {
     /// The daily check for a new version (`update`).
     #[serde(rename = "updates", deserialize_with = "lenient_on")]
     pub update_check: bool,
+    /// Whether the first start installs uBlock Origin Lite (read by
+    /// `src/firstrun.rs`).
+    /// Setup writes it from its privacy page; a file without it (no Setup,
+    /// or one from before Setup asked) reads as on. No settings page
+    /// switch: the extension is removed from the Extensions page.
+    #[serde(deserialize_with = "lenient_on")]
+    pub first_run_ublock: bool,
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -326,6 +333,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             language: LanguageChoice::default(),
             update_check: true,
+            first_run_ublock: true,
         }
     }
 }
@@ -1183,6 +1191,7 @@ mod tests {
         assert_eq!(s.appearance, Appearance::System);
         assert_eq!(s.language, LanguageChoice::System, "Windows' own language until one is picked");
         assert!(s.update_check, "the daily update check is on");
+        assert!(s.first_run_ublock, "uBlock Origin Lite on first start, unless Setup was told not to");
         // Clearing at quit is off, with every kind chosen for when it is on.
         assert!(!s.exit_clear);
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (true, true, true));
@@ -1194,11 +1203,13 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false}"#,
+            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false}"#,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(!s.update_check);
         assert!(serde_json::to_string(&s).unwrap().contains(r#""updates":false"#), "saved under its file name");
+        assert!(!s.first_run_ublock);
+        assert!(serde_json::to_string(&s).unwrap().contains(r#""first_run_ublock":false"#), "kept when Taser saves");
         assert_eq!(s.appearance, Appearance::Dark);
         assert_eq!(s.language, LanguageChoice::Turkish);
         assert!(serde_json::to_string(&s).unwrap().contains(r#""language":"tr""#), "saved by its id");
@@ -1215,7 +1226,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off"}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -1229,6 +1240,12 @@ mod tests {
             assert!(s.update_check && s.engine == Engine::Bing, "{bad}: only a boolean turns the check off");
         }
         assert!(read(r#"{"update_check":false}"#).update_check, "only the file's own name counts");
+        for bad in ["0", r#""false""#, r#""off""#, "null", "[]", "{}", "[false]"] {
+            let s = read(&format!(r#"{{"first_run_ublock":{bad},"engine":"bing"}}"#));
+            assert!(s.first_run_ublock && s.engine == Engine::Bing, "{bad}: only a boolean says no to uBlock");
+        }
+        assert!(read(r#"{"v":1,"engine":"bing"}"#).first_run_ublock, "a file from before Setup asked installs it");
+        assert!(!read(r#"{"first_run_ublock":false}"#).first_run_ublock);
         let s = read(r#"{"engine":"google","startup":[],"autofill":false,"download_dir":{"a":1}}"#);
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Google, Startup::Last, false));
         assert_eq!(s.download_dir, "");

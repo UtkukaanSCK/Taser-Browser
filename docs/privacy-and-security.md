@@ -23,6 +23,15 @@ Under "Browsing data", "Clear browsing data on exit" (off by
 default) clears history, cookies and site data, and the cache at each quit,
 or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
+Setup's privacy page asks whether Taser should install uBlock Origin Lite
+(an ad and tracker blocker) from the Chrome Web Store on its first start,
+ticked by default, and links to this section. Cleared, Taser does not
+download it (`first_run_ublock` in `settings.json`; see
+[extensions.md](extensions.md)). A profile with no answer in its
+`settings.json`, such as one Setup never wrote, installs it, as Taser did
+before Setup asked. Once installed it is removed on the Extensions page like
+any other extension, and Taser does not install it again.
+
 Apart from the Chrome Web Store requests for extensions (see
 [extensions.md](extensions.md)), Taser's own requests are for its
 updates: a daily check and, only when you press "Update", that check once

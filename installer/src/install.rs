@@ -64,6 +64,16 @@ pub enum Note {
     SettingsFailed(String),
     /// A shortcut could not be made or removed: the system's message.
     Shortcut(String),
+    /// The cleared uBlock Origin Lite box was not saved with the rest
+    /// (after `SettingsKept` or `SettingsFailed`), so Taser's first start
+    /// may still install it.
+    UblockKept,
+}
+
+/// The notes for a settings.json that did not take the answers: `note`, and
+/// `Note::UblockKept` when the user had said no to uBlock Origin Lite.
+fn unsaved(c: &Choices, note: Note) -> impl Iterator<Item = Note> {
+    std::iter::once(note).chain((!c.ublock).then_some(Note::UblockKept))
 }
 
 pub fn uninstall_key() -> String {
@@ -165,11 +175,11 @@ pub fn install(paths: &Paths, c: &Choices, mut progress: impl FnMut(usize)) -> R
             Ok(None) => {}
             Ok(Some(why)) => {
                 eprintln!("taser-setup: settings.json left as it is ({why})");
-                notes.push(Note::SettingsKept(why));
+                notes.extend(unsaved(c, Note::SettingsKept(why)));
             }
             Err(e) => {
                 eprintln!("taser-setup: settings.json not saved: {e}");
-                notes.push(Note::SettingsFailed(format!("{}: {e}", path.display())));
+                notes.extend(unsaved(c, Note::SettingsFailed(format!("{}: {e}", path.display()))));
             }
         }
     }
@@ -399,6 +409,17 @@ fn is_profile_folder(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_no_to_ublock_gets_its_own_note() {
+        let no = Choices { ublock: false, ..Choices::default() };
+        let kept = Note::SettingsKept("newer");
+        assert_eq!(unsaved(&no, kept.clone()).collect::<Vec<_>>(), [kept.clone(), Note::UblockKept]);
+        let failed = Note::SettingsFailed("C:\\x: denied".into());
+        assert_eq!(unsaved(&no, failed.clone()).collect::<Vec<_>>(), [failed, Note::UblockKept]);
+        assert_eq!(unsaved(&Choices::default(), kept.clone()).collect::<Vec<_>>(), [kept], "ticked: nothing was lost");
+        assert_eq!(serde_json::to_value(Note::UblockKept).unwrap(), serde_json::json!({"code": "ublock-kept"}));
+    }
 
     #[test]
     fn payload_is_tasers_exe_or_nothing() {

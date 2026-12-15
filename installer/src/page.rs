@@ -2,7 +2,8 @@
 //! (no windows, no files), so every step of the flow is tested here.
 //!
 //! Pages: Welcome → Engine → Look (on startup, appearance) → Privacy
-//! (tracker blocking) → Shortcuts (desktop, Start menu, default-browser
+//! (tracker blocking, uBlock Origin Lite on first start, a link to the
+//! privacy section of the docs) → Shortcuts (desktop, Start menu, default-browser
 //! listing) → Installing → Done or Failed. Back goes one page back; nothing
 //! is written before Install.
 
@@ -39,10 +40,13 @@ pub enum Cmd {
     Finish,
     /// Open Windows' Default apps page at Taser (on Done).
     DefaultApps,
+    /// Open the privacy section of Taser's docs in the browser (on Privacy).
+    PrivacyDoc,
     Engine(&'static str),
     Startup(&'static str),
     Appearance(&'static str),
     Tracking(&'static str),
+    Ublock(bool),
     Desktop(bool),
     StartMenu(bool),
     Register(bool),
@@ -74,10 +78,12 @@ impl Cmd {
             ("install", None) => Cmd::Install,
             ("finish", None) => Cmd::Finish,
             ("default-apps", None) => Cmd::DefaultApps,
+            ("privacy-doc", None) => Cmd::PrivacyDoc,
             ("engine", Some(a)) => Cmd::Engine(choices::pick(&ENGINES, a)?),
             ("startup", Some(a)) => Cmd::Startup(choices::pick(&STARTUPS, a)?),
             ("appearance", Some(a)) => Cmd::Appearance(choices::pick(&APPEARANCES, a)?),
             ("tracking", Some(a)) => Cmd::Tracking(choices::pick(&TRACKINGS, a)?),
+            ("ublock", a) => Cmd::Ublock(flag(a)?),
             ("desktop", a) => Cmd::Desktop(flag(a)?),
             ("start-menu", a) => Cmd::StartMenu(flag(a)?),
             ("register", a) => Cmd::Register(flag(a)?),
@@ -103,6 +109,8 @@ pub enum Effect {
         launch: bool,
     },
     OpenDefaultApps,
+    /// Open `wizard::PRIVACY_DOC` in the default browser.
+    OpenPrivacyDoc,
 }
 
 #[derive(Debug, Clone)]
@@ -192,11 +200,13 @@ impl Wizard {
             Cmd::DefaultApps if self.page == Page::Done && self.choices.register => {
                 return Effect::OpenDefaultApps;
             }
+            Cmd::PrivacyDoc if self.page == Page::Privacy => return Effect::OpenPrivacyDoc,
             Cmd::Launch(on) if self.page == Page::Done => self.launch = on,
             Cmd::Engine(v) if self.page == Page::Engine => self.choices.engine = v,
             Cmd::Startup(v) if self.page == Page::Look => self.choices.startup = v,
             Cmd::Appearance(v) if self.page == Page::Look => self.choices.appearance = v,
             Cmd::Tracking(v) if self.page == Page::Privacy => self.choices.tracking = v,
+            Cmd::Ublock(on) if self.page == Page::Privacy => self.choices.ublock = on,
             Cmd::Desktop(on) if self.page == Page::Shortcuts => self.choices.desktop = on,
             Cmd::StartMenu(on) if self.page == Page::Shortcuts => self.choices.start_menu = on,
             Cmd::Register(on) if self.page == Page::Shortcuts => self.choices.register = on,
@@ -256,6 +266,9 @@ mod tests {
         assert_eq!(Cmd::parse("register:0"), Some(Cmd::Register(false)));
         assert_eq!(Cmd::parse("launch:0"), Some(Cmd::Launch(false)));
         assert_eq!(Cmd::parse("default-apps"), Some(Cmd::DefaultApps));
+        assert_eq!(Cmd::parse("ublock:0"), Some(Cmd::Ublock(false)));
+        assert_eq!(Cmd::parse("ublock:1"), Some(Cmd::Ublock(true)));
+        assert_eq!(Cmd::parse("privacy-doc"), Some(Cmd::PrivacyDoc));
         for junk in [
             "",
             "engine",
@@ -266,6 +279,12 @@ mod tests {
             "desktop",
             "desktop:2",
             "desktop:true",
+            "ublock",
+            "ublock:",
+            "ublock:no",
+            "ublock:01",
+            "privacy-doc:1",
+            "privacy-doc:https://example.com/",
             "next:1",
             "install:now",
             "unknown",
@@ -301,7 +320,9 @@ mod tests {
         w.apply(Cmd::Appearance("dark"));
         w.apply(Cmd::Next);
         w.apply(Cmd::Tracking("strict"));
+        assert_eq!(w.apply(Cmd::Ublock(false)), Effect::Redraw);
         w.apply(Cmd::Next);
+        assert_eq!(w.apply(Cmd::Ublock(true)), Effect::None, "only on the privacy page");
         w.apply(Cmd::Desktop(false));
         w.apply(Cmd::Register(false));
         let want = Choices {
@@ -309,6 +330,7 @@ mod tests {
             startup: "blank",
             appearance: "dark",
             tracking: "strict",
+            ublock: false,
             desktop: false,
             start_menu: true,
             register: false,
@@ -363,6 +385,19 @@ mod tests {
     }
 
     #[test]
+    fn the_privacy_link_opens_from_the_privacy_page_only() {
+        let mut w = wizard();
+        assert_eq!(w.apply(Cmd::PrivacyDoc), Effect::None);
+        while w.page != Page::Privacy {
+            w.apply(Cmd::Next);
+        }
+        assert_eq!(w.apply(Cmd::PrivacyDoc), Effect::OpenPrivacyDoc);
+        assert_eq!(w.page, Page::Privacy, "the wizard stays where it is");
+        w.apply(Cmd::Install);
+        assert_eq!(w.apply(Cmd::PrivacyDoc), Effect::None, "not while installing");
+    }
+
+    #[test]
     fn cancel_closes_before_installing() {
         let mut w = wizard();
         assert_eq!(w.apply(Cmd::Cancel), Effect::Close);
@@ -377,6 +412,7 @@ mod tests {
         assert_eq!((v["page"].as_str(), v["step"].as_u64(), v["steps"].as_u64()), (Some("welcome"), Some(1), Some(5)));
         assert_eq!(v["choices"]["engine"], "duckduckgo");
         assert_eq!(v["choices"]["start_menu"], true);
+        assert_eq!(v["choices"]["ublock"], true);
         assert!(v["failure"].is_null());
         w.apply(Cmd::Install);
         w.finished(Err(Failure::Files("C:\\x: denied".into())));

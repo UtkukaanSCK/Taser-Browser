@@ -99,6 +99,11 @@ fn data_dir() -> PathBuf {
 /// fetches it: it is opened in the browser only when the user says Yes.
 const RUNTIME_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
+/// The privacy section of Taser's docs, linked from the Privacy page and
+/// opened in the browser.
+pub const PRIVACY_DOC: &str =
+    "https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/privacy-and-security.md#privacy";
+
 /// What the WebView2 Runtime version check said.
 #[derive(Debug, PartialEq)]
 enum Runtime {
@@ -229,6 +234,12 @@ pub fn run(paths: Paths) -> i32 {
                 Effect::OpenDefaultApps => {
                     if !cfg!(feature = "selftest") && !system::open(DEFAULT_APPS) {
                         log!("could not open {DEFAULT_APPS}");
+                    }
+                }
+                Effect::OpenPrivacyDoc => {
+                    if !cfg!(feature = "selftest") && !system::open(PRIVACY_DOC) {
+                        log!("could not open {PRIVACY_DOC}");
+                        system::tell_error(&i18n::tf("runtime.link-failed", &[("link", PRIVACY_DOC)]));
                     }
                 }
             },

@@ -25,9 +25,8 @@ Short answers:
   fallback if it says no.** Taser's licence, public repository, tag-built
   releases on GitHub-hosted runners and existing releases fit SignPath's
   terms. The doubtful points are its reputation (22 Setup downloads so
-  far), Taser installing uBlock Origin Lite without asking, and whether
-  SignPath's origin check accepts a tag rather than a branch. Each is
-  below.
+  far) and whether SignPath's origin check accepts a tag rather than a
+  branch. Each is below.
 - **The release workflow needs two signing rounds per release.** Setup
   embeds `taser.exe` compressed (`taser.z`), so no signing service can
   reach inside it. `taser.exe` is signed first, then Setup is built
@@ -71,8 +70,8 @@ marked as a draft. [terms]
 | MFA for "all team members" on SignPath and on GitHub | [terms] | Not known: the GitHub API did not return the account's 2FA state to this session. | Both code owners (`.github/CODEOWNERS`: @UtkukaanSCK, @JosephDoUrden) turn on 2FA, and MFA on SignPath once accounts exist. |
 | Roles: authors, reviewers (every outside change reviewed), approvers (each signing request) | [terms] | `protect-master.json` requires a pull request with one code-owner approval; `protect-release-tags.json` guards tags. | Name the approver(s) in SignPath and in the code signing policy. |
 | A "Code signing policy" on the home page, with "Free code signing provided by SignPath.io, certificate by SignPath Foundation", the team roles and members | [terms] | None. | The README section drafted below, added only once SignPath accepts. |
-| A privacy policy link, or the standard sentence that the program sends nothing unless asked | [terms] | `docs/privacy-and-security.md` "Privacy" describes the daily update check, the update download and the Chrome Web Store requests. The standard sentence would not be true: the daily check and the first-run uBlock Origin Lite install happen without being asked. | Link the privacy section, not the sentence. |
-| Software that sends user data must describe it, show the policy during installation, and let users turn it off | [terms] | Taser sends no user data. Its own requests go to fixed hosts with no cookie or profile data. The update check has a switch. uBlock Origin Lite installs by itself on the first start (`docs/extensions.md`), with no switch before it happens. Setup does not show the privacy section. | Decide before applying whether to link the privacy section from Setup's last page, and whether the first-run install needs a switch. Either may be asked. |
+| A privacy policy link, or the standard sentence that the program sends nothing unless asked | [terms] | `docs/privacy-and-security.md` "Privacy" describes the daily update check, the update download and the Chrome Web Store requests. The standard sentence would not be true: the daily check and the first-run uBlock Origin Lite install (unless Setup's box is cleared) happen without a later question. | Link the privacy section, not the sentence. Setup's privacy page links it. |
+| Software that sends user data must describe it, show the policy during installation, and let users turn it off | [terms] | Taser sends no user data. Its own requests go to fixed hosts with no cookie or profile data. The update check has a switch. The first-run uBlock Origin Lite install is a box on Setup's privacy page, ticked by default (`first_run_ublock`, `docs/extensions.md`), and that page links the privacy section. | None left in the code. A profile Setup never wrote still installs it, as before. |
 | Uninstallation offered | [terms] | Settings > Apps, or `uninstall.exe` (`docs/install.md`). | nothing |
 | No change to system configuration without warning | [terms] | Setup asks before shortcuts and other choices. | nothing |
 | "Built from source code in a verifiable way"; build scripts and CI count as source | [terms] | `release.yml` builds from a `v*` tag on GitHub-hosted runners, with provenance attestations for each Setup and `taser.exe`. | Signing steps (below). |
@@ -178,10 +177,10 @@ Microsoft says reputation builds up by download history. [az-faq]
    asks for a person's approval of each release, which
    `docs/v0.4-design.md` (c) counts as protection against a stolen
    workflow.
-2. **Before applying:** turn on 2FA for both code owners. Decide the two
-   privacy points (Setup linking the privacy section, and a switch for the
-   first-run uBlock Origin Lite install). Decide whether to ask for x64
-   only until an ARM64 Setup has been released.
+2. **Before applying:** turn on 2FA for both code owners. Decide whether
+   to ask for x64 only until an ARM64 Setup has been released. (The two
+   privacy points are done: Setup links the privacy section and asks
+   before the first-run uBlock Origin Lite install.)
 3. **If SignPath says no** (most likely for reputation), buy Certum's
    cloud certificate and sign on the owner's PC. The release workflow
    would then stop after `taser.exe` and wait for an upload; that design
@@ -370,7 +369,8 @@ from the page, so these answers are by topic, to paste where they fit.
   `THIRD-PARTY-NOTICES.txt`).
 - **Network and privacy:** Taser checks GitHub for a new release once a
   day (a switch in its settings turns this off) and installs uBlock
-  Origin Lite from the Chrome Web Store on the first start. It sends no
+  Origin Lite from the Chrome Web Store on the first start, if the user
+  leaves that box on Setup's privacy page ticked. It sends no
   cookies, credentials or profile data: `docs/privacy-and-security.md`,
   "Privacy".
 - **Team:** Utku Kaan Saçak (@UtkukaanSCK), author and approver;
@@ -388,8 +388,8 @@ The 2FA sentence is true only once both owners have turned it on.
   [docs-projects]
 - The application form's questions, and how long a decision takes. [apply]
 - Whether the Foundation counts `WebView2LoaderStatic.lib` as a system
-  library, and whether the first-run uBlock Origin Lite install is
-  acceptable without a switch.
+  library, and whether a box ticked by default in Setup is enough consent
+  for the first-run uBlock Origin Lite install.
 - The longest `wait-for-completion-timeout-in-seconds` the action allows. A
   GitHub-hosted job stops after six hours anyway.
 - Whether a SignPath Foundation or Certum signature removes SmartScreen's

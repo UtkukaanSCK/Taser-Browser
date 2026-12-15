@@ -1,10 +1,11 @@
-//! What the wizard asks, and how the answers reach Taser: four keys of its
-//! settings.json (`engine`, `startup`, `appearance`, `tracking`), with the
-//! same ids taser's src/settings.rs reads.
+//! What the wizard asks, and how the answers reach Taser: five keys of its
+//! settings.json (`engine`, `startup`, `appearance`, `tracking` and the
+//! boolean `first_run_ublock`), with the same ids taser's src/settings.rs
+//! reads.
 //!
-//! - No file yet: one is written with `"v": 1` and those four keys; every
+//! - No file yet: one is written with `"v": 1` and those five keys; every
 //!   other setting reads as its default in Taser.
-//! - A `"v": 1` file: the four keys are set, everything else is kept as it
+//! - A `"v": 1` file: the five keys are set, everything else is kept as it
 //!   is (unknown keys too), and the old file goes to `.bak` first.
 //! - A file Taser would not use as is (newer version, bad JSON, no or zero
 //!   `"v"`, over the size limit) is left alone: Taser has its own rules for
@@ -32,6 +33,9 @@ pub struct Choices {
     pub startup: &'static str,
     pub appearance: &'static str,
     pub tracking: &'static str,
+    /// Taser installs uBlock Origin Lite on its first start
+    /// (`first_run_ublock`).
+    pub ublock: bool,
     pub desktop: bool,
     pub start_menu: bool,
     /// Listed among Windows' browsers (Default apps), so it can be made the
@@ -47,6 +51,7 @@ impl Default for Choices {
             startup: "last",
             appearance: "system",
             tracking: "balanced",
+            ublock: true,
             desktop: true,
             start_menu: true,
             register: true,
@@ -68,7 +73,7 @@ impl Choices {
         Self::default().with_settings(read_settings(path).as_deref())
     }
 
-    /// Defaults, with the four settings taken from an existing settings.json
+    /// Defaults, with the five settings taken from an existing settings.json
     /// where it has a value Taser knows (an update starts from what is set).
     pub fn with_settings(mut self, settings: Option<&[u8]>) -> Self {
         let Some(obj) = settings.and_then(read_object) else { return self };
@@ -84,6 +89,10 @@ impl Choices {
         }
         if let Some(v) = get("tracking", &TRACKINGS) {
             self.tracking = v;
+        }
+        // Only a boolean, as Taser reads it.
+        if let Some(v) = obj.get("first_run_ublock").and_then(Value::as_bool) {
+            self.ublock = v;
         }
         self
     }
@@ -152,6 +161,7 @@ pub fn merge(existing: Option<&[u8]>, c: &Choices) -> Merge {
     obj.insert("startup".into(), c.startup.into());
     obj.insert("appearance".into(), c.appearance.into());
     obj.insert("tracking".into(), c.tracking.into());
+    obj.insert("first_run_ublock".into(), c.ublock.into());
     match serde_json::to_vec(&Value::Object(obj)) {
         Ok(bytes) if bytes.len() <= SETTINGS_MAX_BYTES => Merge::Write(bytes),
         _ => Merge::Keep("too large"),
@@ -170,13 +180,29 @@ mod tests {
     }
 
     #[test]
-    fn a_new_file_has_the_version_and_the_four_answers() {
+    fn a_new_file_has_the_version_and_the_five_answers() {
         let c = Choices { engine: "google", tracking: "strict", ..Choices::default() };
         let v = written(merge(None, &c));
         assert_eq!(
             v,
-            serde_json::json!({"v": 1, "engine": "google", "startup": "last", "appearance": "system", "tracking": "strict"})
+            serde_json::json!({"v": 1, "engine": "google", "startup": "last", "appearance": "system", "tracking": "strict", "first_run_ublock": true})
         );
+        let v = written(merge(None, &Choices { ublock: false, ..Choices::default() }));
+        assert_eq!(v["first_run_ublock"], false, "the box cleared");
+    }
+
+    #[test]
+    fn the_ublock_answer_replaces_whatever_the_file_held() {
+        for old in [
+            &br#"{"v":1,"first_run_ublock":true}"#[..],
+            br#"{"v":1,"first_run_ublock":"no"}"#,
+            br#"{"v":1,"first_run_ublock":[false]}"#,
+        ] {
+            let v = written(merge(Some(old), &Choices { ublock: false, ..Choices::default() }));
+            assert_eq!(v["first_run_ublock"], false, "{}", String::from_utf8_lossy(old));
+        }
+        let v = written(merge(Some(br#"{"v":1,"first_run_ublock":false}"#), &Choices::default()));
+        assert_eq!(v["first_run_ublock"], true);
     }
 
     #[test]
@@ -212,6 +238,13 @@ mod tests {
         assert_eq!(c.startup, "home", "kept, though the wizard does not offer it");
         assert_eq!(c.appearance, "system");
         assert_eq!(c.tracking, "balanced");
+        assert!(c.ublock, "no value: the default, as Taser reads it");
+        let c = Choices::default().with_settings(Some(br#"{"v":1,"first_run_ublock":false}"#));
+        assert!(!c.ublock, "an update keeps the answer given last time");
+        for bad in ["0", r#""false""#, "null", "[false]", "{}"] {
+            let c = Choices::default().with_settings(Some(format!(r#"{{"v":1,"first_run_ublock":{bad}}}"#).as_bytes()));
+            assert!(c.ublock, "{bad}: only a boolean says no");
+        }
         assert_eq!(Choices::default().with_settings(Some(b"junk")), Choices::default());
         assert_eq!(Choices::default().with_settings(None), Choices::default());
     }
@@ -271,6 +304,6 @@ mod tests {
     fn defaults_are_tasers_defaults() {
         let c = Choices::default();
         assert_eq!((c.engine, c.startup, c.appearance, c.tracking), ("duckduckgo", "last", "system", "balanced"));
-        assert!(c.desktop && c.start_menu && c.register);
+        assert!(c.ublock && c.desktop && c.start_menu && c.register);
     }
 }
