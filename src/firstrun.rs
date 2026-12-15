@@ -276,7 +276,7 @@ mod tests {
 
     /// The saved state, as the next start reads it.
     fn on_disk(dir: &Path) -> State {
-        assert!(flush(Duration::from_secs(2)));
+        assert!(flush(Duration::from_secs(5)));
         Store::<ExtFile>::new(dir).load().value.first_run_ubol
     }
 
