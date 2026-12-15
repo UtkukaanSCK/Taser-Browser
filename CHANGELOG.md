@@ -5,11 +5,13 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-14
+## [0.5.0] - 2026-12-15
 
 More than one window and a private window, a downloads page of Taser's own,
-each site's own icon on the new tab page, Taser and Setup in Turkish, and a
-Setup for Windows on ARM PCs (a beta: not yet tried on an ARM PC).
+a new tab page laid out around a search box with each site's own icon, a
+question in Setup before uBlock Origin Lite is installed, Taser and Setup in
+Turkish, and a Setup for Windows on ARM PCs (a beta: not yet tried on an ARM
+PC).
 
 ### Added
 
@@ -88,6 +90,15 @@ Setup for Windows on ARM PCs (a beta: not yet tried on an ARM PC).
 
 ### Changed
 
+- The new tab page is laid out around its search box: a "Taser" wordmark
+  above a rounded search box with a search icon, and the most visited sites
+  as round icons with one-line names below it. The "Most visited" heading is
+  read by screen readers but no longer shown; the bookmarks keep theirs.
+- The most visited sites are counted per site, not per host: a sign-in page
+  such as accounts.youtube.com no longer gets a second "YouTube" shortcut,
+  and the shortcut opens the site's own address. Sites that share a hosting
+  address (github.io, blogspot and the like), IP addresses, localhost and
+  each port stay apart.
 - Ctrl+J opens Taser's downloads page instead of WebView2's download window,
   which now opens by itself only for a program, installer or script.
 - Esc in the main menu, the extensions list or the site information panel,
