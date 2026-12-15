@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1016;
+const EXPECTED_CHECKS: u32 = 1017;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 501;
@@ -82,7 +82,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
-    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
+    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
@@ -9129,6 +9129,21 @@ fn run(app: &mut App, n: u32) {
                 fake::starts() == 3 && run == Run::NotYet && app.extensions.first_run_ubol() == State::UserRemoved,
                 format!("starts {}, {run:?}", fake::starts()),
             );
+            // Setup's box cleared (`first_run_ublock` off): a profile still
+            // pending downloads nothing and stays pending.
+            app.extensions.set_first_run_ubol(State::Pending);
+            app.settings.value.first_run_ublock = false;
+            fake::next_start(app);
+            crate::firstrun::on_reconcile_done(app);
+            crate::firstrun::on_view_created(app);
+            let (state, run) = (app.extensions.first_run_ubol(), app.extensions.first_run.run);
+            check(
+                "firstrun-setup-said-no-installs-nothing",
+                fake::starts() == 3 && run == Run::NotYet && state == State::Pending,
+                format!("starts {}, {state:?}, {run:?}", fake::starts()),
+            );
+            app.settings.value.first_run_ublock = true;
+            app.extensions.set_first_run_ubol(State::UserRemoved);
             // Loaded before the extension is added below: with Global Privacy
             // Control on, adding one cancels a page load still in flight.
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate("https://example.com/".into())));
