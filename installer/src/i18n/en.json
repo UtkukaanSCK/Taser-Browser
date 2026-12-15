@@ -42,6 +42,9 @@
   "tracking.strict": "Strict: most trackers",
   "tracking.off": "Off: only extensions block",
   "tracking.hint": "Some sites may not work properly on Strict.",
+  "ublock.install": "Install uBlock Origin Lite (ad and tracker blocker) on first start",
+  "ublock.hint": "Taser downloads it from the Chrome Web Store. You can remove it at any time under Extensions.",
+  "privacy.doc": "What Taser sends and keeps: the privacy section of its documentation (opens in your browser)",
 
   "shortcuts.title": "Where should Taser appear?",
   "shortcuts.desktop": "Shortcut on the desktop",
@@ -65,6 +68,7 @@
 
   "note.settings-kept": "Your settings file was left as it is, so these answers were not saved ({detail}).",
   "note.settings-failed": "Your settings file could not be saved, so these answers were not kept ({detail}).",
+  "note.ublock-kept": "So uBlock Origin Lite may still be installed on Taser's first start; you can remove it on the Extensions page.",
   "note.shortcut": "A shortcut could not be made or removed ({detail}).",
   "note.reason.unreadable": "it could not be read",
   "note.reason.newer": "it is from a newer Taser",

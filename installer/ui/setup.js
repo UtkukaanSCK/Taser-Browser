@@ -17,6 +17,7 @@
     ["desktop", "desktop", "desktop"],
     ["start-menu", "start-menu", "start_menu"],
     ["register", "register", "register"],
+    ["ublock", "ublock", "ublock"],
   ].map(([id, cmd, key]) => ({ el: $(id), cmd, key }));
   const launch = $("launch");
   const buttons = {
@@ -125,6 +126,7 @@
       const detail = xbT(REASONS[n.detail] || REASONS.unreadable);
       return xbT("note.settings-kept", { detail });
     }
+    if (n.code === "ublock-kept") return xbT("note.ublock-kept");
     const detail = n.detail || xbT("note.no-detail");
     if (n.code === "settings-failed") return xbT("note.settings-failed", { detail });
     return xbT("note.shortcut", { detail });
@@ -155,6 +157,7 @@
   buttons.install.addEventListener("click", () => send("install"));
   buttons.finish.addEventListener("click", () => send("finish"));
   $("default-apps").addEventListener("click", () => send("default-apps"));
+  $("privacy-doc").addEventListener("click", () => send("privacy-doc"));
 
   // Esc is Cancel where there is one.
   document.addEventListener("keydown", (e) => {
