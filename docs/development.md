@@ -324,7 +324,7 @@ sum of the `checks`, which a unit test keeps.
 | `session` | 137-144 | the saved session and window, the single-instance IPC, restoring tabs, a real second start | 38 | +20 s |
 | `overlay` | 145-211 | suggestions, history (its keys, Tab wrap and confirm row), bookmarks, the main menu, the settings page, downloads, Print | 136 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
-| `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 102 | +94 s |
+| `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 103 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 128 | not measured |
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
 | `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
@@ -953,7 +953,7 @@ language is a table, a `Language` variant and its cases in
 | `src/update/page.rs` | the update page, the menu's update row and the menu button's dot; asking again, downloading, holding or starting Setup |
 | `src/update/download.rs` | a newer Setup: download, `SHA256SUMS.txt` check, the `update\` folder, a held-open checked file, starting it |
 | `src/webstore.rs` | Web Store install, removal and update jobs, the question, the daily check |
-| `src/firstrun.rs` | first-run uBlock Origin Lite: state, one install, never again after removal |
+| `src/firstrun.rs` | first-run uBlock Origin Lite: Setup's answer, state, one install, never again after removal |
 | `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |
 | `src/net.rs` | HTTPS GET over WinHTTP: redirects checked by hand, size and time limits |
 | `src/crx.rs` | CRX3 signature check and safe unpacking |

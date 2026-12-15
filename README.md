@@ -45,7 +45,8 @@ Control, and WebView2's tracking prevention on "Balanced".
 
 ### 🧩 Chrome extensions
 Manifest V3 extensions from the Chrome Web Store, each package's signature
-checked before it is unpacked. uBlock Origin Lite comes on the first start.
+checked before it is unpacked. uBlock Origin Lite comes on the first start,
+unless you say no in Setup.
 </td>
 </tr>
 <tr>
