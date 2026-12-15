@@ -430,15 +430,24 @@ outlined.
 **New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
 Taser's new tab page: a search box (it searches with the chosen engine, or
 goes to what looks like an address), the eight most visited sites (one tile
-per site: the subdomains of a registrable domain, such as `www.`, `m.` and
-`accounts.youtube.com`, share one tile, which is the most visited of their
-addresses; two-label suffixes such as `co.uk` and `com.tr` and hosting
-suffixes such as `github.io` are told apart by a short built-in list, and IP
-addresses, `localhost` and each port stay separate) and the first eight bookmarks. The tab itself stays `about:blank`,
+per site) and the first eight bookmarks. A site is a registrable domain, so
+`www.`, `m.` and `accounts.youtube.com` are one site, `youtube.com`. It keeps
+its place by its most visited address, and its tile opens the site's own host
+(`youtube.com` or `www.youtube.com`) when that was visited at all, otherwise
+its most visited address. The rule is a short built-in list, not the public
+suffix list, that fails toward not merging: the site is the last two labels,
+or three under a two-letter country code with a short second label (`co.uk`,
+`me.uk`, `com.tr`, `tv.tr`) or a listed longer one (`police.uk`), or under a
+listed hosting suffix (`alice.github.io`, `myshopify.com`) or `blogspot` with
+any suffix. IP addresses (a last label starting with a digit), `localhost`,
+IPv6 addresses, names under `amazonaws.com` and each port stay separate.
+Only a hosting suffix or a long registry label not on the list can still
+merge two owners. The tab
+itself stays `about:blank`,
 with the address bar empty and focused; the page is written into it only when
 it is the app's own empty blank document, so a site's blank page never gets
 it. Each tile shows the site's own small icon (24 px in the 48 px square, on a
-light grey, #f1f3f4, or in the dark theme a dark grey, #3c4043, like Chrome's new tab page) when Taser has seen one, and a coloured letter when it has
+light grey, #f1f3f4, or in the dark theme a dark grey, #3c4043, like Chrome's new tab page) when Taser has seen one for the site or its registrable domain, and a coloured letter when it has
 not or the image does not load. The icons are the ones WebView2 already gave
 tabs Taser showed, the PNG the tab strip draws too, kept by site in
 `site-icons.json` (see "Data files"); Taser never asks a site or a service for

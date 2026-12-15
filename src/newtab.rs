@@ -215,7 +215,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
 /// take their icons from the same cache, by site; a private window only reads
 /// it (`SiteIcons::record` is never given its icons).
 fn app_script(app: &App, private: bool) -> String {
-    let tile = |url: &str, title: &str| Tile::new(url, title).map(|t| Tile { icon: app.icons.get(&t.site), ..t });
+    let icon = |site: &str, url: &str| app.icons.get(site).or_else(|| app.icons.get(&crate::history::group_of(url)));
+    let tile = |url: &str, title: &str| Tile::new(url, title).map(|t| Tile { icon: icon(&t.site, url), ..t });
     let sites: Vec<Tile> = if private {
         Vec::new()
     } else {

@@ -262,59 +262,105 @@ pub(crate) fn site_of(url: &str) -> &str {
     host.strip_prefix("www.").unwrap_or(host)
 }
 
-/// Labels that, under a two-letter country code, are a registry's own
-/// suffix (`co.uk`, `com.tr`): the site is one label further left.
-const REGISTRY_LABELS: &[&str] = &[
-    "ac", "av", "bbs", "bel", "biz", "co", "com", "dr", "edu", "gen", "go", "gob", "gov", "info", "k12", "kep", "ltd",
-    "mil", "name", "ne", "net", "nom", "or", "org", "plc", "pol", "sch", "tel", "tsk", "web",
-];
+/// Labels longer than three characters that, under a two-letter country code,
+/// are a registry's own suffix (`police.uk`, `gouv.fr`): the site is one label
+/// further left. Shorter ones (`co`, `com`, `me`, `tv`, `nhs`, `ed`...) need
+/// no entry, `group_of` takes them as part of the suffix already.
+const REGISTRY_LABELS: &[&str] = &["asso", "gouv", "govt", "info", "name", "police", "presse", "school"];
 
 /// Hosting suffixes whose subdomains belong to different people: each
 /// subdomain is a site of its own (`alice.github.io` is not `bob.github.io`).
 const SHARED_SUFFIXES: &[&str] = &[
     "appspot.com",
     "azurewebsites.net",
-    "blogspot.com",
+    "bitbucket.io",
     "cloudfront.net",
+    "duckdns.org",
     "firebaseapp.com",
     "fly.dev",
     "github.io",
+    "gitbook.io",
     "gitlab.io",
+    "glitch.me",
     "herokuapp.com",
+    "itch.io",
+    "myshopify.com",
+    "neocities.org",
     "netlify.app",
+    "ngrok-free.app",
+    "ngrok.io",
     "onrender.com",
     "pages.dev",
+    "pythonanywhere.com",
+    "readthedocs.io",
+    "repl.co",
+    "surge.sh",
     "tumblr.com",
     "vercel.app",
     "web.app",
+    "webflow.io",
+    "weebly.com",
+    "wixsite.com",
     "workers.dev",
     "wordpress.com",
 ];
 
+/// Suffixes with names at several depths (`bucket.s3.eu-west-1.amazonaws.com`),
+/// where no fixed number of labels is a site: the host stays whole.
+const WHOLE_HOST_SUFFIXES: &[&str] = &["amazonaws.com"];
+
 /// What the new tab page counts as one site: `site_of` with the host cut
 /// to its registrable domain, so `accounts.youtube.com`, `m.youtube.com`
 /// and `www.youtube.com` are `youtube.com`. The port stays (another port is
-/// another site). Hosts that are not a name under a suffix (an IP address,
-/// `localhost`, a bracketed IPv6 address) stay whole. The suffix rule is a
-/// short built-in list, not the full public suffix list: an unlisted
-/// two-label suffix leaves its sites apart, it does not merge unrelated ones.
+/// another site); an empty port is dropped, a trailing dot too.
+///
+/// It is not the public suffix list, only a rule that fails toward not
+/// merging. The site is the last two labels, except three when:
+/// - the last label is a two-letter country code and the one before it is
+///   short (three characters or fewer, as `co.uk`, `me.uk`, `com.tr`, `tv.tr`)
+///   or listed in `REGISTRY_LABELS`;
+/// - the host ends in one of `SHARED_SUFFIXES` (`alice.github.io`), or in
+///   `blogspot` under any suffix (`a.blogspot.com`, `a.blogspot.com.tr`: the
+///   site is the label before `blogspot` with it and what follows).
+///
+/// Left whole: a host with an empty label, one whose last label starts with a
+/// digit (an IPv4 address in any notation, as Chromium treats it), a bracketed
+/// IPv6 address, a name with fewer than three labels (`localhost`, `a.com`),
+/// and one under `WHOLE_HOST_SUFFIXES`. What can still merge two owners is a
+/// hosting suffix that is not listed (`a.unlisted-host.com` with
+/// `b.unlisted-host.com`) and a registry label of four or more characters that
+/// is not in `REGISTRY_LABELS`.
 pub(crate) fn group_of(url: &str) -> String {
     let site = site_of(url).to_ascii_lowercase();
     if site.starts_with('[') {
         return site;
     }
-    let (host, port) = site.split_at(site.rfind(':').unwrap_or(site.len()));
+    let (host, port) = match site.rsplit_once(':') {
+        None => (site.as_str(), ""),
+        Some((host, "")) => (host, ""),
+        Some((host, digits)) if digits.bytes().all(|b| b.is_ascii_digit()) => (host, &site[host.len()..]),
+        Some(_) => return site,
+    };
     let host = host.strip_suffix('.').unwrap_or(host);
     let labels: Vec<&str> = host.split('.').collect();
-    let is_ipv4 = labels.iter().all(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit()));
-    if labels.len() < 3 || is_ipv4 || labels.contains(&"") {
+    let n = labels.len();
+    let last = labels[n - 1];
+    if n < 3 || labels.contains(&"") || last.starts_with(|c: char| c.is_ascii_digit()) {
         return format!("{host}{port}");
     }
-    let shared = SHARED_SUFFIXES.iter().any(|s| host.strip_suffix(s).is_some_and(|rest| rest.ends_with('.')));
-    let registry = labels[labels.len() - 1].len() == 2 && REGISTRY_LABELS.contains(&labels[labels.len() - 2]);
-    // Labels that make the site: the suffix's and one more when the suffix has two.
-    let keep = if shared || registry { 3 } else { 2 };
-    format!("{}{port}", labels[labels.len().saturating_sub(keep)..].join("."))
+    let under = |s: &&str| host.strip_suffix(*s).is_some_and(|rest| rest.ends_with('.'));
+    let keep = if WHOLE_HOST_SUFFIXES.iter().any(under) {
+        n
+    } else if let Some(i) = labels.iter().rposition(|l| *l == "blogspot").filter(|i| i + 3 >= n) {
+        n - i + 1
+    } else if SHARED_SUFFIXES.iter().any(under)
+        || (last.len() == 2 && (labels[n - 2].len() <= 3 || REGISTRY_LABELS.contains(&labels[n - 2])))
+    {
+        3
+    } else {
+        2
+    };
+    format!("{}{port}", labels[n.saturating_sub(keep)..].join("."))
 }
 
 // ---------------------------------------------------------------- index
@@ -958,21 +1004,33 @@ impl History {
     /// The most visited sites, for the new tab page: the addresses the user
     /// went to most often (then most recently), one per site (`group_of`:
     /// the registrable domain, so its subdomains share a tile), best first.
-    /// A site's tile is its own most visited address.
+    /// A site keeps its place by its most visited address, but its tile opens
+    /// the site's own host (`youtube.com` or `www.youtube.com`) when that was
+    /// visited at all, so a tile never opens a sign-in subdomain; otherwise
+    /// the most visited address.
     pub fn top_sites(&self, limit: usize) -> Vec<Suggestion> {
         let mut pages: Vec<&Page> =
             self.index.pages.iter().filter(|p| p.url.starts_with("https://") || p.url.starts_with("http://")).collect();
         pages.sort_by(|a, b| b.count.cmp(&a.count).then(b.last.cmp(&a.last)));
-        let mut sites: Vec<String> = Vec::new();
-        let mut out = Vec::new();
+        // Per tile: its site, whether its address is the site's own host.
+        let mut sites: Vec<(String, bool)> = Vec::new();
+        let mut out: Vec<Suggestion> = Vec::new();
         for p in pages {
-            if out.len() >= limit {
+            if out.len() >= limit && sites.iter().all(|(_, own)| *own) {
                 break;
             }
             let site = group_of(&p.url);
-            if !sites.contains(&site) {
-                sites.push(site);
-                out.push(Suggestion { u: p.url.clone(), t: p.title.clone() });
+            let own = site_of(&p.url).eq_ignore_ascii_case(&site);
+            match sites.iter().position(|(s, _)| *s == site) {
+                None if out.len() < limit => {
+                    sites.push((site, own));
+                    out.push(Suggestion { u: p.url.clone(), t: p.title.clone() });
+                }
+                Some(i) if own && !sites[i].1 => {
+                    sites[i].1 = true;
+                    out[i] = Suggestion { u: p.url.clone(), t: p.title.clone() };
+                }
+                _ => {}
             }
         }
         out
@@ -1113,6 +1171,94 @@ mod tests {
         ] {
             assert_eq!(group_of(url), want, "{url}");
         }
+    }
+
+    #[test]
+    fn group_of_keeps_odd_hosts_whole() {
+        for (url, want) in [
+            ("http://[::1]/", "[::1]"),
+            ("http://[::1]:8080/x", "[::1]:8080"),
+            ("https://example.com:/", "example.com"),
+            ("https://example.com.:443/", "example.com:443"),
+            ("https://a.b.example.com:x/", "a.b.example.com:x"),
+            ("https://a..example.com/", "a..example.com"),
+            ("https://.example.com/", ".example.com"),
+            ("http://0x7f.0.0.1/", "0x7f.0.0.1"),
+            ("http://a.1.2.3.4/", "a.1.2.3.4"),
+            ("http://1.2.3.4:80/", "1.2.3.4:80"),
+            ("https://a.b.c.4x/", "a.b.c.4x"),
+            ("https://a.b.c.example.com/", "example.com"),
+        ] {
+            assert_eq!(group_of(url), want, "{url}");
+        }
+    }
+
+    #[test]
+    fn group_of_does_not_merge_owners_under_a_suffix() {
+        for (url, want) in [
+            // Punycode names are ordinary labels.
+            ("https://www.xn--e1afmkfd.xn--p1ai/", "xn--e1afmkfd.xn--p1ai"),
+            ("https://a.b.xn--e1afmkfd.xn--p1ai/", "xn--e1afmkfd.xn--p1ai"),
+            ("https://mail.xn--bcher-kva.de/", "xn--bcher-kva.de"),
+            // A short label under a country code is part of the suffix, listed or not.
+            ("https://alice.me.uk/", "alice.me.uk"),
+            ("https://x.alice.me.uk/", "alice.me.uk"),
+            ("https://a.b.tv.tr/", "b.tv.tr"),
+            ("https://x.y.ed.jp/", "y.ed.jp"),
+            ("https://x.nhs.uk/", "x.nhs.uk"),
+            ("https://x.y.police.uk/", "y.police.uk"),
+            ("https://shop.example.de/", "example.de"),
+            // Hosting suffixes, listed.
+            ("https://x.a.myshopify.com/", "a.myshopify.com"),
+            ("https://b.myshopify.com/", "b.myshopify.com"),
+            ("https://a.s3.amazonaws.com/", "a.s3.amazonaws.com"),
+            ("https://b.s3.eu-west-1.amazonaws.com/", "b.s3.eu-west-1.amazonaws.com"),
+            ("https://x.a.blogspot.com/", "a.blogspot.com"),
+            ("https://a.blogspot.com.tr/", "a.blogspot.com.tr"),
+            ("https://x.a.blogspot.com.tr/", "a.blogspot.com.tr"),
+            ("https://a.blogspot.de/", "a.blogspot.de"),
+            ("https://blogspot.com.tr/", "blogspot.com.tr"),
+            ("https://x.a.readthedocs.io/", "a.readthedocs.io"),
+        ] {
+            assert_eq!(group_of(url), want, "{url}");
+        }
+        assert_ne!(group_of("https://a.me.uk/"), group_of("https://b.me.uk/"));
+        assert_ne!(group_of("https://a.blogspot.com.tr/"), group_of("https://b.blogspot.com.tr/"));
+    }
+
+    #[test]
+    fn a_tile_opens_the_sites_own_host_when_it_was_visited() {
+        let h = History {
+            index: Index::build(&[
+                visit("https://accounts.youtube.com/signin", "Sign in", 10),
+                visit("https://accounts.youtube.com/signin", "Sign in", 11),
+                visit("https://accounts.youtube.com/signin", "Sign in", 12),
+                visit("https://youtube.com/", "YouTube", 13),
+                visit("https://m.youtube.com/", "YouTube m", 14),
+                visit("https://shop.example.co.uk/", "Shop", 20),
+                visit("https://shop.example.co.uk/", "Shop", 21),
+                visit("https://b.org/", "B", 30),
+                visit("https://b.org/", "B", 31),
+                visit("https://sub.d.com/", "Sub", 40),
+                visit("https://sub.d.com/", "Sub", 41),
+                visit("https://sub.d.com/", "Sub", 42),
+                visit("https://sub.d.com/", "Sub", 43),
+                visit("https://sub.d.com/", "Sub", 44),
+                visit("https://www.d.com/", "D", 50),
+                visit("https://www.d.com/", "D", 51),
+                visit("https://d.com/", "D bare", 52),
+            ]),
+            ..History::default()
+        };
+        // Sites keep their place by their best address; the tile is the most
+        // visited of the site's own host (www.d.com), else the best address.
+        assert_eq!(
+            urls(&h.top_sites(10)),
+            ["https://www.d.com/", "https://youtube.com/", "https://b.org/", "https://shop.example.co.uk/"]
+        );
+        // The own host is found even after the list is full.
+        assert_eq!(urls(&h.top_sites(2)), ["https://www.d.com/", "https://youtube.com/"]);
+        assert_eq!(h.top_sites(2)[1].t, "YouTube");
     }
 
     #[test]
