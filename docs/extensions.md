@@ -7,12 +7,18 @@ that no extension reaches. There is no password manager: WebView2 never
 offers to save passwords, whatever the autofill setting says.
 
 **Ad blocking on first start.** uBlock Origin Lite
-(`ddkjiahejlhfcafbddmgiahcphecmpfh`) installs by itself, without a question,
-on the first start that has a data folder: Taser downloads it from the
-Chrome Web Store a few seconds after the window is up. If that fails (no
-network, say), it tries again on the next start. It is installed once: after
-the user removes it, Taser never installs it again on its own (it can
-still be installed by hand from the store).
+(`ddkjiahejlhfcafbddmgiahcphecmpfh`) installs by itself on the first start
+that has a data folder, unless the box for it on Setup's privacy page was
+cleared: Taser downloads it from the Chrome Web Store a few seconds after the
+window is up. If that fails (no network, say), it tries again on the next
+start. It is installed once: after the user removes it, Taser never installs
+it again on its own (it can still be installed by hand from the store).
+Setup keeps the answer as `first_run_ublock` in `settings.json`. With the box
+cleared, Taser does not install it; with no answer in the file
+(Taser started without Setup, or installed by a Setup from before the
+question), it installs uBlock Origin Lite as before. Clearing the box when
+updating does not remove a copy already installed: that is done on the
+Extensions page.
 
 **Installing from the Chrome Web Store.** On an extension's store page the
 address box shows "Add" (or "Remove" when it is installed). The store's own

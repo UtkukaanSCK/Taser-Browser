@@ -73,6 +73,18 @@
       </div>
       <p id="tracking-hint" class="set-hint px-1 pt-2">{{tracking.hint}}</p>
     </fieldset>
+    <div class="set-card">
+      <div class="set-row">
+        <div class="set-text">
+          <label for="ublock">{{ublock.install}}</label>
+          <p id="ublock-hint" class="set-hint">{{ublock.hint}}</p>
+        </div>
+        <input id="ublock" type="checkbox" role="switch" aria-describedby="ublock-hint" class="switch">
+      </div>
+    </div>
+    <p class="px-1">
+      <button id="privacy-doc" type="button" class="rounded-sm text-accent-text underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent">{{privacy.doc}}</button>
+    </p>
   </section>
 
   <section id="p-shortcuts" data-page="shortcuts" aria-labelledby="shortcuts-title" class="flex flex-col gap-4" hidden>

@@ -29,13 +29,16 @@ Taser's default already picked:
 1. the search engine: DuckDuckGo, Google or Bing;
 2. on startup, the last session or a blank tab, and the appearance (same as
    Windows, light or dark);
-3. tracker blocking: basic, balanced, strict or off;
+3. tracker blocking: basic, balanced, strict or off, and whether Taser
+   installs uBlock Origin Lite (an ad and tracker blocker) from the Chrome
+   Web Store on its first start (ticked). This page also links to
+   ["Privacy"](privacy-and-security.md#privacy), opened in the browser;
 4. shortcuts on the desktop and in the Start menu, and whether Taser is
    listed among the browsers in Windows.
 
 The answers go into `settings.json` (`engine`, `startup`, `appearance`,
-`tracking`); every other setting in an existing file stays as it is, and a
-file Setup cannot read is left alone. Windows lets only the user change the
+`tracking`, `first_run_ublock`); every other setting in an existing file
+stays as it is, and a file Setup cannot read is left alone. Windows lets only the user change the
 default browser, so the last page has a button that opens Settings > Default
 apps at Taser instead of changing it.
 

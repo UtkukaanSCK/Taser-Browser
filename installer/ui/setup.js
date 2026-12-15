@@ -17,6 +17,7 @@
     ["desktop", "desktop", "desktop"],
     ["start-menu", "start-menu", "start_menu"],
     ["register", "register", "register"],
+    ["ublock", "ublock", "ublock"],
   ].map(([id, cmd, key]) => ({ el: $(id), cmd, key }));
   const launch = $("launch");
   const buttons = {
@@ -155,6 +156,7 @@
   buttons.install.addEventListener("click", () => send("install"));
   buttons.finish.addEventListener("click", () => send("finish"));
   $("default-apps").addEventListener("click", () => send("default-apps"));
+  $("privacy-doc").addEventListener("click", () => send("privacy-doc"));
 
   // Esc is Cancel where there is one.
   document.addEventListener("keydown", (e) => {

@@ -42,6 +42,9 @@
   "tracking.strict": "Sıkı: çoğu izleyici",
   "tracking.off": "Kapalı: yalnızca uzantılar engeller",
   "tracking.hint": "Bazı siteler Sıkı düzeyde düzgün çalışmayabilir.",
+  "ublock.install": "İlk açılışta uBlock Origin Lite (reklam ve izleyici engelleyici) kurulsun",
+  "ublock.hint": "Taser onu Chrome Web Store'dan indirir. İstediğiniz zaman Uzantılar'dan kaldırabilirsiniz.",
+  "privacy.doc": "Taser neyi gönderir, neyi saklar: belgelerdeki gizlilik bölümü (tarayıcınızda açılır)",
 
   "shortcuts.title": "Taser nerede görünsün?",
   "shortcuts.desktop": "Masaüstünde kısayol",

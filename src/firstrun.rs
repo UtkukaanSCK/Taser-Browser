@@ -13,6 +13,10 @@
 //!   more try after the next store install finishes) and no content
 //!   webview (one more try once a content tab is made). Any other failure
 //!   stays `pending` for the next start.
+//! - Setup asks first (`first_run_ublock` in `settings.json`, on unless
+//!   Setup's box was cleared). Off, nothing is installed and the state is
+//!   left as it is; a file without the setting reads as on, as before
+//!   Setup asked.
 //! - Removing uBOL by hand (a `Removed` that WebView2 answered for
 //!   `extensions::remove`; not Taser's own `remove_quietly`) makes it
 //!   `user_removed`, which is never installed again. Removed while this
@@ -85,8 +89,9 @@ pub struct Session {
 
 /// Whether to start the install now; if so it is marked started. Pending
 /// with uBOL already recorded or already in the profile (installed some
-/// other way) becomes done.
-pub fn begin(x: &mut Extensions) -> bool {
+/// other way) becomes done. `wanted` is the `first_run_ublock` setting:
+/// off, nothing is installed and the state stays as it is.
+pub fn begin(x: &mut Extensions, wanted: bool) -> bool {
     if !x.persists() || x.first_run_ubol() != State::Pending {
         return false;
     }
@@ -94,7 +99,7 @@ pub fn begin(x: &mut Extensions) -> bool {
         x.set_first_run_ubol(State::Done);
         return false;
     }
-    start_if(x, Run::NotYet)
+    wanted && start_if(x, Run::NotYet)
 }
 
 /// Starts again if this start is waiting in `from`.
@@ -173,7 +178,7 @@ pub fn removed(x: &mut Extensions, id: &str) {
 
 /// The start-up reconcile is over (`extensions::on_event`).
 pub fn on_reconcile_done(app: &mut App) {
-    if begin(&mut app.extensions) {
+    if begin(&mut app.extensions, app.settings.value.first_run_ublock) {
         start_install(app, UBOL_ID);
     }
 }
@@ -297,23 +302,23 @@ mod tests {
     fn offline_stays_pending_and_tries_once_per_start() {
         let dir = temp_dir("firstrun-offline");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x), "a new profile installs");
-        assert!(!begin(&mut x), "not twice in one start");
+        assert!(begin(&mut x, true), "a new profile installs");
+        assert!(!begin(&mut x, true), "not twice in one start");
         assert!(!on_result(&mut x, UBOL_ID, &Err(FailureKind::Net("offline".into()))));
         assert_eq!((x.first_run.run, x.first_run_ubol()), (Run::Over, State::Pending));
-        assert!(!begin(&mut x), "no loop after a failure");
+        assert!(!begin(&mut x, true), "no loop after a failure");
         assert!(!on_result(&mut x, "abcdefghijklmnopabcdefghijklmnop", &ok()), "another install does not retry it");
         drop(x);
         assert_eq!(on_disk(&dir), State::Pending);
         // The next start tries again, and succeeds.
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         on_result(&mut x, UBOL_ID, &ok());
         assert_eq!(x.first_run_ubol(), State::Done);
         drop(x);
         assert_eq!(on_disk(&dir), State::Done);
         let mut x = Extensions::open(Some(&dir));
-        assert!(!begin(&mut x), "done: a second start does not download");
+        assert!(!begin(&mut x, true), "done: a second start does not download");
     }
 
     #[test]
@@ -327,7 +332,7 @@ mod tests {
         ] {
             let dir = temp_dir("firstrun-fail");
             let mut x = Extensions::open(Some(&dir));
-            assert!(begin(&mut x));
+            assert!(begin(&mut x, true));
             assert!(!on_result(&mut x, UBOL_ID, &Err(f.clone())), "{f:?}");
             assert_eq!((x.first_run.run, x.first_run_ubol()), (Run::Over, State::Pending), "{f:?}");
             assert!(!on_result(&mut x, "abcdefghijklmnopabcdefghijklmnop", &ok()), "{f:?}");
@@ -339,7 +344,7 @@ mod tests {
     fn busy_tries_once_more_after_the_next_install() {
         let dir = temp_dir("firstrun-busy");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         assert!(!on_result(&mut x, UBOL_ID, &Err(FailureKind::Busy)));
         assert_eq!(x.first_run.run, Run::AfterBusy);
         assert!(!view_created(&mut x), "a new tab is not the signal");
@@ -354,7 +359,7 @@ mod tests {
     fn no_view_tries_once_more_when_a_tab_is_made() {
         let dir = temp_dir("firstrun-noview");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         on_result(&mut x, UBOL_ID, &Err(FailureKind::NoView));
         assert_eq!(x.first_run.run, Run::AfterNoView);
         assert!(!on_result(&mut x, "abcdefghijklmnopabcdefghijklmnop", &ok()), "another install is not the signal");
@@ -369,7 +374,7 @@ mod tests {
     fn a_removed_ubol_is_never_installed_again() {
         let dir = temp_dir("firstrun-removed");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         on_result(&mut x, UBOL_ID, &ok());
         removed(&mut x, "abcdefghijklmnopabcdefghijklmnop");
         assert_eq!(x.first_run_ubol(), State::Done, "another extension's removal");
@@ -378,7 +383,7 @@ mod tests {
         drop(x);
         assert_eq!(on_disk(&dir), State::UserRemoved);
         let mut x = Extensions::open(Some(&dir));
-        assert!(!begin(&mut x));
+        assert!(!begin(&mut x, true));
         on_result(&mut x, UBOL_ID, &ok());
         assert_eq!(x.first_run_ubol(), State::UserRemoved, "installed again by hand: still never reinstalled");
         assert!(!take_out(&mut x), "and the user's own install is left alone");
@@ -386,7 +391,7 @@ mod tests {
         let dir = temp_dir("firstrun-removed-pending");
         let mut x = Extensions::open(Some(&dir));
         removed(&mut x, UBOL_ID);
-        assert!(!begin(&mut x));
+        assert!(!begin(&mut x, true));
     }
 
     #[test]
@@ -397,26 +402,26 @@ mod tests {
         ]});
         std::fs::write(dir.join(FILE), items.to_string()).unwrap();
         let mut x = Extensions::open(Some(&dir));
-        assert!(!begin(&mut x), "recorded: nothing to download");
+        assert!(!begin(&mut x, true), "recorded: nothing to download");
         assert_eq!(x.first_run_ubol(), State::Done);
         // Pending, not started this run, and uBOL comes in from its store page.
         let dir = temp_dir("firstrun-by-hand");
         let mut x = Extensions::open(Some(&dir));
         on_result(&mut x, UBOL_ID, &ok());
         assert_eq!(x.first_run_ubol(), State::Done);
-        assert!(!begin(&mut x));
+        assert!(!begin(&mut x, true));
         // A failed one from its store page changes nothing.
         let dir = temp_dir("firstrun-by-hand-failed");
         let mut x = Extensions::open(Some(&dir));
         on_result(&mut x, UBOL_ID, &Err(FailureKind::Net("x".into())));
-        assert!(begin(&mut x), "still this start's one try");
+        assert!(begin(&mut x, true), "still this start's one try");
     }
 
     #[test]
     fn another_installs_busy_refusal_does_not_use_up_the_retry() {
         let dir = temp_dir("firstrun-busy-other");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         assert!(!on_result(&mut x, UBOL_ID, &Err(FailureKind::Busy)));
         let other = "abcdefghijklmnopabcdefghijklmnop";
         assert!(!on_result(&mut x, other, &Err(FailureKind::Busy)), "another install refused: nothing finished");
@@ -430,7 +435,7 @@ mod tests {
         let dir = temp_dir("firstrun-live");
         let mut x = Extensions::open(Some(&dir));
         x.set_live_for_test(UBOL_ID);
-        assert!(!begin(&mut x), "in the profile, though not recorded: nothing to download");
+        assert!(!begin(&mut x, true), "in the profile, though not recorded: nothing to download");
         assert_eq!(x.first_run_ubol(), State::Done);
     }
 
@@ -438,7 +443,7 @@ mod tests {
     fn removed_while_installing_is_taken_back_out_once() {
         let dir = temp_dir("firstrun-removed-installing");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         removed(&mut x, UBOL_ID);
         assert!(!on_result(&mut x, UBOL_ID, &ok()));
         assert_eq!(x.first_run_ubol(), State::UserRemoved, "the removal wins");
@@ -447,15 +452,36 @@ mod tests {
         // A failed install after the removal leaves nothing to take out.
         let dir = temp_dir("firstrun-removed-installing-failed");
         let mut x = Extensions::open(Some(&dir));
-        assert!(begin(&mut x));
+        assert!(begin(&mut x, true));
         removed(&mut x, UBOL_ID);
         on_result(&mut x, UBOL_ID, &Err(FailureKind::Net("x".into())));
         assert!(!take_out(&mut x));
     }
 
     #[test]
+    fn setup_s_no_installs_nothing_and_keeps_the_state() {
+        let dir = temp_dir("firstrun-not-wanted");
+        let mut x = Extensions::open(Some(&dir));
+        assert!(!begin(&mut x, false), "Setup's box was cleared");
+        assert_eq!((x.first_run.run, x.first_run_ubol()), (Run::NotYet, State::Pending));
+        assert!(!view_created(&mut x), "no try once a content tab is made");
+        assert!(!on_result(&mut x, "abcdefghijklmnopabcdefghijklmnop", &ok()), "nor after another install");
+        // Installed by hand from its store page, it still counts as done.
+        assert!(!on_result(&mut x, UBOL_ID, &ok()));
+        assert_eq!(x.first_run_ubol(), State::Done);
+        drop(x);
+        assert_eq!(on_disk(&dir), State::Done);
+        // Recorded already: done either way.
+        let dir = temp_dir("firstrun-not-wanted-recorded");
+        let mut x = Extensions::open(Some(&dir));
+        x.set_live_for_test(UBOL_ID);
+        assert!(!begin(&mut x, false));
+        assert_eq!(x.first_run_ubol(), State::Done);
+    }
+
+    #[test]
     fn nothing_without_a_data_folder() {
         let mut x = Extensions::open(None);
-        assert!(!begin(&mut x));
+        assert!(!begin(&mut x, true));
     }
 }
