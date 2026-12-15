@@ -261,13 +261,15 @@ fn is_blank(app: &App, id: TabId) -> bool {
 }
 
 /// Fills tab `id` with the page if it is blank (its load just completed).
-pub fn fill(app: &App, id: TabId) {
+/// `written` is called with the script's answer once it has run (not if
+/// WebView2 cannot run it). False when no script was sent: the tab is not a
+/// blank one of the app's, or has no webview.
+pub fn fill(app: &App, id: TabId, written: impl Fn(String) + Send + 'static) -> bool {
     if !is_blank(app, id) {
-        return;
+        return false;
     }
-    if let Some(view) = app.view(id) {
-        let _ = view.evaluate_script(&app_script(app, app.win().private));
-    }
+    app.view(id)
+        .is_some_and(|view| view.evaluate_script_with_callback(&app_script(app, app.win().private), written).is_ok())
 }
 
 /// Brings every blank tab's page, in every window, up to date (the history

@@ -168,9 +168,8 @@ pub enum PageEvent {
         title: String,
         nav: u64,
     },
-    /// The scripts the app sent the tab before this answer, the new tab
-    /// page's among them, have run (`App::untint_when_written`). From the
-    /// app's own script callback, not from the page.
+    /// The new tab page's script has run in the tab (`newtab::fill`). From
+    /// that script's own completion callback, not from the page.
     BlankWritten,
 }
 
@@ -747,8 +746,8 @@ impl App {
         // A new tab page is shown before its page is written in: until then
         // the webview would show WebView2's white (dark mode: a white flash),
         // so it starts on the page's own colour. White comes back once the
-        // page is in (`untint_when_written`): a site that sets no background of
-        // its own is drawn on white, as in any browser.
+        // page is in (`PageEvent::BlankWritten`): a site that sets no background
+        // of its own is drawn on white, as in any browser.
         let tint = blank.then(|| blank_background(self.win().window.theme()));
         // No `with_url`: the content settings below must be in place before
         // the first navigation starts, so `load_url` comes last.
@@ -1483,10 +1482,21 @@ impl App {
             }
             _ => {}
         }
-        // A blank tab's load has completed: its new tab page goes in.
+        // A blank tab's load has completed: its new tab page goes in. Once
+        // that script has run, the page draws its own background, and white
+        // is only what the next document is drawn on. No other script is sent
+        // for this: running one counts as a user gesture in whatever page the
+        // tab holds by then. A tab that gets no page (not a blank one of the
+        // app's: say, its load gave way to another address) has white back
+        // at once.
         if let PageEvent::Loading(false) = ev {
-            crate::newtab::fill(self, id);
-            self.untint_when_written(id);
+            let p = self.proxy.clone();
+            let sent = crate::newtab::fill(self, id, move |_| {
+                let _ = p.send_event(UserEvent::Page(id, PageEvent::BlankWritten));
+            });
+            if !sent {
+                self.untint(id);
+            }
         }
         // A tab that left its blank page has white back by now; if the answer
         // above never came (its renderer died), it gets it here, late.
@@ -1532,25 +1542,6 @@ impl App {
             }
         }
         self.win_mut().dirty = true;
-    }
-
-    /// Gives tab `id` white back once its new tab page is in. Scripts run in
-    /// a page in the order they were sent, so this empty one answers after
-    /// the page's own (`newtab::fill`, sent just before); from then on the
-    /// page draws its own background, and white is only what the next
-    /// document is drawn on.
-    fn untint_when_written(&mut self, id: TabId) {
-        if !self.win().tabs.get(id).is_some_and(|t| t.blank_tint) {
-            return;
-        }
-        let Some(v) = self.view(id) else { return };
-        let p = self.proxy.clone();
-        let asked = v.evaluate_script_with_callback("0", move |_| {
-            let _ = p.send_event(UserEvent::Page(id, PageEvent::BlankWritten));
-        });
-        if asked.is_err() {
-            self.untint(id);
-        }
     }
 
     /// Tab `id`'s webview goes back to WebView2's white (see `create_view`).
