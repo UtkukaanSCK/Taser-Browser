@@ -86,14 +86,14 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --surface:
   body { background: var(--page); color: var(--ink); \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \
   main { box-sizing: border-box; max-width: 680px; margin: 0 auto; padding: 16vh 24px 48px; } \
-  h1 { margin: 0 0 28px; text-align: center; font: 700 56px/1.1 \"Segoe UI Variable Display\", \"Segoe UI\", \
+  h1 { margin: 0 0 28px; text-align: center; font: 700 clamp(36px, 12vw, 56px)/1.1 \"Segoe UI Variable Display\", \"Segoe UI\", \
   system-ui, sans-serif; letter-spacing: -0.02em; } \
   form { position: relative; max-width: 580px; margin: 0 auto 40px; } \
-  .glass { position: absolute; left: 18px; top: 50%; width: 20px; height: 20px; margin-top: -10px; \
+  .glass { position: absolute; inset-inline-start: 18px; top: 50%; width: 20px; height: 20px; margin-top: -10px; \
   color: var(--muted); pointer-events: none; } \
   input { box-sizing: border-box; display: block; width: 100%; height: 46px; font: inherit; font-size: 16px; \
   color: inherit; background: var(--surface); border: 1px solid var(--edge); border-radius: 999px; \
-  padding: 0 20px 0 48px; outline: none; box-shadow: var(--lift); \
+  padding-block: 0; padding-inline: 48px 20px; outline: none; box-shadow: var(--lift); \
   transition: border-color 100ms, box-shadow 100ms; } \
   input::placeholder { color: var(--muted); } \
   input:focus-visible { border-color: var(--accent); \
@@ -114,7 +114,7 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --surface:
   gap: 8px; padding: 16px 8px 10px; border-radius: 12px; color: inherit; text-decoration: none; \
   transition: background-color 100ms; } \
   .tile:hover { background: var(--hover); } \
-  .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } \
+  .tile:focus-visible { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; } \
   .icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; \
   font-weight: 600; font-size: 20px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06); } \
   .icon.pic { background: var(--tile); } \
@@ -374,7 +374,11 @@ mod tests {
         // Pill box: 46 px, fully rounded, a soft shadow, a leading space for the
         // magnifier, and a focus ring that keeps the shadow.
         assert!(CSS.contains("height: 46px;") && CSS.contains("border-radius: 999px;"));
-        assert!(CSS.contains("padding: 0 20px 0 48px;") && CSS.contains("box-shadow: var(--lift);"));
+        assert!(CSS.contains("padding-inline: 48px 20px;") && CSS.contains("box-shadow: var(--lift);"));
+        // Logical properties (a right-to-left table keeps the magnifier off the text), and a
+        // wordmark that shrinks with the window instead of scrolling the page sideways.
+        assert!(CSS.contains("inset-inline-start: 18px;") && !CSS.contains("left: 18px"));
+        assert!(CSS.contains("font: 700 clamp(36px, 12vw, 56px)/1.1"));
         assert!(CSS.contains("input:focus-visible { border-color: var(--accent); box-shadow: var(--lift), 0 0 0 3px"));
         assert!(CSS.contains("forced-colors: active"));
         // Light and dark both set every colour the page uses.
@@ -388,7 +392,10 @@ mod tests {
         assert!(CSS.contains(".icon { width: 48px; height: 48px; border-radius: 50%;"));
         assert!(CSS.contains("li { width: 112px; }"));
         assert!(CSS.contains("text-overflow: ellipsis; white-space: nowrap;"));
-        assert!(CSS.contains(".tile:hover { background: var(--hover); }") && CSS.contains(".tile:focus-visible {"));
+        assert!(
+            CSS.contains(".tile:hover { background: var(--hover); }")
+                && CSS.contains(".tile:focus-visible { background: var(--hover); outline: 2px solid var(--accent);")
+        );
         // The sites' list is named by a heading only a screen reader gets;
         // the bookmarks' heading is shown, as a caption.
         assert!(js.contains("list('xb-sites', 'sr', ") && js.contains("list('xb-marks', 'cap', "));
