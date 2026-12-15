@@ -4,7 +4,7 @@ This page says what Taser is working towards and why, from the 0.3.0 release onw
 Each theme names an outcome first; the tasks under it are candidates, not promises.
 To propose a change, open an issue and say which outcome it serves.
 
-Last reviewed: 08 Dec 2026
+Last reviewed: 15 Dec 2026
 
 ## Principles
 
@@ -14,7 +14,7 @@ Last reviewed: 08 Dec 2026
 - The pages under `docs/` are the spec: a change in behaviour changes them in the same pull request.
 - Non-commercial: no paid tier, no sponsorship, no donations.
 
-## Now (0.3.x)
+## 0.3.x (released)
 
 Patch releases. About eight small pull requests, so the work fits next to school.
 
@@ -61,7 +61,7 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - [x] Add light and dark screenshots of the main window, with tabs and the overlay open.
 - [x] Create a label set (`security`, `good first issue`, `roadmap`, with GitHub's `documentation` for docs, next to the existing `bug` and `enhancement`) and open one issue per unchecked task on this page (#12 to #36).
 
-## Next (0.4)
+## 0.4 (released as 0.4.0)
 
 ### Users hear about a new version without watching GitHub
 
@@ -118,11 +118,11 @@ Patch releases. About eight small pull requests, so the work fits next to school
 - [x] Add `rust-toolchain.toml` and an MSRV job.
 - [x] Add `.github/dependabot.yml` for `cargo` and `github-actions`, grouped and weekly so it does not flood the queue.
 
-## Later
+## 0.5 (released as 0.5.0)
 
-Ordered by how many users a theme reaches, how sure we are it is wanted, and how much work it takes for one developer.
+The unticked tasks below did not make 0.5.0 and stay open for a later release.
 
-### 0.5: More people can use Taser
+### More people can use Taser
 
 **Outcome:** Turkish speakers and screen reader users can use Taser without help. Turkish comes first because the founder speaks it and can check every string.
 
@@ -137,7 +137,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [x] Add Turkish (#27): a language setting, Same as Windows by default.
 - [x] Give Setup a Turkish table: it follows Taser's language setting, else the Windows display language.
 
-### 0.5: Everyday browsing gaps close
+### Everyday browsing gaps close
 
 **Outcome:** users stop switching to another browser for the common jobs Taser does only partly today.
 
@@ -156,6 +156,10 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [x] Probe a downloaded `.exe` and a file SmartScreen flags with the flyout hidden, before the list is built: WebView2 does wait for a decision the list cannot give, for an unknown or flagged `.exe`, `.msi` or `.dll`, and no API shows the verdict (`docs/v0.5-design.md`, "A downloads list of Taser's own (#31)", "Probe 3").
 - [x] Build the downloads list in the overlay (#31): the flyout stays shown (`Handled` false) for program, installer, library and script types; the list joins a download's retries, and a closed tab's downloads show as not followed (`docs/v0.5-design.md`, "Status" of the downloads list).
 
+## Later
+
+Ordered by how many users a theme reaches, how sure we are it is wanted, and how much work it takes for one developer.
+
 ### Later: Wider reach and safer native code
 
 **Outcome:** Taser installs on more Windows PCs without a warning, and its unsafe code is explained and tested.
@@ -170,7 +174,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - [ ] Check the owner's P-256 signature before running an update's download (`docs/v0.4-design.md`); needs the owner's offline key pair.
 - [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
 - [x] A Windows on ARM build (to investigate).
-- [ ] Build and ship Windows on ARM in three steps (build settings, an ARM64 self-test job, the second Setup and its update): see `docs/v0.5-design.md`.
+- [x] Build and ship Windows on ARM in three steps (build settings, an ARM64 self-test job, the second Setup and its update): see `docs/v0.5-design.md`. It ships in 0.5.0 as a beta, not yet tried on an ARM PC.
 - [x] SAFETY comments and tests for `src/native/`.
 - [x] Multiple windows (to investigate).
 
@@ -184,7 +188,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 
 **Candidate work** (in this order; the plan and what each needs are in `docs/macos-design.md`). Only #82 starts now: the others wait until someone on the project can run Taser on a Mac.
 - [x] A macOS build on WKWebView (to investigate, #81).
-- [ ] Build on macOS and check it in CI (#82).
+- [x] Build on macOS and check it in CI (#82).
 - [ ] The safety floor on macOS (#85): blocks any macOS release.
 - [ ] An HTTPS client and package checks on macOS (#86).
 - [ ] A Mac window: traffic lights, dragging and the Dock (#83).

@@ -16,7 +16,7 @@ Windows), built with `wry` + `tao` only.**
 
 </div>
 
-**Status:** early. Version 0.4.0 is the latest release; 0.3.0 was the first
+**Status:** early. Version 0.5.0 is the latest release; 0.3.0 was the first
 public one. Taser runs on Windows only, and `taser-setup.exe` is not
 code-signed, so Windows SmartScreen may warn before it runs.
 
@@ -106,7 +106,7 @@ it. It needs no administrator rights: Taser goes to
 | Your PC | Download |
 | --- | --- |
 | Intel or AMD (x64), most PCs | `taser-setup.exe` |
-| ARM (Snapdragon and other Windows on ARM PCs) | `taser-setup-arm64.exe`, in releases after 0.4.0 |
+| ARM (Snapdragon and other Windows on ARM PCs) | `taser-setup-arm64.exe`, from 0.5.0 on |
 
 Settings > System > About shows which one under "System type": "x64-based
 processor" or "ARM-based processor". The ARM64 build has passed the
