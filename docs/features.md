@@ -430,7 +430,11 @@ outlined.
 **New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
 Taser's new tab page: a search box (it searches with the chosen engine, or
 goes to what looks like an address), the eight most visited sites (one tile
-per site) and the first eight bookmarks. The tab itself stays `about:blank`,
+per site: the subdomains of a registrable domain, such as `www.`, `m.` and
+`accounts.youtube.com`, share one tile, which is the most visited of their
+addresses; two-label suffixes such as `co.uk` and `com.tr` and hosting
+suffixes such as `github.io` are told apart by a short built-in list, and IP
+addresses, `localhost` and each port stay separate) and the first eight bookmarks. The tab itself stays `about:blank`,
 with the address bar empty and focused; the page is written into it only when
 it is the app's own empty blank document, so a site's blank page never gets
 it. Each tile shows the site's own small icon (24 px in the 48 px square, on a
