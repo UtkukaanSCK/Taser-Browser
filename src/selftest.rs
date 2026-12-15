@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1016;
+const EXPECTED_CHECKS: u32 = 1017;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 501;
@@ -90,7 +90,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
     Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
-    Suite { name: "newtab", first: 496, last: 501, needs_overlay: false, checks: 9 },
+    Suite { name: "newtab", first: 496, last: 501, needs_overlay: false, checks: 10 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -836,6 +836,30 @@ const NEWTAB_JS: &str = "(() => { const q = document.getElementById('xb-q'); \
     return 'main=' + !!document.getElementById('xb-newtab') + ';ph=' + (q ? q.placeholder : '') \
     + ';bad=' + hrefs.filter((h) => !/^https?:/.test(h)).length \
     + ';ex=' + hrefs.some((h) => /^https:\\/\\/example\\.(com|org)\\//.test(h)); })()";
+
+/// How the new tab page is laid out, as `key=value` fields: `word` (the
+/// wordmark), `pill` (the search box is 46 px tall with fully rounded ends),
+/// `glass` (the magnifier is an `svg` in the form that a screen reader skips),
+/// `centred` (the box's middle is the page's middle, within 2 px), `round` (the
+/// first tile's disc is a circle), `cell` (a tile is 112 px wide), `sr` (the
+/// sites' heading is there but 1 px, the list is named by it) and `label`
+/// (labels are on one line, cut with an ellipsis).
+const NEWTAB_LOOK_JS: &str = "(() => { const q = document.getElementById('xb-q'); \
+    const cs = (e, p) => (e ? getComputedStyle(e)[p] : ''); \
+    const box = q ? q.getBoundingClientRect() : { left: 0, right: 0, height: 0 }; \
+    const mid = document.documentElement.clientWidth / 2; \
+    const h2 = document.querySelector('#xb-sites h2'), ul = document.querySelector('#xb-sites ul'); \
+    const tile = document.querySelector('#xb-sites a.tile'), li = document.querySelector('#xb-sites li'); \
+    const label = document.querySelector('#xb-sites .label'); \
+    const glass = document.querySelector('#xb-search > svg'); \
+    return 'word=' + (document.querySelector('#xb-newtab > h1') || {}).textContent \
+    + ';pill=' + (box.height === 46 && parseFloat(cs(q, 'borderTopLeftRadius')) >= 23) \
+    + ';glass=' + (!!glass && glass.getAttribute('aria-hidden') === 'true') \
+    + ';centred=' + (Math.abs((box.left + box.right) / 2 - mid) <= 2) \
+    + ';round=' + (cs(tile && tile.querySelector('.icon'), 'borderTopLeftRadius') === '50%') \
+    + ';cell=' + (!!li && li.getBoundingClientRect().width === 112) \
+    + ';sr=' + (!!h2 && h2.getBoundingClientRect().width <= 1 && !!ul && ul.getAttribute('aria-labelledby') === h2.id) \
+    + ';label=' + (cs(label, 'whiteSpace') === 'nowrap' && cs(label, 'textOverflow') === 'ellipsis'); })()";
 
 /// The settings page's status line and home box.
 /// The settings page's clear-at-quit controls: `on` (the switch), `kinds`
@@ -14752,6 +14776,16 @@ fn newtab_icons_step(app: &mut App, n: u32) {
             page_eval(app, "newtab-icon-tiles", &newtab_icons_js(), |r| {
                 check("newtab-tile-shows-the-sites-icon", field(&r, "icon") == "img|true|true|true", &r);
                 check("newtab-tile-without-an-icon-keeps-its-letter", field(&r, "plain") == "letter|1", &r);
+            });
+            page_eval(app, "newtab-layout", NEWTAB_LOOK_JS, |r| {
+                check(
+                    "newtab-page-is-a-centred-column-with-a-pill-box-and-round-tiles",
+                    field(&r, "word") == "Taser"
+                        && ["pill", "glass", "centred", "round", "cell", "sr", "label"]
+                            .iter()
+                            .all(|k| field(&r, k) == "true"),
+                    &r,
+                );
             });
         }
         500 => {

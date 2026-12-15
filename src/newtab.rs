@@ -61,47 +61,70 @@ impl Tile {
     }
 }
 
-/// The page's look: the colors and type of `ui/input.css`, light and dark.
-/// The page has the toolbar's color, so the active tab, the toolbar and the
-/// page above the fold read as one surface; the search box is a field set
-/// into it, like the address field.
+/// The page's look: the colors and type of `ui/input.css`, light and dark,
+/// laid out like the new tab page of other browsers: everything in one
+/// centred column, a "Taser" wordmark, a pill-shaped search box with a
+/// leading magnifier and a soft shadow, and below it round shortcuts in
+/// 112 px cells with a one-line label. The page has the toolbar's color, so
+/// the active tab, the toolbar and the page above the fold read as one
+/// surface; the search box is a lighter (dark theme: raised) pill on it.
 ///
-/// A tile with an icon draws it 24 px in the 48 px square, on the grey of
-/// Chrome's new tab page (`--tile`: #f1f3f4 light, #3c4043 dark). A pure white
-/// logo on the light theme has little contrast; that is accepted, as Chrome
-/// does. The letter tiles keep their own colours.
-const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #e9ebee; --surface: #ffffff; \
+/// A tile with an icon draws it 24 px on a 48 px disc in a neutral grey
+/// (`--tile`: #eceef1 light, #3c4043 dark). A pure white logo on the light
+/// theme has little contrast; that is accepted. The letter tiles keep their
+/// own colours. The headings of the lists are `h2`s: the sites' is visually
+/// hidden (`.sr`, it names the list for a screen reader), the bookmarks' is
+/// a small caption, so the second row is told from the first.
+const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --surface: #ffffff; \
   --ink: #1b1f24; --muted: #575f69; --line: #d6d9de; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; \
-  --tile: #f1f3f4; } \
-  @media (prefers-color-scheme: dark) { :root { --page: #212428; --field: #191b1f; --surface: #2a2d32; \
-  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; --tile: #3c4043; } } \
+  --tile: #eceef1; --edge: transparent; \
+  --lift: 0 1px 2px rgb(24 32 44 / 0.10), 0 2px 10px rgb(24 32 44 / 0.10); } \
+  @media (prefers-color-scheme: dark) { :root { --page: #212428; --surface: #2a2d32; \
+  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; \
+  --tile: #3c4043; --edge: #3a3e45; --lift: 0 1px 2px rgb(0 0 0 / 0.30), 0 2px 10px rgb(0 0 0 / 0.30); } } \
   html, body { margin: 0; min-height: 100%; } \
   body { background: var(--page); color: var(--ink); \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \
-  main { box-sizing: border-box; max-width: 720px; margin: 0 auto; padding: 20vh 24px 48px; } \
-  form { margin: 0 0 44px; } \
-  input { box-sizing: border-box; width: 100%; height: 48px; font: inherit; font-size: 15px; color: inherit; \
-  background: var(--field); border: 1px solid transparent; border-radius: 12px; padding: 0 18px; outline: none; \
-  transition: background-color 100ms, border-color 100ms, box-shadow 100ms; } \
+  main { box-sizing: border-box; max-width: 680px; margin: 0 auto; padding: 16vh 24px 48px; } \
+  h1 { margin: 0 0 28px; text-align: center; font: 700 clamp(36px, 12vw, 56px)/1.1 \"Segoe UI Variable Display\", \"Segoe UI\", \
+  system-ui, sans-serif; letter-spacing: -0.02em; } \
+  form { position: relative; max-width: 580px; margin: 0 auto 40px; } \
+  .glass { position: absolute; inset-inline-start: 18px; top: 50%; width: 20px; height: 20px; margin-top: -10px; \
+  color: var(--muted); pointer-events: none; } \
+  input { box-sizing: border-box; display: block; width: 100%; height: 46px; font: inherit; font-size: 16px; \
+  color: inherit; background: var(--surface); border: 1px solid var(--edge); border-radius: 999px; \
+  padding-block: 0; padding-inline: 48px 20px; outline: none; box-shadow: var(--lift); \
+  transition: border-color 100ms, box-shadow 100ms; } \
   input::placeholder { color: var(--muted); } \
-  input:focus-visible { background: var(--surface); border-color: var(--accent); \
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 20%, transparent); } \
-  @media (forced-colors: active) { input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } } \
-  section { margin: 0 0 28px; } \
-  #xb-note { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; } \
-  #xb-note h2 { margin: 0 0 4px; } #xb-note p { margin: 0; } \
-  h2 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px 10px; } \
-  ul { list-style: none; margin: 0; padding: 0; display: grid; \
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; } \
-  .tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 8px 12px; \
-  border-radius: 12px; color: inherit; text-decoration: none; transition: background-color 100ms; } \
+  input:focus-visible { border-color: var(--accent); \
+  box-shadow: var(--lift), 0 0 0 3px color-mix(in oklab, var(--accent) 24%, transparent); } \
+  @media (forced-colors: active) { input { border-color: ButtonText; } \
+  input:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; } } \
+  section { margin: 0 0 24px; } \
+  #xb-note { box-sizing: border-box; max-width: 580px; margin: 0 auto 32px; border: 1px solid var(--line); \
+  border-radius: 12px; padding: 14px 16px; } \
+  #xb-note h2 { font-size: 13px; font-weight: 600; margin: 0 0 4px; } #xb-note p { margin: 0; } \
+  .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; \
+  clip-path: inset(50%); white-space: nowrap; border: 0; } \
+  .cap { font-size: 13px; font-weight: 600; color: var(--muted); text-align: center; margin: 0 0 4px; } \
+  ul { list-style: none; margin: 0 auto; padding: 0; max-width: 580px; display: flex; flex-wrap: wrap; \
+  justify-content: center; } \
+  li { width: 112px; } \
+  .tile { box-sizing: border-box; width: 100%; display: flex; flex-direction: column; align-items: center; \
+  gap: 8px; padding: 16px 8px 10px; border-radius: 12px; color: inherit; text-decoration: none; \
+  transition: background-color 100ms; } \
   .tile:hover { background: var(--hover); } \
-  .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; } \
-  .icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #fff; \
-  font-weight: 600; font-size: 18px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06); } \
+  .tile:focus-visible { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; } \
+  .icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; \
+  font-weight: 600; font-size: 20px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.06); } \
   .icon.pic { background: var(--tile); } \
   .icon img { width: 24px; height: 24px; object-fit: contain; } \
-  .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }";
+  .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; \
+  line-height: 16px; }";
+
+/// The wordmark above the search box. The product's name is not translated
+/// (the window title is "Taser" in every language).
+const PRODUCT: &str = "Taser";
 
 fn lit(s: &str) -> String {
     let mut out = String::new();
@@ -165,21 +188,27 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
            const input = make('input', {{ id: 'xb-q', type: 'search', autocomplete: 'off', spellcheck: false }}); \
-           form.append(input); \
+           const svg = (name, attrs) => {{ const e = d.createElementNS('http://www.w3.org/2000/svg', name); \
+             for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }}; \
+           const glass = svg('svg', {{ class: 'glass', viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', \
+             'stroke-width': '2', 'stroke-linecap': 'round', 'aria-hidden': 'true', focusable: 'false' }}); \
+           glass.append(svg('circle', {{ cx: '8.5', cy: '8.5', r: '5.5' }}), svg('path', {{ d: 'M12.6 12.6 17 17' }})); \
+           form.append(glass, input); \
            form.addEventListener('submit', (e) => {{ e.preventDefault(); const t = input.value.trim(); if (!t) return; \
              location.href = /^https?:\\/\\/\\S+$/i.test(t) ? t \
                : /^[^\\s\\/?#@]+\\.[a-z][a-z0-9-]*(:\\d+)?([\\/?#]\\S*)?$/i.test(t) ? 'https://' + t \
                : form.dataset.search + encodeURIComponent(t); }}); \
-           main.append(form, make('section', {{ id: 'xb-note' }}), make('section', {{ id: 'xb-sites' }}), \
-             make('section', {{ id: 'xb-marks' }})); \
+           main.append(make('h1', {{ textContent: {product} }}), form, make('section', {{ id: 'xb-note' }}), \
+             make('section', {{ id: 'xb-sites' }}), make('section', {{ id: 'xb-marks' }})); \
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
          d.documentElement.lang = {lang}; const q = d.getElementById('xb-q'); \
          q.placeholder = {label}; q.setAttribute('aria-label', {label}); \
          d.getElementById('xb-search').dataset.search = data.search; \
-         const list = (id, heading, tiles) => {{ const sec = d.getElementById(id); sec.hidden = !tiles.length; \
-           const ul = make('ul', {{}}); \
+         const list = (id, cls, heading, tiles) => {{ const sec = d.getElementById(id); sec.hidden = !tiles.length; \
+           const h = make('h2', {{ id: id + '-h', className: cls, textContent: heading }}); \
+           const ul = make('ul', {{}}); ul.setAttribute('aria-labelledby', id + '-h'); \
            for (const [url, label, site, src] of tiles) {{ \
              const a = make('a', {{ href: url, title: label === site ? url : label + '\\n' + url, className: 'tile' }}); \
              let hue = 0; for (const c of site) hue = (hue * 31 + c.codePointAt(0)) % 80; \
@@ -193,13 +222,14 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
              }} else letter(); \
              a.append(icon, make('span', {{ className: 'label', textContent: label }})); \
              const li = make('li', {{}}); li.append(a); ul.append(li); }} \
-           sec.replaceChildren(...(tiles.length ? [make('h2', {{ textContent: heading }}), ul] : [])); }}; \
+           sec.replaceChildren(...(tiles.length ? [h, ul] : [])); }}; \
          const note = d.getElementById('xb-note'); note.hidden = !data.private; \
          note.replaceChildren(...(data.private ? [make('h2', {{ textContent: {note_h} }}), \
            make('p', {{ textContent: {note_t} }})] : [])); \
-         list('xb-sites', {sites_h}, data.sites); list('xb-marks', {marks_h}, data.marks); \
+         list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap', {marks_h}, data.marks); \
          return 'shown'; }})()",
         css = lit(CSS),
+        product = lit(PRODUCT),
         lang = lit(i18n::t("meta.lang")),
         label = lit(i18n::t("newtab.search")),
         sites_h = lit(i18n::t("newtab.most-visited")),
@@ -327,9 +357,56 @@ mod tests {
         let escaped = format!(r#"base64,\"{lt}/script>{lt}img src=x onerror=y>"]]"#, lt = format!("{}u003c", '\\'));
         assert!(js.contains(&escaped), "{escaped}");
         assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
-        // The tile keeps its size: the icon is a square inside the same box.
+        // The tile keeps its size: the icon is a square inside the same disc.
         assert!(CSS.contains(".icon { width: 48px; height: 48px;"));
         assert!(CSS.contains(".icon img { width: 24px; height: 24px;"));
+    }
+
+    #[test]
+    fn the_page_is_a_centred_column_with_a_wordmark_a_pill_box_and_round_tiles() {
+        let js = script("https://duckduckgo.com/?q=", &[], &[], false);
+        // The wordmark is the page's `h1`, the product's name as text.
+        assert!(js.contains(r#"make('h1', { textContent: "Taser" })"#));
+        // The magnifier is built with DOM APIs, hidden from a screen reader.
+        assert!(js.contains("createElementNS('http://www.w3.org/2000/svg', name)"));
+        assert!(js.contains("'aria-hidden': 'true'") && js.contains("form.append(glass, input)"));
+        assert!(!js.contains("innerHTML") && !js.contains("insertAdjacentHTML"));
+        // Pill box: 46 px, fully rounded, a soft shadow, a leading space for the
+        // magnifier, and a focus ring that keeps the shadow.
+        assert!(CSS.contains("height: 46px;") && CSS.contains("border-radius: 999px;"));
+        assert!(CSS.contains("padding-inline: 48px 20px;") && CSS.contains("box-shadow: var(--lift);"));
+        // Logical properties (a right-to-left table keeps the magnifier off the text), and a
+        // wordmark that shrinks with the window instead of scrolling the page sideways.
+        assert!(CSS.contains("inset-inline-start: 18px;") && !CSS.contains("left: 18px"));
+        assert!(CSS.contains("font: 700 clamp(36px, 12vw, 56px)/1.1"));
+        assert!(CSS.contains("input:focus-visible { border-color: var(--accent); box-shadow: var(--lift), 0 0 0 3px"));
+        assert!(CSS.contains("forced-colors: active"));
+        // Light and dark both set every colour the page uses.
+        let (light, dark) = CSS.split_once("prefers-color-scheme: dark").expect("a dark scheme");
+        for var in
+            ["--page", "--surface", "--ink", "--muted", "--line", "--hover", "--accent", "--tile", "--edge", "--lift"]
+        {
+            assert!(light.contains(&format!("{var}:")) && dark.contains(&format!("{var}:")), "{var}");
+        }
+        // Round discs, 112 px cells, one-line labels, a highlight on hover and focus.
+        assert!(CSS.contains(".icon { width: 48px; height: 48px; border-radius: 50%;"));
+        assert!(CSS.contains("li { width: 112px; }"));
+        assert!(CSS.contains("text-overflow: ellipsis; white-space: nowrap;"));
+        assert!(
+            CSS.contains(".tile:hover { background: var(--hover); }")
+                && CSS.contains(".tile:focus-visible { background: var(--hover); outline: 2px solid var(--accent);")
+        );
+        // The sites' list is named by a heading only a screen reader gets;
+        // the bookmarks' heading is shown, as a caption.
+        assert!(js.contains("list('xb-sites', 'sr', ") && js.contains("list('xb-marks', 'cap', "));
+        assert!(js.contains("ul.setAttribute('aria-labelledby', id + '-h')"));
+        assert!(CSS.contains(".sr { position: absolute; width: 1px; height: 1px;"));
+        assert!(
+            js.contains(&lit(crate::i18n::t("newtab.most-visited")))
+                && js.contains(&lit(crate::i18n::t("newtab.bookmarks")))
+        );
+        // Nothing is loaded and no font or image is fetched by the style sheet.
+        assert!(!CSS.contains("url(") && !CSS.contains("@import"));
     }
 
     #[test]
