@@ -168,6 +168,10 @@ pub enum PageEvent {
         title: String,
         nav: u64,
     },
+    /// The scripts the app sent the tab before this answer, the new tab
+    /// page's among them, have run (`App::untint_when_written`). From the
+    /// app's own script callback, not from the page.
+    BlankWritten,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,6 +281,19 @@ pub fn background(theme: Theme) -> (u8, u8, u8, u8) {
         _ => (0xdf, 0xe2, 0xe6, 0xff),
     }
 }
+
+/// The new tab page's background (`--page` in `newtab`'s style). A blank
+/// tab's webview starts with it, so the tab does not show WebView2's white
+/// before that page is written in (`App::create_view`).
+pub fn blank_background(theme: Theme) -> (u8, u8, u8, u8) {
+    match theme {
+        Theme::Dark => (0x21, 0x24, 0x28, 0xff),
+        _ => (0xf6, 0xf7, 0xf8, 0xff),
+    }
+}
+
+/// WebView2's own default background: what a page that sets none is drawn on.
+const PAGE_BACKGROUND: (u8, u8, u8, u8) = (0xff, 0xff, 0xff, 0xff);
 
 impl App {
     pub fn new(window: Window, proxy: Proxy) -> wry::Result<Self> {
@@ -715,7 +732,11 @@ impl App {
     /// default). A tab opened in the background must not: it would take it from
     /// the page the user is on, or from an overlay page that closes on losing it.
     fn create_view(&mut self, id: TabId, focused: bool) -> wry::Result<()> {
-        let Some((url, zoom)) = self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom)) else { return Ok(()) };
+        let Some((url, zoom, blank)) =
+            self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom, t.new_tab_page && t.url == url::BLANK))
+        else {
+            return Ok(());
+        };
         // (`load_url` comes last, but its address is settled now.)
         let url = crate::privacy::before_load(id, &url);
         let url = url.as_str();
@@ -723,9 +744,20 @@ impl App {
         let bounds = self.content_bounds();
         // A private window's tabs are in the in-memory `XbPrivate` profile.
         let private = self.win().private;
+        // A new tab page is shown before its page is written in: until then
+        // the webview would show WebView2's white (dark mode: a white flash),
+        // so it starts on the page's own colour. White comes back once the
+        // page is in (`untint_when_written`): a site that sets no background of
+        // its own is drawn on white, as in any browser.
+        let tint = blank.then(|| blank_background(self.win().window.theme()));
         // No `with_url`: the content settings below must be in place before
         // the first navigation starts, so `load_url` comes last.
-        let builder = WebViewBuilder::new_with_web_context(&mut self.context)
+        let builder = WebViewBuilder::new_with_web_context(&mut self.context);
+        let builder = match tint {
+            Some(color) => builder.with_background_color(color),
+            None => builder,
+        };
+        let builder = builder
             .with_bounds(bounds)
             .with_visible(false)
             .with_focused(focused)
@@ -817,6 +849,9 @@ impl App {
             self.downloads.mark_private(u64::from(id));
         }
         self.win_mut().views.push((id, view));
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.blank_tint = tint.is_some();
+        }
         // Profile-wide work that found no content webview at start. A private
         // window's pages are in no such profile, and have no extensions.
         if !private {
@@ -1394,6 +1429,7 @@ impl App {
                 }
                 return;
             }
+            PageEvent::BlankWritten => return self.untint(id),
             PageEvent::Zoom(factor) => return page_tools::on_zoom(self, id, factor),
             PageEvent::Fullscreen(on) => return page_tools::on_page_fullscreen(self, id, on),
             PageEvent::Navigating { nav, user } => {
@@ -1450,11 +1486,20 @@ impl App {
         // A blank tab's load has completed: its new tab page goes in.
         if let PageEvent::Loading(false) = ev {
             crate::newtab::fill(self, id);
+            self.untint_when_written(id);
+        }
+        // A tab that left its blank page has white back by now; if the answer
+        // above never came (its renderer died), it gets it here, late.
+        if let PageEvent::Url(u) = &ev
+            && u != url::BLANK
+        {
+            self.untint(id);
         }
         let private = self.wins.current().private;
         let Some(tab) = self.wins.current_mut().tabs.get_mut(id) else { return };
         match ev {
             PageEvent::CloseRequested
+            | PageEvent::BlankWritten
             | PageEvent::Favicon { .. }
             | PageEvent::Zoom(_)
             | PageEvent::Fullscreen(_)
@@ -1487,6 +1532,36 @@ impl App {
             }
         }
         self.win_mut().dirty = true;
+    }
+
+    /// Gives tab `id` white back once its new tab page is in. Scripts run in
+    /// a page in the order they were sent, so this empty one answers after
+    /// the page's own (`newtab::fill`, sent just before); from then on the
+    /// page draws its own background, and white is only what the next
+    /// document is drawn on.
+    fn untint_when_written(&mut self, id: TabId) {
+        if !self.win().tabs.get(id).is_some_and(|t| t.blank_tint) {
+            return;
+        }
+        let Some(v) = self.view(id) else { return };
+        let p = self.proxy.clone();
+        let asked = v.evaluate_script_with_callback("0", move |_| {
+            let _ = p.send_event(UserEvent::Page(id, PageEvent::BlankWritten));
+        });
+        if asked.is_err() {
+            self.untint(id);
+        }
+    }
+
+    /// Tab `id`'s webview goes back to WebView2's white (see `create_view`).
+    fn untint(&mut self, id: TabId) {
+        let Some(t) = self.win_mut().tabs.get_mut(id) else { return };
+        if !std::mem::take(&mut t.blank_tint) {
+            return;
+        }
+        if let Some(v) = self.view(id) {
+            let _ = v.set_background_color(PAGE_BACKGROUND);
+        }
     }
 
     /// Ctrl+T, the strip's "+": a blank tab with the address bar focused, so
@@ -1544,6 +1619,11 @@ impl App {
                     }
                     self.revive(id);
                     return;
+                }
+                // Typed into a new tab before its page was in: the address is
+                // drawn on white, as any page is.
+                if u != url::BLANK {
+                    self.untint(id);
                 }
                 let Some(v) = self.view(id) else { return };
                 // WebView2 rejects some URLs outright (E_INVALIDARG); then the
@@ -1659,6 +1739,23 @@ pub fn notice_rect(size: LogicalSize<f64>) -> Rect {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_blank_tab_starts_on_the_new_tab_pages_own_background() {
+        // The colour a new tab's webview starts on is the one its page then
+        // draws (`--page`), light and dark: the tab never changes colour as
+        // the page goes in.
+        let js = crate::newtab::script("https://duckduckgo.com/?q=", &[], &[], false);
+        let page = |(r, g, b, a): (u8, u8, u8, u8)| {
+            assert_eq!(a, 0xff, "WebView2 takes no translucent background");
+            format!("--page: #{r:02x}{g:02x}{b:02x};")
+        };
+        let dark = js.find("@media (prefers-color-scheme: dark)").expect("the page has a dark scheme");
+        assert!(js[..dark].contains(&page(blank_background(Theme::Light))), "light: {js}");
+        assert!(js[dark..].contains(&page(blank_background(Theme::Dark))), "dark: {js}");
+        // And every other page is drawn on WebView2's own white.
+        assert_eq!(PAGE_BACKGROUND, (0xff, 0xff, 0xff, 0xff));
+    }
 
     #[test]
     fn notice_band_is_centred_at_the_top() {

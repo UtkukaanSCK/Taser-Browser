@@ -452,6 +452,14 @@ deleting a single history entry leaves its site's icon. The strip's home
 button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
 address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
 
+A new tab is shown before its page is written in. Until then its webview shows
+the page's own background (#f6f7f8 light, #212428 dark), not WebView2's white,
+so a new tab does not flash white in the dark theme. Once the page is in, the
+tab goes back to white underneath: a site that sets no background of its own
+is drawn on white, as in any browser. Known limit: in the dark theme the blank
+document itself is drawn for a frame or two in Chromium's own dark grey
+(#121212) before the page goes in; it is not hidden.
+
 Tracker blocking is WebView2's tracking prevention for the content
 profile (the tabs and their extensions, not the UI's own profile): Basic (known harmful trackers only), Balanced (the default, also trackers from
 sites you have not visited), Strict (most trackers; some sites may break) or

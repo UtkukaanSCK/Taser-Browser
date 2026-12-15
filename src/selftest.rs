@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1015;
+const EXPECTED_CHECKS: u32 = 1017;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 501;
@@ -83,7 +83,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 102 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 126 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 128 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
@@ -2849,9 +2849,11 @@ fn tab_menu_up(app: &App, key: &'static str) -> bool {
 fn settings_gate(n: u32) -> Option<Gate> {
     Some(match n {
         319 => Gate::app(overlay_closed),
-        // The blank tab is up, and its page drawn.
+        // The blank tab is up, its page drawn, and its own background given up.
         320 => Gate::app(|app| {
-            app.win().tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK
+            app.win().tabs.len() as i64 == recall("nt-tabs") + 1
+                && active_url(app) == crate::url::BLANK
+                && app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.blank_tint)
         })
         .and(in_page(
             || NEWTAB_JS.to_string(),
@@ -9694,12 +9696,28 @@ fn run(app: &mut App, n: u32) {
             crate::overlay::close(app);
             remember("nt-tabs", app.win().tabs.len() as i64);
             press(app, vk::T, CTRL);
+            // Shown before its page is written in: on the page's colour, not white.
+            let made = app.active_view().and_then(crate::native::default_background);
+            let page = crate::app::blank_background(app.win().window.theme());
+            check(
+                "new-tab-starts-on-the-new-tab-page-colour",
+                made == Some(page),
+                format!("{made:?}, the page's {page:?}"),
+            );
         }
         320 => {
             check(
                 "ctrl-t-tab-stays-blank",
                 app.win().tabs.len() as i64 == recall("nt-tabs") + 1 && active_url(app) == crate::url::BLANK,
                 format!("{} tabs, {}", app.win().tabs.len(), active_url(app)),
+            );
+            // The page is in and draws its own background: the next page the
+            // tab loads is drawn on WebView2's white again.
+            let now = app.active_view().and_then(crate::native::default_background);
+            check(
+                "new-tab-gives-white-back-once-its-page-is-in",
+                now == Some((255, 255, 255, 255)),
+                format!("{now:?}"),
             );
             page_eval(app, "newtab-fills-a-new-blank-tab", NEWTAB_JS, |r| {
                 check(

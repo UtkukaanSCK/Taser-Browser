@@ -65,6 +65,10 @@ pub struct Tab {
     /// navigated since: the only kind the new tab page is written into, as
     /// running a script in a page counts as a user gesture there.
     pub new_tab_page: bool,
+    /// The tab's webview was made with the new tab page's background in
+    /// place of WebView2's white, and has not had white back yet (see
+    /// `App::create_view`).
+    pub blank_tint: bool,
     /// Pinned: kept at the left of the strip, narrow, not closed by the
     /// user until unpinned. Only `Tabs` sets it, so pinned tabs always come
     /// first (see `set_pinned`).
@@ -169,6 +173,7 @@ impl Tabs {
             user_nav: None,
             page_url: String::new(),
             new_tab_page: false,
+            blank_tint: false,
             pinned: false,
         };
         let at = match placement {
