@@ -427,39 +427,56 @@ filled red. The question before opening another application fills
 Everything else, including the button that starts a deletion, is
 outlined.
 
-**New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
-Taser's new tab page, one centred column a little above the middle of the
-window: the "Taser" wordmark (the product's name, not translated), a
-pill-shaped search box (46 px tall, a magnifier at its start, a soft shadow;
-it searches with the chosen engine, or goes to what looks like an address),
-below it the eight most visited sites (one shortcut per site) and the first
-eight bookmarks, in rows of round shortcuts, five to a row, each in a 112 px
-cell with its label on one line (cut with an ellipsis). The sites have no
-visible heading, the bookmarks a small one; both lists keep their heading for
-a screen reader ("Most visited", "Bookmarks"). Hovering or focusing a
-shortcut with the keyboard highlights its whole cell; the focused search box
-gets an accent border and ring. The page follows the light or dark theme. The
-tab itself stays `about:blank`,
-with the address bar empty and focused; the page is written into it only when
-it is the app's own empty blank document, so a site's blank page never gets
-it. Each shortcut shows the site's own small icon (24 px on a 48 px disc, a
-light grey, #eceef1, or in the dark theme a dark grey, #3c4043) when Taser has seen one, and a coloured letter on a disc when it has
-not or the image does not load. The icons are the ones WebView2 already gave
-tabs Taser showed, the PNG the tab strip draws too, kept by site in
-`site-icons.json` (see "Data files"); Taser never asks a site or a service for
-one, so a site you have not opened since this was added shows its letter, and
-drawing the page still loads nothing. An icon larger than 16 KiB as a PNG is
-shown in the tab strip (which takes up to 32 KiB) but not kept, so its site's
-tile keeps the letter. Known limit: a pure white logo on the light theme's grey has low contrast; it is not corrected. The icons go to the page as `data:`
+**New tab page and home button.** A blank tab (Ctrl+T, the strip's +)
+shows Taser's new tab page, one centred column a little above the middle
+of the window: the "Taser" wordmark (the product's name, not translated),
+a pill-shaped search box (46 px tall, a magnifier at its start, a soft
+shadow; it searches with the chosen engine, or goes to what looks like an
+address), below it the eight most visited sites (one shortcut per site)
+and the first eight bookmarks, in rows of round shortcuts, five to a row,
+each in a 112 px cell with its label on one line (cut with an ellipsis). The
+sites have no visible heading, the bookmarks a small one; both lists keep
+their heading for a screen reader ("Most visited", "Bookmarks"). Hovering
+or focusing a shortcut with the keyboard highlights its whole cell; the
+focused search box gets an accent border and ring. The page follows the
+light or dark theme. A site is a registrable domain, so `www.`, `m.` and
+`accounts.youtube.com` are one site, `youtube.com`. It keeps its place
+by its most visited address, and its shortcut opens the site's own host
+(`youtube.com` or `www.youtube.com`) when that was visited at all, otherwise
+its most visited address. The rule is a short built-in list, not the public
+suffix list, that fails toward not merging: the site is the last two labels,
+or three under a two-letter country code with a short second label (`co.uk`,
+`me.uk`, `com.tr`, `tv.tr`) or a listed longer one (`police.uk`), or under
+a listed hosting suffix (`alice.github.io`, `myshopify.com`) or `blogspot`
+with any suffix. IP addresses (a last label starting with a digit),
+`localhost`, IPv6 addresses, names under `amazonaws.com` or `windows.net`
+and each port stay separate. Only a hosting suffix or a long registry
+label not on the list can still merge two owners. The tab itself stays
+`about:blank`, with the address bar empty and focused; the page is written
+into it only when it is the app's own empty blank document, so a site's
+blank page never gets it. Each shortcut shows the site's own small icon
+(24 px on a 48 px disc, a light grey, #eceef1, or in the dark theme a dark
+grey, #3c4043) when Taser has seen one for the site or its registrable
+domain, and a coloured letter on a disc when it has not or the image does
+not load. The icons are the ones WebView2 already gave tabs Taser showed,
+the PNG the tab strip draws too, kept by site in `site-icons.json` (see
+"Data files"); Taser never asks a site or a service for one, so a site
+you have not opened since this was added shows its letter, and drawing the
+page still loads nothing. An icon larger than 16 KiB as a PNG is shown in
+the tab strip (which takes up to 32 KiB) but not kept, so its site's tile
+keeps the letter. Known limit: a pure white logo on the light theme's grey
+has low contrast; it is not corrected. The icons go to the page as `data:`
 images with the lists (the blank document has no content policy that would
-refuse them) and are drawn as `<img>` elements with no alternative text, as the
-label already names the site; the bookmarks' tiles use the same icons, by
-site. A private window never adds to them: its icons are not recorded, and its
-page shows the ones the normal windows saw. "Clear browsing data", clearing
-history at quit and "Delete all history" clear the icons with the history;
-deleting a single history entry leaves its site's icon. The strip's home
-button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
-address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
+refuse them) and are drawn as `<img>` elements with no alternative text, as
+the label already names the site; the bookmarks' tiles use the same icons,
+by site. A private window never adds to them: its icons are not recorded,
+and its page shows the ones the normal windows saw. "Clear browsing data",
+clearing history at quit and "Delete all history" clear the icons with
+the history; deleting a single history entry leaves its site's icon. The
+strip's home button, next to reload, goes to the home address set in settings
+("Home page"; it takes what the address bar would go to, as long as that
+is a web address, not a search) or, with none, to the new tab page. "On
+startup: Open the home page" starts with it instead of the last session.
 
 A new tab is shown before its page is written in. Until then its webview shows
 the page's own background (#f6f7f8 light, #212428 dark), not WebView2's white,
