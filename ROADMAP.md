@@ -4,7 +4,7 @@ This page says what Taser is working towards and why, from the 0.3.0 release onw
 Each theme names an outcome first; the tasks under it are candidates, not promises.
 To propose a change, open an issue and say which outcome it serves.
 
-Last reviewed: 14 Dec 2026
+Last reviewed: 15 Dec 2026
 
 ## Principles
 

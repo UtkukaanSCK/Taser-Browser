@@ -21,7 +21,6 @@ PC).
   `settings.json`. A profile without that answer (Taser started without
   Setup, or installed by an older Setup) installs it as before. The same page
   links to the privacy section of the documentation, opened in your browser.
-
 - The new tab page's tiles show each site's own small icon instead of a
   coloured letter. They are the icons the sites gave tabs you opened (Taser
   asks no site and no service for one), kept in `site-icons.json` (at most 300
@@ -36,9 +35,10 @@ PC).
   window is not saved for the next start, closing a private tab does not put it
   on the Ctrl+Shift+T list (the key does nothing there), and its cookies and
   site data are deleted when the last private window closes. "Clear browsing
-  data" is not offered there (it clears the normal profile). Links and pop-ups open as private tabs in it.
-  It has no extensions (no Web Store install, button or popup), and a tab does
-  not move between a private and a normal window. Downloads and bookmarks you
+  data" is not offered there (it clears the normal profile). Links and
+  pop-ups open as private tabs in it. It has no extensions (no Web Store
+  install, button or popup), and a tab does not move between a private and a
+  normal window. Downloads and bookmarks you
   add are kept: the file goes to the download folder as always, and a
   private window's downloads list shows only private downloads (a normal
   window's shows none of them). Not a hiding place from your computer, your
@@ -96,9 +96,9 @@ PC).
   read by screen readers but no longer shown; the bookmarks keep theirs.
 - The most visited sites are counted per site, not per host: a sign-in page
   such as accounts.youtube.com no longer gets a second "YouTube" shortcut,
-  and the shortcut opens the site's own address. Sites that share a hosting
-  address (github.io, blogspot and the like), IP addresses, localhost and
-  each port stay apart.
+  and the shortcut opens the site's own address when you visited it. Sites
+  that share a hosting address (github.io, blogspot and the like), IP
+  addresses, localhost and each port stay apart.
 - Ctrl+J opens Taser's downloads page instead of WebView2's download window,
   which now opens by itself only for a program, installer or script.
 - Esc in the main menu, the extensions list or the site information panel,
@@ -106,11 +106,14 @@ PC).
 - Setup keeps its text (the wizard page, message boxes, and the shortcut and
   Default apps descriptions it writes) in a string table of its own, as the
   browser does.
-- Taser is compiled, linted and unit-tested on macOS in CI; it does not run
-  there yet.
+- Taser is compiled, linted and unit-tested on macOS in CI, in a job that does
+  not block a change yet; it does not run there yet.
 
 ### Fixed
 
+- Searching history, bookmarks or open tabs for "istanbul" finds a page titled
+  "İstanbul": İ, I, ı and i now match each other in either direction, in
+  titles already saved too.
 - A new tab (Ctrl+T, "+") no longer flashes white in the dark theme before
   the new tab page shows: it starts on that page's own colour.
 - The strip is easier to use with a screen reader, the keyboard and a
