@@ -169,7 +169,8 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - Every non-test `unsafe` block in `src/native/` has a SAFETY comment, and each file there has tests.
 
 **Candidate work:**
-- [ ] Apply for free OSS code signing, for example SignPath Foundation (to investigate).
+- [x] Apply for free OSS code signing, for example SignPath Foundation (to investigate): `docs/signing.md`.
+- [ ] Sign releases through SignPath Foundation: apply, then add the signing jobs to `release.yml` (`docs/signing.md`).
 - [ ] Check the owner's P-256 signature before running an update's download (`docs/v0.4-design.md`); needs the owner's offline key pair.
 - [x] Offer Microsoft's WebView2 bootstrapper on Windows 10 PCs without the runtime (to investigate).
 - [x] A Windows on ARM build (to investigate).

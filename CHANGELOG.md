@@ -13,6 +13,13 @@ Setup for Windows on ARM PCs (a beta: not yet tried on an ARM PC).
 
 ### Added
 
+- Setup's privacy page asks whether Taser should install uBlock Origin Lite
+  (an ad and tracker blocker) on its first start, ticked by default. Cleared,
+  Taser does not download it; the answer is kept as `first_run_ublock` in
+  `settings.json`. A profile without that answer (Taser started without
+  Setup, or installed by an older Setup) installs it as before. The same page
+  links to the privacy section of the documentation, opened in your browser.
+
 - The new tab page's tiles show each site's own small icon instead of a
   coloured letter. They are the icons the sites gave tabs you opened (Taser
   asks no site and no service for one), kept in `site-icons.json` (at most 300
@@ -93,6 +100,8 @@ Setup for Windows on ARM PCs (a beta: not yet tried on an ARM PC).
 
 ### Fixed
 
+- A new tab (Ctrl+T, "+") no longer flashes white in the dark theme before
+  the new tab page shows: it starts on that page's own colour.
 - The strip is easier to use with a screen reader, the keyboard and a
   Windows contrast theme. The address box is a combobox that says how many
   suggestions there are and, with ↑/↓, which one is chosen ("... 2 of 5");

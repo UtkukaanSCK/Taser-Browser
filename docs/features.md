@@ -300,7 +300,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance` and `tracking` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
@@ -427,30 +427,70 @@ filled red. The question before opening another application fills
 Everything else, including the button that starts a deletion, is
 outlined.
 
-**New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
-Taser's new tab page: a search box (it searches with the chosen engine, or
-goes to what looks like an address), the eight most visited sites (one tile
-per site) and the first eight bookmarks. The tab itself stays `about:blank`,
-with the address bar empty and focused; the page is written into it only when
-it is the app's own empty blank document, so a site's blank page never gets
-it. Each tile shows the site's own small icon (24 px in the 48 px square, on a
-light grey, #f1f3f4, or in the dark theme a dark grey, #3c4043, like Chrome's new tab page) when Taser has seen one, and a coloured letter when it has
-not or the image does not load. The icons are the ones WebView2 already gave
-tabs Taser showed, the PNG the tab strip draws too, kept by site in
-`site-icons.json` (see "Data files"); Taser never asks a site or a service for
-one, so a site you have not opened since this was added shows its letter, and
-drawing the page still loads nothing. An icon larger than 16 KiB as a PNG is
-shown in the tab strip (which takes up to 32 KiB) but not kept, so its site's
-tile keeps the letter. Known limit: a pure white logo on the light theme's grey has low contrast, as in Chrome; it is not corrected. The icons go to the page as `data:`
+**New tab page and home button.** A blank tab (Ctrl+T, the strip's +)
+shows Taser's new tab page, one centred column a little above the middle
+of the window: the "Taser" wordmark (the product's name, not translated),
+a pill-shaped search box (46 px tall, a magnifier at its start, a soft
+shadow; it searches with the chosen engine, or goes to what looks like an
+address), below it the eight most visited sites (one shortcut per site)
+and the first eight bookmarks, in rows of round shortcuts, five to a row,
+each in a 112 px cell with its label on one line (cut with an ellipsis). The
+sites have no visible heading, the bookmarks a small one; both lists keep
+their heading for a screen reader ("Most visited", "Bookmarks"). Hovering
+or focusing a shortcut with the keyboard highlights its whole cell; the
+focused search box gets an accent border and ring. The page follows the
+light or dark theme. A site is a registrable domain, so `www.`, `m.` and
+`accounts.youtube.com` are one site, `youtube.com`. It keeps its place
+by its most visited address, and its shortcut opens the site's own host
+(`youtube.com` or `www.youtube.com`) when that was visited at all, otherwise
+its most visited address. The rule is a short built-in list, not the public
+suffix list, that fails toward not merging: the site is the last two labels,
+or three under a two-letter country code with a short second label (`co.uk`,
+`me.uk`, `com.tr`, `tv.tr`) or a listed longer one (`police.uk`), or under
+a listed hosting suffix (`alice.github.io`, `myshopify.com`) or `blogspot`
+with any suffix. IP addresses (a last label starting with a digit),
+`localhost`, IPv6 addresses, names under `amazonaws.com` or `windows.net`
+and each port stay separate. Only a hosting suffix or a long registry
+label not on the list can still merge two owners. The tab itself stays
+`about:blank`, with the address bar empty and focused; the page is written
+into it only when it is the app's own empty blank document, so a site's
+blank page never gets it. Each shortcut shows the site's own small icon
+(24 px on a 48 px disc, a light grey, #eceef1, or in the dark theme a dark
+grey, #3c4043) when Taser has seen one for the site or its registrable
+domain, and a coloured letter on a disc when it has not or the image does
+not load. The icons are the ones WebView2 already gave tabs Taser showed,
+the PNG the tab strip draws too, kept by site in `site-icons.json` (see
+"Data files"); Taser never asks a site or a service for one, so a site
+you have not opened since this was added shows its letter, and drawing the
+page still loads nothing. An icon larger than 16 KiB as a PNG is shown in
+the tab strip (which takes up to 32 KiB) but not kept, so its site's tile
+keeps the letter. Known limit: a pure white logo on the light theme's grey
+has low contrast; it is not corrected. The icons go to the page as `data:`
 images with the lists (the blank document has no content policy that would
-refuse them) and are drawn as `<img>` elements with no alternative text, as the
-label already names the site; the bookmarks' tiles use the same icons, by
-site. A private window never adds to them: its icons are not recorded, and its
-page shows the ones the normal windows saw. "Clear browsing data", clearing
-history at quit and "Delete all history" clear the icons with the history;
-deleting a single history entry leaves its site's icon. The strip's home
-button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
-address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
+refuse them) and are drawn as `<img>` elements with no alternative text, as
+the label already names the site; the bookmarks' tiles use the same icons,
+by site. A private window never adds to them: its icons are not recorded,
+and its page shows the ones the normal windows saw. "Clear browsing data",
+clearing history at quit and "Delete all history" clear the icons with
+the history; deleting a single history entry leaves its site's icon. The
+strip's home button, next to reload, goes to the home address set in settings
+("Home page"; it takes what the address bar would go to, as long as that
+is a web address, not a search) or, with none, to the new tab page. "On
+startup: Open the home page" starts with it instead of the last session.
+
+A new tab is shown before its page is written in. Until then its webview shows
+the page's own background (#f6f7f8 light, #212428 dark), not WebView2's white,
+so a new tab does not flash white in the dark theme. This is for a tab opened
+as a new tab page (Ctrl+T, the strip's +, a new window's first tab, a blank
+tab of the last session when it is first shown). Once the page is in, the tab
+goes back to white underneath, and at once if an address is typed or loaded
+before that: a site that sets no background of its own is drawn on white, as
+in any browser. Known limits: in the dark theme the blank document itself is
+drawn for a frame or two in Chromium's own dark grey (#121212) before the page
+goes in; it is not hidden. A tab that already has a page and goes back to the
+new tab page (the home button with no home address), or a new tab page
+reloaded with F5, is drawn on white until the page is in again, so it can
+still flash white; so can Back to a blank page, which gets no new tab page.
 
 Tracker blocking is WebView2's tracking prevention for the content
 profile (the tabs and their extensions, not the UI's own profile): Basic (known harmful trackers only), Balanced (the default, also trackers from
