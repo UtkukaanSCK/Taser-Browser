@@ -266,34 +266,45 @@ pub(crate) fn site_of(url: &str) -> &str {
 /// are a registry's own suffix (`police.uk`, `gouv.fr`): the site is one label
 /// further left. Shorter ones (`co`, `com`, `me`, `tv`, `nhs`, `ed`...) need
 /// no entry, `group_of` takes them as part of the suffix already.
-const REGISTRY_LABELS: &[&str] = &["asso", "gouv", "govt", "info", "name", "police", "presse", "school"];
+const REGISTRY_LABELS: &[&str] =
+    &["asso", "blog", "geek", "gouv", "govt", "info", "maori", "name", "police", "presse", "school"];
 
 /// Hosting suffixes whose subdomains belong to different people: each
 /// subdomain is a site of its own (`alice.github.io` is not `bob.github.io`).
 const SHARED_SUFFIXES: &[&str] = &[
     "appspot.com",
+    "atlassian.net",
     "azurewebsites.net",
+    "bandcamp.com",
     "bitbucket.io",
+    "carrd.co",
     "cloudfront.net",
     "duckdns.org",
+    "fandom.com",
     "firebaseapp.com",
     "fly.dev",
-    "github.io",
     "gitbook.io",
+    "github.dev",
+    "github.io",
     "gitlab.io",
     "glitch.me",
     "herokuapp.com",
+    "hf.space",
     "itch.io",
     "myshopify.com",
     "neocities.org",
     "netlify.app",
     "ngrok-free.app",
     "ngrok.io",
+    "notion.site",
     "onrender.com",
     "pages.dev",
     "pythonanywhere.com",
     "readthedocs.io",
     "repl.co",
+    "sharepoint.com",
+    "streamlit.app",
+    "substack.com",
     "surge.sh",
     "tumblr.com",
     "vercel.app",
@@ -301,13 +312,15 @@ const SHARED_SUFFIXES: &[&str] = &[
     "webflow.io",
     "weebly.com",
     "wixsite.com",
-    "workers.dev",
     "wordpress.com",
+    "workers.dev",
+    "zendesk.com",
 ];
 
-/// Suffixes with names at several depths (`bucket.s3.eu-west-1.amazonaws.com`),
+/// Suffixes with names at several depths (`bucket.s3.eu-west-1.amazonaws.com`,
+/// `acct.blob.core.windows.net`),
 /// where no fixed number of labels is a site: the host stays whole.
-const WHOLE_HOST_SUFFIXES: &[&str] = &["amazonaws.com"];
+const WHOLE_HOST_SUFFIXES: &[&str] = &["amazonaws.com", "windows.net"];
 
 /// What the new tab page counts as one site: `site_of` with the host cut
 /// to its registrable domain, so `accounts.youtube.com`, `m.youtube.com`
@@ -1224,6 +1237,49 @@ mod tests {
         }
         assert_ne!(group_of("https://a.me.uk/"), group_of("https://b.me.uk/"));
         assert_ne!(group_of("https://a.blogspot.com.tr/"), group_of("https://b.blogspot.com.tr/"));
+    }
+
+    #[test]
+    fn group_of_keeps_more_tenants_and_registries_apart() {
+        for (url, want) in [
+            ("https://x.acme.atlassian.net/", "acme.atlassian.net"),
+            ("https://acme.sharepoint.com/", "acme.sharepoint.com"),
+            ("https://x.acme.zendesk.com/", "acme.zendesk.com"),
+            ("https://x.band.bandcamp.com/", "band.bandcamp.com"),
+            ("https://x.news.substack.com/", "news.substack.com"),
+            ("https://x.page.notion.site/", "page.notion.site"),
+            ("https://x.me.carrd.co/", "me.carrd.co"),
+            ("https://x.wiki.fandom.com/", "wiki.fandom.com"),
+            ("https://x.user-app.hf.space/", "user-app.hf.space"),
+            ("https://x.app.streamlit.app/", "app.streamlit.app"),
+            ("https://x.abc.github.dev/", "abc.github.dev"),
+            ("https://x.p.pages.dev/", "p.pages.dev"),
+            ("https://x.p.workers.dev/", "p.workers.dev"),
+            ("https://x.p.web.app/", "p.web.app"),
+            ("https://x.p.firebaseapp.com/", "p.firebaseapp.com"),
+            ("https://x.p.onrender.com/", "p.onrender.com"),
+            ("https://x.p.fly.dev/", "p.fly.dev"),
+            ("https://x.p.cloudfront.net/", "p.cloudfront.net"),
+            ("https://x.p.azurewebsites.net/", "p.azurewebsites.net"),
+            // Names under windows.net have no fixed depth: they stay whole.
+            ("https://acct.blob.core.windows.net/", "acct.blob.core.windows.net"),
+            ("https://acct.core.windows.net/", "acct.core.windows.net"),
+            ("https://a.b.blog.br/", "b.blog.br"),
+            ("https://a.b.geek.nz/", "b.geek.nz"),
+        ] {
+            assert_eq!(group_of(url), want, "{url}");
+        }
+    }
+
+    #[test]
+    fn group_of_merges_an_unlisted_suffix_as_documented() {
+        // The documented limit: a hosting suffix that is not on the list, and
+        // a registry label of four or more characters that is not either, are
+        // taken for an ordinary site and merge their owners.
+        assert_eq!(group_of("https://alice.unlisted-host.com/"), "unlisted-host.com");
+        assert_eq!(group_of("https://bob.unlisted-host.com/"), "unlisted-host.com");
+        assert_eq!(group_of("https://a.b.nonesuch.uk/"), "nonesuch.uk");
+        assert_eq!(group_of("https://c.d.nonesuch.uk/"), "nonesuch.uk");
     }
 
     #[test]

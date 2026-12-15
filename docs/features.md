@@ -430,40 +430,45 @@ outlined.
 **New tab page and home button.** A blank tab (Ctrl+T, the strip's +) shows
 Taser's new tab page: a search box (it searches with the chosen engine, or
 goes to what looks like an address), the eight most visited sites (one tile
-per site) and the first eight bookmarks. A site is a registrable domain, so
-`www.`, `m.` and `accounts.youtube.com` are one site, `youtube.com`. It keeps
-its place by its most visited address, and its tile opens the site's own host
-(`youtube.com` or `www.youtube.com`) when that was visited at all, otherwise
-its most visited address. The rule is a short built-in list, not the public
-suffix list, that fails toward not merging: the site is the last two labels,
-or three under a two-letter country code with a short second label (`co.uk`,
-`me.uk`, `com.tr`, `tv.tr`) or a listed longer one (`police.uk`), or under a
-listed hosting suffix (`alice.github.io`, `myshopify.com`) or `blogspot` with
-any suffix. IP addresses (a last label starting with a digit), `localhost`,
-IPv6 addresses, names under `amazonaws.com` and each port stay separate.
-Only a hosting suffix or a long registry label not on the list can still
-merge two owners. The tab
-itself stays `about:blank`,
-with the address bar empty and focused; the page is written into it only when
-it is the app's own empty blank document, so a site's blank page never gets
-it. Each tile shows the site's own small icon (24 px in the 48 px square, on a
-light grey, #f1f3f4, or in the dark theme a dark grey, #3c4043, like Chrome's new tab page) when Taser has seen one for the site or its registrable domain, and a coloured letter when it has
-not or the image does not load. The icons are the ones WebView2 already gave
-tabs Taser showed, the PNG the tab strip draws too, kept by site in
-`site-icons.json` (see "Data files"); Taser never asks a site or a service for
-one, so a site you have not opened since this was added shows its letter, and
-drawing the page still loads nothing. An icon larger than 16 KiB as a PNG is
-shown in the tab strip (which takes up to 32 KiB) but not kept, so its site's
-tile keeps the letter. Known limit: a pure white logo on the light theme's grey has low contrast, as in Chrome; it is not corrected. The icons go to the page as `data:`
-images with the lists (the blank document has no content policy that would
-refuse them) and are drawn as `<img>` elements with no alternative text, as the
-label already names the site; the bookmarks' tiles use the same icons, by
-site. A private window never adds to them: its icons are not recorded, and its
+per site) and the first eight bookmarks. A site is a registrable domain,
+so `www.`, `m.` and `accounts.youtube.com` are one site, `youtube.com`. It
+keeps its place by its most visited address, and its tile opens the site's
+own host (`youtube.com` or `www.youtube.com`) when that was visited at all,
+otherwise its most visited address. The rule is a short built-in list,
+not the public suffix list, that fails toward not merging: the site is the
+last two labels, or three under a two-letter country code with a short
+second label (`co.uk`, `me.uk`, `com.tr`, `tv.tr`) or a listed longer
+one (`police.uk`), or under a listed hosting suffix (`alice.github.io`,
+`myshopify.com`) or `blogspot` with any suffix. IP addresses (a last
+label starting with a digit), `localhost`, IPv6 addresses, names under
+`amazonaws.com` or `windows.net` and each port stay separate.  Only a
+hosting suffix or a long registry label not on the list can still merge two
+owners. The tab itself stays `about:blank`, with the address bar empty and
+focused; the page is written into it only when it is the app's own empty
+blank document, so a site's blank page never gets it. Each tile shows the
+site's own small icon (24 px in the 48 px square, on a light grey, #f1f3f4,
+or in the dark theme a dark grey, #3c4043, like Chrome's new tab page) when
+Taser has seen one for the site or its registrable domain, and a coloured
+letter when it has not or the image does not load. The icons are the ones
+WebView2 already gave tabs Taser showed, the PNG the tab strip draws too,
+kept by site in `site-icons.json` (see "Data files"); Taser never asks a
+site or a service for one, so a site you have not opened since this was
+added shows its letter, and drawing the page still loads nothing. An icon
+larger than 16 KiB as a PNG is shown in the tab strip (which takes up to
+32 KiB) but not kept, so its site's tile keeps the letter. Known limit: a
+pure white logo on the light theme's grey has low contrast, as in Chrome;
+it is not corrected. The icons go to the page as `data:` images with the
+lists (the blank document has no content policy that would refuse them)
+and are drawn as `<img>` elements with no alternative text, as the label
+already names the site; the bookmarks' tiles use the same icons, by site. A
+private window never adds to them: its icons are not recorded, and its
 page shows the ones the normal windows saw. "Clear browsing data", clearing
 history at quit and "Delete all history" clear the icons with the history;
 deleting a single history entry leaves its site's icon. The strip's home
-button, next to reload, goes to the home address set in settings ("Home page"; it takes what the address bar would go to, as long as that is a web
-address, not a search) or, with none, to the new tab page. "On startup: Open the home page" starts with it instead of the last session.
+button, next to reload, goes to the home address set in settings ("Home
+page"; it takes what the address bar would go to, as long as that is a web
+address, not a search) or, with none, to the new tab page. "On startup:
+Open the home page" starts with it instead of the last session.
 
 Tracker blocking is WebView2's tracking prevention for the content
 profile (the tabs and their extensions, not the UI's own profile): Basic (known harmful trackers only), Balanced (the default, also trackers from
