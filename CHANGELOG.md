@@ -92,6 +92,8 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A new tab (Ctrl+T, "+") no longer flashes white in the dark theme before
+  the new tab page shows: it starts on that page's own colour.
 - The strip is easier to use with a screen reader, the keyboard and a
   Windows contrast theme. The address box is a combobox that says how many
   suggestions there are and, with ↑/↓, which one is chosen ("... 2 of 5");
