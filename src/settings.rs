@@ -286,7 +286,8 @@ pub struct Settings {
     /// The daily check for a new version (`update`).
     #[serde(rename = "updates", deserialize_with = "lenient_on")]
     pub update_check: bool,
-    /// Whether the first start installs uBlock Origin Lite (`firstrun`).
+    /// Whether the first start installs uBlock Origin Lite (read by
+    /// `src/firstrun.rs`).
     /// Setup writes it from its privacy page; a file without it (no Setup,
     /// or one from before Setup asked) reads as on. No settings page
     /// switch: the extension is removed from the Extensions page.

@@ -38,9 +38,12 @@ Taser's default already picked:
 
 The answers go into `settings.json` (`engine`, `startup`, `appearance`,
 `tracking`, `first_run_ublock`); every other setting in an existing file
-stays as it is, and a file Setup cannot read is left alone. Windows lets only the user change the
-default browser, so the last page has a button that opens Settings > Default
-apps at Taser instead of changing it.
+stays as it is, and a file Setup cannot read is left alone. When the
+answers are not saved that way and the uBlock Origin Lite box was cleared,
+the last page also says that Taser's first start may still install it, and
+that it can be removed on the Extensions page. Windows lets only the user
+change the default browser, so the last page has a button that opens
+Settings > Default apps at Taser instead of changing it.
 
 Running a newer Setup updates Taser in place; Taser's own
 "Update to Taser x.y.z" menu row downloads it, checks it and starts it

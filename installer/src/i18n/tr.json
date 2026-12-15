@@ -68,6 +68,7 @@
 
   "note.settings-kept": "Ayar dosyanıza dokunulmadı, bu yüzden bu yanıtlar kaydedilmedi ({detail}).",
   "note.settings-failed": "Ayar dosyanız kaydedilemedi, bu yüzden bu yanıtlar saklanmadı ({detail}).",
+  "note.ublock-kept": "Bu yüzden uBlock Origin Lite, Taser'ın ilk açılışında yine de kurulabilir; Uzantılar sayfasından kaldırabilirsiniz.",
   "note.shortcut": "Bir kısayol oluşturulamadı ya da kaldırılamadı ({detail}).",
   "note.reason.unreadable": "okunamadı",
   "note.reason.newer": "daha yeni bir Taser sürümünden",

@@ -126,6 +126,7 @@
       const detail = xbT(REASONS[n.detail] || REASONS.unreadable);
       return xbT("note.settings-kept", { detail });
     }
+    if (n.code === "ublock-kept") return xbT("note.ublock-kept");
     const detail = n.detail || xbT("note.no-detail");
     if (n.code === "settings-failed") return xbT("note.settings-failed", { detail });
     return xbT("note.shortcut", { detail });

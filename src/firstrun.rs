@@ -471,10 +471,18 @@ mod tests {
         assert_eq!(x.first_run_ubol(), State::Done);
         drop(x);
         assert_eq!(on_disk(&dir), State::Done);
-        // Recorded already: done either way.
-        let dir = temp_dir("firstrun-not-wanted-recorded");
+        // In the profile, or recorded already: done either way.
+        let dir = temp_dir("firstrun-not-wanted-live");
         let mut x = Extensions::open(Some(&dir));
         x.set_live_for_test(UBOL_ID);
+        assert!(!begin(&mut x, false));
+        assert_eq!(x.first_run_ubol(), State::Done);
+        let dir = temp_dir("firstrun-not-wanted-recorded");
+        let items = serde_json::json!({ "v": 1, "items": [
+            { "id": UBOL_ID, "dir": dir.join("extensions").join(UBOL_ID).join("1.0"), "source": "cws", "version": "1.0" },
+        ]});
+        std::fs::write(dir.join(FILE), items.to_string()).unwrap();
+        let mut x = Extensions::open(Some(&dir));
         assert!(!begin(&mut x, false));
         assert_eq!(x.first_run_ubol(), State::Done);
     }

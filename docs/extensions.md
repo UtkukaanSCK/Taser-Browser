@@ -18,7 +18,9 @@ cleared, Taser does not install it; with no answer in the file
 (Taser started without Setup, or installed by a Setup from before the
 question), it installs uBlock Origin Lite as before. Clearing the box when
 updating does not remove a copy already installed: that is done on the
-Extensions page.
+Extensions page. If Setup cannot save its answers (a `settings.json` it
+leaves alone or cannot write), a cleared box is lost too, and Setup's last
+page says so.
 
 **Installing from the Chrome Web Store.** On an extension's store page the
 address box shows "Add" (or "Remove" when it is installed). The store's own

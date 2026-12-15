@@ -68,6 +68,7 @@
 
   "note.settings-kept": "Your settings file was left as it is, so these answers were not saved ({detail}).",
   "note.settings-failed": "Your settings file could not be saved, so these answers were not kept ({detail}).",
+  "note.ublock-kept": "So uBlock Origin Lite may still be installed on Taser's first start; you can remove it on the Extensions page.",
   "note.shortcut": "A shortcut could not be made or removed ({detail}).",
   "note.reason.unreadable": "it could not be read",
   "note.reason.newer": "it is from a newer Taser",
