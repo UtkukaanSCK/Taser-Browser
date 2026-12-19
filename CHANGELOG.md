@@ -5,6 +5,20 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Fixed
+
+- Sign-in pop-ups ("Sign in with Google", Microsoft, Apple, GitHub, payment
+  pages) work. A window a page opened with `window.open` or a link used to be
+  an unrelated tab: `window.open` returned `null`, so pages said the pop-up was
+  blocked, and the new page had no `window.opener`, so the sign-in could not
+  report back or close itself. The tab is now the window the page asked for:
+  `window.opener`, `postMessage` and `close()` work between the two, and a
+  page that closes itself returns to the tab that opened it. A pop-up opened
+  with no click is still refused (and gets `null`), a `noopener` window still
+  has no opener, a pop-up still opens as a tab and not as a small window, an
+  empty window a script sends to an address later (`window.open('')`) is still
+  refused, and a private window's pop-ups stay in its private profile.
+
 ## [0.5.0] - 2026-12-15
 
 More than one window and a private window, a downloads page of Taser's own,

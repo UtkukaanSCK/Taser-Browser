@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into twelve suites, runs of consecutive steps that each start right after a step
+into sixteen suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as does `newtab`'s (496), after `private-window`'s second tab. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -332,7 +332,8 @@ sum of the `checks`, which a unit test keeps.
 | `windows` | 422-448 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu and its Unmute after, a tab of the other window refused from this strip, the new strip listing the tab, fullscreen following the tab; Esc returning the keyboard to the menu button | 59 | not measured |
 | `downloads-list` | 449-475 | the downloads page (Ctrl+J, the menu): a slow download paused, resumed and cancelled from its buttons with the row and the page following, a keyboard that stays in its row, Try again in a tab of its own that closes after it, a closed tab's webview parked while its download goes on, and dropped when it ends, five parked at once with the oldest given up and the four kept still cancelled, Clear list, a held file told to the model (stuck, or waiting in the flyout), a program-named download keeping WebView2's flyout, Open and Show in folder asked of the shell (never started), Delete, the same rows in a second window | 39 | not measured |
 | `private-window` | 476-495 | Ctrl+Shift+N and a private window: its webview InPrivate in the profile `XbPrivate` with the setting's tracking level and download folder and autofill off, the "Private" mark in its strip only, its caption, the new tab page's note; a cookie set there sent back there and never from a normal window, and gone in a new private window after the last one closed; no history, no session entry, no entry on the closed-tabs stack, and `window.json` the normal window's; a page opened from a private tab a private tab; no tab moves between a private and a normal window either way, and the private tab menu has no move item; no extensions (the profile lists only the browser's own, the button, the page and the popup are refused, no menu row); an address from another program going to a normal window; a private download in the private list and the private strip only, and the list gone with the last private window; a private download's "downloaded" line told to private windows only, and a forged "Clear browsing data", Ctrl+Shift+T and the history and settings pages' clear buttons all absent or refused there; a private tab's icon not kept for the new tab page; then a second tab opens | 48 | not measured |
-| `newtab` | 496-501 | the new tab page's site icons, from one tab of its own: a local page with a favicon kept under its site and drawn as an image in its tile (alt text empty, a PNG `data:` source, decoded), the next page, of another site, with no icon getting none (not the one before it) and keeping its letter, the page's layout (a centred column, the wordmark, a 46 px pill search box with its magnifier, round 112 px cells, the sites' heading kept for a screen reader), "Delete all history" emptying the cache and deleting the copies of its file (`.bak`, `.corrupt`); then the last tab closes | 10 | not measured |
+| `newtab` | 496-500 | the new tab page's site icons, from one tab of its own: a local page with a favicon kept under its site and drawn as an image in its tile (alt text empty, a PNG `data:` source, decoded), the next page, of another site, with no icon getting none (not the one before it) and keeping its letter, the page's layout (a centred column, the wordmark, a 46 px pill search box with its magnifier, round 112 px cells, the sites' heading kept for a screen reader), "Delete all history" emptying the cache and deleting the copies of its file (`.bak`, `.corrupt`) | 8 | not measured |
+| `popups` | 501-513 | the windows a page opens, from two local servers (two origins): a window opened with no click refused and `window.open` returning `null`; a click opening a tab right after the opener's with `window.opener` set, `window.open` returning the window, the window's message reaching the opener from that window, and the opener's message reaching it; the window closing itself (its tab closes and the opener's tab is in front again, the opener sees `closed`) and the opener closing it; a `noopener` window with no opener; a click in a frame of another origin (where Google's button is) opening a linked tab whose message reaches the frame and the page; the same in a private window (a private tab, in the private profile, linked to its opener); then the last tab closes | 22 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -395,11 +396,11 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 501 (it closes the last tab and
-ends a full run), so it joins the last suite, `newtab`: see the
-`xb-selftest` skill for what to update. `newtab` starts from one window of its
+A new step goes in front of the finale, step 513 (it closes the last tab and
+ends a full run), so it joins the last suite, `popups`: see the
+`xb-selftest` skill for what to update. `popups` starts from one window of its
 own making (its first step closes what the suite before left, the second tab
-of `private-window`) and ends with two tabs in the first window, which the
+of `newtab`) and ends with two tabs in the first window, which the
 finale closes, so a step added to it must leave two tabs there.
 
 #### Test hosts
@@ -920,7 +921,7 @@ language is a table, a `Language` variant and its cases in
 | `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu (with "Move to new window", which asks for the window; `App::move_tab` and `native::reparent` do the move) |
 | `src/page_tools.rs` | page zoom (keys, indicator) and fullscreen (F11, the page's own) |
 | `src/native/mod.rs` | WebView2 features wry does not expose (keys, crashes, window) |
-| `src/native/content.rs` | content-tab hooks: URL, history, loading, popups |
+| `src/native/content.rs` | content-tab hooks: URL, history, loading, the windows a page opens (held until the tab's webview is handed to the page, `NewWindowTicket`), close |
 | `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
 | `src/native/audio.rs` | per-tab "playing sound" state and muting |
 | `src/native/zoom.rs` | per-tab zoom factor: Ctrl+wheel on, change events, set/read |

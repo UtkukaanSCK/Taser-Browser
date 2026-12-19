@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1021;
+const EXPECTED_CHECKS: u32 = 1041;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 501;
+const FINAL_STEP: u32 = 513;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -90,7 +90,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
     Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
-    Suite { name: "newtab", first: 496, last: 501, needs_overlay: false, checks: 10 },
+    Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
+    Suite { name: "popups", first: 501, last: 513, needs_overlay: false, checks: 22 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -825,7 +826,19 @@ const DELAYS: &[u64] = &[
     900, // 498 check it got no icon, the first page's included; a new tab (gate: loaded; the check is for something that stayed away)
     300, // 499 check the new tab page's tiles (gate: drawn, the icon decoded)
     300, // 500 clear history; check the icons and the file copies went (gate: the answers are in)
-    900, // 501 close one tab; last tab close quits
+    300, // 501 one tab; the two popup servers; the opener page (gate: one window, the tab loaded)
+    300, // 502 check a window opened without a click is refused; click: window.open with features (gate: the page loaded)
+    300, // 503 check the popup is a linked tab that posted back; the opener posts to it (gate: popup there, message in)
+    300, // 504 check the popup closed itself and the opener's tab is back; open again (gate: tab gone, the opener sees it closed)
+    300, // 505 check the second popup is linked; the opener closes it (gate: popup there, message in)
+    300, // 506 check the opener closed it; open with noopener (gate: tab gone, the opener sees it closed)
+    300, // 507 check it has no opener; click in the frame of another origin (gate: the noopener page's title)
+    300, // 508 check the frame's window is linked; a private window (gate: popup there, message in)
+    300, // 509 the opener page in the private window (gate: two windows, the private one ready)
+    300, // 510 click in the private window (gate: the page loaded)
+    300, // 511 check the private popup (gate: popup there, message in)
+    300, // 512 close the private window; two tabs for the finale (gate: the answers are in)
+    900, // 513 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3364,6 +3377,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| download_list_gate(n))
                 .or_else(|| private_gate(n))
                 .or_else(|| newtab_gate(n))
+                .or_else(|| popups_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11300,7 +11314,8 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        501 => {
+        501..=512 => popups_step(app, n),
+        FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
@@ -14372,7 +14387,12 @@ fn private_window_step(app: &mut App, n: u32) {
             remember("priv-first-tabs", tab_count(app, WinId::FIRST) as i64);
             // What a page's window.open and a Ctrl+click raise.
             if let Some(opener) = app.wins.get(p).and_then(|w| w.tabs.active()) {
-                app.handle(UserEvent::OpenTab { opener, url: private_url("/read?priv-opened"), background: false });
+                app.handle(UserEvent::OpenTab {
+                    opener,
+                    url: private_url("/read?priv-opened"),
+                    background: false,
+                    window: None,
+                });
             }
         }
         483 => {
@@ -14879,6 +14899,378 @@ fn newtab_icons_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- A page's own windows (suite `popups`) ----
+
+/// The page that opens windows (`/opener?peer=PORT`: the other server's
+/// port). A click on it opens the window with features; `__open` opens the
+/// others; every message it gets is kept in `__msgs` with the sender's origin
+/// and whether the sender is the window `window.open` returned. Its load-time
+/// script opens a window without a click: that is refused and returns null.
+const POPUP_OPENER_PAGE: &str = r#"<!doctype html><title>Opener</title><body style="margin:0">
+<button style="position:fixed;left:0;top:0;width:100%;height:50%;font-size:40px">open</button>
+<iframe id=f style="position:fixed;left:0;top:50%;width:100%;height:50%;border:0"></iframe>
+<script>
+var child = 'http://127.0.0.1:' + new URLSearchParams(location.search).get('peer') + '/child';
+window.__msgs = [];
+window.__w = null;
+window.__ret = 'none';
+addEventListener('message', function (e) {
+  window.__msgs.push(JSON.stringify({ d: e.data, o: e.origin, same: e.source === window.__w }));
+});
+window.__open = function (how) {
+  if (how === 'features') window.__w = window.open(child, 'xbpopup', 'width=480,height=640');
+  else if (how === 'noopener') window.__ret = String(window.open(child + '?noopener', '_blank', 'noopener'));
+};
+document.querySelector('button').onclick = function () { window.__open('features'); };
+window.__auto = String(window.open(child + '?auto', 'xbauto'));
+document.getElementById('f').src = child.replace('/child', '/frame');
+</script>"#;
+
+/// The window it opens: it tells its opener it is there (its name and query
+/// with it), closes itself when told to, and shows in its title whether it
+/// has an opener when asked (`?noopener`).
+const POPUP_CHILD_PAGE: &str = r#"<!doctype html><title>Child</title><body>child
+<script>
+if (location.search.indexOf('noopener') >= 0) document.title = 'opener:' + (window.opener === null ? 'none' : 'present');
+if (window.opener) window.opener.postMessage({ hello: true, name: window.name, q: location.search }, '*');
+addEventListener('message', function (e) { if (e.data === 'bye') window.close(); });
+</script>"#;
+
+/// The page in the opener's frame (the other server's origin): a click on it
+/// opens the window from the frame, and what the window says to its opener (the
+/// frame) is passed on to the page, as Google's button frame does.
+const POPUP_FRAME_PAGE: &str = r#"<!doctype html><title>Frame</title><body style="margin:0">
+<button style="position:fixed;inset:0;font-size:40px">open from a frame</button>
+<script>
+var w = null;
+document.querySelector('button').onclick = function () {
+  w = window.open(location.origin + '/child?frame', 'xbframe', 'width=480,height=640');
+};
+addEventListener('message', function (e) { if (w && e.source === w) parent.postMessage({ relay: e.data }, '*'); });
+</script>"#;
+
+/// A local server on 127.0.0.1 with the three pages above (`/opener`, `/child`, `/frame`;
+/// anything else is a 404). Two of them are two origins, as a site and its
+/// sign-in page are. Returns its port.
+fn serve_popup_pages() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            match s.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let target = text.split(' ').nth(1).unwrap_or("");
+        if target.is_empty() {
+            // One of the spare connections WebView2 opens and sends nothing on.
+            return;
+        }
+        let (status, kind, body) = if target.starts_with("/opener") {
+            ("200 OK", "text/html", POPUP_OPENER_PAGE)
+        } else if target.starts_with("/child") {
+            ("200 OK", "text/html", POPUP_CHILD_PAGE)
+        } else if target.starts_with("/frame") {
+            ("200 OK", "text/html", POPUP_FRAME_PAGE)
+        } else {
+            ("404 Not Found", "text/plain", "not found")
+        };
+        let _ = write!(
+            s,
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Some(port)
+}
+
+/// An address on the first popup server, the one with the opener page.
+fn popup_url_a(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("pop-a"))
+}
+
+/// An address on the second, where the windows open.
+fn popup_url_b(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("pop-b"))
+}
+
+/// The opener page's address, naming the second server as its peer.
+fn popup_opener_url() -> String {
+    popup_url_a(&format!("/opener?peer={}", recall("pop-b")))
+}
+
+/// The webview of the tab `id` in whichever window has it.
+fn view_of_tab(app: &App, id: TabId) -> Option<&wry::WebView> {
+    app.wins.iter().find_map(|(_, w)| w.views.iter().find(|(t, _)| *t == id).map(|(_, v)| v))
+}
+
+/// The opener page's webview (`remember("pop-opener")`).
+fn popup_opener_view(app: &App) -> Option<&wry::WebView> {
+    view_of_tab(app, recall("pop-opener") as TabId)
+}
+
+/// The window the opener opened is gone, and the opener sees it closed.
+fn popup_closed_gate() -> Gate {
+    Gate::app(|app| answered() && app.wins.iter().all(|(_, w)| w.tabs.get(recall("pop-tab") as TabId).is_none()))
+        .and(Script { view: popup_opener_view, js: || "String(window.__w.closed)".to_string(), ok: |r| r == "true" })
+}
+
+/// The window the opener opened has loaded its page and told the opener it is
+/// there (one message).
+fn popup_said_hello() -> Script {
+    Script { view: popup_opener_view, js: || "String(window.__msgs.length)".to_string(), ok: |r| r == "1" }
+}
+
+fn popups_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // One window, one loaded tab (`enter`, or what `newtab` left: a second, blank tab).
+        501 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        502 => Gate::app(|app| loaded(app, &popup_url_a("/opener"))),
+        // The window opened by the click is there and has said so.
+        503 | 505 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("pop-len") + 1
+                && app.win().tabs.active() != Some(recall("pop-opener") as TabId)
+        })
+        .and(popup_said_hello()),
+        504 | 506 => popup_closed_gate(),
+        // The noopener window's page has set its title.
+        507 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("pop-len") + 1 && active_title(app).starts_with("opener:")
+        }),
+        // The window a click in a frame of another origin opened has loaded and said so.
+        508 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("pop-len") + 1
+                && active_url(app).starts_with(&popup_url_b("/child?frame"))
+                && idle(app)
+        })
+        .and(popup_said_hello()),
+        509 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
+        510 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/opener", "Opener"))),
+        511 => Gate::app(|app| {
+            private_window(app).is_some_and(|p| {
+                tab_count(app, p) as i64 == recall("pop-len") + 1 && page_is_in(app, p, "/child", "Child")
+            })
+        })
+        .and(popup_said_hello()),
+        512 => Gate::app(|_| answered()),
+        _ => return None,
+    })
+}
+
+fn popups_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let opener = recall("pop-opener") as TabId;
+    let len = recall("pop-len") as usize;
+    let b = recall("pop-b");
+    match n {
+        501 => {
+            // Its own start: one tab, no overlay, whatever the suite before left.
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            let (a, b) = (serve_popup_pages(), serve_popup_pages());
+            check("popup-test-servers-started", a.is_some() && b.is_some(), format!("{a:?} {b:?}"));
+            remember("pop-a", a.map_or(0, i64::from));
+            remember("pop-b", b.map_or(0, i64::from));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(popup_opener_url())));
+        }
+        502 => {
+            let Some(tab) = app.win().tabs.active() else { return };
+            remember("pop-opener", i64::from(tab));
+            remember("pop-len", app.win().tabs.len() as i64);
+            // Its own load-time script asked for a window with no click.
+            eval(app.view(tab), "popup-without-a-click-returns-null", "window.__auto", |r| {
+                check("popup-without-a-click-returns-null", r == "null", &r);
+            });
+            check(
+                "popup-without-a-click-opens-no-tab",
+                app.win().tabs.len() as i64 == recall("pop-len"),
+                app.win().tabs.to_json(),
+            );
+            // A real click: window.open with a size, as a sign-in button does.
+            if let Some(v) = app.view(tab) {
+                cdp_click(v, 200.0, 200.0);
+            }
+        }
+        503 => {
+            let popup = app.win().tabs.active();
+            remember("pop-tab", popup.map_or(0, i64::from));
+            let linked = popup.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| {
+                t.opener == Some(opener) && t.url.starts_with(&popup_url_b("/child")) && t.url != popup_opener_url()
+            });
+            check(
+                "popup-window-open-opens-a-tab-after-its-opener",
+                app.win().tabs.len() == len + 1 && popup != Some(opener) && linked,
+                app.win().tabs.to_json(),
+            );
+            eval(
+                app.view(opener),
+                "popup-window-open-returns-the-window",
+                "typeof window.__w + ';' + window.__w.closed",
+                |r| {
+                    check("popup-window-open-returns-the-window", r == "object;false", &r);
+                },
+            );
+            // The window's own script saw `window.opener` and posted to it;
+            // the message came from the window `window.open` returned.
+            eval(app.view(opener), "popup-window-has-its-opener-and-posts-back", "window.__msgs[0]", move |r| {
+                check(
+                    "popup-window-has-its-opener-and-posts-back",
+                    r.contains(r#""hello":true"#)
+                        && r.contains(r#""name":"xbpopup""#)
+                        && r.contains(&format!(r#""o":"http://127.0.0.1:{b}""#))
+                        && r.contains(r#""same":true"#),
+                    &r,
+                );
+            });
+            // Back the other way: the opener tells it to close itself.
+            eval(
+                app.view(opener),
+                "popup-opener-posts-to-the-window",
+                "window.__w.postMessage('bye', '*'); 'sent'",
+                |r| {
+                    check("popup-opener-posts-to-the-window", r == "sent", &r);
+                },
+            );
+        }
+        504 => {
+            let popup = recall("pop-tab") as TabId;
+            check(
+                "popup-closing-itself-closes-its-tab",
+                app.win().tabs.get(popup).is_none() && app.view(popup).is_none() && app.win().tabs.len() == len,
+                app.win().tabs.to_json(),
+            );
+            // The page that was in front when the window opened is in front again.
+            check(
+                "popup-closing-itself-returns-to-its-opener",
+                app.win().tabs.active() == Some(opener) && only_active_visible(app),
+                format!("active {:?}, opener {opener}", app.win().tabs.active()),
+            );
+            eval(app.view(opener), "popup-opener-sees-the-window-closed", "String(window.__w.closed)", |r| {
+                check("popup-opener-sees-the-window-closed", r == "true", &r);
+            });
+            // Again, with the opener closing it.
+            page_js(app, "window.__msgs.length = 0; window.__open('features')");
+        }
+        505 => {
+            let popup = app.win().tabs.active();
+            remember("pop-tab", popup.map_or(0, i64::from));
+            check(
+                "popup-a-second-window-is-linked-too",
+                popup.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.opener == Some(opener))
+                    && app.win().tabs.len() == len + 1,
+                app.win().tabs.to_json(),
+            );
+            eval(app.view(opener), "popup-opener-asks-to-close-the-window", "window.__w.close(); 'asked'", |r| {
+                check("popup-opener-asks-to-close-the-window", r == "asked", &r);
+            });
+        }
+        506 => {
+            let popup = recall("pop-tab") as TabId;
+            check(
+                "popup-the-opener-can-close-the-window-and-its-tab",
+                app.win().tabs.get(popup).is_none()
+                    && app.view(popup).is_none()
+                    && app.win().tabs.len() == len
+                    && app.win().tabs.active() == Some(opener),
+                app.win().tabs.to_json(),
+            );
+            page_js(app, "window.__open('noopener')");
+        }
+        507 => {
+            check("popup-noopener-window-has-no-opener", active_title(app) == "opener:none", active_title(app));
+            eval(app.view(opener), "popup-noopener-open-returns-null", "window.__ret", |r| {
+                check("popup-noopener-open-returns-null", r == "null", &r);
+            });
+            // A click in a frame of another origin, which is where Google's
+            // sign-in button is: the window is the frame's.
+            close_extra_tabs(app);
+            page_js(app, "window.__msgs.length = 0");
+            if let Some(v) = app.view(opener) {
+                cdp_click(v, 200.0, 600.0);
+            }
+        }
+        508 => {
+            let popup = app.win().tabs.active();
+            check(
+                "popup-from-a-frame-of-another-origin-is-a-linked-tab",
+                popup.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.opener == Some(opener))
+                    && app.win().tabs.len() == len + 1,
+                app.win().tabs.to_json(),
+            );
+            // The window's opener is the frame: it relayed the message to the page.
+            eval(app.view(opener), "popup-from-a-frame-posts-back-to-the-frame", "window.__msgs[0]", |r| {
+                check(
+                    "popup-from-a-frame-posts-back-to-the-frame",
+                    r.contains(r#""relay":{"#) && r.contains(r#""name":"xbframe""#) && r.contains(r#""q":"?frame""#),
+                    &r,
+                );
+            });
+            close_extra_tabs(app);
+            // The same in a private window: its window must be of its profile.
+            app.foreground = Some(true);
+            press(app, vk::N, CTRL_SHIFT);
+        }
+        509 => {
+            let Some(p) = private_window(app) else { return };
+            app.handle(UserEvent::Ui(p, UiCommand::Navigate(popup_opener_url())));
+        }
+        510 => {
+            let Some(p) = private_window(app) else { return };
+            let Some(tab) = app.wins.get(p).and_then(|w| w.tabs.active()) else { return };
+            remember("pop-opener", i64::from(tab));
+            remember("pop-len", tab_count(app, p) as i64);
+            remember("pop-first-tabs", tab_count(app, WinId::FIRST) as i64);
+            if let Some(v) = view_in(app, p) {
+                cdp_click(v, 200.0, 200.0);
+            }
+        }
+        511 => {
+            let Some(p) = private_window(app) else { return };
+            let linked = tab_of(app, p).is_some_and(|t| t.opener == Some(opener));
+            let private = view_in(app, p).is_some_and(|v| {
+                crate::native::is_private(v) && crate::native::profile_name(v).as_deref() == Some("XbPrivate")
+            });
+            check(
+                "popup-from-a-private-tab-is-a-linked-private-tab",
+                linked && private && tab_count(app, WinId::FIRST) as i64 == recall("pop-first-tabs"),
+                format!(
+                    "linked {linked}, private {private}, {} tabs in the first window",
+                    tab_count(app, WinId::FIRST)
+                ),
+            );
+            eval(popup_opener_view(app), "popup-private-window-posts-back-to-its-opener", "window.__msgs[0]", |r| {
+                check(
+                    "popup-private-window-posts-back-to-its-opener",
+                    r.contains(r#""hello":true"#) && r.contains(r#""same":true"#),
+                    &r,
+                );
+            });
+        }
+        512 => {
+            let Some(p) = private_window(app) else { return };
+            app.close_window(p);
+            check(
+                "popup-the-private-window-closes-with-its-popup",
+                app.wins.len() == 1 && private_window(app).is_none() && !app.quit,
+                format!("{} windows", app.wins.len()),
+            );
+            // Two tabs for the finale.
+            app.foreground = None;
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 /// Esc, as the page tools name it.
 fn pk_escape() -> u32 {
     crate::page_tools::keys::ESCAPE
@@ -14997,8 +15389,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("newtab,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(496..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("popups,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(501..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
