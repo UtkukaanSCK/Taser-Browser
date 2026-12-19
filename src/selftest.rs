@@ -15288,10 +15288,15 @@ fn popups_step(app: &mut App, n: u32) {
             });
             close_extra_tabs(app);
             // An address privacy would clean (a tracking parameter): the
-            // request must never reach the server as the page asked.
+            // request must never reach the server as the page asked. The
+            // setting is on here whatever the suites before left (`settings`
+            // turns it off): put back in the next step.
+            crate::privacy::set(app.settings.value.https_only, true, app.settings.value.gpc);
             page_js(app, "window.__ret = 'none'; window.__open('utm')");
         }
         509 => {
+            let s = &app.settings.value;
+            crate::privacy::set(s.https_only, s.strip_params, s.gpc);
             let cleaned = popup_url_b("/child?keep=1");
             let hits: Vec<String> = popup_hits().iter().filter(|t| t.starts_with("/child?keep=1")).cloned().collect();
             check(
