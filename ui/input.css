@@ -357,11 +357,13 @@
      keep the inactive tabs' line (padding-bottom). */
   .tab-body {
     position: absolute;
-    inset: 0 2px 4px;
+    inset: 4px 2px 4px;
     display: flex;
     align-items: center;
     gap: 8px;
-    overflow: hidden;
+    /* Clips what is too wide for a narrow tab (as overflow: hidden did), but
+       lets the close button's hit area reach 4px above and below the body. */
+    clip-path: inset(-4px 0);
     border-radius: 8px;
     padding-inline: 10px 6px;
     color: var(--color-muted);
@@ -415,6 +417,18 @@
   .tab .audio,
   .tab .close {
     display: flex;
+  }
+  /* The close button's hit area: the tab bar's full height (the tab is 36px,
+     the button 24px, centred on the body's line, 6px each way), a little
+     left of it and to the body's edge on the right. It is part of the button:
+     a hover or click up there is the button's. */
+  .tab .close {
+    position: relative;
+  }
+  .tab .close::before {
+    content: "";
+    position: absolute;
+    inset: -6px -6px -6px -2px;
   }
   .tab .glyph {
     display: block;
