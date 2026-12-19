@@ -4,7 +4,9 @@
 # (strip, page, overlay) with its place in the window, in physical pixels.
 # The parts are drawn in that order, the picture is cut to -Height logical
 # pixels from the top (the window's lower part is empty new tab page), given
-# a one-pixel edge and written to docs/media/screenshot-<theme>.png.
+# a one-pixel edge and written to docs/media/screenshot-<theme>.png. The cut
+# must hold the whole overlay (the main menu, to its bottom edge): a cut
+# that would split it is refused.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File docs/media/make_screenshots.ps1 -Shots <folder>
 #
@@ -12,7 +14,7 @@
 
 param(
     [Parameter(Mandatory = $true)][string]$Shots,
-    [int]$Height = 460
+    [int]$Height = 548
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,6 +50,10 @@ foreach ($theme in 'light', 'dark') {
     }
     foreach ($need in 'ui', 'page', 'overlay') {
         if (-not ($parts | Where-Object { $_[0] -eq $need })) { throw "${list}: no '$need' part" }
+    }
+    foreach ($f in $parts | Where-Object { $_[0] -eq 'overlay' }) {
+        $bottom = [int]$f[2] + [int]$f[4]
+        if ($bottom -ge $cut) { throw "${list}: the overlay ends at $bottom, past the cut at $cut; raise -Height" }
     }
 
     $picture = New-Object System.Drawing.Bitmap $width, $cut

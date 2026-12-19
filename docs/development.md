@@ -728,7 +728,9 @@ self-test: it checks nothing and is outside the suites and
 new tab page, and captures the strip, the page and the overlay in light and
 then in dark (the appearance is set directly, not through the settings page,
 which closes when the window is not in front). `docs/media/make_screenshots.ps1`
-puts the parts together and cuts them to the top 460 logical pixels:
+puts the parts together and cuts them to the top 548 logical pixels, which
+hold the whole main menu with a margin under it (the script refuses a cut
+that would split the menu):
 
 ```bash
 cargo build --features selftest
