@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1021;
+const EXPECTED_CHECKS: u32 = 1022;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 501;
@@ -83,7 +83,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 130 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 131 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
@@ -9746,7 +9746,7 @@ fn run(app: &mut App, n: u32) {
             // A new tab that leaves its blank page before that page is in
             // (its load has not even completed: this is the same step) gets
             // white back at once, so a site with no background of its own is
-            // never drawn on the dark colour. Two more new tabs, closed again,
+            // never drawn on the dark colour. Three more new tabs, closed again,
             // so the one above is still the only new one for step 320.
             let ctrl_t = app.win().tabs.active();
             let white = Some((255, 255, 255, 255));
@@ -9775,7 +9775,24 @@ fn run(app: &mut App, n: u32) {
                 before == Some(page) && after == white && app.win().tabs.active() == typed,
                 format!("{before:?} -> {after:?}"),
             );
-            for id in [other, typed].into_iter().flatten() {
+            // A load that completes in a tab that is no longer a new tab
+            // page: `newtab::fill` sends no script, so no answer will untint
+            // it, and white comes back at the load's end.
+            let unfilled = app.open_tab(crate::url::BLANK, crate::tabs::Placement::End, false).ok();
+            let before = background(app, unfilled);
+            if let Some(id) = unfilled {
+                if let Some(t) = app.win_mut().tabs.get_mut(id) {
+                    t.new_tab_page = false;
+                }
+                app.handle(UserEvent::Page(id, crate::app::PageEvent::Loading(false)));
+            }
+            let after = background(app, unfilled);
+            check(
+                "new-tab-that-gets-no-page-gets-white-back-at-once",
+                before == Some(page) && after == white,
+                format!("{before:?} -> {after:?}"),
+            );
+            for id in [other, typed, unfilled].into_iter().flatten() {
                 app.close_tab(id, false);
             }
             if let Some(id) = ctrl_t {

@@ -261,9 +261,12 @@ fn is_blank(app: &App, id: TabId) -> bool {
 }
 
 /// Fills tab `id` with the page if it is blank (its load just completed).
-/// `written` is called with the script's answer once it has run (not if
-/// WebView2 cannot run it). False when no script was sent: the tab is not a
-/// blank one of the app's, or has no webview.
+/// `written` is called once WebView2 has finished with the script: with its
+/// answer, or with an empty string when the script threw (wry calls the
+/// handler on an exception too, and on an older WebView2 on any error). It
+/// is not called when WebView2 hands back no result at all (wry then drops
+/// it). False when no script was sent: the tab is not a blank one of the
+/// app's, or has no webview.
 pub fn fill(app: &App, id: TabId, written: impl Fn(String) + Send + 'static) -> bool {
     if !is_blank(app, id) {
         return false;
