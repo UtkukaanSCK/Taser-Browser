@@ -1,11 +1,12 @@
 # Code signing for Windows (#32)
 
 Written 2026-12-14 on master `a23d7ea`, from the public pages cited under
-[Sources](#sources) (read that day) and from Taser's own repository. Nothing
-was applied for and no account was made. The question: how can
-`taser.exe` and the two Setups be code-signed for free, or nearly free, so
-that SmartScreen stops warning on a fresh download, and what does Taser
-lack for it?
+[Sources](#sources) (read that day) and from Taser's own repository. The
+release facts were brought up to date on 2026-12-19, after 0.5.0, from the
+GitHub API. Nothing was applied for and no account was made. The
+question: how can `taser.exe` and the two Setups be code-signed for free,
+or nearly free, so that SmartScreen stops warning on a fresh download, and
+what does Taser lack for it?
 
 Short answers:
 - **SignPath Foundation is the only free option, and the only one that
@@ -24,9 +25,9 @@ Short answers:
 - **Recommendation: apply to SignPath Foundation, with Certum as the
   fallback if it says no.** Taser's licence, public repository, tag-built
   releases on GitHub-hosted runners and existing releases fit SignPath's
-  terms. The doubtful points are its reputation (22 Setup downloads so
-  far) and whether SignPath's origin check accepts a tag rather than a
-  branch. Each is below.
+  terms. The doubtful points are its reputation (33 Setup downloads
+  over four releases by 2026-12-19) and whether SignPath's origin check
+  accepts a tag rather than a branch. Each is below.
 - **The release workflow needs two signing rounds per release.** Setup
   embeds `taser.exe` compressed (`taser.z`), so no signing service can
   reach inside it. `taser.exe` is signed first, then Setup is built
@@ -63,10 +64,10 @@ marked as a draft. [terms]
 | --- | --- | --- | --- |
 | An OSI-approved licence "without commercial dual-licensing for all components" | [terms] | MIT (`LICENSE`; GitHub detects MIT). No dual licensing. | nothing |
 | No proprietary components; system libraries may be included | [terms] | `taser.exe` statically links Microsoft's `WebView2LoaderStatic.lib` from the WebView2 SDK, a binary under a BSD-style licence (`THIRD-PARTY-NOTICES.txt`). The WebView2 Runtime is Windows' own and not shipped. uBlock Origin Lite is downloaded at run time, not shipped. | Say so in the application: the loader is the one component that is not built from source here. |
-| "Actively maintained" | [terms] | 188 commits since the repository was made on 2026-11-12; three releases. | nothing |
-| "Already released in the form that should be signed" | [terms] | v0.3.0, v0.3.1 and v0.4.0 are released with `taser-setup.exe`. The ARM64 Setup is not released yet. | Release ARM64 once before asking for it to be signed, or ask for x64 first. |
+| "Actively maintained" | [terms] | 196 commits on `master` by 2026-12-19 (`a2ae15c`), since the repository was made on 2026-11-12; four releases. | nothing |
+| "Already released in the form that should be signed" | [terms] | v0.3.0, v0.3.1 and v0.4.0 are released with `taser-setup.exe`; v0.5.0 (2026-12-18) with `taser-setup.exe` and `taser-setup-arm64.exe`. | nothing |
 | Functionality described on the download page | [terms] | README and the release notes. | nothing |
-| "A certain verifiable reputation" for executables | [terms] | Public repository, 6 stars, 1 fork; 22 Setup downloads over three releases (2026-12-14). | Nothing can be prepared for this; it is the most likely reason for a refusal. |
+| "A certain verifiable reputation" for executables | [terms] | Public repository, 5 stars, 1 fork; 33 Setup downloads over four releases, 2 of them of the ARM64 Setup (2026-12-19). | Nothing can be prepared for this; it is the most likely reason for a refusal. |
 | MFA for "all team members" on SignPath and on GitHub | [terms] | Not known: the GitHub API did not return the account's 2FA state to this session. | Both code owners (`.github/CODEOWNERS`: @UtkukaanSCK, @JosephDoUrden) turn on 2FA, and MFA on SignPath once accounts exist. |
 | Roles: authors, reviewers (every outside change reviewed), approvers (each signing request) | [terms] | `protect-master.json` requires a pull request with one code-owner approval; `protect-release-tags.json` guards tags. | Name the approver(s) in SignPath and in the code signing policy. |
 | A "Code signing policy" on the home page, with "Free code signing provided by SignPath.io, certificate by SignPath Foundation", the team roles and members | [terms] | None. | The README section drafted below, added only once SignPath accepts. |
@@ -177,8 +178,8 @@ Microsoft says reputation builds up by download history. [az-faq]
    asks for a person's approval of each release, which
    `docs/v0.4-design.md` (c) counts as protection against a stolen
    workflow.
-2. **Before applying:** turn on 2FA for both code owners. Decide whether
-   to ask for x64 only until an ARM64 Setup has been released. (The two
+2. **Before applying:** turn on 2FA for both code owners. (Both Setups
+   have been released since 0.5.0, so both can be asked for. The two
    privacy points are done: Setup links the privacy section and asks
    before the first-run uBlock Origin Lite install.)
 3. **If SignPath says no** (most likely for reputation), buy Certum's
@@ -376,8 +377,8 @@ from the page, so these answers are by topic, to paste where they fit.
 - **Team:** Utku Kaan Saçak (@UtkukaanSCK), author and approver;
   @JosephDoUrden, maintainer and reviewer. Changes to `master` need a pull
   request approved by a code owner. Both accounts use 2FA.
-- **Releases so far:** 0.3.0 (2026-12-03), 0.3.1 (2026-12-05) and 0.4.0
-  (2026-12-12).
+- **Releases so far:** 0.3.0 (2026-12-03), 0.3.1 (2026-12-05), 0.4.0
+  (2026-12-12) and 0.5.0 (2026-12-18), the first with an ARM64 Setup.
 
 The 2FA sentence is true only once both owners have turned it on.
 
