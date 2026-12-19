@@ -20,6 +20,77 @@ pub fn opens_in_background(ctrl: bool, shift: bool, last_press: Option<(bool, In
     !shift && (ctrl || middle)
 }
 
+/// A page's request for a new window (`window.open`, `target=_blank`) that
+/// WebView2 holds open until the app has made the tab's webview and handed it
+/// over (`adopt`). A webview WebView2 is handed this way is the window the
+/// page asked for: the page gets it back from `window.open`, and the new page
+/// has `window.opener`, so `postMessage` and `close()` work between them (a
+/// sign-in pop-up needs all three). Without it the request is refused and
+/// the page gets `null`.
+///
+/// Only a number: the interfaces stay in a list of the UI thread (`imp::hold`),
+/// so the event that carries a ticket stays `Send`. Dropping a ticket that was
+/// not adopted refuses the request, so no path (a tab that closed meanwhile,
+/// a webview that could not be made) leaves the page waiting.
+#[derive(Debug)]
+pub struct NewWindowTicket(u64, std::thread::ThreadId);
+
+impl NewWindowTicket {
+    /// Hands `view` to the page as the window it asked for. False when WebView2
+    /// would not take it (the page then gets `null`, as for a refusal).
+    pub fn adopt(self, view: &WebView) -> bool {
+        imp::hand_over(self.0, view)
+    }
+}
+
+impl Drop for NewWindowTicket {
+    fn drop(&mut self) {
+        // The list the request waits in is the UI thread's: a ticket dropped
+        // elsewhere would leave the page waiting.
+        debug_assert_eq!(std::thread::current().id(), self.1, "a new-window ticket is dropped on the UI thread");
+        imp::release(self.0);
+    }
+}
+
+/// Most requests held at once. A page that asks faster than the app answers
+/// (an event each, in order) gets `null` for the rest, and a tab with no link
+/// to it.
+const HELD_MAX: usize = 8;
+
+/// Self-test only: the most requests held at once (`usize::MAX`: `HELD_MAX`).
+#[cfg(feature = "selftest")]
+static HELD_MAX_OVERRIDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// Self-test only: holds at most `max` requests (`None`: `HELD_MAX`), to see
+/// what a request does that cannot be held.
+#[cfg(feature = "selftest")]
+pub fn override_held_max(max: Option<usize>) {
+    HELD_MAX_OVERRIDE.store(max.unwrap_or(usize::MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn held_max() -> usize {
+    #[cfg(feature = "selftest")]
+    return HELD_MAX.min(HELD_MAX_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed));
+    #[cfg(not(feature = "selftest"))]
+    HELD_MAX
+}
+
+/// Self-test only: the app drops the ticket of the next request as it would
+/// for an opener that closed while the request waited.
+#[cfg(feature = "selftest")]
+static REFUSE_NEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "selftest")]
+pub fn refuse_next_window() {
+    REFUSE_NEXT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Self-test only: whether `refuse_next_window` was asked for (and now not).
+#[cfg(feature = "selftest")]
+pub fn take_refuse_next_window() -> bool {
+    REFUSE_NEXT.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Self-test only: what the new-window handler takes as Ctrl's state instead
 /// of asking Windows (0 = ask Windows, 1 = up, 2 = down). The thread's key
 /// state the test could set is shared with WebView2's input queue, and real
@@ -54,7 +125,7 @@ mod imp {
     use crate::app::{PageEvent, UserEvent};
     use crate::native::attach_process_failed;
     use crate::url::is_tab_url;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
@@ -289,6 +360,79 @@ mod imp {
             w = unsafe { GetParent(w) }.unwrap_or_default();
         }
         Some((String::from_utf16_lossy(&name[..n.min(name.len())]), quiet))
+    }
+
+    /// A new-window request WebView2 waits on: its arguments and the deferral
+    /// that keeps the page's `window.open` from returning.
+    struct Held {
+        id: u64,
+        args: ICoreWebView2NewWindowRequestedEventArgs,
+        deferral: ICoreWebView2Deferral,
+    }
+
+    thread_local! {
+        /// Only the UI thread uses these: the arguments are COM objects of its
+        /// apartment, which is why a `NewWindowTicket` holds only the number.
+        static HELD: RefCell<Vec<Held>> = const { RefCell::new(Vec::new()) };
+        static LAST_ID: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// Holds the request `args` (the page waits) and gives the ticket for it.
+    /// None when it cannot be held (no deferral, or `HELD_MAX` waiting): the
+    /// page then gets `null` from `window.open`, and the app opens the address
+    /// as a tab with no link to the page.
+    fn hold(args: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<NewWindowTicket> {
+        HELD.with_borrow_mut(|held| {
+            if held.len() >= held_max() {
+                return None;
+            }
+            // SAFETY: UI thread, owned interfaces (module docs): a handler's
+            // argument, in its call.
+            let deferral = unsafe { args.GetDeferral() }.ok()?;
+            let id = LAST_ID.get() + 1;
+            LAST_ID.set(id);
+            held.push(Held { id, args: args.clone(), deferral });
+            Some(NewWindowTicket(id, std::thread::current().id()))
+        })
+    }
+
+    fn take_held(id: u64) -> Option<Held> {
+        HELD.with_borrow_mut(|held| held.iter().position(|h| h.id == id).map(|i| held.remove(i)))
+    }
+
+    /// Lets the page's `window.open` return `null`: no window. (`Handled` is
+    /// set already by wry's handler, which runs first and refuses every
+    /// request; it is set again here so this never depends on that.) Nothing
+    /// to do for a ticket that was handed over, or one dropped on another
+    /// thread (`hold`'s list is this thread's).
+    pub(super) fn release(id: u64) {
+        let Some(held) = take_held(id) else { return };
+        // SAFETY: UI thread, owned interfaces (module docs). A failure leaves
+        // nothing to do: the deferral is all that is waited on.
+        unsafe {
+            let _ = held.args.SetHandled(true);
+            let _ = held.deferral.Complete();
+        }
+    }
+
+    /// Gives the page `view`'s webview as its new window, and lets it go on.
+    /// The webview must come from this app's environment and profile (a
+    /// private tab's from the private one) and not have navigated yet: the
+    /// address the page asked for loads in it from here on.
+    pub(super) fn hand_over(id: u64, view: &WebView) -> bool {
+        let Some(held) = take_held(id) else { return false };
+        // SAFETY: UI thread, owned interfaces (module docs): `view` is a
+        // `&WebView` of this thread, so its webview is this thread's too.
+        let set = unsafe {
+            let set = held.args.SetHandled(true).and_then(|()| held.args.SetNewWindow(&view.webview()));
+            // Always: a page must not wait on a window that was not given.
+            let _ = held.deferral.Complete();
+            set
+        };
+        if let Err(e) = &set {
+            log!("new window: WebView2 did not take the tab's webview: {e}");
+        }
+        set.is_ok()
     }
 
     fn source(wv: &ICoreWebView2) -> Option<String> {
@@ -549,12 +693,23 @@ mod imp {
             )?;
 
             // wry (no new-window handler given) already marks every request
-            // handled, so no popup window ever appears. Here we only decide
+            // handled, so WebView2 itself makes no window. Here we only decide
             // whether to open the URL as a tab: user-initiated, http(s) only, at
-            // most MAX_URL_LEN bytes (longer is refused, not cut);
-            // in the background for Ctrl+click and middle click. WebView2
-            // does not say which it was, so the modifier state (shared with
-            // the page's input queue) and the last press are asked instead.
+            // most MAX_URL_LEN bytes (longer is refused, not cut); in the
+            // background for Ctrl+click and middle click. WebView2 does not say
+            // which it was, so the modifier state (shared with the page's input
+            // queue) and the last press are asked instead. (An empty window,
+            // `window.open('')`, arrives as about:blank and is refused: with
+            // about:blank let through, the self-test's `window.open` of five
+            // non-web addresses, one of them about:blank itself, opened two
+            // blank tabs, so a refused address can arrive as about:blank too.)
+            //
+            // The tab's webview is made by the app, after this handler: the
+            // request is held (`hold`: a deferral) and its ticket goes with the
+            // event, so the app can give the page that webview as its new
+            // window (`window.opener`, `postMessage` and `close()` work, and
+            // `window.open` returns a window, not null). A request that cannot
+            // be held opens a tab with no link to the page, as before.
             let p = proxy.clone();
             wv.add_NewWindowRequested(
                 &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
@@ -565,6 +720,8 @@ mod imp {
                     args.Uri(&mut uri)?;
                     let url = take_pwstr(uri);
                     if user.as_bool() && is_tab_url(&url) {
+                        // The page waits for the app's answer (`hold`).
+                        let window = hold(&args);
                         // The thread's key state, or the key physically down now
                         // (the press may not have reached this thread's queue yet).
                         let down = |vk: u16| GetKeyState(vk as i32) < 0 || GetAsyncKeyState(vk as i32) < 0;
@@ -583,7 +740,9 @@ mod imp {
                              -> background {background}",
                             last.map(|(middle, at)| (if middle { "middle" } else { "other" }, at.elapsed()))
                         ));
-                        let _ = p.send_event(UserEvent::OpenTab { opener: tab, url, background });
+                        // (An event that cannot be sent comes back inside the error
+                        // and is dropped there, ticket included.)
+                        let _ = p.send_event(UserEvent::OpenTab { opener: tab, url, background, window });
                     }
                     Ok(())
                 })),
@@ -682,6 +841,11 @@ mod imp {
     pub fn harden_content(_: &WebView) -> Result<(), ()> {
         Ok(())
     }
+    // No ticket is ever made here (`attach_content_events` does nothing).
+    pub(super) fn hand_over(_: u64, _: &WebView) -> bool {
+        false
+    }
+    pub(super) fn release(_: u64) {}
     #[cfg(feature = "selftest")]
     pub fn host_bridge(_: &WebView) -> Option<(bool, bool)> {
         None

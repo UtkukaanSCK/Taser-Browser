@@ -15,6 +15,22 @@ version's section into its GitHub release.
   blocks on a page could not be told apart from a GPU process that keeps
   restarting.
 
+### Fixed
+
+- A pop-up a page opens with `window.open` or a link is now the window the page
+  asked for. It used to be an unrelated tab: `window.open` returned `null`
+  (pages said the pop-up was blocked) and the new page had no `window.opener`.
+  Now `window.opener`, `postMessage` and `window.close()` work between the two,
+  so a sign-in pop-up that opens its address directly can finish, and a page
+  that closes itself returns to the tab that opened it. A pop-up opened with
+  no click is still refused (and gets `null`), a `noopener` window still has no
+  opener, a pop-up opens as a tab and not as a small window, a private
+  window's pop-ups stay in its private profile, and an address HTTPS-only or
+  the tracking-parameter setting would change opens as a tab with no link to
+  its page. An empty window a script sends to an address later
+  (`window.open('')`, the way some sign-in libraries work) is still refused.
+  Real sign-in sites have not been tried yet (see the v0.6 manual checklist).
+
 ## [0.5.0] - 2026-12-15
 
 More than one window and a private window, a downloads page of Taser's own,
