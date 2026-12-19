@@ -37,8 +37,10 @@ pub enum UserEvent {
     /// From a content webview. Untrusted: only updates that tab's display state.
     Page(TabId, PageEvent),
     /// A page asked for a new window (user-initiated, http/https only);
-    /// `background` for Ctrl+click and middle click.
-    OpenTab { opener: TabId, url: String, background: bool },
+    /// `background` for Ctrl+click and middle click. `window` is WebView2's held request: the new tab's webview is
+    /// handed to the page as the window it asked for, so it has `window.opener`.
+    /// Without it (the request could not be held) the tab has no link.
+    OpenTab { opener: TabId, url: String, background: bool, window: Option<native::NewWindowTicket> },
     /// A WebView2 process died or hung: a tab's, or a window's UI (its
     /// strip or overlay).
     ProcessFailed { origin: Origin, failure: Failure },
@@ -705,13 +707,25 @@ impl App {
     /// `history`); the last session's tabs come back through `session` and
     /// do not.
     pub fn open_tab(&mut self, url: &str, placement: Placement, activate: bool) -> wry::Result<TabId> {
+        self.open_tab_in(url, placement, activate, None)
+    }
+
+    /// `open_tab`, for a window a page asked for when it has `window`: the
+    /// tab's webview is that window (see `create_view`).
+    fn open_tab_in(
+        &mut self,
+        url: &str,
+        placement: Placement,
+        activate: bool,
+        window: Option<native::NewWindowTicket>,
+    ) -> wry::Result<TabId> {
         let id = self.add_tab(url, placement);
         if let Some(t) = self.win_mut().tabs.get_mut(id) {
             t.user_nav_next = true;
             // Not a tab a page opened.
             t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::After(_));
         }
-        if let Err(e) = self.create_view(id, activate) {
+        if let Err(e) = self.create_view(id, activate, window) {
             self.win_mut().tabs.close(id);
             return Err(e);
         }
@@ -730,14 +744,30 @@ impl App {
     /// `focused`: the new webview takes the keyboard when it is made (wry's
     /// default). A tab opened in the background must not: it would take it from
     /// the page the user is on, or from an overlay page that closes on losing it.
-    fn create_view(&mut self, id: TabId, focused: bool) -> wry::Result<()> {
+    ///
+    /// `window`: the page that opened this tab is waiting for a window (see
+    /// `NewWindowTicket`). The webview is made as any tab's (the same
+    /// environment, and the private profile in a private window, which
+    /// WebView2 requires of a window it hands over) and given to the page
+    /// instead of being loaded: WebView2 loads the address the page asked
+    /// for, through this tab's own hooks. An address that `privacy::before_load`
+    /// would change is loaded as a plain tab instead (see the body).
+    fn create_view(&mut self, id: TabId, focused: bool, window: Option<native::NewWindowTicket>) -> wry::Result<()> {
         let Some((url, zoom, blank)) =
             self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom, t.new_tab_page && t.url == url::BLANK))
         else {
             return Ok(());
         };
         // (`load_url` comes last, but its address is settled now.)
-        let url = crate::privacy::before_load(id, &url);
+        let cleaned = crate::privacy::before_load(id, &url);
+        // A window privacy would change the address of (an https upgrade, a
+        // tracking parameter) is not handed over: the request it was made for
+        // would reach the site as the page asked, before the tab's hook could
+        // stop it. The page gets `null` (the ticket drops) and the cleaned
+        // address loads in this tab, without a link to the page.
+        // (Dropped at once, so the page is not kept waiting while the webview is made.)
+        let window = window.filter(|_| cleaned == url);
+        let url = cleaned;
         let url = url.as_str();
         let p = self.proxy.clone();
         let bounds = self.content_bounds();
@@ -838,7 +868,13 @@ impl App {
                     log!("tab {id}: no Global Privacy Control: {e}");
                 }
             }
-            view.load_url(url)
+            match window {
+                None => view.load_url(url),
+                Some(ticket) => ticket
+                    .adopt(view)
+                    .then_some(())
+                    .ok_or_else(|| wry::Error::Io(std::io::Error::other("WebView2 did not take the new window"))),
+            }
         };
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
@@ -957,7 +993,7 @@ impl App {
         // the tab and coming back tries again.
         if let Some(id) = want
             && self.view(id).is_none()
-            && let Err(e) = self.create_view(id, true)
+            && let Err(e) = self.create_view(id, true, None)
         {
             log!("cannot create the webview of tab {id}: {e}");
             if let Some(t) = self.win_mut().tabs.get_mut(id) {
@@ -1196,10 +1232,16 @@ impl App {
             UserEvent::Ui(_, cmd) => self.on_ui(cmd),
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
-            UserEvent::OpenTab { opener, url, background } => {
+            UserEvent::OpenTab { opener, url, background, window } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
-                if self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
-                    let _ = self.open_tab(&url, Placement::After(opener), !background);
+                // A ticket not used here is dropped, which refuses the request.
+                // (The self-test stands in for an opener that closed while the request waited.)
+                #[cfg(feature = "selftest")]
+                let opener_gone = native::take_refuse_next_window();
+                #[cfg(not(feature = "selftest"))]
+                let opener_gone = false;
+                if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
+                    let _ = self.open_tab_in(&url, Placement::After(opener), !background, window);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();
                     }
@@ -1412,7 +1454,21 @@ impl App {
     fn on_page(&mut self, id: TabId, ev: PageEvent) {
         crate::policy::on_page(self, id, &ev);
         if let PageEvent::CloseRequested = ev {
-            // The page's own window.close(): not something to reopen.
+            // The page's own window.close(): not something to reopen. A window
+            // the user is looking at that closes itself (a finished sign-in)
+            // gives the screen back to the page that opened it, not to the
+            // tab on its right.
+            let back_to = self
+                .win()
+                .tabs
+                .get(id)
+                .filter(|_| self.win().tabs.active() == Some(id))
+                .and_then(|t| t.opener)
+                .filter(|&o| o != id && self.win().tabs.get(o).is_some());
+            if let Some(opener) = back_to {
+                self.win_mut().tabs.activate(opener);
+                self.win_mut().focus_pending = true;
+            }
             self.close_tab(id, false);
             return;
         }
@@ -1659,7 +1715,7 @@ impl App {
     /// Makes tab `id`'s missing webview (it failed before) and, for the
     /// active tab, shows and focuses it. On failure the tab stays as it was.
     fn revive(&mut self, id: TabId) {
-        if let Err(e) = self.create_view(id, true) {
+        if let Err(e) = self.create_view(id, true, None) {
             log!("cannot create the webview of tab {id}: {e}");
             self.win_mut().dirty = true;
             return;
