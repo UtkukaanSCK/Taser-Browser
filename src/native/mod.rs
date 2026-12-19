@@ -188,8 +188,9 @@ mod imp {
         static GPU_EXIT_LOGGED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
     }
 
-    /// Reports of one GPU process exit closer together than this are one
-    /// exit: WebView2 tells every webview of the environment.
+    /// Reports closer together than this to the last logged one are not
+    /// logged: WebView2 tells every webview of the environment of one exit.
+    /// Several real exits within it are so logged as one line too.
     const GPU_EXIT_SAME: std::time::Duration = std::time::Duration::from_secs(2);
 
     /// Whether an exit reported at `now` is a new one, given when the last
@@ -201,7 +202,9 @@ mod imp {
     /// WebView2 starts a GPU process that exited again by itself and draws
     /// every page with the new one, so Taser does nothing but write it down:
     /// a report of stutters or drawing glitches can then be told apart from
-    /// one of a GPU process that keeps restarting.
+    /// one of a GPU process that keeps restarting. One line can stand for
+    /// several exits within `GPU_EXIT_SAME`. The exit code is written in hex
+    /// as well, where an NTSTATUS (`0xc0000005`) is recognisable.
     fn log_gpu_exit(args: &ICoreWebView2ProcessFailedEventArgs) {
         let now = std::time::Instant::now();
         if !new_gpu_exit(GPU_EXIT_LOGGED.get(), now) {
@@ -224,7 +227,8 @@ mod imp {
             _ => "other",
         };
         if known {
-            log!("the WebView2 GPU process exited ({reason}, exit code {code}); WebView2 starts it again");
+            let hex = code as u32;
+            log!("the WebView2 GPU process exited ({reason}, exit code {code} = {hex:#x}); WebView2 starts it again");
         } else {
             log!("the WebView2 GPU process exited; WebView2 starts it again");
         }

@@ -5,13 +5,15 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- `taser.log` now notes when WebView2's GPU process exits (with the reason
-  and exit code WebView2 gives), once per exit, not once per tab. WebView2
-  starts it again and draws every page anew; until now nothing recorded it,
-  so a report of stutters or mis-coloured blocks on a page could not be told
-  apart from a GPU process that keeps restarting.
+- `taser.log` now notes when WebView2's GPU process exits, with the reason
+  and the exit code WebView2 gives (also in hex), in one line, not one per
+  tab; exits within 2 s of a logged one share its line, so one line can
+  stand for several. WebView2 starts it again and draws every page anew;
+  until now nothing recorded it, so a report of stutters or mis-coloured
+  blocks on a page could not be told apart from a GPU process that keeps
+  restarting.
 
 ## [0.5.0] - 2026-12-15
 
