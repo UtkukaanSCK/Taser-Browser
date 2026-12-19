@@ -765,7 +765,8 @@ impl App {
         // would reach the site as the page asked, before the tab's hook could
         // stop it. The page gets `null` (the ticket drops) and the cleaned
         // address loads in this tab, without a link to the page.
-        let window = if cleaned == url { window } else { None };
+        // (Dropped at once, so the page is not kept waiting while the webview is made.)
+        let window = window.filter(|_| cleaned == url);
         let url = cleaned;
         let url = url.as_str();
         let p = self.proxy.clone();

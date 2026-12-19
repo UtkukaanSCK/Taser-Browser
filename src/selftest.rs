@@ -15316,7 +15316,7 @@ fn popups_step(app: &mut App, n: u32) {
             });
             // A request that cannot be held (no room).
             crate::native::override_held_max(Some(0));
-            page_js(app, "window.__ret = 'none'; window.__open('plain')");
+            page_js(app, "window.__ret = 'none'; window.__msgs.length = 0; window.__open('plain')");
         }
         511 => {
             crate::native::override_held_max(None);
