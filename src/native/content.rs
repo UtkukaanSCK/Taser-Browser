@@ -33,7 +33,7 @@ pub fn opens_in_background(ctrl: bool, shift: bool, last_press: Option<(bool, In
 /// not adopted refuses the request, so no path (a tab that closed meanwhile,
 /// a webview that could not be made) leaves the page waiting.
 #[derive(Debug)]
-pub struct NewWindowTicket(u64);
+pub struct NewWindowTicket(u64, std::thread::ThreadId);
 
 impl NewWindowTicket {
     /// Hands `view` to the page as the window it asked for. False when WebView2
@@ -45,8 +45,50 @@ impl NewWindowTicket {
 
 impl Drop for NewWindowTicket {
     fn drop(&mut self) {
+        // The list the request waits in is the UI thread's: a ticket dropped
+        // elsewhere would leave the page waiting.
+        debug_assert_eq!(std::thread::current().id(), self.1, "a new-window ticket is dropped on the UI thread");
         imp::release(self.0);
     }
+}
+
+/// Most requests held at once. A page that asks faster than the app answers
+/// (an event each, in order) gets `null` for the rest, and a tab with no link
+/// to it.
+const HELD_MAX: usize = 8;
+
+/// Self-test only: the most requests held at once (`usize::MAX`: `HELD_MAX`).
+#[cfg(feature = "selftest")]
+static HELD_MAX_OVERRIDE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(usize::MAX);
+
+/// Self-test only: holds at most `max` requests (`None`: `HELD_MAX`), to see
+/// what a request does that cannot be held.
+#[cfg(feature = "selftest")]
+pub fn override_held_max(max: Option<usize>) {
+    HELD_MAX_OVERRIDE.store(max.unwrap_or(usize::MAX), std::sync::atomic::Ordering::Relaxed);
+}
+
+fn held_max() -> usize {
+    #[cfg(feature = "selftest")]
+    return HELD_MAX.min(HELD_MAX_OVERRIDE.load(std::sync::atomic::Ordering::Relaxed));
+    #[cfg(not(feature = "selftest"))]
+    HELD_MAX
+}
+
+/// Self-test only: the app drops the ticket of the next request as it would
+/// for an opener that closed while the request waited.
+#[cfg(feature = "selftest")]
+static REFUSE_NEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "selftest")]
+pub fn refuse_next_window() {
+    REFUSE_NEXT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Self-test only: whether `refuse_next_window` was asked for (and now not).
+#[cfg(feature = "selftest")]
+pub fn take_refuse_next_window() -> bool {
+    REFUSE_NEXT.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Self-test only: what the new-window handler takes as Ctrl's state instead
@@ -328,11 +370,6 @@ mod imp {
         deferral: ICoreWebView2Deferral,
     }
 
-    /// Most requests held at once. A page that asks faster than the app
-    /// answers (an event each, in order) gets `null` for the rest, and a tab
-    /// with no link to it.
-    const HELD_MAX: usize = 8;
-
     thread_local! {
         /// Only the UI thread uses these: the arguments are COM objects of its
         /// apartment, which is why a `NewWindowTicket` holds only the number.
@@ -346,7 +383,7 @@ mod imp {
     /// as a tab with no link to the page.
     fn hold(args: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<NewWindowTicket> {
         HELD.with_borrow_mut(|held| {
-            if held.len() >= HELD_MAX {
+            if held.len() >= held_max() {
                 return None;
             }
             // SAFETY: UI thread, owned interfaces (module docs): a handler's
@@ -355,7 +392,7 @@ mod imp {
             let id = LAST_ID.get() + 1;
             LAST_ID.set(id);
             held.push(Held { id, args: args.clone(), deferral });
-            Some(NewWindowTicket(id))
+            Some(NewWindowTicket(id, std::thread::current().id()))
         })
     }
 

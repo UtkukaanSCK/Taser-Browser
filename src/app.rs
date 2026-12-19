@@ -750,8 +750,8 @@ impl App {
     /// environment, and the private profile in a private window, which
     /// WebView2 requires of a window it hands over) and given to the page
     /// instead of being loaded: WebView2 loads the address the page asked
-    /// for, through this tab's own hooks, so the address is not upgraded
-    /// or cleaned here (`privacy::before_load`) but when that navigation starts.
+    /// for, through this tab's own hooks. An address that `privacy::before_load`
+    /// would change is loaded as a plain tab instead (see the body).
     fn create_view(&mut self, id: TabId, focused: bool, window: Option<native::NewWindowTicket>) -> wry::Result<()> {
         let Some((url, zoom, blank)) =
             self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom, t.new_tab_page && t.url == url::BLANK))
@@ -759,7 +759,14 @@ impl App {
             return Ok(());
         };
         // (`load_url` comes last, but its address is settled now.)
-        let url = if window.is_some() { url } else { crate::privacy::before_load(id, &url) };
+        let cleaned = crate::privacy::before_load(id, &url);
+        // A window privacy would change the address of (an https upgrade, a
+        // tracking parameter) is not handed over: the request it was made for
+        // would reach the site as the page asked, before the tab's hook could
+        // stop it. The page gets `null` (the ticket drops) and the cleaned
+        // address loads in this tab, without a link to the page.
+        let window = if cleaned == url { window } else { None };
+        let url = cleaned;
         let url = url.as_str();
         let p = self.proxy.clone();
         let bounds = self.content_bounds();
@@ -1227,7 +1234,12 @@ impl App {
             UserEvent::OpenTab { opener, url, background, window } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
                 // A ticket not used here is dropped, which refuses the request.
-                if self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
+                // (The self-test stands in for an opener that closed while the request waited.)
+                #[cfg(feature = "selftest")]
+                let opener_gone = native::take_refuse_next_window();
+                #[cfg(not(feature = "selftest"))]
+                let opener_gone = false;
+                if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
                     let _ = self.open_tab_in(&url, Placement::After(opener), !background, window);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();

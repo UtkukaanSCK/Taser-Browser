@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1042;
+const EXPECTED_CHECKS: u32 = 1048;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 513;
+const FINAL_STEP: u32 = 516;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -91,7 +91,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
     Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
-    Suite { name: "popups", first: 501, last: 513, needs_overlay: false, checks: 22 },
+    Suite { name: "popups", first: 501, last: 516, needs_overlay: false, checks: 28 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -833,12 +833,15 @@ const DELAYS: &[u64] = &[
     300, // 505 check the second popup is linked; the opener closes it (gate: popup there, message in)
     300, // 506 check the opener closed it; open with noopener (gate: tab gone, the opener sees it closed)
     300, // 507 check it has no opener; click in the frame of another origin (gate: the noopener page's title)
-    300, // 508 check the frame's window is linked; a private window (gate: popup there, message in)
-    300, // 509 the opener page in the private window (gate: two windows, the private one ready)
-    300, // 510 click in the private window (gate: the page loaded)
-    300, // 511 check the private popup (gate: popup there, message in)
-    300, // 512 close the private window; two tabs for the finale (gate: the answers are in)
-    900, // 513 close one tab; last tab close quits
+    300, // 508 check the frame's window is linked; open with a tracking parameter (gate: popup there, message in)
+    300, // 509 check the address was cleaned before any request; a request whose opener is gone (gate: the cleaned page loaded)
+    300, // 510 check the page got null and no tab appeared; a request that cannot be held (gate: the page's answer)
+    300, // 511 check the unlinked tab; a private window (gate: its page loaded)
+    300, // 512 the opener page in the private window (gate: two windows, the private one ready)
+    300, // 513 click in the private window (gate: the page loaded)
+    300, // 514 check the private popup (gate: popup there, message in)
+    300, // 515 close the private window; two tabs for the finale (gate: the answers are in)
+    900, // 516 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11331,7 +11334,7 @@ fn run(app: &mut App, n: u32) {
             }
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
         }
-        501..=512 => popups_step(app, n),
+        501..=515 => popups_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -14937,6 +14940,8 @@ addEventListener('message', function (e) {
 window.__open = function (how) {
   if (how === 'features') window.__w = window.open(child, 'xbpopup', 'width=480,height=640');
   else if (how === 'noopener') window.__ret = String(window.open(child + '?noopener', '_blank', 'noopener'));
+  else if (how === 'utm') window.__ret = String(window.open(child + '?keep=1&utm_source=a', 'xbutm'));
+  else if (how === 'plain') window.__ret = String(window.open(child + '?plain', 'xbplain'));
 };
 document.querySelector('button').onclick = function () { window.__open('features'); };
 window.__auto = String(window.open(child + '?auto', 'xbauto'));
@@ -14989,6 +14994,7 @@ fn serve_popup_pages() -> Option<u16> {
             // One of the spare connections WebView2 opens and sends nothing on.
             return;
         }
+        popup_hits().push(target.to_string());
         let (status, kind, body) = if target.starts_with("/opener") {
             ("200 OK", "text/html", POPUP_OPENER_PAGE)
         } else if target.starts_with("/child") {
@@ -15006,6 +15012,13 @@ fn serve_popup_pages() -> Option<u16> {
         );
     });
     Some(port)
+}
+
+/// The request targets the popup servers were asked for, in order.
+static POPUP_HITS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn popup_hits() -> std::sync::MutexGuard<'static, Vec<String>> {
+    POPUP_HITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// An address on the first popup server, the one with the opener page.
@@ -15068,15 +15081,29 @@ fn popups_gate(n: u32) -> Option<Gate> {
                 && idle(app)
         })
         .and(popup_said_hello()),
-        509 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
-        510 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/opener", "Opener"))),
+        // The window opened at an address with a tracking parameter is the cleaned page, loaded.
+        509 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("pop-len") + 1
+                && active_url(app).starts_with(&popup_url_b("/child?keep=1"))
+                && idle(app)
+        }),
+        // The page's `window.open` has come back (with null, the request refused).
+        510 => Gate::script(Script { view: popup_opener_view, js: || "window.__ret".to_string(), ok: |r| r != "none" }),
+        // The window the request that could not be held opened has loaded.
         511 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("pop-len") + 1
+                && active_url(app).starts_with(&popup_url_b("/child?plain"))
+                && idle(app)
+        }),
+        512 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
+        513 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/opener", "Opener"))),
+        514 => Gate::app(|app| {
             private_window(app).is_some_and(|p| {
                 tab_count(app, p) as i64 == recall("pop-len") + 1 && page_is_in(app, p, "/child", "Child")
             })
         })
         .and(popup_said_hello()),
-        512 => Gate::app(|_| answered()),
+        515 => Gate::app(|_| answered()),
         _ => return None,
     })
 }
@@ -15101,6 +15128,12 @@ fn popups_step(app: &mut App, n: u32) {
         502 => {
             let Some(tab) = app.win().tabs.active() else { return };
             remember("pop-opener", i64::from(tab));
+            // A tab to the right of the opener, so that the order is opener,
+            // window, other: closing the window must return to the opener,
+            // not to the tab on its right.
+            press(app, vk::T, CTRL);
+            remember("pop-other", app.win().tabs.active().map_or(0, i64::from));
+            app.activate(tab);
             remember("pop-len", app.win().tabs.len() as i64);
             // Its own load-time script asked for a window with no click.
             eval(app.view(tab), "popup-without-a-click-returns-null", "window.__auto", |r| {
@@ -15147,6 +15180,22 @@ fn popups_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
+            // The tab's own hooks are on the webview it handed over: the
+            // host bridge is off, and the start-up script ran in the window's
+            // first page (it removes `Keyboard.prototype.lock`).
+            check(
+                "popup-window-is-hardened-like-any-tab",
+                app.active_view().and_then(crate::native::host_bridge) == Some((false, false)),
+                format!("{:?}", app.active_view().and_then(crate::native::host_bridge)),
+            );
+            page_eval(
+                app,
+                "popup-window-ran-the-tabs-start-up-script",
+                "typeof navigator.keyboard + ';' + typeof (navigator.keyboard && navigator.keyboard.lock)",
+                |r| {
+                    check("popup-window-ran-the-tabs-start-up-script", r == "object;undefined", &r);
+                },
+            );
             // Back the other way: the opener tells it to close itself.
             eval(
                 app.view(opener),
@@ -15164,11 +15213,16 @@ fn popups_step(app: &mut App, n: u32) {
                 app.win().tabs.get(popup).is_none() && app.view(popup).is_none() && app.win().tabs.len() == len,
                 app.win().tabs.to_json(),
             );
-            // The page that was in front when the window opened is in front again.
+            // The page that was in front when the window opened is in front
+            // again, not the tab on its right (order: opener, window, other).
+            let other = recall("pop-other") as TabId;
             check(
                 "popup-closing-itself-returns-to-its-opener",
-                app.win().tabs.active() == Some(opener) && only_active_visible(app),
-                format!("active {:?}, opener {opener}", app.win().tabs.active()),
+                app.win().tabs.active() == Some(opener)
+                    && app.win().tabs.active() != Some(other)
+                    && app.win().tabs.get(other).is_some()
+                    && only_active_visible(app),
+                format!("active {:?}, opener {opener}, other {other}", app.win().tabs.active()),
             );
             eval(app.view(opener), "popup-opener-sees-the-window-closed", "String(window.__w.closed)", |r| {
                 check("popup-opener-sees-the-window-closed", r == "true", &r);
@@ -15196,7 +15250,8 @@ fn popups_step(app: &mut App, n: u32) {
                 app.win().tabs.get(popup).is_none()
                     && app.view(popup).is_none()
                     && app.win().tabs.len() == len
-                    && app.win().tabs.active() == Some(opener),
+                    && app.win().tabs.active() == Some(opener)
+                    && app.win().tabs.get(recall("pop-other") as TabId).is_some(),
                 app.win().tabs.to_json(),
             );
             page_js(app, "window.__open('noopener')");
@@ -15209,6 +15264,7 @@ fn popups_step(app: &mut App, n: u32) {
             // A click in a frame of another origin, which is where Google's
             // sign-in button is: the window is the frame's.
             close_extra_tabs(app);
+            remember("pop-len", app.win().tabs.len() as i64);
             page_js(app, "window.__msgs.length = 0");
             if let Some(v) = app.view(opener) {
                 cdp_click(v, 200.0, 600.0);
@@ -15231,15 +15287,58 @@ fn popups_step(app: &mut App, n: u32) {
                 );
             });
             close_extra_tabs(app);
+            // An address privacy would clean (a tracking parameter): the
+            // request must never reach the server as the page asked.
+            page_js(app, "window.__ret = 'none'; window.__open('utm')");
+        }
+        509 => {
+            let cleaned = popup_url_b("/child?keep=1");
+            let hits: Vec<String> = popup_hits().iter().filter(|t| t.starts_with("/child?keep=1")).cloned().collect();
+            check(
+                "popup-tracking-parameter-never-reaches-the-server",
+                !hits.is_empty() && hits.iter().all(|t| !t.contains("utm_")) && active_url(app) == cleaned,
+                format!("requests {hits:?}, tab {}", active_url(app)),
+            );
+            // Privacy beats the link: the page got null, the tab has no opener window.
+            let tabs_ok = app.win().tabs.len() == len + 1;
+            eval(app.view(opener), "popup-with-a-cleaned-address-opens-an-unlinked-tab", "window.__ret", move |r| {
+                check("popup-with-a-cleaned-address-opens-an-unlinked-tab", r == "null" && tabs_ok, &r);
+            });
+            close_extra_tabs(app);
+            // A request whose opener is gone when the app gets to it.
+            crate::native::refuse_next_window();
+            page_js(app, "window.__ret = 'none'; window.__open('plain')");
+        }
+        510 => {
+            let tabs_ok = app.win().tabs.len() == len;
+            eval(app.view(opener), "popup-dropped-request-gives-the-page-null-and-no-tab", "window.__ret", move |r| {
+                check("popup-dropped-request-gives-the-page-null-and-no-tab", r == "null" && tabs_ok, &r);
+            });
+            // A request that cannot be held (no room).
+            crate::native::override_held_max(Some(0));
+            page_js(app, "window.__ret = 'none'; window.__open('plain')");
+        }
+        511 => {
+            crate::native::override_held_max(None);
+            let tabs_ok = app.win().tabs.len() == len + 1;
+            eval(
+                app.view(opener),
+                "popup-request-with-no-room-opens-an-unlinked-tab",
+                "window.__ret + ';' + window.__msgs.length",
+                move |r| {
+                    check("popup-request-with-no-room-opens-an-unlinked-tab", r == "null;0" && tabs_ok, &r);
+                },
+            );
+            close_extra_tabs(app);
             // The same in a private window: its window must be of its profile.
             app.foreground = Some(true);
             press(app, vk::N, CTRL_SHIFT);
         }
-        509 => {
+        512 => {
             let Some(p) = private_window(app) else { return };
             app.handle(UserEvent::Ui(p, UiCommand::Navigate(popup_opener_url())));
         }
-        510 => {
+        513 => {
             let Some(p) = private_window(app) else { return };
             let Some(tab) = app.wins.get(p).and_then(|w| w.tabs.active()) else { return };
             remember("pop-opener", i64::from(tab));
@@ -15249,7 +15348,7 @@ fn popups_step(app: &mut App, n: u32) {
                 cdp_click(v, 200.0, 200.0);
             }
         }
-        511 => {
+        514 => {
             let Some(p) = private_window(app) else { return };
             let linked = tab_of(app, p).is_some_and(|t| t.opener == Some(opener));
             let private = view_in(app, p).is_some_and(|v| {
@@ -15271,7 +15370,7 @@ fn popups_step(app: &mut App, n: u32) {
                 );
             });
         }
-        512 => {
+        515 => {
             let Some(p) = private_window(app) else { return };
             app.close_window(p);
             check(

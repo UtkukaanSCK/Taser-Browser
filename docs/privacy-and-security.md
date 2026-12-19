@@ -196,9 +196,8 @@ What it does and does not do, so the name is not taken for more:
 - Autofill and password saving are off.
 - A link, Ctrl+click or pop-up from a private tab opens a private tab in the
   same window; nothing a private page asks for opens in a normal window. A
-  pop-up is made in the same InPrivate profile as the page that opened it
-  (WebView2 hands the page no webview of another profile), and its
-  `window.opener` is that page.
+  pop-up is made by Taser in the same InPrivate profile as the page that
+  opened it, and its `window.opener` is that page.
 - A tab never moves between a private and a normal window.
 
 **What still reaches the disk**
@@ -272,8 +271,9 @@ A page opens a window only when a click or key press of the user asked for it,
 and only at a web address; otherwise `window.open` returns `null`. The window is a tab like any other: the same
 hooks, address checks, downloads and privacy rules, no access to Taser's own
 pages or commands. The one thing it shares with its opener is what the web
-gives a pop-up: `window.opener`, `postMessage` and `close()` between the two
-(a sign-in pop-up cannot finish without them). A `noopener` window, which a
+gives a pop-up: `window.opener`, `postMessage` and `close()` between the two.
+A pop-up whose address Taser would change (HTTPS-only, tracking parameters) is
+not linked to its page, so that the request is never sent as the page wrote it. A `noopener` window, which a
 `target="_blank"` link is by default, has none of it.
 
 A page never starts another application by itself. A `mailto:`, `tel:` or

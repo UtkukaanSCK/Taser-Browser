@@ -87,8 +87,8 @@ middle click open it behind), when the user asked for it with a click or a key
 press and the address is `http` or `https` of at most 8 KiB. The tab is the
 window the page asked for, not an unrelated tab: `window.open` returns it, and
 the new page has `window.opener`, so `postMessage`, `closed` and `close()`
-work between the two, as a sign-in pop-up (Google, Microsoft, Apple, GitHub)
-or a payment page needs. A window opened with `noopener` (a
+work between the two, which a pop-up that reports back to its page needs, a
+sign-in one for example. A window opened with `noopener` (a
 `target="_blank"` link has it by default) has no `window.opener`, as in other
 browsers. A page that closes itself with `window.close()` while it is in front,
 as a pop-up does when the sign-in is done, closes its tab and gives the screen
@@ -96,7 +96,12 @@ back to the tab that opened it; the opener's `close()` on it closes the tab
 too. A page that asks for a window with no click or key press (on load, say)
 gets `null` from `window.open` and no tab, and so does one that asks for another
 kind of address (`file:`, `javascript:`, `data:`) or one over 8 KiB. From a
-private tab the window is a private tab in the same window. Known limits: the
+private tab the window is a private tab in the same window. When the address
+is one Taser would change before loading it (HTTPS-only upgrades it, or it has
+a tracking parameter), the window is not handed to the page: the request the
+page's window would send is not allowed to reach the site as the page wrote it,
+so the page gets `null` and the cleaned address opens as a tab with no link to
+the page. Known limits: the
 window features of a pop-up (size, position, no toolbar) are not used; it opens
 as a tab, not as a small window. And a page that opens an empty window
 (`window.open('')`) and sends it to an address afterwards, as some sign-in and
