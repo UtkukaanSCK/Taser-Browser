@@ -74,8 +74,16 @@ pub fn is_ui_url(url: &str) -> bool {
 /// the API itself has no switch (it is not a Blink runtime feature, so
 /// `--disable-blink-features=KeyboardLock` does nothing), and content tabs
 /// remove it with a script instead (`page_tools::NO_KEYBOARD_LOCK`).
+///
+/// `SkiaGraphite` off: WebView2 159 rasterizes with Skia's newer Graphite
+/// backend (Dawn on D3D11). On an RTX 5060 Ti, with Taser maximized on a
+/// second monitor, pages showed blocks of wrong colours for a second or two
+/// after a Google search, until they were drawn again; Graphite is the
+/// suspect, as the newest part of that path. With it off the pages are
+/// still drawn on the GPU, through Skia's older Ganesh backend (edge://gpu:
+/// "Skia Backend GaneshGL"). The flag is a no-op once WebView2 drops Ganesh.
 #[cfg(windows)]
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,SystemKeyboardLock";
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,SystemKeyboardLock,SkiaGraphite";
 
 /// The WebView2 profile of the UI strip and the overlay. Content tabs use the
 /// default profile, the only one extensions are ever added to: an extension
@@ -409,6 +417,9 @@ mod tests {
         assert!(!BROWSER_ARGS.contains("SmartScreen"));
         assert!(!BROWSER_ARGS.contains("autoplay"));
         assert!(BROWSER_ARGS.contains("SystemKeyboardLock"));
+        assert!(BROWSER_ARGS.contains("SkiaGraphite"));
+        // One --disable-features switch: a second one would replace the first.
+        assert_eq!(BROWSER_ARGS.matches("--disable-features").count(), 1);
     }
 
     #[test]
