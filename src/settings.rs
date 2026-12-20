@@ -933,6 +933,8 @@ pub fn open(app: &mut App, section: Option<Section>) {
 fn on_ready(app: &mut App, tab: TabId) {
     let language = app.settings.language_notice.take_if(|t| *t == tab).is_some();
     render_tab(app, tab, false, if language { "language-ok" } else { "" });
+    #[cfg(feature = "selftest")]
+    crate::selftest::settings_page_ready(app, tab);
 }
 
 /// "Clear browsing data" has finished (`true`: all of it): the tab that asked

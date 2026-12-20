@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1082;
+const EXPECTED_CHECKS: u32 = 1100;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 536;
+const FINAL_STEP: u32 = 546;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -85,7 +85,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 131 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
-    Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 23 },
+    Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
@@ -93,7 +93,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
-    Suite { name: "address-bar", first: 518, last: 536, needs_overlay: true, checks: 27 },
+    Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
+    Suite { name: "settings-tab", first: 536, last: 546, needs_overlay: true, checks: 18 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -863,7 +864,17 @@ const DELAYS: &[u64] = &[
     600, // 533 check Enter opened the box's text, not the chosen row; seed an http-only site; type its first letters (gate: example.org loaded)
     300, // 534 check the completion; Enter (gate: the list is drawn)
     300, // 535 check Enter opened the site's own address; two tabs for the finale (gate: the site loaded)
-    900, // 536 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 536 own start: one tab, no overlay; open the menu (gate: one tab loaded, window restored)
+    300, // 537 click Settings in the menu (gate: the menu is up)
+    500, // 538 check the tab, its address and title, the page's landmarks; ask the address bar for the page at a section from the other tab (gate: the page drawn)
+    500, // 539 check the address switched to the one tab at its section, the gear and the mark, the search; click a section and change the search engine (gate: at privacy)
+    300, // 540 check the section moved and the change took effect; put the engine back; the page tries to leave (gate: at about, engine Bing)
+    600, // 541 check the page stayed; a content page asks for the settings page (gate: engine back, scripts answered)
+    600, // 542 check no window or tab opened and the content page was refused; Ctrl+W (gate: the refusal had time)
+    300, // 543 check the tab closed and is remembered; Ctrl+Shift+T (gate: closed, one tab)
+    300, // 544 check the tab is back, the session keeps its address; type a web address in it (gate: the page drawn)
+    300, // 545 check it became that page (gate: loaded, two tabs)
+    900, // 546 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1117,6 +1128,46 @@ fn address_key(app: &App, key: &str) {
             "document.getElementById('address').dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}))"
         ),
     );
+}
+
+/// What to run in the settings page once it has said it is ready and been
+/// drawn (`settings_page_ready`): a step that opens the settings tab and
+/// acts in it at once cannot wait for a page that is still loading.
+static AFTER_READY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Opens the settings tab (at a section, if asked) and runs `js` in its page
+/// as soon as the page is ready.
+fn open_settings_then(app: &mut App, section: Option<crate::settings::Section>, js: &str) {
+    *AFTER_READY.lock().unwrap() = Some(js.to_string());
+    crate::settings::open(app, section);
+}
+
+/// The settings page of tab `tab` said it is ready and has been drawn
+/// (called by `settings::on_ready`).
+pub fn settings_page_ready(app: &App, tab: TabId) {
+    let Some(js) = AFTER_READY.lock().unwrap().take() else { return };
+    if let Some(v) = app.view(tab) {
+        let _ = v.evaluate_script(&js);
+    }
+}
+
+/// A change the settings page would ask for, sent as it does (through the
+/// window's settings tab, opened if need be and closed again: the shown tab
+/// stays the one the step was in).
+fn settings_cmd(app: &mut App, cmd: crate::settings::SettingsCmd) {
+    crate::settings::open(app, None);
+    if let Some(tab) = app.win().tabs.settings_tab() {
+        app.handle(UserEvent::SettingsPage(tab, cmd));
+    }
+    close_settings(app);
+}
+
+fn settings_js(app: &App, js: &str) {
+    if let Some(v) = settings_view(app) {
+        let _ = v.evaluate_script(js);
+    } else {
+        check("settings-tab-exists", false, "no settings tab");
+    }
 }
 
 fn overlay_js(app: &App, js: &str) {
@@ -1440,6 +1491,12 @@ fn ui_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send
 
 fn page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
     eval(app.win().tabs.active().and_then(|id| app.view(id)), name, js, then);
+}
+
+/// The same in a web page while a tab of Taser's own (settings) is the shown
+/// one: the active page, else the first of the window.
+fn web_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
+    eval(app.content_view(), name, js, then);
 }
 
 /// Undoes the JSON string encoding of a script result (WebView2 also escapes
@@ -1776,6 +1833,17 @@ fn overlay_view(app: &App) -> Option<&wry::WebView> {
     app.win().overlay.view()
 }
 
+/// A web page of the window while a tab of Taser's own may be the shown one:
+/// the active page, else the first.
+fn web_view(app: &App) -> Option<&wry::WebView> {
+    app.content_view()
+}
+
+/// The page of the window's settings tab, wherever it is in the strip.
+fn settings_view(app: &App) -> Option<&wry::WebView> {
+    app.win().tabs.settings_tab().and_then(|id| app.view(id))
+}
+
 /// A script for a gate: `js` is run in the active page, and `ok` says
 /// whether its answer is the one the step waits for.
 fn in_page(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
@@ -1790,6 +1858,16 @@ fn in_ui(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
 /// The same, in the overlay's page.
 fn in_overlay(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
     Script { view: overlay_view, js, ok }
+}
+
+/// The same, in a web page (`web_view`).
+fn in_web(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
+    Script { view: web_view, js, ok }
+}
+
+/// The same, in the settings tab's page.
+fn in_settings(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
+    Script { view: settings_view, js, ok }
 }
 
 /// Tab `id` is on an address that starts with `prefix`, and its load is over.
@@ -1807,6 +1885,27 @@ fn loaded(app: &App, prefix: &str) -> bool {
 /// The active tab's load is over.
 fn idle(app: &App) -> bool {
     app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.loading)
+}
+
+/// The settings tab is the shown tab, and its page is on screen. (Whether the
+/// page has drawn the settings is for the gate's script: `SETTINGS_DRAWN_JS`
+/// or one that reads a value.)
+fn settings_shows(app: &App) -> bool {
+    let w = app.win();
+    w.tabs.settings_tab().is_some_and(|id| w.tabs.active() == Some(id)) && settings_view(app).is_some_and(visible)
+}
+
+/// The window has no settings tab (closed with its own close button's
+/// command, as a click on it does).
+fn settings_gone(app: &App) -> bool {
+    app.win().tabs.settings_tab().is_none()
+}
+
+/// Closes the window's settings tab, if it has one.
+fn close_settings(app: &mut App) {
+    if let Some(id) = app.win().tabs.settings_tab() {
+        app.close_tab(id, false);
+    }
 }
 
 /// The overlay is showing `mode`, and its webview is on screen.
@@ -2247,7 +2346,7 @@ fn settings_changed(app: &App) -> bool {
         && s.tracking == Tracking::Strict
         && s.download_dir == dir().join("dl").to_string_lossy()
         && app.content_view().and_then(crate::native::tracking) == Some(3)
-        && app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false)))
+        && app.win().page_views().all(|(_, v)| crate::native::content_settings(v) == Some((false, false)))
         && std::path::Path::new(&folder).ends_with("dl")
 }
 
@@ -2262,13 +2361,13 @@ fn settings_default(app: &App) -> bool {
         && s.download_dir.is_empty()
         && s.tracking == Tracking::Balanced
         && app.content_view().and_then(crate::native::tracking) == Some(2)
-        && app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)))
+        && app.win().page_views().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)))
         && app.win().overlay.cleared == Some(true)
 }
 
 /// The downloads flyout of the active tab is open.
 fn flyout_open(app: &App) -> bool {
-    app.active_view().is_some_and(crate::native::downloads_open)
+    app.content_view().is_some_and(crate::native::downloads_open)
 }
 
 /// The gates of the overlay suite: history, bookmarks, menu, settings,
@@ -2400,8 +2499,8 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         192 | 195 | 210 | 211 => Gate::app(overlay_closed),
         194 => Gate::app(|app| overlay_shows(app, Mode::History)),
         197 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks)),
-        // The settings page is up, with the settings it was opened with.
-        199 => Gate::app(|app| overlay_shows(app, Mode::Settings)).and(in_overlay(
+        // The settings page is up in its tab, with the settings it was opened with.
+        199 => Gate::app(settings_shows).and(in_settings(
             || {
                 "['s-https', 's-strip', 's-gpc', 's-updates'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')"
                     .to_string()
@@ -2410,10 +2509,10 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         )),
         // The page's changes (step 199) have reached the app and WebView2.
         200 => Gate::app(settings_changed),
-        // The page is closed, the new tab is up, and the tracking level has
-        // reached the profile.
+        // The settings tab is closed, the new tab is up, and the tracking
+        // level has reached the profile.
         202 => Gate::app(|app| {
-            overlay_closed(app)
+            settings_gone(app)
                 && app.win().tabs.len() == 2
                 && app.settings.value.tracking == crate::settings::Tracking::Off
                 && app.content_view().and_then(crate::native::tracking) == Some(0)
@@ -2428,8 +2527,8 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         205 | 207 => Gate::app(overlay_closed),
         // The flyout is closed and the settings page shows the settings it was
         // opened with (its choices are clicked next).
-        208 => Gate::app(|app| !flyout_open(app) && overlay_shows(app, Mode::Settings))
-            .and(in_overlay(|| SETTINGS_SHOWN_JS.to_string(), |r| r == "google")),
+        208 => Gate::app(|app| !flyout_open(app) && settings_shows(app))
+            .and(in_settings(|| SETTINGS_SHOWN_JS.to_string(), |r| r == "google")),
         209 => Gate::app(settings_default),
         _ => return None,
     })
@@ -2930,11 +3029,11 @@ fn settings_gate(n: u32) -> Option<Gate> {
         // The search box's address has loaded (it would close the page that
         // step 321 opens).
         321 => Gate::app(|app| loaded(app, "https://example.com")),
-        322 => Gate::app(|app| app.settings.home_url() == "https://example.org").and(in_overlay(
+        322 => Gate::app(|app| app.settings.home_url() == "https://example.org").and(in_settings(
             || HOME_STATUS_JS.to_string(),
             |r| field(r, "s") == "Home page changed." && field(r, "v") == "https://example.org",
         )),
-        323 => Gate::script(in_overlay(
+        323 => Gate::script(in_settings(
             || HOME_STATUS_JS.to_string(),
             |r| {
                 field(r, "s") == "Enter a web address, for example example.com."
@@ -2969,7 +3068,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
         331 => Gate::app(|app| loaded(app, HTTPS_ONLY_HTTP) && active_url(app) == HTTPS_ONLY_HTTP),
         332 => Gate::app(|app| loaded(app, "http://www.msftconnecttest.com/connecttest.txt?again")),
         // The page is up with the three privacy switches on.
-        334 => Gate::app(|app| overlay_shows(app, Mode::Settings)).and(in_overlay(
+        334 => Gate::app(settings_shows).and(in_settings(
             || {
                 "['s-https', 's-strip', 's-gpc'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')"
                     .to_string()
@@ -3055,7 +3154,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
         // a hidden webview can answer after the final count.
         353 => Gate::app(|_| answered()),
         // The settings page is up, with the switch off.
-        355 => Gate::app(|app| overlay_shows(app, Mode::Settings)).and(in_overlay(
+        355 => Gate::app(settings_shows).and(in_settings(
             || EXIT_CLEAR_JS.to_string(),
             |r| field(r, "on") == "false" && field(r, "kinds") == "false",
         )),
@@ -3064,7 +3163,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
             let s = &app.settings.value;
             s.exit_clear && s.exit_clear_history && s.exit_clear_cookies && s.exit_clear_cache
         })
-        .and(in_overlay(|| EXIT_CLEAR_JS.to_string(), |r| r == "on=true;kinds=true;h=true;k=true;c=true")),
+        .and(in_settings(|| EXIT_CLEAR_JS.to_string(), |r| r == "on=true;kinds=true;h=true;k=true;c=true")),
         357 => Gate::app(|app| !app.settings.value.exit_clear_cache),
         358 => Gate::app(|app| app.settings.value.exit_clear_cache),
         // The page has loaded again (step 358 reloaded it).
@@ -3073,8 +3172,7 @@ fn settings_gate(n: u32) -> Option<Gate> {
         // away from the page they run in.
         360 | 361 => Gate::app(|_| answered()),
         // The page of the appearance steps shows the choice made.
-        363 => Gate::app(|app| overlay_shows(app, Mode::Settings))
-            .and(in_overlay(|| APPEARANCE_JS.to_string(), |r| r == "system")),
+        363 => Gate::app(settings_shows).and(in_settings(|| APPEARANCE_JS.to_string(), |r| r == "system")),
         // Dark: saved, in both profiles, on the window, and in the page.
         364 => Gate::app(|app| {
             app.settings.value.appearance == crate::settings::Appearance::Dark
@@ -3082,10 +3180,10 @@ fn settings_gate(n: u32) -> Option<Gate> {
                 && schemes(app) == (Some(2), Some(2))
                 && app.win().window.theme() == tao::window::Theme::Dark
         })
-        .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "true")),
+        .and(in_web(|| PREFERS_DARK_JS.to_string(), |r| r == "true")),
         365 => {
             Gate::app(|app| schemes(app) == (Some(1), Some(1)) && app.win().window.theme() == tao::window::Theme::Light)
-                .and(in_page(|| PREFERS_DARK_JS.to_string(), |r| r == "false"))
+                .and(in_web(|| PREFERS_DARK_JS.to_string(), |r| r == "false"))
         }
         366 => Gate::app(|app| {
             app.settings.value.appearance == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0))
@@ -3132,13 +3230,14 @@ const PAGE_TEXTS_JS: &str = "const texts = [...document.querySelectorAll('body *
     [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()) \
     .concat(['title', 'aria-label', 'placeholder'].map((a) => e.getAttribute(a) || ''))).filter(Boolean).join('\\u0001');";
 
-/// The settings page: `title`, `shown`, the language `checked`, the page's
-/// `lang`, the `status` line, what has the `focus`, and last the `texts`.
+/// The settings page: `title`, `shown` (drawn: it has a section), the language
+/// `checked`, the page's `lang`, the `status` line, what has the `focus`, and
+/// last the `texts`.
 fn language_settings_js() -> String {
     format!(
         "(() => {{ const q = (s) => document.querySelector(s); {PAGE_TEXTS_JS} \
          const c = q('input[name=s-language]:checked'); const f = document.activeElement; \
-         return `title=${{q('#settings .panel-title').textContent}};shown=${{!q('#settings').hidden}};\
+         return `title=${{q('h1').textContent}};shown=${{!!q('[data-nav][aria-current=true]')}};\
 checked=${{c ? c.value : 'none'}};lang=${{document.documentElement.lang}};status=${{q('#s-status').textContent}};\
 focus=${{f && f.name ? f.name + '/' + f.value : 'none'}};texts=${{texts}}`; }})()"
     )
@@ -3219,17 +3318,21 @@ const OVERLAY_KEYS: &[&str] = &[
 ];
 const STRIP_KEYS: &[&str] = &["strip.", "security.", "suggest.", "common."];
 
-/// The overlay as Rust has it, for a check on what its page shows: tells a
-/// page that was closed from one that is up but was never drawn (#106).
-fn overlay_state(app: &App) -> String {
-    let o = &app.win().overlay;
-    format!("mode={:?};visible={};ready={}", o.mode, o.view().is_some_and(visible), o.is_ready())
+/// The settings tab as Rust has it, for a check on what its page shows.
+fn settings_state(app: &App) -> String {
+    let w = app.win();
+    format!(
+        "active={:?};settings={:?};visible={}",
+        w.tabs.active(),
+        w.tabs.settings_tab(),
+        settings_view(app).is_some_and(visible)
+    )
 }
 
 /// The app is in `lang`, the strip has said `ready` again after the language
-/// changed, and the settings page is up on the new overlay.
+/// changed, and the settings tab is the shown one (its page is loaded again).
 fn language_loaded(app: &App, lang: crate::i18n::Language) -> bool {
-    crate::i18n::current() == lang && app.win().ui_ready && overlay_shows(app, Mode::Settings)
+    crate::i18n::current() == lang && app.win().ui_ready && settings_shows(app)
 }
 
 /// The gates of the language suite.
@@ -3244,11 +3347,10 @@ fn language_gate(n: u32) -> Option<Gate> {
         // closes the list and the tabs they ran in.
         400 | 403 | 405 | 407 | 409 | 412 | 414 => after_answers,
         // The settings page is up.
-        402 => Gate::app(|app| overlay_shows(app, Mode::Settings))
-            .and(in_overlay(language_settings_js, |r| field(r, "shown") == "true")),
+        402 => Gate::app(settings_shows).and(in_settings(language_settings_js, |r| field(r, "shown") == "true")),
         // Turkish is in use, the strip has loaded again, and the settings page
         // is back on a new overlay, drawn in Turkish.
-        404 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_overlay(language_settings_js, |r| {
+        404 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_settings(language_settings_js, |r| {
             field(r, "shown") == "true" && field(r, "title") == "Ayarlar" && field(r, "checked") == "tr"
         })),
         // The menu is up, drawn for the page (its zoom button is set then).
@@ -3265,13 +3367,13 @@ fn language_gate(n: u32) -> Option<Gate> {
         // The new tab is up, and its page drawn in Turkish.
         410 => Gate::app(|app| app.win().tabs.len() == 2 && active_url(app) == crate::url::BLANK && idle(app))
             .and(in_page(language_newtab_js, |r| field(r, "ph") == "Arayın veya adres girin")),
-        411 => Gate::app(|app| overlay_shows(app, Mode::Settings))
-            .and(in_overlay(language_settings_js, |r| field(r, "shown") == "true" && field(r, "checked") == "tr")),
+        411 => Gate::app(settings_shows)
+            .and(in_settings(language_settings_js, |r| field(r, "shown") == "true" && field(r, "checked") == "tr")),
         413 | 416 => Gate::app(|app| language_loaded(app, Language::English))
-            .and(in_overlay(language_settings_js, |r| {
+            .and(in_settings(language_settings_js, |r| {
                 field(r, "shown") == "true" && field(r, "title") == "Settings" && field(r, "checked") == "en"
             })),
-        415 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_overlay(language_settings_js, |r| {
+        415 => Gate::app(|app| language_loaded(app, Language::Turkish)).and(in_settings(language_settings_js, |r| {
             field(r, "shown") == "true" && field(r, "title") == "Ayarlar" && field(r, "checked") == "system"
         })),
         _ => return None,
@@ -3407,6 +3509,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| popups_gate(n))
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
+                .or_else(|| settings_tab_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -7403,9 +7506,12 @@ fn run(app: &mut App, n: u32) {
         }
         199 => {
             check(
-                "menu-settings-opens-the-settings",
-                app.win().overlay.mode == Mode::Settings,
-                format!("mode {:?}", app.win().overlay.mode),
+                "menu-settings-opens-the-settings-in-a-tab",
+                settings_shows(app)
+                    && active_url(app) == crate::url::SETTINGS_URL
+                    && app.win().tabs.len() == 2
+                    && overlay_closed(app),
+                format!("{} tabs, {}, mode {:?}", app.win().tabs.len(), active_url(app), app.win().overlay.mode),
             );
             let s = &app.settings.value;
             check(
@@ -7415,7 +7521,7 @@ fn run(app: &mut App, n: u32) {
                     && s.download_dir.is_empty(),
                 format!("{s:?}"),
             );
-            let all_on = app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
+            let all_on = app.win().page_views().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
             check(
                 "autofill-on-and-password-save-off-by-default",
                 all_on && !app.win().views.is_empty(),
@@ -7428,7 +7534,7 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?} {level:?}", s.tracking),
             );
             check("privacy-features-on-by-default", s.https_only && s.strip_params && s.gpc, format!("{s:?}"));
-            overlay_eval(
+            settings_eval(
                 app,
                 "settings-privacy-switches-shown-on",
                 "['s-https', 's-strip', 's-gpc', 's-updates'].map((id) => `${id}=${document.getElementById(id)?.checked}`).join(';')",
@@ -7448,7 +7554,7 @@ fn run(app: &mut App, n: u32) {
             remember("dl-ready", i64::from(folder.is_dir()));
             let mut lit = String::new();
             crate::tabs::push_json_str(&mut lit, &folder.to_string_lossy());
-            overlay_js(
+            settings_js(
                 app,
                 &format!(
                     "document.querySelector('input[name=s-engine][value=google]').click(); \
@@ -7473,7 +7579,7 @@ fn run(app: &mut App, n: u32) {
             check("settings-startup-changes", s.startup == Startup::Blank, format!("{:?}", s.startup));
             check(
                 "settings-autofill-off-reaches-open-views",
-                app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((false, false))),
+                app.win().page_views().all(|(_, v)| crate::native::content_settings(v) == Some((false, false))),
                 "a view differs",
             );
             let level = app.content_view().and_then(crate::native::tracking);
@@ -7505,19 +7611,22 @@ fn run(app: &mut App, n: u32) {
                     && file.contains("\"tracking\":\"strict\""),
                 &file,
             );
-            // The page's own scripts reach none of it.
+            // The page's own scripts reach none of it. (A content tab: the
+            // settings tab is the shown one, so the script runs in the first.)
             app.win_mut().overlay.cleared = None;
-            page_js(
-                app,
-                "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','up-start','ov-clear-data']) \
-                 { try { window.ipc.postMessage(m); } catch (e) {} }",
-            );
+            let first = app.win().tabs.nth(0).and_then(|id| app.view(id));
+            if let Some(v) = first {
+                let _ = v.evaluate_script(
+                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','st-section:privacy','st-ready','st-clear','up-start','ov-clear-data']) \
+                     { try { window.ipc.postMessage(m); } catch (e) {} }",
+                );
+            }
         }
         201 => {
             let s = &app.settings.value;
             check(
                 "content-ipc-cannot-reach-menu-or-settings",
-                app.win().overlay.mode == Mode::Settings
+                settings_shows(app)
                     && s.engine == crate::settings::Engine::Google
                     && s.startup == crate::settings::Startup::Blank
                     && !s.autofill
@@ -7529,14 +7638,20 @@ fn run(app: &mut App, n: u32) {
                     && s.appearance == crate::settings::Appearance::System
                     && s.update_check
                     && app.win().overlay.cleared.is_none(),
-                format!("{:?} {s:?} {:?}", app.win().overlay.mode, app.win().overlay.cleared),
+                format!("{:?} {s:?} {:?}", app.win().tabs.active(), app.win().overlay.cleared),
             );
-            crate::settings::on_command(app, crate::settings::SettingsCmd::Tracking(crate::settings::Tracking::Off));
-            overlay_js(app, &key_js("Escape"));
+            if let Some(tab) = app.win().tabs.settings_tab() {
+                crate::settings::on_command(
+                    app,
+                    tab,
+                    crate::settings::SettingsCmd::Tracking(crate::settings::Tracking::Off),
+                );
+            }
+            close_settings(app);
             press(app, vk::T, CTRL);
         }
         202 => {
-            check("settings-esc-closes", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
+            check("settings-tab-closes", settings_gone(app), format!("{} tabs", app.win().tabs.len()));
             let level = app.content_view().and_then(crate::native::tracking);
             check(
                 "settings-tracking-off-reaches-the-content-profile",
@@ -7609,14 +7724,14 @@ fn run(app: &mut App, n: u32) {
                 overlay_closed(app),
                 format!("mode {:?}", app.win().overlay.mode),
             );
-            crate::settings::open(app);
+            crate::settings::open(app, None);
         }
         208 => {
-            let open = app.active_view().is_some_and(crate::native::downloads_open);
+            let open = flyout_open(app);
             check("download-flyout-stays-shut-through-the-page", !open, "open");
             // Back to the defaults through the page, then clear browsing data from it.
             app.win_mut().overlay.cleared = None;
-            overlay_js(
+            settings_js(
                 app,
                 "document.querySelector('input[name=s-engine][value=duckduckgo]').click(); \
                  document.querySelector('input[name=s-startup][value=last]').click(); \
@@ -7640,7 +7755,7 @@ fn run(app: &mut App, n: u32) {
                 crate::url::search_url("a").starts_with(crate::url::SEARCH_URL),
                 crate::url::search_url("a"),
             );
-            let all_on = app.win().views.iter().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
+            let all_on = app.win().page_views().all(|(_, v)| crate::native::content_settings(v) == Some((true, false)));
             check("autofill-back-on-and-password-save-still-off", all_on, "a view differs");
             let level = app.content_view().and_then(crate::native::tracking);
             check(
@@ -7669,10 +7784,14 @@ fn run(app: &mut App, n: u32) {
                     && v.tracking == crate::settings::Tracking::Balanced,
                 format!("{v:?}"),
             );
-            overlay_js(app, &key_js("Escape"));
+            close_settings(app);
         }
         210 => {
-            check("settings-esc-closes-the-page", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
+            check(
+                "settings-tab-closes-with-its-page-used",
+                settings_gone(app) && overlay_closed(app),
+                format!("{} tabs, mode {:?}", app.win().tabs.len(), app.win().overlay.mode),
+            );
             press(app, vk::F, ALT);
             overlay_click(app, "[data-item=print]");
         }
@@ -9882,10 +10001,11 @@ fn run(app: &mut App, n: u32) {
                 active_url(app).starts_with("https://example.com"),
                 active_url(app),
             );
-            // A home address, through the settings page.
-            crate::settings::open(app);
-            overlay_js(
+            // A home address, through the settings page (at its Startup
+            // section, where the box is).
+            open_settings_then(
                 app,
+                Some(crate::settings::Section::Startup),
                 "document.getElementById('s-home').value = ' example.org '; document.getElementById('s-home-apply').click();",
             );
         }
@@ -9895,14 +10015,14 @@ fn run(app: &mut App, n: u32) {
                 app.settings.home_url() == "https://example.org",
                 app.settings.home_url(),
             );
-            overlay_eval(app, "home-setting-says-so", HOME_STATUS_JS, |r| {
+            settings_eval(app, "home-setting-says-so", HOME_STATUS_JS, |r| {
                 check(
                     "home-setting-says-so",
                     field(&r, "s") == "Home page changed." && field(&r, "v") == "https://example.org",
                     &r,
                 );
             });
-            overlay_js(
+            settings_js(
                 app,
                 "const h = document.getElementById('s-home'); h.focus(); h.value = 'javascript:alert(1)'; \
                  h.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));",
@@ -9914,7 +10034,7 @@ fn run(app: &mut App, n: u32) {
                 app.settings.home_url() == "https://example.org",
                 app.settings.home_url(),
             );
-            overlay_eval(app, "home-setting-says-it-refused", HOME_STATUS_JS, |r| {
+            settings_eval(app, "home-setting-says-it-refused", HOME_STATUS_JS, |r| {
                 // The refused text stays in the box, to be corrected.
                 check(
                     "home-setting-says-it-refused",
@@ -9923,7 +10043,8 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            crate::overlay::close(app);
+            // The home button acts on the page the settings tab was opened from.
+            close_settings(app);
             ui_js(app, "document.getElementById('home').click()");
         }
         324 => {
@@ -9932,8 +10053,11 @@ fn run(app: &mut App, n: u32) {
                 active_url(app).starts_with("https://example.org"),
                 active_url(app),
             );
-            crate::settings::open(app);
-            overlay_js(app, "document.getElementById('s-home-reset').click();");
+            open_settings_then(
+                app,
+                Some(crate::settings::Section::Startup),
+                "document.getElementById('s-home-reset').click();",
+            );
         }
         325 => {
             check(
@@ -9941,7 +10065,7 @@ fn run(app: &mut App, n: u32) {
                 app.settings.home_url() == crate::url::BLANK,
                 app.settings.home_url(),
             );
-            crate::overlay::close(app);
+            close_settings(app);
             ui_js(app, "document.getElementById('home').click()");
         }
         326 => {
@@ -10078,15 +10202,15 @@ fn run(app: &mut App, n: u32) {
                     && !loading,
                 format!("url {}, page {}, loading {loading}", active_url(app), page_url(app)),
             );
-            crate::settings::open(app);
+            crate::settings::open(app, Some(crate::settings::Section::Privacy));
         }
         334 => {
             check(
                 "privacy-settings-open",
-                app.win().overlay.mode == Mode::Settings,
-                format!("mode {:?}", app.win().overlay.mode),
+                settings_shows(app),
+                format!("active {:?}, settings tab {:?}", app.win().tabs.active(), app.win().tabs.settings_tab()),
             );
-            overlay_js(app, "for (const id of ['s-https', 's-strip', 's-gpc']) document.getElementById(id).click();");
+            settings_js(app, "for (const id of ['s-https', 's-strip', 's-gpc']) document.getElementById(id).click();");
         }
         335 => {
             let s = &app.settings.value;
@@ -10104,7 +10228,7 @@ fn run(app: &mut App, n: u32) {
                     && file.contains("\"gpc\":false"),
                 &file,
             );
-            crate::overlay::close(app);
+            close_settings(app);
             PRIVACY_HITS.lock().unwrap().clear();
             let port = recall("privacy-port");
             app.handle(UserEvent::Ui(
@@ -10451,7 +10575,7 @@ fn run(app: &mut App, n: u32) {
         354 => {
             check("history-has-pages-to-clear", app.history.pages() > 0, app.history.pages());
             page_js(app, EXIT_DATA_SET_JS);
-            crate::settings::open(app);
+            crate::settings::open(app, Some(crate::settings::Section::Privacy));
         }
         355 => {
             check(
@@ -10459,10 +10583,10 @@ fn run(app: &mut App, n: u32) {
                 !app.settings.value.exit_clear && exit_marker(app) == "0,0,0",
                 exit_marker(app),
             );
-            overlay_eval(app, "exit-clear-switch-drawn-off", EXIT_CLEAR_JS, |r| {
+            settings_eval(app, "exit-clear-switch-drawn-off", EXIT_CLEAR_JS, |r| {
                 check("exit-clear-switch-drawn-off", field(&r, "on") == "false" && field(&r, "kinds") == "false", &r);
             });
-            overlay_js(app, "document.getElementById('s-exit').click()");
+            settings_js(app, "document.getElementById('s-exit').click()");
         }
         356 => {
             let s = &app.settings.value;
@@ -10472,10 +10596,10 @@ fn run(app: &mut App, n: u32) {
                 format!("{s:?}"),
             );
             check("exit-clear-marker-armed", exit_marker(app) == "1,1,1", exit_marker(app));
-            overlay_eval(app, "exit-clear-kinds-drawn", EXIT_CLEAR_JS, |r| {
+            settings_eval(app, "exit-clear-kinds-drawn", EXIT_CLEAR_JS, |r| {
                 check("exit-clear-kinds-drawn", r == "on=true;kinds=true;h=true;k=true;c=true", &r);
             });
-            overlay_js(app, "document.getElementById('s-exit-cache').click()");
+            settings_js(app, "document.getElementById('s-exit-cache').click()");
         }
         357 => {
             check(
@@ -10484,14 +10608,14 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?}", app.settings.value),
             );
             check("exit-clear-marker-follows-the-kinds", exit_marker(app) == "1,1,0", exit_marker(app));
-            page_eval(app, "exit-clear-data-stored", EXIT_DATA_JS, |r| {
+            web_eval(app, "exit-clear-data-stored", EXIT_DATA_JS, |r| {
                 check("exit-clear-data-stored", field(&r, "ls") == "1" && field(&r, "ck") == "true", &r);
             });
-            overlay_js(app, "document.getElementById('s-exit-cache').click()");
+            settings_js(app, "document.getElementById('s-exit-cache').click()");
         }
         358 => {
             check("exit-clear-cache-back-in", app.settings.value.exit_clear_cache, format!("{:?}", app.settings.value));
-            crate::overlay::close(app);
+            close_settings(app);
             // What a quit does once the window is hidden (`exit_clear::at_exit`).
             let want = crate::exit_clear::wanted(&app.settings.value);
             let failed = crate::exit_clear::clear_for_quit(app, want);
@@ -10548,7 +10672,7 @@ fn run(app: &mut App, n: u32) {
             });
             // The switch stays on: the quit below clears through a hidden
             // webview, as there is no tab left by then.
-            crate::settings::open(app);
+            crate::settings::open(app, Some(crate::settings::Section::Appearance));
         }
         363 => {
             let a = app.settings.value.appearance;
@@ -10557,10 +10681,10 @@ fn run(app: &mut App, n: u32) {
                 a == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0)),
                 format!("{a:?} {:?}", schemes(app)),
             );
-            overlay_eval(app, "appearance-drawn-as-windows", APPEARANCE_JS, |r| {
+            settings_eval(app, "appearance-drawn-as-windows", APPEARANCE_JS, |r| {
                 check("appearance-drawn-as-windows", r == "system", &r);
             });
-            overlay_click(app, "input[name=s-appearance][value=dark]");
+            settings_click(app, "input[name=s-appearance][value=dark]");
         }
         364 => {
             let file = crate::store::data_dir()
@@ -10586,13 +10710,13 @@ fn run(app: &mut App, n: u32) {
             ui_eval(app, "appearance-dark-reaches-the-strip", PREFERS_DARK_JS, |r| {
                 check("appearance-dark-reaches-the-strip", r == "true", &r);
             });
-            page_eval(app, "appearance-dark-reaches-the-page", PREFERS_DARK_JS, |r| {
+            web_eval(app, "appearance-dark-reaches-the-page", PREFERS_DARK_JS, |r| {
                 check("appearance-dark-reaches-the-page", r == "true", &r);
             });
-            overlay_eval(app, "appearance-drawn-dark", APPEARANCE_JS, |r| {
+            settings_eval(app, "appearance-drawn-dark", APPEARANCE_JS, |r| {
                 check("appearance-drawn-dark", r == "dark", &r);
             });
-            overlay_click(app, "input[name=s-appearance][value=light]");
+            settings_click(app, "input[name=s-appearance][value=light]");
         }
         365 => {
             check(
@@ -10605,10 +10729,10 @@ fn run(app: &mut App, n: u32) {
                 app.win().window.theme() == tao::window::Theme::Light,
                 format!("{:?}", app.win().window.theme()),
             );
-            page_eval(app, "appearance-light-reaches-the-page", PREFERS_DARK_JS, |r| {
+            web_eval(app, "appearance-light-reaches-the-page", PREFERS_DARK_JS, |r| {
                 check("appearance-light-reaches-the-page", r == "false", &r);
             });
-            overlay_click(app, "input[name=s-appearance][value=system]");
+            settings_click(app, "input[name=s-appearance][value=system]");
         }
         366 => {
             let a = app.settings.value.appearance;
@@ -10617,7 +10741,7 @@ fn run(app: &mut App, n: u32) {
                 a == crate::settings::Appearance::System && schemes(app) == (Some(0), Some(0)),
                 format!("{a:?} {:?}", schemes(app)),
             );
-            crate::overlay::close(app);
+            close_settings(app);
         }
         367 => {
             // Taser's own update, as a check that found 99.0.0 leaves it
@@ -10704,8 +10828,7 @@ fn run(app: &mut App, n: u32) {
         }
         371 => {
             check("update-later-closes-the-page", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
-            crate::settings::open(app);
-            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
+            settings_cmd(app, crate::settings::SettingsCmd::Updates(false));
             check("update-switch-off-is-kept", !app.settings.value.update_check, "still on");
             ui_eval(app, "update-dot-goes-with-the-switch", MENU_BUTTON_LABEL_JS, |r| {
                 check("update-dot-goes-with-the-switch", r == "Menu", &r);
@@ -10727,8 +10850,7 @@ fn run(app: &mut App, n: u32) {
                 app.win().overlay.mode != Mode::Update,
                 format!("{:?}", app.win().overlay.mode),
             );
-            crate::settings::open(app);
-            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Settings(crate::settings::SettingsCmd::Updates(true))));
+            settings_cmd(app, crate::settings::SettingsCmd::Updates(true));
             crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
             app.handle(UserEvent::Ui(
                 app.win_id(),
@@ -10740,8 +10862,7 @@ fn run(app: &mut App, n: u32) {
             // ends: the update is told to stop.
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::Update(crate::update::page::UpdateCmd::Start)));
             let running = crate::update::page::view_state(app);
-            crate::settings::open(app);
-            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Settings(crate::settings::SettingsCmd::Updates(false))));
+            settings_cmd(app, crate::settings::SettingsCmd::Updates(false));
             let after = crate::update::page::view_state(app);
             check(
                 "update-switch-off-stops-the-update",
@@ -11042,13 +11163,12 @@ fn run(app: &mut App, n: u32) {
             );
         }
         401 => {
-            // Opened a moment after the tabs closed: the focus that closing
-            // them gives back to the page would take it from the settings
-            // page, which closes when it loses it.
-            crate::settings::open(app);
+            // Opened a moment after the tabs closed, at the section the
+            // language is chosen in.
+            crate::settings::open(app, Some(crate::settings::Section::Languages));
         }
         402 => {
-            overlay_eval(app, "language-page-is-english-as-windows-is", &language_settings_js(), |r| {
+            settings_eval(app, "language-page-is-english-as-windows-is", &language_settings_js(), |r| {
                 check(
                     "language-page-is-english-as-windows-is",
                     field(&r, "title") == "Settings" && field(&r, "checked") == "system" && field(&r, "lang") == "en",
@@ -11062,7 +11182,7 @@ fn run(app: &mut App, n: u32) {
                 );
             });
         }
-        403 => overlay_click(app, "input[name=s-language][value=tr]"),
+        403 => settings_click(app, "input[name=s-language][value=tr]"),
         404 => {
             let s = &app.settings.value;
             check(
@@ -11072,8 +11192,17 @@ fn run(app: &mut App, n: u32) {
                     && settings_file().contains(r#""language":"tr""#),
                 format!("{:?} {:?}; file: {}", crate::i18n::current(), s.language, settings_file()),
             );
-            let state = overlay_state(app);
-            overlay_eval(app, "language-settings-page-is-back-in-turkish", &language_settings_js(), move |r| {
+            let state = settings_state(app);
+            check(
+                "language-settings-tab-is-retitled-in-turkish",
+                app.win()
+                    .tabs
+                    .settings_tab()
+                    .and_then(|id| app.win().tabs.get(id))
+                    .is_some_and(|t| t.title == "Ayarlar"),
+                tab_summary(app),
+            );
+            settings_eval(app, "language-settings-page-is-back-in-turkish", &language_settings_js(), move |r| {
                 check(
                     "language-settings-page-is-back-in-turkish",
                     field(&r, "title") == "Ayarlar"
@@ -11089,7 +11218,7 @@ fn run(app: &mut App, n: u32) {
                     crate::i18n::Language::English,
                     crate::i18n::Language::Turkish,
                 );
-                check("language-overlay-page-has-no-english-left", left.is_empty(), format!("{left:?}"));
+                check("language-settings-page-has-no-english-left", left.is_empty(), format!("{left:?}"));
             });
             ui_eval(app, "language-strip-is-reloaded-in-turkish", &language_strip_js(), |r| {
                 check(
@@ -11111,6 +11240,8 @@ fn run(app: &mut App, n: u32) {
         }
         // (The scripts above are answered; the overlay may close now.)
         405 => {
+            // The settings tab closes: the steps below work on the page.
+            close_settings(app);
             crate::overlay::close(app);
             crate::menu::toggle(app);
         }
@@ -11172,10 +11303,10 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            crate::settings::open(app);
+            crate::settings::open(app, Some(crate::settings::Section::Languages));
         }
         411 => {
-            overlay_eval(app, "language-choice-is-there-when-the-page-opens-again", &language_settings_js(), |r| {
+            settings_eval(app, "language-choice-is-there-when-the-page-opens-again", &language_settings_js(), |r| {
                 check(
                     "language-choice-is-there-when-the-page-opens-again",
                     field(&r, "title") == "Ayarlar" && field(&r, "checked") == "tr",
@@ -11183,7 +11314,7 @@ fn run(app: &mut App, n: u32) {
                 );
             });
         }
-        412 => overlay_click(app, "input[name=s-language][value=en]"),
+        412 => settings_click(app, "input[name=s-language][value=en]"),
         413 => {
             use crate::i18n::Language::{English, Turkish};
             let s = &app.settings.value;
@@ -11194,8 +11325,17 @@ fn run(app: &mut App, n: u32) {
                     && settings_file().contains(r#""language":"en""#),
                 format!("{:?} {:?}; file: {}", crate::i18n::current(), s.language, settings_file()),
             );
-            let state = overlay_state(app);
-            overlay_eval(app, "language-settings-page-is-english-again", &language_settings_js(), move |r| {
+            let state = settings_state(app);
+            check(
+                "language-settings-tab-is-retitled-in-english",
+                app.win()
+                    .tabs
+                    .settings_tab()
+                    .and_then(|id| app.win().tabs.get(id))
+                    .is_some_and(|t| t.title == "Settings"),
+                tab_summary(app),
+            );
+            settings_eval(app, "language-settings-page-is-english-again", &language_settings_js(), move |r| {
                 check(
                     "language-settings-page-is-english-again",
                     field(&r, "lang") == "en"
@@ -11204,7 +11344,7 @@ fn run(app: &mut App, n: u32) {
                     format!("{state};{r}"),
                 );
                 let left = left_over(&texts_of(&r), OVERLAY_KEYS, Turkish, English);
-                check("language-overlay-page-has-no-turkish-left", left.is_empty(), format!("{left:?}"));
+                check("language-settings-page-has-no-turkish-left", left.is_empty(), format!("{left:?}"));
             });
             ui_eval(app, "language-strip-is-english-again", &language_strip_js(), |r| {
                 check(
@@ -11215,18 +11355,24 @@ fn run(app: &mut App, n: u32) {
                 let left = left_over(&texts_of(&r), STRIP_KEYS, Turkish, English);
                 check("language-strip-has-no-turkish-left", left.is_empty(), format!("{left:?}"));
             });
-            // The new tab page that was open went back too, without a reload.
-            page_eval(app, "language-open-new-tab-page-follows-the-change", &language_newtab_js(), |r| {
-                check(
-                    "language-open-new-tab-page-follows-the-change",
-                    field(&r, "lang") == "en" && field(&r, "label") == "Search or enter address",
-                    &r,
-                );
-            });
+            // The new tab page that was open went back too, without a reload
+            // (the tab after the error page's; the settings tab is the last).
+            eval(
+                app.win().tabs.nth(1).and_then(|id| app.view(id)),
+                "language-open-new-tab-page-follows-the-change",
+                &language_newtab_js(),
+                |r| {
+                    check(
+                        "language-open-new-tab-page-follows-the-change",
+                        field(&r, "lang") == "en" && field(&r, "label") == "Search or enter address",
+                        &r,
+                    );
+                },
+            );
             // "Same as Windows" asks Windows, which is Turkish from here.
             crate::settings::WINDOWS_LANGUAGE.store(WINDOWS_TURKISH, Ordering::Relaxed);
         }
-        414 => overlay_click(app, "input[name=s-language][value=system]"),
+        414 => settings_click(app, "input[name=s-language][value=system]"),
         415 => {
             let s = &app.settings.value;
             check(
@@ -11237,7 +11383,7 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?} {:?}; file: {}", crate::i18n::current(), s.language, settings_file()),
             );
             // An explicit choice beats Windows' own: Windows stays Turkish.
-            overlay_click(app, "input[name=s-language][value=en]");
+            settings_click(app, "input[name=s-language][value=en]");
         }
         416 => {
             check(
@@ -11370,6 +11516,7 @@ fn run(app: &mut App, n: u32) {
         501..=515 => popups_step(app, n),
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
+        536..=545 => settings_tab_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -11842,6 +11989,16 @@ fn overlay_active(app: &App, name: &'static str, want: &'static str) {
     overlay_eval(app, name, "document.activeElement.dataset.item || 'none'", move |r| {
         check(name, r == want, format!("{r}, want {want}"));
     });
+}
+
+fn settings_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
+    eval(settings_view(app), name, js, then);
+}
+
+/// Clicks the element `selector` names in the settings page (a click the page
+/// takes as one, hidden section or not).
+fn settings_click(app: &App, selector: &str) {
+    settings_js(app, &format!("document.querySelector('{selector}').click()"));
 }
 
 fn overlay_click(app: &App, selector: &str) {
@@ -12678,15 +12835,15 @@ fn strip_of(app: &App, id: WinId) -> Option<&wry::WebView> {
 }
 
 /// Both windows are in `lang`, have loaded their strips again, and the second
-/// has the settings page back.
+/// shows its settings tab (its page loaded again).
 fn windows_in(app: &App, lang: crate::i18n::Language) -> bool {
     let second = newest_window(app);
     crate::i18n::current() == lang
         && app.wins.iter().all(|(_, w)| w.ui_ready)
-        && app
-            .wins
-            .get(second)
-            .is_some_and(|w| w.overlay.mode == Mode::Settings && w.overlay.view().is_some_and(visible))
+        && app.wins.get(second).is_some_and(|w| {
+            let tab = w.tabs.settings_tab();
+            tab.is_some() && w.tabs.active() == tab && w.views.iter().any(|(id, v)| Some(*id) == tab && visible(v))
+        })
 }
 
 fn windows_gate(n: u32) -> Option<Gate> {
@@ -12908,7 +13065,8 @@ fn windows_step(app: &mut App, n: u32) {
         427 => {
             // Settings in the second window reach both.
             app.wins.select(second);
-            crate::settings::open(app);
+            crate::settings::open(app, None);
+            let page = app.win().tabs.settings_tab().unwrap_or_default();
             let before = app.settings.value.appearance;
             let to = if before == crate::settings::Appearance::Dark {
                 crate::settings::Appearance::Light
@@ -12916,14 +13074,14 @@ fn windows_step(app: &mut App, n: u32) {
                 crate::settings::Appearance::Dark
             };
             let themes = |app: &App| app.wins.iter().map(|(_, w)| w.window.theme()).collect::<Vec<_>>();
-            app.handle(UserEvent::Ui(second, UiCommand::Settings(crate::settings::SettingsCmd::Appearance(to))));
+            app.handle(UserEvent::SettingsPage(page, crate::settings::SettingsCmd::Appearance(to)));
             let want = to.window_theme();
             check(
                 "windows-appearance-reaches-every-window",
                 themes(app).iter().all(|t| Some(*t) == want),
                 format!("{:?}, want {want:?}", themes(app)),
             );
-            app.handle(UserEvent::Ui(second, UiCommand::Settings(crate::settings::SettingsCmd::Appearance(before))));
+            app.handle(UserEvent::SettingsPage(page, crate::settings::SettingsCmd::Appearance(before)));
             let back = before.window_theme();
             check(
                 "windows-appearance-comes-back-in-every-window",
@@ -12931,9 +13089,9 @@ fn windows_step(app: &mut App, n: u32) {
                 format!("{:?}, want {back:?}", themes(app)),
             );
             // And a language: every strip loads again.
-            app.handle(UserEvent::Ui(
-                second,
-                UiCommand::Settings(crate::settings::SettingsCmd::Language(crate::settings::LanguageChoice::Turkish)),
+            app.handle(UserEvent::SettingsPage(
+                page,
+                crate::settings::SettingsCmd::Language(crate::settings::LanguageChoice::Turkish),
             ));
         }
         428 => {
@@ -12947,9 +13105,10 @@ fn windows_step(app: &mut App, n: u32) {
             }
         }
         429 => {
-            app.handle(UserEvent::Ui(
-                second,
-                UiCommand::Settings(crate::settings::SettingsCmd::Language(crate::settings::LanguageChoice::English)),
+            let page = app.wins.get(second).and_then(|w| w.tabs.settings_tab()).unwrap_or_default();
+            app.handle(UserEvent::SettingsPage(
+                page,
+                crate::settings::SettingsCmd::Language(crate::settings::LanguageChoice::English),
             ));
         }
         430 => {
@@ -12962,6 +13121,7 @@ fn windows_step(app: &mut App, n: u32) {
                 });
             }
             app.wins.select(second);
+            close_settings(app);
             crate::overlay::close(app);
         }
         431 => {
@@ -14160,6 +14320,25 @@ fn private_overlay_view(app: &App) -> Option<&wry::WebView> {
     private_window(app).and_then(|id| app.wins.get(id)).and_then(|w| w.overlay.view())
 }
 
+/// Whether the settings page has hidden "Clear browsing data" (a private
+/// window has none).
+const PRIVATE_CLEAR_ROW_JS: &str = "String(document.getElementById('s-clear').closest('.set-row').hidden)";
+
+/// The settings tab's page of the private window.
+fn private_settings_view(app: &App) -> Option<&wry::WebView> {
+    let w = private_window(app).and_then(|id| app.wins.get(id))?;
+    let tab = w.tabs.settings_tab()?;
+    w.views.iter().find(|(id, _)| *id == tab).map(|(_, v)| v)
+}
+
+/// The private window shows its settings tab.
+fn private_settings_shown(app: &App) -> bool {
+    private_window(app).and_then(|id| app.wins.get(id)).is_some_and(|w| {
+        let tab = w.tabs.settings_tab();
+        tab.is_some() && w.tabs.active() == tab && private_settings_view(app).is_some_and(visible)
+    })
+}
+
 /// Whether the history list has been drawn.
 const PRIVATE_HISTORY_JS: &str = "String(!document.getElementById('history').hidden)";
 
@@ -14247,7 +14426,13 @@ fn private_gate(n: u32) -> Option<Gate> {
         // when it reports ready).
         493 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::History)))
             .and(Script { view: private_overlay_view, js: || PRIVATE_HISTORY_JS.to_string(), ok: |r| r == "true" }),
-        494 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::Settings))),
+        // The settings page is a tab of the window, drawn: it has hidden
+        // the row (the page draws that when it gets the settings).
+        494 => Gate::app(|app| answered() && private_settings_shown(app)).and(Script {
+            view: private_settings_view,
+            js: || PRIVATE_CLEAR_ROW_JS.to_string(),
+            ok: |r| r == "true",
+        }),
         495 => Gate::app(|_| answered()),
         _ => return None,
     })
@@ -14712,16 +14897,16 @@ fn private_window_step(app: &mut App, n: u32) {
                     check("private-the-history-page-has-no-clear-browsing-data", r == "true;true", &r);
                 },
             );
-            // The settings page next.
-            crate::settings::open(app);
+            // The settings page next: a tab of this window.
+            crate::settings::open(app, Some(crate::settings::Section::Privacy));
         }
         494 => {
             let Some(p) = p else { return };
             app.wins.select(p);
-            overlay_eval(
-                app,
+            eval(
+                private_settings_view(app),
                 "private-the-settings-page-has-no-clear-browsing-data",
-                "document.getElementById('s-clear').closest('.set-row').hidden",
+                PRIVATE_CLEAR_ROW_JS,
                 |r| {
                     check("private-the-settings-page-has-no-clear-browsing-data", r == "true", &r);
                 },
@@ -15939,6 +16124,286 @@ fn pk_escape() -> u32 {
     crate::page_tools::keys::ESCAPE
 }
 
+// ---- The settings tab (suite `settings-tab`): `taser://settings` ----
+
+/// The settings page has drawn the settings: its sidebar has a current
+/// section (the page sets it when it gets the values from Rust).
+const SETTINGS_DRAWN_JS: &str = "String(!!document.querySelector('[data-nav][aria-current=true]'))";
+
+/// The section the sidebar marks (`current`) and the sections on show.
+const SETTINGS_SECTION_JS: &str = "(() => { const c = document.querySelector('[data-nav][aria-current=true]'); \
+    const shown = [...document.querySelectorAll('[data-section]')].filter((e) => !e.hidden).map((e) => e.dataset.section).join(','); \
+    return `current=${c ? c.dataset.nav : 'none'};shown=${shown}`; })()";
+
+/// The page's landmarks and names: the list of sections is a `nav` with a name
+/// and `items` entries, one of them current (`current`), the search box has a
+/// name, and there is a heading and a main part.
+const SETTINGS_PAGE_JS: &str = "(() => { const q = (s) => document.querySelector(s); const n = q('nav'); \
+    const s = q('input[type=search]'); \
+    return `nav=${!!n && !!n.getAttribute('aria-label')};items=${document.querySelectorAll('nav [data-nav]').length};\
+current=${document.querySelectorAll('nav [aria-current=true]').length};search=${!!s && !!s.getAttribute('aria-label')};\
+h1=${q('h1') ? q('h1').textContent : ''};main=${!!q('main')};lang=${document.documentElement.lang}`; })()";
+
+/// Types in the search box and reads what is on show after each text: the
+/// sections left, whether the "nothing found" line is up, and what the page
+/// says it found. Joined by `|`: "dark", text nothing has, no text.
+const SETTINGS_SEARCH_JS: &str = "(() => { const s = document.getElementById('s-search'); \
+    const read = () => `shown=${[...document.querySelectorAll('[data-section]')].filter((e) => !e.hidden).map((e) => e.dataset.section).join(',')};\
+none=${!document.getElementById('s-none').hidden};found=${document.getElementById('s-found').textContent}`; \
+    const type = (v) => { s.value = v; s.dispatchEvent(new Event('input', { bubbles: true })); return read(); }; \
+    return [type('dark'), type('zzzzz'), type('')].join('|'); })()";
+
+/// The strip as the settings tab shows it: the tab's gear (`gear`), the
+/// "Taser page" mark (`state`, `mark`) that is no button to press (`inert`),
+/// the address and the tab's name.
+const SETTINGS_STRIP_JS: &str = "(() => { const t = document.querySelector('.tab[aria-selected=true]'); \
+    const s = document.getElementById('security'); const b = document.getElementById('site-info'); \
+    const g = t && t.querySelector('.gear'); const p = t && t.querySelector('.glyph'); \
+    return `gear=${!!t && t.hasAttribute('data-settings') && !!g && getComputedStyle(g).display !== 'none' \
+&& getComputedStyle(p).display === 'none'};state=${s ? s.dataset.state : ''};mark=${!!s && !s.hidden};\
+inert=${!!b && b.disabled};address=${document.getElementById('address').value};title=${t ? t.querySelector('.title').textContent : ''}`; })()";
+
+/// The page's address and whether it drew the sidebar, to see it stayed.
+const SETTINGS_STAYED_JS: &str =
+    "`href=${location.href};drawn=${!!document.querySelector('[data-nav][aria-current=true]')}`";
+
+/// A page of a content tab after it was told to go to the settings page.
+const CONTENT_STAYED_JS: &str = "`href=${location.href};xb=${typeof window.xb};ipc=${typeof window.ipc}`";
+
+/// The settings page's own, at the end of a run: a settings tab on `section`.
+fn settings_section_is(app: &App, section: crate::settings::Section) -> bool {
+    app.win().tabs.settings_tab().and_then(|id| app.win().tabs.get(id)).and_then(|t| t.settings_section())
+        == Some(section)
+}
+
+/// The gates of the settings-tab suite.
+fn settings_tab_gate(n: u32) -> Option<Gate> {
+    use crate::settings::{Engine, Section};
+    Some(match n {
+        // Its own start: one tab with a page, nothing asked, the window restored.
+        536 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        // The menu (step 536) is up.
+        537 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
+        // The tab is up and its page has drawn the settings.
+        538 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The address (step 538) switched to the tab, at its section.
+        539 => Gate::app(|app| settings_shows(app) && settings_section_is(app, Section::Privacy))
+            .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| r == "current=privacy;shown=privacy")),
+        // The sidebar's click and the page's change (step 539) reached Rust, and
+        // the page shows the section.
+        540 => Gate::app(|app| settings_section_is(app, Section::About) && app.settings.value.engine == Engine::Bing)
+            .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| r == "current=about;shown=about")),
+        // The engine is back (step 540), and the page had time to refuse.
+        541 => Gate::app(|app| app.settings.value.engine == Engine::DuckDuckGo && answered()),
+        // The content page was told to go (step 541), and had time to be refused.
+        542 => Gate::app(|_| answered()),
+        // Ctrl+W (step 542) closed the settings tab.
+        543 => Gate::app(|app| settings_gone(app) && app.win().tabs.len() == 1 && answered()),
+        // Ctrl+Shift+T (step 543) brought the tab back, with its page drawn.
+        544 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The address typed in the settings tab (step 544) has loaded in it.
+        545 => Gate::app(|app| settings_gone(app) && loaded(app, "https://example.org/?from-settings") && answered()),
+        _ => return None,
+    })
+}
+
+fn settings_tab_step(app: &mut App, n: u32) {
+    use crate::settings::{Engine, Section};
+    app.wins.select(WinId::FIRST);
+    match n {
+        536 => {
+            // Its own start: one tab with a page, no overlay.
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            if let Some(first) = app.win().tabs.nth(0) {
+                remember("st-first", first as i64);
+            }
+            press(app, vk::F, ALT);
+        }
+        537 => overlay_click(app, "[data-item=settings]"),
+        538 => {
+            let title = crate::i18n::t("settings.title");
+            check(
+                "settings-tab-opens-from-the-menu-with-its-address-and-title",
+                settings_shows(app)
+                    && active_url(app) == crate::url::SETTINGS_URL
+                    && active_title(app) == title
+                    && app.win().tabs.len() == 2
+                    && overlay_closed(app),
+                format!("{}; {}; mode {:?}", tab_summary(app), settings_state(app), app.win().overlay.mode),
+            );
+            settings_eval(app, "settings-page-has-a-named-sidebar-and-search-box", SETTINGS_PAGE_JS, move |r| {
+                check(
+                    "settings-page-has-a-named-sidebar-and-search-box",
+                    field(&r, "nav") == "true"
+                        && field(&r, "items") == "7"
+                        && field(&r, "current") == "1"
+                        && field(&r, "search") == "true"
+                        && field(&r, "main") == "true"
+                        && field(&r, "h1") == title
+                        && field(&r, "lang") == "en",
+                    &r,
+                );
+            });
+            // The address bar asks for the page at a section from another tab.
+            let first = recall("st-first") as TabId;
+            app.activate(first);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate("taser://settings/privacy".into())));
+        }
+        539 => {
+            let one = app.win().tabs.settings_tabs().count() == 1;
+            check(
+                "settings-address-switches-to-the-open-tab-at-its-section",
+                one && settings_shows(app)
+                    && settings_section_is(app, Section::Privacy)
+                    && app.win().tabs.len() == 2
+                    && active_url(app) == crate::url::SETTINGS_URL,
+                format!("{}; {}", tab_summary(app), settings_state(app)),
+            );
+            ui_eval(app, "settings-tab-wears-a-gear-and-the-taser-mark", SETTINGS_STRIP_JS, |r| {
+                check(
+                    "settings-tab-wears-a-gear-and-the-taser-mark",
+                    field(&r, "gear") == "true"
+                        && field(&r, "state") == "taser"
+                        && field(&r, "mark") == "true"
+                        && field(&r, "inert") == "true"
+                        && field(&r, "address") == crate::url::display_url(crate::url::SETTINGS_URL)
+                        && field(&r, "title") == crate::i18n::t("settings.title"),
+                    &r,
+                );
+            });
+            settings_eval(app, "settings-search-finds-a-setting-by-its-text", SETTINGS_SEARCH_JS, |r| {
+                let parts: Vec<&str> = r.split('|').collect();
+                let [dark, nothing, cleared] = parts.as_slice() else {
+                    check("settings-search-finds-a-setting-by-its-text", false, &r);
+                    check("settings-search-says-when-nothing-matches", false, &r);
+                    check("settings-search-cleared-shows-the-section-again", false, &r);
+                    return;
+                };
+                check(
+                    "settings-search-finds-a-setting-by-its-text",
+                    field(dark, "shown") == "appearance"
+                        && field(dark, "none") == "false"
+                        && field(dark, "found") == crate::i18n::plural("settings.found", 1, &[]),
+                    &r,
+                );
+                check(
+                    "settings-search-says-when-nothing-matches",
+                    field(nothing, "shown").is_empty() && field(nothing, "none") == "true",
+                    &r,
+                );
+                check(
+                    "settings-search-cleared-shows-the-section-again",
+                    field(cleared, "shown") == "privacy" && field(cleared, "none") == "false",
+                    &r,
+                );
+            });
+            // The sidebar moves the tab to a section; a change made in the
+            // page reaches the app (the search engine, in another section).
+            settings_click(app, "[data-nav=about]");
+            settings_click(app, "input[name=s-engine][value=bing]");
+        }
+        540 => {
+            check(
+                "settings-sidebar-click-moves-the-tab-to-its-section",
+                settings_section_is(app, Section::About),
+                tab_summary(app),
+            );
+            let url = crate::url::search_url("a b");
+            check(
+                "settings-change-in-the-tab-takes-effect",
+                app.settings.value.engine == Engine::Bing
+                    && crate::settings::engine() == Engine::Bing
+                    && url.starts_with("https://www.bing.com/search?q=a"),
+                format!("{:?}; {url}", app.settings.value.engine),
+            );
+            // Back to the default, and the page tries to leave itself: to a
+            // site, to another page of the browser's own, and into a window.
+            settings_click(app, "input[name=s-engine][value=duckduckgo]");
+            settings_js(
+                app,
+                "location.href = 'https://example.com/'; location.href = 'http://xb.ui/index.html'; \
+                 window.open('https://example.com/', '_blank');",
+            );
+        }
+        541 => {
+            settings_eval(app, "settings-page-stays-on-its-own-page", SETTINGS_STAYED_JS, |r| {
+                check(
+                    "settings-page-stays-on-its-own-page",
+                    field(&r, "href").ends_with("/settings.html") && field(&r, "drawn") == "true",
+                    &r,
+                );
+            });
+            // A page of the web asking for the settings page is refused, and
+            // it has no part of the page's scripts.
+            let first = recall("st-first") as TabId;
+            if let Some(v) = app.view(first) {
+                let _ = v.evaluate_script("location.href = 'http://xb.ui/settings.html';");
+            }
+        }
+        542 => {
+            check(
+                "settings-page-opens-no-window-and-no-tab",
+                app.win().tabs.len() == 2
+                    && app.wins.len() == 1
+                    && active_url(app) == crate::url::SETTINGS_URL
+                    && app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.loading),
+                tab_summary(app),
+            );
+            let first = recall("st-first") as TabId;
+            eval(app.view(first), "content-tab-cannot-load-the-settings-page", CONTENT_STAYED_JS, |r| {
+                check(
+                    "content-tab-cannot-load-the-settings-page",
+                    !crate::ui::is_ui_url(field(&r, "href")) && field(&r, "xb") == "undefined",
+                    &r,
+                );
+            });
+            // Ctrl+W closes the settings tab as any other.
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
+        }
+        543 => {
+            check(
+                "settings-tab-closes-with-ctrl-w",
+                settings_gone(app)
+                    && app.win().tabs.len() == 1
+                    && app.win().tabs.active() == Some(recall("st-first") as TabId),
+                tab_summary(app),
+            );
+            check(
+                "closed-settings-tab-is-remembered-by-its-address",
+                app.closed.newest() == Some(crate::url::SETTINGS_URL),
+                format!("{:?}", app.closed.newest()),
+            );
+            press(app, vk::T, CTRL_SHIFT);
+        }
+        544 => {
+            check(
+                "ctrl-shift-t-brings-the-settings-tab-back",
+                settings_shows(app) && app.win().tabs.settings_tabs().count() == 1 && app.win().tabs.len() == 2,
+                format!("{}; {}", tab_summary(app), settings_state(app)),
+            );
+            let saved = saved_tabs(app);
+            let urls: Vec<&str> = saved.iter().filter_map(|t| t["url"].as_str()).collect();
+            check(
+                "settings-tab-is-saved-in-the-session-by-its-address-only",
+                urls.contains(&crate::url::SETTINGS_URL) && !urls.iter().any(|u| u.contains("settings.html")),
+                format!("{urls:?}"),
+            );
+            // A web address typed in the settings tab makes it that page.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate("https://example.org/?from-settings".into())));
+        }
+        545 => {
+            check(
+                "web-address-typed-in-the-settings-tab-makes-it-a-page",
+                settings_gone(app) && app.win().tabs.len() == 2 && active_url(app).starts_with("https://example.org/"),
+                tab_summary(app),
+            );
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -15985,7 +16450,10 @@ mod tests {
     #[test]
     fn only_the_suites_that_use_the_overlay_have_it_built() {
         let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
-        assert_eq!(with, ["overlay", "policy", "extensions", "settings", "tab-search", "language", "address-bar"]);
+        assert_eq!(
+            with,
+            ["overlay", "policy", "extensions", "settings", "tab-search", "language", "address-bar", "settings-tab"]
+        );
     }
 
     /// An `ENTER` is due once, after the step before it: a copy of it that
@@ -16052,8 +16520,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("address-bar,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(518..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("settings-tab,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(536..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
