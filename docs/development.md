@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two). `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -334,7 +334,8 @@ sum of the `checks`, which a unit test keeps.
 | `private-window` | 476-495 | Ctrl+Shift+N and a private window: its webview InPrivate in the profile `XbPrivate` with the setting's tracking level and download folder and autofill off, the "Private" mark in its strip only, its caption, the new tab page's note; a cookie set there sent back there and never from a normal window, and gone in a new private window after the last one closed; no history, no session entry, no entry on the closed-tabs stack, and `window.json` the normal window's; a page opened from a private tab a private tab; no tab moves between a private and a normal window either way, and the private tab menu has no move item; no extensions (the profile lists only the browser's own, the button, the page and the popup are refused, no menu row); an address from another program going to a normal window; a private download in the private list and the private strip only, and the list gone with the last private window; a private download's "downloaded" line told to private windows only, and a forged "Clear browsing data", Ctrl+Shift+T and the history and settings pages' clear buttons all absent or refused there; a private tab's icon not kept for the new tab page; then a second tab opens | 48 | not measured |
 | `newtab` | 496-500 | the new tab page's site icons, from one tab of its own: a local page with a favicon kept under its site and drawn as an image in its tile (alt text empty, a PNG `data:` source, decoded), the next page, of another site, with no icon getting none (not the one before it) and keeping its letter, the page's layout (a centred column, the wordmark, a 46 px pill search box with its magnifier, round 112 px cells, the sites' heading kept for a screen reader), "Delete all history" emptying the cache and deleting the copies of its file (`.bak`, `.corrupt`) | 8 | not measured |
 | `popups` | 501-515 | the windows a page opens, from two local servers (two origins): a window opened with no click refused and `window.open` returning `null`; a click opening a tab right after the opener's with `window.opener` set, `window.open` returning the window, the window's message reaching the opener from that window, and the opener's message reaching it and the tab's start-up hooks having run; the window closing itself (its tab closes and the opener's tab is in front again, not the tab to its right, the opener sees `closed`) and the opener closing it; a `noopener` window with no opener; a click in a frame of another origin (where Google's button is) opening a linked tab whose message reaches the frame and the page; an address with a tracking parameter never requested as written (the page gets `null`, a cleaned unlinked tab opens); a request dropped as if its opener had closed, and one that cannot be held (no room), leaving the page with `null` and no stray tab or an unlinked tab; the same in a private window (a private tab, in the private profile, linked to its opener) | 26 | not measured |
-| `tab-hit` | 516-518 | where a click in the strip lands, by `document.elementFromPoint`: in a restored window the top three rows (y = 0 to 2) are the resize handle, above the tab and above the close button's glyph, and the row below the handle (y = 3) is the close button's; the close button is 24 px with a 14 px glyph; the hit area stops 3 px left of the button and leaves the next tab's first pixel column to that tab; in a maximized window the top row above every tab belongs to that tab, y = 0 above the close glyph and the tab bar's last row under it are the close button's; then the last tab closes | 11 | not measured |
+| `tab-hit` | 516-517 | where a click in the strip lands, by `document.elementFromPoint`: in a restored window the top three rows (y = 0 to 2) are the resize handle, above the tab and above the close button's glyph, and the row below the handle (y = 3) is the close button's; the close button is 24 px with a 14 px glyph; the hit area stops 3 px left of the button and leaves the next tab's first pixel column to that tab; in a maximized window the top row above every tab belongs to that tab, y = 0 above the close glyph and the tab bar's last row under it are the close button's | 9 | not measured |
+| `address-bar` | 518-532 | the address bar's completion and the suggestion rows' icons, from one tab of its own with a site seeded in the history and one icon seeded in the cache (`input` events with a chosen `inputType`, no real keys): typed text completed with the rest of its host and only the rest selected, for a site with no icon (a page glyph) and one with it (an image, a PNG `data:` source, decoded, 16 px); the search row last, with a magnifier and the engine's name; Enter opening the completed address and closing the list; no completion after a deletion, for text with a space, or in an IME composition; Esc taking the completion back and keeping the list, then closing it; ↓ onto a search row alone (nothing in the history matching) keeping the typed text, announced as a search, and Enter opening the engine's search; a completion that comes late, for other text or with the caret elsewhere, not applied; then the last tab closes | 24 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -356,7 +357,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -397,12 +398,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 518 (it closes the last tab and
-ends a full run), so it joins the last suite, `tab-hit`: see the
-`xb-selftest` skill for what to update. `tab-hit` starts from one window (it
-takes one or two tabs: what `popups` leaves is two) and ends with two tabs in
-the first window, which the finale closes, so a step added to it must leave
-two tabs there.
+A new step goes in front of the finale, step 532 (it closes the last tab and
+ends a full run), so it joins the last suite, `address-bar`: see the
+`xb-selftest` skill for what to update. `address-bar` starts from one window of
+its own making (its first step closes what the suite before left, the second tab
+of `tab-hit`) and ends with two tabs in the first window, which the
+finale closes, so a step added to it must leave two tabs there.
 
 #### Test hosts
 

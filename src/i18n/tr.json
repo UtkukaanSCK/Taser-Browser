@@ -91,6 +91,10 @@
   "suggest.switch": "Sekmeye geç",
   "suggest.switch-status": "Sekmeye geç: {tab}",
   "suggest.bookmarked": "Yer imi",
+  "suggest.search-duckduckgo": "{text} – DuckDuckGo'da ara",
+  "suggest.search-google": "{text} – Google'da ara",
+  "suggest.search-bing": "{text} – Bing'de ara",
+  "suggest.search-status": "Ara: {text}",
 
   "browsing-data.clear": "Tarama verilerini temizle",
   "browsing-data.confirm": "Geçmiş, çerezler, site verileri ve önbellek silinsin mi? Sitelerdeki oturumlarınız kapanır.",

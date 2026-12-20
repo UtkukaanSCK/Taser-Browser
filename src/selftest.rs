@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1057;
+const EXPECTED_CHECKS: u32 = XXXX;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 518;
+const FINAL_STEP: u32 = 532;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -92,7 +92,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
-    Suite { name: "tab-hit", first: 516, last: 518, needs_overlay: false, checks: 11 },
+    Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
+    Suite { name: "address-bar", first: 518, last: 532, needs_overlay: true, checks: 24 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -844,7 +845,21 @@ const DELAYS: &[u64] = &[
     300, // 515 close the private window; two tabs for the finale (gate: the answers are in)
     300, // 516 check the top rows are the resize handle in a restored window and the close button's size; two tabs; maximize (gate: restored, the strip drawn)
     300, // 517 check the top and bottom rows of the tab bar belong to the tab and its close button, and what the button's hit area leaves out; restore (gate: maximized, two tabs drawn)
-    900, // 518 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 518 one tab; seed a site with an icon and one without; open example.org (gate: one window, the tab loaded)
+    300, // 519 type "glyph" as keys do (gate: example.org loaded, no list)
+    600, // 520 check the completion, the glyph row and the search row; type "example.n" (gate: the list for "glyph" is drawn)
+    600, // 521 check the completion and the site's icon; Enter (gate: the list for "example.n" is drawn)
+    600, // 522 check Enter opened example.net; type after a deletion (gate: example.net loaded, no list)
+    600, // 523 check no completion after a deletion; type "example.n" (gate: the list is drawn)
+    300, // 524 Esc (gate: the input is completed)
+    300, // 525 check the completion went and the list stayed; Esc (gate: the input is "example.n", list up)
+    300, // 526 check the list closed; type text with a space (gate: the list is closed)
+    600, // 527 check no completion for it, the search row alone; down (gate: the search row alone is drawn)
+    300, // 528 check the search row chosen and announced; Enter (gate: the announcement)
+    900, // 529 check the search opened; type in an IME composition (gate: the search page loaded)
+    600, // 530 check no completion in a composition; type text nothing starts with (gate: the list is drawn)
+    300, // 531 check a late completion is not applied; two tabs for the finale (gate: the search row alone is drawn)
+    900, // 532 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1066,7 +1081,9 @@ fn only_active_visible(app: &App) -> bool {
 }
 
 /// Types `text` into the focused address bar as an edit (an `input` event),
-/// which asks for suggestions.
+/// which asks for suggestions. The edit is a paste, which the address bar
+/// leaves without a completion (`xbSuggest`): the steps that use this are
+/// about the list, not about what the input shows.
 fn suggest_type(app: &App, text: &str) {
     let _ = app.win().ui.focus();
     type_in_focused_address(app, text);
@@ -1083,7 +1100,7 @@ fn type_in_focused_address(app: &App, text: &str) {
         app,
         &format!(
             "(() => {{ const a = document.getElementById('address'); a.focus(); a.value = {lit}; \
-             a.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()"
+             a.dispatchEvent(new InputEvent('input', {{ bubbles: true, inputType: 'insertFromPaste' }})); }})()"
         ),
     );
 }
@@ -2196,8 +2213,8 @@ fn second_start_done() -> bool {
 }
 
 /// What the overlay's suggestion list shows: its row count and first row.
-const SUGGEST_FIRST_JS: &str = "(() => { const s = document.querySelector('#suggest li span'); \
-    return `rows=${document.querySelectorAll('#suggest li').length};first=${s ? s.textContent : ''}`; })()";
+const SUGGEST_FIRST_JS: &str = "(() => { const s = document.querySelector('#suggest li:not([data-search]) span'); \
+    return `rows=${document.querySelectorAll('#suggest li:not([data-search])').length};first=${s ? s.textContent : ''}`; })()";
 
 /// A bookmark list as the overlay has it drawn.
 const BM_LIST_JS: &str = "`rows=${document.querySelectorAll('#bm-rows li').length};el=${document.activeElement.id};\
@@ -2352,8 +2369,8 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         // The suggestion for the bookmark is drawn.
         181 => Gate::app(|app| overlay_shows(app, Mode::Suggest)).and(in_overlay(
             || {
-                "(() => { const s = document.querySelector('#suggest li span:not([role])'); \
-                 return `rows=${document.querySelectorAll('#suggest li').length};star=${document.querySelectorAll('#suggest li span[role=img]').length};\
+                "(() => { const s = document.querySelector('#suggest li:not([data-search]) span:not([role])'); \
+                 return `rows=${document.querySelectorAll('#suggest li:not([data-search])').length};star=${document.querySelectorAll('#suggest li span[role=img]').length};\
                  first=${s ? s.textContent : ''}`; })()"
                     .to_string()
             },
@@ -3385,6 +3402,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| newtab_gate(n))
                 .or_else(|| popups_gate(n))
                 .or_else(|| tab_hit_gate(n))
+                .or_else(|| address_bar_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -4043,9 +4061,12 @@ fn run(app: &mut App, n: u32) {
             ui_eval(app, "typed-address-survives-url-update", "document.getElementById('address').value", |r| {
                 check("typed-address-survives-url-update", r == "typed-text", r);
             });
+            // The typed text opens the suggestion list (its search row), which
+            // the first Esc closes; the second puts the page's address back.
             ui_js(
                 app,
-                "document.getElementById('address').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+                "(() => { const a = document.getElementById('address'); for (let i = 0; i < 2; i++) \
+                 a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); })()",
             );
         }
         32 => {
@@ -6527,7 +6548,7 @@ fn run(app: &mut App, n: u32) {
                 let (x, y, w, h) = bounds_of(app, v);
                 check(
                     "suggest-sits-under-address",
-                    (y - (crate::app::UI_HEIGHT - 4.0)).abs() < 1.5 && (h - 40.0).abs() < 1.5 && w >= 359.0 && x >= 0.0,
+                    (y - (crate::app::UI_HEIGHT - 4.0)).abs() < 1.5 && (h - 70.0).abs() < 1.5 && w >= 359.0 && x >= 0.0,
                     format!("({x},{y},{w},{h})"),
                 );
                 let s = settings_of(v);
@@ -6536,8 +6557,8 @@ fn run(app: &mut App, n: u32) {
             eval(
                 app.win().overlay.view(),
                 "suggest-rows-and-no-focus",
-                "(() => { const s = document.querySelector('#suggest li span'); \
-                 return `rows=${document.querySelectorAll('#suggest li').length};focus=${document.hasFocus()};first=${s ? s.textContent : ''}`; })()",
+                "(() => { const s = document.querySelector('#suggest li:not([data-search]) span'); \
+                 return `rows=${document.querySelectorAll('#suggest li:not([data-search])').length};focus=${document.hasFocus()};first=${s ? s.textContent : ''}`; })()",
                 |r| {
                     check(
                         "suggest-rows-and-no-focus",
@@ -7166,8 +7187,8 @@ fn run(app: &mut App, n: u32) {
             eval(
                 app.win().overlay.view(),
                 "bm-suggestion-is-one-marked-row",
-                "(() => { const s = document.querySelector('#suggest li span:not([role])'); \
-                 return `rows=${document.querySelectorAll('#suggest li').length};star=${document.querySelectorAll('#suggest li span[role=img]').length};\
+                "(() => { const s = document.querySelector('#suggest li:not([data-search]) span:not([role])'); \
+                 return `rows=${document.querySelectorAll('#suggest li:not([data-search])').length};star=${document.querySelectorAll('#suggest li span[role=img]').length};\
                  first=${s ? s.textContent : ''};label=${document.querySelector('#suggest li span[role=img]')?.getAttribute('aria-label')}`; })()",
                 |r| {
                     check(
@@ -10807,7 +10828,8 @@ fn run(app: &mut App, n: u32) {
                 "tab-search-down-announces-the-tab",
                 "document.getElementById('suggest-status').textContent",
                 |r| {
-                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com, 1 of 1", &r);
+                    // One tab row, and the search row after it.
+                    check("tab-search-down-announces-the-tab", r == "Switch to tab: duckduckgo.com, 1 of 2", &r);
                 },
             );
             address_key(app, "Enter");
@@ -11340,6 +11362,7 @@ fn run(app: &mut App, n: u32) {
         }
         501..=515 => popups_step(app, n),
         516 | 517 => tab_hit_step(app, n),
+        518..=531 => address_bar_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -12464,8 +12487,9 @@ fn tab_summary(app: &App) -> String {
 }
 
 /// The suggestion list as the overlay draws it, one `tab <address>` (marked
-/// "Switch to tab") or `hist <address>` per row, joined by ` | `.
-const SUGGEST_LIST_JS: &str = "(() => { const rows = [...document.querySelectorAll('#suggest li')].map((li) => \
+/// "Switch to tab") or `hist <address>` per row, joined by ` | `. The search
+/// row, which every list ends with, is not counted.
+const SUGGEST_LIST_JS: &str = "(() => { const rows = [...document.querySelectorAll('#suggest li:not([data-search])')].map((li) => \
     ([...li.children].some((c) => c.textContent === 'Switch to tab') ? 'tab ' : 'hist ') \
     + li.querySelector('span:not([role])').textContent); return `list=${rows.join(' | ')}`; })()";
 
@@ -12483,8 +12507,9 @@ fn suggest_rows(answer: &str) -> Vec<(bool, &str)> {
 }
 
 /// Reads the suggestion list and passes `SUGGEST_LIST_JS`'s answer to `then`.
-/// A list without rows closes the overlay, which then draws nothing, so
-/// there is no script to run: the answer is `list=`.
+/// A list with no row at all (no search row either: text the address bar
+/// refuses) closes the overlay, which then draws nothing, so there is no
+/// script to run: the answer is `list=`.
 fn read_suggest_list(app: &App, name: &'static str, then: impl Fn(String) + Send + 'static) {
     if app.win().overlay.mode == Mode::Suggest {
         overlay_eval(app, name, SUGGEST_LIST_JS, then);
@@ -15455,10 +15480,143 @@ fn tab_hit_gate(n: u32) -> Option<Gate> {
         // The window (step 516) is maximized, the resize handles are gone.
         517 => Gate::app(|app| app.win().window.is_maximized() && laid_out_now(app) && answered())
             .and(in_ui(tab_hit_js, |r| tab_hit_drawn(r, true) && num(r, "tabs") >= 2.0)),
-        // Restored again, with the two tabs the finale closes.
-        FINAL_STEP => Gate::app(|app| {
-            !app.win().window.is_maximized() && app.win().tabs.len() >= 2 && laid_out_now(app) && answered()
+        _ => return None,
+    })
+}
+
+// ------------------------------------------------ address bar completion
+//
+// The address bar's inline completion and the suggestion rows' icons and
+// search row (`history::completion`, `overlay::suggest`, `ui/js/suggest.js`).
+// Steps 518 to 531; the finale follows them. The suite starts from one tab of
+// its own making and ends with two, which the finale closes.
+
+/// What the address input holds: its text and selection, and whether it has focus.
+const ADDRESS_JS: &str = "(() => { const a = document.getElementById('address'); \
+    return `value=${a.value};start=${a.selectionStart};end=${a.selectionEnd};focus=${document.activeElement === a}`; })()";
+
+/// The suggestion rows' first element (the icon) and its size, and the last row.
+const ROW_ICONS_JS: &str = "(() => { const rows = [...document.querySelectorAll('#suggest li')]; \
+    const kind = (li) => { const c = li.firstElementChild; if (!c) return 'none'; const r = c.getBoundingClientRect(); \
+    return `${c.tagName.toLowerCase()}:${Math.round(r.width)}x${Math.round(r.height)}`; }; \
+    const last = rows[rows.length - 1]; \
+    return `rows=${rows.length};kinds=${rows.map(kind).join(',')};searchrows=${rows.filter((li) => li.hasAttribute('data-search')).length};\
+last=${last ? last.hasAttribute('data-search') : false};text=${last ? last.textContent : ''}`; })()";
+
+/// The first suggestion row's image: whether its source is a PNG data URL, its width, and whether it decoded.
+const ROW_IMAGE_JS: &str = "(() => { const img = document.querySelector('#suggest li img'); \
+    return img ? `png=${img.getAttribute('src').startsWith('data:image/png;base64,')};width=${img.naturalWidth};done=${img.complete}` : 'none'; })()";
+
+/// The search row alone: the list of text that matches nothing.
+const ONLY_SEARCH_JS: &str = "(() => { const rows = [...document.querySelectorAll('#suggest li')]; \
+    return `rows=${rows.length};search=${rows.filter((li) => li.hasAttribute('data-search')).length}`; })()";
+
+/// Whether the search row is the chosen one.
+const SEARCH_CHOSEN_JS: &str = "`${document.querySelector('#suggest li[data-search]')?.hasAttribute('data-sel')}`";
+
+/// A completion that arrives after the input changed, one for another text,
+/// one with the caret elsewhere, and one that fits, given straight to the
+/// strip as Rust does (`xbSuggest.set`). The input holds `example.nx`, typed.
+const LATE_COMPLETION_JS: &str = "(() => { const a = document.getElementById('address'); \
+    const give = (t, c) => xbSuggest.set(true, null, null, -1, 1, { complete: { t, c } }); \
+    give('example.n', 'et'); const other = a.value; \
+    a.setSelectionRange(3, 3); give('example.nx', 'yz'); const caret = a.value; \
+    a.setSelectionRange(10, 10); give('example.nx', 'yz'); \
+    return `other=${other};caret=${caret};fresh=${a.value};start=${a.selectionStart};end=${a.selectionEnd}`; })()";
+
+/// The strip's live region text.
+const SUGGEST_STATUS_JS: &str = "document.getElementById('suggest-status').textContent";
+
+/// The address input has text `value`, whatever else it shows.
+fn address_has(r: &str, value: &str) -> bool {
+    field(r, "value") == value
+}
+
+/// The first row of the list is for an address on example.net: the list for
+/// the text typed in step 520 is drawn (it is for another host before).
+fn first_row_is_example_net(r: &str) -> bool {
+    field(r, "first").starts_with("https://example.net/")
+}
+
+/// Types `text` into the address bar the way a key does: an `input` event of
+/// `input_type` (`insertText`, `deleteContentBackward`...), in an IME
+/// composition if `composing`. `focus`: the strip's webview is given the
+/// keyboard first, for a page that had it; not after a script that was just
+/// queued (as `type_in_focused_address`: it would blur the address, and the
+/// blur puts the page's address back in the field before the script runs).
+/// Nothing is sent to the desktop.
+fn type_into_address(app: &App, text: &str, input_type: &str, composing: bool, focus: bool) {
+    if focus {
+        let _ = app.win().ui.focus();
+    }
+    let mut lit = String::new();
+    crate::tabs::push_json_str(&mut lit, text);
+    ui_js(
+        app,
+        &format!(
+            "(() => {{ const a = document.getElementById('address'); a.focus(); a.value = {lit}; \
+             a.setSelectionRange(a.value.length, a.value.length); \
+             a.dispatchEvent(new InputEvent('input', {{ bubbles: true, inputType: '{input_type}', isComposing: {composing} }})); }})()"
+        ),
+    );
+}
+
+/// The name the search row gives the engine in the settings.
+fn engine_name() -> &'static str {
+    use crate::settings::Engine;
+    match crate::settings::engine() {
+        Engine::DuckDuckGo => "DuckDuckGo",
+        Engine::Google => "Google",
+        Engine::Bing => "Bing",
+    }
+}
+
+fn address_bar_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // One window, one loaded tab (`enter`, or what `popups` left: two tabs, which the step closes).
+        518 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        // The page the suite starts on has loaded and no list is up.
+        519 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
+        // The list for the text typed is up, and the strip has completed it.
+        520 => Gate::app(|app| overlay_shows(app, Mode::Suggest)).and(in_overlay(
+            || SUGGEST_FIRST_JS.to_string(),
+            |r| field(r, "first").starts_with("https://glyph-sample.example/"),
+        )),
+        521 => Gate::app(|app| overlay_shows(app, Mode::Suggest))
+            .and(in_overlay(|| SUGGEST_FIRST_JS.to_string(), first_row_is_example_net)),
+        // The Enter (step 521) opened the completed address and closed the list.
+        522 => Gate::app(|app| loaded(app, "https://example.net/") && overlay_closed(app) && answered()),
+        // The list for the text typed after a deletion is drawn: a row for example.net.
+        523 | 530 => Gate::app(|app| overlay_shows(app, Mode::Suggest))
+            .and(in_overlay(|| SUGGEST_FIRST_JS.to_string(), first_row_is_example_net)),
+        524 => Gate::app(|app| overlay_shows(app, Mode::Suggest)).and(Script {
+            view: ui_view,
+            js: || ADDRESS_JS.to_string(),
+            ok: |r| address_has(r, "example.net"),
         }),
+        // The first Esc (step 524) took the completion back; the list is still up.
+        525 => Gate::app(|app| overlay_shows(app, Mode::Suggest)).and(Script {
+            view: ui_view,
+            js: || ADDRESS_JS.to_string(),
+            ok: |r| address_has(r, "example.n"),
+        }),
+        // The second Esc (step 525) closed the list.
+        526 => Gate::app(overlay_closed),
+        // The list for the text with a space is drawn: the search row alone.
+        527 => Gate::app(|app| overlay_shows(app, Mode::Suggest))
+            .and(in_overlay(|| ONLY_SEARCH_JS.to_string(), |r| field(r, "rows") == "1" && field(r, "search") == "1")),
+        // The ↓ (step 527) was heard: the search row is chosen and announced.
+        528 => Gate::script(Script {
+            view: ui_view,
+            js: || SUGGEST_STATUS_JS.to_string(),
+            ok: |r| r.starts_with("Search for "),
+        }),
+        // The Enter (step 528) opened the search on the chosen engine.
+        529 => Gate::app(|app| {
+            active_url(app).starts_with(&crate::url::search_url("exam ple")) && idle(app) && overlay_closed(app)
+        }),
+        531 => Gate::app(|app| overlay_shows(app, Mode::Suggest))
+            .and(in_overlay(|| ONLY_SEARCH_JS.to_string(), |r| field(r, "rows") == "1" && field(r, "search") == "1")),
         _ => return None,
     })
 }
@@ -15518,6 +15676,192 @@ fn tab_hit_step(app: &mut App, n: u32) {
     }
 }
 
+fn address_bar_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        518 => {
+            // Its own start: one tab, no overlay, whatever the suite before left.
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            // A site with an icon of its own, one without, and a page to leave.
+            app.history.record("https://example.net/seed-page", "Seed page", true);
+            app.history.record("https://glyph-sample.example/", "Glyph sample", true);
+            app.icons.record(false, "example.net", ICON_PNG);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate("https://example.org/".into())));
+        }
+        519 => type_into_address(app, "glyph", "insertText", false, true),
+        520 => {
+            ui_eval(app, "completion-fills-the-address-with-the-rest-of-the-host", ADDRESS_JS, |r| {
+                check(
+                    "completion-fills-the-address-with-the-rest-of-the-host",
+                    address_has(&r, "glyph-sample.example") && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            ui_eval(app, "completion-selects-only-the-rest", ADDRESS_JS, |r| {
+                // "glyph" is five characters; the rest is selected up to the end.
+                check("completion-selects-only-the-rest", field(&r, "start") == "5" && field(&r, "end") == "20", &r);
+            });
+            let name = engine_name();
+            overlay_eval(app, "suggest-row-without-an-icon-shows-a-page-glyph", ROW_ICONS_JS, move |r| {
+                check(
+                    "suggest-row-without-an-icon-shows-a-page-glyph",
+                    field(&r, "kinds").starts_with("svg:16x16,") && field(&r, "rows") == "2",
+                    &r,
+                );
+                check(
+                    "suggest-search-row-has-a-magnifier-and-names-the-engine",
+                    field(&r, "last") == "true"
+                        && field(&r, "searchrows") == "1"
+                        && field(&r, "kinds").ends_with(",svg:16x16")
+                        && field(&r, "text") == format!("glyph \u{2013} {name} search"),
+                    &r,
+                );
+            });
+            type_into_address(app, "example.n", "insertText", false, false);
+        }
+        521 => {
+            ui_eval(app, "completion-is-worked-out-again-for-each-edit", ADDRESS_JS, |r| {
+                check(
+                    "completion-is-worked-out-again-for-each-edit",
+                    address_has(&r, "example.net") && field(&r, "start") == "9" && field(&r, "end") == "11",
+                    &r,
+                );
+            });
+            overlay_eval(app, "suggest-row-shows-the-sites-icon", ROW_IMAGE_JS, |r| {
+                check(
+                    "suggest-row-shows-the-sites-icon",
+                    field(&r, "png") == "true" && field(&r, "width") == "16" && field(&r, "done") == "true",
+                    &r,
+                );
+            });
+            overlay_eval(app, "suggest-row-icons-are-16-px", ROW_ICONS_JS, |r| {
+                let sizes =
+                    field(&r, "kinds").split(',').map(|k| k.split(':').nth(1).unwrap_or("")).collect::<Vec<_>>();
+                check("suggest-row-icons-are-16-px", !sizes.is_empty() && sizes.iter().all(|s| *s == "16x16"), &r);
+            });
+            address_key(app, "Enter");
+        }
+        522 => {
+            check(
+                "enter-opens-the-completed-address",
+                active_url(app).starts_with("https://example.net/"),
+                active_url(app),
+            );
+            check(
+                "suggest-closes-on-enter-with-a-completion",
+                overlay_closed(app),
+                format!("mode {:?}", app.win().overlay.mode),
+            );
+            // Backspace on a completion: what is left is typed, a deletion.
+            type_into_address(app, "example.n", "deleteContentBackward", false, true);
+        }
+        523 => {
+            ui_eval(app, "no-completion-after-a-deletion", ADDRESS_JS, |r| {
+                check(
+                    "no-completion-after-a-deletion",
+                    address_has(&r, "example.n") && field(&r, "start") == "9" && field(&r, "end") == "9",
+                    &r,
+                );
+            });
+            type_into_address(app, "example.n", "insertText", false, false);
+        }
+        524 => address_key(app, "Escape"),
+        525 => {
+            ui_eval(app, "esc-first-takes-the-completion-back", ADDRESS_JS, |r| {
+                check(
+                    "esc-first-takes-the-completion-back",
+                    address_has(&r, "example.n") && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            check(
+                "esc-first-keeps-the-list-open",
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
+            address_key(app, "Escape");
+        }
+        526 => {
+            check("esc-then-closes-the-list", overlay_closed(app), format!("mode {:?}", app.win().overlay.mode));
+            ui_eval(app, "esc-then-keeps-the-typed-text-and-focus", ADDRESS_JS, |r| {
+                check(
+                    "esc-then-keeps-the-typed-text-and-focus",
+                    address_has(&r, "example.n") && field(&r, "focus") == "true",
+                    &r,
+                );
+            });
+            type_into_address(app, "exam ple", "insertText", false, false);
+        }
+        527 => {
+            ui_eval(app, "no-completion-for-text-with-a-space", ADDRESS_JS, |r| {
+                check(
+                    "no-completion-for-text-with-a-space",
+                    address_has(&r, "exam ple") && field(&r, "start") == "8" && field(&r, "end") == "8",
+                    &r,
+                );
+            });
+            check(
+                "search-row-is-the-list-when-nothing-matches",
+                app.win().overlay.mode == Mode::Suggest,
+                format!("mode {:?}", app.win().overlay.mode),
+            );
+            address_key(app, "ArrowDown");
+        }
+        528 => {
+            ui_eval(app, "down-onto-the-search-row-keeps-the-typed-text", ADDRESS_JS, |r| {
+                check("down-onto-the-search-row-keeps-the-typed-text", address_has(&r, "exam ple"), &r);
+            });
+            ui_eval(app, "search-row-is-announced-as-a-search", SUGGEST_STATUS_JS, |r| {
+                check("search-row-is-announced-as-a-search", r == "Search for exam ple, 1 of 1", &r);
+            });
+            overlay_eval(app, "down-marks-the-search-row", SEARCH_CHOSEN_JS, |r| {
+                check("down-marks-the-search-row", r == "true", &r);
+            });
+            address_key(app, "Enter");
+        }
+        529 => {
+            let want = crate::url::search_url("exam ple");
+            check(
+                "search-row-opens-a-search-on-the-chosen-engine",
+                active_url(app).starts_with(&want),
+                active_url(app),
+            );
+            // An IME composition is never completed under the user's hands.
+            type_into_address(app, "example.n", "insertCompositionText", true, true);
+        }
+        530 => {
+            ui_eval(app, "no-completion-while-composing", ADDRESS_JS, |r| {
+                check(
+                    "no-completion-while-composing",
+                    address_has(&r, "example.n") && field(&r, "start") == "9" && field(&r, "end") == "9",
+                    &r,
+                );
+            });
+            // Text no address starts with: nothing to complete, the edit is still open to a completion.
+            type_into_address(app, "example.nx", "insertText", false, false);
+        }
+        531 => {
+            ui_eval(app, "late-completion-is-applied-only-to-the-text-it-was-for", LATE_COMPLETION_JS, |r| {
+                check(
+                    "late-completion-is-applied-only-to-the-text-it-was-for",
+                    field(&r, "other") == "example.nx"
+                        && field(&r, "caret") == "example.nx"
+                        && field(&r, "fresh") == "example.nxyz"
+                        && field(&r, "start") == "10"
+                        && field(&r, "end") == "12",
+                    &r,
+                );
+            });
+            // Two tabs for the finale.
+            crate::overlay::close(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 /// Esc, as the page tools name it.
 fn pk_escape() -> u32 {
     crate::page_tools::keys::ESCAPE
@@ -15569,7 +15913,7 @@ mod tests {
     #[test]
     fn only_the_suites_that_use_the_overlay_have_it_built() {
         let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
-        assert_eq!(with, ["overlay", "policy", "extensions", "settings", "tab-search", "language"]);
+        assert_eq!(with, ["overlay", "policy", "extensions", "settings", "tab-search", "language", "address-bar"]);
     }
 
     /// An `ENTER` is due once, after the step before it: a copy of it that
@@ -15636,7 +15980,7 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("tab-hit,navigation")).unwrap(), true);
+        let plan = plan_for(&parse_suites(Some("address-bar,navigation")).unwrap(), true);
         let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(516..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);

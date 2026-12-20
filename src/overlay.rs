@@ -29,6 +29,11 @@ pub const MAX_FILTER: usize = 512;
 /// overlay.html.
 const ROW_H: f64 = 30.0;
 const LIST_PAD: f64 = 10.0;
+/// The typed text a search row shows at most (characters); the search itself
+/// is for all of it.
+const SEARCH_SHOWN_MAX: usize = 200;
+/// Typed text longer than this (bytes) gets no search row.
+const MAX_SEARCH_TEXT: usize = 2048;
 /// The suggestion list is at least this wide, the history panel at most.
 const SUGGEST_MIN_W: f64 = 360.0;
 const PANEL_W: f64 = 520.0;
@@ -48,7 +53,6 @@ const STORE_H: f64 = 380.0;
 pub enum Key {
     Up,
     Down,
-    Enter,
 }
 
 /// Messages from the UI's address bar and from the overlay page.
@@ -61,8 +65,12 @@ pub enum OverlayCmd {
         w: u16,
         text: String,
     },
-    /// A key the address input forwarded while suggestions are open.
+    /// ↑ or ↓, which the address input forwarded while suggestions are open.
     Key(Key),
+    /// Enter in the address input while suggestions are open, with the text
+    /// the input shows (the typed text and the completion after it, if one is
+    /// shown); a row chosen with ↑/↓ wins over it.
+    Enter(String),
     /// Esc, an emptied input or the input's blur.
     SuggestClose,
     /// The overlay page has loaded.
@@ -91,6 +99,7 @@ impl OverlayCmd {
     pub const NAMES: &[&str] = &[
         "suggest",
         "suggest-key",
+        "suggest-enter",
         "suggest-close",
         "ov-ready",
         "ov-open",
@@ -118,7 +127,7 @@ impl OverlayCmd {
             }
             ("suggest-key", Some("up")) => Self::Key(Key::Up),
             ("suggest-key", Some("down")) => Self::Key(Key::Down),
-            ("suggest-key", Some("enter")) => Self::Key(Key::Enter),
+            ("suggest-enter", Some(a)) if a.len() <= MAX_NAV_INPUT => Self::Enter(a.to_string()),
             ("suggest-close", None) => Self::SuggestClose,
             ("ov-ready", None) => Self::Ready,
             ("ov-open", Some(a)) => {
@@ -229,6 +238,9 @@ pub struct Overlay {
     switch: Vec<Option<crate::tabs::TabId>>,
     /// Suggestion row chosen with ↑/↓.
     sel: Option<usize>,
+    /// The last suggestion row searches for the typed text (its address is
+    /// the engine's search address, but ↑/↓ show the typed text for it).
+    search: bool,
     /// The text typed in the address bar.
     query: String,
     /// The address box the suggestions hang under: x and width.
@@ -268,10 +280,51 @@ impl Overlay {
     }
 }
 
+/// A suggestion row as the page draws it: the address, title and marks of a
+/// `Marked`, and the site's icon if one is kept.
+#[derive(Serialize)]
+struct Row<'a> {
+    #[serde(flatten)]
+    row: &'a Marked,
+    /// A `data:image/png;base64,` URL (`site_icon` checks it); the page draws
+    /// a page glyph without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    i: Option<String>,
+}
+
+/// The row after the others that searches for the typed text: `t` (cut to
+/// `SEARCH_SHOWN_MAX` characters) with the engine `e` (`Engine::id`).
+#[derive(Serialize)]
+struct SearchRow<'a> {
+    t: &'a str,
+    e: &'static str,
+}
+
 #[derive(Serialize)]
 struct SuggestView<'a> {
     serial: u32,
-    items: &'a [Marked],
+    items: Vec<Row<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    search: Option<SearchRow<'a>>,
+}
+
+/// What `xbSuggest.set` is told besides the row count and the chosen row.
+#[derive(Serialize, Default)]
+struct Extra<'a> {
+    /// Text to complete the address box's with: only if it still holds
+    /// `Completion::t`, with the caret at its end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    complete: Option<Completion<'a>>,
+    /// The chosen row is the search row.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    search: bool,
+}
+
+/// An inline completion: `c` goes after `t`, the text it was worked out for.
+#[derive(Serialize)]
+struct Completion<'a> {
+    t: &'a str,
+    c: &'a str,
 }
 
 #[derive(Serialize)]
@@ -685,24 +738,69 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
         })
         .collect();
     let (found, switch) = with_open_tabs(tabs, others, crate::history::SUGGESTIONS);
-    app.win_mut().overlay.anchor = (x, w);
-    app.win_mut().overlay.query = text;
-    app.win_mut().overlay.sel = None;
-    if found.is_empty() {
+    let search = search_address(&text);
+    // What the address box may complete the typed text with, from the best
+    // row that starts with it; the strip applies it if the text is unchanged.
+    let completion = crate::history::completion(&text, found.iter().map(|m| m.u.as_str()));
+    let extra = Extra { complete: completion.as_deref().map(|c| Completion { t: &text, c }), search: false };
+    let extra = serde_json::to_string(&extra).unwrap_or_else(|_| "null".into());
+    let icons: Vec<Option<String>> = found.iter().map(|m| site_icon(app, &m.u)).collect();
+    let engine = crate::settings::engine();
+    let rows = found.len() + usize::from(search.is_some());
+    let shown: String = text.trim().chars().take(SEARCH_SHOWN_MAX).collect();
+    let view = SuggestView {
+        serial: 0,
+        items: found.iter().zip(icons).map(|(row, i)| Row { row, i }).collect(),
+        search: search.is_some().then_some(SearchRow { t: &shown, e: engine.id() }),
+    };
+    let o = &mut app.win_mut().overlay;
+    o.anchor = (x, w);
+    o.query = text;
+    o.sel = None;
+    if rows == 0 {
         close(app);
         return;
     }
-    let o = &mut app.win_mut().overlay;
     o.serial = o.serial.wrapping_add(1);
-    o.items = found.iter().map(|s| s.u.clone()).collect();
+    o.items = found.iter().map(|s| s.u.clone()).chain(search).collect();
     o.switch = switch;
-    let Ok(json) = serde_json::to_string(&SuggestView { serial: o.serial, items: &found }) else { return };
-    let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), found.len());
+    o.search = view.search.is_some();
+    let view = SuggestView { serial: o.serial, ..view };
+    let Ok(json) = serde_json::to_string(&view) else { return };
+    let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), rows);
     show(app, Mode::Suggest, format!("xbo.suggest({json})"), bounds);
     if app.win().overlay.mode == Mode::Suggest {
         // The row count, no row chosen: the strip announces "N suggestions".
-        let _ = app.win().ui.evaluate_script(&format!("xbSuggest.set(true,null,null,-1,{})", found.len()));
+        let _ = app.win().ui.evaluate_script(&format!("xbSuggest.set(true,null,null,-1,{rows},{extra})"));
     }
+}
+
+/// The address the search row opens for typed `text`: the chosen engine's
+/// search for it. None where the address bar would not search: nothing
+/// typed, an address it refuses (`javascript:`), or more than
+/// `MAX_SEARCH_TEXT` bytes (such text is still opened with Enter).
+fn search_address(text: &str) -> Option<String> {
+    if text.len() > MAX_SEARCH_TEXT {
+        return None;
+    }
+    match crate::url::resolve_input(text) {
+        crate::url::Resolved::Url(_) => Some(crate::url::search_url(text.trim())),
+        crate::url::Resolved::Empty | crate::url::Resolved::Blocked => None,
+    }
+}
+
+/// The icon kept for the site of a suggestion's address, found as the new
+/// tab page finds it (the site's own, else the registrable domain's): a
+/// `data:image/png;base64,` URL, which is all the overlay page puts in an
+/// image, so it is checked here once more.
+fn site_icon(app: &App, url: &str) -> Option<String> {
+    if !crate::url::is_web_url(url) {
+        return None;
+    }
+    app.icons
+        .get(crate::history::site_of(url))
+        .or_else(|| app.icons.get(&crate::history::group_of(url)))
+        .filter(|icon| icon.starts_with(crate::native::PNG_DATA_PREFIX))
 }
 
 /// The suggestion rows: the open tabs that match first ("Switch to tab"),
@@ -743,31 +841,37 @@ fn pick_suggestion(app: &mut App, i: usize, url: String) {
     }
 }
 
+/// Enter in the address input while the UI had the suggestions open. `shown`
+/// is what the input holds (the typed text and its completion), so Enter opens
+/// what the user sees.
+fn on_enter(app: &mut App, shown: String) {
+    let o = &mut app.win_mut().overlay;
+    // Karar: Enter goes through here, so a ↓ just before it is never lost.
+    if o.mode == Mode::Suggest
+        && let Some(i) = o.sel
+        && let Some(url) = o.items.get(i).cloned()
+    {
+        return pick_suggestion(app, i, url);
+    }
+    let query = std::mem::take(&mut o.query);
+    let target = if shown.trim().is_empty() { query } else { shown };
+    if o.mode == Mode::Suggest {
+        close(app);
+        app.navigate(&target);
+    } else if !target.is_empty() {
+        // The UI forwarded Enter just before learning the list closed: it
+        // kept the key from navigating, so do it here.
+        app.navigate(&target);
+    }
+}
+
 fn on_key(app: &mut App, key: Key) {
     let win = app.wins.current_mut();
     let o = &mut win.overlay;
     if o.mode != Mode::Suggest {
-        // The UI forwarded Enter just before learning the list closed: it
-        // kept the key from navigating, so do it here.
-        if key == Key::Enter && !o.query.is_empty() {
-            let q = std::mem::take(&mut o.query);
-            app.navigate(&q);
-        }
         return;
     }
     let n = o.items.len();
-    if key == Key::Enter {
-        // Karar: Enter goes through here, so a ↓ just before it is never lost.
-        if let Some(i) = o.sel
-            && let Some(url) = o.items.get(i).cloned()
-        {
-            return pick_suggestion(app, i, url);
-        }
-        let target = std::mem::take(&mut o.query);
-        close(app);
-        app.navigate(&target);
-        return;
-    }
     o.sel = match (key, o.sel) {
         (Key::Down, None) => Some(0),
         (Key::Down, Some(i)) if i + 1 < n => Some(i + 1),
@@ -775,7 +879,9 @@ fn on_key(app: &mut App, key: Key) {
         (Key::Up, Some(i)) if i > 0 => Some(i - 1),
         _ => None,
     };
-    let shown = o.sel.and_then(|i| o.items.get(i)).unwrap_or(&o.query);
+    // The search row has an address of its own; the input shows the typed text.
+    let search = o.search && o.sel.is_some_and(|i| i + 1 == n);
+    let shown = o.sel.filter(|_| !search).and_then(|i| o.items.get(i)).unwrap_or(&o.query);
     let text = serde_json::to_string(shown).unwrap_or_else(|_| "null".into());
     // A row that switches tabs is announced as such (the list never takes
     // focus, so a screen reader hears only the address box): its tab's title.
@@ -786,13 +892,15 @@ fn on_key(app: &mut App, key: Key) {
     if let Some(view) = &o.view {
         let _ = view.evaluate_script(&format!("xbo.select({sel})"));
     }
-    let _ = app.win().ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab},{sel},{n})"));
+    let extra = serde_json::to_string(&Extra { complete: None, search }).unwrap_or_else(|_| "null".into());
+    let _ = app.win().ui.evaluate_script(&format!("xbSuggest.set(true,{text},{tab},{sel},{n},{extra})"));
 }
 
 pub fn on_command(app: &mut App, cmd: OverlayCmd) {
     match cmd {
         OverlayCmd::Suggest { x, w, text } => suggest(app, x, w, text),
         OverlayCmd::Key(key) => on_key(app, key),
+        OverlayCmd::Enter(shown) => on_enter(app, shown),
         OverlayCmd::SuggestClose => {
             if app.win().overlay.mode == Mode::Suggest {
                 close(app);
@@ -1024,6 +1132,10 @@ mod tests {
     fn parses_overlay_messages() {
         let p = OverlayCmd::parse;
         assert_eq!(p("suggest-key", Some("down")), Some(OverlayCmd::Key(Key::Down)));
+        assert_eq!(p("suggest-enter", Some("youtube.com")), Some(OverlayCmd::Enter("youtube.com".into())));
+        assert_eq!(p("suggest-enter", Some("")), Some(OverlayCmd::Enter(String::new())));
+        assert_eq!(p("suggest-enter", Some("a:b c")), Some(OverlayCmd::Enter("a:b c".into())));
+        assert_eq!(p("suggest-enter", Some(&"a".repeat(MAX_NAV_INPUT + 1))), None);
         assert_eq!(p("ov-open", Some("3:7")), Some(OverlayCmd::Open { serial: 3, i: 7 }));
         assert_eq!(p("ov-delete", Some("3:0")), Some(OverlayCmd::Delete { serial: 3, i: 0 }));
         assert_eq!(p("ov-filter", None), Some(OverlayCmd::Filter(String::new())));
@@ -1039,10 +1151,55 @@ mod tests {
             ("ov-delete-all", Some("")),
             ("ov-clear-data", Some("1")),
             ("suggest-close", Some("")),
+            ("suggest-enter", None),
+            // Enter carries the input's text now; the plain key is gone.
+            ("suggest-key", Some("enter")),
             ("ov-ready", Some("x")),
         ] {
             assert_eq!(p(n, a), None, "{n} {a:?}");
         }
+    }
+
+    #[test]
+    fn a_row_carries_its_icon_and_the_search_row_its_engine() {
+        let marked = row("https://a.example/", false);
+        let rows =
+            vec![Row { row: &marked, i: Some("data:image/png;base64,AAAA".into()) }, Row { row: &marked, i: None }];
+        let view = SuggestView { serial: 3, items: rows, search: Some(SearchRow { t: "a \"b\"", e: "google" }) };
+        assert_eq!(
+            serde_json::to_string(&view).unwrap(),
+            r#"{"serial":3,"items":[{"u":"https://a.example/","t":"","b":false,"i":"data:image/png;base64,AAAA"},{"u":"https://a.example/","t":"","b":false}],"search":{"t":"a \"b\"","e":"google"}}"#
+        );
+        let none = SuggestView { serial: 0, items: Vec::new(), search: None };
+        assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"serial":0,"items":[]}"#);
+    }
+
+    #[test]
+    fn the_strip_is_told_the_completion_with_the_text_it_is_for() {
+        let json = |e: &Extra| serde_json::to_string(e).unwrap();
+        assert_eq!(json(&Extra::default()), "{}");
+        assert_eq!(
+            json(&Extra { complete: Some(Completion { t: "yo", c: "utube.com" }), search: false }),
+            r#"{"complete":{"t":"yo","c":"utube.com"}}"#
+        );
+        assert_eq!(json(&Extra { complete: None, search: true }), r#"{"search":true}"#);
+        // Text with quotes and script stays inside its string.
+        let text = "y\"</script>";
+        let out = json(&Extra { complete: Some(Completion { t: text, c: "\u{2028}" }), search: false });
+        assert!(serde_json::from_str::<serde_json::Value>(&out).is_ok(), "{out}");
+    }
+
+    #[test]
+    fn the_search_row_is_for_text_the_address_bar_would_search_or_open() {
+        let google = crate::url::search_url("exa mple");
+        assert_eq!(search_address("exa mple"), Some(google));
+        assert_eq!(search_address("  exa mple  "), search_address("exa mple"));
+        assert_eq!(search_address("example.com"), Some(crate::url::search_url("example.com")));
+        for refused in ["", "   ", "javascript:alert(1)", "file:///c:/x", "C:\\Users"] {
+            assert_eq!(search_address(refused), None, "{refused:?}");
+        }
+        assert!(search_address(&"a".repeat(MAX_SEARCH_TEXT)).is_some());
+        assert_eq!(search_address(&"a".repeat(MAX_SEARCH_TEXT + 1)), None);
     }
 
     #[test]

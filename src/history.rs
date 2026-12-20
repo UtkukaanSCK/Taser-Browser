@@ -19,7 +19,8 @@
 //!   suggestions and the list show what this run recorded, and deletions
 //!   made meanwhile are applied to what the load brings (`merge`).
 //! - Suggestions rank every source (history now, bookmarks later) through
-//!   `rank`, by match kind, frequency and recency.
+//!   `rank`, by match kind, frequency and recency. The address bar's inline
+//!   completion is taken from the same ranked rows (`completion`).
 
 use crate::store;
 use serde::{Deserialize, Serialize};
@@ -251,6 +252,95 @@ pub fn rank(text: &str, sources: &[&dyn SuggestSource], now: u64, limit: usize) 
         }
     }
     out
+}
+
+// ------------------------------------------------------ inline completion
+
+/// Typed text longer than this (bytes) gets no inline completion.
+const COMPLETE_TYPED_MAX: usize = 256;
+/// A completion longer than this (characters) is not offered: the address
+/// box would show text the user never saw coming.
+const COMPLETE_REST_MAX: usize = 256;
+
+/// `s` split after a leading `http://` or `https://` (any case): the scheme,
+/// lowercase, and what follows.
+fn web_scheme(s: &str) -> Option<(&'static str, &str)> {
+    ["https://", "http://"].into_iter().find_map(|scheme| {
+        let head = s.get(..scheme.len())?;
+        head.eq_ignore_ascii_case(scheme).then(|| (scheme, &s[scheme.len()..]))
+    })
+}
+
+/// Whether two characters are one letter to a search (`search_fold`).
+fn same_letter(a: char, b: char) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(&b)
+    } else {
+        search_fold(a.encode_utf8(&mut [0; 4])) == search_fold(b.encode_utf8(&mut [0; 4]))
+    }
+}
+
+/// What follows `prefix` in `text`, the two compared letter by letter without
+/// regard to case; `None` if `text` does not start with it.
+fn strip_prefix_folded<'t>(text: &'t str, prefix: &str) -> Option<&'t str> {
+    let mut chars = text.chars();
+    for p in prefix.chars() {
+        if !same_letter(chars.next()?, p) {
+            return None;
+        }
+    }
+    Some(chars.as_str())
+}
+
+/// The text the address box completes `typed` with (what is shown selected
+/// after it), taken from the first of `addresses`, best first, whose
+/// address starts with `typed` once its scheme and a leading `www.` are left
+/// out (as the typed text may leave them out) and case is ignored.
+///
+/// - Only text that looks like the start of one address is completed: no
+///   space or control character, at most `COMPLETE_TYPED_MAX` bytes. Only
+///   `http` and `https` addresses without a user name count.
+/// - Typed text that is still in the host is completed to the end of the
+///   host (and port): `yo` gives `utube.com`, not a page of the site the
+///   user may not want. Once the typed text has a `/`, `?` or `#`, the rest
+///   of the address follows.
+/// - Typed text with a scheme only matches an address of that scheme;
+///   typed text with `www.` only one that has it.
+/// - The best match decides: when it has nothing left to add (the user typed
+///   all of it) there is no completion, not one from a worse match.
+///
+/// The text to show is `typed` (as typed, in the user's case) and this.
+pub fn completion<'a>(typed: &str, addresses: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    if typed.is_empty()
+        || typed.len() > COMPLETE_TYPED_MAX
+        || typed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    let (typed_scheme, typed_body) = web_scheme(typed).map_or((None, typed), |(s, b)| (Some(s), b));
+    if typed_body.is_empty() {
+        return None;
+    }
+    let in_host = !typed_body.contains(['/', '?', '#']);
+    let with_www = typed_body.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("www."));
+    for address in addresses {
+        let Some((scheme, body)) = web_scheme(address) else { continue };
+        if typed_scheme.is_some_and(|s| s != scheme) {
+            continue;
+        }
+        let www = body.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("www."));
+        let body = if www && !with_www { &body[4..] } else { body };
+        if body.split(['/', '?', '#']).next().is_some_and(|authority| authority.contains('@')) {
+            continue;
+        }
+        let Some(tail) = strip_prefix_folded(body, typed_body) else { continue };
+        let rest = if in_host { tail.split(['/', '?', '#']).next().unwrap_or("") } else { tail };
+        let fit = !rest.is_empty()
+            && rest.chars().count() <= COMPLETE_REST_MAX
+            && !rest.chars().any(|c| c.is_whitespace() || c.is_control());
+        return fit.then(|| rest.to_string());
+    }
+    None
 }
 
 /// A web address's host (with its port), `www.` dropped: what counts as
@@ -1882,5 +1972,102 @@ mod tests {
         assert_eq!((urls_of(&visits), skipped), (vec!["https://a.com/", "https://c.com/"], 0));
         assert!(!h.write_failed.load(Ordering::Relaxed));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ------------------------------------------------ inline completion
+
+    fn done(typed: &str, addresses: &[&str]) -> Option<String> {
+        completion(typed, addresses.iter().copied())
+    }
+
+    #[test]
+    fn a_completion_is_what_follows_the_typed_text_in_the_host() {
+        assert_eq!(done("yo", &["https://www.youtube.com/watch?v=1"]).as_deref(), Some("utube.com"));
+        assert_eq!(done("you", &["https://youtube.com/"]).as_deref(), Some("tube.com"));
+        // The host's end, a port with it, not the page.
+        assert_eq!(done("local", &["http://localhost:3000/app"]).as_deref(), Some("host:3000"));
+        assert_eq!(done("192.1", &["http://192.168.0.1/admin"]).as_deref(), Some("68.0.1"));
+        // Typed up to the host's end: nothing to add.
+        assert_eq!(done("youtube.com", &["https://youtube.com/watch"]), None);
+    }
+
+    #[test]
+    fn the_scheme_and_a_leading_www_are_left_out_of_the_comparison() {
+        for address in
+            ["https://example.com/", "http://example.com/", "HTTPS://example.com/", "https://www.example.com/"]
+        {
+            assert_eq!(done("exam", &[address]).as_deref(), Some("ple.com"), "{address}");
+        }
+        assert_eq!(done("exam", &["HTTP://WWW.Example.COM/"]).as_deref(), Some("ple.COM"));
+        // Typed www. only matches an address that has it.
+        assert_eq!(done("www.ex", &["https://www.example.com/"]).as_deref(), Some("ample.com"));
+        assert_eq!(done("www.ex", &["https://example.com/"]), None);
+        // A typed scheme only matches that scheme.
+        assert_eq!(done("https://ex", &["http://example.com/", "https://example.org/"]).as_deref(), Some("ample.org"));
+        assert_eq!(done("http://", &["http://example.com/"]), None);
+        assert_eq!(done("https://", &["https://example.com/"]), None);
+    }
+
+    #[test]
+    fn case_is_ignored_and_the_typed_case_is_the_users() {
+        assert_eq!(done("EXA", &["https://example.com/"]).as_deref(), Some("mple.com"));
+        assert_eq!(done("exa", &["https://EXAMPLE.com/"]).as_deref(), Some("MPLE.com"));
+        // The English and Turkish i are one letter, as in every search.
+        assert_eq!(done("istan", &["https://İstanbul.example/"]).as_deref(), Some("bul.example"));
+    }
+
+    #[test]
+    fn once_the_typed_text_has_a_slash_the_path_is_completed() {
+        let a = ["https://example.com/docs/guide?x=1"];
+        assert_eq!(done("example.com/d", &a).as_deref(), Some("ocs/guide?x=1"));
+        assert_eq!(done("example.com/docs/guide?", &a).as_deref(), Some("x=1"));
+        assert_eq!(done("example.com/x", &a), None);
+    }
+
+    #[test]
+    fn the_first_address_that_starts_with_the_text_decides() {
+        let a = ["https://other.com/", "https://example.com/", "https://examples.org/"];
+        assert_eq!(done("exa", &a).as_deref(), Some("mple.com"));
+        // The best match has nothing to add: no completion from a worse one.
+        assert_eq!(done("example.com", &["https://example.com/", "https://example.community/"]), None);
+        assert_eq!(done("exa", &[]), None);
+    }
+
+    #[test]
+    fn text_that_is_not_the_start_of_an_address_gets_no_completion() {
+        let a = ["https://example.com/", "https://example.com/a%20b"];
+        for typed in ["", " ", "exa mple", "exa ", " exa", "exa\tmple", "exa\nmple", "exa\u{7f}"] {
+            assert_eq!(done(typed, &a), None, "{typed:?}");
+        }
+        assert_eq!(done(&"e".repeat(COMPLETE_TYPED_MAX + 1), &a), None);
+        // Not a web address.
+        assert_eq!(done("abo", &["about:blank", "xb://ui/index.html"]), None);
+        assert_eq!(done("ftp", &["ftp://example.com/"]), None);
+    }
+
+    #[test]
+    fn an_address_with_a_user_name_is_never_completed() {
+        assert_eq!(done("user", &["https://user:secret@example.com/"]), None);
+        assert_eq!(done("exa", &["https://user@example.com/", "https://example.org/"]).as_deref(), Some("mple.org"));
+        // An @ after the host is part of the path.
+        assert_eq!(done("example.com/@", &["https://example.com/@me"]).as_deref(), Some("me"));
+    }
+
+    #[test]
+    fn a_completion_that_is_too_long_or_has_a_space_is_not_offered() {
+        let fits = format!("https://example.com/{}", "a".repeat(COMPLETE_REST_MAX));
+        assert_eq!(done("example.com/", &[&fits]).map(|r| r.len()), Some(COMPLETE_REST_MAX));
+        let long = format!("https://example.com/{}", "a".repeat(COMPLETE_REST_MAX + 1));
+        assert_eq!(done("example.com/", &[&long]), None);
+        assert_eq!(done("example.com/a", &["https://example.com/a b"]), None);
+        assert_eq!(done("example.com/a", &["https://example.com/a\u{7}"]), None);
+    }
+
+    #[test]
+    fn multibyte_text_is_cut_on_a_character() {
+        assert_eq!(done("bü", &["https://bücher.example/"]).as_deref(), Some("cher.example"));
+        assert_eq!(done("büc", &["https://bü"]), None);
+        assert_eq!(done("日本", &["https://日本語.example/"]).as_deref(), Some("語.example"));
+        assert_eq!(done("é", &["https://e.example/"]), None);
     }
 }
