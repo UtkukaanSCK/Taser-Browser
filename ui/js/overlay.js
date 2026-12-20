@@ -3,6 +3,8 @@
 // question before another application is started. Rust
 // decides what is shown and where (xbo.*); this page draws it and reports
 // picks and keys. Addresses and titles are untrusted: textContent only.
+// A suggestion row's icon is an <img> of a PNG data URL Rust checked, or a
+// glyph built here with createElementNS; nothing is put in as markup.
 (() => {
   const $ = (id) => document.getElementById(id);
   const send = (msg) => window.ipc.postMessage(msg);
@@ -62,6 +64,70 @@
     return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(xbT("meta.date-locale"), { dateStyle: "short", timeStyle: "short" });
   }
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  /** The only kind of image a suggestion row shows (Rust checks it too). */
+  const PNG_PREFIX = "data:image/png;base64,";
+  /** An icon is at most 16 KiB of PNG, which is under 22 K characters of base64. */
+  const MAX_ICON_CHARS = 24000;
+
+  /** A 16 px line glyph from fixed path data (nothing from the page). */
+  function glyph(...paths) {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("class", "mr-1 size-4 shrink-0 text-muted");
+    for (const d of paths) {
+      const path = document.createElementNS(SVG_NS, "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    return svg;
+  }
+
+  /** What a site without an icon of its own shows: a page with a folded corner. */
+  const pageGlyph = () => glyph("M4 1.5h5l3.5 3.5v9H4z", "M9 1.5V5h3.5");
+  /** The search row's magnifier. */
+  const searchGlyph = () => glyph("M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z", "M10.3 10.3l3.2 3.2");
+
+  /** The row's icon: the site's own (a PNG data URL from Rust), else the page glyph. */
+  function siteIcon(it) {
+    const src = str(it && it.i);
+    if (!src.startsWith(PNG_PREFIX) || src.length > MAX_ICON_CHARS) return pageGlyph();
+    const img = document.createElement("img");
+    img.className = "mr-1 size-4 shrink-0 object-contain";
+    img.alt = "";
+    img.setAttribute("aria-hidden", "true");
+    // An image that does not decode leaves the glyph, not a broken picture.
+    img.addEventListener("error", () => img.replaceWith(pageGlyph()));
+    img.src = src;
+    return img;
+  }
+
+  /** The search row's text, per engine (a key is always a literal; none is built from data). */
+  const SEARCH_TEXT = {
+    duckduckgo: (text) => xbT("suggest.search-duckduckgo", { text }),
+    google: (text) => xbT("suggest.search-google", { text }),
+    bing: (text) => xbT("suggest.search-bing", { text }),
+  };
+
+  function suggestRow(gen, i) {
+    const row = el("li", "flex h-[30px] items-center gap-2 px-3 hover:bg-hover data-[sel]:bg-hover data-[sel]:outline-2 data-[sel]:-outline-offset-2 data-[sel]:outline-accent");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", "false");
+    // The address input keeps focus: a pick is reported on press.
+    row.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      send(`ov-open:${gen}:${i}`);
+    });
+    return row;
+  }
+
   function suggest(data) {
     mode = "suggest";
     hideQuestion();
@@ -69,27 +135,29 @@
     suggestList.hidden = false;
     const gen = num(data && data.serial);
     const items = Array.isArray(data && data.items) ? data.items : [];
-    suggestList.replaceChildren(
-      ...items.map((it, i) => {
-        const row = el("li", "flex h-[30px] items-center gap-2 px-3 hover:bg-hover data-[sel]:bg-hover data-[sel]:outline-2 data-[sel]:-outline-offset-2 data-[sel]:outline-accent");
-        row.setAttribute("role", "option");
-        row.setAttribute("aria-selected", "false");
-        const url = str(it && it.u);
-        const title = str(it && it.t);
-        row.append(el("span", "min-w-0 shrink truncate", url));
-        if (title) row.append(el("span", "min-w-0 flex-1 truncate text-muted", "– " + title));
-        // An open tab: picking the row switches to it instead of loading.
-        if (it && it.s === true) row.append(el("span", "ml-auto shrink-0 text-accent-text", xbT("suggest.switch")));
-        if (window.xbBm) xbBm.mark(row, it);
-        // The address input keeps focus: a pick is reported on press.
-        row.addEventListener("mousedown", (e) => {
-          if (e.button !== 0) return;
-          e.preventDefault();
-          send(`ov-open:${gen}:${i}`);
-        });
-        return row;
-      }),
-    );
+    const rows = items.map((it, i) => {
+      const row = suggestRow(gen, i);
+      const url = str(it && it.u);
+      const title = str(it && it.t);
+      row.append(el("span", "min-w-0 shrink truncate", url));
+      if (title) row.append(el("span", "min-w-0 flex-1 truncate text-muted", "– " + title));
+      // An open tab: picking the row switches to it instead of loading.
+      if (it && it.s === true) row.append(el("span", "ml-auto shrink-0 text-accent-text", xbT("suggest.switch")));
+      if (window.xbBm) xbBm.mark(row, it);
+      row.prepend(siteIcon(it));
+      return row;
+    });
+    // The last row searches for the typed text with the chosen engine.
+    const search = data && data.search && typeof data.search === "object" ? data.search : null;
+    if (search) {
+      const row = suggestRow(gen, items.length);
+      row.setAttribute("data-search", "");
+      const text = str(search.t);
+      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text) : xbT("suggest.search-status", { text });
+      row.append(searchGlyph(), el("span", "min-w-0 flex-1 truncate", label));
+      rows.push(row);
+    }
+    suggestList.replaceChildren(...rows);
   }
 
   function select(i) {

@@ -11,7 +11,8 @@ The shortcuts table is in the [README](../README.md#keyboard-shortcuts).
 In the tab strip, with a tab focused: ←/→/Home/End move focus, Enter or Space
 selects it, Delete closes it, Shift+F10 or the Menu key opens its context menu.
 In the address bar's suggestion list: ↑/↓
-choose, Enter opens, Esc closes and restores what was typed. In the menu:
+choose, Enter opens, Esc takes back a completion shown in the box and then
+closes the list and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
 Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
@@ -216,10 +217,49 @@ title; addresses that start with the text, and pages visited often and
 recently, come first. Only visits the user started count as "often": typed or
 picked addresses and link clicks (as WebView2 reports them); a page's own
 script navigations only refresh "recently". ↑/↓ choose one (its address goes into the box), Enter
-opens it, Esc closes the list and restores what was typed. The list never
+opens it, Esc closes the list and restores what was typed (after taking back a
+completion, below). The list never
 takes focus from the address bar, and closes when focus or the window moves,
 the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
+
+**Completion.** As Chrome's address bar does, the box completes what is
+typed: with `yo` typed and youtube.com in the history it shows `youtube.com`
+with `utube.com` selected. Enter opens `youtube.com` (the box's text, completion
+included), typing on replaces the selection, → or End accepts it. Taser picks
+it: the first row of the list (open tabs come first) whose `http` or `https`
+address, without its scheme and a leading `www.`, starts with the typed text,
+ignoring case; the typed text keeps the case it was typed in. Typed text still
+in the host is completed to the end of the host and port, not to a page of it
+(`yo` gives `utube.com`, not a video); once it has a `/`, `?` or `#`, the rest
+of the address follows. Typed `https://` or `www.` only matches an address that
+has it. There is no completion for text with a space or a control character,
+for more than 256 bytes of it, for an address with a user name, for a rest
+longer than 256 characters, or when the first matching row has nothing to add
+(the whole host is typed). The strip applies it only while the box still
+holds exactly the text it was worked out for, has focus and has its caret at
+its end, so a late answer never overwrites typing. None comes after a
+deletion (Backspace, Delete, cut), an undo, text pasted or dropped in, or
+during an IME composition, and none until the next character typed. The first
+Esc takes the completion back and leaves the list open; the next one closes it
+and restores the typed text. ↑/↓ and a picked row work as before, and a
+private window completes from the same history and bookmarks as it lists.
+
+**Icons and the search row.** Every row starts with a 16 px icon: the site's own
+small icon when Taser keeps one (the icons of the new tab page, found by site
+as its tiles find them; a private window only reads them), else a page glyph
+(a line drawing). The icon is an `<img>` of a `data:image/png;base64,` URL that
+Rust checks before it is sent and the page checks again (anything else, or an
+image that does not decode, leaves the glyph); the overlay's content policy is
+unchanged. The last row, with a magnifier, searches for the typed text:
+"<text> – DuckDuckGo search" (or Google, or Bing: the engine in the settings;
+the text is cut to 200 characters for display, the search is for all of it up
+to 2 KiB). ↑/↓ onto it put the typed text back in the box, Enter or a click
+opens the engine's search, and a screen reader hears "Search for <text>" with
+its place. It is always the last row, so the list is open for any text the
+address bar accepts (not for `javascript:` and the like), even when nothing in
+history matches. Nothing is sent to the engine while typing: Taser fetches no
+search suggestions.
 
 Every search (these suggestions and the history and bookmarks lists)
 ignores case and treats "I", "İ", "ı" and "i" as one letter: "istanbul"
@@ -241,7 +281,7 @@ meanwhile, picking it loads that address in the current tab instead.
 The address box is a combobox (`aria-expanded` follows the list) and the list,
 a separate page, never takes focus, so a hidden status line says "N suggestions"
 when it opens and "<row>, 2 of 5" on each ↑/↓; a tab row says "Switch to tab:"
-and the tab's title in place of the address. Enter without a chosen row still loads what was typed. There
+and the tab's title in place of the address. Enter without a chosen row still loads what the box shows. There
 is no prefix or shortcut for it: Ctrl+L then typing searches the open tabs
 too.
 
