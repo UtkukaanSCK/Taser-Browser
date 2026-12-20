@@ -70,18 +70,18 @@ impl Tile {
 /// surface; the search box is a lighter (dark theme: raised) pill on it.
 ///
 /// A tile with an icon draws it 24 px on a 48 px disc in a neutral grey
-/// (`--tile`: #eceef1 light, #3c4043 dark). A pure white logo on the light
+/// (`--tile`: #e2e2e2 light, #3b3b3b dark). A pure white logo on the light
 /// theme has little contrast; that is accepted. The letter tiles keep their
 /// own colours. The headings of the lists are `h2`s: the sites' is visually
 /// hidden (`.sr`, it names the list for a screen reader), the bookmarks' is
 /// a small caption, so the second row is told from the first.
-const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --surface: #ffffff; \
-  --ink: #1b1f24; --muted: #575f69; --line: #d6d9de; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; \
-  --tile: #eceef1; --edge: transparent; \
-  --lift: 0 1px 2px rgb(24 32 44 / 0.10), 0 2px 10px rgb(24 32 44 / 0.10); } \
-  @media (prefers-color-scheme: dark) { :root { --page: #212428; --surface: #2a2d32; \
-  --ink: #e8eaed; --muted: #a4abb4; --line: #3a3e45; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; \
-  --tile: #3c4043; --edge: #3a3e45; --lift: 0 1px 2px rgb(0 0 0 / 0.30), 0 2px 10px rgb(0 0 0 / 0.30); } } \
+const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --surface: #ffffff; \
+  --ink: #000000; --muted: #474747; --line: rgb(0 0 0 / 0.08); --hover: rgb(0 0 0 / 0.05); --accent: #1b1b1b; \
+  --tile: #e2e2e2; --edge: transparent; \
+  --lift: 0 2px 4px rgb(0 0 0 / 0.05), 0 4px 8px rgb(0 0 0 / 0.10); } \
+  @media (prefers-color-scheme: dark) { :root { --page: #262626; --surface: #303030; \
+  --ink: #ffffff; --muted: #9e9e9e; --line: rgb(255 255 255 / 0.1); --hover: rgb(255 255 255 / 0.05); --accent: #f1f1f1; \
+  --tile: #3b3b3b; --edge: rgb(255 255 255 / 0.1); --lift: 0 2px 4px rgb(0 0 0 / 0.25), 0 4px 8px rgb(0 0 0 / 0.40); } } \
   html, body { margin: 0; min-height: 100%; } \
   body { background: var(--page); color: var(--ink); \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \
@@ -94,7 +94,7 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --surface:
   input { box-sizing: border-box; display: block; width: 100%; height: 46px; font: inherit; font-size: 16px; \
   color: inherit; background: var(--surface); border: 1px solid var(--edge); border-radius: 999px; \
   padding-block: 0; padding-inline: 48px 20px; outline: none; box-shadow: var(--lift); \
-  transition: border-color 100ms, box-shadow 100ms; } \
+  transition: border-color 125ms, box-shadow 125ms; } \
   input::placeholder { color: var(--muted); } \
   input:focus-visible { border-color: var(--accent); \
   box-shadow: var(--lift), 0 0 0 3px color-mix(in oklab, var(--accent) 24%, transparent); } \
@@ -112,7 +112,7 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --surface:
   li { width: 112px; } \
   .tile { box-sizing: border-box; width: 100%; display: flex; flex-direction: column; align-items: center; \
   gap: 8px; padding: 16px 8px 10px; border-radius: 12px; color: inherit; text-decoration: none; \
-  transition: background-color 100ms; } \
+  transition: background-color 125ms; } \
   .tile:hover { background: var(--hover); } \
   .tile:focus-visible { background: var(--hover); outline: 2px solid var(--accent); outline-offset: -2px; } \
   .icon { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; color: #fff; \

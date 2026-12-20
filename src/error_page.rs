@@ -97,10 +97,10 @@ const MAX_SHOWN_URL: usize = 1000;
 
 /// The page's look: the colors and type of `ui/input.css`, light and dark,
 /// on the toolbar's color like the new tab page.
-const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #e9ebee; --ink: #1b1f24; \
-  --muted: #575f69; --edge: #868d97; --hover: rgb(24 32 44 / 0.07); --accent: #3d4a5c; --on-accent: #ffffff; } \
-  @media (prefers-color-scheme: dark) { :root { --page: #212428; --field: #191b1f; --ink: #e8eaed; \
-  --muted: #a4abb4; --edge: #7c838d; --hover: rgb(255 255 255 / 0.08); --accent: #a7b6c8; --on-accent: #16191d; } } \
+const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --field: #e2e2e2; --ink: #000000; \
+  --muted: #474747; --edge: #777777; --hover: rgb(0 0 0 / 0.05); --accent: #1b1b1b; --accent-hover: #303030; --on-accent: #ffffff; } \
+  @media (prefers-color-scheme: dark) { :root { --page: #262626; --field: #1b1b1b; --ink: #ffffff; \
+  --muted: #9e9e9e; --edge: #777777; --hover: rgb(255 255 255 / 0.05); --accent: #f1f1f1; --accent-hover: #e2e2e2; --on-accent: #111111; } } \
   html, body { height: 100%; margin: 0; } \
   body { background: var(--page); color: var(--ink); display: flex; justify-content: center; \
   font: 14px/1.5 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; } \
@@ -108,14 +108,14 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f6f7f8; --field: #
   h1 { font-size: 24px; font-weight: 600; line-height: 1.3; margin: 0 0 10px; } \
   p { margin: 0 0 18px; color: var(--muted); } \
   #xb-error-url { color: var(--ink); overflow-wrap: anywhere; padding: 8px 12px; background: var(--field); \
-  border-radius: 8px; user-select: text; } \
-  button { font: inherit; font-weight: 500; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 8px; \
+  border-radius: 10px; user-select: text; } \
+  button { font: inherit; font-weight: 500; color: var(--on-accent); background: var(--accent); border: 0; border-radius: 10px; \
   height: 32px; padding: 0 16px; cursor: pointer; } \
-  button:hover { filter: brightness(1.08); } \
+  button:hover { background: var(--accent-hover); } \
   button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } \
   .xb-buttons { display: flex; flex-wrap: wrap; gap: 8px; } \
   button.xb-alt { color: var(--ink); background: transparent; border: 1px solid var(--edge); } \
-  button.xb-alt:hover { filter: none; background: var(--hover); }";
+  button.xb-alt:hover { background: var(--hover); }";
 
 /// The script that turns the empty error document into this page, or
 /// `None` when there is nothing to explain (`kind`). `url` is the failed

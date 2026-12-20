@@ -20,65 +20,78 @@
 
 @theme {
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  /* Graphite: plain grey surfaces with a faint cool bias, and a slate-grey
-     accent, so the frame stays quiet next to any page. Every pair below
-     that carries text meets WCAG AA (4.5:1); edges, the accent as a focus
-     ring and the danger mark meet 3:1, in both themes. */
-  --color-accent: #3d4a5c;
-  /* A primary button or a switch under the pointer: one step lighter. */
-  --color-accent-hover: #4d5c71;
-  /* The accent used as text or a glyph. Same as the accent in light mode;
-     lighter in dark mode, where the fill shade is too dim to read as text. */
-  --color-accent-text: #3d4a5c;
+  /* Astryx Neutral (github.com/meta/astryx, MIT, theme-neutral): grayscale
+     surfaces, a near-black accent (near-white in dark mode) and Neutral's
+     status red, so the frame stays quiet next to any page. Values are
+     Neutral's palette stops (n0 black … n100 white). Text and muted text
+     meet WCAG AA (4.5:1) on every surface below, hover tint included; danger
+     text, which only appears on panels (surface), meets it there; edges, the
+     accent as a focus ring and the danger mark meet 3:1, in both themes. In
+     the dark theme surface and toolbar are one colour: a panel or a focused
+     field is told from the toolbar by its border. */
+  --color-accent: #1b1b1b;
+  /* A primary button or a switch under the pointer: one step off. */
+  --color-accent-hover: #303030;
+  /* The accent used as text or a glyph. */
+  --color-accent-text: #1b1b1b;
   /* Text and glyphs drawn on an accent or danger fill. */
   --color-on-accent: #ffffff;
   /* Neutral surfaces (light). Dark values are swapped in below. Three
      steps of depth: the frame behind the tabs (also the window's own
      background, app.rs background()), the toolbar and the active tab on it,
      and the address field set into the toolbar. Surface is for panels and
-     the focused field. Hover is see-through, so one value works on all. */
-  --color-frame: #dfe2e6;
-  --color-toolbar: #f6f7f8;
-  --color-field: #e9ebee;
-  --color-field-hover: #e1e4e8;
+     the focused field; recess is a box set into a panel (settings groups).
+     Hover is see-through, so one value works on all. */
+  --color-frame: #e2e2e2;
+  --color-toolbar: #f1f1f1;
+  --color-field: #e2e2e2;
+  --color-field-hover: #d4d4d4;
   --color-surface: #ffffff;
-  --color-hover: rgb(24 32 44 / 0.07);
+  --color-recess: #f1f1f1;
+  --color-hover: rgb(0 0 0 / 0.05);
   /* Line divides; edge outlines a control (the rule at the end of this
-     file), strong enough to find the control by. */
-  --color-line: #d6d9de;
-  --color-edge: #868d97;
-  --color-ink: #1b1f24;
-  --color-muted: #575f69;
-  --color-danger: #c42b1c;
-  --color-danger-hover: #a92214;
+     file), strong enough to find the control by. Neutral's own control
+     border (n85) is under 3:1, so the edge is a darker stop (n50). */
+  --color-line: rgb(0 0 0 / 0.08);
+  --color-edge: #777777;
+  --color-ink: #000000;
+  --color-muted: #474747;
+  --color-danger: #c9303a;
+  --color-danger-hover: #af1320;
   --color-on-danger: #ffffff;
   /* The fullscreen notice: a dark band over the page in either theme. */
-  --color-notice: #1b1f24;
+  --color-notice: #1b1b1b;
   --color-on-notice: #ffffff;
+  /* Neutral's radius scale: inner (a control inside a control), element
+     (buttons, fields, tabs) and container (boxes of rows). */
+  --radius-md: 0.375rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.75rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-frame: #141619;
-    --color-toolbar: #212428;
-    --color-field: #191b1f;
-    --color-field-hover: #15171a;
-    --color-surface: #2a2d32;
-    --color-hover: rgb(255 255 255 / 0.08);
-    --color-line: #3a3e45;
-    --color-edge: #7c838d;
-    --color-ink: #e8eaed;
-    --color-muted: #a4abb4;
+    --color-frame: #111111;
+    --color-toolbar: #262626;
+    --color-field: #1b1b1b;
+    --color-field-hover: #111111;
+    --color-surface: #262626;
+    --color-recess: #1b1b1b;
+    --color-hover: rgb(255 255 255 / 0.05);
+    --color-line: rgb(255 255 255 / 0.1);
+    --color-edge: #777777;
+    --color-ink: #ffffff;
+    --color-muted: #9e9e9e;
     /* On dark surfaces the accent and danger fills are light, so what is
        drawn on them turns dark. */
-    --color-accent: #a7b6c8;
-    --color-accent-hover: #bac7d5;
-    --color-accent-text: #b9c5d3;
-    --color-on-accent: #16191d;
-    --color-danger: #ff7b72;
-    --color-danger-hover: #ff958e;
-    --color-on-danger: #1f0d0b;
-    --color-notice: #141619;
+    --color-accent: #f1f1f1;
+    --color-accent-hover: #e2e2e2;
+    --color-accent-text: #f1f1f1;
+    --color-on-accent: #111111;
+    --color-danger: #ff705d;
+    --color-danger-hover: #ff9890;
+    --color-on-danger: #111111;
+    --color-notice: #111111;
   }
 }
 
@@ -111,11 +124,11 @@
 @layer components {
   /* Toolbar icon button. */
   .nav {
-    @apply flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-100 hover:bg-hover disabled:opacity-35 disabled:hover:bg-transparent;
+    @apply flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-125 hover:bg-hover disabled:opacity-35 disabled:hover:bg-transparent;
   }
   /* Window caption button (full tab bar height, Windows' width). */
   .win {
-    @apply flex h-full w-[46px] items-center justify-center transition-colors duration-100 hover:bg-hover;
+    @apply flex h-full w-[46px] items-center justify-center transition-colors duration-125 hover:bg-hover;
   }
   /* Main menu row and its zoom buttons (overlay.html, menu.js), and the rows
      of the extensions list. The tint alone is under 1.3:1, so keyboard focus
@@ -127,11 +140,11 @@
     @apply ml-auto font-sans text-[12px] text-muted;
   }
   .zbtn {
-    @apply flex h-7 min-w-7 items-center justify-center rounded-md border border-edge px-1.5 outline-none hover:bg-hover focus:border-accent;
+    @apply flex h-7 min-w-7 items-center justify-center rounded-lg border border-edge px-1.5 outline-none hover:bg-hover focus:border-accent;
   }
   /* Tab list scroll arrows, shown only while the tabs overflow. */
   .arrow {
-    @apply hidden h-7 w-5 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-100 group-data-[overflow]/tabs:flex hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent;
+    @apply hidden h-7 w-5 shrink-0 items-center justify-center rounded-md text-muted transition-colors duration-125 group-data-[overflow]/tabs:flex hover:bg-hover hover:text-ink disabled:opacity-35 disabled:hover:bg-transparent;
   }
 
   /* Overlay buttons: one height (28px, which the panel sizes in Rust count
@@ -139,7 +152,7 @@
      for; secondary is every other action; danger is the last step of a
      deletion (its first step stays secondary). Off is 40% and still. */
   .btn {
-    @apply inline-flex h-7 shrink-0 items-center justify-center rounded-md border px-3 font-medium whitespace-nowrap transition-colors duration-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 aria-disabled:opacity-40 motion-reduce:transition-none;
+    @apply inline-flex h-7 shrink-0 items-center justify-center rounded-lg border px-3 font-medium whitespace-nowrap transition-colors duration-125 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40 aria-disabled:opacity-40 motion-reduce:transition-none;
   }
   .btn-primary {
     @apply border-accent bg-accent text-on-accent hover:border-accent-hover hover:bg-accent-hover disabled:hover:border-accent disabled:hover:bg-accent aria-disabled:hover:border-accent aria-disabled:hover:bg-accent;
@@ -155,11 +168,11 @@
      which keeps its word readable on the tinted row. No outline-none here
      or on .btn: in Tailwind v4 it would also blank the focus-visible ring. */
   .row-btn {
-    @apply flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md px-1.5 text-muted transition-colors duration-100 hover:text-danger focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent data-[armed]:bg-danger data-[armed]:font-medium data-[armed]:text-on-danger data-[armed]:hover:bg-danger-hover data-[armed]:hover:text-on-danger motion-reduce:transition-none;
+    @apply flex h-7 min-w-7 shrink-0 items-center justify-center rounded-md px-1.5 text-muted transition-colors duration-125 hover:text-danger focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent data-[armed]:bg-danger data-[armed]:font-medium data-[armed]:text-on-danger data-[armed]:hover:bg-danger-hover data-[armed]:hover:text-on-danger motion-reduce:transition-none;
   }
   /* A text field in a panel. */
   .field {
-    @apply h-7 min-w-0 rounded-md border border-edge bg-surface px-2 outline-none select-text placeholder:text-muted focus:border-accent;
+    @apply h-7 min-w-0 rounded-lg border border-edge bg-surface px-2 outline-none select-text placeholder:text-muted focus:border-accent;
   }
   /* Panel header: the title on a 48px band. */
   .panel-head {
@@ -182,8 +195,8 @@
     background: var(--color-surface);
     outline: none;
     transition:
-      background-color 120ms,
-      border-color 120ms;
+      background-color 125ms,
+      border-color 125ms;
   }
   .switch::before {
     content: "";
@@ -195,8 +208,8 @@
     border-radius: 9999px;
     background: var(--color-muted);
     transition:
-      transform 120ms,
-      background-color 120ms;
+      transform 125ms,
+      background-color 125ms;
   }
   .switch:hover:not(:disabled) {
     background: var(--color-field);
@@ -233,7 +246,7 @@
     border-radius: 9999px;
     background: var(--color-surface);
     outline: none;
-    transition: border-width 100ms;
+    transition: border-width 125ms;
   }
   .radio:checked {
     border: 5px solid var(--color-accent);
@@ -328,7 +341,7 @@
     @apply block px-1 pb-2 font-semibold;
   }
   .set-card {
-    @apply flex flex-col overflow-hidden rounded-lg border border-line bg-toolbar;
+    @apply flex flex-col overflow-hidden rounded-xl border border-line bg-recess;
   }
   .set-card > * + * {
     @apply border-t border-line;
@@ -338,7 +351,7 @@
   }
   /* A radio row is one label: the whole row picks. */
   label.set-row {
-    @apply transition-colors duration-100 hover:bg-hover motion-reduce:transition-none;
+    @apply transition-colors duration-125 hover:bg-hover motion-reduce:transition-none;
   }
   .set-text > label {
     @apply leading-snug;
@@ -364,12 +377,12 @@
     /* Clips what is too wide for a narrow tab (as overflow: hidden did), but
        lets the close button's hit area reach 4px above and below the body. */
     clip-path: inset(-4px 0);
-    border-radius: 8px;
+    border-radius: 10px;
     padding-inline: 10px 6px;
     color: var(--color-muted);
     transition:
-      background-color 100ms,
-      color 100ms;
+      background-color 125ms,
+      color 125ms;
   }
   .tab[aria-selected="false"]:hover .tab-body {
     background: color-mix(in oklab, var(--color-toolbar) 60%, transparent);
@@ -378,7 +391,7 @@
   .tab[aria-selected="true"] .tab-body {
     bottom: 0;
     padding-bottom: 4px;
-    border-radius: 8px 8px 0 0;
+    border-radius: 10px 10px 0 0;
     background: var(--color-toolbar);
     color: var(--color-ink);
     /* A 2px accent bar along the top: the selected tab is told by more than
