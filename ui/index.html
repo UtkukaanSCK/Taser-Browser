@@ -82,7 +82,7 @@
     <!-- The address field takes all the width the buttons leave (down to
          min-w-25 in the narrowest window). Filled, borderless at rest; on
          focus it turns to the surface color with an accent ring. -->
-    <div id="address-box" class="mx-1.5 flex h-[30px] min-w-25 flex-1 items-center rounded-lg border border-transparent bg-field px-2.5 transition-[background-color,border-color,box-shadow] duration-100 hover:bg-field-hover focus-within:border-accent focus-within:bg-surface focus-within:ring-3 focus-within:ring-accent/20 data-[blocked]:border-danger">
+    <div id="address-box" class="mx-1.5 flex h-[30px] min-w-25 flex-1 items-center rounded-lg border border-transparent bg-field px-2.5 transition-[background-color,border-color,box-shadow] duration-125 hover:bg-field-hover focus-within:border-accent focus-within:bg-surface focus-within:ring-3 focus-within:ring-accent/20 data-[blocked]:border-danger">
       <!-- Connection state of the shown page (security.js): a lock, "not secure",
            a certificate error, or a crashed page with its reload button. Its
            meaning is the status text after it, unseen but read out whenever it
@@ -149,7 +149,7 @@
       <span aria-hidden="true" class="absolute right-1 top-1 hidden size-2.5 rounded-full border-2 border-toolbar bg-accent group-data-[update]:block"></span>
     </button>
 
-    <div id="loadbar" class="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-accent opacity-0 transition-opacity duration-100 data-[on]:opacity-100"></div>
+    <div id="loadbar" class="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-accent opacity-0 transition-opacity duration-125 data-[on]:opacity-100"></div>
   </div>
 </div>
 

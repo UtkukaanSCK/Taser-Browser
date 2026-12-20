@@ -21,17 +21,17 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 ICON = "#2F62E9"
 THEMES = {
     "light": {
-        "bg0": "#fbfbfc", "bg1": "#e6e8eb", "ink": "#1b1f24", "muted": "#575f69",
-        "faint": "#959ba4", "line": "#d6d9de", "strip": "#dfe2e6", "surface": "#f6f7f8",
-        "hover": "#e1e4e8", "accent": "#3d4a5c", "accent2": "#8794a6", "glow": "#3d4a5c",
-        "glow_op": "0.10", "dot": "#d3d7dc", "chip": "#eef0f2", "chip_ink": "#2c3644",
+        "bg0": "#ffffff", "bg1": "#e2e2e2", "ink": "#000000", "muted": "#474747",
+        "faint": "#919191", "line": "#d4d4d4", "strip": "#e2e2e2", "surface": "#f1f1f1",
+        "hover": "#e2e2e2", "accent": "#1b1b1b", "accent2": "#777777", "glow": "#1b1b1b",
+        "glow_op": "0.10", "dot": "#d4d4d4", "chip": "#f1f1f1", "chip_ink": "#262626",
         "ok": "#15803d", "shadow": "0.10",
     },
     "dark": {
-        "bg0": "#0f1113", "bg1": "#1a1d21", "ink": "#e8eaed", "muted": "#a4abb4",
-        "faint": "#6f7680", "line": "#3a3e45", "strip": "#141619", "surface": "#212428",
-        "hover": "#2c3035", "accent": "#a7b6c8", "accent2": "#cdd6e1", "glow": "#a7b6c8",
-        "glow_op": "0.18", "dot": "#262a2f", "chip": "#1f2326", "chip_ink": "#d5dde7",
+        "bg0": "#000000", "bg1": "#1b1b1b", "ink": "#ffffff", "muted": "#9e9e9e",
+        "faint": "#6a6a6a", "line": "#3b3b3b", "strip": "#111111", "surface": "#262626",
+        "hover": "#303030", "accent": "#f1f1f1", "accent2": "#9e9e9e", "glow": "#f1f1f1",
+        "glow_op": "0.18", "dot": "#303030", "chip": "#1b1b1b", "chip_ink": "#e2e2e2",
         "ok": "#4ade80", "shadow": "0.45",
     },
 }

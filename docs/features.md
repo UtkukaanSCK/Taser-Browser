@@ -540,8 +540,8 @@ label not on the list can still merge two owners. The tab itself stays
 `about:blank`, with the address bar empty and focused; the page is written
 into it only when it is the app's own empty blank document, so a site's
 blank page never gets it. Each shortcut shows the site's own small icon
-(24 px on a 48 px disc, a light grey, #eceef1, or in the dark theme a dark
-grey, #3c4043) when Taser has seen one for the site or its registrable
+(24 px on a 48 px disc, a light grey, #e2e2e2, or in the dark theme a dark
+grey, #3b3b3b) when Taser has seen one for the site or its registrable
 domain, and a coloured letter on a disc when it has not or the image does
 not load. The icons are the ones WebView2 already gave tabs Taser showed,
 the PNG the tab strip draws too, kept by site in `site-icons.json` (see
@@ -564,7 +564,7 @@ is a web address, not a search) or, with none, to the new tab page. "On
 startup: Open the home page" starts with it instead of the last session.
 
 A new tab is shown before its page is written in. Until then its webview shows
-the page's own background (#f6f7f8 light, #212428 dark), not WebView2's white,
+the page's own background (#f1f1f1 light, #262626 dark), not WebView2's white,
 so a new tab does not flash white in the dark theme. This is for a tab opened
 as a new tab page (Ctrl+T, the strip's +, a new window's first tab, a blank
 tab of the last session when it is first shown). Once the page is in, the tab
@@ -593,6 +593,17 @@ The strip and the overlay are built with a chosen theme, and each tab gets it
 before its first page loads, so nothing flashes in the other theme at start.
 A profile that already has the scheme is not written again. `settings.json`
 stores it as system, light or dark.
+
+Both themes use the Neutral theme of the Astryx design system
+([meta/astryx](https://github.com/meta/astryx), MIT): grayscale surfaces, a
+near-black accent (near-white in the dark theme), Neutral's status red, its
+corner radii (6 px inside a control, 10 px for buttons, fields and tabs,
+12 px for boxes of rows) and its 125 ms transitions. The strip, the overlay,
+the new tab page, the error page and Setup share these values (`ui/input.css`
+and the pages' own styles). One value differs: Neutral's control border is
+under 3:1 against its surfaces, so control edges use a darker grey. Text
+meets 4.5:1 and control edges and the focus ring 3:1 in both themes. The
+font stays Segoe UI: Neutral's Figtree would have to ship inside Taser.
 
 "Updates" shows the running version and "Check for new versions once a
 day" (on by default, `updates` in `settings.json`). While it is on, Taser
