@@ -7,6 +7,17 @@ version's section into its GitHub release.
 
 ### Added
 
+- The address bar completes what you type, as Chrome's does: with `yo` typed
+  and youtube.com in your history, the box shows `youtube.com` with
+  `utube.com` selected; Enter opens it, typing on replaces the selection. It
+  completes only to the end of the host while you are still typing the
+  host, never past a `?` or `#` in an address, never after Backspace or
+  Delete, a paste or an IME composition; Enter opens the address the
+  completion came from (an `http`-only host or one with a `www.` opens as it
+  is in your history); and Esc takes it back before it closes the list. The suggestions now show each
+  site's own small icon (or a page glyph) at 16 px, and the last row, with a
+  magnifier, searches for the typed text on the engine you chose in the
+  settings. Nothing is sent to the engine while you type.
 - `taser.log` now notes when WebView2's GPU process exits, with the reason
   and the exit code WebView2 gives (also in hex), in one line, not one per
   tab; exits within 2 s of a logged one share its line, so one line can

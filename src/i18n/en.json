@@ -91,6 +91,10 @@
   "suggest.switch": "Switch to tab",
   "suggest.switch-status": "Switch to tab: {tab}",
   "suggest.bookmarked": "Bookmark",
+  "suggest.search-duckduckgo": "{text} – DuckDuckGo search",
+  "suggest.search-google": "{text} – Google search",
+  "suggest.search-bing": "{text} – Bing search",
+  "suggest.search-status": "Search for {text}",
 
   "browsing-data.clear": "Clear browsing data",
   "browsing-data.confirm": "Delete history, cookies and site data, and the cache? You will be signed out of sites.",
