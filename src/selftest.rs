@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1054;
+const EXPECTED_CHECKS: u32 = 1057;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 518;
@@ -92,7 +92,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
-    Suite { name: "tab-hit", first: 516, last: 518, needs_overlay: false, checks: 8 },
+    Suite { name: "tab-hit", first: 516, last: 518, needs_overlay: false, checks: 11 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -842,8 +842,8 @@ const DELAYS: &[u64] = &[
     300, // 513 click in the private window (gate: the page loaded)
     300, // 514 check the private popup (gate: popup there, message in)
     300, // 515 close the private window; two tabs for the finale (gate: the answers are in)
-    300, // 516 check the top row is the resize handle in a restored window and the close button's size; maximize (gate: restored, the strip drawn)
-    300, // 517 check the top and bottom rows of the tab bar belong to the tab and its close button; restore; two tabs (gate: maximized, the strip drawn)
+    300, // 516 check the top rows are the resize handle in a restored window and the close button's size; two tabs; maximize (gate: restored, the strip drawn)
+    300, // 517 check the top and bottom rows of the tab bar belong to the tab and its close button, and what the button's hit area leaves out; restore (gate: maximized, two tabs drawn)
     900, // 518 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
@@ -15407,7 +15407,13 @@ fn popups_step(app: &mut App, n: u32) {
 /// `handle_close` (that point, and the one straight above the close button's
 /// glyph, are in `#resizer`), `close_top`, `close_y3` and `close_bottom` (the
 /// points above the glyph at y = 0 and y = 3, and in the tab bar's last row,
-/// are the close button's), `close_size` and `glyph`.
+/// are the close button's), `close_size` and `glyph`. And what the close
+/// button's hit area must leave alone, for the first of two tabs: `handle_y2`
+/// (y = 2 above the selected tab's glyph and at its middle is in `#resizer`),
+/// `left_of_close` (3 px left of the first tab's button at y = 18 is in that
+/// tab, not the button) and `next_column` (the first pixel column of the tab
+/// to its right, at y = 3 (0 where the handles are hidden), 18 and the bar's
+/// last row, is in that tab).
 fn tab_hit_js() -> String {
     "(() => { const at = (x, y) => document.elementFromPoint(x, y); \
      const tabs = [...document.querySelectorAll('#tablist [role=tab]')]; \
@@ -15418,12 +15424,19 @@ fn tab_hit_js() -> String {
      const gx = g ? g.left + g.width / 2 : -1, last = document.getElementById('tabbar').getBoundingClientRect().height - 1; \
      const mid = (t) => { const r = t.getBoundingClientRect(); return r.left + r.width / 2; }; \
      const own = (t, e) => !!e && t.contains(e); \
+     const hidden = document.getElementById('resizer').hidden; \
+     const first = tabs[0], next = tabs[1], fc = first && first.querySelector('.close'); \
+     const fb = fc && fc.getBoundingClientRect(), nl = next ? next.getBoundingClientRect().left : -1; \
+     const inR = (e) => !!e && !!e.closest('#resizer'); \
      return [`sel=${!!close}`, `res_hidden=${document.getElementById('resizer').hidden}`, `tabs=${tabs.length}`, \
      `above=${tabs.filter((t) => own(t, at(mid(t), 0))).length}`, \
      `handle_mid=${!!sel && !!at(mid(sel), 0) && !!at(mid(sel), 0).closest('#resizer')}`, \
      `handle_close=${!!close && !!at(gx, 0) && !!at(gx, 0).closest('#resizer')}`, \
      `close_top=${!!close && own(close, at(gx, 0))}`, `close_y3=${!!close && own(close, at(gx, 3))}`, \
      `close_bottom=${!!close && own(close, at(gx, last))}`, \
+     `handle_y2=${!!close && inR(at(gx, 2)) && inR(at(mid(sel), 2))}`, \
+     `left_of_close=${!!fc && own(first, at(fb.left - 3, 18)) && !own(fc, at(fb.left - 3, 18))}`, \
+     `next_column=${!!next && [hidden ? 0 : 3, 18, last].every((y) => own(next, at(nl, y)))}`, \
      `close_size=${c ? c.width + 'x' + c.height : 'none'}`, `glyph=${g ? g.width + 'x' + g.height : 'none'}`].join(';'); })()"
         .to_string()
 }
@@ -15441,7 +15454,7 @@ fn tab_hit_gate(n: u32) -> Option<Gate> {
             .and(in_ui(tab_hit_js, |r| tab_hit_drawn(r, false))),
         // The window (step 516) is maximized, the resize handles are gone.
         517 => Gate::app(|app| app.win().window.is_maximized() && laid_out_now(app) && answered())
-            .and(in_ui(tab_hit_js, |r| tab_hit_drawn(r, true))),
+            .and(in_ui(tab_hit_js, |r| tab_hit_drawn(r, true) && num(r, "tabs") >= 2.0)),
         // Restored again, with the two tabs the finale closes.
         FINAL_STEP => Gate::app(|app| {
             !app.win().window.is_maximized() && app.win().tabs.len() >= 2 && laid_out_now(app) && answered()
@@ -15460,6 +15473,7 @@ fn tab_hit_step(app: &mut App, n: u32) {
                     field(&r, "handle_mid") == "true" && field(&r, "handle_close") == "true",
                     &r,
                 );
+                check("restored-window-rows-0-to-2-are-the-resize-handle", field(&r, "handle_y2") == "true", &r);
                 check("restored-window-row-below-the-handle-is-the-close-button", field(&r, "close_y3") == "true", &r);
                 check(
                     "close-button-is-24px-with-a-14px-glyph",
@@ -15467,6 +15481,11 @@ fn tab_hit_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
+            // Two tabs, for the neighbour in the next step (a suite run alone
+            // has one) and for the finale.
+            if app.win().tabs.len() < 2 {
+                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            }
             app.win().window.set_maximized(true);
         }
         517 => {
@@ -15486,12 +15505,14 @@ fn tab_hit_step(app: &mut App, n: u32) {
                     field(&r, "close_bottom") == "true",
                     &r,
                 );
+                check("close-button-hit-area-stops-3px-left-of-the-button", field(&r, "left_of_close") == "true", &r);
+                check(
+                    "close-button-hit-area-leaves-the-next-tabs-first-column-to-that-tab",
+                    field(&r, "next_column") == "true",
+                    &r,
+                );
             });
             app.win().window.set_maximized(false);
-            // Two tabs for the finale (a suite run alone has one).
-            if app.win().tabs.len() < 2 {
-                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
-            }
         }
         _ => {}
     }
