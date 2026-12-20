@@ -863,7 +863,7 @@ const DELAYS: &[u64] = &[
     600, // 533 check Enter opened the box's text, not the chosen row; seed an http-only site; type its first letters (gate: example.org loaded)
     300, // 534 check the completion; Enter (gate: the list is drawn)
     300, // 535 check Enter opened the site's own address; two tabs for the finale (gate: the site loaded)
-    900, // 536 close one tab; last tab close quits
+    900, // 536 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -15638,6 +15638,10 @@ fn address_bar_gate(n: u32) -> Option<Gate> {
             .and(in_overlay(|| SUGGEST_FIRST_JS.to_string(), |r| field(r, "first").starts_with(HTTP_ONLY_SITE))),
         // The site has loaded, over http.
         535 => Gate::app(|app| loaded(app, HTTP_ONLY_SITE) && overlay_closed(app) && answered()),
+        // Restored, with the two tabs the finale closes.
+        FINAL_STEP => Gate::app(|app| {
+            !app.win().window.is_maximized() && app.win().tabs.len() >= 2 && laid_out_now(app) && answered()
+        }),
         _ => return None,
     })
 }

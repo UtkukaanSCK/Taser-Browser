@@ -246,6 +246,9 @@ pub struct Overlay {
     /// The completion sent for `query`, if one was: the box's text with it,
     /// and the address Enter opens for that text (`history::Completion`).
     completion: Option<(String, String)>,
+    /// The texts Rust has put in the address box for this list (the strip may
+    /// still be catching up with the last ones).
+    put: PutTexts,
     /// The address box the suggestions hang under: x and width.
     anchor: (u16, u16),
     filter: String,
@@ -321,6 +324,35 @@ struct Extra<'a> {
     /// The chosen row is the search row.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     search: bool,
+}
+
+/// The texts Rust has put in the address box since the list was drawn: the
+/// typed text, its completion, and each row's address (or the typed text, for
+/// the search row) as ↑/↓ chose it. Enter reports the box's text, which with
+/// quick keys is any of them: the strip has not yet received the later ones,
+/// but a chosen row still counts. Text that is none of them was typed since.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct PutTexts(Vec<String>);
+
+impl PutTexts {
+    /// The most texts kept: a key press adds one, and a list lives for a
+    /// few presses.
+    const MAX: usize = 64;
+
+    /// A new list: the typed text, and the box's text with its completion.
+    fn start(typed: &str, completed: Option<&str>) -> Self {
+        Self(std::iter::once(typed).chain(completed).map(str::to_string).collect())
+    }
+
+    fn add(&mut self, text: &str) {
+        if self.0.len() < Self::MAX && !self.holds(text) {
+            self.0.push(text.to_string());
+        }
+    }
+
+    fn holds(&self, text: &str) -> bool {
+        self.0.iter().any(|t| t == text)
+    }
 }
 
 /// An inline completion: `c` goes after `t`, the text it was worked out for.
@@ -759,6 +791,7 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     };
     let o = &mut app.win_mut().overlay;
     o.anchor = (x, w);
+    o.put = PutTexts::start(&text, completed.as_ref().map(|(shown, _)| shown.as_str()));
     o.query = text;
     o.completion = completed;
     o.sel = None;
@@ -838,7 +871,9 @@ fn with_open_tabs(tabs: Vec<(TabId, Marked)>, others: Vec<Marked>, limit: usize)
 /// its address loads (also when that tab has closed since).
 fn pick_suggestion(app: &mut App, i: usize, url: String) {
     let tab = app.win().overlay.switch.get(i).copied().flatten().filter(|id| app.win().tabs.get(*id).is_some());
-    app.win_mut().overlay.query.clear();
+    let o = &mut app.win_mut().overlay;
+    o.query.clear();
+    o.completion = None;
     close(app);
     match tab {
         Some(id) => app.activate(id),
@@ -852,18 +887,15 @@ fn pick_suggestion(app: &mut App, i: usize, url: String) {
 fn on_enter(app: &mut App, shown: String) {
     let o = &mut app.win_mut().overlay;
     // Karar: Enter goes through here, so a ↓ just before it is never lost. The
-    // chosen row counts only while the box still holds what Rust put there:
-    // the row's address (the search row: the typed text), or the text from
-    // before the ↓ reached the box (the typed text, with its completion). Text
-    // typed since is what Enter opens, whatever row was chosen before it.
+    // chosen row counts only while the box holds a text Rust put there (the
+    // strip may not have the latest yet: ↓ ↓ Enter in a blink). Text typed
+    // since is what Enter opens, whatever row was chosen before it. An empty
+    // text is one too long to send: the row stands.
     let chosen = o.sel.filter(|_| o.mode == Mode::Suggest).and_then(|i| Some((i, o.items.get(i)?.clone())));
-    if let Some((i, url)) = chosen {
-        let on_search_row = o.search && i + 1 == o.items.len();
-        let unchanged =
-            shown.is_empty() || shown == o.query || o.completion.as_ref().is_some_and(|(text, _)| *text == shown);
-        if shown == url || (on_search_row && shown == o.query) || unchanged {
-            return pick_suggestion(app, i, url);
-        }
+    if let Some((i, url)) = chosen
+        && (shown.is_empty() || o.put.holds(&shown))
+    {
+        return pick_suggestion(app, i, url);
     }
     let query = std::mem::take(&mut o.query);
     // A completion opens the address it came from, not the text read again
@@ -900,6 +932,7 @@ fn on_key(app: &mut App, key: Key) {
     // The search row has an address of its own; the input shows the typed text.
     let search = o.search && o.sel.is_some_and(|i| i + 1 == n);
     let shown = o.sel.filter(|_| !search).and_then(|i| o.items.get(i)).unwrap_or(&o.query);
+    o.put.add(shown);
     let text = serde_json::to_string(shown).unwrap_or_else(|_| "null".into());
     // A row that switches tabs is announced as such (the list never takes
     // focus, so a screen reader hears only the address box): its tab's title.
@@ -1190,6 +1223,32 @@ mod tests {
         );
         let none = SuggestView { serial: 0, items: Vec::new(), search: None };
         assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"serial":0,"items":[]}"#);
+    }
+
+    #[test]
+    fn enter_trusts_a_row_while_the_box_holds_a_text_rust_put_there() {
+        // "ex" typed, completed to "example.com"; then ↓ ↓ in a blink: row 0's
+        // address has reached the box, row 1's has not yet.
+        let mut put = PutTexts::start("ex", Some("example.com"));
+        put.add("https://example.com/");
+        put.add("https://tab.example/");
+        for text in ["ex", "example.com", "https://example.com/", "https://tab.example/"] {
+            assert!(put.holds(text), "{text}");
+        }
+        // Text typed since, or edited, is none of them.
+        for text in ["exa", "example.com/x", "https://example.com", ""] {
+            assert!(!put.holds(text), "{text:?}");
+        }
+        // No completion: only the typed text to begin with; each text once.
+        let mut put = PutTexts::start("ex", None);
+        put.add("ex");
+        put.add("ex");
+        assert_eq!(put, PutTexts(vec!["ex".to_string()]));
+        // Never more than MAX, however many keys are pressed.
+        for i in 0..2 * PutTexts::MAX {
+            put.add(&format!("row {i}"));
+        }
+        assert_eq!(put.0.len(), PutTexts::MAX);
     }
 
     #[test]
