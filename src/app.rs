@@ -283,8 +283,8 @@ pub struct NewWindow {
 /// Palette background, so nothing flashes white in dark mode before first paint.
 pub fn background(theme: Theme) -> (u8, u8, u8, u8) {
     match theme {
-        Theme::Dark => (0x14, 0x16, 0x19, 0xff),
-        _ => (0xdf, 0xe2, 0xe6, 0xff),
+        Theme::Dark => (0x11, 0x11, 0x11, 0xff),
+        _ => (0xe2, 0xe2, 0xe2, 0xff),
     }
 }
 
@@ -293,8 +293,8 @@ pub fn background(theme: Theme) -> (u8, u8, u8, u8) {
 /// before that page is written in (`App::create_view`).
 pub fn blank_background(theme: Theme) -> (u8, u8, u8, u8) {
     match theme {
-        Theme::Dark => (0x21, 0x24, 0x28, 0xff),
-        _ => (0xf6, 0xf7, 0xf8, 0xff),
+        Theme::Dark => (0x26, 0x26, 0x26, 0xff),
+        _ => (0xf1, 0xf1, 0xf1, 0xff),
     }
 }
 

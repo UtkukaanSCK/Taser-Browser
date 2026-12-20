@@ -3892,7 +3892,10 @@ fn run(app: &mut App, n: u32) {
                     field(&r, "dark") == dark.to_string(),
                     format!("{r} system dark={dark}"),
                 );
-                let want_bg = if dark { "rgb(20, 22, 25)" } else { "rgb(223, 226, 230)" };
+                // The strip's frame is the window's own background colour.
+                let theme = if dark { tao::window::Theme::Dark } else { tao::window::Theme::Light };
+                let (red, green, blue, _) = crate::app::background(theme);
+                let want_bg = format!("rgb({red}, {green}, {blue})");
                 check("ui-palette-matches-theme", field(&r, "bg") == want_bg, format!("{r} want {want_bg}"));
             });
             type_in_address(app, "example.com");
