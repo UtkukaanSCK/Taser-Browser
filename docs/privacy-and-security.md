@@ -256,6 +256,13 @@ crashed tab (the tab itself stays empty). Every state has its own icon or text,
 never colour alone, and is read out by screen readers when it changes. After
 more than 64 hosts with certificate errors in one run, no https page counts as
 secure until the next start; the indicator then says "Certificates are not trusted" (told once, not in a dialog).
+The settings tab (`taser://settings`) shows a neutral "Taser page" mark in
+their place: it is a page of Taser's own, with no site, connection or
+permissions behind it, so the mark is no button and there is no site panel. That
+page lives in the profile of the strip and the overlay and has a channel of its
+own to Rust that carries settings commands only (the strip and the overlay
+cannot send them, and a web page cannot reach it); it cannot navigate away from
+itself, open a window or start a download, and a web page cannot load it.
 
 A click on the indicator (or Enter on it) opens the site information panel
 under it, for the page's site (`scheme://host[:port]`; http and https pages

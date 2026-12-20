@@ -413,8 +413,9 @@ language (see "Interface text" in [development.md](development.md)). "Language"
 in the settings picks it: Same as Windows (the default: Turkish when Windows is
 shown in Turkish, English otherwise, read when Taser starts and when this
 choice is picked), English or Türkçe, each named in its own language. The
-choice applies at once: the strip and the overlay load again (the settings page
-comes back, on the language), the new tab pages already open take the new text,
+choice applies at once: the strip and the overlay load again, every settings tab
+loads its page again and is named in the new language, the new tab pages already
+open take the new text,
 and everything Taser writes from then on (error pages, the file dialogs, the
 messages) is in it. An error page already in a tab keeps its text until the tab
 is reloaded. The names of products (Taser, Chrome Web Store, DuckDuckGo) are not
@@ -499,10 +500,38 @@ download that is dead, or whose server stays silent, does not keep the button
 showing "downloading". Settings (search engine, startup,
 home page, autofill, download folder, tracker blocking, the three privacy
 switches, clearing at quit, appearance, language, the update check) are saved on each
-change and take effect at once. The page groups them in cards under headings;
-on/off settings are switches, the three kinds to clear at quit are checkboxes
-under their switch, and the rest radio buttons or a text field with its own
-buttons.
+change and take effect at once.
+
+**The settings tab.** The menu's "Settings" opens the settings in a tab, as
+a browser's own settings page does, at the address `taser://settings` (also
+`taser://settings/<section>`, typed in the address bar, where `<section>` is
+`appearance`, `search`, `startup`, `privacy`, `downloads`, `languages` or
+`about`; any other `taser:` text is searched for, as `about:` text is). A
+window has one: opening it again switches to it, and a tab that was closed comes
+back with Ctrl+Shift+T. The tab has a gear for an icon and its name in the
+language, and the address bar shows a neutral "Taser page" mark instead of a
+padlock (there is no site behind it); it can be moved, pinned and closed like any
+tab, back and forward are off, reload loads the page again, and it has no
+zoom of its own. It is not in the history. A web address typed in its address
+bar turns the tab into that page. The session keeps it as `taser://settings`
+only, and at its first section. A private window has the same page (its
+"Clear browsing data" is left out, as the history page's is).
+
+The page has a list of sections at the left (a `nav` with the section on show
+marked as current by its weight and a bar, not by colour alone) and the
+settings of one section at the right, in cards under headings; on narrow
+windows the list goes above the cards. The search box at the top finds settings
+by the text of their names and notes (case and accents do not matter) in every
+section at once, says how many it found, and says when there are none; Esc in
+it clears it, and so does picking a section. On/off settings are switches, the
+three kinds to clear at quit are checkboxes under their switch, and the rest
+radio buttons or a text field with its own buttons. "Clear browsing data" asks
+for confirmation in its card and says when it is done. A change made in one
+window's settings tab is drawn in the settings tabs of the others. The page is
+a page of Taser's own (in the profile of the strip and the overlay, as `xb://ui/`
+pages are): it cannot go to any other address, open a window or download, and a
+web page can neither load it nor reach its commands; see
+[privacy-and-security.md](privacy-and-security.md).
 
 **Buttons in the overlay pages.** One filled button marks the step that
 finishes a dialog ("Done", "Add", "Update"); the button that confirms
