@@ -14853,6 +14853,7 @@ fn newtab_gate(n: u32) -> Option<Gate> {
 }
 
 fn newtab_icons_step(app: &mut App, n: u32) {
+    trace(&format!("PROBE step {n}"));
     app.wins.select(WinId::FIRST);
     match n {
         496 => {

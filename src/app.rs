@@ -1474,6 +1474,8 @@ impl App {
         }
         match ev {
             PageEvent::Favicon { icon, site } => {
+                #[cfg(feature = "selftest")]
+                crate::selftest::trace(&format!("PROBE app Favicon site={site} some={}", icon.is_some()));
                 // Kept for the new tab page, except from a private window.
                 if let Some(icon) = &icon {
                     let private = self.win().private;

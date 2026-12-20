@@ -125,6 +125,8 @@ mod imp {
         let source = read(&|s| unsafe { wv.Source(s) });
         // SAFETY: as for Source just above.
         let icon = read(&|s| unsafe { wv.FaviconUri(s) });
+        #[cfg(feature = "selftest")]
+        crate::selftest::trace(&format!("PROBE favicon read source={source} icon={icon}"));
         (is_web_url(&source) && !icon.is_empty()).then(|| crate::history::site_of(&source).to_string())
     }
 
@@ -153,6 +155,8 @@ mod imp {
                 (Ok(()), Some(s)) => read_capped(&s).and_then(|b| png_data_url(&b)),
                 _ => None,
             };
+            #[cfg(feature = "selftest")]
+            crate::selftest::trace(&format!("PROBE favicon answer site={site} len={:?}", icon.as_ref().map(|i| i.len())));
             let _ = p.send_event(UserEvent::Page(tab, PageEvent::Favicon { icon, site: site.clone() }));
             Ok(())
         }));
@@ -179,6 +183,8 @@ mod imp {
             let (p, l) = (proxy.clone(), latest.clone());
             wv15.add_FaviconChanged(
                 &FaviconChangedEventHandler::create(Box::new(move |wv, _| {
+                    #[cfg(feature = "selftest")]
+                    crate::selftest::trace("PROBE favicon FaviconChanged");
                     if let Some(wv) = wv {
                         request(&wv, tab, &p, &l);
                     }
@@ -190,6 +196,8 @@ mod imp {
             let (p, l) = (proxy.clone(), latest.clone());
             wv.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |wv, _| {
+                    #[cfg(feature = "selftest")]
+                    crate::selftest::trace("PROBE favicon NavigationCompleted");
                     if let Some(wv) = wv {
                         request(&wv, tab, &p, &l);
                     }
@@ -205,6 +213,8 @@ mod imp {
                     if let Some(args) = args {
                         args.IsNewDocument(&mut new_doc)?;
                     }
+                    #[cfg(feature = "selftest")]
+                    crate::selftest::trace(&format!("PROBE favicon SourceChanged new_doc={}", new_doc.as_bool()));
                     if new_doc.as_bool() {
                         // Any answer still in flight belongs to the old page.
                         l.set(l.get() + 1);
