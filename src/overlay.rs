@@ -159,8 +159,6 @@ pub enum Mode {
     Bookmarks,
     /// The main menu (see `menu`).
     Menu,
-    /// The settings page (see `settings`).
-    Settings,
     /// The question before another application is started (see `policy`).
     Launch,
     /// The Web Store install or removal question (see `webstore`).
@@ -189,7 +187,6 @@ impl Mode {
             Mode::History
                 | Mode::Bookmarks
                 | Mode::Menu
-                | Mode::Settings
                 | Mode::Launch
                 | Mode::Store
                 | Mode::Extensions
@@ -823,7 +820,7 @@ fn search_address(text: &str) -> Option<String> {
     }
     match crate::url::resolve_input(text) {
         crate::url::Resolved::Url(_) => Some(crate::url::search_url(text.trim())),
-        crate::url::Resolved::Empty | crate::url::Resolved::Blocked => None,
+        crate::url::Resolved::Empty | crate::url::Resolved::Blocked | crate::url::Resolved::Settings(_) => None,
     }
 }
 
@@ -1037,20 +1034,19 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         // It clears the normal profile: not from a private window, whose page
         // has no button for it (a command that comes anyway is not obeyed).
         OverlayCmd::ClearData if app.win().private => {}
-        OverlayCmd::ClearData => match app.win().overlay.mode {
-            Mode::History => {
+        OverlayCmd::ClearData => {
+            if app.win().overlay.mode == Mode::History {
                 clear_data(app);
                 render_history(app, true);
             }
-            // The settings page asks for it too; it words the outcome itself.
-            Mode::Settings => clear_data(app),
-            _ => {}
-        },
+        }
         OverlayCmd::DataCleared(ok) => {
             #[cfg(feature = "selftest")]
             {
                 app.win_mut().overlay.cleared = Some(ok);
             }
+            // The settings tab that asked words the outcome itself.
+            crate::settings::on_cleared(app, ok);
             if let Some(view) = &app.win().overlay.view {
                 let _ = view.evaluate_script(&format!("xbo.cleared({ok})"));
             }
@@ -1074,7 +1070,6 @@ pub fn refresh(app: &mut App) {
         | Mode::Hidden
         | Mode::Bookmarks
         | Mode::Menu
-        | Mode::Settings
         | Mode::Launch
         | Mode::Store
         | Mode::Extensions
@@ -1118,7 +1113,6 @@ mod tests {
             Mode::History,
             Mode::Bookmarks,
             Mode::Menu,
-            Mode::Settings,
             Mode::Launch,
             Mode::Store,
             Mode::Extensions,

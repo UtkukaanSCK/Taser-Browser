@@ -15,7 +15,7 @@ use crate::page_tools::Fullscreen;
 use crate::popup::Popup;
 use crate::session::WindowState;
 use crate::site_info::SiteInfo;
-use crate::tabs::{TabId, Tabs};
+use crate::tabs::{Tab, TabId, Tabs};
 use tao::window::Window;
 use wry::WebView;
 
@@ -112,6 +112,13 @@ pub struct Win {
 }
 
 impl Win {
+    /// The webviews of web pages with their tabs' ids: not the page of a tab
+    /// of Taser's own (settings), which is in the UI profile. What is done to
+    /// the content profile's pages goes through these.
+    pub fn page_views(&self) -> impl Iterator<Item = &(TabId, WebView)> {
+        self.views.iter().filter(|(id, _)| self.tabs.get(*id).is_some_and(Tab::is_web))
+    }
+
     /// A window with its strip and no tabs yet.
     pub fn new(window: Window, ui: WebView) -> Self {
         Self {

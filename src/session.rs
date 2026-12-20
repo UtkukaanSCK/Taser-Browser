@@ -131,7 +131,8 @@ fn lenient_others<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedWin
 
 /// A tab URL worth saving and safe to load again.
 fn restorable(url: &str) -> bool {
-    crate::url::is_tab_url(url) && !crate::ui::is_ui_url(url) && !url.chars().any(char::is_control)
+    url == crate::url::SETTINGS_URL
+        || (crate::url::is_tab_url(url) && !crate::ui::is_ui_url(url) && !url.chars().any(char::is_control))
 }
 
 /// Cleans a window's saved tabs: at most `cap` of them, restorable addresses
@@ -538,7 +539,10 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize) -> Option
     for (i, t) in tabs.iter().enumerate() {
         let id = app.add_tab(&t.url, Placement::End);
         if let Some(tab) = app.win_mut().tabs.get_mut(id) {
-            tab.title.clone_from(&t.title);
+            // (A page of Taser's own is named by Taser, `App::add_tab`.)
+            if tab.is_web() {
+                tab.title.clone_from(&t.title);
+            }
             tab.zoom = t.zoom;
             tab.new_tab_page = t.url == crate::url::BLANK;
         }

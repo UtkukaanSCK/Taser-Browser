@@ -2,11 +2,16 @@
 
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
 pub const BLANK: &str = "about:blank";
+/// The address of Taser's own settings page. It is shown in the address bar
+/// and kept in the session; the page itself is `ui::SETTINGS_URL`.
+pub const SETTINGS_URL: &str = "taser://settings";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Resolved {
     /// Navigate to this URL.
     Url(String),
+    /// Taser's settings page, at a section if one was named.
+    Settings(Option<crate::settings::Section>),
     /// Input is empty; do nothing.
     Empty,
     /// Scheme is not allowed from the address bar (`javascript:`, `file:`, drive paths...).
@@ -34,6 +39,13 @@ pub fn resolve_input(raw: &str) -> Resolved {
         // "C:\Users" or "c:/x": a Windows drive path, i.e. a file URL in disguise.
         if scheme.len() == 1 && (rest.starts_with('\\') || rest.starts_with('/')) {
             return Resolved::Blocked;
+        }
+        if scheme == "taser" {
+            // Only the settings page; another `taser:` address is text to
+            // search for, as `about:` ones are.
+            if let Some(section) = settings_address(input) {
+                return Resolved::Settings(section);
+            }
         }
         if scheme == "about" {
             // Only the blank page. Other about: URLs (about:flags,
@@ -74,6 +86,24 @@ pub fn resolve_input(raw: &str) -> Resolved {
         HostKind::Loopback => Resolved::Url(format!("http://{input}")),
         HostKind::Public => Resolved::Url(format!("https://{input}")),
         HostKind::NotAHost => Resolved::Url(search_url(input)),
+    }
+}
+
+/// The settings page `input` names: `taser://settings`, optionally followed
+/// by one of its sections (`taser://settings/privacy`) and a closing `/`, in
+/// any letter case. `Some(None)` is the page itself; `None` is any other text.
+fn settings_address(input: &str) -> Option<Option<crate::settings::Section>> {
+    let (scheme, rest) = input.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("taser") {
+        return None;
+    }
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if !host.eq_ignore_ascii_case("settings") {
+        return None;
+    }
+    match path.strip_suffix('/').unwrap_or(path) {
+        "" => Some(None),
+        section => crate::settings::Section::from_id(&section.to_ascii_lowercase()).map(Some),
     }
 }
 

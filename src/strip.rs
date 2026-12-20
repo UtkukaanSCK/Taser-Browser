@@ -134,12 +134,13 @@ impl TabKey {
 pub struct ClosedTabs(VecDeque<(String, usize)>);
 
 impl ClosedTabs {
-    /// Remembers a closed tab. Only http(s) pages: a blank tab has nothing to
-    /// bring back, and nothing else is ever loaded in a content tab. Never
-    /// the UI's own origin, and never a URL over `MAX_URL_LEN` (refused, not
-    /// cut: a cut URL would reopen some other address).
+    /// Remembers a closed tab. Only http(s) pages and the settings page: a
+    /// blank tab has nothing to bring back, and nothing else is ever loaded in
+    /// a content tab. Never the UI's own origin, and never a URL over
+    /// `MAX_URL_LEN` (refused, not cut: a cut URL would reopen some other
+    /// address).
     pub fn push(&mut self, url: &str, index: usize) {
-        if !is_tab_url(url) || crate::ui::is_ui_url(url) {
+        if url != crate::url::SETTINGS_URL && (!is_tab_url(url) || crate::ui::is_ui_url(url)) {
             return;
         }
         if self.0.len() == MAX_CLOSED {
@@ -220,7 +221,7 @@ struct MenuView {
 /// again, so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, x: u16) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
-    let mutable = app.view(id).is_some();
+    let mutable = app.page_view(id).is_some();
     // (A private tab is not moved out: the new window would be a normal one, and
     // a page does not change profile, #29.)
     let movable = app.win().tabs.len() > 1 && app.can_open_window() && !app.win().private;
@@ -272,7 +273,7 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
         }
         StripCmd::ToggleMute(id) => {
             let Some(muted) = app.win().tabs.get(id).map(|t| !t.muted) else { return };
-            if app.view(id).is_some_and(|v| native::set_muted(v, muted)) {
+            if app.page_view(id).is_some_and(|v| native::set_muted(v, muted)) {
                 // IsMutedChanged confirms it too; showing it now saves a frame.
                 if let Some(t) = app.win_mut().tabs.get_mut(id) {
                     t.muted = muted;

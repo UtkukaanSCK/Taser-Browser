@@ -23,18 +23,21 @@
 //! - `language`: the interface language (`system`, `en` or `tr`; default
 //!   `system`, which is Turkish when Windows is shown in Turkish and English
 //!   otherwise). A change applies at once: `i18n` switches, and the strip and
-//!   the overlay are loaded again to read their text anew.
+//!   the settings pages are loaded again to read their text anew.
 //! - `updates`: ask GitHub once a day whether a newer Taser exists (`update`;
 //!   default on).
 //!
-//! The page is drawn by the overlay (`ui/js/settings.js`), never in a content
-//! tab, and talks over the same origin-checked IPC as the rest of the UI.
-//! "Clear browsing data" is the history list's own command (`overlay`).
+//! The page is a tab of its own, `taser://settings` (`ui/settings.html`, drawn
+//! by `ui/js/settings.js`): a UI page in the UI profile, never a content tab.
+//! It talks over its own origin-checked IPC channel (`ui::settings_command`),
+//! which carries `SettingsCmd` and nothing else. "Clear browsing data" is
+//! `overlay::clear_data`, shared with the history list.
 
 use crate::app::App;
 use crate::i18n::{self, Language};
-use crate::overlay::{self, Mode};
 use crate::store::{self, Store, Stored};
+use crate::tabs::{Placement, TabId};
+use crate::win::Win;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 #[cfg(any(test, feature = "selftest"))]
@@ -244,6 +247,50 @@ impl LanguageChoice {
             LanguageChoice::English => Language::English,
             LanguageChoice::Turkish => Language::Turkish,
         }
+    }
+}
+
+/// A part of the settings page, in the order of its sidebar. The page shows
+/// one at a time; `taser://settings/<id>` opens it at one, and each settings
+/// tab keeps the one it is at (`tabs::TabKind`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    Appearance,
+    Search,
+    Startup,
+    Privacy,
+    Downloads,
+    Languages,
+    About,
+}
+
+impl Section {
+    pub const ALL: [Section; 7] = [
+        Section::Appearance,
+        Section::Search,
+        Section::Startup,
+        Section::Privacy,
+        Section::Downloads,
+        Section::Languages,
+        Section::About,
+    ];
+
+    /// The name the address (`taser://settings/privacy`) and the page know it by.
+    pub fn id(self) -> &'static str {
+        match self {
+            Section::Appearance => "appearance",
+            Section::Search => "search",
+            Section::Startup => "startup",
+            Section::Privacy => "privacy",
+            Section::Downloads => "downloads",
+            Section::Languages => "languages",
+            Section::About => "about",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
     }
 }
 
@@ -556,10 +603,12 @@ pub struct State {
     tracking_pending: bool,
     /// What a quit that is not clean leaves to clear (`exit_clear`).
     pub exit_marker: crate::exit_clear::Marker,
-    /// The strips are being loaded again for a new language, and the settings
-    /// page, which was up in this window, comes back when its strip is ready
-    /// (`on_ui_loaded`).
-    reopen: Option<crate::win::WinId>,
+    /// The settings tab whose language pick is being loaded again: when its
+    /// page says it is ready (`SettingsCmd::Ready`), it says "language-ok".
+    language_notice: Option<TabId>,
+    /// The settings tab that asked to clear browsing data: it is told how it
+    /// went (`on_cleared`).
+    clear_tab: Option<TabId>,
 }
 
 impl State {
@@ -582,7 +631,8 @@ impl State {
             folder_pending: false,
             tracking_pending: false,
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
-            reopen: None,
+            language_notice: None,
+            clear_tab: None,
         }
     }
 
@@ -679,7 +729,7 @@ fn set_view_theme(view: &wry::WebView, a: Appearance) -> bool {
 
 fn apply_autofill(app: &App) {
     for (_, w) in app.wins.iter() {
-        for (_, v) in &w.views {
+        for (_, v) in w.page_views() {
             // A private window's pages never offer to fill in or save anything.
             if let Err(e) = crate::native::apply_content_settings(v, app.settings.value.autofill && !w.private) {
                 // A private view was made with it off (`App::create_view`), so a
@@ -695,7 +745,7 @@ fn apply_autofill(app: &App) {
 fn apply_privacy(app: &App) {
     set_privacy(&app.settings.value);
     for (_, w) in app.wins.iter() {
-        for (id, v) in &w.views {
+        for (id, v) in w.page_views() {
             let _ = crate::native::apply_gpc(v, *id, app.settings.value.gpc);
         }
     }
@@ -780,13 +830,18 @@ struct View<'a> {
     version: &'a str,
     /// WebView2's own folder, shown when `folder` is empty.
     default_folder: &'a str,
+    /// The part of the page shown (`Section::id`), which the tab keeps.
+    section: &'a str,
     /// A short code for the page to word (never text from here).
     status: &'a str,
     /// A private window's page has no "Clear browsing data".
     private: bool,
 }
 
-fn render(app: &mut App, keep: bool, status: &str) {
+/// What tab `tab` of window `win` is told, as the script that draws it. None
+/// for a tab that is not a settings tab.
+fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Option<String> {
+    let section = win.tabs.get(tab)?.settings_section()?;
     let s = &app.settings;
     let view = View {
         engine: s.value.engine.id(),
@@ -807,44 +862,88 @@ fn render(app: &mut App, keep: bool, status: &str) {
         updates: s.value.update_check,
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
+        section: section.id(),
         status,
-        private: app.win().private,
+        private: win.private,
     };
-    let Ok(json) = serde_json::to_string(&view) else { return };
-    let bounds = overlay::panel_rect(overlay::win_size(app));
-    overlay::show(app, Mode::Settings, format!("xbs.show({json},{keep})"), bounds);
+    let json = serde_json::to_string(&view).ok()?;
+    Some(format!("xbs.show({json},{keep})"))
 }
 
-/// The menu's "Settings": opens the settings page.
-pub fn open(app: &mut App) {
-    open_with(app, "");
+/// Draws the settings in tab `tab`'s page, wherever the tab is. `keep`: an
+/// update of a page that is up (it keeps what is being typed and where the
+/// keyboard is) rather than a first drawing.
+fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
+    for (_, win) in app.wins.iter() {
+        if let Some(js) = view_script(app, win, tab, keep, status)
+            && let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab)
+        {
+            let _ = view.evaluate_script(&js);
+        }
+    }
 }
 
-fn open_with(app: &mut App, status: &str) {
-    // (Hands over, never hides: the menu already did, and hide-then-show blurs the page.)
-    overlay::hand_over(app);
+/// Draws the settings in every settings tab of every window: a setting
+/// changed in one is seen in the others. `status` is told to tab `from`
+/// only, the one the user is working in.
+fn render_all(app: &App, from: TabId, status: &str) {
+    for (_, win) in app.wins.iter() {
+        for id in win.tabs.settings_tabs() {
+            let status = if id == from { status } else { "" };
+            if let Some(js) = view_script(app, win, id, true, status)
+                && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+            {
+                let _ = view.evaluate_script(&js);
+            }
+        }
+    }
+}
+
+/// The menu's "Settings" and the address `taser://settings[/section]`: the
+/// settings tab of this window, made when there is none (a second one is not
+/// made), shown, and at `section` if one was asked for. It is the same page
+/// in a private window: the settings are the browser's.
+pub fn open(app: &mut App, section: Option<Section>) {
+    // The menu or a list may be up over the page, and the strip must show.
+    crate::overlay::close(app);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    render(app, false, status);
+    let id = match app.win().tabs.settings_tab() {
+        Some(id) => id,
+        None => match app.open_tab(crate::url::SETTINGS_URL, Placement::End, true) {
+            Ok(id) => id,
+            Err(e) => {
+                log!("cannot open the settings: {e}");
+                return;
+            }
+        },
+    };
+    app.activate(id);
+    if let Some(section) = section {
+        app.win_mut().tabs.set_section(id, section);
+        // (A page that is still loading draws the section when it is ready.)
+        render_tab(app, id, true, "");
+    }
+    app.focus_after_switch();
 }
 
-/// The strip has loaded again after a language change (it said `ready`):
-/// the settings page, which the change closed with the old overlay, comes
-/// back in the new language. Only if nothing else is up (the user may have
-/// opened a menu or the history with a shortcut meanwhile) and Taser is
-/// still the window in front; else it stays closed. False if the page did
-/// not open, for either reason.
-pub fn on_ui_loaded(app: &mut App) -> bool {
-    if app.settings.reopen != Some(app.win_id()) {
-        return false;
+/// The page of settings tab `tab` has loaded (it said `st-ready`): draws it,
+/// at the section the tab is at.
+fn on_ready(app: &mut App, tab: TabId) {
+    let language = app.settings.language_notice.take_if(|t| *t == tab).is_some();
+    render_tab(app, tab, false, if language { "language-ok" } else { "" });
+}
+
+/// "Clear browsing data" has finished (`true`: all of it): the tab that asked
+/// is told, and says so.
+pub fn on_cleared(app: &App, ok: bool) {
+    let Some(tab) = app.settings.clear_tab else { return };
+    for (_, win) in app.wins.iter() {
+        if let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab) {
+            let _ = view.evaluate_script(&format!("xbs.cleared({ok})"));
+        }
     }
-    app.settings.reopen = None;
-    if app.win().overlay.mode != Mode::Hidden || !app.in_front() {
-        return false;
-    }
-    open_with(app, "language-ok");
-    true
 }
 
 /// Messages from the settings page.
@@ -872,6 +971,12 @@ pub enum SettingsCmd {
     Language(LanguageChoice),
     /// "Check for new versions once a day".
     Updates(bool),
+    /// The page has loaded and wants drawing.
+    Ready,
+    /// A part of the page was picked in its sidebar.
+    Section(Section),
+    /// "Clear browsing data", after the page asked to be sure.
+    ClearData,
 }
 
 impl SettingsCmd {
@@ -892,10 +997,33 @@ impl SettingsCmd {
         "st-appearance",
         "st-language",
         "st-updates",
+        "st-ready",
+        "st-section",
+        "st-clear",
     ];
 
+    /// The command a message from the settings page is: `name` or `name:arg`.
+    /// Anything unknown or malformed is None.
+    pub fn parse_message(msg: &str) -> Option<Self> {
+        let (name, arg) = match msg.split_once(':') {
+            Some((n, a)) => (n, Some(a)),
+            None => (msg, None),
+        };
+        if !Self::NAMES.contains(&name) {
+            return None;
+        }
+        Self::parse(name, arg)
+    }
+
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
-        Some(match (name, arg?) {
+        let Some(arg) = arg else {
+            return match name {
+                "st-ready" => Some(Self::Ready),
+                "st-clear" => Some(Self::ClearData),
+                _ => None,
+            };
+        };
+        Some(match (name, arg) {
             ("st-engine", a) => Self::Engine(Engine::from_id(a)?),
             ("st-startup", a) => Self::Startup(Startup::from_id(a)?),
             ("st-autofill", "1") => Self::Autofill(true),
@@ -913,6 +1041,7 @@ impl SettingsCmd {
             ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
             ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
+            ("st-section", a) => Self::Section(Section::from_id(a)?),
             _ => return None,
         })
     }
@@ -929,30 +1058,40 @@ fn switch(a: &str) -> Option<bool> {
 
 /// A language was picked that is not the one in use. What Rust draws now is
 /// in the new language already; the rest is loaded again: the blank tabs'
-/// pages take their text anew, every window's strip is reloaded (its page
-/// reads its text at load) and with it the overlay, which is dropped with the
-/// settings page in it and made again for it in the window that had it
-/// (`on_ui_loaded`). An error page already in a tab is a finished document
-/// and keeps its text until the tab is reloaded.
-fn reload_for_language(app: &mut App) {
+/// pages take their text anew, every settings tab gets its title and its
+/// page again (the page reads its text at load; the one that asked says
+/// "language-ok" when it is back, `on_ready`), and every window's strip is
+/// reloaded, with the overlay, which is made again on next use. An error
+/// page already in a tab is a finished document and keeps its text until the
+/// tab is reloaded.
+fn reload_for_language(app: &mut App, asked: TabId) {
     crate::newtab::refresh(app);
-    let asked = app.win_id();
-    app.settings.reopen = Some(asked);
+    app.settings.language_notice = Some(asked);
+    let title = i18n::t("settings.title");
+    for (_, win) in app.wins.iter_mut() {
+        win.tabs.retitle_settings(title);
+        win.dirty = true;
+    }
+    for (_, win) in app.wins.iter() {
+        for id in win.tabs.settings_tabs() {
+            if let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+                && view.reload().is_err()
+            {
+                log!("the page of settings tab {id} could not be loaded again for the new language");
+            }
+        }
+    }
     app.each_window(|app| {
         if app.reload_ui().is_err() {
-            // No `ready` is coming for this: a later one (after a crash,
-            // say) must not open the settings page.
             log!("the strip could not be reloaded for the new language");
-            if app.win_id() == asked {
-                app.settings.reopen = None;
-            }
         }
     });
 }
 
-pub fn on_command(app: &mut App, cmd: SettingsCmd) {
-    // Only while the settings page is what the overlay shows.
-    if app.win().overlay.mode != Mode::Settings {
+/// A message from the page of settings tab `tab`. Only a settings tab is
+/// obeyed (the tab may have become a web page since the message was sent).
+pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
+    if app.win().tabs.get(tab).and_then(|t| t.settings_section()).is_none() {
         return;
     }
     let mut status = "";
@@ -965,6 +1104,19 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
             | SettingsCmd::ExitCache(_)
     );
     match cmd {
+        SettingsCmd::Ready => return on_ready(app, tab),
+        SettingsCmd::Section(section) => {
+            app.win_mut().tabs.set_section(tab, section);
+            // (Not saved: where the page is is not a setting.)
+            return render_tab(app, tab, true, "");
+        }
+        // Not from a private window, whose page has no button for it (a
+        // command that comes anyway is not obeyed).
+        SettingsCmd::ClearData if app.win().private => return,
+        SettingsCmd::ClearData => {
+            app.settings.clear_tab = Some(tab);
+            return crate::overlay::clear_data(app);
+        }
         SettingsCmd::Engine(e) => {
             app.settings.value.engine = e;
             set_engine(e);
@@ -1046,10 +1198,10 @@ pub fn on_command(app: &mut App, cmd: SettingsCmd) {
     }
     app.settings.save();
     if language_changed {
-        reload_for_language(app);
+        reload_for_language(app, tab);
         return;
     }
-    render(app, true, status);
+    render_all(app, tab, status);
 }
 
 #[cfg(test)]

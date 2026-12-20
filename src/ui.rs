@@ -4,6 +4,8 @@
 use crate::app::UserEvent;
 use crate::commands::UiCommand;
 use crate::native::Proxy;
+use crate::settings::SettingsCmd;
+use crate::tabs::TabId;
 use crate::win::WinId;
 use std::borrow::Cow;
 use tao::window::Window;
@@ -14,6 +16,8 @@ const PROTOCOL: &str = "xb";
 pub const START_URL: &str = "xb://ui/index.html";
 /// The popup surface's page (see `overlay`).
 pub const OVERLAY_URL: &str = "xb://ui/overlay.html";
+/// The settings tab's page (see `settings`; the tab's address is `url::SETTINGS_URL`).
+pub const SETTINGS_URL: &str = "xb://ui/settings.html";
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const I18N_JS: &str = include_str!("../ui/js/i18n.js");
@@ -21,6 +25,7 @@ const CORE_JS: &str = include_str!("../ui/js/core.js");
 const STRIP_JS: &str = include_str!("../ui/js/strip.js");
 const SUGGEST_JS: &str = include_str!("../ui/js/suggest.js");
 const OVERLAY_HTML: &str = include_str!("../ui/overlay.html");
+const SETTINGS_HTML: &str = include_str!("../ui/settings.html");
 const OVERLAY_JS: &str = include_str!("../ui/js/overlay.js");
 const BOOKMARKS_JS: &str = include_str!("../ui/js/bookmarks.js");
 const MENU_JS: &str = include_str!("../ui/js/menu.js");
@@ -93,6 +98,7 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
     Some(match path {
         "/" | "/index.html" => (crate::i18n::render_page(INDEX_HTML).into(), HTML),
         "/overlay.html" => (crate::i18n::render_page(OVERLAY_HTML).into(), HTML),
+        "/settings.html" => (crate::i18n::render_page(SETTINGS_HTML).into(), HTML),
         "/js/strings.js" => (crate::i18n::script().into(), JS),
         "/js/i18n.js" => (I18N_JS.into(), JS),
         "/js/core.js" => (CORE_JS.into(), JS),
@@ -137,7 +143,9 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
 /// The command an IPC message from page `origin` asks for, if it may. The
 /// handler is only installed on our own webviews; the message must also
 /// come from our own page, in case it was navigated. The launch question is
-/// answered from the overlay (`overlay`) only.
+/// answered from the overlay (`overlay`) only. The settings page has a channel
+/// of its own (`settings_command`): nothing it sends is a `UiCommand`, and no
+/// `UiCommand` can be a settings change.
 fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
     if !is_ui_origin(origin) {
         return None;
@@ -153,19 +161,47 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
     })
 }
 
-/// What the UI and overlay webviews share: our assets on the `xb` protocol,
-/// the one IPC handler, and no way off the UI origin. `overlay` says which of
-/// the two this is: an answer to the launch question is taken from the
-/// overlay only, where the question is. `win` is the window they belong to, which
-/// every command they send names (held here, never read from a page).
+/// The settings command an IPC message from page `origin` of the settings tab
+/// asks for, if it is one and comes from our own page.
+fn settings_command(origin: &str, body: &str) -> Option<SettingsCmd> {
+    if !is_ui_origin(origin) {
+        return None;
+    }
+    SettingsCmd::parse_message(body)
+}
+
+/// Whether `url` is the settings page itself, the one place the settings
+/// tab's webview may be.
+pub fn is_settings_page(url: &str) -> bool {
+    url.strip_prefix(UI_ORIGIN) == Some("settings.html")
+}
+
+/// Which of a window's or tab's pages a UI webview is. It holds the window or
+/// tab its messages are for, so a page never names one (see `win::Origin`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Surface {
+    /// A window's strip.
+    Strip(WinId),
+    /// A window's overlay.
+    Overlay(WinId),
+    /// A settings tab's page: in a tab, so it moves with it to another
+    /// window.
+    Settings(TabId),
+}
+
+/// What the UI webviews share: our assets on the `xb` protocol, the one IPC
+/// handler, and no way off the UI origin (the settings page, none off its
+/// own page, and no download). `surface` says which webview this is: an
+/// answer to the launch question is taken from the overlay only, where the
+/// question is, and the settings page speaks `SettingsCmd` only. The window
+/// or tab it names is held here, never read from a page.
 fn ui_builder<'a>(
     context: &'a mut WebContext,
     proxy: &Proxy,
-    win: WinId,
+    surface: Surface,
     url: &str,
     bounds: Rect,
     background: (u8, u8, u8, u8),
-    overlay: bool,
 ) -> WebViewBuilder<'a> {
     let p = proxy.clone();
     let builder = WebViewBuilder::new_with_web_context(context)
@@ -174,14 +210,33 @@ fn ui_builder<'a>(
         .with_bounds(bounds)
         .with_background_color(background)
         .with_ipc_handler(move |req: Request<String>| {
-            if let Some(cmd) = ipc_command(&req.uri().to_string(), req.body(), overlay) {
-                let _ = p.send_event(UserEvent::Ui(win, cmd));
+            let origin = req.uri().to_string();
+            match surface {
+                Surface::Strip(win) | Surface::Overlay(win) => {
+                    let overlay = matches!(surface, Surface::Overlay(_));
+                    if let Some(cmd) = ipc_command(&origin, req.body(), overlay) {
+                        let _ = p.send_event(UserEvent::Ui(win, cmd));
+                    }
+                }
+                Surface::Settings(tab) => {
+                    if let Some(cmd) = settings_command(&origin, req.body()) {
+                        let _ = p.send_event(UserEvent::SettingsPage(tab, cmd));
+                    }
+                }
             }
         })
-        // The UI never leaves its own origin; links can't open windows.
-        .with_navigation_handler(|url| is_ui_origin(&url))
+        // The UI never leaves its own origin (the settings page, its own
+        // page); links can't open windows.
+        .with_navigation_handler(move |url| match surface {
+            Surface::Settings(_) => is_settings_page(&url),
+            Surface::Strip(_) | Surface::Overlay(_) => is_ui_origin(&url),
+        })
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_hotkeys_zoom(false);
+    let builder = match surface {
+        Surface::Settings(_) => builder.with_download_started_handler(|_, _| false),
+        Surface::Strip(_) | Surface::Overlay(_) => builder,
+    };
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
@@ -233,7 +288,7 @@ pub fn build(
     bounds: Rect,
     background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
-    let builder = ui_builder(context, proxy, win, START_URL, bounds, background, false);
+    let builder = ui_builder(context, proxy, Surface::Strip(win), START_URL, bounds, background);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
@@ -259,8 +314,40 @@ pub fn build_overlay(
     bounds: Rect,
     background: (u8, u8, u8, u8),
 ) -> wry::Result<WebView> {
-    let builder =
-        ui_builder(context, proxy, win, OVERLAY_URL, bounds, background, true).with_visible(false).with_focused(false);
+    let builder = ui_builder(context, proxy, Surface::Overlay(win), OVERLAY_URL, bounds, background)
+        .with_visible(false)
+        .with_focused(false);
+    #[cfg(windows)]
+    let builder = {
+        use wry::WebViewBuilderExtWindows;
+        builder.with_environment(environment.clone())
+    };
+    builder.build_as_child(window)
+}
+
+/// Where and how a new settings webview starts.
+pub struct Start {
+    pub bounds: Rect,
+    pub background: (u8, u8, u8, u8),
+    /// It takes the keyboard when it is made (a tab opened in the foreground).
+    pub focused: bool,
+}
+
+/// The webview of settings tab `tab`: the settings page in the UI profile,
+/// made hidden (`App::create_view` shows it as it does any tab's). Its
+/// messages are the tab's (`UserEvent::SettingsPage`), so it may move to
+/// another window.
+pub fn build_settings(
+    window: &Window,
+    context: &mut WebContext,
+    #[cfg(windows)] environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    proxy: &Proxy,
+    tab: TabId,
+    start: Start,
+) -> wry::Result<WebView> {
+    let builder = ui_builder(context, proxy, Surface::Settings(tab), SETTINGS_URL, start.bounds, start.background)
+        .with_visible(false)
+        .with_focused(start.focused);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
@@ -277,7 +364,9 @@ mod tests {
     /// the first, so a second one is silently left out.
     #[test]
     fn page_ids_are_unique() {
-        for (page, html) in [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML)] {
+        for (page, html) in
+            [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML), ("settings.html", SETTINGS_HTML)]
+        {
             let mut seen = std::collections::HashSet::new();
             let mut rest = html;
             while let Some(at) = rest.find("id=\"") {
@@ -298,7 +387,9 @@ mod tests {
     /// scripts after it ask `xbT` for their text as they load.
     #[test]
     fn pages_load_their_text_first_and_every_script_is_served() {
-        for (page, html) in [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML)] {
+        for (page, html) in
+            [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML), ("settings.html", SETTINGS_HTML)]
+        {
             let scripts: Vec<&str> =
                 html.split("<script src=\"").skip(1).filter_map(|part| part.split('"').next()).collect();
             assert_eq!(scripts.get(..2), Some(&["/js/strings.js", "/js/i18n.js"][..]), "{page}");
