@@ -172,9 +172,15 @@
      in its corner (.tab-body::after).
      The active tab's body reaches the toolbar and has its color, with the
      rounded top and the outward curves at its feet drawn by .tab-body rules
-     in input.css; an inactive tab is a quieter pill that stops short of it. -->
+     in input.css; an inactive tab is a quieter pill that stops short of it.
+     The tab itself is the full height of the tab bar (36px) and its body is
+     inset 4px from the top: the strip above the pill still belongs to the
+     tab, so a click at the window's top edge lands on it (the top 3px of a
+     restored window stay the resize handle, #resizer, which is above). The
+     close button is 24px with a 14px glyph; its hit area (.close::before in
+     input.css) runs the bar's whole height. -->
 <template id="tab-tpl">
-  <div role="tab" tabindex="-1" aria-selected="false" class="tab group @container relative h-8 w-[232px] min-w-9 flex-[0_1_232px] outline-none data-[dragging]:z-10 data-[dragging]:opacity-85 aria-selected:z-[1]">
+  <div role="tab" tabindex="-1" aria-selected="false" class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] outline-none data-[dragging]:z-10 data-[dragging]:opacity-85 aria-selected:z-[1]">
     <div class="tab-body group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-accent @max-[52px]:justify-center @max-[52px]:gap-0 @max-[52px]:px-0">
       <span class="fav size-4 shrink-0 items-center justify-center">
         <span class="dot size-1.5 rounded-full bg-accent"></span>
@@ -186,8 +192,8 @@
         <svg class="sound size-3.5" viewBox="0 0 16 16"><path d="M2.5 6h2l3-2.5v9l-3-2.5h-2zM10 6a2.5 2.5 0 0 1 0 4m1.5-6a5 5 0 0 1 0 8"/></svg>
         <svg class="silent size-3.5" viewBox="0 0 16 16"><path d="M2.5 6h2l3-2.5v9l-3-2.5h-2zM10 6l4 4m0-4-4 4"/></svg>
       </button>
-      <button class="close size-5 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" tabindex="-1" aria-hidden="true" title="{{strip.tab-close.tip}}" aria-label="{{strip.tab-close}}">
-        <svg class="size-3" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg>
+      <button class="close size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink" tabindex="-1" aria-hidden="true" title="{{strip.tab-close.tip}}" aria-label="{{strip.tab-close}}">
+        <svg class="size-3.5" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg>
       </button>
     </div>
   </div>
