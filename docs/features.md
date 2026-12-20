@@ -28,6 +28,16 @@ and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
 first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it inside its
 group, pinned or not, and new tabs open after the pinned ones.
 
+**Where a click on a tab lands.** A tab is as tall as the tab bar (36 px); its
+visible pill is inset 4 px from the top, but the strip above the pill belongs
+to the tab, so a click at the very top edge of a maximized window selects the
+tab or, above its close button, closes it. In a window that is not maximized
+the top 3 px stay the resize handle. A tab's close button is 24 px with a 14 px
+glyph, and its hit area runs the whole height of the tab bar (2 px to its
+left, and to the visible pill's edge on its right, which is 2 px inside the
+tab's own, so a neighbouring tab's first pixel column is never the button's).
+The empty space right of the "+" drags the window.
+
 ## Fullscreen
 
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
