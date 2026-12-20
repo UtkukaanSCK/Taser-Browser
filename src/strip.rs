@@ -334,6 +334,10 @@ pub fn on_key(app: &mut App, key: TabKey) {
         Some(KeyAction::Reopen) if app.win().private => {}
         Some(KeyAction::Reopen) => {
             let Some((url, at)) = app.closed.pop() else { return };
+            // The settings tab comes back as the one tab of it a window has.
+            if url == crate::url::SETTINGS_URL {
+                return crate::settings::open(app, None);
+            }
             match app.open_tab(&url, Placement::At(at), true) {
                 Ok(id) => {
                     if let Some(v) = app.view(id) {
@@ -525,6 +529,19 @@ mod tests {
         }
         assert_eq!(n, MAX_CLOSED);
         assert_eq!(oldest, Some(("https://e.test/5".to_string(), 5)), "the five oldest fell off");
+    }
+
+    #[test]
+    fn closed_stack_remembers_the_settings_page_by_its_address_only() {
+        let mut c = ClosedTabs::default();
+        c.push(crate::url::SETTINGS_URL, 2);
+        c.push("taser://settings/privacy", 1);
+        c.push("taser://evil", 1);
+        c.push("TASER://SETTINGS", 1);
+        c.push("xb://ui/settings.html", 1);
+        c.push("http://xb.ui/settings.html", 1);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c.pop(), Some(("taser://settings".to_string(), 2)));
     }
 
     #[test]

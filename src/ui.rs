@@ -542,7 +542,7 @@ mod tests {
 
     #[test]
     fn html_has_no_inline_script_or_handlers() {
-        for html in [INDEX_HTML, OVERLAY_HTML] {
+        for html in [INDEX_HTML, OVERLAY_HTML, SETTINGS_HTML] {
             assert!(!html.contains("<script>"), "no inline script");
             assert!(!html.contains("<style"), "no inline style blocks");
             assert!(!html.contains("style="), "no inline styles");
@@ -579,5 +579,89 @@ mod tests {
                 assert!(!js.contains(bad), "{bad}");
             }
         }
+    }
+
+    /// The page's origin as the settings tab sees it, in either platform's form.
+    fn page(path: &str) -> String {
+        format!("{UI_ORIGIN}{path}")
+    }
+
+    #[test]
+    fn the_settings_tab_may_stay_on_its_own_page_only() {
+        assert!(is_settings_page(&page("settings.html")));
+        for url in [
+            page("index.html"),
+            page("overlay.html"),
+            page("settings.html?x=1"),
+            page("settings.html#privacy"),
+            page("settings.html/"),
+            page("settings.htmlx"),
+            page("../settings.html"),
+            page("js/settings.js"),
+            page(""),
+            "https://example.com/".to_string(),
+            "https://xb.ui/settings.html".to_string(),
+            "http://xb.ui.evil.com/settings.html".to_string(),
+            "https://example.com/?http://xb.ui/settings.html".to_string(),
+            "about:blank".to_string(),
+            "taser://settings".to_string(),
+            String::new(),
+        ] {
+            assert!(!is_settings_page(&url), "{url}");
+        }
+        assert_eq!(SETTINGS_URL, "xb://ui/settings.html");
+        assert!(asset("/settings.html").is_some_and(|(html, _)| !html.contains("{{")), "served, with its text");
+    }
+
+    #[test]
+    fn the_settings_page_has_a_channel_of_its_own() {
+        let ui = page("settings.html");
+        assert_eq!(settings_command(&ui, "st-ready"), Some(SettingsCmd::Ready));
+        assert!(matches!(settings_command(&ui, "st-section:privacy"), Some(SettingsCmd::Section(_))));
+        assert!(matches!(settings_command(&ui, "st-engine:google"), Some(SettingsCmd::Engine(_))));
+        assert_eq!(settings_command(&ui, "st-clear"), Some(SettingsCmd::ClearData));
+        // Only our own origin speaks on it; a page that was navigated away is not heard.
+        for origin in
+            ["https://example.com/", "https://xb.ui/settings.html", "http://xb.ui.evil.com/", "about:blank", ""]
+        {
+            assert_eq!(settings_command(origin, "st-ready"), None, "{origin}");
+            assert_eq!(settings_command(origin, "st-engine:google"), None, "{origin}");
+        }
+        // It speaks settings only: nothing of the strip's or the overlay's.
+        for body in [
+            "new-tab",
+            "close:1",
+            "ov-clear-data",
+            "ov-close",
+            "menu-pick:Settings",
+            "bm-remove",
+            "launch-open",
+            "up-start",
+            "ext-yes",
+        ] {
+            assert_eq!(settings_command(&ui, body), None, "{body}");
+        }
+        // And the strip's and the overlay's channel carries no settings command.
+        for body in ["st-ready", "st-clear", "st-section:privacy", "st-engine:google", "st-home:", "st-folder:C:\\x"] {
+            for overlay in [false, true] {
+                assert_eq!(ipc_command(&ui, body, overlay), None, "{body} {overlay}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_settings_page_loads_nothing_but_its_own_scripts() {
+        let scripts: Vec<&str> =
+            SETTINGS_HTML.split("<script src=\"").skip(1).filter_map(|part| part.split('"').next()).collect();
+        assert_eq!(scripts, ["/js/strings.js", "/js/i18n.js", "/js/settings.js"]);
+        assert!(!SETTINGS_HTML.contains("http://") && !SETTINGS_HTML.contains("https://"), "no address in the page");
+        // Every section of the page is a section Rust knows, and each has its entry in the list.
+        for section in crate::settings::Section::ALL {
+            let id = section.id();
+            assert!(SETTINGS_HTML.contains(&format!("data-section=\"{id}\"")), "{id}: section");
+            assert!(SETTINGS_HTML.contains(&format!("data-nav=\"{id}\"")), "{id}: entry");
+        }
+        assert_eq!(SETTINGS_HTML.matches("data-section=\"").count(), crate::settings::Section::ALL.len());
+        assert_eq!(SETTINGS_HTML.matches("data-nav=\"").count(), crate::settings::Section::ALL.len());
     }
 }

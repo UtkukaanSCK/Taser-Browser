@@ -1012,4 +1012,47 @@ mod tests {
         assert!(t.close(a));
         assert_eq!((order(&t), t.pinned_count()), (vec![b, p1, p2, x], 1));
     }
+
+    #[test]
+    fn the_settings_address_makes_a_settings_tab() {
+        let mut t = Tabs::new();
+        let web = t.add("https://example.com/", Placement::End);
+        assert!(t.get(web).is_some_and(Tab::is_web), "a page is a web tab");
+        assert_eq!(t.settings_tab(), None);
+        let s = t.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(!t.get(s).unwrap().is_web());
+        assert_eq!(t.get(s).unwrap().settings_section(), Some(Section::default()));
+        assert_eq!(t.get(web).unwrap().settings_section(), None);
+        assert_eq!(t.settings_tab(), Some(s));
+        // The address alone decides: a look-alike is a web tab.
+        for url in ["taser://settings/privacy", "TASER://SETTINGS", "xb://ui/settings.html", "about:blank"] {
+            let id = t.add(url, Placement::End);
+            assert!(t.get(id).unwrap().is_web(), "{url}");
+        }
+        assert_eq!(t.settings_tabs().collect::<Vec<_>>(), vec![s]);
+        assert!(t.to_json().contains(&format!(r#""id":{s},"url":"taser://settings""#)));
+        assert_eq!(t.to_json().matches(r#""kind":"settings""#).count(), 1, "only the settings tab says so");
+    }
+
+    #[test]
+    fn a_settings_tab_keeps_its_section_and_can_become_a_page() {
+        let mut t = Tabs::new();
+        let web = t.add("https://example.com/", Placement::End);
+        let s = t.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(t.set_section(s, Section::Privacy));
+        assert_eq!(t.get(s).unwrap().settings_section(), Some(Section::Privacy));
+        assert!(!t.set_section(web, Section::Privacy), "a page has no section");
+        assert!(!t.set_section(999, Section::Privacy));
+        assert_eq!(t.get(web).unwrap().settings_section(), None);
+        t.retitle_settings("Ayarlar");
+        assert_eq!(t.get(s).unwrap().title, "Ayarlar");
+        assert_eq!(t.get(web).unwrap().title, "", "a page keeps its title");
+        // Typing an address in the tab turns it into that page.
+        assert!(!t.make_web(web, "https://a.example/"), "a page is not made a page again");
+        assert!(t.make_web(s, "https://a.example/"));
+        let tab = t.get(s).unwrap();
+        assert!(tab.is_web() && tab.url == "https://a.example/" && tab.title.is_empty());
+        assert_eq!(t.settings_tab(), None);
+        assert!(!t.to_json().contains("settings"));
+    }
 }

@@ -1578,4 +1578,56 @@ mod tests {
             assert!(p(n, Some("x")).is_none() || *n == "st-folder" || *n == "st-home", "{n}");
         }
     }
+
+    #[test]
+    fn a_section_is_known_by_its_id_alone() {
+        let ids: Vec<&str> = Section::ALL.iter().map(|s| s.id()).collect();
+        assert_eq!(ids, ["appearance", "search", "startup", "privacy", "downloads", "languages", "about"]);
+        for s in Section::ALL {
+            assert_eq!(Section::from_id(s.id()), Some(s));
+        }
+        assert_eq!(Section::default(), Section::Appearance);
+        for bad in ["", "Privacy", "privacy ", " privacy", "privacy/", "../privacy", "priv", "settings", "about:blank"]
+        {
+            assert_eq!(Section::from_id(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_settings_page_may_say_ready_ask_for_a_section_and_ask_to_clear() {
+        let m = SettingsCmd::parse_message;
+        assert_eq!(m("st-ready"), Some(SettingsCmd::Ready));
+        assert_eq!(m("st-clear"), Some(SettingsCmd::ClearData));
+        assert_eq!(m("st-section:privacy"), Some(SettingsCmd::Section(Section::Privacy)));
+        assert_eq!(m("st-section:about"), Some(SettingsCmd::Section(Section::About)));
+        assert_eq!(m("st-engine:bing"), Some(SettingsCmd::Engine(Engine::Bing)));
+        for bad in [
+            "",
+            "st-ready:",
+            "st-ready:1",
+            "st-clear:1",
+            "st-clear:",
+            "st-section",
+            "st-section:",
+            "st-section:Privacy",
+            "st-section:privacy:1",
+            "st-section:../x",
+            "st-section:xb://ui/settings.html",
+            "st-nothing",
+            "st-nothing:1",
+            "ov-clear-data",
+            "ov-close",
+            "settings",
+            "st-engine",
+            "ST-READY",
+            " st-ready",
+        ] {
+            assert_eq!(m(bad), None, "{bad:?}");
+        }
+        // A very long message is refused by the argument's own bound, and
+        // never reaches a section.
+        assert_eq!(m(&format!("st-section:{}", "a".repeat(100_000))), None);
+        assert_eq!(m(&format!("st-engine:{}", "a".repeat(100_000))), None);
+        assert_eq!(m(&format!("st-home:{}", "a".repeat(MAX_HOME + 1))), None);
+    }
 }

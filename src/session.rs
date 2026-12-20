@@ -657,6 +657,41 @@ mod tests {
     }
 
     #[test]
+    fn only_the_exact_settings_address_of_taser_is_kept() {
+        let mut s = Session {
+            tabs: vec![
+                tab("https://a.example/"),
+                tab(crate::url::SETTINGS_URL),
+                tab("taser://settings/privacy"),
+                tab("taser://settings/"),
+                tab("TASER://settings"),
+                tab("taser://evil"),
+                tab("xb://ui/settings.html"),
+                tab("http://xb.ui/settings.html"),
+            ],
+            active: 1,
+            ..Default::default()
+        };
+        s.sanitize();
+        assert_eq!(urls(&s), ["https://a.example/", "taser://settings"]);
+        assert_eq!(s.active, 1);
+    }
+
+    #[test]
+    fn capture_saves_the_settings_tab_by_its_address_only() {
+        let mut tabs = Tabs::new();
+        let a = tabs.add("https://a/", Placement::End);
+        let settings = tabs.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(tabs.set_section(settings, crate::settings::Section::Privacy));
+        tabs.activate(settings);
+        let s = Session::capture(&tabs);
+        assert_eq!(urls(&s), ["https://a/", "taser://settings"], "the section is not saved");
+        assert_eq!(s.active, 1);
+        tabs.activate(a);
+        assert_eq!(Session::capture(&tabs).active, 0);
+    }
+
+    #[test]
     fn wiping_the_session_leaves_no_old_tabs_in_a_backup() {
         let dir = crate::store::tests::temp_dir("session-wipe");
         let old = Session { tabs: vec![tab("https://old.example/")], ..Default::default() };

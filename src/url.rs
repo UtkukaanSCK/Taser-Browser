@@ -559,6 +559,49 @@ mod tests {
     }
 
     #[test]
+    fn the_settings_page_has_an_address_of_its_own() {
+        use crate::settings::Section;
+        assert_eq!(SETTINGS_URL, "taser://settings");
+        assert_eq!(resolve_input("taser://settings"), Resolved::Settings(None));
+        assert_eq!(resolve_input("  TASER://Settings/  "), Resolved::Settings(None), "case and spaces do not matter");
+        assert_eq!(resolve_input("taser://settings/privacy"), Resolved::Settings(Some(Section::Privacy)));
+        assert_eq!(resolve_input("taser://settings/Privacy/"), Resolved::Settings(Some(Section::Privacy)));
+        for section in Section::ALL {
+            assert_eq!(
+                resolve_input(&format!("taser://settings/{}", section.id())),
+                Resolved::Settings(Some(section)),
+                "{}",
+                section.id()
+            );
+        }
+        // Anything else is text to search for, as an `about:` address is: no
+        // other address opens a page of Taser's own.
+        for text in [
+            "taser://settings/../x",
+            "taser://settings/privacy/x",
+            "taser://settings/nothing",
+            "taser://settings//privacy",
+            "taser://settings?x=1",
+            "taser://settings#privacy",
+            "taser://settingsx",
+            "taser://settings.evil.com",
+            "taser://evil",
+            "taser://",
+            "taser:settings",
+            "taser:",
+            "taser://settings/privacy%2f",
+            "taser://user@settings",
+        ] {
+            assert_eq!(resolve_input(text), url(&search_url(text)), "{text}");
+        }
+        // A very long address is searched for too (and never read as a section).
+        let long = format!("taser://settings/{}", "a".repeat(100_000));
+        assert!(matches!(resolve_input(&long), Resolved::Url(_)));
+        // The address bar still refuses to hand `xb://ui/settings.html` over.
+        assert!(matches!(resolve_input("xb://ui/settings.html"), Resolved::Url(u) if u.starts_with(SEARCH_URL)));
+    }
+
+    #[test]
     fn dangerous_schemes_are_blocked() {
         assert_eq!(resolve_input("javascript:alert(1)"), Resolved::Blocked);
         assert_eq!(resolve_input("  JavaScript:alert(1)"), Resolved::Blocked);
