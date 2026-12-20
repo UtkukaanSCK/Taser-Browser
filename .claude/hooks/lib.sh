@@ -51,7 +51,7 @@ tree_state() {
   git rev-parse HEAD 2>/dev/null || echo none
   paths=$(
     {
-      git -c core.quotePath=false diff --name-only HEAD 2>/dev/null
+      git -c core.quotePath=false diff --name-only --no-renames HEAD 2>/dev/null
       git -c core.quotePath=false ls-files --others --exclude-standard 2>/dev/null
     } | LC_ALL=C sort -u
   )
@@ -59,7 +59,7 @@ tree_state() {
   present=$(printf '%s\n' "$paths" | while IFS= read -r p; do [ -f "$p" ] && printf '%s\n' "$p"; done)
   {
     if [ -n "$present" ]; then
-      paste <(printf '%s\n' "$present") <(printf '%s\n' "$present" | git hash-object --stdin-paths)
+      paste <(printf '%s\n' "$present") <(printf '%s\n' "$present" | git hash-object --stdin-paths 2>/dev/null)
     fi
     printf '%s\n' "$paths" | while IFS= read -r p; do [ -f "$p" ] || printf '%s\tgone\n' "$p"; done
   } | LC_ALL=C sort
@@ -76,7 +76,7 @@ changed_paths() {
   {
     LC_ALL=C comm -3 <(sed 1d "$1") <(printf '%s\n' "$2" | sed 1d) | sed 's/^\t//' | cut -f1
     if [ "$before_head" != "$now_head" ]; then
-      git -c core.quotePath=false diff --name-only "$before_head" "$now_head" 2>/dev/null
+      git -c core.quotePath=false diff --name-only --no-renames "$before_head" "$now_head" 2>/dev/null
     fi
   } | sed '/^$/d' | LC_ALL=C sort -u
 }
