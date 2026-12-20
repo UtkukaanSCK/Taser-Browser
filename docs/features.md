@@ -239,14 +239,22 @@ with `utube.com` selected. Enter opens `youtube.com` (the box's text, completion
 included), typing on replaces the selection, → or End accepts it. Taser picks
 it: the first row of the list (open tabs come first) whose `http` or `https`
 address, without its scheme and a leading `www.`, starts with the typed text,
-ignoring case; the typed text keeps the case it was typed in. Typed text still
-in the host is completed to the end of the host and port, not to a page of it
-(`yo` gives `utube.com`, not a video); once it has a `/`, `?` or `#`, the rest
-of the address follows. Typed `https://` or `www.` only matches an address that
-has it. There is no completion for text with a space or a control character,
-for more than 256 bytes of it, for an address with a user name, for a rest
-longer than 256 characters, or when the first matching row has nothing to add
-(the whole host is typed). The strip applies it only while the box still
+ignoring case in the host (the typed text keeps the case it was typed in) and
+exactly in the path, which is case-sensitive: `example.com/Do` is not completed
+to `/docs`. Typed text still in the host is completed to the end of the host
+and port, not to a page of it (`yo` gives `utube.com`, not a video); once it
+has a `/`, the rest of the path follows, but never a `?` or `#` or anything
+after it, so a token or an OAuth code in an address is never put in the box or
+opened by Enter. Typed `https://` or `www.` only matches an address that has
+it. There is no completion for text with a space, a control character, `?` or
+`#`, for more than 256 bytes of it, for an address with a user name, for a
+rest longer than 256 characters, or when the first matching row has nothing to
+add (the whole host is typed). Enter opens the address the completion came
+from, not the box's text read again: the entry's own scheme and host (with its
+`www.` and port), and `/` for a host alone, so `na` completing `http://nas/`
+opens that page and is not a search for "nas", and `192.1` completing
+`http://192.168.0.1/admin` opens `http://192.168.0.1/`, not `https`. If the
+text has been changed since, it is read as typed. The strip applies it only while the box still
 holds exactly the text it was worked out for, has focus and has its caret at
 its end, so a late answer never overwrites typing. None comes after a
 deletion (Backspace, Delete, cut), an undo, text pasted or dropped in, or

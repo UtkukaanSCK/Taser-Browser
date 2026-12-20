@@ -243,6 +243,9 @@ pub struct Overlay {
     search: bool,
     /// The text typed in the address bar.
     query: String,
+    /// The completion sent for `query`, if one was: the box's text with it,
+    /// and the address Enter opens for that text (`history::Completion`).
+    completion: Option<(String, String)>,
     /// The address box the suggestions hang under: x and width.
     anchor: (u16, u16),
     filter: String,
@@ -742,8 +745,9 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     // What the address box may complete the typed text with, from the best
     // row that starts with it; the strip applies it if the text is unchanged.
     let completion = crate::history::completion(&text, found.iter().map(|m| m.u.as_str()));
-    let extra = Extra { complete: completion.as_deref().map(|c| Completion { t: &text, c }), search: false };
+    let extra = Extra { complete: completion.as_ref().map(|c| Completion { t: &text, c: &c.rest }), search: false };
     let extra = serde_json::to_string(&extra).unwrap_or_else(|_| "null".into());
+    let completed = completion.map(|c| (format!("{text}{}", c.rest), c.open));
     let icons: Vec<Option<String>> = found.iter().map(|m| site_icon(app, &m.u)).collect();
     let engine = crate::settings::engine();
     let rows = found.len() + usize::from(search.is_some());
@@ -756,6 +760,7 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     let o = &mut app.win_mut().overlay;
     o.anchor = (x, w);
     o.query = text;
+    o.completion = completed;
     o.sel = None;
     if rows == 0 {
         close(app);
@@ -846,15 +851,28 @@ fn pick_suggestion(app: &mut App, i: usize, url: String) {
 /// what the user sees.
 fn on_enter(app: &mut App, shown: String) {
     let o = &mut app.win_mut().overlay;
-    // Karar: Enter goes through here, so a ↓ just before it is never lost.
-    if o.mode == Mode::Suggest
-        && let Some(i) = o.sel
-        && let Some(url) = o.items.get(i).cloned()
-    {
-        return pick_suggestion(app, i, url);
+    // Karar: Enter goes through here, so a ↓ just before it is never lost. The
+    // chosen row counts only while the box still holds what Rust put there:
+    // the row's address (the search row: the typed text), or the text from
+    // before the ↓ reached the box (the typed text, with its completion). Text
+    // typed since is what Enter opens, whatever row was chosen before it.
+    let chosen = o.sel.filter(|_| o.mode == Mode::Suggest).and_then(|i| Some((i, o.items.get(i)?.clone())));
+    if let Some((i, url)) = chosen {
+        let on_search_row = o.search && i + 1 == o.items.len();
+        let unchanged =
+            shown.is_empty() || shown == o.query || o.completion.as_ref().is_some_and(|(text, _)| *text == shown);
+        if shown == url || (on_search_row && shown == o.query) || unchanged {
+            return pick_suggestion(app, i, url);
+        }
     }
     let query = std::mem::take(&mut o.query);
-    let target = if shown.trim().is_empty() { query } else { shown };
+    // A completion opens the address it came from, not the text read again
+    // (`http://nas/` is not a search for "nas").
+    let target = match o.completion.take() {
+        Some((text, open)) if text == shown => open,
+        _ if shown.trim().is_empty() => query,
+        _ => shown,
+    };
     if o.mode == Mode::Suggest {
         close(app);
         app.navigate(&target);

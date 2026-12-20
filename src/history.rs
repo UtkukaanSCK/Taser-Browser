@@ -292,53 +292,84 @@ fn strip_prefix_folded<'t>(text: &'t str, prefix: &str) -> Option<&'t str> {
     Some(chars.as_str())
 }
 
-/// The text the address box completes `typed` with (what is shown selected
-/// after it), taken from the first of `addresses`, best first, whose
-/// address starts with `typed` once its scheme and a leading `www.` are left
-/// out (as the typed text may leave them out) and case is ignored.
+/// What the address box completes typed text with (`completion`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completion {
+    /// What goes after the typed text, shown selected.
+    pub rest: String,
+    /// The address Enter opens for the typed text and `rest`: the one the
+    /// completion came from, up to where the completion stops (the host's
+    /// own scheme, `www.` and port; a host alone is opened at `/`). The text
+    /// shown is not read again: `http://nas/` is not a search for "nas", and
+    /// `http://192.168.0.1/` is not opened as `https`.
+    pub open: String,
+}
+
+/// What the address box completes `typed` with, from the first of
+/// `addresses`, best first, that starts with it once its scheme and a leading
+/// `www.` are left out (as the typed text may leave them out).
 ///
 /// - Only text that looks like the start of one address is completed: no
-///   space or control character, at most `COMPLETE_TYPED_MAX` bytes. Only
-///   `http` and `https` addresses without a user name count.
+///   space or control character, no `?` or `#`, at most `COMPLETE_TYPED_MAX`
+///   bytes. Only `http` and `https` addresses without a user name count.
+/// - The host is compared without regard to case (the typed text keeps its
+///   case); the path is compared exactly, as paths are case-sensitive.
 /// - Typed text that is still in the host is completed to the end of the
 ///   host (and port): `yo` gives `utube.com`, not a page of the site the
-///   user may not want. Once the typed text has a `/`, `?` or `#`, the rest
-///   of the address follows.
+///   user may not want. Once the typed text has a `/`, the rest of the path
+///   follows, but never a `?` or `#` or what comes after: a query may hold
+///   a token, and a completion is shown in the box and opened by Enter.
 /// - Typed text with a scheme only matches an address of that scheme;
 ///   typed text with `www.` only one that has it.
 /// - The best match decides: when it has nothing left to add (the user typed
 ///   all of it) there is no completion, not one from a worse match.
 ///
-/// The text to show is `typed` (as typed, in the user's case) and this.
-pub fn completion<'a>(typed: &str, addresses: impl IntoIterator<Item = &'a str>) -> Option<String> {
+/// The text to show is `typed` (as typed) and `rest`.
+pub fn completion<'a>(typed: &str, addresses: impl IntoIterator<Item = &'a str>) -> Option<Completion> {
     if typed.is_empty()
         || typed.len() > COMPLETE_TYPED_MAX
-        || typed.chars().any(|c| c.is_whitespace() || c.is_control())
+        || typed.chars().any(|c| c.is_whitespace() || c.is_control() || c == '?' || c == '#')
     {
         return None;
     }
     let (typed_scheme, typed_body) = web_scheme(typed).map_or((None, typed), |(s, b)| (Some(s), b));
-    if typed_body.is_empty() {
+    let (typed_host, typed_path) = typed_body.split_at(typed_body.find('/').unwrap_or(typed_body.len()));
+    if typed_host.is_empty() {
         return None;
     }
-    let in_host = !typed_body.contains(['/', '?', '#']);
-    let with_www = typed_body.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("www."));
+    let with_www = typed_host.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("www."));
     for address in addresses {
         let Some((scheme, body)) = web_scheme(address) else { continue };
         if typed_scheme.is_some_and(|s| s != scheme) {
             continue;
         }
         let www = body.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("www."));
-        let body = if www && !with_www { &body[4..] } else { body };
-        if body.split(['/', '?', '#']).next().is_some_and(|authority| authority.contains('@')) {
+        let skip = if www && !with_www { 4 } else { 0 };
+        let shown = &body[skip..];
+        let (authority, after) = shown.split_at(shown.find(['/', '?', '#']).unwrap_or(shown.len()));
+        if authority.contains('@') {
             continue;
         }
-        let Some(tail) = strip_prefix_folded(body, typed_body) else { continue };
-        let rest = if in_host { tail.split(['/', '?', '#']).next().unwrap_or("") } else { tail };
+        // `rest`, and where in `shown` it ends.
+        let (rest, end) = if typed_path.is_empty() {
+            let Some(rest) = strip_prefix_folded(authority, typed_host) else { continue };
+            (rest, authority.len())
+        } else {
+            if strip_prefix_folded(authority, typed_host) != Some("") {
+                continue;
+            }
+            let Some(tail) = after.strip_prefix(typed_path) else { continue };
+            let stop = tail.find(['?', '#']).unwrap_or(tail.len());
+            (&tail[..stop], authority.len() + typed_path.len() + stop)
+        };
         let fit = !rest.is_empty()
             && rest.chars().count() <= COMPLETE_REST_MAX
             && !rest.chars().any(|c| c.is_whitespace() || c.is_control());
-        return fit.then(|| rest.to_string());
+        if !fit {
+            return None;
+        }
+        let slash = if typed_path.is_empty() { "/" } else { "" };
+        return Some(Completion { rest: rest.to_string(), open: format!("{scheme}{}{slash}", &body[..skip + end]) });
     }
     None
 }
@@ -1977,7 +2008,12 @@ mod tests {
     // ------------------------------------------------ inline completion
 
     fn done(typed: &str, addresses: &[&str]) -> Option<String> {
-        completion(typed, addresses.iter().copied())
+        completion(typed, addresses.iter().copied()).map(|c| c.rest)
+    }
+
+    /// The address Enter opens for the completion.
+    fn opens(typed: &str, addresses: &[&str]) -> Option<String> {
+        completion(typed, addresses.iter().copied()).map(|c| c.open)
     }
 
     #[test]
@@ -2019,9 +2055,52 @@ mod tests {
     #[test]
     fn once_the_typed_text_has_a_slash_the_path_is_completed() {
         let a = ["https://example.com/docs/guide?x=1"];
-        assert_eq!(done("example.com/d", &a).as_deref(), Some("ocs/guide?x=1"));
-        assert_eq!(done("example.com/docs/guide?", &a).as_deref(), Some("x=1"));
+        assert_eq!(done("example.com/d", &a).as_deref(), Some("ocs/guide"));
+        assert_eq!(done("example.com/docs/g", &a).as_deref(), Some("uide"));
         assert_eq!(done("example.com/x", &a), None);
+        // The path is nothing but what was typed, and it is case-sensitive.
+        assert_eq!(done("example.com/Do", &["https://example.com/docs"]), None);
+        assert_eq!(done("EXAMPLE.com/do", &["https://example.com/docs"]).as_deref(), Some("cs"));
+        assert_eq!(
+            done("example.com/do", &["https://example.com/Docs", "https://example.com/docs"]).as_deref(),
+            Some("cs")
+        );
+    }
+
+    #[test]
+    fn a_completion_never_reaches_a_query_or_a_fragment() {
+        let a = ["https://example.com/cb?code=SECRET&state=1", "https://example.com/page#frag"];
+        // Up to the `?`, not past it.
+        assert_eq!(done("example.com/c", &a[..1]).as_deref(), Some("b"));
+        assert_eq!(opens("example.com/c", &a[..1]).as_deref(), Some("https://example.com/cb"));
+        assert_eq!(done("example.com/p", &a[1..]).as_deref(), Some("age"));
+        // The whole path typed: nothing to add, and no query painted in.
+        assert_eq!(done("example.com/cb", &a[..1]), None);
+        assert_eq!(done("example.com/page", &a[1..]), None);
+        // Text that holds a `?` or `#` is not completed.
+        for typed in ["example.com/cb?", "example.com/cb?co", "example.com/page#", "example.com?x", "example.com#x"] {
+            assert_eq!(done(typed, &a), None, "{typed}");
+        }
+        // Not through the host either.
+        assert_eq!(done("example.c", &["https://example.com?token=1"]).as_deref(), Some("om"));
+    }
+
+    #[test]
+    fn enter_opens_the_address_the_completion_came_from() {
+        // An http-only host that is not a web search, and not opened as https.
+        assert_eq!(opens("na", &["http://nas/"]).as_deref(), Some("http://nas/"));
+        assert_eq!(opens("192.1", &["http://192.168.0.1/admin"]).as_deref(), Some("http://192.168.0.1/"));
+        assert_eq!(opens("local", &["http://localhost:3000/app"]).as_deref(), Some("http://localhost:3000/"));
+        // A site that only answers with the www. in front keeps it.
+        assert_eq!(opens("exam", &["https://www.example.com/docs"]).as_deref(), Some("https://www.example.com/"));
+        // The scheme is the entry's, in lower case; the host as the entry has it.
+        assert_eq!(opens("exa", &["HTTP://Example.COM/x"]).as_deref(), Some("http://Example.COM/"));
+        // A path completion opens the address up to where it stops.
+        assert_eq!(
+            opens("www.example.com/d", &["https://www.example.com/docs/guide?x=1"]).as_deref(),
+            Some("https://www.example.com/docs/guide")
+        );
+        assert_eq!(opens("example.com", &["https://example.com/"]), None);
     }
 
     #[test]

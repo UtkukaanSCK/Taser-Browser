@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = XXXX;
+const EXPECTED_CHECKS: u32 = 1082;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 532;
+const FINAL_STEP: u32 = 536;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -93,7 +93,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
-    Suite { name: "address-bar", first: 518, last: 532, needs_overlay: true, checks: 24 },
+    Suite { name: "address-bar", first: 518, last: 536, needs_overlay: true, checks: 27 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -858,8 +858,12 @@ const DELAYS: &[u64] = &[
     300, // 528 check the search row chosen and announced; Enter (gate: the announcement)
     900, // 529 check the search opened; type in an IME composition (gate: the search page loaded)
     600, // 530 check no completion in a composition; type text nothing starts with (gate: the list is drawn)
-    300, // 531 check a late completion is not applied; two tabs for the finale (gate: the search row alone is drawn)
-    900, // 532 close one tab; last tab close quits
+    300, // 531 check a late completion is not applied; down onto the search row (gate: the search row alone is drawn)
+    300, // 532 put other text in the box, as a late edit would; Enter (gate: the search row is announced)
+    600, // 533 check Enter opened the box's text, not the chosen row; seed an http-only site; type its first letters (gate: example.org loaded)
+    300, // 534 check the completion; Enter (gate: the list is drawn)
+    300, // 535 check Enter opened the site's own address; two tabs for the finale (gate: the site loaded)
+    900, // 536 close one tab; last tab close quits
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11362,7 +11366,7 @@ fn run(app: &mut App, n: u32) {
         }
         501..=515 => popups_step(app, n),
         516 | 517 => tab_hit_step(app, n),
-        518..=531 => address_bar_step(app, n),
+        518..=535 => address_bar_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -15488,7 +15492,7 @@ fn tab_hit_gate(n: u32) -> Option<Gate> {
 //
 // The address bar's inline completion and the suggestion rows' icons and
 // search row (`history::completion`, `overlay::suggest`, `ui/js/suggest.js`).
-// Steps 518 to 531; the finale follows them. The suite starts from one tab of
+// Steps 518 to 535; the finale follows them. The suite starts from one tab of
 // its own making and ends with two, which the finale closes.
 
 /// What the address input holds: its text and selection, and whether it has focus.
@@ -15561,6 +15565,10 @@ fn type_into_address(app: &App, text: &str, input_type: &str, composing: bool, f
     );
 }
 
+/// The address of the site the completion steps end on: it answers over
+/// `http` only (`testhosts::HTTP_ONLY`), and only with the `www.` in front.
+const HTTP_ONLY_SITE: &str = "http://www.msftconnecttest.com/";
+
 /// The name the search row gives the engine in the settings.
 fn engine_name() -> &'static str {
     use crate::settings::Engine;
@@ -15617,6 +15625,19 @@ fn address_bar_gate(n: u32) -> Option<Gate> {
         }),
         531 => Gate::app(|app| overlay_shows(app, Mode::Suggest))
             .and(in_overlay(|| ONLY_SEARCH_JS.to_string(), |r| field(r, "rows") == "1" && field(r, "search") == "1")),
+        // The ↓ (step 531) was heard: the search row is chosen and announced.
+        532 => Gate::script(Script {
+            view: ui_view,
+            js: || SUGGEST_STATUS_JS.to_string(),
+            ok: |r| r.starts_with("Search for "),
+        }),
+        // The Enter (step 532) opened the box's text, `example.org`.
+        533 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
+        // The list for the site's first letters is drawn: its row is the first.
+        534 => Gate::app(|app| overlay_shows(app, Mode::Suggest))
+            .and(in_overlay(|| SUGGEST_FIRST_JS.to_string(), |r| field(r, "first").starts_with(HTTP_ONLY_SITE))),
+        // The site has loaded, over http.
+        535 => Gate::app(|app| loaded(app, HTTP_ONLY_SITE) && overlay_closed(app) && answered()),
         _ => return None,
     })
 }
@@ -15854,6 +15875,50 @@ fn address_bar_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
+            // The search row chosen, with the strip's input holding the typed text.
+            address_key(app, "ArrowDown");
+        }
+        532 => {
+            // A late edit: the box holds other text than Rust knows, and the
+            // row chosen a moment ago (the search) must not win over it.
+            ui_js(
+                app,
+                "(() => { const a = document.getElementById('address'); a.value = 'example.org'; \
+                 a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()",
+            );
+        }
+        533 => {
+            check(
+                "enter-opens-the-boxs-text-not-a-row-chosen-before-it-changed",
+                active_url(app).starts_with("https://example.org/"),
+                active_url(app),
+            );
+            // A site that answers over http only, and only with `www.`: the
+            // completion must open its own address, not `https://msftconnecttest.com`.
+            app.history.record("http://www.msftconnecttest.com/connecttest.txt", "Connect test", true);
+            // HTTPS-only would try (and fail) https first: off for this site
+            // (step 535 puts the settings' value back).
+            crate::privacy::set(false, true, true);
+            type_into_address(app, "msft", "insertText", false, true);
+        }
+        534 => {
+            ui_eval(app, "completion-of-an-http-only-site-without-its-www", ADDRESS_JS, |r| {
+                check(
+                    "completion-of-an-http-only-site-without-its-www",
+                    address_has(&r, "msftconnecttest.com") && field(&r, "start") == "4" && field(&r, "end") == "19",
+                    &r,
+                );
+            });
+            address_key(app, "Enter");
+        }
+        535 => {
+            check(
+                "enter-opens-the-address-the-completion-came-from",
+                active_url(app).starts_with(HTTP_ONLY_SITE),
+                active_url(app),
+            );
+            let s = &app.settings.value;
+            crate::privacy::set(s.https_only, s.strip_params, s.gpc);
             // Two tabs for the finale.
             crate::overlay::close(app);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
@@ -15981,7 +16046,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("address-bar,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(516..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(518..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
