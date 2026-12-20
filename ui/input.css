@@ -23,9 +23,12 @@
   /* Astryx Neutral (github.com/meta/astryx, MIT, theme-neutral): grayscale
      surfaces, a near-black accent (near-white in dark mode) and Neutral's
      status red, so the frame stays quiet next to any page. Values are
-     Neutral's palette stops (n0 black … n100 white). Every pair below that
-     carries text meets WCAG AA (4.5:1); edges, the accent as a focus ring
-     and the danger mark meet 3:1, in both themes. */
+     Neutral's palette stops (n0 black … n100 white). Text and muted text
+     meet WCAG AA (4.5:1) on every surface below, hover tint included; danger
+     text, which only appears on panels (surface), meets it there; edges, the
+     accent as a focus ring and the danger mark meet 3:1, in both themes. In
+     the dark theme surface and toolbar are one colour: a panel or a focused
+     field is told from the toolbar by its border. */
   --color-accent: #1b1b1b;
   /* A primary button or a switch under the pointer: one step off. */
   --color-accent-hover: #303030;

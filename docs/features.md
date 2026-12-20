@@ -601,8 +601,11 @@ corner radii (6 px inside a control, 10 px for buttons, fields and tabs,
 12 px for boxes of rows) and its 125 ms transitions. The strip, the overlay,
 the new tab page, the error page and Setup share these values (`ui/input.css`
 and the pages' own styles). One value differs: Neutral's control border is
-under 3:1 against its surfaces, so control edges use a darker grey. Text
-meets 4.5:1 and control edges and the focus ring 3:1 in both themes. The
+under 3:1 against its surfaces, so control edges use a darker grey. In the
+strip, the menus and the settings, text meets 4.5:1 and control edges and
+the focus ring 3:1 in both themes. Known limit: the address field at rest and
+the new tab page's search box are told by their fill and shadow, which are
+under 3:1 against what is around them, as before. The
 font stays Segoe UI: Neutral's Figtree would have to ship inside Taser.
 
 "Updates" shows the running version and "Check for new versions once a
