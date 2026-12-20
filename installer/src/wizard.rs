@@ -260,7 +260,7 @@ pub fn run(paths: Paths) -> i32 {
 
 fn build_webview(window: &Window, context: &mut WebContext, proxy: &EventLoopProxy<UserEvent>) -> wry::Result<WebView> {
     let p = proxy.clone();
-    let background = if window.theme() == tao::window::Theme::Dark { (42, 45, 50, 255) } else { (255, 255, 255, 255) };
+    let background = if window.theme() == tao::window::Theme::Dark { (38, 38, 38, 255) } else { (255, 255, 255, 255) };
     let builder = WebViewBuilder::new_with_web_context(context)
         .with_custom_protocol(PROTOCOL.into(), |_, req| serve(&req))
         .with_url(START_URL)
