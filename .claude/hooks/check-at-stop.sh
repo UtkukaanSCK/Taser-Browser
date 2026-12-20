@@ -55,10 +55,21 @@ notes=""
 fail() { failures="${failures}"$'\n\n'"--- $1 ---"$'\n'"$2"; }
 note() { notes="${notes:+$notes }$1"; }
 
+# The checks share one budget, kept well inside the hook's 600 s timeout
+# (.claude/settings.json): a hook killed mid-check could not put back a file
+# a check writes in place.
+BUDGET=540
+
 # Runs a check; a failure (not a time-out) goes into the report.
 check() { # $1 = name, $2 = seconds allowed, rest = command
-  local name=$1 limit=$2 log status
+  local name=$1 limit=$2 log status left
   shift 2
+  left=$((BUDGET - SECONDS))
+  if [ "$left" -lt 30 ]; then
+    note "$name was not run: the hook's time budget was spent."
+    return
+  fi
+  [ "$limit" -le "$left" ] || limit=$left
   log=$(timeout "$limit" "$@" 2>&1)
   status=$?
   if [ "$status" -eq 124 ]; then
@@ -70,7 +81,13 @@ check() { # $1 = name, $2 = seconds allowed, rest = command
 
 # ---- Rust ----------------------------------------------------------------
 if touched '(\.rs|(^|/)Cargo\.(toml|lock)|^rust-toolchain\.toml|^rustfmt\.toml|(^|/)clippy\.toml|^\.cargo/config\.toml|^deny\.toml)$'; then
-  if command -v cargo >/dev/null 2>&1; then
+  # A missing rustfmt or clippy component is the machine's problem, not the
+  # change's: say so instead of holding the turn over it.
+  if ! command -v cargo >/dev/null 2>&1; then
+    note "Rust files changed but cargo is not on PATH: not checked."
+  elif ! cargo fmt --version >/dev/null 2>&1 || ! cargo clippy --version >/dev/null 2>&1; then
+    note "Rust files changed but cargo fmt or cargo clippy does not run here: not checked."
+  else
     # Plain text: the report goes back to Claude, not to a terminal.
     export CARGO_TERM_COLOR=never
     check "cargo fmt --all --check" 120 cargo fmt --all --check -- --color=never
@@ -101,8 +118,6 @@ if touched '(\.rs|(^|/)Cargo\.(toml|lock)|^rust-toolchain\.toml|^rustfmt\.toml|(
       check "cargo clippy --workspace --all-targets --features selftest" 270 \
         cargo clippy --workspace --all-targets --locked --features selftest "${target[@]}" -- -D warnings
     fi
-  else
-    note "Rust files changed but cargo is not on PATH: not checked."
   fi
 fi
 
@@ -151,6 +166,8 @@ if touched '^(Cargo\.lock|Cargo\.toml|installer/Cargo\.toml|build/make_notices\.
     kept="$DIR/notices.txt"
     cp THIRD-PARTY-NOTICES.txt "$kept" 2>/dev/null || kept=""
     if [ -n "$kept" ]; then
+      # Also put back if the hook is stopped from outside mid-check.
+      trap 'cp "$kept" THIRD-PARTY-NOTICES.txt; rm -f "$kept"' EXIT
       check "python -X utf8 build/make_notices.py" 180 "$py" -X utf8 build/make_notices.py
       if ! cmp -s THIRD-PARTY-NOTICES.txt "$kept"; then
         fail "THIRD-PARTY-NOTICES.txt is out of date" \
@@ -159,6 +176,7 @@ if touched '^(Cargo\.lock|Cargo\.toml|installer/Cargo\.toml|build/make_notices\.
       fi
       cp "$kept" THIRD-PARTY-NOTICES.txt
       rm -f "$kept"
+      trap - EXIT
     fi
   fi
 fi
