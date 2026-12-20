@@ -273,6 +273,10 @@ mod tests {
             UiCommand::parse("suggest:12:300:exa:mple"),
             Some(UiCommand::Overlay(OverlayCmd::Suggest { x: 12, w: 300, text: "exa:mple".into() }))
         );
+        assert_eq!(
+            UiCommand::parse("suggest-enter:youtube.com"),
+            Some(UiCommand::Overlay(OverlayCmd::Enter("youtube.com".into())))
+        );
         assert_eq!(UiCommand::parse("ov-delete-all"), Some(UiCommand::Overlay(OverlayCmd::DeleteAll)));
         assert_eq!(UiCommand::parse("menu-toggle"), Some(UiCommand::Menu(MenuCmd::Toggle)));
         assert_eq!(
@@ -357,6 +361,8 @@ mod tests {
             "suggest:1",
             "suggest:x:1:a",
             "suggest-key:left",
+            "suggest-key:enter",
+            "suggest-enter",
             "ov-open:1",
             "ov-close:1",
             "ov-cleared:1",
