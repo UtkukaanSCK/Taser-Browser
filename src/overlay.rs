@@ -1307,8 +1307,8 @@ mod tests {
     }
 
     /// A page says it is ready only once all its deferred scripts have run:
-    /// what was waiting for it (a settings page opened on a new overlay, as
-    /// after a language change) is drawn with functions the later scripts
+    /// what was waiting for it (a page opened on a new overlay, as
+    /// after a failed load) is drawn with functions the later scripts
     /// define, and a call before they exist draws nothing (issue #106).
     #[test]
     fn the_pages_say_ready_after_all_their_scripts() {
