@@ -334,9 +334,10 @@ pub fn on_key(app: &mut App, key: TabKey) {
         Some(KeyAction::Reopen) if app.win().private => {}
         Some(KeyAction::Reopen) => {
             let Some((url, at)) = app.closed.pop() else { return };
-            // The settings tab comes back as the one tab of it a window has.
+            // The settings tab comes back where it was, unless the window has
+            // one by now (a window has only one).
             if url == crate::url::SETTINGS_URL {
-                return crate::settings::open(app, None);
+                return crate::settings::open_at(app, None, Placement::At(at));
             }
             match app.open_tab(&url, Placement::At(at), true) {
                 Ok(id) => {

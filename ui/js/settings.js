@@ -112,6 +112,7 @@
   /** `keep`: an update of the open page (do not move focus or reset the status). */
   function show(data, keep) {
     const d = data && typeof data === "object" ? data : {};
+    const was = section;
     // Only a section of the page is one (Rust sends nothing else).
     section = navItems.some((b) => b.dataset.nav === d.section) ? d.section : navItems[0].dataset.nav;
     for (const r of engines) r.checked = r.value === d.engine;
@@ -138,6 +139,12 @@
     const def = str(d.default_folder);
     hint.textContent = d.folder ? "" : def ? xbT("settings.folder.default-is", { folder: def }) : "";
     markSection();
+    // A section picked while the page is up (its sidebar, or an address that
+    // names one): focus moves to its heading, which a screen reader reads out.
+    if (keep && was !== "" && was !== section && search.value === "") {
+      const heading = document.getElementById("sec-" + section);
+      if (heading) heading.focus();
+    }
     if (!keep) {
       hideConfirm();
       status.textContent = "";

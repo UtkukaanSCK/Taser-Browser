@@ -162,9 +162,10 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
 }
 
 /// The settings command an IPC message from page `origin` of the settings tab
-/// asks for, if it is one and comes from our own page.
+/// asks for, if it is one and comes from the settings page itself (not the
+/// strip or the overlay, which share the origin).
 fn settings_command(origin: &str, body: &str) -> Option<SettingsCmd> {
-    if !is_ui_origin(origin) {
+    if !is_settings_page(origin) {
         return None;
     }
     SettingsCmd::parse_message(body)
@@ -620,7 +621,12 @@ mod tests {
         assert!(matches!(settings_command(&ui, "st-section:privacy"), Some(SettingsCmd::Section(_))));
         assert!(matches!(settings_command(&ui, "st-engine:google"), Some(SettingsCmd::Engine(_))));
         assert_eq!(settings_command(&ui, "st-clear"), Some(SettingsCmd::ClearData));
-        // Only our own origin speaks on it; a page that was navigated away is not heard.
+        // The strip's and the overlay's pages are of the same origin, and are not heard either.
+        for origin in [page("index.html"), page("overlay.html"), "xb://ui/index.html".to_string(), page("")] {
+            assert_eq!(settings_command(&origin, "st-ready"), None, "{origin}");
+            assert_eq!(settings_command(&origin, "st-clear"), None, "{origin}");
+        }
+        // Only our own page speaks on it; a page that was navigated away is not heard.
         for origin in
             ["https://example.com/", "https://xb.ui/settings.html", "http://xb.ui.evil.com/", "about:blank", ""]
         {

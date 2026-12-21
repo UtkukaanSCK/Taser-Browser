@@ -1093,8 +1093,14 @@ pub fn clear_data(app: &mut App) {
     let done = move |ok| {
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
     };
-    // The pages' profile, not the UI's own (`ui::UI_PROFILE`).
-    match app.content_view() {
+    // The pages' profile, not the UI's own (`ui::UI_PROFILE`). With no web
+    // page open anywhere (only a settings tab, which is in the UI's), a hidden
+    // blank one is made for it and kept until the answer comes
+    // (`settings::on_cleared`).
+    if app.content_view().is_none() {
+        app.settings.scratch = crate::exit_clear::scratch_view(app);
+    }
+    match app.content_view().or(app.settings.scratch.as_ref()) {
         Some(v) => native::clear_browsing_data(v, done),
         None => done(false),
     }

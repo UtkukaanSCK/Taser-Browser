@@ -609,9 +609,18 @@ pub struct State {
     /// The settings tab that asked to clear browsing data: it is told how it
     /// went (`on_cleared`).
     clear_tab: Option<TabId>,
+    /// A hidden page that "Clear browsing data" went through when no web
+    /// page was open; dropped when the answer comes.
+    pub scratch: Option<wry::WebView>,
 }
 
 impl State {
+    /// A settings tab asked to clear browsing data and has not been told yet.
+    #[cfg(feature = "selftest")]
+    pub fn asking_to_clear(&self) -> bool {
+        self.clear_tab.is_some()
+    }
+
     /// Reads `settings.json` from `dir` (none: defaults, nothing saved).
     pub fn open(dir: Option<&Path>) -> Self {
         let Some(dir) = dir else { return Self::default() };
@@ -633,6 +642,7 @@ impl State {
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
             language_notice: None,
             clear_tab: None,
+            scratch: None,
         }
     }
 
@@ -904,6 +914,11 @@ fn render_all(app: &App, from: TabId, status: &str) {
 /// made), shown, and at `section` if one was asked for. It is the same page
 /// in a private window: the settings are the browser's.
 pub fn open(app: &mut App, section: Option<Section>) {
+    open_at(app, section, Placement::End);
+}
+
+/// `open`, a new tab going to `place` (a reopened one goes back where it was).
+pub fn open_at(app: &mut App, section: Option<Section>, place: Placement) {
     // The menu or a list may be up over the page, and the strip must show.
     crate::overlay::close(app);
     if app.win().fullscreen.on() {
@@ -911,7 +926,7 @@ pub fn open(app: &mut App, section: Option<Section>) {
     }
     let id = match app.win().tabs.settings_tab() {
         Some(id) => id,
-        None => match app.open_tab(crate::url::SETTINGS_URL, Placement::End, true) {
+        None => match app.open_tab(crate::url::SETTINGS_URL, place, true) {
             Ok(id) => id,
             Err(e) => {
                 log!("cannot open the settings: {e}");
@@ -939,8 +954,10 @@ fn on_ready(app: &mut App, tab: TabId) {
 
 /// "Clear browsing data" has finished (`true`: all of it): the tab that asked
 /// is told, and says so.
-pub fn on_cleared(app: &App, ok: bool) {
-    let Some(tab) = app.settings.clear_tab else { return };
+pub fn on_cleared(app: &mut App, ok: bool) {
+    app.settings.scratch = None;
+    // Once: a later clear from the history list tells no settings tab.
+    let Some(tab) = app.settings.clear_tab.take() else { return };
     for (_, win) in app.wins.iter() {
         if let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab) {
             let _ = view.evaluate_script(&format!("xbs.cleared({ok})"));
