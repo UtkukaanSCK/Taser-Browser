@@ -1138,8 +1138,15 @@ static AFTER_READY: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(Non
 /// Opens the settings tab (at a section, if asked) and runs `js` in its page
 /// as soon as the page is ready.
 fn open_settings_then(app: &mut App, section: Option<crate::settings::Section>, js: &str) {
-    *AFTER_READY.lock().unwrap() = Some(js.to_string());
+    // A tab that is open has its page loaded: no ready to wait for.
+    let open = app.win().tabs.settings_tab().is_some();
+    if !open {
+        *AFTER_READY.lock().unwrap() = Some(js.to_string());
+    }
     crate::settings::open(app, section);
+    if open {
+        settings_js(app, js);
+    }
 }
 
 /// The settings page of tab `tab` said it is ready and has been drawn
@@ -10003,6 +10010,7 @@ fn run(app: &mut App, n: u32) {
             );
             // A home address, through the settings page (at its Startup
             // section, where the box is).
+            remember("home-from", app.win().tabs.active().map_or(0, i64::from));
             open_settings_then(
                 app,
                 Some(crate::settings::Section::Startup),
@@ -10043,8 +10051,9 @@ fn run(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            // The home button acts on the page the settings tab was opened from.
-            close_settings(app);
+            // The home button acts on the page the settings tab was opened
+            // from (the settings tab stays: the script above runs in it).
+            app.activate(recall("home-from") as TabId);
             ui_js(app, "document.getElementById('home').click()");
         }
         324 => {
@@ -10575,6 +10584,7 @@ fn run(app: &mut App, n: u32) {
         354 => {
             check("history-has-pages-to-clear", app.history.pages() > 0, app.history.pages());
             page_js(app, EXIT_DATA_SET_JS);
+            remember("exit-page", app.win().tabs.active().map_or(0, i64::from));
             crate::settings::open(app, Some(crate::settings::Section::Privacy));
         }
         355 => {
@@ -10608,7 +10618,9 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?}", app.settings.value),
             );
             check("exit-clear-marker-follows-the-kinds", exit_marker(app) == "1,1,0", exit_marker(app));
-            web_eval(app, "exit-clear-data-stored", EXIT_DATA_JS, |r| {
+            // In the page it was stored in, behind the settings tab.
+            let page = app.view(recall("exit-page") as TabId);
+            eval(page, "exit-clear-data-stored", EXIT_DATA_JS, |r| {
                 check("exit-clear-data-stored", field(&r, "ls") == "1" && field(&r, "ck") == "true", &r);
             });
             settings_js(app, "document.getElementById('s-exit-cache').click()");
@@ -10850,7 +10862,11 @@ fn run(app: &mut App, n: u32) {
                 app.win().overlay.mode != Mode::Update,
                 format!("{:?}", app.win().overlay.mode),
             );
-            settings_cmd(app, crate::settings::SettingsCmd::Updates(true));
+            // The switch on again, as the settings tab's command does, without
+            // opening and closing a tab (its focus moves would close the update
+            // page this step opens next).
+            app.settings.value.update_check = true;
+            crate::update::page::on_switch(app);
             crate::update::page::pretend_newer(app, "99.0.0", "Selftest release notes.");
             app.handle(UserEvent::Ui(
                 app.win_id(),
@@ -16383,8 +16399,10 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 settings_shows(app) && app.win().tabs.settings_tabs().count() == 1 && app.win().tabs.len() == 2,
                 format!("{}; {}", tab_summary(app), settings_state(app)),
             );
-            let saved = saved_tabs(app);
-            let urls: Vec<&str> = saved.iter().filter_map(|t| t["url"].as_str()).collect();
+            // What the session would keep (the file is not written when the
+            // run has "clear on exit" with history on, as it has here).
+            let saved = crate::session::Session::capture(&app.win().tabs).tabs;
+            let urls: Vec<&str> = saved.iter().map(|t| t.url.as_str()).collect();
             check(
                 "settings-tab-is-saved-in-the-session-by-its-address-only",
                 urls.contains(&crate::url::SETTINGS_URL) && !urls.iter().any(|u| u.contains("settings.html")),
