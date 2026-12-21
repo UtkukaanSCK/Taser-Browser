@@ -508,7 +508,7 @@ a browser's own settings page does, at the address `taser://settings` (also
 `appearance`, `search`, `startup`, `privacy`, `downloads`, `languages` or
 `about`; any other `taser:` text is searched for, as `about:` text is). A
 window has one: opening it again switches to it, and a tab that was closed comes
-back with Ctrl+Shift+T. The tab has a gear for an icon and its name in the
+back with Ctrl+Shift+T, where it was in the strip. The tab has a gear for an icon and its name in the
 language, and the address bar shows a neutral "Taser page" mark instead of a
 padlock (there is no site behind it); it can be moved, pinned and closed like any
 tab, back and forward are off, reload loads the page again, and it has no
@@ -523,10 +523,13 @@ settings of one section at the right, in cards under headings; on narrow
 windows the list goes above the cards. The search box at the top finds settings
 by the text of their names and notes (case and accents do not matter) in every
 section at once, says how many it found, and says when there are none; Esc in
-it clears it, and so does picking a section. On/off settings are switches, the
+it clears it, and so does picking a section (the focus then goes to the section's
+heading, so a screen reader reads it out). On/off settings are switches, the
 three kinds to clear at quit are checkboxes under their switch, and the rest
 radio buttons or a text field with its own buttons. "Clear browsing data" asks
-for confirmation in its card and says when it is done. A change made in one
+for confirmation in its card and says when it is done; with no web page open
+anywhere (the settings tab alone) it clears cookies and cache through a hidden
+blank page that is let go when the answer comes. A change made in one
 window's settings tab is drawn in the settings tabs of the others. The page is
 a page of Taser's own (in the profile of the strip and the overlay, as `xb://ui/`
 pages are): it cannot go to any other address, open a window or download, and a

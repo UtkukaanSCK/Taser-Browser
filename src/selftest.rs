@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1101;
+const EXPECTED_CHECKS: u32 = 1104;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 546;
+const FINAL_STEP: u32 = 549;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -94,7 +94,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
-    Suite { name: "settings-tab", first: 536, last: 546, needs_overlay: true, checks: 19 },
+    Suite { name: "settings-tab", first: 536, last: 549, needs_overlay: true, checks: 22 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -874,7 +874,10 @@ const DELAYS: &[u64] = &[
     300, // 543 check the tab closed and is remembered; Ctrl+Shift+T (gate: closed, one tab)
     300, // 544 check the tab is back, the session keeps its address; type a web address in it (gate: the page drawn)
     300, // 545 check it became that page (gate: loaded, two tabs)
-    900, // 546 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 546 open the settings tab again
+    300, // 547 close every web tab, so no web page is open; clear browsing data from the settings tab (gate: the page drawn)
+    500, // 548 check the data was cleared through a hidden page, and answered; make two tabs again (gate: the answer came)
+    900, // 549 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11532,7 +11535,7 @@ fn run(app: &mut App, n: u32) {
         501..=515 => popups_step(app, n),
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
-        536..=545 => settings_tab_step(app, n),
+        536..=548 => settings_tab_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16151,6 +16154,9 @@ const SETTINGS_SECTION_JS: &str = "(() => { const c = document.querySelector('[d
     const shown = [...document.querySelectorAll('[data-section]')].filter((e) => !e.hidden).map((e) => e.dataset.section).join(','); \
     return `current=${c ? c.dataset.nav : 'none'};shown=${shown}`; })()";
 
+/// The id of what has the focus (the heading of a section, once it was picked).
+const SETTINGS_FOCUS_JS: &str = "document.activeElement ? document.activeElement.id : ''";
+
 /// The page's landmarks and names: the list of sections is a `nav` with a name
 /// and `items` entries, one of them current (`current`), the search box has a
 /// name, and there is a heading and a main part.
@@ -16219,6 +16225,10 @@ fn settings_tab_gate(n: u32) -> Option<Gate> {
         544 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
         // The address typed in the settings tab (step 544) has loaded in it.
         545 => Gate::app(|app| settings_gone(app) && loaded(app, "https://example.org/?from-settings") && answered()),
+        // The settings tab (step 546) is up, with its page drawn.
+        547 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // "Clear browsing data" (step 547) came back.
+        548 => Gate::app(|app| app.win().overlay.cleared.is_some()),
         _ => return None,
     })
 }
@@ -16326,6 +16336,11 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 settings_section_is(app, Section::About),
                 tab_summary(app),
             );
+            // The page moved the focus to the heading of the section, which a
+            // screen reader reads out (the click had it on the sidebar).
+            settings_eval(app, "settings-section-change-moves-focus-to-its-heading", SETTINGS_FOCUS_JS, |r| {
+                check("settings-section-change-moves-focus-to-its-heading", r == "sec-about", &r);
+            });
             let url = crate::url::search_url("a b");
             check(
                 "settings-change-in-the-tab-takes-effect",
@@ -16417,6 +16432,50 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 settings_gone(app) && app.win().tabs.len() == 2 && active_url(app).starts_with("https://example.org/"),
                 tab_summary(app),
             );
+        }
+        546 => crate::settings::open(app, None),
+        547 => {
+            // No web page anywhere, as in a session that kept only the
+            // settings tab: "Clear browsing data" has no tab of the pages'
+            // profile to go through.
+            let web: Vec<TabId> =
+                app.win().tabs.ids().filter(|id| app.win().tabs.get(*id).is_some_and(|t| t.is_web())).collect();
+            for id in web {
+                app.close_tab(id, false);
+            }
+            app.win_mut().overlay.cleared = None;
+            let tab = app.win().tabs.settings_tab();
+            if let Some(tab) = tab {
+                app.handle(UserEvent::SettingsPage(tab, crate::settings::SettingsCmd::ClearData));
+            }
+            check(
+                "clear-data-with-only-a-settings-tab-goes-through-a-hidden-page",
+                tab.is_some()
+                    && app.content_view().is_none()
+                    && app.win().tabs.len() == 1
+                    && app.settings.scratch.is_some()
+                    && app.settings.asking_to_clear(),
+                format!("{}; scratch {}", tab_summary(app), app.settings.scratch.is_some()),
+            );
+        }
+        548 => {
+            check(
+                "clear-data-with-only-a-settings-tab-is-answered-and-the-page-let-go",
+                app.win().overlay.cleared == Some(true)
+                    && app.settings.scratch.is_none()
+                    && !app.settings.asking_to_clear(),
+                format!(
+                    "{:?}; scratch {}; asking {}",
+                    app.win().overlay.cleared,
+                    app.settings.scratch.is_some(),
+                    app.settings.asking_to_clear()
+                ),
+            );
+            // Two tabs for the finale, which closes them.
+            for _ in 0..2 {
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            }
+            close_settings(app);
         }
         _ => {}
     }
