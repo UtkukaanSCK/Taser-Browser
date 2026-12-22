@@ -61,6 +61,9 @@ pub enum UserEvent {
     Screenshot(WinId, Option<std::path::PathBuf>),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
+    /// A tab's reader view: its extraction has answered, or its page said
+    /// something (see `reader`; already origin-checked and parsed).
+    Reader(TabId, crate::reader::Event),
     /// Taser was started again (see `instance`): open this checked web
     /// address in a new tab of the window focused last, or with None just
     /// bring it to the front.
@@ -129,6 +132,7 @@ fn route(event: &UserEvent) -> Route {
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
+        | UserEvent::Reader(tab, _)
         | UserEvent::Policy(tab, _)
         | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
@@ -626,6 +630,7 @@ impl App {
         }
         crate::overlay::close(self);
         crate::popup::close(self, false);
+        crate::reader::close(self, tab);
         // The webview moves first: if it cannot, nothing has changed yet.
         if let (Some(view), Some(target)) = (self.view(tab), self.wins.get(to))
             && let Err(e) = native::reparent(view, &target.window)
@@ -713,8 +718,29 @@ impl App {
         self.win().views.iter().find(|(i, _)| *i == id).map(|(_, v)| v)
     }
 
+    /// What tab `id` puts in the content area: its reader view while that is
+    /// open (see `reader`), else its page.
+    pub(crate) fn shown_view(&self, id: TabId) -> Option<&WebView> {
+        crate::reader::view(self, id).or_else(|| self.view(id))
+    }
+
+    /// `shown_view` of the active tab: what takes the keyboard and the size.
     pub(crate) fn active_view(&self) -> Option<&WebView> {
-        self.view(self.win().tabs.active()?)
+        self.shown_view(self.win().tabs.active()?)
+    }
+
+    /// Puts `shown_view` of tab `id` on top of the content area. A reader view
+    /// takes the tab's zoom here, as it may have changed since it was shown.
+    pub(crate) fn present(&self, id: TabId) {
+        let Some(v) = self.shown_view(id) else { return };
+        let _ = v.set_bounds(self.content_bounds());
+        if crate::reader::view(self, id).is_some()
+            && let Some(t) = self.win().tabs.get(id)
+        {
+            native::set_zoom_factor(v, f64::from(t.zoom) / 100.0);
+        }
+        native::raise(v);
+        let _ = v.set_visible(true);
     }
 
     /// The webview of tab `id` if it shows a web page: not the page of a tab
@@ -727,6 +753,12 @@ impl App {
     /// `page_view` of the active tab.
     pub(crate) fn active_page_view(&self) -> Option<&WebView> {
         self.page_view(self.win().tabs.active()?)
+    }
+
+    /// What is on screen of the active web tab: its reader view while that is
+    /// open, else its page. Find, Print and Screenshot act on it.
+    pub(crate) fn shown_page(&self) -> Option<&WebView> {
+        self.active_page_view().and_then(|_| self.active_view())
     }
 
     /// A webview of the content profile (the tabs' one; the UI has its own,
@@ -1083,6 +1115,7 @@ impl App {
         crate::privacy::forget(id);
         native::forget_gpc(id);
         page_tools::forget_tab(id);
+        crate::reader::forget(self, id);
         let view = self.win().views.iter().position(|(v, _)| *v == id).map(|i| self.win_mut().views.remove(i).1);
         match view {
             // A download on its way dies with its webview: this one stays,
@@ -1152,12 +1185,11 @@ impl App {
             }
             self.win_mut().dirty = true;
         }
-        let rect = self.content_bounds();
-        if let Some(v) = want.and_then(|id| self.view(id)) {
-            let _ = v.set_bounds(rect);
-            native::raise(v);
-            native::resume(v);
-            let _ = v.set_visible(true);
+        if let Some(id) = want {
+            if let Some(page) = self.view(id) {
+                native::resume(page);
+            }
+            self.present(id);
         }
         // The notice or message line stays above whichever page is shown.
         if self.win().fullscreen.notice_up() {
@@ -1174,7 +1206,7 @@ impl App {
     pub fn hide_stale(&mut self) {
         for id in std::mem::take(&mut self.win_mut().to_hide) {
             if Some(id) != self.win().shown
-                && let Some(v) = self.view(id)
+                && let Some(v) = self.shown_view(id)
             {
                 let _ = v.set_visible(false);
             }
@@ -1410,6 +1442,7 @@ impl App {
             UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
+            UserEvent::Reader(id, ev) => crate::reader::on_event(self, id, ev),
             UserEvent::OpenTab { opener, url, background, window } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
                 // A ticket not used here is dropped, which refuses the request.
@@ -1531,12 +1564,13 @@ impl App {
             UiCommand::CloseTab(id) => self.close_tab(id, true),
             UiCommand::Activate(id) => self.activate(id),
             UiCommand::Navigate(text) => self.navigate(&text),
-            UiCommand::Back => self.with_active(|v| v.go_back()),
-            UiCommand::Forward => self.with_active(|v| v.go_forward()),
+            UiCommand::Back => self.go_back(),
+            UiCommand::Forward => self.go_forward(),
             UiCommand::Reload => self.reload_active(),
             UiCommand::Home => self.go_home(),
             UiCommand::Stop => {
-                if let Some(v) = self.active_view() {
+                // The tab's own view: a reader view over it has nothing to stop.
+                if let Some(v) = self.win().tabs.active().and_then(|id| self.view(id)) {
                     native::stop(v);
                 }
             }
@@ -1602,8 +1636,9 @@ impl App {
             Shortcut::NextTab => self.cycle_tab(1),
             Shortcut::PrevTab => self.cycle_tab(-1),
             Shortcut::CtrlTab { reverse } => self.ctrl_tab(reverse),
-            Shortcut::Back => self.with_active(|v| v.go_back()),
-            Shortcut::Forward => self.with_active(|v| v.go_forward()),
+            Shortcut::Back => self.go_back(),
+            Shortcut::Forward => self.go_forward(),
+            Shortcut::Reader => crate::reader::toggle(self),
             Shortcut::Tab(key) => strip::on_key(self, key),
             Shortcut::Page(key) => page_tools::on_key(self, key),
             Shortcut::History => crate::overlay::toggle_history(self),
@@ -1665,6 +1700,8 @@ impl App {
 
     fn on_page(&mut self, id: TabId, ev: PageEvent) {
         crate::policy::on_page(self, id, &ev);
+        // Before the tab takes the event in: the reader compares addresses.
+        crate::reader::on_page(self, id, &ev);
         if let PageEvent::CloseRequested = ev {
             // The page's own window.close(): not something to reopen. A window
             // the user is looking at that closes itself (a finished sign-in)
@@ -1914,6 +1951,7 @@ impl App {
                 if u != url::BLANK {
                     self.untint(id);
                 }
+                crate::reader::close(self, id);
                 let Some(v) = self.view(id) else { return };
                 // WebView2 rejects some URLs outright (E_INVALIDARG); then the
                 // tab keeps what it shows and the UI says so.
@@ -1946,6 +1984,7 @@ impl App {
     /// address), as its webview could not be made before.
     fn reload_active(&mut self) {
         let Some(id) = self.win().tabs.active() else { return };
+        crate::reader::close(self, id);
         match self.view(id) {
             Some(v) => {
                 let _ = v.reload();
@@ -1977,6 +2016,22 @@ impl App {
         self.win_mut().dirty = true;
     }
 
+    /// Back: out of the reader view if it is up, else back in the page.
+    fn go_back(&mut self) {
+        match self.win().tabs.active() {
+            Some(id) if crate::reader::view(self, id).is_some() => crate::reader::close(self, id),
+            _ => self.with_active(|v| v.go_back()),
+        }
+    }
+
+    /// Forward, in the page: the reader view is left first.
+    fn go_forward(&mut self) {
+        if let Some(id) = self.win().tabs.active() {
+            crate::reader::close(self, id);
+        }
+        self.with_active(|v| v.go_forward());
+    }
+
     fn with_active(&self, f: impl FnOnce(&WebView) -> wry::Result<()>) {
         if let Some(v) = self.active_view() {
             let _ = f(v);
@@ -1992,6 +2047,11 @@ impl App {
         // The settings pages are tabs: their webviews have the page's colour.
         for (id, v) in &self.win().views {
             if self.win().tabs.get(*id).is_some_and(|t| !t.is_web()) {
+                let _ = v.set_background_color(blank_background(theme));
+            }
+        }
+        for (id, _) in &self.win().readers {
+            if let Some(v) = crate::reader::view(self, *id) {
                 let _ = v.set_background_color(blank_background(theme));
             }
         }

@@ -36,6 +36,7 @@ mod policy;
 mod popup;
 mod privacy;
 mod private;
+mod reader;
 mod screenshot;
 #[cfg(feature = "selftest")]
 mod selftest;

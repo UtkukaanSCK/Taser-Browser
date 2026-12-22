@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into twenty suites, runs of consecutive steps that each start right after a step
+into twenty-three suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -339,8 +339,9 @@ sum of the `checks`, which a unit test keeps.
 | `settings-tab` | 536-548 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered | 20 | not measured |
 | `tab-sleep` | 549-573 | sleeping tabs and Ctrl+Tab in order of use, from one tab of its own: the two settings chosen in the settings tab; with the unused time cut to half a second, the unused tab suspended and the active one, the settings tab, a loading tab and one that asked for the location not; a sleeping tab navigated, then woken with its state and running script; "Clear browsing data" answered when the only web page to go through is asleep; "Never" waking what sleeps; Ctrl+Tab walking back through the tabs used while Ctrl is held (a stand-in for the key), Ctrl+Shift+Tab the other way, the release keeping the tab reached; Ctrl+PageDown, and Ctrl+Tab with the setting off, along the strip; an HTTPS-only switch leaving tabs asleep, a GPC one waking them and their sleeping again; a tab of a site allowed to notify kept awake, sleeping once that is taken back, and woken by "Allow" in the site information panel | 20 | not measured |
 | `close-zoom-save` | 574-607 | the three new settings with their defaults, changed from the settings page; the default zoom on an open tab, a new one and another site, the strip showing nothing at it, Ctrl+0 going back to it, a changed default leaving a tab's own zoom, 67% set as two thirds, and reaching a sleeping tab; the question before closing a window with several tabs (bringing a window that is not in front forward; Esc and Cancel keeping it, "Don't ask again", no question for one tab) and before quitting with a blank start; the question where to save a download (which keeps its tab awake), answered by the step in place of the system dialog: cancelled, saved with the mark of the web, two one after the other, the first one's tab closed meanwhile | 31 | not measured |
-| `pip-screenshot` | 608-631 | picture in picture and screenshots, on local video pages and with a screenshot folder of its own: Ctrl+Shift+Y putting out the playing video rather than the larger paused one, on a page that replaced `requestPictureInPicture`; the menu item taking it back; the message for a video that asks not to be taken, for one in a sandboxed frame and for a page with none, the message line under a strip that stays usable and going after its time; the menu item saving a PNG as wide as the page and saying where, Ctrl+Shift+S adding a second file and leaving the first; the settings tab refused; with the unused time cut to half a second, a background tab kept awake while its video is in the floating window and suspended once it is taken out; a message held back while the full-screen notice is up and shown after it; then the last tab closes | 17 | not measured |
-| `signin-sites` | 632-648 | "Open Taser when Windows starts" on keys of the run's own under `HKCU\Software\TaserTest`: off until switched on, the value written and removed, Windows' own `Run` key never naming the build, "turned off in Windows" and a value for another program shown; "Site permissions": the page's own re-read, still on the way, not undoing the section chosen meanwhile; two sites saved on two names of the test hosts, their rows and button names, resetting one leaving the other, "Delete this site's data" asking first, Esc backing out with the data kept, then the cookie and storage gone, and a command for a site no longer listed doing nothing; whether a `Domain=` cookie survived "Delete this site's data" recorded in the log (not judged); then the last tab closes | 19 | not measured |
+| `pip-screenshot` | 608-631 | picture in picture and screenshots, on local video pages and with a screenshot folder of its own: Ctrl+Shift+Y putting out the playing video rather than the larger paused one, on a page that replaced `requestPictureInPicture`; the menu item taking it back; the message for a video that asks not to be taken, for one in a sandboxed frame and for a page with none, the message line under a strip that stays usable and going after its time; the menu item saving a PNG as wide as the page and saying where, Ctrl+Shift+S adding a second file and leaving the first; the settings tab refused; with the unused time cut to half a second, a background tab kept awake while its video is in the floating window and suspended once it is taken out; a message held back while the full-screen notice is up and shown after it | 15 | not measured |
+| `reader-view` | 632-653 | the reader view, from one tab of its own on the test hosts' article page, which hides text, holds scripts, a frame, images and `javascript:`, `data:` and `xb.ui` links, names elements like DOM properties and replaces what its own scripts read the DOM with: Ctrl+Shift+U showing the article in the page's place in a private profile, with its title, byline, blocks, language and focus; only web links being links and nothing live or hidden drawn; the page's other-channel and malformed messages doing nothing; the tab's zoom applying and not the strip's; a Ctrl+click opening a background tab; Back, the menu's row (offered, then leaving) and the reader's own button returning to the page, with the session keeping its address; a link loading in the page, asked for without its tracking parameter from the start; a page without an article saying so; `pushState` closing it; it hiding and returning with its tab and going with it; the menu row greyed on a new tab page | 23 | not measured |
+| `signin-sites` | 654-670 | "Open Taser when Windows starts" on keys of the run's own under `HKCU\Software\TaserTest`: off until switched on, the value written and removed, Windows' own `Run` key never naming the build, "turned off in Windows" and a value for another program shown; "Site permissions": the page's own re-read, still on the way, not undoing the section chosen meanwhile; two sites saved on two names of the test hosts, their rows and button names, resetting one leaving the other, "Delete this site's data" asking first, Esc backing out with the data kept, then the cookie and storage gone, and a command for a site no longer listed doing nothing; whether a `Domain=` cookie survived "Delete this site's data" recorded in the log (not judged); then the last tab closes | 19 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -362,7 +363,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -403,7 +404,7 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 648 (it closes the last tab and
+A new step goes in front of the finale, step 670 (it closes the last tab and
 ends a full run), so it joins the last suite, `signin-sites`: see the
 `xb-selftest` skill for what to update. `signin-sites` starts from one tab
 of the window (its first step closes what the suite before left) and ends with
@@ -825,7 +826,8 @@ ours does.
   (`site_info`'s `CONN_*`, `SAID_*` and `Kind.name`, which the self-test
   reads too) is invisible to it, so a constant key needs a test of its own,
   like `site_info::every_text_has_its_key`.
-- **The three pages** (`ui/index.html`, `ui/overlay.html`, `ui/settings.html`) have `{{key}}` where
+- **The four pages** (`ui/index.html`, `ui/overlay.html`, `ui/settings.html`,
+  `ui/reader.html`) have `{{key}}` where
   text goes; Rust fills them in, HTML-escaped, when it serves the page.
   The fullscreen notice (`page_tools::notice_parts`) sets the site in bold
   only when the text of `fullscreen.page` starts with `{site}`; otherwise the
@@ -977,7 +979,7 @@ language is a table, a `Language` variant and its cases in
 | `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |
 | `src/net.rs` | HTTPS GET over WinHTTP: redirects checked by hand, size and time limits |
 | `src/crx.rs` | CRX3 signature check and safe unpacking |
-| `src/ui.rs` | embedded UI assets, custom protocol, CSP; fills the two pages and serves `strings.js` from `i18n` |
+| `src/ui.rs` | embedded UI assets, custom protocol, CSP; fills the pages and serves `strings.js` from `i18n` |
 | `src/i18n.rs`, `src/i18n/en.json`, `src/i18n/tr.json` | the text tables (one JSON file per language, English the default; Turkish complete too), the language in use, lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
@@ -990,6 +992,9 @@ language is a table, a `Language` variant and its cases in
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
 | `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |
+| `src/reader.rs`, `src/reader/article.rs`, `src/reader/extract.js` | the reader view: its webview over the tab's page, its commands; the checked article (closed set of blocks, limits, links); the extractor, run in an isolated world of the page |
+| `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
+| `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |
 | `ui/js/menu.js` | the menu page in the overlay; draws and reports only |
 | `ui/settings.html`, `ui/js/settings.js` | the settings page, shown in a tab (`taser://settings`) in the UI profile: sections in a sidebar, a search box, the settings; draws and reports only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |

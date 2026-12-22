@@ -10,8 +10,10 @@
   const pin = document.getElementById("m-pin");
   const updateItem = document.getElementById("m-update");
   const extensionsItem = document.getElementById("m-extensions");
-  // The keyboard stops, in order: the update row is one only while it shows.
-  const stops = () => [...menu.querySelectorAll("[data-stop]")].filter((b) => !b.hidden);
+  const readerItem = document.getElementById("m-reader");
+  // The keyboard stops, in order: the update row is one only while it shows,
+  // and a greyed row is none.
+  const stops = () => [...menu.querySelectorAll("[data-stop]")].filter((b) => !b.hidden && !b.disabled);
   const tabMenu = document.getElementById("tab-menu");
   const tabPin = document.getElementById("t-pin");
   const tabClose = document.getElementById("t-close");
@@ -25,9 +27,14 @@
   // `pinned`: whether the active tab is pinned (the pin item's wording).
   // `update`: the newer version Rust knows of, or "" for none (no first row).
   // `inPrivate`: a private window's menu has no Extensions row (it has none).
-  function show(percent, pinned, update, inPrivate) {
+  // `reader`: "on" while the tab has a reader view (the row leaves it), "off"
+  // where one can be opened, else the row is greyed.
+  function show(percent, pinned, update, inPrivate, reader) {
     menu.hidden = false;
     extensionsItem.hidden = inPrivate === true;
+    readerItem.disabled = reader !== "on" && reader !== "off";
+    // (The row's first child is its text; the shortcut stays after it.)
+    readerItem.firstChild.textContent = reader === "on" ? xbT("reader.back") : xbT("menu.reader");
     setZoom(percent);
     pin.textContent = pinText(pinned === true);
     const version = typeof update === "string" ? update : "";

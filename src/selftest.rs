@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1190;
+const EXPECTED_CHECKS: u32 = 1213;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 648;
+const FINAL_STEP: u32 = 670;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -98,7 +98,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-sleep", first: 549, last: 573, needs_overlay: true, checks: 20 },
     Suite { name: "close-zoom-save", first: 574, last: 607, needs_overlay: true, checks: 31 },
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
-    Suite { name: "signin-sites", first: 632, last: 648, needs_overlay: false, checks: 19 },
+    Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
+    Suite { name: "signin-sites", first: 654, last: 670, needs_overlay: false, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -320,7 +321,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 647;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
@@ -964,23 +965,45 @@ const DELAYS: &[u64] = &[
     300, // 629 F11 and at once Ctrl+Shift+Y (gate: loaded)
     300, // 630 check the notice stayed; F11 (gate: the message waits)
     300, // 631 check the message followed (gate: the message)
-    300, // 632 own start: one tab, no test key; open the settings at Startup (gate: one tab loaded, window restored)
-    300, // 633 check the switch is off; turn it on (gate: the section drawn)
-    300, // 634 check the test's value was written; turn it off as Task Manager does (gate: the value is there)
-    300, // 635 check the page says Windows turned it off; switch off (gate: the note is shown)
-    300, // 636 check the value is gone; write one for another program (gate: the value is gone)
-    300, // 637 check the page names the other program; load example.com (gate: the note is shown)
-    300, // 638 store a cookie and storage; save a permission for two sites (gate: example.com loaded)
-    300, // 639 open the settings at Site permissions (gate: both permissions saved)
-    500, // 640 check the rows and their names; ask for sites not listed; reset one site (gate: both rows drawn)
-    500, // 641 check only that site's row went; ask to delete the other's data (gate: one row gone)
-    300, // 642 check it asks first; Esc (gate: the question is shown)
-    300, // 643 check nothing was deleted; ask again and confirm (gate: the question is closed)
-    600, // 644 check the data is gone; reset the site (gate: the page says it was deleted)
-    300, // 645 store a cookie again (gate: the row is gone)
-    300, // 646 ask to delete the data of the site, no longer listed (gate: the script answered)
-    900, // 647 check the cookie stayed; two tabs for the finale (fixed: nothing should happen)
-    900, // 648 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 632 reader view: one tab, the page with an article (gate: one window, scripts answered)
+    300, // 633 check no reader view; Ctrl+Shift+U (gate: the page loaded)
+    600, // 634 check the reader and what it drew; it posts other channels' commands; zoom in (gate: drawn)
+    600, // 635 check nothing else heard them, and the zoom; Ctrl+click its link (gate: scripts answered)
+    300, // 636 check the background tab; close it; Back (gate: two tabs)
+    300, // 637 check the page is back; open the menu (gate: one tab, no reader)
+    500, // 638 check the menu's row; click it (gate: the menu is up)
+    300, // 639 check the reader; open the menu (gate: drawn)
+    500, // 640 check the row leaves the reader; its Back button (gate: the menu is up)
+    300, // 641 check the page is back; Ctrl+Shift+U (gate: no reader)
+    300, // 642 follow the reader's link; its address waits for its page (gate: drawn)
+    300, // 643 check the page went there; Ctrl+Shift+U on a page without an article (gate: loaded)
+    300, // 644 check it says so (gate: drawn)
+    300, // 645 load the page with the article again (gate: scripts answered)
+    300, // 646 Ctrl+Shift+U (gate: loaded)
+    300, // 647 the page changes its address (gate: drawn)
+    300, // 648 check the reader closed; Ctrl+Shift+U (gate: no reader, the new address)
+    300, // 649 open another tab (gate: drawn)
+    500, // 650 check the reader is hidden; back to its tab (gate: two tabs)
+    500, // 651 check it is shown; close its tab (gate: the reader view shows)
+    500, // 652 check it is gone; open the menu on the new tab page (gate: one tab)
+    500, // 653 check the row is greyed; a second tab (gate: the menu is up)
+    300, // 654 own start: one tab, no test key; open the settings at Startup (gate: one tab loaded, window restored)
+    300, // 655 check the switch is off; turn it on (gate: the section drawn)
+    300, // 656 check the test's value was written; turn it off as Task Manager does (gate: the value is there)
+    300, // 657 check the page says Windows turned it off; switch off (gate: the note is shown)
+    300, // 658 check the value is gone; write one for another program (gate: the value is gone)
+    300, // 659 check the page names the other program; load example.com (gate: the note is shown)
+    300, // 660 store a cookie and storage; save a permission for two sites (gate: example.com loaded)
+    300, // 661 open the settings at Site permissions (gate: both permissions saved)
+    500, // 662 check the rows and their names; ask for sites not listed; reset one site (gate: both rows drawn)
+    500, // 663 check only that site's row went; ask to delete the other's data (gate: one row gone)
+    300, // 664 check it asks first; Esc (gate: the question is shown)
+    300, // 665 check nothing was deleted; ask again and confirm (gate: the question is closed)
+    600, // 666 check the data is gone; reset the site (gate: the page says it was deleted)
+    300, // 667 store a cookie again (gate: the row is gone)
+    300, // 668 ask to delete the data of the site, no longer listed (gate: the script answered)
+    900, // 669 check the cookie stayed; two tabs for the finale (fixed: nothing should happen)
+    900, // 670 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3630,6 +3653,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_sleep_gate(n))
                 .or_else(|| close_zoom_save_gate(n))
                 .or_else(|| pip_gate(n))
+                .or_else(|| reader_gate(n))
                 .or_else(|| signin_sites_gate(n))
                 .or_else(|| extension_gate(n));
         }
@@ -11666,7 +11690,8 @@ fn run(app: &mut App, n: u32) {
         549..=573 => tab_sleep_step(app, n),
         574..=607 => close_zoom_save_step(app, n),
         608..=631 => pip_step(app, n),
-        632..=647 => signin_sites_step(app, n),
+        632..=653 => reader_step(app, n),
+        654..=669 => signin_sites_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17758,6 +17783,376 @@ fn pip_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- The reader view (suite `reader-view`): `src/reader.rs` ----
+
+/// The test hosts' page with an article (`testhosts::ARTICLE`).
+const READER_ARTICLE_URL: &str = "https://example.com/article";
+
+/// The reader has drawn what it was sent: the article, or that there is none.
+const READER_DRAWN_JS: &str = "(() => { const a = document.getElementById('r-article'), \
+  n = document.getElementById('r-none'); return String(!!a && (!a.hidden || !n.hidden)); })()";
+
+/// What the reader drew of `testhosts::ARTICLE`: its title and byline, how
+/// many of each block, the links and the first one's address, `live` (elements
+/// that would run or load something), `ran` (the page's `onerror` or
+/// `javascript:` ran here), `markup` (markup written as text stayed text),
+/// `leak` (words that must not reach the reader) and `dropped` (the text of
+/// the links that are not links).
+const READER_PAGE_JS: &str = r#"(() => {
+  const g = (id) => document.getElementById(id), body = g('r-body'), all = g('r-article').textContent;
+  const n = (s) => body.querySelectorAll(s).length;
+  const a = body.querySelector('a');
+  const banned = ['TAMPERED', 'HIDDEN', 'SCRIPT-TEXT', 'FRAME-TEXT', 'ALT-TEXT', 'NAV-LINK', 'SIDEBAR', 'FOOTER'];
+  return [
+    `title=${g('r-title').textContent}`, `by=${g('r-byline').textContent}`, `p=${n(':scope > p')}`,
+    `h2=${n(':scope > h2')}`, `quote=${n('blockquote')}`, `li=${n('ul > li')}`, `pre=${n('pre > code')}`,
+    `lines=${body.querySelector('pre > code')?.textContent === 'tide = 3\nwind = 7'}`,
+    `em=${n('em')}`, `strong=${n('strong')}`, `lang=${g('r-article').lang}`, `focus=${document.activeElement.id}`,
+    `links=${n('a')}`, `href=${a ? a.getAttribute('href') : ''}`,
+    `live=${g('r-article').querySelectorAll('img,script,iframe,form,input,style,object,embed').length}`,
+    `ran=${'__pwned' in window}`, `markup=${all.includes('<img src=x onerror=alert(1)>')}`,
+    `leak=${banned.filter((w) => all.includes(w)).join('+')}`,
+    `dropped=${['a script link', 'a data link', 'the settings'].every((w) => all.includes(w))}`,
+    `doc=${location.pathname}`, `page=${document.title}`,
+  ].join(';');
+})()"#;
+
+/// Commands of the other pages, and malformed reader ones: none may do
+/// anything.
+const READER_FOREIGN_JS: &str = "(() => { for (const m of ['st-engine:bing', 'ov-clear-data', \
+  'nav:https://example.org/from-reader', 'new-tab', 'menu-pick:exit', 'up-start', 'rd-link:999', 'rd-link:-1', \
+  'rd-close:1', 'rd-ready:x']) window.ipc.postMessage(m); return 'sent'; })()";
+
+/// The page of the active tab's reader view.
+fn reader_view(app: &App) -> Option<&wry::WebView> {
+    app.win().tabs.active().and_then(|id| crate::reader::view(app, id))
+}
+
+/// The same as `in_page`, in the reader view.
+fn in_reader(js: fn() -> String, ok: fn(&str) -> bool) -> Script {
+    Script { view: reader_view, js, ok }
+}
+
+/// The reader view is up and has drawn its page.
+fn reader_drawn() -> Gate {
+    Gate::app(|app| reader_view(app).is_some_and(visible))
+        .and(in_reader(|| READER_DRAWN_JS.to_string(), |r| r == "true"))
+}
+
+/// The active tab has no reader view, nor one being made.
+fn reader_gone(app: &App) -> bool {
+    app.win().tabs.active().is_some_and(|id| !crate::reader::is_open(app, id))
+}
+
+/// Clicks `selector` in the reader view, with Ctrl held if `ctrl`.
+fn reader_click(app: &App, selector: &str, ctrl: bool) {
+    if let Some(v) = reader_view(app) {
+        let _ = v.evaluate_script(&format!(
+            "document.querySelector('{selector}').dispatchEvent(new MouseEvent('click', \
+             {{ bubbles: true, cancelable: true, ctrlKey: {ctrl} }}))"
+        ));
+    }
+}
+
+/// The tab's page is what is on screen: no reader view, and the strip's back
+/// button is the page's own again.
+fn page_is_back(app: &App) -> bool {
+    reader_gone(app)
+        && page_view(app).is_some_and(visible)
+        && app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.reading)
+}
+
+/// The menu's reader row: its text, and whether it is greyed.
+fn check_reader_row(app: &App, name: &'static str, text: String, greyed: bool) {
+    let js = "(() => { const b = document.getElementById('m-reader'); \
+              return `text=${b.firstChild.textContent};greyed=${b.disabled}`; })()";
+    overlay_eval(app, name, js, move |r| {
+        check(name, field(&r, "text") == text && field(&r, "greyed") == greyed.to_string(), &r);
+    });
+}
+
+/// The gates of the reader-view suite.
+fn reader_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // Its own start: one window, its tab's load over.
+        632 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        633 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && answered()),
+        // Ctrl+Shift+U (step 633) brought the reader up.
+        634 => reader_drawn(),
+        // What the reader posted (step 634) was asked for before its answer.
+        635 => Gate::app(|_| answered()),
+        // The Ctrl+click (step 635) opened a tab.
+        636 => Gate::app(|app| app.win().tabs.len() == 2 && answered()),
+        // Back (step 636) left the reader.
+        637 => Gate::app(|app| app.win().tabs.len() == 1 && reader_gone(app) && answered()),
+        638 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
+        639 => reader_drawn(),
+        640 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
+        641 => Gate::app(|app| reader_gone(app) && answered()),
+        642 => reader_drawn(),
+        // The link's click (step 642) loaded its address in the page.
+        643 => Gate::app(|app| reader_gone(app) && loaded(app, "https://example.org/next") && answered()),
+        644 => reader_drawn(),
+        // Step 644's script must answer before the load ends its view.
+        645 => Gate::app(|_| answered()),
+        646 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && answered()),
+        647 => reader_drawn(),
+        // The page's `pushState` (step 647) closed the reader.
+        648 => Gate::app(|app| reader_gone(app) && active_url(app).ends_with("/other") && answered()),
+        649 => reader_drawn(),
+        650 => Gate::app(|app| app.win().tabs.len() == 2 && idle(app) && answered()),
+        651 => Gate::app(|app| reader_view(app).is_some_and(visible)),
+        652 => Gate::app(|app| app.win().tabs.len() == 1 && answered()),
+        653 => Gate::app(|app| overlay_shows(app, Mode::Menu)),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn reader_step(app: &mut App, n: u32) {
+    use crate::settings::Engine;
+    app.wins.select(WinId::FIRST);
+    let active = app.win().tabs.active();
+    match n {
+        632 => {
+            // Its own start: one tab, no overlay, on a page with an article.
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            // The article's link carries a tracking parameter. Dropping those is
+            // on here whatever the suites before left (`settings` turns it off):
+            // put back in step 653.
+            crate::privacy::set(app.settings.value.https_only, true, app.settings.value.gpc);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(READER_ARTICLE_URL.into())));
+        }
+        633 => {
+            let shortcut = press(app, vk::U, CTRL_SHIFT);
+            check(
+                "ctrl-shift-u-is-the-reader-view",
+                shortcut == Some(Shortcut::Reader) && reader_view(app).is_none(),
+                format!("{shortcut:?}"),
+            );
+        }
+        634 => {
+            let over_the_page = reader_view(app).zip(page_view(app)).is_some_and(|(reader, page)| {
+                visible(reader)
+                    && !visible(page)
+                    && format!("{:?}", reader.bounds().ok()) == format!("{:?}", page.bounds().ok())
+            });
+            check(
+                "reader-takes-the-pages-place-in-a-private-profile",
+                over_the_page
+                    && reader_view(app).is_some_and(crate::native::is_private)
+                    && active_url(app) == READER_ARTICLE_URL
+                    && active.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.reading),
+                tab_summary(app),
+            );
+            eval(reader_view(app), "reader-draws-the-article", READER_PAGE_JS, |r| {
+                check(
+                    "reader-shows-title-byline-and-blocks",
+                    field(&r, "title") == "The keeper's log"
+                        && field(&r, "by") == "Ada Writer"
+                        && field(&r, "p") == "3"
+                        && field(&r, "h2") == "1"
+                        && field(&r, "quote") == "1"
+                        && field(&r, "li") == "2"
+                        && field(&r, "pre") == "1"
+                        && field(&r, "lines") == "true"
+                        && field(&r, "em") == "1"
+                        && field(&r, "strong") == "1",
+                    &r,
+                );
+                check(
+                    "reader-has-the-language-title-and-focus-of-the-article",
+                    field(&r, "lang") == "en"
+                        && field(&r, "page") == "The keeper's log"
+                        && field(&r, "focus") == "r-article"
+                        && field(&r, "doc") == "/reader.html",
+                    &r,
+                );
+                check(
+                    "reader-keeps-only-web-links-outside-taser",
+                    field(&r, "links") == "1"
+                        && field(&r, "href") == "https://example.org/next?utm_source=keeper"
+                        && field(&r, "dropped") == "true",
+                    &r,
+                );
+                check(
+                    "reader-draws-nothing-live-and-nothing-hidden-from-a-hostile-page",
+                    field(&r, "live") == "0"
+                        && field(&r, "ran") == "false"
+                        && field(&r, "markup") == "true"
+                        && field(&r, "leak").is_empty(),
+                    &r,
+                );
+            });
+            eval(reader_view(app), "reader-posts-other-commands", READER_FOREIGN_JS, |_| {});
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Page(PageKey::ZoomIn)));
+        }
+        635 => {
+            check(
+                "reader-page-reaches-no-other-channel",
+                app.settings.value.engine == Engine::DuckDuckGo
+                    && overlay_closed(app)
+                    && app.win().tabs.len() == 1
+                    && app.wins.len() == 1
+                    && !app.quit
+                    && active_url(app) == READER_ARTICLE_URL
+                    && reader_view(app).is_some_and(visible),
+                format!("{}; {:?}", tab_summary(app), app.win().overlay.mode),
+            );
+            let zoom = f64::from(tab_zoom(app)) / 100.0;
+            let reader = reader_view(app).and_then(crate::native::zoom_factor);
+            let strip = crate::native::zoom_factor(&app.win().ui);
+            check(
+                "reader-zooms-with-its-tab-and-the-strip-does-not",
+                zoom > 1.0
+                    && reader.is_some_and(|z| (z - zoom).abs() < 0.001)
+                    && strip.is_some_and(|z| (z - 1.0).abs() < 0.001),
+                format!("tab {zoom}, reader {reader:?}, strip {strip:?}"),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Page(PageKey::ZoomReset)));
+            reader_click(app, "#r-body a", true);
+        }
+        636 => {
+            let new = app.win().tabs.nth(1);
+            check(
+                "reader-ctrl-click-opens-the-link-in-a-background-tab",
+                new != active
+                    && new.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.url == "https://example.org/next")
+                    && reader_view(app).is_some_and(visible),
+                tab_summary(app),
+            );
+            if let Some(id) = new {
+                app.close_tab(id, false);
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Back));
+        }
+        637 => {
+            check(
+                "back-leaves-the-reader-and-the-page-stays",
+                page_is_back(app) && active_url(app) == READER_ARTICLE_URL,
+                tab_summary(app),
+            );
+            press(app, vk::F, ALT);
+        }
+        638 => {
+            let text = crate::i18n::t("menu.reader");
+            check_reader_row(app, "menu-offers-the-reader-view-on-a-page", text.to_string(), false);
+            overlay_click(app, "[data-item=reader-view]");
+        }
+        639 => {
+            check(
+                "menu-row-opens-the-reader-view",
+                reader_view(app).is_some_and(visible) && overlay_closed(app),
+                format!("{:?}", app.win().overlay.mode),
+            );
+            press(app, vk::F, ALT);
+        }
+        640 => {
+            let text = crate::i18n::t("reader.back");
+            check_reader_row(app, "menu-row-leaves-the-reader-while-it-is-up", text.to_string(), false);
+            crate::menu::toggle(app);
+            app.focus_after_switch();
+            reader_click(app, "#r-back", false);
+        }
+        641 => {
+            let saved = crate::session::Session::capture(&app.win().tabs).tabs;
+            let urls: Vec<&str> = saved.iter().map(|t| t.url.as_str()).collect();
+            check(
+                "readers-back-button-shows-the-page-and-the-session-keeps-its-address",
+                page_is_back(app) && urls == [READER_ARTICLE_URL],
+                format!("{}; {urls:?}", tab_summary(app)),
+            );
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        642 => {
+            // What the page's plain click sends (`rd-link:0`), looked at
+            // before anything of the link's page can have arrived.
+            if let Some(id) = active {
+                let follow = crate::reader::Event::Command(crate::commands::ReaderCmd::Link(0));
+                app.handle(UserEvent::Reader(id, follow));
+            }
+            check(
+                "reader-link-does-not-name-itself-before-its-page-is-up",
+                reader_gone(app) && active_url(app) == READER_ARTICLE_URL,
+                tab_summary(app),
+            );
+        }
+        643 => {
+            check("reader-link-loads-in-the-page", page_is_back(app) && app.win().tabs.len() == 1, tab_summary(app));
+            // Cleaned before the load: a navigation stopped in its hook has
+            // sent its request already. (Ctrl+click asked for it as well.)
+            let asked: Vec<String> =
+                crate::testhosts::seen().into_iter().filter(|r| r.contains("example.org /next")).collect();
+            check(
+                "reader-link-asks-for-the-cleaned-address-only",
+                !asked.is_empty() && !asked.iter().any(|r| r.contains("utm_source")),
+                format!("{asked:?}"),
+            );
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        644 => {
+            let none = crate::i18n::t("reader.none").to_string();
+            let js = "(() => { const g = (id) => document.getElementById(id); \
+                      return `none=${g('r-none').hidden};article=${g('r-article').hidden};page=${document.title}`; })()";
+            eval(reader_view(app), "page-without-an-article-says-so", js, move |r| {
+                check(
+                    "page-without-an-article-says-so",
+                    field(&r, "none") == "false" && field(&r, "article") == "true" && field(&r, "page") == none,
+                    &r,
+                );
+            });
+        }
+        // Loading another address leaves the reader that is up.
+        645 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(READER_ARTICLE_URL.into()))),
+        646 => {
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        647 => page_js(app, "history.pushState(null, '', '/other')"),
+        648 => {
+            check("an-address-change-closes-the-reader", page_is_back(app), tab_summary(app));
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        649 => {
+            remember("rd-tab", active.map_or(-1, |id| id as i64));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        650 => {
+            let tab = recall("rd-tab") as TabId;
+            check(
+                "reader-hides-with-its-tab",
+                crate::reader::view(app, tab).is_some_and(|v| !visible(v)),
+                tab_summary(app),
+            );
+            app.activate(tab);
+        }
+        651 => {
+            check("reader-returns-with-its-tab", reader_view(app).is_some_and(visible), tab_summary(app));
+            if let Some(id) = active {
+                app.close_tab(id, false);
+            }
+        }
+        652 => {
+            check(
+                "closing-the-tab-drops-its-reader",
+                app.win().readers.is_empty() && app.win().tabs.len() == 1,
+                format!("{} readers; {}", app.win().readers.len(), tab_summary(app)),
+            );
+            press(app, vk::F, ALT);
+        }
+        653 => {
+            let text = crate::i18n::t("menu.reader");
+            check_reader_row(app, "menu-greys-the-reader-view-where-there-is-no-page", text.to_string(), true);
+            let s = &app.settings.value;
+            crate::privacy::set(s.https_only, s.strip_params, s.gpc);
+            // Two tabs for the finale, which closes them.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 // ---- Sign-in start and site permissions (suite `signin-sites`) ----
 //
 // The registry calls go to this process's own keys under
@@ -17826,27 +18221,27 @@ fn signin_sites_gate(n: u32) -> Option<Gate> {
     }
     Some(match n {
         // Its own start: one tab with a page, nothing asked, the window restored.
-        632 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
-        633 => Gate::app(startup_drawn).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
-        // The switch (step 633) reached the registry.
-        634 => Gate::app(|_| signin_status() == Status::On && answered()),
-        635 => Gate::app(startup_drawn).and(note_shown()),
-        // The switch (step 635) removed the value.
-        636 => Gate::app(|_| signin_status() == Status::Off && answered()),
-        637 => Gate::app(startup_drawn).and(note_shown()),
-        638 => Gate::app(|app| loaded(app, "https://example.com") && answered()),
+        654 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        655 => Gate::app(startup_drawn).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The switch (step 655) reached the registry.
+        656 => Gate::app(|_| signin_status() == Status::On && answered()),
+        657 => Gate::app(startup_drawn).and(note_shown()),
+        // The switch (step 657) removed the value.
+        658 => Gate::app(|_| signin_status() == Status::Off && answered()),
+        659 => Gate::app(startup_drawn).and(note_shown()),
+        660 => Gate::app(|app| loaded(app, "https://example.com") && answered()),
         // WebView2 saved both permissions.
-        639 => Gate::app(|_| recall("ss-saved") == 2 && answered()),
-        640 => Gate::app(|app| settings_shows(app) && site_listed(app, "https://example.org") == Some(true))
+        661 => Gate::app(|_| recall("ss-saved") == 2 && answered()),
+        662 => Gate::app(|app| settings_shows(app) && site_listed(app, "https://example.org") == Some(true))
             .and(in_settings(|| BOTH_ROWS_JS.to_string(), |r| r == "2")),
-        641 => Gate::app(|app| site_listed(app, "https://example.org") == Some(false))
+        663 => Gate::app(|app| site_listed(app, "https://example.org") == Some(false))
             .and(in_settings(|| BOTH_ROWS_JS.to_string(), |r| r == "1")),
-        642 => Gate::app(|_| answered()).and(in_settings(|| ASKING_JS.to_string(), |r| r == "true")),
-        643 => Gate::app(|_| answered()).and(in_settings(|| ASKING_JS.to_string(), |r| r == "false")),
+        664 => Gate::app(|_| answered()).and(in_settings(|| ASKING_JS.to_string(), |r| r == "true")),
+        665 => Gate::app(|_| answered()).and(in_settings(|| ASKING_JS.to_string(), |r| r == "false")),
         // WebView2 answered the deletion (the last status named the other site).
-        644 => Gate::script(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r.contains("https://example.com"))),
-        645 => Gate::app(|app| site_listed(app, "https://example.com") == Some(false)),
-        646 => Gate::app(|_| answered()),
+        666 => Gate::script(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r.contains("https://example.com"))),
+        667 => Gate::app(|app| site_listed(app, "https://example.com") == Some(false)),
+        668 => Gate::app(|_| answered()),
         _ => return None,
     })
 }
@@ -17858,7 +18253,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
     let keys = Keys::current();
     let exe = autostart::this_exe().unwrap_or_default();
     match n {
-        632 => {
+        654 => {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
@@ -17870,7 +18265,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             }
             crate::settings::open(app, Some(Section::Startup));
         }
-        633 => {
+        655 => {
             let status = signin_status();
             settings_eval(app, "signin-switch-is-off-until-the-user-turns-it-on", SIGNIN_JS, move |r| {
                 check(
@@ -17884,7 +18279,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             });
             settings_click(app, "#s-signin");
         }
-        634 => {
+        656 => {
             let status = signin_status();
             // Windows' own Run key, only read: it must not start this build.
             let real = autostart::status(&Keys::under("Software"), &exe);
@@ -17901,7 +18296,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             // As when the user comes back from Task Manager.
             settings_js(app, "window.dispatchEvent(new Event('focus'))");
         }
-        635 => {
+        657 => {
             let status = signin_status();
             settings_eval(app, "signin-turned-off-in-windows-is-shown", SIGNIN_JS, move |r| {
                 check(
@@ -17914,7 +18309,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             });
             settings_click(app, "#s-signin");
         }
-        636 => {
+        658 => {
             let status = signin_status();
             settings_eval(app, "signin-switch-off-removes-the-value", SIGNIN_JS, move |r| {
                 check(
@@ -17928,7 +18323,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             }
             settings_js(app, "window.dispatchEvent(new Event('focus'))");
         }
-        637 => {
+        659 => {
             settings_eval(app, "signin-says-when-the-value-starts-another-program", SIGNIN_JS, |r| {
                 let want = crate::i18n::tf("settings.signin.elsewhere", &[("path", r"C:\Elsewhere\taser.exe")]);
                 check(
@@ -17943,7 +18338,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             app.activate(recall("ss-first") as TabId);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate("https://example.com/".into())));
         }
-        638 => {
+        660 => {
             eval(app.content_view(), "sites-a-page-stores-data", SITE_STORE_JS, |r| {
                 if r != "true" {
                     log(&format!("INFO the page stored no cookie: {r}"));
@@ -17969,11 +18364,11 @@ fn signin_sites_step(app: &mut App, n: u32) {
         }
         // The page asks again, as it does when it is shown anew, just as
         // another section is chosen: its message arrives after the choice.
-        639 => {
+        661 => {
             settings_js(app, "window.dispatchEvent(new Event('focus'))");
             crate::settings::open(app, Some(Section::Sites));
         }
-        640 => {
+        662 => {
             check(
                 "sites-a-re-read-on-the-way-keeps-the-section-chosen",
                 settings_section_is(app, Section::Sites),
@@ -17994,7 +18389,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             });
             settings_click(app, "li[data-origin=\"https://example.org\"] [data-act=reset]");
         }
-        641 => {
+        663 => {
             let gone = site_listed(app, "https://example.org") == Some(false);
             let kept = site_listed(app, "https://example.com") == Some(true);
             settings_eval(app, "sites-reset-takes-away-that-sites-permissions-alone", SITES_JS, move |r| {
@@ -18006,7 +18401,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             });
             settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=ask]");
         }
-        642 => {
+        664 => {
             eval(app.content_view(), "sites-the-domain-cookie-is-there-before", DOMAIN_COOKIE_JS, |r| {
                 remember("ss-domain", i64::from(r == "true"));
             });
@@ -18025,7 +18420,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
                 "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
             );
         }
-        643 => {
+        665 => {
             settings_eval(app, "sites-escape-closes-the-question", SITES_JS, |r| {
                 check(
                     "sites-escape-closes-the-question",
@@ -18043,7 +18438,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=ask]");
             settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=yes]");
         }
-        644 => {
+        666 => {
             let kept = site_listed(app, "https://example.com") == Some(true);
             settings_eval(app, "sites-the-page-says-the-data-was-deleted", SETTINGS_STATUS_JS, move |r| {
                 let want = crate::i18n::tf("settings.sites.cleared", &[("site", "https://example.com")]);
@@ -18068,7 +18463,7 @@ fn signin_sites_step(app: &mut App, n: u32) {
             });
             settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=reset]");
         }
-        645 => {
+        667 => {
             eval(app.content_view(), "sites-a-page-stores-data-again", SITE_STORE_JS, |r| {
                 if r != "true" {
                     log(&format!("INFO the page stored no cookie: {r}"));
@@ -18076,8 +18471,8 @@ fn signin_sites_step(app: &mut App, n: u32) {
             });
         }
         // A command the page would not send: the site is no longer listed.
-        646 => settings_js(app, "window.ipc.postMessage('st-siteclear:https://example.com')"),
-        647 => {
+        668 => settings_js(app, "window.ipc.postMessage('st-siteclear:https://example.com')"),
+        669 => {
             eval(app.content_view(), "sites-command-for-an-unlisted-site-does-nothing", SITE_DATA_JS, |r| {
                 check(
                     "sites-command-for-an-unlisted-site-does-nothing",
@@ -18152,7 +18547,8 @@ mod tests {
                 "settings-tab",
                 "tab-sleep",
                 "close-zoom-save",
-                "pip-screenshot"
+                "pip-screenshot",
+                "reader-view"
             ]
         );
     }
@@ -18222,7 +18618,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("signin-sites,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(632..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(654..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
