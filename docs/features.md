@@ -686,7 +686,7 @@ tab zoomed otherwise as it is; a sleeping tab that moves is woken. The settings 
 **The settings tab.** The menu's "Settings" opens the settings in a tab, as
 a browser's own settings page does, at the address `taser://settings` (also
 `taser://settings/<section>`, typed in the address bar, where `<section>` is
-`appearance`, `search`, `startup`, `privacy`, `sites`, `downloads`,
+`appearance`, `search`, `startup`, `tabs`, `privacy`, `sites`, `downloads`,
 `languages` or `about`; any other `taser:` text is searched for, as `about:` text is). A
 window has one: opening it again switches to it, and a tab that was closed comes
 back with Ctrl+Shift+T, where it was in the strip. The tab has a gear for an icon and its name in the
