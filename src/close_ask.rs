@@ -1,6 +1,6 @@
 //! The question before tabs are lost (the setting "Ask before closing several
-//! tabs"): a window closed while others stay, or the program quit by the user
-//! or to install an update. It is asked only when at least two tabs would not
+//! tabs"): a window closed while others stay, a tab group closed, or the
+//! program quit by the user or to install an update. It is asked only when at least two tabs would not
 //! come back by themselves at the next start: every tab of a window closed
 //! among others, every private tab, and every other tab too when the next
 //! start does not open the last session.
@@ -17,6 +17,7 @@
 use crate::app::App;
 use crate::overlay::{self, Mode};
 use crate::settings::Startup;
+use crate::tabs::GroupId;
 use crate::win::Win;
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,8 @@ pub enum Closing {
     Quit,
     /// The whole program, to install the update held ready.
     Update,
+    /// A tab group of the current window ("Close group").
+    Group(GroupId),
 }
 
 /// Messages of the question's page.
@@ -97,6 +100,12 @@ fn lost_by(app: &App, closing: Closing) -> AtStake {
     let restores = s.startup == Startup::Last && !crate::exit_clear::forgets_tabs(s);
     let open = |w: &Win| Open { tabs: w.tabs.ids().count(), private: w.private };
     match closing {
+        // Closed tabs do not come back by themselves, whatever the setting.
+        Closing::Group(group) => {
+            let w = app.win();
+            let tabs = w.tabs.group_members(group).len();
+            at_stake([Open { tabs, private: w.private }], false, restores)
+        }
         Closing::Window if app.wins.len() > 1 => at_stake([open(app.win())], false, restores),
         // The last window's closing ends the program, as quitting does.
         Closing::Window | Closing::Quit | Closing::Update => {
@@ -136,6 +145,7 @@ pub fn request(app: &mut App, closing: Closing) {
         Closing::Window => "window",
         Closing::Quit => "quit",
         Closing::Update => "update",
+        Closing::Group(_) => "group",
     };
     let view = serde_json::json!({ "kind": kind, "tabs": lost.tabs, "private": lost.private });
     // Whatever is up makes way (and is answered "no" if it asks something).
@@ -154,6 +164,7 @@ fn proceed(app: &mut App, closing: Closing) {
         Closing::Window => app.close_window(app.win_id()),
         Closing::Quit => app.quit = true,
         Closing::Update => crate::update::page::start_held(app),
+        Closing::Group(group) => crate::tab_groups::close_group(app, group),
     }
 }
 

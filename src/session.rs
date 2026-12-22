@@ -10,9 +10,10 @@
 
 use crate::app::App;
 use crate::store::{self, Store, Stored};
-use crate::tabs::{Placement, TabId, Tabs};
+use crate::tabs::{GroupColor, GroupId, GroupName, Placement, TabId, Tabs};
 use crate::win::MAX_WINDOWS;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// At most this many tabs are saved or restored (the rest are dropped).
@@ -40,6 +41,56 @@ pub struct SavedTab {
     /// older file) or anything but `true` reads as unpinned.
     #[serde(deserialize_with = "lenient_bool", skip_serializing_if = "is_false")]
     pub pinned: bool,
+    /// The tab's group, by index in its window's `groups`. Written only for
+    /// a grouped tab; anything but a whole number reads as none.
+    #[serde(deserialize_with = "lenient_group", skip_serializing_if = "Option::is_none")]
+    pub group: Option<usize>,
+}
+
+/// A tab group, named by its tabs' `SavedTab::group`.
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
+#[serde(default)]
+pub struct SavedGroup {
+    /// Read as `GroupName::lossy` does: bounded, no control characters.
+    #[serde(serialize_with = "write_name", deserialize_with = "lenient_name")]
+    pub name: GroupName,
+    /// A colour's name; an unknown one reads as grey.
+    #[serde(serialize_with = "write_color", deserialize_with = "lenient_color")]
+    pub color: GroupColor,
+    #[serde(deserialize_with = "lenient_bool")]
+    pub collapsed: bool,
+}
+
+fn lenient_group<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<usize>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64().and_then(|n| usize::try_from(n).ok()))
+}
+
+fn write_name<S: serde::Serializer>(name: &GroupName, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(name.as_str())
+}
+
+fn lenient_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<GroupName, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().map(GroupName::lossy).unwrap_or_default())
+}
+
+fn write_color<S: serde::Serializer>(color: &GroupColor, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(color.name())
+}
+
+fn lenient_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<GroupColor, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_str().and_then(GroupColor::parse).unwrap_or_default())
+}
+
+/// A window's groups: an entry that is no group reads as an unnamed one, so
+/// the indexes its neighbours are named by stay. Anything but a list reads
+/// as none. No more groups than tabs can be.
+fn lenient_groups<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedGroup>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let serde_json::Value::Array(list) = v else { return Ok(Vec::new()) };
+    Ok(list.into_iter().take(MAX_TABS).map(|g| serde_json::from_value(g).unwrap_or_default()).collect())
 }
 
 /// A whole number of the target type, or 0 for anything else (out of
@@ -88,10 +139,13 @@ pub struct Session {
     /// reads as none, and an entry that is not a window as left out.
     #[serde(deserialize_with = "lenient_others", skip_serializing_if = "Vec::is_empty")]
     pub others: Vec<SavedWindow>,
+    /// The first window's tab groups.
+    #[serde(deserialize_with = "lenient_groups", skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<SavedGroup>,
 }
 
-/// One of the other windows: the same as the first one's `tabs`, `active`
-/// and `window`.
+/// One of the other windows: the same as the first one's `tabs`, `active`,
+/// `window` and `groups`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
 #[serde(default)]
 pub struct SavedWindow {
@@ -100,6 +154,8 @@ pub struct SavedWindow {
     pub active: usize,
     #[serde(deserialize_with = "lenient_window", skip_serializing_if = "unset")]
     pub window: WindowState,
+    #[serde(deserialize_with = "lenient_groups", skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<SavedGroup>,
 }
 
 fn unset(w: &WindowState) -> bool {
@@ -132,8 +188,8 @@ fn restorable(url: &str) -> bool {
 
 /// Cleans a window's saved tabs: at most `cap` of them, restorable addresses
 /// only, bounded titles and zoom, pinned tabs first, `active` still naming
-/// the tab it did.
-fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize) {
+/// the tab it did, groups only as `sanitize_groups` allows.
+fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize, groups: usize) {
     let mut kept = Vec::new();
     let mut now_active = 0;
     for (i, mut t) in std::mem::take(tabs).into_iter().enumerate() {
@@ -168,8 +224,20 @@ fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize) {
         first.extend(rest);
         kept = first;
     }
+    sanitize_groups(&mut kept, groups);
     *tabs = kept;
     *active = now_active;
+}
+
+/// Keeps a tab's group only when it names one of the `groups`, the tab is
+/// not pinned and the group's tabs stand together (their first run counts).
+fn sanitize_groups(tabs: &mut [SavedTab], groups: usize) {
+    let mut started = HashSet::new();
+    let mut before = None;
+    for t in tabs {
+        t.group = t.group.filter(|&g| !t.pinned && g < groups && (before == Some(g) || started.insert(g)));
+        before = t.group;
+    }
 }
 
 impl Stored for Session {
@@ -178,7 +246,7 @@ impl Stored for Session {
     const MAX_BYTES: u64 = 8 * 1024 * 1024;
 
     fn sanitize(&mut self) {
-        sanitize_tabs(&mut self.tabs, &mut self.active, MAX_TABS);
+        sanitize_tabs(&mut self.tabs, &mut self.active, MAX_TABS, self.groups.len());
         self.window.sanitize();
         // At most `MAX_TABS` tabs in all windows together, the first
         // window's first, and `MAX_WINDOWS` windows; a window left with no
@@ -186,7 +254,7 @@ impl Stored for Session {
         let mut room = MAX_TABS - self.tabs.len();
         let mut kept = Vec::new();
         for mut w in std::mem::take(&mut self.others).into_iter().take(MAX_WINDOWS - 1) {
-            sanitize_tabs(&mut w.tabs, &mut w.active, room);
+            sanitize_tabs(&mut w.tabs, &mut w.active, room, w.groups.len());
             if w.tabs.is_empty() {
                 continue;
             }
@@ -203,6 +271,9 @@ impl Session {
     pub fn capture(tabs: &Tabs) -> Self {
         let mut s = Session::default();
         let active = tabs.active();
+        // The group last written to `s.groups`: a group's tabs are next to
+        // each other, so each group is written once.
+        let mut last_group: Option<GroupId> = None;
         for id in (0..tabs.len()).filter_map(|i| tabs.nth(i)) {
             let Some(t) = tabs.get(id) else { continue };
             let is_active = Some(id) == active;
@@ -216,7 +287,16 @@ impl Session {
             if is_active {
                 s.active = s.tabs.len();
             }
+            let group = t.group().and_then(|g| {
+                if last_group != Some(g) {
+                    let of = tabs.tab_group(g)?;
+                    s.groups.push(SavedGroup { name: of.name.clone(), color: of.color, collapsed: of.collapsed });
+                    last_group = Some(g);
+                }
+                s.groups.len().checked_sub(1)
+            });
             s.tabs.push(SavedTab {
+                group,
                 url: t.address().to_owned(),
                 title: t.title.clone(),
                 zoom: t.zoom,
@@ -424,9 +504,10 @@ pub fn capture_all(app: &App) -> Session {
         room -= one.tabs.len();
         if first {
             first = false;
-            (s.tabs, s.active, s.window) = (one.tabs, one.active, w.placement);
+            (s.tabs, s.active, s.window, s.groups) = (one.tabs, one.active, w.placement, one.groups);
         } else if !one.tabs.is_empty() {
-            s.others.push(SavedWindow { tabs: one.tabs, active: one.active, window: w.placement });
+            let window = w.placement;
+            s.others.push(SavedWindow { tabs: one.tabs, active: one.active, window, groups: one.groups });
         }
     }
     s.others.truncate(MAX_WINDOWS - 1);
@@ -525,13 +606,13 @@ pub fn restore(app: &mut App, session: &Session) -> Option<TabId> {
     if app.settings.value.startup != crate::settings::Startup::Last {
         return None;
     }
-    restore_tabs(app, &session.tabs, session.active)
+    restore_tabs(app, &session.tabs, session.active, &session.groups)
 }
 
 /// `restore` for a window the session saved after the first: its tabs go
 /// into the current window, which is the new one.
 pub fn restore_window(app: &mut App, saved: &SavedWindow) -> Option<TabId> {
-    restore_tabs(app, &saved.tabs, saved.active)
+    restore_tabs(app, &saved.tabs, saved.active, &saved.groups)
 }
 
 /// What a saved tab keeps in the tab made from it. A page of Taser's own is
@@ -548,8 +629,9 @@ fn restore_into(tab: &mut crate::tabs::Tab, saved: &SavedTab) {
     tab.new_tab_page = saved.url == crate::url::BLANK;
 }
 
-fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize) -> Option<TabId> {
+fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &[SavedGroup]) -> Option<TabId> {
     let mut active = None;
+    let mut members = vec![Vec::new(); groups.len()];
     for (i, t) in tabs.iter().enumerate() {
         let id = app.add_tab(&t.url, Placement::End);
         if let Some(tab) = app.win_mut().tabs.get_mut(id) {
@@ -561,9 +643,17 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize) -> Option
         if i == saved_active || active.is_none() {
             active = Some(id);
         }
+        if let Some(of) = t.group.and_then(|g| members.get_mut(g)) {
+            of.push(id);
+        }
     }
     let id = active?;
+    // Before the groups: a collapsed one must not hold the active tab.
     app.win_mut().tabs.activate(id);
+    for (g, ids) in groups.iter().zip(&members).filter(|(_, ids)| !ids.is_empty()) {
+        let group = app.tab_ids.next_group();
+        app.win_mut().tabs.restore_group(group, g.name.clone(), g.color, g.collapsed, ids);
+    }
     app.show_active();
     Some(id)
 }
@@ -573,7 +663,7 @@ mod tests {
     use super::*;
 
     fn tab(url: &str) -> SavedTab {
-        SavedTab { url: url.into(), title: format!("t {url}"), zoom: 100, pinned: false }
+        SavedTab { url: url.into(), title: format!("t {url}"), zoom: 100, ..Default::default() }
     }
 
     fn urls(s: &Session) -> Vec<&str> {
@@ -796,6 +886,84 @@ mod tests {
     }
 
     #[test]
+    fn groups_are_saved_with_their_tabs() {
+        let mut tabs = Tabs::new();
+        let a = tabs.add("https://a/", Placement::End);
+        let b = tabs.add("https://b/", Placement::End);
+        let c = tabs.add("https://c/", Placement::End);
+        let blank = tabs.add("about:blank", Placement::End);
+        let (first, second) = (GroupId(9001), GroupId(9002));
+        assert!(tabs.new_group(first, a));
+        assert!(tabs.add_to_group(b, first));
+        // A group of unsaved tabs alone is not written.
+        assert!(tabs.new_group(second, blank));
+        assert!(tabs.set_group_name(first, GroupName::lossy("Work")));
+        assert!(tabs.set_group_color(first, GroupColor::Blue));
+        tabs.activate(c);
+        assert!(tabs.set_collapsed(first, true));
+        let s = Session::capture(&tabs);
+        assert_eq!(s.tabs.iter().map(|t| t.group).collect::<Vec<_>>(), [Some(0), Some(0), None]);
+        assert_eq!(s.groups, [SavedGroup { name: GroupName::lossy("Work"), color: GroupColor::Blue, collapsed: true }]);
+
+        let dir = crate::store::tests::temp_dir("session-groups");
+        Store::<Session>::new(&dir).save_now(&s).unwrap();
+        let text = std::fs::read_to_string(dir.join("session.json")).unwrap();
+        assert!(text.contains(r#""groups":[{"name":"Work","color":"blue","collapsed":true}]"#), "{text}");
+        assert_eq!(Store::<Session>::new(&dir).load().value, s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hostile_groups_cost_only_themselves() {
+        let dir = crate::store::tests::temp_dir("session-hostile-groups");
+        let name = format!(" a\\u0000b{} ", "ğ".repeat(500));
+        let text = format!(
+            r#"{{"v":1,"tabs":[
+            {{"url":"https://p/","pinned":true,"group":0}},
+            {{"url":"https://a/","group":0}},
+            {{"url":"https://b/","group":0}},
+            {{"url":"https://c/","group":"1"}},
+            {{"url":"https://d/","group":-1}},
+            {{"url":"https://e/","group":99}},
+            {{"url":"https://f/","group":3}},
+            {{"url":"https://g/","group":2}},
+            {{"url":"https://h/","group":3}},
+            {{"url":"https://i/","group":18446744073709551615}}],
+            "groups":[{{"name":"{name}","color":"octarine","collapsed":"yes"}},5,{{"name":7}},
+            {{"name":"x","color":"red","collapsed":true}}],
+            "others":[{{"tabs":[{{"url":"https://o/","group":0}}],"groups":"no"}},
+            {{"tabs":[{{"url":"https://q/","group":0}}],"groups":[null]}}]}}"#
+        );
+        std::fs::write(dir.join("session.json"), text).unwrap();
+        let l = Store::<Session>::new(&dir).load();
+        assert_eq!(l.source, crate::store::Source::File);
+        let s = l.value;
+        let groups: Vec<_> = s.tabs.iter().map(|t| t.group).collect();
+        // Only a group's first run of unpinned tabs keeps it.
+        assert_eq!(groups, [None, Some(0), Some(0), None, None, None, Some(3), Some(2), None, None]);
+        assert_eq!(s.groups.len(), 4);
+        assert_eq!(s.groups[0].name.as_str().chars().count(), crate::tabs::MAX_GROUP_NAME);
+        assert!(!s.groups[0].name.as_str().contains('\0'));
+        assert_eq!((s.groups[0].color, s.groups[0].collapsed), (GroupColor::Grey, false));
+        assert_eq!(s.groups[1], SavedGroup::default());
+        assert_eq!(s.groups[2], SavedGroup::default());
+        assert_eq!((s.groups[3].color, s.groups[3].collapsed), (GroupColor::Red, true));
+        assert_eq!((s.others[0].tabs[0].group, s.others[0].groups.len()), (None, 0));
+        assert_eq!((s.others[1].tabs[0].group, s.others[1].groups.len()), (Some(0), 1));
+
+        // No more groups are kept than there can be tabs.
+        let many = vec!["{}"; MAX_TABS + 100].join(",");
+        std::fs::write(dir.join("session.json"), format!(r#"{{"v":1,"groups":[{many}]}}"#)).unwrap();
+        assert_eq!(Store::<Session>::new(&dir).load().value.groups.len(), MAX_TABS);
+
+        // A file from before there were groups.
+        std::fs::write(dir.join("session.json"), r#"{"v":1,"tabs":[{"url":"https://a/"}]}"#).unwrap();
+        let s = Store::<Session>::new(&dir).load().value;
+        assert_eq!((s.tabs[0].group, s.groups.len()), (None, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn pinned_tabs_are_kept_first_and_saved_only_when_set() {
         let mut tabs = Tabs::new();
         let a = tabs.add("https://a/", Placement::End);
@@ -923,6 +1091,7 @@ mod tests {
             tabs: urls.iter().map(|u| tab(u)).collect(),
             active: 0,
             window: WindowState { x: at, y: at, width: 1000, height: 700, maximized: false },
+            ..Default::default()
         }
     }
 
@@ -934,6 +1103,7 @@ mod tests {
             active: 0,
             window: WindowState { x: 10, y: 20, width: 1200, height: 800, maximized: true },
             others: vec![saved_window(&["https://b/", "https://c/"], 40), saved_window(&["https://d/"], 80)],
+            ..Default::default()
         };
         Store::<Session>::new(&dir).save_now(&s).unwrap();
         let text = std::fs::read_to_string(dir.join("session.json")).unwrap();

@@ -10,7 +10,8 @@ use crate::app::{App, NewWindow, UI_HEIGHT};
 use crate::commands::{Mods, vk};
 use crate::native;
 use crate::overlay::{self, Mode};
-use crate::tabs::{Placement, TabId, Tabs};
+use crate::tab_groups::MenuGroups;
+use crate::tabs::{GroupId, Placement, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
@@ -20,8 +21,9 @@ pub const MAX_CLOSED: usize = 25;
 /// UI commands of the strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StripCmd {
-    /// `move:<id>:<index>`: the user dropped tab `id` at strip position `to`.
-    Move { id: TabId, to: usize },
+    /// `move:<id>:<index>[:<group>]`: the user dropped tab `id` at strip
+    /// position `to`, inside `group` as the strip drew it.
+    Move { id: TabId, to: usize, group: Option<GroupId> },
     /// `mute:<id>`: the speaker button of a tab.
     ToggleMute(TabId),
     /// `pin:<id>`: pins tab `id`, or unpins it (its context menu).
@@ -41,8 +43,14 @@ impl StripCmd {
     pub fn parse(name: &str, arg: &str) -> Option<Self> {
         match name {
             "move" => {
-                let (id, to) = arg.split_once(':')?;
-                Some(Self::Move { id: id.parse().ok()?, to: to.parse::<u16>().ok()?.into() })
+                let mut parts = arg.split(':');
+                let id = parts.next()?.parse().ok()?;
+                let to = parts.next()?.parse::<u16>().ok()?.into();
+                let group = match parts.next() {
+                    Some(group) => Some(GroupId(group.parse().ok()?)),
+                    None => None,
+                };
+                parts.next().is_none().then_some(Self::Move { id, to, group })
             }
             "mute" => Some(Self::ToggleMute(arg.parse().ok()?)),
             "pin" => Some(Self::TogglePin(arg.parse().ok()?)),
@@ -75,7 +83,7 @@ pub enum TabKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyAction {
     Activate(TabId),
-    Move { id: TabId, to: usize },
+    Step { id: TabId, forward: bool },
     Reopen,
 }
 
@@ -107,31 +115,42 @@ impl TabKey {
 
     /// The action on this strip, or None when there is nothing to do
     /// (Ctrl+5 with three tabs, moving the first tab left, no tabs). Moves
-    /// stay in the tab's group: pinned tabs among themselves, the others
-    /// after them.
+    /// keep pinned tabs among themselves and the others after them; at a tab
+    /// group's edge the step is leaving or joining it (`Tabs::step`).
     pub fn action(self, tabs: &Tabs) -> Option<KeyAction> {
         let active = tabs.active()?;
         let at = tabs.index_of(active)?;
-        let group = tabs.group(at);
+        let range = tabs.group(at);
+        // With no tab to step over, a tab can still step out of its group.
+        let grouped = tabs.get(active).is_some_and(|t| t.group().is_some());
+        let step = |forward: bool| {
+            let next = if forward { at.checked_add(1) } else { at.checked_sub(1) };
+            let room = next.is_some_and(|n| range.contains(&n));
+            (room || grouped).then_some(KeyAction::Step { id: active, forward })
+        };
         Some(match self {
             Self::Reopen => KeyAction::Reopen,
             Self::Select(n) => KeyAction::Activate(tabs.nth(usize::from(n).checked_sub(1)?)?),
             Self::Last => KeyAction::Activate(tabs.nth(tabs.len().checked_sub(1)?)?),
-            Self::MoveLeft => {
-                let to = at.checked_sub(1).filter(|to| group.contains(to))?;
-                KeyAction::Move { id: active, to }
-            }
-            Self::MoveRight => {
-                let to = Some(at + 1).filter(|to| group.contains(to))?;
-                KeyAction::Move { id: active, to }
-            }
+            Self::MoveLeft => step(false)?,
+            Self::MoveRight => step(true)?,
         })
     }
 }
 
-/// Recently closed tabs, newest last: their address and strip position.
+/// A closed tab: what Ctrl+Shift+T needs to bring it back.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClosedTab {
+    pub url: String,
+    /// Its strip position.
+    pub at: usize,
+    /// Its tab group, rejoined if that is still there.
+    pub group: Option<GroupId>,
+}
+
+/// Recently closed tabs, newest last.
 #[derive(Debug, Default)]
-pub struct ClosedTabs(VecDeque<(String, usize)>);
+pub struct ClosedTabs(VecDeque<ClosedTab>);
 
 impl ClosedTabs {
     /// Remembers a closed tab. Only http(s) pages and the settings page: a
@@ -139,24 +158,31 @@ impl ClosedTabs {
     /// a content tab. Never the UI's own origin, and never a URL over
     /// `MAX_URL_LEN` (refused, not cut: a cut URL would reopen some other
     /// address).
-    pub fn push(&mut self, url: &str, index: usize) {
+    pub fn keep(&mut self, tab: ClosedTab) {
+        let url = tab.url.as_str();
         if url != crate::url::SETTINGS_URL && (!is_tab_url(url) || crate::ui::is_ui_url(url)) {
             return;
         }
         if self.0.len() == MAX_CLOSED {
             self.0.pop_front();
         }
-        self.0.push_back((url.to_string(), index));
+        self.0.push_back(tab);
+    }
+
+    /// `keep` for a tab of no group.
+    #[cfg(any(test, feature = "selftest"))]
+    pub fn push(&mut self, url: &str, at: usize) {
+        self.keep(ClosedTab { url: url.to_string(), at, group: None });
     }
 
     /// Remembers tab `id` of `tabs`, which is about to close.
     pub fn remember(&mut self, tabs: &Tabs, id: TabId) {
         if let (Some(t), Some(i)) = (tabs.get(id), tabs.index_of(id)) {
-            self.push(t.address(), i);
+            self.keep(ClosedTab { url: t.address().to_string(), at: i, group: t.group() });
         }
     }
 
-    pub fn pop(&mut self) -> Option<(String, usize)> {
+    pub fn pop(&mut self) -> Option<ClosedTab> {
         self.0.pop_back()
     }
 
@@ -169,7 +195,7 @@ impl ClosedTabs {
     /// without `#fragment` or credentials), as that address left history.
     pub fn forget(&mut self, url: &str) {
         let url = crate::history::normalize(url);
-        self.0.retain(|(u, _)| crate::history::normalize(u) != url);
+        self.0.retain(|t| crate::history::normalize(&t.url) != url);
     }
 
     #[cfg(any(test, feature = "selftest"))]
@@ -180,7 +206,7 @@ impl ClosedTabs {
     /// The address Ctrl+Shift+T would reopen next.
     #[cfg(feature = "selftest")]
     pub fn newest(&self) -> Option<&str> {
-        self.0.back().map(|(url, _)| url.as_str())
+        self.0.back().map(|t| t.url.as_str())
     }
 }
 
@@ -193,7 +219,7 @@ const MENU_EDGE: f64 = 8.0;
 const TAB_ROW_H: f64 = 36.0;
 
 /// The tab context menu at strip position `x`, kept inside the window.
-fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> wry::Rect {
+pub(crate) fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> wry::Rect {
     let w = MENU_W.min((size.width - 2.0 * MENU_EDGE).max(1.0));
     let x = x.min(size.width - w - MENU_EDGE).max(0.0);
     let y = TAB_ROW_H.min(UI_HEIGHT);
@@ -213,11 +239,14 @@ struct MenuView {
     muted: bool,
     mutable: bool,
     movable: bool,
+    /// The tab group items.
+    groups: MenuGroups,
 }
 
-/// Opens tab `id`'s context menu: pin or unpin, mute or unmute, move to a new
-/// window (not for a window's only tab), and close (not for a pinned tab,
-/// which is unpinned first). Asked again while up, it is drawn
+/// Opens tab `id`'s context menu: pin or unpin, mute or unmute, the tab
+/// group items (none for a pinned tab), move to a new window (not for a
+/// window's only tab), and close (not for a pinned tab, which is unpinned
+/// first). Asked again while up, it is drawn
 /// again, so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, x: u16) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
@@ -230,10 +259,11 @@ fn open_menu(app: &mut App, id: TabId, x: u16) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let rows = 1 + usize::from(mutable) + usize::from(movable) + usize::from(!pinned);
+    let groups = MenuGroups::of(&app.win().tabs, id);
+    let rows = 1 + usize::from(mutable) + usize::from(movable) + usize::from(!pinned) + groups.rows();
     let bounds = menu_rect(overlay::win_size(app), f64::from(x), rows);
-    let json =
-        serde_json::to_string(&MenuView { id, pinned, muted, mutable, movable }).unwrap_or_else(|_| "null".into());
+    let view = MenuView { id, pinned, muted, mutable, movable, groups };
+    let json = serde_json::to_string(&view).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_tab = Some(id);
     overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
 }
@@ -265,8 +295,8 @@ pub fn leave_menu(app: &mut App) {
 /// `UiCommand::Strip`.
 pub fn on_command(app: &mut App, cmd: StripCmd) {
     match cmd {
-        StripCmd::Move { id, to } => {
-            app.win_mut().tabs.move_to(id, to);
+        StripCmd::Move { id, to, group } => {
+            app.win_mut().tabs.move_to(id, to, group);
             // Always answered with a render, refused moves too: after a drop
             // the UI keeps the dragged order until this state arrives.
             app.mark_dirty();
@@ -327,29 +357,47 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
 pub fn on_key(app: &mut App, key: TabKey) {
     match key.action(&app.win().tabs) {
         Some(KeyAction::Activate(id)) => app.activate(id),
-        Some(KeyAction::Move { id, to }) => on_command(app, StripCmd::Move { id, to }),
+        Some(KeyAction::Step { id, forward }) => {
+            if app.win_mut().tabs.step(id, forward) {
+                app.mark_dirty();
+            }
+        }
         // The stack is the normal windows': a private window neither feeds it
         // nor draws from it (it would open a normal page in private, or show a
         // private window what the others closed).
         Some(KeyAction::Reopen) if app.win().private => {}
-        Some(KeyAction::Reopen) => {
-            let Some((url, at)) = app.closed.pop() else { return };
-            // The settings tab comes back where it was, unless the window has
-            // one by now (a window has only one).
-            if url == crate::url::SETTINGS_URL {
-                return crate::settings::open_at(app, None, Placement::At(at));
-            }
-            match app.open_tab(&url, Placement::At(at), true) {
-                Ok(id) => {
-                    if let Some(v) = app.view(id) {
-                        let _ = v.focus();
-                    }
-                }
-                // Keep it for the next try rather than losing it.
-                Err(_) => app.closed.push(&url, at),
-            }
-        }
+        Some(KeyAction::Reopen) => reopen(app),
         None => {}
+    }
+}
+
+/// Ctrl+Shift+T: the tab closed last comes back where it was, and into its
+/// group if that is still there.
+fn reopen(app: &mut App) {
+    let Some(closed) = app.closed.pop() else { return };
+    let ClosedTab { at, group, .. } = closed;
+    // The settings tab comes back where it was, unless the window has one by
+    // now (a window has only one, and it stays where it is).
+    let id = if closed.url == crate::url::SETTINGS_URL {
+        let had = app.win().tabs.settings_tab().is_some();
+        crate::settings::open_at(app, None, Placement::At(at));
+        app.win().tabs.settings_tab().filter(|_| !had)
+    } else {
+        match app.open_tab(&closed.url, Placement::At(at), true) {
+            Ok(id) => {
+                if let Some(v) = app.view(id) {
+                    let _ = v.focus();
+                }
+                Some(id)
+            }
+            // Keep it for the next try rather than losing it.
+            Err(_) => return app.closed.keep(closed),
+        }
+    };
+    if let (Some(id), Some(group)) = (id, group)
+        && app.win_mut().tabs.rejoin_group(id, group, at)
+    {
+        app.mark_dirty();
     }
 }
 
@@ -362,10 +410,15 @@ mod tests {
     const ALTGR: Mods = Mods { ctrl: true, shift: false, alt: true };
     const SHIFT: Mods = Mods { ctrl: false, shift: true, alt: false };
 
+    fn popped(c: &mut ClosedTabs) -> Option<(String, usize)> {
+        c.pop().map(|t| (t.url, t.at))
+    }
+
     #[test]
     fn parses_strip_commands() {
-        assert_eq!(StripCmd::parse("move", "3:0"), Some(StripCmd::Move { id: 3, to: 0 }));
-        assert_eq!(StripCmd::parse("move", "3:65535"), Some(StripCmd::Move { id: 3, to: 65535 }));
+        assert_eq!(StripCmd::parse("move", "3:0"), Some(StripCmd::Move { id: 3, to: 0, group: None }));
+        assert_eq!(StripCmd::parse("move", "3:65535"), Some(StripCmd::Move { id: 3, to: 65535, group: None }));
+        assert_eq!(StripCmd::parse("move", "3:1:9"), Some(StripCmd::Move { id: 3, to: 1, group: Some(GroupId(9)) }));
         assert_eq!(StripCmd::parse("mute", "12"), Some(StripCmd::ToggleMute(12)));
         assert_eq!(StripCmd::parse("pin", "12"), Some(StripCmd::TogglePin(12)));
         assert_eq!(StripCmd::parse("tab-menu", "12:0"), Some(StripCmd::Menu { id: 12, x: 0 }));
@@ -379,7 +432,9 @@ mod tests {
             ("move", ":1"),
             ("move", "3:-1"),
             ("move", "3:65536"),
-            ("move", "3:1:2"),
+            ("move", "3:1:"),
+            ("move", "3:1:x"),
+            ("move", "3:1:2:4"),
             ("move", "x:1"),
             ("move", "3:1.0"),
             ("mute", ""),
@@ -457,10 +512,10 @@ mod tests {
         assert_eq!(TabKey::Last.action(&t), Some(KeyAction::Activate(ids[9])), "Ctrl+9 is the 10th of 10");
         assert_eq!(TabKey::Select(0).action(&t), None);
         assert_eq!(TabKey::MoveLeft.action(&t), None, "first tab cannot move left");
-        assert_eq!(TabKey::MoveRight.action(&t), Some(KeyAction::Move { id: ids[0], to: 1 }));
+        assert_eq!(TabKey::MoveRight.action(&t), Some(KeyAction::Step { id: ids[0], forward: true }));
         t.activate(ids[9]);
         assert_eq!(TabKey::MoveRight.action(&t), None, "last tab cannot move right");
-        assert_eq!(TabKey::MoveLeft.action(&t), Some(KeyAction::Move { id: ids[9], to: 8 }));
+        assert_eq!(TabKey::MoveLeft.action(&t), Some(KeyAction::Step { id: ids[9], forward: false }));
         assert_eq!(TabKey::Reopen.action(&t), Some(KeyAction::Reopen));
         for id in &ids[3..] {
             t.close(*id);
@@ -478,10 +533,10 @@ mod tests {
         // Pinned: 0, 1. Unpinned: 2, 3.
         t.activate(ids[1]);
         assert_eq!(TabKey::MoveRight.action(&t), None, "the last pinned tab cannot move among the others");
-        assert_eq!(TabKey::MoveLeft.action(&t), Some(KeyAction::Move { id: ids[1], to: 0 }));
+        assert_eq!(TabKey::MoveLeft.action(&t), Some(KeyAction::Step { id: ids[1], forward: false }));
         t.activate(ids[2]);
         assert_eq!(TabKey::MoveLeft.action(&t), None, "the first unpinned tab cannot move among the pinned ones");
-        assert_eq!(TabKey::MoveRight.action(&t), Some(KeyAction::Move { id: ids[2], to: 3 }));
+        assert_eq!(TabKey::MoveRight.action(&t), Some(KeyAction::Step { id: ids[2], forward: true }));
         // Jumping by position counts pinned tabs like any other.
         assert_eq!(TabKey::Select(1).action(&t), Some(KeyAction::Activate(ids[0])));
     }
@@ -511,7 +566,7 @@ mod tests {
     #[test]
     fn closed_stack_is_lifo_capped_and_web_only() {
         let mut c = ClosedTabs::default();
-        assert_eq!(c.pop(), None);
+        assert_eq!(popped(&mut c), None);
         c.push(crate::url::BLANK, 0);
         c.push("javascript:alert(1)", 0);
         c.push("file:///C:/x", 0);
@@ -521,10 +576,10 @@ mod tests {
         }
         assert_eq!(c.len(), MAX_CLOSED);
         let last = MAX_CLOSED + 4;
-        assert_eq!(c.pop(), Some((format!("https://e.test/{last}"), last)), "newest first");
+        assert_eq!(popped(&mut c), Some((format!("https://e.test/{last}"), last)), "newest first");
         let mut n = 1;
         let mut oldest = None;
-        while let Some(e) = c.pop() {
+        while let Some(e) = popped(&mut c) {
             n += 1;
             oldest = Some(e);
         }
@@ -542,7 +597,7 @@ mod tests {
         c.push("xb://ui/settings.html", 1);
         c.push("http://xb.ui/settings.html", 1);
         assert_eq!(c.len(), 1);
-        assert_eq!(c.pop(), Some(("taser://settings".to_string(), 2)));
+        assert_eq!(popped(&mut c), Some(("taser://settings".to_string(), 2)));
     }
 
     #[test]
@@ -560,7 +615,7 @@ mod tests {
         c.push(&crate::url::cap_url(&format!("{at_cap}{}", "b".repeat(50_000))), 1);
         assert_eq!(c.len(), 0, "a URL cut for display is refused too");
         c.push(&at_cap, 2);
-        assert_eq!(c.pop(), Some((at_cap, 2)), "exactly at the cap, kept whole");
+        assert_eq!(popped(&mut c), Some((at_cap, 2)), "exactly at the cap, kept whole");
     }
 
     #[test]
@@ -570,7 +625,7 @@ mod tests {
         tabs.get_mut(id).unwrap().hand_over(false);
         let mut c = ClosedTabs::default();
         c.remember(&tabs, id);
-        assert_eq!(c.pop(), Some(("https://a.test/".to_string(), 0)));
+        assert_eq!(popped(&mut c), Some(("https://a.test/".to_string(), 0)));
     }
 
     #[test]
@@ -581,6 +636,6 @@ mod tests {
         c.push("https://a.test/page", 2);
         c.forget("https://a.test/page");
         assert_eq!(c.len(), 1, "every tab at that address, fragment or not");
-        assert_eq!(c.pop(), Some(("https://b.test/".to_string(), 1)));
+        assert_eq!(popped(&mut c), Some(("https://b.test/".to_string(), 1)));
     }
 }
