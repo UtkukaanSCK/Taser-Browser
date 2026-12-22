@@ -111,8 +111,8 @@ pub fn popup_rect(size: tao::dpi::LogicalSize<f64>, right: f64, w: f64, h: f64) 
 
 /// `MEASURE`'s answer: `[w, h]` in CSS px, or `None` (still parsing, or
 /// anything else).
-fn parse_size(json: &str) -> Option<(u32, u32)> {
-    let (w, h): (u32, u32) = serde_json::from_str(json).ok()?;
+fn parse_size(answer: serde_json::Value) -> Option<(u32, u32)> {
+    let (w, h): (u32, u32) = serde_json::from_value(answer).ok()?;
     (w <= 100_000 && h <= 100_000).then_some((w, h))
 }
 
@@ -278,8 +278,10 @@ pub fn measure(app: &mut App, generation: u32) {
     let Some(v) = &app.win().popup.view else { return };
     let proxy = app.proxy().clone();
     let win = app.win_id();
-    let _ = v.evaluate_script_with_callback(MEASURE, move |r| {
-        if let Some((w, h)) = parse_size(&r) {
+    // Not with `evaluate_script`: that counts as a user gesture, and this runs
+    // as long as the popup is open.
+    native::run_without_gesture(v, MEASURE, move |r| {
+        if let Some((w, h)) = r.and_then(parse_size) {
             let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Ext(ExtCmd::PopupSize { generation, w, h })));
         }
     });
@@ -430,9 +432,12 @@ mod tests {
 
     #[test]
     fn only_a_measured_pair_is_a_size() {
-        assert_eq!(parse_size("[216,90]"), Some((216, 90)));
-        for bad in ["null", "", "[1]", "[1,2,3]", "[-1,2]", "[1.5,2]", "\"x\"", "[1,200000]"] {
-            assert_eq!(parse_size(bad), None, "{bad}");
+        use serde_json::json;
+        assert_eq!(parse_size(json!([216, 90])), Some((216, 90)));
+        for bad in
+            [json!(null), json!([1]), json!([1, 2, 3]), json!([-1, 2]), json!([1.5, 2]), json!("x"), json!([1, 200000])]
+        {
+            assert_eq!(parse_size(bad.clone()), None, "{bad}");
         }
     }
 

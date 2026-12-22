@@ -1601,12 +1601,10 @@ fn quiet_page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String
 fn quiet_eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
     let Some(v) = v else { return check(name, false, "no webview to run the script in") };
     eval_started(name);
-    let params = serde_json::json!({ "expression": js, "userGesture": false, "returnByValue": true }).to_string();
-    crate::native::devtools(v).call("Runtime.evaluate", &params, move |reply| {
-        let value: serde_json::Value = reply.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
-        match value.pointer("/result/value").and_then(|v| v.as_str()) {
+    crate::native::run_without_gesture(v, js, move |value| {
+        match value.as_ref().and_then(|v| v.as_str()) {
             Some(r) => then(r.to_owned()),
-            None => check(name, false, format!("no string came back: {value}")),
+            None => check(name, false, format!("no string came back: {value:?}")),
         }
         eval_answered(name);
     });
@@ -3671,12 +3669,8 @@ fn gate_open(app: &App, n: u32) -> bool {
     };
     let started = (script.view)(app).map(|v| {
         if gate.quiet {
-            let params =
-                serde_json::json!({ "expression": (script.js)(), "userGesture": false, "returnByValue": true })
-                    .to_string();
-            crate::native::devtools(v).call("Runtime.evaluate", &params, move |reply| {
-                let value: serde_json::Value = reply.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
-                answer(value.pointer("/result/value").and_then(|v| v.as_str()).is_some_and(script.ok));
+            crate::native::run_without_gesture(v, &(script.js)(), move |value| {
+                answer(value.as_ref().and_then(|v| v.as_str()).is_some_and(script.ok));
             });
             return Ok(());
         }

@@ -508,13 +508,8 @@ pub fn leave_fullscreen(app: &mut App) {
 /// `fullscreenchange` handler could open a pop-up with it.
 fn exit_page(app: &App, id: TabId) {
     if let Some(v) = app.view(id) {
-        let params = serde_json::json!({
-            "expression": "document.fullscreenElement && document.exitFullscreen().catch(() => {})",
-            "userGesture": false,
-            // Else DevTools keeps a handle to the promise.
-            "returnByValue": true,
-        });
-        crate::native::devtools(v).call("Runtime.evaluate", &params.to_string(), |_| {});
+        const EXIT: &str = "document.fullscreenElement && document.exitFullscreen().catch(() => {})";
+        crate::native::run_without_gesture(v, EXIT, |_| {});
     }
 }
 
