@@ -505,8 +505,8 @@ change and take effect at once.
 **The settings tab.** The menu's "Settings" opens the settings in a tab, as
 a browser's own settings page does, at the address `taser://settings` (also
 `taser://settings/<section>`, typed in the address bar, where `<section>` is
-`appearance`, `search`, `startup`, `privacy`, `downloads`, `languages` or
-`about`; any other `taser:` text is searched for, as `about:` text is). A
+`appearance`, `search`, `startup`, `privacy`, `sites`, `downloads`,
+`languages` or `about`; any other `taser:` text is searched for, as `about:` text is). A
 window has one: opening it again switches to it, and a tab that was closed comes
 back with Ctrl+Shift+T, where it was in the strip. The tab has a gear for an icon and its name in the
 language, and the address bar shows a neutral "Taser page" mark instead of a
@@ -535,6 +535,49 @@ a page of Taser's own (in the profile of the strip and the overlay, as `xb://ui/
 pages are): it cannot go to any other address, open a window or download, and a
 web page can neither load it nor reach its commands; see
 [privacy-and-security.md](privacy-and-security.md).
+
+**Open Taser when Windows starts.** A switch under "Startup", off until
+you turn it on; nothing else turns it on (not Setup, not an update). It is
+the value `Taser` under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, holding the running
+`taser.exe` in quotes, for your user only; nothing about it is kept in the
+profile. The registry is read each time the settings are drawn and when the
+page is shown again, so the switch tells what Windows holds:
+
+- Turned off in Task Manager ("Startup apps") or in Windows' settings: the
+  switch stays on and a line says Windows turned it off, so Taser does not
+  start. Taser only reads that note (`Explorer\StartupApproved\Run`) and
+  never changes it: turn it on again where you turned it off. Switching off
+  in Taser removes the `Run` value and leaves the note.
+- The value names another program (a copy of Taser elsewhere, or one that was
+  moved since): the switch is off, the line shows the path, and turning it on
+  writes this copy. Taser does not rewrite it by itself. An update installs
+  over the same path, so it keeps working.
+- The path cannot be written (Windows runs no command longer than 260
+  characters from that key) or Windows refuses: a line says so, and the
+  switch shows what is there.
+
+Uninstalling takes the value and Windows' note away, unless the value starts
+another `taser.exe` that is still there (see [install.md](install.md)). A
+self-test build writes to keys of its own under `HKCU\Software\TaserTest`,
+which Windows runs nothing from.
+
+**Site permissions.** The settings' "Site permissions" section
+(`taser://settings/sites`) lists the sites that have a saved permission in
+the normal profile, by address, each with what it is allowed or refused.
+"Reset permissions" puts every one of that site's permissions back to the
+default. "Delete this site's data" asks first, then deletes that site's
+cookies and storage, as the site information panel does (see
+[privacy-and-security.md](privacy-and-security.md)); its saved permissions
+stay until they are reset. Sites that only keep cookies or other data are
+not listed: WebView2 has no list of them, and "Clear browsing data" deletes
+everything. At most the first 200 sites by address are shown, with a line
+saying so when there are more. The rows are read from the profile each time
+the section is opened or the page is shown again; a site's address is drawn
+as text, and a command naming a site is obeyed only if the list has it. Each
+button is named with its site for a screen reader; Esc backs out of the
+question. In a private window the section lists nothing: its permissions are
+gone with it.
 
 **Buttons in the overlay pages.** One filled button marks the step that
 finishes a dialog ("Done", "Add", "Update"); the button that confirms

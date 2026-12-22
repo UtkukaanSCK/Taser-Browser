@@ -36,6 +36,9 @@ pub enum UserEvent {
     /// tab's, held by the closure that made its webview, so it follows the tab
     /// to another window.
     SettingsPage(TabId, crate::settings::SettingsCmd),
+    /// An answer to the settings tab's site list (`site_list`); the list is
+    /// the profile's.
+    SiteList(crate::site_list::Done),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
     /// From a content webview. Untrusted: only updates that tab's display state.
@@ -124,7 +127,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::IconsLoaded
         | UserEvent::Download(_)
         | UserEvent::UpdateTimer
-        | UserEvent::Update(_) => Route::Profile,
+        | UserEvent::Update(_)
+        | UserEvent::SiteList(_) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
     }
@@ -1314,6 +1318,7 @@ impl App {
                     crate::update::page::on_switch(self);
                 }
             }
+            UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::OpenTab { opener, url, background, window } => {

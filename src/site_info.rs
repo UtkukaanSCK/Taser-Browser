@@ -64,7 +64,7 @@ const OTHER_KINDS: [Kind; 6] = [
     kind(5, "site.perm.sensors"),
 ];
 
-fn kind_of(id: i32) -> Option<Kind> {
+pub fn kind_of(id: i32) -> Option<Kind> {
     KINDS.iter().chain(OTHER_KINDS.iter()).copied().find(|k| k.id == id)
 }
 

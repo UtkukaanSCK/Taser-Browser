@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1104;
+const EXPECTED_CHECKS: u32 = 1120;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 549;
+const FINAL_STEP: u32 = 565;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -94,7 +94,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
-    Suite { name: "settings-tab", first: 536, last: 549, needs_overlay: true, checks: 22 },
+    Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
+    Suite { name: "signin-sites", first: 549, last: 565, needs_overlay: false, checks: 18 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -316,7 +317,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 564;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
@@ -876,8 +877,24 @@ const DELAYS: &[u64] = &[
     300, // 545 check it became that page (gate: loaded, two tabs)
     300, // 546 open the settings tab again
     300, // 547 close every web tab, so no web page is open; clear browsing data from the settings tab (gate: the page drawn)
-    500, // 548 check the data was cleared through a hidden page, and answered; make two tabs again (gate: the answer came)
-    900, // 549 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 548 check the data was cleared through a hidden page, and answered; leave one tab with a page (gate: the answer came)
+    300, // 549 own start: one tab, no test key; open the settings at Startup (gate: one tab loaded, window restored)
+    300, // 550 check the switch is off; turn it on (gate: the section drawn)
+    300, // 551 check the test's value was written; turn it off as Task Manager does (gate: the value is there)
+    300, // 552 check the page says Windows turned it off; switch off (gate: the note is shown)
+    300, // 553 check the value is gone; write one for another program (gate: the value is gone)
+    300, // 554 check the page names the other program; load example.com (gate: the note is shown)
+    300, // 555 store a cookie and storage; save a permission for two sites (gate: example.com loaded)
+    300, // 556 open the settings at Site permissions (gate: both permissions saved)
+    500, // 557 check the rows and their names; ask for sites not listed; reset one site (gate: both rows drawn)
+    500, // 558 check only that site's row went; ask to delete the other's data (gate: one row gone)
+    300, // 559 check it asks first; Esc (gate: the question is shown)
+    300, // 560 check nothing was deleted; ask again and confirm (gate: the question is closed)
+    600, // 561 check the data is gone; reset the site (gate: the page says it was deleted)
+    300, // 562 store a cookie again (gate: the row is gone)
+    300, // 563 ask to delete the data of the site, no longer listed (gate: the script answered)
+    900, // 564 check the cookie stayed; two tabs for the finale (fixed: nothing should happen)
+    900, // 565 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3520,6 +3537,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
                 .or_else(|| settings_tab_gate(n))
+                .or_else(|| signin_sites_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -3687,6 +3705,9 @@ fn entered(app: &App) -> bool {
 fn finish_run() {
     log_test_host_requests();
     crate::testhosts::finish();
+    if let Err(e) = crate::autostart::delete_test_keys(&crate::autostart::Keys::current()) {
+        log(&format!("INFO the test's registry keys were not removed: {e}"));
+    }
     let (passes, expected) = (PASSES.load(Ordering::Relaxed), plan().expected);
     if passes != expected {
         check(
@@ -11536,6 +11557,7 @@ fn run(app: &mut App, n: u32) {
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
         536..=548 => settings_tab_step(app, n),
+        549..=564 => signin_sites_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16263,7 +16285,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "7"
+                        && field(&r, "items") == "8"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -16471,10 +16493,319 @@ fn settings_tab_step(app: &mut App, n: u32) {
                     app.settings.asking_to_clear()
                 ),
             );
-            // Two tabs for the finale, which closes them.
-            for _ in 0..2 {
-                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            // One tab with a page again.
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            close_settings(app);
+        }
+        _ => {}
+    }
+}
+
+// ---- Sign-in start and site permissions (suite `signin-sites`) ----
+//
+// The registry calls go to this process's own keys under
+// `HKCU\Software\TaserTest` (`autostart::Keys::current`), which Windows does
+// not run anything from, and which the suite and `finish_run` remove.
+
+/// "Open Taser when Windows starts": the switch and the line under it.
+const SIGNIN_JS: &str = "(() => { const s = document.getElementById('s-signin'); \
+    const n = document.getElementById('s-signin-note'); \
+    return `on=${s.checked};disabled=${s.disabled};note=${n.hidden ? '' : n.textContent}`; })()";
+
+const SIGNIN_NOTE_JS: &str = "String(!document.getElementById('s-signin-note').hidden)";
+
+/// The rows of the two sites the steps save a permission for: whether each
+/// is there, what example.com's says, whether its button is named with the
+/// site, whether the list is shown and named, whether its question is up, and
+/// where the focus is.
+const SITES_JS: &str = "(() => { const ul = document.getElementById('s-sites'); \
+    const row = (o) => ul.querySelector(`li[data-origin=\"${o}\"]`); const r = row('https://example.com'); \
+    const b = r && r.querySelector('[data-act=ask]'); \
+    const named = !!b && b.getAttribute('aria-labelledby').split(' ').every((i) => !!document.getElementById(i)); \
+    return `com=${!!r};org=${!!row('https://example.org')};says=${r ? r.querySelector('.set-hint').textContent : ''};\
+named=${named};list=${!ul.hidden && !!ul.getAttribute('aria-labelledby')};\
+asking=${!!r && !r.querySelector('[data-part=confirm]').hidden};focus=${document.activeElement.dataset.act || ''}`; })()";
+
+const BOTH_ROWS_JS: &str = "String(document.querySelectorAll('li[data-origin=\"https://example.com\"], \
+    li[data-origin=\"https://example.org\"]').length)";
+
+const ASKING_JS: &str = "String([...document.querySelectorAll('#s-sites [data-part=confirm]')].some((e) => !e.hidden))";
+
+/// The page's status line.
+const SETTINGS_STATUS_JS: &str = "document.getElementById('s-status').textContent";
+
+/// What the web page at example.com still holds.
+const SITE_DATA_JS: &str =
+    "`cookie=${document.cookie.includes('xbst=1')};stored=${localStorage.getItem('xbst') === '1'}`";
+
+/// Stores what the steps then look for.
+const SITE_STORE_JS: &str = "(document.cookie = 'xbst=1; max-age=600; path=/; Secure', localStorage.setItem('xbst', '1'), \
+    String(document.cookie.includes('xbst=1')))";
+
+fn signin_status() -> crate::autostart::Status {
+    let exe = crate::autostart::this_exe().unwrap_or_default();
+    crate::autostart::status(&crate::autostart::Keys::current(), &exe)
+}
+
+/// Whether the settings page's list is read and has `origin`.
+fn site_listed(app: &App, origin: &str) -> Option<bool> {
+    app.settings.sites.listed().map(|sites| sites.contains(&origin))
+}
+
+/// The gates of the signin-sites suite.
+fn signin_sites_gate(n: u32) -> Option<Gate> {
+    use crate::autostart::Status;
+    use crate::settings::Section;
+    fn startup_drawn(app: &App) -> bool {
+        settings_shows(app) && settings_section_is(app, Section::Startup)
+    }
+    fn note_shown() -> Script {
+        in_settings(|| SIGNIN_NOTE_JS.to_string(), |r| r == "true")
+    }
+    Some(match n {
+        // Its own start: one tab with a page, nothing asked, the window restored.
+        549 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        550 => Gate::app(startup_drawn).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The switch (step 550) reached the registry.
+        551 => Gate::app(|_| signin_status() == Status::On && answered()),
+        552 => Gate::app(startup_drawn).and(note_shown()),
+        // The switch (step 552) removed the value.
+        553 => Gate::app(|_| signin_status() == Status::Off && answered()),
+        554 => Gate::app(startup_drawn).and(note_shown()),
+        555 => Gate::app(|app| loaded(app, "https://example.com") && answered()),
+        // WebView2 saved both permissions.
+        556 => Gate::app(|_| recall("ss-saved") == 2 && answered()),
+        557 => Gate::app(|app| settings_shows(app) && site_listed(app, "https://example.org") == Some(true))
+            .and(in_settings(|| BOTH_ROWS_JS.to_string(), |r| r == "2")),
+        558 => Gate::app(|app| site_listed(app, "https://example.org") == Some(false))
+            .and(in_settings(|| BOTH_ROWS_JS.to_string(), |r| r == "1")),
+        559 => Gate::app(|_| answered()).and(in_settings(|| ASKING_JS.to_string(), |r| r == "true")),
+        560 => Gate::app(|_| answered()).and(in_settings(|| ASKING_JS.to_string(), |r| r == "false")),
+        // WebView2 answered the deletion (the last status named the other site).
+        561 => Gate::script(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r.contains("https://example.com"))),
+        562 => Gate::app(|app| site_listed(app, "https://example.com") == Some(false)),
+        563 => Gate::app(|_| answered()),
+        _ => return None,
+    })
+}
+
+fn signin_sites_step(app: &mut App, n: u32) {
+    use crate::autostart::{self, Keys, Status};
+    use crate::settings::Section;
+    app.wins.select(WinId::FIRST);
+    let keys = Keys::current();
+    let exe = autostart::this_exe().unwrap_or_default();
+    match n {
+        549 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            if let Some(first) = app.win().tabs.nth(0) {
+                remember("ss-first", first as i64);
             }
+            if let Err(e) = autostart::delete_test_keys(&keys) {
+                log(&format!("INFO the test's registry keys were not removed: {e}"));
+            }
+            crate::settings::open(app, Some(Section::Startup));
+        }
+        550 => {
+            let status = signin_status();
+            settings_eval(app, "signin-switch-is-off-until-the-user-turns-it-on", SIGNIN_JS, move |r| {
+                check(
+                    "signin-switch-is-off-until-the-user-turns-it-on",
+                    status == Status::Off
+                        && field(&r, "on") == "false"
+                        && field(&r, "disabled") == "false"
+                        && field(&r, "note").is_empty(),
+                    format!("{status:?}; {r}"),
+                );
+            });
+            settings_click(app, "#s-signin");
+        }
+        551 => {
+            let status = signin_status();
+            // Windows' own Run key, only read: it must not start this build.
+            let real = autostart::status(&Keys::under("Software"), &exe);
+            settings_eval(app, "signin-switch-writes-a-test-key-and-not-windows-own", SIGNIN_JS, move |r| {
+                check(
+                    "signin-switch-writes-a-test-key-and-not-windows-own",
+                    status == Status::On && !matches!(real, Status::On | Status::Blocked) && field(&r, "on") == "true",
+                    format!("{status:?}; real {real:?}; {r}"),
+                );
+            });
+            if let Err(e) = autostart::set_test_approval(&keys, 3) {
+                log(&format!("INFO the approval was not written: {e}"));
+            }
+            // As when the user comes back from Task Manager.
+            settings_js(app, "window.dispatchEvent(new Event('focus'))");
+        }
+        552 => {
+            let status = signin_status();
+            settings_eval(app, "signin-turned-off-in-windows-is-shown", SIGNIN_JS, move |r| {
+                check(
+                    "signin-turned-off-in-windows-is-shown",
+                    status == Status::Blocked
+                        && field(&r, "on") == "true"
+                        && field(&r, "note") == crate::i18n::t("settings.signin.blocked"),
+                    format!("{status:?}; {r}"),
+                );
+            });
+            settings_click(app, "#s-signin");
+        }
+        553 => {
+            let status = signin_status();
+            settings_eval(app, "signin-switch-off-removes-the-value", SIGNIN_JS, move |r| {
+                check(
+                    "signin-switch-off-removes-the-value",
+                    status == Status::Off && field(&r, "on") == "false" && field(&r, "note").is_empty(),
+                    format!("{status:?}; {r}"),
+                );
+            });
+            if let Err(e) = autostart::set(&keys, r"C:\Elsewhere\taser.exe", true) {
+                log(&format!("INFO the other value was not written: {e}"));
+            }
+            settings_js(app, "window.dispatchEvent(new Event('focus'))");
+        }
+        554 => {
+            settings_eval(app, "signin-says-when-the-value-starts-another-program", SIGNIN_JS, |r| {
+                let want = crate::i18n::tf("settings.signin.elsewhere", &[("path", r"C:\Elsewhere\taser.exe")]);
+                check(
+                    "signin-says-when-the-value-starts-another-program",
+                    field(&r, "on") == "false" && field(&r, "note") == want,
+                    &r,
+                );
+            });
+            if let Err(e) = autostart::delete_test_keys(&keys) {
+                log(&format!("INFO the test's registry keys were not removed: {e}"));
+            }
+            app.activate(recall("ss-first") as TabId);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate("https://example.com/".into())));
+        }
+        555 => {
+            eval(app.content_view(), "sites-a-page-stores-data", SITE_STORE_JS, |r| {
+                if r != "true" {
+                    log(&format!("INFO the page stored no cookie: {r}"));
+                }
+            });
+            remember("ss-saved", 0);
+            if let Some(view) = app.content_view() {
+                // Location (3) refused to one site, camera (2) allowed to another.
+                for (kind, origin, state) in [(3, "https://example.com", 2), (2, "https://example.org", 1)] {
+                    crate::native::set_site_permission(view, kind, origin, state, |ok| {
+                        if ok {
+                            remember("ss-saved", recall("ss-saved") + 1);
+                        }
+                    });
+                }
+            }
+        }
+        // The page asks again, as it does when it is shown anew, just as
+        // another section is chosen: its message arrives after the choice.
+        556 => {
+            settings_js(app, "window.dispatchEvent(new Event('focus'))");
+            crate::settings::open(app, Some(Section::Sites));
+        }
+        557 => {
+            check(
+                "sites-a-re-read-on-the-way-keeps-the-section-chosen",
+                settings_section_is(app, Section::Sites),
+                "the section after the page asked again",
+            );
+            settings_eval(app, "sites-list-shows-each-site-and-what-it-may", SITES_JS, |r| {
+                let says = crate::i18n::tf("settings.sites.blocked", &[("name", crate::i18n::t("site.perm.location"))]);
+                check(
+                    "sites-list-shows-each-site-and-what-it-may",
+                    field(&r, "com") == "true" && field(&r, "org") == "true" && field(&r, "says") == says,
+                    &r,
+                );
+                check(
+                    "sites-row-buttons-are-named-with-their-site",
+                    field(&r, "named") == "true" && field(&r, "list") == "true" && field(&r, "asking") == "false",
+                    &r,
+                );
+            });
+            settings_click(app, "li[data-origin=\"https://example.org\"] [data-act=reset]");
+        }
+        558 => {
+            let gone = site_listed(app, "https://example.org") == Some(false);
+            let kept = site_listed(app, "https://example.com") == Some(true);
+            settings_eval(app, "sites-reset-takes-away-that-sites-permissions-alone", SITES_JS, move |r| {
+                check(
+                    "sites-reset-takes-away-that-sites-permissions-alone",
+                    gone && kept && field(&r, "com") == "true" && field(&r, "org") == "false",
+                    format!("gone {gone}; kept {kept}; {r}"),
+                );
+            });
+            settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=ask]");
+        }
+        559 => {
+            settings_eval(app, "sites-delete-data-asks-first", SITES_JS, |r| {
+                check("sites-delete-data-asks-first", field(&r, "asking") == "true" && field(&r, "focus") == "no", &r);
+            });
+            eval(app.content_view(), "sites-nothing-is-deleted-before-the-answer", SITE_DATA_JS, |r| {
+                check(
+                    "sites-nothing-is-deleted-before-the-answer",
+                    field(&r, "cookie") == "true" && field(&r, "stored") == "true",
+                    &r,
+                );
+            });
+            settings_js(
+                app,
+                "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+            );
+        }
+        560 => {
+            settings_eval(app, "sites-escape-closes-the-question", SITES_JS, |r| {
+                check(
+                    "sites-escape-closes-the-question",
+                    field(&r, "asking") == "false" && field(&r, "focus") == "ask",
+                    &r,
+                );
+            });
+            eval(app.content_view(), "sites-a-cancelled-deletion-keeps-the-data", SITE_DATA_JS, |r| {
+                check(
+                    "sites-a-cancelled-deletion-keeps-the-data",
+                    field(&r, "cookie") == "true" && field(&r, "stored") == "true",
+                    &r,
+                );
+            });
+            settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=ask]");
+            settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=yes]");
+        }
+        561 => {
+            let kept = site_listed(app, "https://example.com") == Some(true);
+            settings_eval(app, "sites-the-page-says-the-data-was-deleted", SETTINGS_STATUS_JS, move |r| {
+                let want = crate::i18n::tf("settings.sites.cleared", &[("site", "https://example.com")]);
+                check("sites-the-page-says-the-data-was-deleted", kept && r == want, format!("listed {kept}; {r}"));
+            });
+            eval(app.content_view(), "sites-delete-data-removes-cookies-and-storage", SITE_DATA_JS, |r| {
+                check(
+                    "sites-delete-data-removes-cookies-and-storage",
+                    field(&r, "cookie") == "false" && field(&r, "stored") == "false",
+                    &r,
+                );
+            });
+            settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=reset]");
+        }
+        562 => {
+            eval(app.content_view(), "sites-a-page-stores-data-again", SITE_STORE_JS, |r| {
+                if r != "true" {
+                    log(&format!("INFO the page stored no cookie: {r}"));
+                }
+            });
+        }
+        // A command the page would not send: the site is no longer listed.
+        563 => settings_js(app, "window.ipc.postMessage('st-siteclear:https://example.com')"),
+        564 => {
+            eval(app.content_view(), "sites-command-for-an-unlisted-site-does-nothing", SITE_DATA_JS, |r| {
+                check(
+                    "sites-command-for-an-unlisted-site-does-nothing",
+                    field(&r, "cookie") == "true" && field(&r, "stored") == "true",
+                    &r,
+                );
+            });
+            // Two tabs for the finale, which closes them.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
             close_settings(app);
         }
         _ => {}
@@ -16597,8 +16928,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("settings-tab,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(536..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("signin-sites,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(549..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

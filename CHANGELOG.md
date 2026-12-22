@@ -7,6 +7,12 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Open Taser when Windows starts", a switch under "Startup" in the
+  settings, off until you turn it on. It says when Windows has turned the
+  entry off, and uninstalling removes it.
+- "Site permissions" in the settings: the sites that have a saved permission,
+  with what each may, and buttons to reset one site's permissions or delete
+  its cookies and data.
 - The address bar completes what you type, as Chrome's does: with `yo` typed
   and youtube.com in your history, the box shows `youtube.com` with
   `utube.com` selected; Enter opens it, typing on replaces the selection. It

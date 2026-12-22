@@ -15,6 +15,11 @@ macro_rules! log {
     };
 }
 
+/// Taser's own code for its "open with Windows" value, for the uninstaller.
+#[path = "../../src/autostart.rs"]
+#[allow(dead_code)]
+mod autostart;
+
 #[path = "../../src/store.rs"]
 #[allow(dead_code)]
 mod store;

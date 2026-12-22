@@ -3,7 +3,8 @@
 // Rust sends the current values and the section shown (xbs.show) and applies
 // every change it is told of (st-* commands); this page only draws them. It
 // keeps no state of its own but what is being typed: the search text, a box's
-// text and the open "clear browsing data" question.
+// text and the open "clear browsing data" or "delete this site's data"
+// question.
 (() => {
   const $ = (id) => document.getElementById(id);
   const send = (msg) => window.ipc.postMessage(msg);
@@ -59,6 +60,11 @@
     text: el.textContent.replace(/\s+/g, " "),
   }));
 
+  const signin = $("s-signin");
+  const signinNote = $("s-signin-note");
+  const siteList = $("s-sites");
+  const siteNote = $("s-sites-note");
+
   const MESSAGES = {
     "folder-ok": xbT("settings.msg.folder-ok"),
     "folder-reset": xbT("settings.msg.folder-reset"),
@@ -69,6 +75,14 @@
     "home-ok": xbT("settings.msg.home-ok"),
     "home-reset": xbT("settings.msg.home-reset"),
     "home-bad": xbT("settings.msg.home-bad"),
+    "signin-failed": xbT("settings.msg.signin-failed"),
+  };
+  // What became of one site's permissions or data.
+  const SITE_MESSAGES = {
+    "site-reset": (site) => xbT("settings.sites.reset-done", { site }),
+    "site-reset-failed": (site) => xbT("settings.sites.reset-failed", { site }),
+    "site-cleared": (site) => xbT("settings.sites.cleared", { site }),
+    "site-clear-failed": (site) => xbT("settings.sites.clear-failed", { site }),
   };
 
   const str = (v) => (typeof v === "string" ? v : "");
@@ -109,6 +123,114 @@
     filter();
   }
 
+  /** "Open Taser when Windows starts": what the registry holds now. */
+  function showSignin(state, other) {
+    signin.checked = state === "on" || state === "blocked";
+    signin.disabled = state === "unreadable";
+    let note = "";
+    if (state === "blocked") note = xbT("settings.signin.blocked");
+    else if (state === "unreadable") note = xbT("settings.signin.unreadable");
+    else if (state === "elsewhere") note = other ? xbT("settings.signin.elsewhere", { path: other }) : xbT("settings.signin.elsewhere-unknown");
+    signinNote.textContent = note;
+    signinNote.hidden = !note;
+  }
+
+  function element(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  /** A button of a site's row, named to a screen reader with the site. */
+  function siteButton(text, act, kind, id) {
+    const b = element("button", "btn " + kind, text);
+    b.type = "button";
+    b.id = id + "-" + act;
+    b.dataset.act = act;
+    b.setAttribute("aria-labelledby", b.id + " " + id);
+    return b;
+  }
+
+  /** One site: its address, what it is allowed or refused, and the buttons.
+   *  The addresses are the profile's text, drawn as text only. */
+  function siteRow(site, n) {
+    const id = "s-site-" + n;
+    const row = element("li", "set-row flex-wrap");
+    row.dataset.origin = str(site.origin);
+    const text = element("div", "set-text");
+    const name = element("span", "break-all", row.dataset.origin);
+    name.id = id;
+    const perms = (Array.isArray(site.perms) ? site.perms : []).map((p) => {
+      const name = str(p.name);
+      return p.allow === true ? xbT("settings.sites.allowed", { name }) : xbT("settings.sites.blocked", { name });
+    });
+    text.append(name, element("p", "set-hint", perms.join(" · ")));
+    const actions = element("div", "flex flex-wrap gap-2");
+    actions.dataset.part = "actions";
+    actions.append(
+      siteButton(xbT("settings.sites.reset"), "reset", "btn-secondary", id),
+      siteButton(xbT("site.clear"), "ask", "btn-secondary", id),
+    );
+    // Deleting asks first.
+    const ask = element("div", "flex w-full flex-wrap items-center gap-2");
+    ask.dataset.part = "confirm";
+    ask.hidden = true;
+    const question = element("span", "mr-auto leading-snug", xbT("site.confirm"));
+    question.id = id + "-question";
+    const yes = siteButton(xbT("common.delete"), "yes", "btn-danger", id);
+    const no = siteButton(xbT("common.cancel"), "no", "btn-secondary", id);
+    yes.setAttribute("aria-describedby", question.id);
+    no.setAttribute("aria-describedby", question.id);
+    ask.append(question, yes, no);
+    row.append(text, actions, ask);
+    return row;
+  }
+
+  function asking(row, on) {
+    row.querySelector('[data-part="actions"]').hidden = on;
+    row.querySelector('[data-part="confirm"]').hidden = !on;
+  }
+
+  const button = (row, act) => row.querySelector('[data-act="' + act + '"]');
+
+  /** The sites with saved permissions. Drawing them again keeps the question
+   *  that is open and where the keyboard is (on the row that took its place,
+   *  when its own row is gone). */
+  function showSites(data) {
+    const d = data && typeof data === "object" ? data : {};
+    const sites = Array.isArray(d.sites) ? d.sites : [];
+    const rows = [...siteList.children];
+    const held = siteList.contains(document.activeElement) ? document.activeElement : null;
+    const heldRow = held && held.closest("li");
+    const heldAt = heldRow ? rows.indexOf(heldRow) : -1;
+    const open = rows.find((r) => !r.querySelector('[data-part="confirm"]').hidden);
+    const drawn = sites.map(siteRow);
+    const find = (origin) => drawn.find((r) => r.dataset.origin === origin);
+    siteList.replaceChildren(...drawn);
+    siteList.hidden = drawn.length === 0;
+    const again = open && find(open.dataset.origin);
+    if (again) asking(again, true);
+    if (heldRow) {
+      const same = find(heldRow.dataset.origin);
+      const target = same ? button(same, held.dataset.act) : drawn.length ? button(drawn[Math.min(heldAt, drawn.length - 1)], "reset") : $("s-sites-title");
+      target.focus();
+    }
+    const state = str(d.state);
+    let note = "";
+    if (state === "loading") note = xbT("settings.sites.loading");
+    else if (state === "failed") note = xbT("settings.sites.failed");
+    else if (state === "private") note = xbT("settings.sites.private");
+    else if (state === "read" && !drawn.length) note = xbT("settings.sites.none");
+    else if (d.more === true) note = xbT("settings.sites.more", { n: String(drawn.length) });
+    siteNote.textContent = note;
+  }
+
+  /** One site's permissions were reset, or its data deleted. */
+  function site(code, origin) {
+    if (Object.hasOwn(SITE_MESSAGES, code)) status.textContent = SITE_MESSAGES[code](str(origin));
+  }
+
   /** `keep`: an update of the open page (do not move focus or reset the status). */
   function show(data, keep) {
     const d = data && typeof data === "object" ? data : {};
@@ -120,6 +242,8 @@
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
     for (const r of languages) r.checked = r.value === d.language;
+    showSignin(str(d.signin), str(d.signin_other));
+    showSites(d.sites);
     // "Clear browsing data" is the normal profile's: no row for it in a private window.
     $("s-clear").closest(".set-row").hidden = d.private === true;
     autofill.checked = d.autofill !== false;
@@ -184,6 +308,39 @@
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
+  signin.addEventListener("change", () => send("st-signin:" + (signin.checked ? "1" : "0")));
+  // One listener for the rows, which are drawn again and again.
+  siteList.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button") : null;
+    const row = b && b.closest("li");
+    if (!row) return;
+    const origin = row.dataset.origin;
+    if (b.dataset.act === "reset") send("st-sitereset:" + origin);
+    else if (b.dataset.act === "ask") {
+      asking(row, true);
+      button(row, "no").focus();
+    } else {
+      if (b.dataset.act === "yes") send("st-siteclear:" + origin);
+      asking(row, false);
+      button(row, "ask").focus();
+    }
+  });
+  siteList.addEventListener("keydown", (e) => {
+    const row = e.target instanceof Element ? e.target.closest("li") : null;
+    if (e.key === "Escape" && row && !row.querySelector('[data-part="confirm"]').hidden) {
+      e.preventDefault();
+      asking(row, false);
+      button(row, "ask").focus();
+    }
+  });
+  // Shown again (another tab or window was in front): what Windows and the
+  // profile hold may have changed meanwhile, so it is asked for anew. (No
+  // section is named: Rust may have chosen another since the last drawing.)
+  const shownAgain = () => {
+    if (document.visibilityState === "visible" && section) send("st-shown");
+  };
+  document.addEventListener("visibilitychange", shownAgain);
+  window.addEventListener("focus", shownAgain);
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));
@@ -231,7 +388,7 @@
     }
   });
 
-  window.xbs = Object.freeze({ show, cleared });
+  window.xbs = Object.freeze({ show, cleared, site });
   // Ready once the page's script has run: Rust then sends what to draw.
   send("st-ready");
 })();
