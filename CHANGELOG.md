@@ -9,7 +9,7 @@ version's section into its GitHub release.
 
 - Picture in picture from the menu or with Ctrl+Shift+Y: the page's main video
   goes into the floating window, and comes out again. A video in a frame from
-  another site cannot be reached; Taser says so.
+  another address cannot be reached; Taser says so.
 - A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
   page is saved as a PNG in your download folder, never over a file that is
   there, and Taser says where it went.

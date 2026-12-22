@@ -17576,7 +17576,7 @@ fn pip_step(app: &mut App, n: u32) {
             navigate(app, format!("http://127.0.0.1:{}/framed", recall("pip-port")));
         }
         616 => {
-            check("pip-says-the-video-is-in-a-frame-of-another-site", app.win().fullscreen.notice_up(), "no message");
+            check("pip-says-the-video-is-in-a-frame-of-another-origin", app.win().fullscreen.notice_up(), "no message");
             navigate(app, "https://example.net/".into());
         }
         618 => {

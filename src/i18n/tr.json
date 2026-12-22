@@ -205,7 +205,7 @@
   "menu.tab-move-window": "Yeni pencereye taşı",
 
   "pip.no-video": "Bu sayfada video yok",
-  "pip.framed": "Video bulunamadı. Başka bir siteden gelen çerçevedeki video kullanılamıyor",
+  "pip.framed": "Video bulunamadı. Başka bir adresten gelen çerçevedeki video kullanılamıyor",
   "pip.disabled": "Bu sayfa videosu için resim içinde resme izin vermiyor",
   "pip.not-ready": "Önce videoyu başlatın, sonra yeniden deneyin",
   "pip.failed": "Resim içinde resim açılamadı",

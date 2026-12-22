@@ -205,7 +205,7 @@
   "menu.tab-move-window": "Move to new window",
 
   "pip.no-video": "There is no video on this page",
-  "pip.framed": "No video found. A video in a frame from another site cannot be used",
+  "pip.framed": "No video found. A video in a frame from another address cannot be used",
   "pip.disabled": "This page does not allow picture in picture for its video",
   "pip.not-ready": "Start the video, then try again",
   "pip.failed": "Picture in picture could not be opened",

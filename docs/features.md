@@ -480,35 +480,41 @@ runs it at sign-in.
 **Picture in picture** (Ctrl+Shift+Y, or "Picture in picture" in the menu) puts
 the active page's main video in the system's floating window, and takes it out
 again. The main video is a playing one before a paused one, and of those the
-one with the most of itself on screen; videos in frames of the page's own site
-and in open shadow trees count. When nothing can be done, a line under the
-strip (in fullscreen, the notice band) says why for 3.5 s: there is no video;
-the only video may be in a frame from another site; the video asks not to be
-taken (`disablePictureInPicture`, which Taser respects); it has loaded nothing
-yet (start it, then try again); or WebView2 refused. While the full-screen
-notice (which site holds the screen) is up, such a message, a screenshot's too,
-waits for it to go.
+one with the most of itself on screen; videos in frames of the page's own
+origin (the same scheme, host and port) and in open shadow trees count. When
+nothing can be done, a line under the strip (in fullscreen, the notice band)
+says why for 3.5 s: there is no video; the only video may be in a frame from
+another address; the video asks not to be taken (`disablePictureInPicture`,
+which Taser respects); it has loaded nothing yet (start it, then try again); or
+WebView2 refused. While the full-screen notice (which site holds the screen) is
+up, such a message, a screenshot's too, waits for it to go.
 
-- A video in a frame from another site (most embedded players) cannot be
-  reached from the page. Use the button of the player itself, or open the
-  video on its own site.
+- A video in a frame of another origin cannot be reached from the page: a
+  frame from another site (most embedded players), from another address of the
+  same site (`player.example.com` inside `www.example.com`), or a sandboxed
+  frame. Use the button of the player itself, or open the video at its own
+  address.
 - The shortcut and the menu act on the active page. A video put out from
   another tab is not taken back by them: the floating window has its own
   close button.
 - The script runs through the DevTools protocol in a script world of its own,
   so a page that replaces `requestPictureInPicture` does not change what it
   does. The page is given a user gesture only when there is a video to take.
+- Taser takes Ctrl+Shift+Y and Ctrl+Shift+S before the page sees them, so a
+  site's own shortcut on either key does not work.
 
 **Screenshot** (Ctrl+Shift+S, or "Screenshot" in the menu) saves what the
-active page shows, not the strip or anything open over the page, as
-`Taser 2026-01-31 14.05.09.png` in the download folder of the settings (the
-date and time on this computer; nothing of the page is in the name). A second
-one in the same second is `... (2).png`: a file that is there is never written
-over. The line under the strip then says the name and the folder, or that it
-could not be saved. Quitting waits up to 2 s for a file still being written; a
-screenshot quit before the page was captured is not saved at all. It is not in the downloads list and not in the history, in
-a private window too; the file stays when the private window closes. Taser's
-own settings page cannot be captured.
+active page shows, not the strip or anything open over the page, as `Taser
+2026-01-31 14.05.09.png` in the download folder of the settings (the date and
+time on this computer; nothing of the page is in the name). A second one in the
+same second is `... (2).png`: a file that is there is never written over. The
+line under the strip then says the name and the folder, or that it could not be
+saved. Quitting waits up to 2 s for a file still being written; a screenshot
+quit before the page was captured is not saved at all. It is not in the
+downloads list and not in the history, in a private window too; the file stays
+when the private window closes. It is saved straight to that folder also with
+"Always ask where to save files" on: that setting is for downloads. Taser's own
+settings page cannot be captured.
 
 ## Menu, downloads and settings
 

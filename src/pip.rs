@@ -8,8 +8,8 @@
 //! so a page where nothing can be done is not handed one. The answer comes
 //! from the page's renderer: it is read into `Outcome` and nothing else.
 //!
-//! A video in a frame from another site is out of reach (its document is in
-//! another process), and so is leaving a picture-in-picture window that such
+//! A video in a frame of another origin is out of reach (the script is not let
+//! into its document), and so is leaving a picture-in-picture window that such
 //! a frame or another tab opened (the window has its own close button).
 
 use crate::app::{App, UserEvent};
@@ -19,7 +19,7 @@ use crate::page_tools;
 use serde_json::{Value, json};
 
 /// A function of `enter`. It looks through the document, the documents of
-/// same-site frames and open shadow trees. With a video in picture in picture
+/// same-origin frames and open shadow trees. With a video in picture in picture
 /// it leaves; else it takes the playing one over a paused one, and of those
 /// the one with most of itself on screen. A video that asks not to be taken
 /// (`disablePictureInPicture`) is left alone. Only frames large enough to
@@ -81,7 +81,7 @@ pub enum Outcome {
     Entered,
     Left,
     NoVideo,
-    /// No video of the page's own site, but a frame of another one is there.
+    /// No video in the page's own origin, but a frame of another one is there.
     Framed,
     /// The video asks not to be taken.
     Disabled,
