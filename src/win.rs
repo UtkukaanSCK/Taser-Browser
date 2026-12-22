@@ -74,6 +74,8 @@ pub struct Win {
     /// webview. Dropped with the others, before the window.
     pub parked: Vec<(TabId, WebView)>,
     pub ui: WebView,
+    /// Reader views, open or being made (see `reader`).
+    pub readers: Vec<(TabId, crate::reader::Reader)>,
     /// Suggestions and the history list (see `overlay`), made on first use.
     pub overlay: Overlay,
     /// An extension's popup, made when it opens (see `popup`).
@@ -125,6 +127,7 @@ impl Win {
             views: Vec::new(),
             parked: Vec::new(),
             ui,
+            readers: Vec::new(),
             overlay: Overlay::default(),
             popup: Popup::default(),
             tabs: Tabs::new(),

@@ -2,7 +2,7 @@
 //! a strict CSP, and the only IPC channel the app listens to.
 
 use crate::app::UserEvent;
-use crate::commands::UiCommand;
+use crate::commands::{ReaderCmd, UiCommand};
 use crate::native::Proxy;
 use crate::settings::SettingsCmd;
 use crate::tabs::TabId;
@@ -18,6 +18,8 @@ pub const START_URL: &str = "xb://ui/index.html";
 pub const OVERLAY_URL: &str = "xb://ui/overlay.html";
 /// The settings tab's page (see `settings`; the tab's address is `url::SETTINGS_URL`).
 pub const SETTINGS_URL: &str = "xb://ui/settings.html";
+/// The reader view's page (see `reader`).
+pub const READER_URL: &str = "xb://ui/reader.html";
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const I18N_JS: &str = include_str!("../ui/js/i18n.js");
@@ -26,6 +28,8 @@ const STRIP_JS: &str = include_str!("../ui/js/strip.js");
 const SUGGEST_JS: &str = include_str!("../ui/js/suggest.js");
 const OVERLAY_HTML: &str = include_str!("../ui/overlay.html");
 const SETTINGS_HTML: &str = include_str!("../ui/settings.html");
+const READER_HTML: &str = include_str!("../ui/reader.html");
+const READER_JS: &str = include_str!("../ui/js/reader.js");
 const OVERLAY_JS: &str = include_str!("../ui/js/overlay.js");
 const BOOKMARKS_JS: &str = include_str!("../ui/js/bookmarks.js");
 const MENU_JS: &str = include_str!("../ui/js/menu.js");
@@ -88,6 +92,8 @@ pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,SystemKey
 /// its IPC (see `extensions`).
 #[cfg(windows)]
 pub const UI_PROFILE: &str = "XbUi";
+/// The reader view's WebView2 profile, always InPrivate.
+pub const READER_PROFILE: &str = "XbReader";
 
 /// An embedded asset's text and type. The two pages are filled in with the
 /// text of the language in use, and `strings.js` is that text itself
@@ -99,6 +105,8 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/" | "/index.html" => (crate::i18n::render_page(INDEX_HTML).into(), HTML),
         "/overlay.html" => (crate::i18n::render_page(OVERLAY_HTML).into(), HTML),
         "/settings.html" => (crate::i18n::render_page(SETTINGS_HTML).into(), HTML),
+        "/reader.html" => (crate::i18n::render_page(READER_HTML).into(), HTML),
+        "/js/reader.js" => (READER_JS.into(), JS),
         "/js/strings.js" => (crate::i18n::script().into(), JS),
         "/js/i18n.js" => (I18N_JS.into(), JS),
         "/js/core.js" => (CORE_JS.into(), JS),
@@ -177,6 +185,20 @@ pub fn is_settings_page(url: &str) -> bool {
     url.strip_prefix(UI_ORIGIN) == Some("settings.html")
 }
 
+/// The command an IPC message from the reader page `origin` asks for, if it
+/// may: `ReaderCmd` only, and from that page only.
+fn reader_command(origin: &str, body: &str) -> Option<ReaderCmd> {
+    if !is_reader_page(origin) {
+        return None;
+    }
+    ReaderCmd::parse(body)
+}
+
+/// The reader view's page itself (exactly: no query, no other page).
+fn is_reader_page(url: &str) -> bool {
+    url.strip_prefix(UI_ORIGIN) == Some("reader.html")
+}
+
 /// Which of a window's or tab's pages a UI webview is. It holds the window or
 /// tab its messages are for, so a page never names one (see `win::Origin`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,14 +210,17 @@ enum Surface {
     /// A settings tab's page: in a tab, so it moves with it to another
     /// window.
     Settings(TabId),
+    /// A tab's reader view.
+    Reader(TabId),
 }
 
 /// What the UI webviews share: our assets on the `xb` protocol, the one IPC
-/// handler, and no way off the UI origin (the settings page, none off its
-/// own page, and no download). `surface` says which webview this is: an
-/// answer to the launch question is taken from the overlay only, where the
-/// question is, and the settings page speaks `SettingsCmd` only. The window
-/// or tab it names is held here, never read from a page.
+/// handler, and no way off the UI origin (the settings and reader pages, none
+/// off their own page, and no download). `surface` says which webview this
+/// is: an answer to the launch question is taken from the overlay only, where
+/// the question is, the settings page speaks `SettingsCmd` only and the
+/// reader page `ReaderCmd` only. The window or tab it names is held here,
+/// never read from a page.
 fn ui_builder<'a>(
     context: &'a mut WebContext,
     proxy: &Proxy,
@@ -224,29 +249,40 @@ fn ui_builder<'a>(
                         let _ = p.send_event(UserEvent::SettingsPage(tab, cmd));
                     }
                 }
+                Surface::Reader(tab) => {
+                    if let Some(cmd) = reader_command(&origin, req.body()) {
+                        let _ = p.send_event(UserEvent::Reader(tab, crate::reader::Event::Command(cmd)));
+                    }
+                }
             }
         })
-        // The UI never leaves its own origin (the settings page, its own
-        // page); links can't open windows.
+        // The UI never leaves its own origin (the settings and reader pages,
+        // their own page); links can't open windows.
         .with_navigation_handler(move |url| match surface {
             Surface::Settings(_) => is_settings_page(&url),
+            Surface::Reader(_) => is_reader_page(&url),
             Surface::Strip(_) | Surface::Overlay(_) => is_ui_origin(&url),
         })
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_hotkeys_zoom(false);
     let builder = match surface {
-        Surface::Settings(_) => builder.with_download_started_handler(|_, _| false),
+        Surface::Settings(_) | Surface::Reader(_) => builder.with_download_started_handler(|_, _| false),
         Surface::Strip(_) | Surface::Overlay(_) => builder,
     };
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
         // F5/Ctrl+R etc. must never reload the UI itself; our accelerator
-        // handler still sees every key.
+        // handler still sees every key. The reader view keeps the browser's
+        // own keys (Ctrl+F, Ctrl+P) and menu (copy): ours are taken before
+        // them, and it reloads into the same article. Its profile is in
+        // memory only, as it shows private pages too.
+        let reader = matches!(surface, Surface::Reader(_));
         let builder = builder
-            .with_browser_accelerator_keys(false)
-            .with_default_context_menus(cfg!(debug_assertions))
-            .with_profile_name(UI_PROFILE);
+            .with_browser_accelerator_keys(reader)
+            .with_default_context_menus(reader || cfg!(debug_assertions))
+            .with_incognito(reader)
+            .with_profile_name(if reader { READER_PROFILE } else { UI_PROFILE });
         // Light or dark as chosen in the settings, before the first paint.
         match crate::settings::ui_build_theme() {
             Some(theme) => builder.with_theme(theme),
@@ -357,17 +393,64 @@ pub fn build_settings(
     builder.build_as_child(window)
 }
 
+/// The webview of tab `tab`'s reader view, made hidden (`reader` puts it
+/// over the page). It takes the keyboard when it is shown.
+pub fn build_reader(
+    window: &Window,
+    context: &mut WebContext,
+    #[cfg(windows)] environment: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
+    proxy: &Proxy,
+    tab: TabId,
+    start: Start,
+) -> wry::Result<WebView> {
+    let builder = ui_builder(context, proxy, Surface::Reader(tab), READER_URL, start.bounds, start.background)
+        .with_visible(false)
+        .with_focused(start.focused);
+    #[cfg(windows)]
+    let builder = {
+        use wry::WebViewBuilderExtWindows;
+        builder.with_environment(environment.clone())
+    };
+    builder.build_as_child(window)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_reader_page_speaks_reader_commands() {
+        let page = format!("{UI_ORIGIN}reader.html");
+        assert_eq!(reader_command(&page, "rd-close"), Some(ReaderCmd::Close));
+        for origin in [
+            format!("{UI_ORIGIN}index.html"),
+            format!("{UI_ORIGIN}settings.html"),
+            format!("{page}?x"),
+            format!("{page}#x"),
+            "https://example.com/reader.html".to_string(),
+            "http://xb.ui.evil.com/reader.html".to_string(),
+            String::new(),
+        ] {
+            assert_eq!(reader_command(&origin, "rd-close"), None, "{origin}");
+        }
+        // And nothing of the other pages' channels is one of its commands.
+        for body in ["ready", "close-tab:1", "st-ready", "launch-open", "nav:https://example.com/"] {
+            assert_eq!(reader_command(&page, body), None, "{body}");
+        }
+        assert_eq!(ipc_command(&page, "rd-close", false), None);
+        assert_eq!(settings_command(&page, "st-ready"), None);
+    }
 
     /// Every `id="..."` in a page is there once: `getElementById` returns
     /// the first, so a second one is silently left out.
     #[test]
     fn page_ids_are_unique() {
-        for (page, html) in
-            [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML), ("settings.html", SETTINGS_HTML)]
-        {
+        for (page, html) in [
+            ("index.html", INDEX_HTML),
+            ("overlay.html", OVERLAY_HTML),
+            ("settings.html", SETTINGS_HTML),
+            ("reader.html", READER_HTML),
+        ] {
             let mut seen = std::collections::HashSet::new();
             let mut rest = html;
             while let Some(at) = rest.find("id=\"") {
@@ -380,7 +463,9 @@ mod tests {
                 let id = &rest[..rest.find('"').expect("closed")];
                 assert!(seen.insert(id), "{page}: id \"{id}\" more than once");
             }
-            assert!(seen.len() > 10, "{page}: {} ids", seen.len());
+            // (The reader page has only the few parts it fills.)
+            let least = if page == "reader.html" { 3 } else { 10 };
+            assert!(seen.len() > least, "{page}: {} ids", seen.len());
         }
     }
 
@@ -388,9 +473,12 @@ mod tests {
     /// scripts after it ask `xbT` for their text as they load.
     #[test]
     fn pages_load_their_text_first_and_every_script_is_served() {
-        for (page, html) in
-            [("index.html", INDEX_HTML), ("overlay.html", OVERLAY_HTML), ("settings.html", SETTINGS_HTML)]
-        {
+        for (page, html) in [
+            ("index.html", INDEX_HTML),
+            ("overlay.html", OVERLAY_HTML),
+            ("settings.html", SETTINGS_HTML),
+            ("reader.html", READER_HTML),
+        ] {
             let scripts: Vec<&str> =
                 html.split("<script src=\"").skip(1).filter_map(|part| part.split('"').next()).collect();
             assert_eq!(scripts.get(..2), Some(&["/js/strings.js", "/js/i18n.js"][..]), "{page}");
@@ -522,6 +610,10 @@ mod tests {
         assert_eq!(get("/js/ext-button.js").status(), 200);
         assert_eq!(get("/js/site.js").status(), 200);
         assert_eq!(get("/js/update.js").status(), 200);
+        assert_eq!(get("/js/reader.js").status(), 200);
+        let r = get("/reader.html");
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         let r = get("/overlay.html");
         assert_eq!(r.status(), 200);
         assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);
@@ -543,7 +635,7 @@ mod tests {
 
     #[test]
     fn html_has_no_inline_script_or_handlers() {
-        for html in [INDEX_HTML, OVERLAY_HTML, SETTINGS_HTML] {
+        for html in [INDEX_HTML, OVERLAY_HTML, SETTINGS_HTML, READER_HTML] {
             assert!(!html.contains("<script>"), "no inline script");
             assert!(!html.contains("<style"), "no inline style blocks");
             assert!(!html.contains("style="), "no inline styles");
@@ -575,6 +667,7 @@ mod tests {
             EXTASK_JS,
             EXTENSIONS_JS,
             EXT_BUTTON_JS,
+            READER_JS,
         ] {
             for bad in [".innerHTML", ".outerHTML", "insertAdjacentHTML", "document.write", "eval("] {
                 assert!(!js.contains(bad), "{bad}");

@@ -1,5 +1,6 @@
-//! The two command vocabularies, both closed sets:
+//! The command vocabularies, all closed sets:
 //! - `UiCommand`: what the trusted UI webview may ask for over IPC.
+//! - `ReaderCmd`: what the reader view's page may ask for (see `reader`).
 //! - `Shortcut`: what a key press may trigger. It is computed in Rust from a
 //!   native key event, so content pages cannot inject one and none carries
 //!   data (no URL, path or text). The one path IPC carries is `st-folder`
@@ -122,6 +123,40 @@ impl UiCommand {
     }
 }
 
+/// What the reader view's page may ask for, on a channel of its own: nothing
+/// it sends is a `UiCommand`. A link is named by its place in the article's
+/// link list, never by an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReaderCmd {
+    /// The page is loaded: send it the article.
+    Ready,
+    /// Back to the page.
+    Close,
+    /// Link `n` in this tab.
+    Link(usize),
+    /// Link `n` in a new tab behind this one.
+    LinkTab(usize),
+}
+
+impl ReaderCmd {
+    pub fn parse(msg: &str) -> Option<Self> {
+        let index = |arg: &str| {
+            let digits = (1..=4).contains(&arg.len()) && arg.bytes().all(|b| b.is_ascii_digit());
+            digits.then(|| arg.parse::<usize>().ok()).flatten().filter(|&n| n < crate::reader::MAX_LINKS)
+        };
+        match msg.split_once(':') {
+            None => match msg {
+                "rd-ready" => Some(Self::Ready),
+                "rd-close" => Some(Self::Close),
+                _ => None,
+            },
+            Some(("rd-link", arg)) => index(arg).map(Self::Link),
+            Some(("rd-link-tab", arg)) => index(arg).map(Self::LinkTab),
+            Some(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shortcut {
     NewTab,
@@ -153,6 +188,8 @@ pub enum Shortcut {
     Menu,
     /// Ctrl+J: the downloads page (see `downloads`).
     Downloads,
+    /// Ctrl+Shift+U: the page's article as text, and back (see `reader`).
+    Reader,
 }
 
 /// Windows virtual-key codes used below (identical values on every keyboard layout).
@@ -171,6 +208,7 @@ pub mod vk {
     pub const Q: u32 = 0x51;
     pub const R: u32 = 0x52;
     pub const T: u32 = 0x54;
+    pub const U: u32 = 0x55;
     pub const W: u32 = 0x57;
     pub const F5: u32 = 0x74;
     pub const BROWSER_BACK: u32 = 0xA6;
@@ -209,6 +247,7 @@ impl Shortcut {
             L if ctrl_only && !m.shift => Self::FocusAddress,
             H if ctrl_only && !m.shift => Self::History,
             J if ctrl_only && !m.shift => Self::Downloads,
+            U if ctrl_only && m.shift => Self::Reader,
             F | E if alt_only && !m.shift => Self::Menu,
             R if ctrl_only => Self::Reload,
             F5 if none || ctrl_only => Self::Reload,
@@ -470,6 +509,10 @@ mod tests {
         assert_eq!(Shortcut::from_key(J, CTRL), Some(Shortcut::Downloads));
         assert_eq!(Shortcut::from_key(J, CTRL_SHIFT), None);
         assert_eq!(Shortcut::from_key(J, NONE), None, "plain J types a letter");
+        assert_eq!(Shortcut::from_key(U, CTRL_SHIFT), Some(Shortcut::Reader));
+        assert_eq!(Shortcut::from_key(U, CTRL), None, "Ctrl+U is left to the page");
+        assert_eq!(Shortcut::from_key(U, Mods { shift: true, ..ALTGR }), None, "AltGr+Shift+U is a character");
+        assert!(!Shortcut::Reader.repeats(), "a held Ctrl+Shift+U toggles once");
         assert_eq!(Shortcut::from_key(F, ALT), Some(Shortcut::Menu));
         assert_eq!(Shortcut::from_key(E, ALT), Some(Shortcut::Menu));
         assert_eq!(Shortcut::from_key(F, Mods { shift: true, ..ALT }), None);
@@ -481,6 +524,37 @@ mod tests {
         assert_eq!(Shortcut::from_key(TAB, CTRL_SHIFT), Some(Shortcut::PrevTab));
         assert_eq!(Shortcut::from_key(LEFT, ALT), Some(Shortcut::Back));
         assert_eq!(Shortcut::from_key(RIGHT, ALT), Some(Shortcut::Forward));
+    }
+
+    #[test]
+    fn reader_messages_are_a_closed_set() {
+        assert_eq!(ReaderCmd::parse("rd-ready"), Some(ReaderCmd::Ready));
+        assert_eq!(ReaderCmd::parse("rd-close"), Some(ReaderCmd::Close));
+        assert_eq!(ReaderCmd::parse("rd-link:0"), Some(ReaderCmd::Link(0)));
+        assert_eq!(ReaderCmd::parse("rd-link-tab:999"), Some(ReaderCmd::LinkTab(999)));
+        for msg in [
+            "",
+            "ready",
+            "rd-ready:1",
+            "rd-link",
+            "rd-link:",
+            "rd-link:-1",
+            "rd-link:+1",
+            "rd-link: 1",
+            "rd-link:1000",
+            "rd-link:99999999999999999999",
+            "rd-link:https://example.com/",
+            "rd-link-tab:x",
+            "navigate:https://example.com/",
+            "new-tab",
+            "st-clear",
+        ] {
+            assert_eq!(ReaderCmd::parse(msg), None, "{msg}");
+        }
+        // And nothing of the reader's is a command of the strip or overlay.
+        for msg in ["rd-ready", "rd-close", "rd-link:0", "rd-link-tab:0"] {
+            assert_eq!(UiCommand::parse(msg), None, "{msg}");
+        }
     }
 
     #[test]

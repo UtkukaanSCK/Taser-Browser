@@ -1,7 +1,7 @@
 //! The main menu (the toolbar's menu button, Alt+F, Alt+E): a list in the overlay.
 //! It only chooses; every item calls what its own shortcut already calls
-//! (`page_tools`, `overlay`, `downloads`, `native::{find, print}`), so there
-//! is no second copy of any of them.
+//! (`page_tools`, `overlay`, `downloads`, `reader`, `native::{find, print}`),
+//! so there is no second copy of any of them.
 //!
 //! It holds the keyboard (↑/↓/Home/End/Enter in `ui/js/menu.js`, Esc through
 //! the overlay's own Esc) and gives it back to the page when it closes.
@@ -11,11 +11,11 @@ use crate::commands::Shortcut;
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::page_tools::{self, PageKey};
-use wry::Rect;
+use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 452.0;
+const MENU_H: f64 = 484.0;
 /// The "Update to Taser x.y.z" row, first while one is offered.
 const UPDATE_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
@@ -32,6 +32,8 @@ pub enum Item {
     PrivateWindow,
     /// Pins the active tab, or unpins it.
     PinTab,
+    /// Opens the reader view of the active tab, or leaves it, as Ctrl+Shift+U does.
+    Reader,
     Find,
     ZoomOut,
     ZoomIn,
@@ -47,12 +49,13 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 16] = [
+    const ALL: [(&'static str, Item); 17] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("new-window", Item::NewWindow),
         ("new-private-window", Item::PrivateWindow),
         ("pin-tab", Item::PinTab),
+        ("reader-view", Item::Reader),
         ("find", Item::Find),
         ("zoom-out", Item::ZoomOut),
         ("zoom-in", Item::ZoomIn),
@@ -141,7 +144,26 @@ fn toggle_from(app: &mut App, strip: bool) {
     let update = serde_json::to_string(&update).unwrap_or_else(|_| "\"\"".into());
     let pinned = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.pinned());
     let private = app.win().private;
-    overlay::show(app, Mode::Menu, format!("xbm.show({},{pinned},{update},{private})", active_zoom(app)), bounds);
+    let reader = reader_row(app);
+    let js = format!("xbm.show({},{pinned},{update},{private},'{reader}')", active_zoom(app));
+    overlay::show(app, Mode::Menu, js, bounds);
+}
+
+/// The reader row's state, `xbm.show`'s last argument: "on" while the active
+/// tab has a reader view (the row leaves it), "off" where one can be opened,
+/// else "none" (the row is greyed).
+fn reader_row(app: &App) -> &'static str {
+    match app.win().tabs.active() {
+        Some(id) if crate::reader::is_open(app, id) => "on",
+        Some(id) if crate::reader::available(app, id) => "off",
+        _ => "none",
+    }
+}
+
+/// What Find and Print act on: the active tab's reader view while it is up,
+/// else its web page.
+fn shown_page(app: &App) -> Option<&WebView> {
+    app.win().tabs.active().and_then(|id| crate::reader::view(app, id)).or_else(|| app.active_page_view())
 }
 
 /// The active tab's zoom in whole percent.
@@ -162,6 +184,7 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         | Item::NewWindow
         | Item::PrivateWindow
         | Item::PinTab
+        | Item::Reader
         | Item::Settings
         | Item::Find
         | Item::ZoomOut
@@ -204,16 +227,20 @@ pub fn pick(app: &mut App, item: Item) {
             }
             app.focus_after_switch();
         }
+        Item::Reader => {
+            app.focus_after_switch();
+            crate::reader::toggle(app);
+        }
         Item::Find => {
             // The find bar is the page's: it needs the keyboard there.
-            if let Some(v) = app.active_page_view() {
-                let _ = wry::WebView::focus(v);
+            if let Some(v) = shown_page(app) {
+                let _ = WebView::focus(v);
                 native::find(v);
             }
         }
         Item::Print => {
             app.focus_after_switch();
-            if let Some(v) = app.active_page_view() {
+            if let Some(v) = shown_page(app) {
                 native::print(v);
             }
         }
@@ -270,6 +297,7 @@ mod tests {
             Item::NewWindow,
             Item::PrivateWindow,
             Item::PinTab,
+            Item::Reader,
             Item::Settings,
             Item::Find,
             Item::Print,
@@ -288,9 +316,9 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 452.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 484.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 484.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 516.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));

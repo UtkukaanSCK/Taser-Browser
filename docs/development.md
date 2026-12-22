@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into nineteen suites, runs of consecutive steps that each start right after a step
+into twenty suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (549) closes the tabs `settings-tab` leaves. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -336,7 +336,8 @@ sum of the `checks`, which a unit test keeps.
 | `popups` | 501-515 | the windows a page opens, from two local servers (two origins): a window opened with no click refused and `window.open` returning `null`; a click opening a tab right after the opener's with `window.opener` set, `window.open` returning the window, the window's message reaching the opener from that window, and the opener's message reaching it and the tab's start-up hooks having run; the window closing itself (its tab closes and the opener's tab is in front again, not the tab to its right, the opener sees `closed`) and the opener closing it; a `noopener` window with no opener; a click in a frame of another origin (where Google's button is) opening a linked tab whose message reaches the frame and the page; an address with a tracking parameter never requested as written (the page gets `null`, a cleaned unlinked tab opens); a request dropped as if its opener had closed, and one that cannot be held (no room), leaving the page with `null` and no stray tab or an unlinked tab; the same in a private window (a private tab, in the private profile, linked to its opener) | 26 | not measured |
 | `tab-hit` | 516-517 | where a click in the strip lands, by `document.elementFromPoint`: in a restored window the top three rows (y = 0 to 2) are the resize handle, above the tab and above the close button's glyph, and the row below the handle (y = 3) is the close button's; the close button is 24 px with a 14 px glyph; the hit area stops 3 px left of the button and leaves the next tab's first pixel column to that tab; in a maximized window the top row above every tab belongs to that tab, y = 0 above the close glyph and the tab bar's last row under it are the close button's | 9 | not measured |
 | `address-bar` | 518-535 | the address bar's completion and the suggestion rows' icons, from one tab of its own with a site seeded in the history and one icon seeded in the cache (`input` events with a chosen `inputType`, no real keys): typed text completed with the rest of its host and only the rest selected, for a site with no icon (a page glyph) and one with it (an image, a PNG `data:` source, decoded, 16 px); the search row last, with a magnifier and the engine's name; Enter opening the completed address and closing the list; no completion after a deletion, for text with a space, or in an IME composition; Esc taking the completion back and keeping the list, then closing it; ↓ onto a search row alone (nothing in the history matching) keeping the typed text, announced as a search, and Enter opening the engine's search; a completion that comes late, for other text or with the caret elsewhere, not applied; Enter opening the box's text, not a row chosen before the box was edited; a site that answers over http only and only with its `www.`, completed from its first letters and opened at its own address | 25 | not measured |
-| `settings-tab` | 536-549 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered; then the last tab closes | 22 | not measured |
+| `settings-tab` | 536-548 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered; then the last tab closes | 22 | not measured |
+| `reader-view` | 549-571 | the reader view, from one tab of its own on the test hosts' article page, which hides text, holds scripts, a frame, images and `javascript:`, `data:` and `xb.ui` links, names elements like DOM properties and replaces what its own scripts read the DOM with: Ctrl+Shift+U showing the article in the page's place in a private profile, with its title, byline, blocks, language and focus; only web links being links and nothing live or hidden drawn; the page's other-channel and malformed messages doing nothing; the tab's zoom applying and not the strip's; a Ctrl+click opening a background tab; Back, the menu's row (offered, then leaving) and the reader's own button returning to the page, with the session keeping its address; a link loading in the page; a page without an article saying so; `pushState` closing it; it hiding and returning with its tab and going with it; the menu row greyed on a new tab page; then the last tab closes | 23 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -358,7 +359,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `reader-view`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -399,12 +400,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 549 (it closes the last tab and
-ends a full run), so it joins the last suite, `settings-tab`: see the
-`xb-selftest` skill for what to update. `settings-tab` starts from one tab
+A new step goes in front of the finale, step 571 (it closes the last tab and
+ends a full run), so it joins the last suite, `reader-view`: see the
+`xb-selftest` skill for what to update. `reader-view` starts from one tab
 of the window (its first step closes what the suite before left, and opens the
-menu) and ends with two tabs in the first window, which the finale closes, so a
-step added to it must leave two tabs there.
+article page) and ends with two tabs in the first window, which the finale
+closes, so a step added to it must leave two tabs there.
 
 #### Test hosts
 
@@ -821,7 +822,8 @@ ours does.
   (`site_info`'s `CONN_*`, `SAID_*` and `Kind.name`, which the self-test
   reads too) is invisible to it, so a constant key needs a test of its own,
   like `site_info::every_text_has_its_key`.
-- **The three pages** (`ui/index.html`, `ui/overlay.html`, `ui/settings.html`) have `{{key}}` where
+- **The four pages** (`ui/index.html`, `ui/overlay.html`, `ui/settings.html`,
+  `ui/reader.html`) have `{{key}}` where
   text goes; Rust fills them in, HTML-escaped, when it serves the page.
   The fullscreen notice (`page_tools::notice_parts`) sets the site in bold
   only when the text of `fullscreen.page` starts with `{site}`; otherwise the
@@ -963,7 +965,7 @@ language is a table, a `Language` variant and its cases in
 | `src/cws.rs` | Chrome Web Store: detail-page ids, download and update-check URLs, update answers, permission text |
 | `src/net.rs` | HTTPS GET over WinHTTP: redirects checked by hand, size and time limits |
 | `src/crx.rs` | CRX3 signature check and safe unpacking |
-| `src/ui.rs` | embedded UI assets, custom protocol, CSP; fills the two pages and serves `strings.js` from `i18n` |
+| `src/ui.rs` | embedded UI assets, custom protocol, CSP; fills the pages and serves `strings.js` from `i18n` |
 | `src/i18n.rs`, `src/i18n/en.json`, `src/i18n/tr.json` | the text tables (one JSON file per language, English the default; Turkish complete too), the language in use, lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
@@ -976,6 +978,9 @@ language is a table, a `Language` variant and its cases in
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
 | `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |
+| `src/reader.rs`, `src/reader/article.rs`, `src/reader/extract.js` | the reader view: its webview over the tab's page, its commands; the checked article (closed set of blocks, limits, links); the extractor, run in an isolated world of the page |
+| `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
+| `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |
 | `ui/js/menu.js` | the menu page in the overlay; draws and reports only |
 | `ui/settings.html`, `ui/js/settings.js` | the settings page, shown in a tab (`taser://settings`) in the UI profile: sections in a sidebar, a search box, the settings; draws and reports only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |

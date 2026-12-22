@@ -709,6 +709,12 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
         // reports stays the same (Dark while Windows is dark, say).
         app.on_theme(app.win().window.theme());
         ok &= give_appearance(&app.win().ui);
+        // The reader views share a profile of their own.
+        for (id, _) in &app.win().readers {
+            if let Some(v) = crate::reader::view(app, *id) {
+                ok &= give_appearance(v);
+            }
+        }
     });
     // With no tab open, the next tab gives it.
     if let Some(v) = app.content_view() {

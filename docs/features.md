@@ -372,6 +372,39 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
 
+## Reader view
+
+Ctrl+Shift+U, or "Reader view" in the menu, shows the article of the active
+tab's page as plain text in the page's place; the menu row is greyed where there
+is nothing to read from (a new tab page, the settings, a page still loading to
+another address). The page itself is not reloaded: it stays underneath as it
+was, and the address bar, history, bookmarks and the saved session keep naming
+it.
+
+- **What is shown:** the title, the author if the page names one, headings,
+  paragraphs, lists, quotes, code blocks, emphasis and links. No images, video
+  or embedded content. A page without an article (too little text, or mostly
+  links) says so. An article past the limits is cut, and says that too.
+- **Leaving:** the same key, Esc, the mouse's back button, "Back to the page",
+  the menu row, or Back (the page does not go back). Forward, Reload, an address
+  typed in the address bar, and the page moving to another address by itself
+  (`pushState` too) leave it and do what they say.
+- **Links** open in the tab (leaving the reader); Ctrl+click, Shift+click or a
+  middle click opens them in a new tab behind it. Only `http` and `https` links
+  are links.
+- Zoom (Ctrl+plus, Ctrl+minus, Ctrl+0), find in page (Ctrl+F), print (Ctrl+P)
+  and the light or dark colours apply to it. It has real headings and the
+  article's language, and takes the focus when it opens.
+
+Known limits, left as they are: the text is found by Taser's own heuristics, so
+an unusual page can lose a part, keep some furniture or count as having no
+article; frames and shadow DOM are not read; a table becomes a line per row; a
+page that writes its text only as it is scrolled gives what is there; and
+Ctrl+mouse wheel does not zoom the reader.
+
+How the article is taken from a page that may be hostile:
+[v0.6-design.md](v0.6-design.md), "Reader view".
+
 ## Data files
 
 All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
@@ -426,7 +459,8 @@ uninstall), else the Windows display language; see [install.md](install.md).
 
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
-below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
+below), new tab, pin or unpin the active tab, the reader view (see "Reader view"
+below), find, zoom (−, +, reset),
 print, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut

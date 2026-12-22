@@ -181,7 +181,7 @@ impl Mode {
     /// The list takes the keyboard (a search box, arrow keys), as opposed to
     /// the suggestions, which the address bar keeps typing into. The launch
     /// question takes it too: no keystroke may reach it from elsewhere.
-    fn owns_keyboard(self) -> bool {
+    pub(crate) fn owns_keyboard(self) -> bool {
         matches!(
             self,
             Mode::History

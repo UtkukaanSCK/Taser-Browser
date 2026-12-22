@@ -7,6 +7,12 @@ version's section into its GitHub release.
 
 ### Added
 
+- A reader view. Ctrl+Shift+U or "Reader view" in the menu shows the article
+  of the page as plain text (headings, paragraphs, lists, quotes, code and
+  links) in the zoom and light or dark colours you use; the same key, Esc,
+  Back or "Back to the page" returns to the page, which has not been reloaded.
+  Images are left out. A page with no article says so. Nothing about it is
+  saved or sent anywhere.
 - The address bar completes what you type, as Chrome's does: with `yo` typed
   and youtube.com in your history, the box shows `youtube.com` with
   `utube.com` selected; Enter opens it, typing on replaces the selection. It

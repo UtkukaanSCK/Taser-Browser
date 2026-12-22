@@ -33,6 +33,7 @@ mod policy;
 mod popup;
 mod privacy;
 mod private;
+mod reader;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;

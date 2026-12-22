@@ -44,6 +44,53 @@ const SERVED: &[&str] =
 /// browser rejects.
 const HTTP_ONLY: &[&str] = &["www.msftconnecttest.com"];
 
+/// Where the `example.` hosts have a page with an article, for the reader view.
+const ARTICLE_PATH: &str = "/article";
+
+/// That page, inside its `<html>`: an article between a page's furniture, with
+/// what a reader view must leave out (hidden text, scripts, frames, images,
+/// links that are not web addresses or are Taser's own), elements named like
+/// DOM properties, and a script that replaces what the page's scripts read the
+/// DOM with. The words in capitals must not reach the reader.
+const ARTICLE: &str = r#"<head><meta charset="utf-8"><title>Test article</title><meta name="author" content="Ada Writer"></head>
+<body>
+<nav><a href="/x">NAV-LINK</a></nav>
+<div class="sidebar"><p>SIDEBAR text that is long enough to count as a paragraph of its own.</p></div>
+<img name="body" alt=""><img name="getComputedStyle" alt=""><div id="documentElement"></div>
+<form><input name="childNodes"><input name="getAttribute"></form>
+<article>
+<h1>The keeper's log</h1>
+<p>The lamp was lit a little before six, as on every evening of that autumn, and the keeper wrote down the
+hour in the same careful hand. The wind had been rising since noon. You can read what came after on
+<a href="https://example.org/next">the next page</a> of the log, which he kept for thirty years.</p>
+<p>Nothing in a lighthouse happens quickly. The stairs are climbed one at a time, the glass is cleaned in the
+same circles, and the weights of the clockwork sink at the pace they were built for. Here are
+<a href="javascript:window.__pwned=1">a script link</a>, <a href="data:text/html,x">a data link</a> and
+<a href="http://xb.ui/settings.html">the settings</a>, none of which the reader may offer.</p>
+<p>He noted <em>every ship</em> that passed and <strong>every one</strong> that did not, and once copied out
+&lt;img src=x onerror=alert(1)&gt; from a letter, which is text and must stay text wherever it is shown.</p>
+<h2>What the keeper saw</h2>
+<blockquote><p>A light to the south-west, low on the water, gone before I had the glass on it.</p></blockquote>
+<ul><li>Two colliers, northbound.</li><li>One schooner, no flag.</li></ul>
+<pre><code>tide = 3<br>wind = 7<span hidden>HIDDEN in code</span></code></pre>
+<p hidden>HIDDEN one</p><p style="display:none">HIDDEN two</p><p aria-hidden="true">HIDDEN three</p>
+<script>var s = 'SCRIPT-TEXT';</script>
+<iframe srcdoc="FRAME-TEXT"></iframe>
+<img src="/pixel.png" alt="ALT-TEXT">
+<img src="/missing.png" alt="" onerror="window.__pwned=1">
+</article>
+<footer><p>FOOTER text that is long enough to count as a paragraph of its own.</p></footer>
+<script>
+const lie = () => 'TAMPERED';
+Object.defineProperty(Node.prototype, 'textContent', { get: lie, configurable: true });
+Object.defineProperty(Node.prototype, 'nodeValue', { get: lie, configurable: true });
+Object.defineProperty(Node.prototype, 'childNodes', { get: () => [], configurable: true });
+Document.prototype.querySelectorAll = () => [];
+Element.prototype.getAttribute = lie;
+JSON.stringify = lie;
+</script>
+</body>"#;
+
 /// What a request to a test host asked for, and how it came: for the log at
 /// the end of a run (`seen`).
 static SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -368,6 +415,8 @@ fn answer(head: &str) -> Reply {
     } else if HTTP_ONLY.contains(&host.as_str()) {
         reply.kind = "text/plain";
         reply.body = "Microsoft Connect Test".to_owned();
+    } else if host.starts_with("example.") && path == ARTICLE_PATH {
+        reply.body = format!("<!doctype html><html lang=\"en\" data-xb-test-host=\"{host}\">{ARTICLE}</html>");
     } else if host.starts_with("example.") {
         // What example.com says, and a mark that this copy is ours.
         reply.body = format!(

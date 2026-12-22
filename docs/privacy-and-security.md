@@ -247,6 +247,24 @@ GPU and shader caches after a private page uses WebGL; an extension's
 for a private profile. [v0.5-manual-checklist.md](v0.5-manual-checklist.md)
 lists the steps that repeat the disk search on a real profile.
 
+## Reader view
+
+The reader view (see [features.md](features.md), "Reader view") draws a page's
+article in a page of Taser's own, so what it takes from the site is handled as
+hostile:
+
+- The article is taken by a script run in an isolated world of the page, which
+  the page's scripts cannot change. What comes back is checked in Rust: a
+  closed set of blocks of plain text, with limits on their number, size and
+  nesting, and `http`/`https` links outside Taser's own host. No HTML, style or
+  attribute of the page reaches the reader, which draws with `textContent`
+  under the same strict Content Security Policy as the rest of the interface.
+- The reader's webview is a separate one in an InPrivate profile of its own
+  (`XbReader`), for normal and private windows alike. It can ask only to be sent
+  the article, to be closed and to follow one of its links by number.
+- Nothing is written to disk, and nothing is requested from the network: images
+  are left out.
+
 ## Security indicator and external applications
 
 The start of the address box shows the connection of the page on screen: a lock
