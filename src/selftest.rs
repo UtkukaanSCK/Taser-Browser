@@ -10211,13 +10211,6 @@ fn run(app: &mut App, n: u32) {
             let hits = privacy_hits();
             let leaked = hits.iter().any(|(p, _)| p.contains("utm_") || p.contains("gclid"));
             log(&format!("INFO page link, server saw the tracked request first: {leaked} {hits:?}"));
-            // Until a rewritten load commits, the bar names the page shown,
-            // not the address it asked for.
-            if let Some(id) = app.win().tabs.active() {
-                let url = format!("http://127.0.0.1:{port}/gpc?b=3");
-                app.handle(UserEvent::Page(id, crate::app::PageEvent::Rewrite { url, nav: 0 }));
-            }
-            check("rewrite-keeps-the-address-until-it-commits", active_url(app) == want, active_url(app));
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(HTTPS_ONLY_HTTP.into())));
         }
         330 => {
@@ -10261,6 +10254,15 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "https-only-http-page-is-the-sites", "`doc=${document.URL}`", |r| {
                 check("https-only-http-page-is-the-sites", field(&r, "doc") == HTTPS_ONLY_HTTP, &r);
             });
+            // Until a rewritten load commits, the bar names the page shown, not
+            // the address it asked for. (Here and not in step 329: the load is
+            // real, and there it would take the next address's https offer away.
+            // This host has its exception already.)
+            if let Some(id) = app.win().tabs.active() {
+                let url = HTTPS_ONLY_HTTP.replacen("?https-only", "?rewritten", 1);
+                app.handle(UserEvent::Page(id, crate::app::PageEvent::Rewrite { url, nav: 0 }));
+            }
+            check("rewrite-keeps-the-address-until-it-commits", active_url(app) == HTTPS_ONLY_HTTP, active_url(app));
             app.handle(UserEvent::Ui(
                 app.win_id(),
                 UiCommand::Navigate("http://www.msftconnecttest.com/connecttest.txt?again".into()),

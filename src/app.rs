@@ -1698,7 +1698,8 @@ impl App {
                 // `tab.url` stays: only a page or a redirect gets here (the
                 // app's own loads are rewritten before they start), and until
                 // the new address commits, the page shown is still the old
-                // one. It must not stand under a name it picked.
+                // one. It must not stand under a name it picked. (After a
+                // redirect of a typed address, the bar still has that address.)
                 tab.loading = true;
                 self.win_mut().dirty = true;
                 if let Some(v) = self.view(id)
