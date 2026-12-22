@@ -5,7 +5,8 @@
 //! that is there, and the window says where it went. Nothing else records it:
 //! it is in no list and no history, in a private window too. The name is made
 //! of the date and time alone, so nothing of the page is in it. Quitting waits
-//! for a write under way (`flush_now`), so it does not leave half a file.
+//! up to 2 s for a write under way (`flush_now`); one that takes longer is cut
+//! off and leaves part of a file under its name.
 
 use crate::app::{App, UserEvent};
 use crate::i18n;
