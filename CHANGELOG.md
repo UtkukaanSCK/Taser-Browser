@@ -63,6 +63,8 @@ version's section into its GitHub release.
   its page. An empty window a script sends to an address later
   (`window.open('')`, the way some sign-in libraries work) is still refused.
   Real sign-in sites have not been tried yet (see the v0.6 manual checklist).
+- Leaving a page's full screen (Esc, a tab switch) no longer counts as a click
+  on the page, which could use it to get past the pop-up blocker.
 
 ## [0.5.0] - 2026-12-15
 
