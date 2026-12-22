@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1118;
+const EXPECTED_CHECKS: u32 = 1124;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 565;
+const FINAL_STEP: u32 = 574;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -95,7 +95,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
-    Suite { name: "tab-sleep", first: 549, last: 565, needs_overlay: false, checks: 16 },
+    Suite { name: "tab-sleep", first: 549, last: 574, needs_overlay: true, checks: 22 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -894,7 +894,16 @@ const DELAYS: &[u64] = &[
     300, // 562 check it woke; three tabs; Ctrl+Tab with Ctrl held, then released (gate: awake)
     300, // 563 check the release ended the walk; one more Ctrl+Tab (gate: no walk)
     300, // 564 check the order; Ctrl+PageDown keeps the strip's; setting off, so does Ctrl+Tab (gate: no walk)
-    900, // 565 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 565 open the settings; the two web tabs are left unused (gate: no walk, settings closed)
+    300, // 566 check a privacy switch: HTTPS-only wakes nothing, GPC wakes both (gate: both suspended)
+    300, // 567 check they sleep again; allow one site to notify (gate: both suspended again)
+    300, // 568 let them go unused once more (gate: the permission is saved)
+    300, // 569 check the site that may notify stayed awake; take that back (gate: it was kept, the other sleeps)
+    300, // 570 check it sleeps now; open a second tab of its site (gate: suspended)
+    300, // 571 open that site's information panel (gate: the tab loaded, the first one asleep)
+    300, // 572 allow notifications in the panel (gate: the panel is drawn)
+    300, // 573 check the site's sleeping tab woke and no other; clean up (gate: the panel says saved)
+    900, // 574 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11554,7 +11563,7 @@ fn run(app: &mut App, n: u32) {
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
         536..=548 => settings_tab_step(app, n),
-        549..=564 => tab_sleep_step(app, n),
+        549..=573 => tab_sleep_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16508,6 +16517,9 @@ const ASKER_URL: &str = "https://example.org/?sleep=ask&icon=none";
 /// Longer than the steps between its opening and the check take.
 const SLOW_URL: &str = "https://example.net/delay/10";
 const IN_USE_URL: &str = "https://example.net/?sleep=active&icon=none";
+/// The site of `IN_USE_URL`, which the last steps let notify.
+const NOTIFY_ORIGIN: &str = "https://example.net";
+const SECOND_URL: &str = "https://example.net/?sleep=second&icon=none";
 /// Stands in for the minutes of the setting, which a run cannot wait.
 const SHORT_SLEEP: Duration = Duration::from_millis(500);
 
@@ -16520,6 +16532,23 @@ fn suspended(app: &App, key: &'static str) -> bool {
 fn awake(app: &App, key: &'static str) -> bool {
     let tab = app.win().tabs.get(recall(key) as TabId);
     tab.is_some_and(|t| t.rest == Rest::Awake) && !suspended(app, key)
+}
+
+/// The tab remembered as `key` is asleep, by the app's state and by
+/// WebView2's.
+fn asleep(app: &App, key: &'static str) -> bool {
+    let tab = app.win().tabs.get(recall(key) as TabId);
+    tab.is_some_and(|t| t.rest == Rest::Asleep) && suspended(app, key)
+}
+
+/// Sets `NOTIFY_ORIGIN`'s notification permission through the tab remembered
+/// as `key`; `ts-notify` becomes `mark` once WebView2 has done it.
+fn set_notifications(app: &App, key: &'static str, state: i32, mark: i64) {
+    let Some(v) = app.view(recall(key) as TabId) else { return };
+    let kind = crate::site_info::NOTIFICATIONS;
+    crate::native::set_site_permission(v, kind, NOTIFY_ORIGIN, state, move |ok| {
+        remember("ts-notify", if ok { mark } else { -1 });
+    });
 }
 
 fn tab_sleep_gate(n: u32) -> Option<Gate> {
@@ -16540,6 +16569,21 @@ fn tab_sleep_gate(n: u32) -> Option<Gate> {
         561 => Gate::app(|app| app.win().overlay.cleared.is_some()),
         // Ctrl is up (steps 562 and 563): the loop ended the walk.
         563 | 564 => Gate::app(|app| !app.win().tabs.walking()),
+        565 => Gate::app(|app| !app.win().tabs.walking() && settings_gone(app)),
+        566 | 567 => Gate::app(|app| asleep(app, "ts-a") && asleep(app, "ts-used")),
+        568 => Gate::app(|_| recall("ts-notify") == 1),
+        // The profile was asked about the site's tab, and the other one,
+        // due at the same time, sleeps.
+        569 => Gate::app(|app| asleep(app, "ts-a") && app.kept_to_notify == Some(recall("ts-used") as TabId)),
+        570 => Gate::app(|app| recall("ts-notify") == 2 && asleep(app, "ts-used")),
+        571 => Gate::app(|app| loaded(app, SECOND_URL) && asleep(app, "ts-used")),
+        572 => Gate::app(|app| overlay_shows(app, Mode::SiteInfo) && app.win().site.origin() == NOTIFY_ORIGIN).and(
+            in_overlay(|| SITE_JS.to_string(), |r| field(r, "hidden") == "false" && field(r, "host") == "example.net"),
+        ),
+        573 => Gate::script(in_overlay(
+            || SITE_JS.to_string(),
+            |r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED),
+        )),
         _ => return None,
     })
 }
@@ -16719,7 +16763,85 @@ fn tab_sleep_step(app: &mut App, n: u32) {
                 after == Some(used),
                 format!("{after:?} want {used}, not {a}"),
             );
+            close_settings(app);
+        }
+        565 => {
+            // Both web tabs are left unused behind the settings.
+            crate::settings::open(app, None);
+            remember("ts-settings", active(app).map_or(-1, i64::from));
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        566 => {
+            let (https, gpc) = (app.settings.value.https_only, app.settings.value.gpc);
+            remember("ts-https", i64::from(https));
+            remember("ts-gpc", i64::from(gpc));
+            let settings = tab("ts-settings");
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::HttpsOnly(!https)));
+            check(
+                "a-privacy-switch-that-changes-no-page-leaves-tabs-asleep",
+                asleep(app, "ts-a") && asleep(app, "ts-used"),
+                format!("suspended {} {}", suspended(app, "ts-a"), suspended(app, "ts-used")),
+            );
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::Gpc(!gpc)));
+            check(
+                "a-tab-woken-by-a-privacy-switch-is-marked-awake",
+                awake(app, "ts-a") && awake(app, "ts-used"),
+                format!("suspended {} {}", suspended(app, "ts-a"), suspended(app, "ts-used")),
+            );
+        }
+        567 => {
+            check(
+                "a-woken-tab-goes-back-to-sleep",
+                asleep(app, "ts-a") && asleep(app, "ts-used"),
+                format!("suspended {} {}", suspended(app, "ts-a"), suspended(app, "ts-used")),
+            );
+            app.sleep_after_override = None;
+            let settings = tab("ts-settings");
+            let (https, gpc) = (recall("ts-https") == 1, recall("ts-gpc") == 1);
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::HttpsOnly(https)));
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::Gpc(gpc)));
+            set_notifications(app, "ts-used", crate::site_info::ALLOW, 1);
+        }
+        568 => {
+            app.kept_to_notify = None;
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        569 => {
+            let rest = app.win().tabs.get(tab("ts-used")).map(|t| t.rest);
+            check(
+                "a-tab-of-a-site-that-may-notify-stays-awake",
+                asleep(app, "ts-a") && !suspended(app, "ts-used") && rest != Some(Rest::Asleep),
+                format!("{rest:?}; suspended {}", suspended(app, "ts-used")),
+            );
+            set_notifications(app, "ts-used", crate::site_info::DEFAULT, 2);
+        }
+        570 => {
+            check(
+                "taking-the-permission-back-lets-the-tab-sleep",
+                asleep(app, "ts-used"),
+                format!("suspended {}", suspended(app, "ts-used")),
+            );
+            app.foreground = Some(true);
+            remember("ts-second", open(app, SECOND_URL, true).map_or(-1, i64::from));
+        }
+        571 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Site(SiteCmd::Open(120)))),
+        572 => {
+            // The woken tab stays awake whatever the check finds.
+            app.sleep_after_override = None;
+            overlay_js(app, "document.querySelector('#si-perms input[name=\"si-k-4\"][value=\"1\"]').click()");
+        }
+        573 => {
+            let rest = app.win().tabs.get(tab("ts-used")).map(|t| t.rest);
+            check(
+                "allowing-notifications-wakes-the-sites-sleeping-tabs",
+                !suspended(app, "ts-used") && rest != Some(Rest::Asleep) && suspended(app, "ts-a"),
+                format!("{rest:?}; other site suspended {}", suspended(app, "ts-a")),
+            );
+            set_notifications(app, "ts-used", crate::site_info::DEFAULT, 3);
+            crate::overlay::close(app);
+            app.foreground = None;
             // Two tabs for the finale, which closes them.
+            app.close_tab(tab("ts-second"), false);
             close_settings(app);
         }
         _ => {}
@@ -16774,7 +16896,17 @@ mod tests {
         let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
         assert_eq!(
             with,
-            ["overlay", "policy", "extensions", "settings", "tab-search", "language", "address-bar", "settings-tab"]
+            [
+                "overlay",
+                "policy",
+                "extensions",
+                "settings",
+                "tab-search",
+                "language",
+                "address-bar",
+                "settings-tab",
+                "tab-sleep"
+            ]
         );
     }
 

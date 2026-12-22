@@ -52,7 +52,8 @@ tab strip, as Ctrl+Tab does with the setting off.
 - A restored tab that was never shown loads when the walk reaches it.
 - Taser looks every 30 ms, while a walk is under way, for whether Ctrl is still
   down. Releasing it and pressing it again within that time counts as holding
-  it.
+  it, and so does doing both while a restored tab the walk reached is still
+  being made: the next press then goes one tab further.
 
 ## Sleeping tabs
 
@@ -66,16 +67,26 @@ minutes, 30 minutes (the default) or 2 hours of not being used.
 
 A tab stays awake while it is the active tab of its window, is not a web page
 (`http` or `https`: the new tab page, the settings, extensions' pages), is
-loading, plays sound (muted or not), has a download under way, or has asked for
+loading, plays sound (muted or not), has a download under way, has asked for
 a permission (location, notifications, camera and so on; until the tab loads a
-new page). WebView2 also refuses to suspend a page it must keep running, such
+new page), or is on a site allowed to show notifications. That last is read
+from the profile each time a tab comes due, so a permission given in an earlier
+run or taken back since counts; allowing it in the site information panel wakes
+the site's sleeping tabs. WebView2 also refuses to suspend a page it must keep running, such
 as one using the camera or the microphone or capturing the screen, or holding
 a Web Lock or an IndexedDB transaction
 ([Edge's sleeping tabs FAQ](https://techcommunity.microsoft.com/t5/articles/sleeping-tabs-faq/m-p/1705434)
 lists them); such a tab is asked again after the same time.
 
 - The tab strip does not mark a sleeping tab.
+- An upload a page runs from its own script, or a file it gathers that way
+  before saving it, is not seen: after the time asleep in the background it
+  stops with the page. Keep the tab in front, or set the sleeping to "Never".
+- A permission a page asks for in one tab does not wake other tabs of the site
+  that already sleep.
 - A script dialog (`alert`, `confirm`, `prompt`) is not observed.
+- A picture-in-picture window is not looked for: a muted or paused video shown
+  in one may freeze when its tab falls asleep.
 - Content scripts of extensions in a sleeping page stop with the page.
 - Private windows do the same.
 

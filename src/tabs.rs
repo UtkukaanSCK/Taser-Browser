@@ -55,6 +55,8 @@ pub enum Rest {
     Awake,
     /// Not in use since then.
     Unused(Instant),
+    /// Due: the profile is being asked whether its site may notify.
+    Checking,
     /// Suspension asked for, and not refused.
     Asleep,
 }
@@ -66,7 +68,7 @@ impl Rest {
         let Some(after) = after.filter(|_| !in_use) else { return Rest::Awake };
         match self {
             Rest::Awake => Rest::Unused(now),
-            Rest::Unused(since) if now.saturating_duration_since(since) >= after => Rest::Asleep,
+            Rest::Unused(since) if now.saturating_duration_since(since) >= after => Rest::Checking,
             other => other,
         }
     }
@@ -75,7 +77,7 @@ impl Rest {
     pub fn due(self, after: Option<Duration>) -> Option<Instant> {
         match self {
             Rest::Unused(since) => since.checked_add(after?),
-            Rest::Awake | Rest::Asleep => None,
+            Rest::Awake | Rest::Checking | Rest::Asleep => None,
         }
     }
 }
@@ -1159,10 +1161,11 @@ mod tests {
         assert_eq!(unused, Rest::Unused(start));
         assert_eq!(unused.due(after), Some(at(60)));
         assert_eq!(unused.advance(after, false, at(59)), unused, "the time does not start over");
-        assert_eq!(unused.advance(after, false, at(60)), Rest::Asleep);
+        assert_eq!(unused.advance(after, false, at(60)), Rest::Checking);
+        assert_eq!(Rest::Checking.advance(after, false, at(61)), Rest::Checking);
         assert_eq!(Rest::Asleep.advance(after, false, at(61)), Rest::Asleep);
-        assert_eq!((Rest::Asleep.due(after), Rest::Awake.due(after)), (None, None));
-        for rest in [Rest::Awake, unused, Rest::Asleep] {
+        assert_eq!((Rest::Asleep.due(after), Rest::Awake.due(after), Rest::Checking.due(after)), (None, None, None));
+        for rest in [Rest::Awake, unused, Rest::Checking, Rest::Asleep] {
             assert_eq!(rest.advance(after, true, at(600)), Rest::Awake, "a tab in use: {rest:?}");
             assert_eq!(rest.advance(None, false, at(600)), Rest::Awake, "sleeping off: {rest:?}");
         }

@@ -213,7 +213,7 @@
   "settings.sleep.5m": "After 5 minutes",
   "settings.sleep.30m": "After 30 minutes",
   "settings.sleep.2h": "After 2 hours",
-  "settings.sleep.hint": "A sleeping tab keeps its page but stops running it, so it cannot update or notify you until you return to it. Tabs that are playing sound or downloading stay awake.",
+  "settings.sleep.hint": "A sleeping tab keeps its page but stops running it, so it cannot update or notify you until you return to it. Tabs that are playing sound or downloading, or whose site may send notifications, stay awake. A page that is still uploading in the background can be stopped by sleep.",
   "settings.switching": "Switching tabs",
   "settings.recent": "Ctrl+Tab goes to the tab used last",
   "settings.recent.hint": "Hold Ctrl and press Tab again to go further back; Shift goes the other way. Ctrl+PageUp and Ctrl+PageDown still follow the tab bar.",

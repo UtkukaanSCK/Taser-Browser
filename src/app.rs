@@ -183,6 +183,9 @@ pub enum PageEvent {
     PermissionAsked,
     /// WebView2 did not suspend the tab (`sleep`).
     SleepRefused,
+    /// The profile's permission settings (`None`: unreadable), read before
+    /// the tab is put to sleep (`sleep::checked`).
+    SleepCheck(Option<Vec<native::PermissionSetting>>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,6 +241,9 @@ pub struct App {
     /// the setting's minutes (see `sleep`).
     #[cfg(feature = "selftest")]
     pub sleep_after_override: Option<std::time::Duration>,
+    /// The tab last kept awake because its site may notify.
+    #[cfg(feature = "selftest")]
+    pub kept_to_notify: Option<TabId>,
     /// Self-test only: what `ctrl_held` answers instead of asking Windows.
     #[cfg(feature = "selftest")]
     pub ctrl: Option<bool>,
@@ -375,6 +381,8 @@ impl App {
             new_windows: Vec::new(),
             #[cfg(feature = "selftest")]
             sleep_after_override: None,
+            #[cfg(feature = "selftest")]
+            kept_to_notify: None,
             #[cfg(feature = "selftest")]
             ctrl: None,
             sleep_due: None,
@@ -1687,6 +1695,9 @@ impl App {
                 }
                 return;
             }
+            PageEvent::SleepCheck(list) => {
+                return crate::sleep::checked(self, id, list.as_deref(), Instant::now());
+            }
             // (Not the Extensions page: it is about the browser, not this
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
             PageEvent::Loading(true)
@@ -1732,7 +1743,8 @@ impl App {
             | PageEvent::Rewrite { .. }
             | PageEvent::Visited { .. }
             | PageEvent::PermissionAsked
-            | PageEvent::SleepRefused => {}
+            | PageEvent::SleepRefused
+            | PageEvent::SleepCheck(_) => {}
             PageEvent::Audio { playing, muted } => {
                 tab.audible = playing;
                 tab.muted = muted;

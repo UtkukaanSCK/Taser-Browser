@@ -809,13 +809,19 @@ fn apply_autofill(app: &App) {
 
 /// The privacy switches, for every tab's next navigation; GPC's header and
 /// script into or out of every tab (new tabs get them when made).
-fn apply_privacy(app: &App) {
+fn apply_privacy(app: &mut App) {
     set_privacy(&app.settings.value);
-    for (_, w) in app.wins.iter() {
-        for (id, v) in w.page_views() {
-            // The script is registered with the page's renderer.
-            crate::native::resume(v);
-            let _ = crate::native::apply_gpc(v, *id, app.settings.value.gpc);
+    let gpc = app.settings.value.gpc;
+    for (_, w) in app.wins.iter_mut() {
+        for (id, v) in &w.views {
+            let Some(tab) = w.tabs.get_mut(*id).filter(|t| t.is_web()) else { continue };
+            // The script is registered with the page's renderer, which a
+            // sleeping page has stopped. A switch that leaves GPC as it was
+            // wakes nothing.
+            if crate::native::gpc_on(*id) != gpc {
+                crate::sleep::wake(tab, v);
+            }
+            let _ = crate::native::apply_gpc(v, *id, gpc);
         }
     }
 }

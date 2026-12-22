@@ -213,7 +213,7 @@
   "settings.sleep.5m": "5 dakika sonra",
   "settings.sleep.30m": "30 dakika sonra",
   "settings.sleep.2h": "2 saat sonra",
-  "settings.sleep.hint": "Uyuyan sekmenin sayfası kaybolmaz ama çalışmaz; sekmeye dönene kadar güncellenemez ve bildirim gönderemez. Ses çalan ya da dosya indiren sekmeler uyanık kalır.",
+  "settings.sleep.hint": "Uyuyan sekmenin sayfası kaybolmaz ama çalışmaz; sekmeye dönene kadar güncellenemez ve bildirim gönderemez. Ses çalan, dosya indiren ve sitesinin bildirim göndermesine izin verdiğiniz sekmeler uyanık kalır. Arka planda süren bir yükleme, sekme uyuyunca yarıda kalabilir.",
   "settings.switching": "Sekmeler arasında geçiş",
   "settings.recent": "Ctrl+Tab son kullanılan sekmeye geçsin",
   "settings.recent.hint": "Daha geriye gitmek için Ctrl tuşunu bırakmadan Tab tuşuna yeniden basın; Shift ters yöne götürür. Ctrl+PageUp ve Ctrl+PageDown yine sekme çubuğundaki sırayı izler.",
