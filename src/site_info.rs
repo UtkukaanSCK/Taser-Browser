@@ -44,12 +44,15 @@ const fn kind(id: i32, name: &'static str) -> Kind {
     Kind { id, name, ask: true }
 }
 
+/// `COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS`.
+pub const NOTIFICATIONS: i32 = 4;
+
 /// Offered for every site, in this order.
 pub const KINDS: [Kind; 6] = [
     kind(3, "site.perm.location"),
     kind(2, "site.perm.camera"),
     kind(1, "site.perm.microphone"),
-    kind(4, "site.perm.notifications"),
+    kind(NOTIFICATIONS, "site.perm.notifications"),
     kind(6, "site.perm.clipboard"),
     Kind { id: 9, name: "site.perm.autoplay", ask: false },
 ];
@@ -349,6 +352,10 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
                 return;
             }
             let (serial, origin) = (app.win().site.serial, app.win().site.origin.clone());
+            // A site that may notify from now on is not left asleep.
+            if kind == NOTIFICATIONS && state == ALLOW {
+                crate::sleep::wake_site(app, &origin);
+            }
             let proxy = app.proxy().clone();
             let win = app.win_id();
             let done = move |ok| {
