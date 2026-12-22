@@ -1,10 +1,11 @@
-//! DevTools protocol calls made by the host (`pip`). The protocol reaches
-//! what `ExecuteScript` cannot: a script world of Taser's own, where the
-//! page's scripts cannot replace what is called, and a script run with or
-//! without a user gesture, as asked (`ExecuteScript` always has one).
-//! Elsewhere (no WebView2) every call fails.
+//! DevTools protocol calls made by the host (`pip`, `page_tools`). The
+//! protocol reaches what `ExecuteScript` cannot: a script world of Taser's
+//! own, where the page's scripts cannot replace what is called, and a script
+//! run with or without a user gesture, as asked (`ExecuteScript` always has
+//! one). Elsewhere (no WebView2) every call fails.
 //!
-//! Self-test checks: `pip-shortcut-puts-the-video-in-picture-in-picture`.
+//! Self-test checks: `pip-shortcut-puts-the-video-in-picture-in-picture`,
+//! `leaving-page-fullscreen-lends-no-gesture`.
 
 use wry::WebView;
 

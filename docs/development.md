@@ -320,7 +320,7 @@ sum of the `checks`, which a unit test keeps.
 | --- | --- | --- | --- | --- |
 | `navigation` | 0-20 | the first tab, the "+" button, address bar, back and forward, `pushState`, blocked schemes, content IPC, popups, `target=_blank`, tab cycling, resize, search, stop, closing | 40 | +31 s |
 | `tabs` | 21-87 | the strip's facts, CSP, reload, address focus, shortcuts, `window.open`, hostile titles, 30 tabs at three widths, maximize and minimize, popups, renderer crashes, dragging, audio | 190 | +108 s |
-| `page-tools` | 88-136 | zoom, F11 and element full screen, the find bar | 89 | +79 s |
+| `page-tools` | 88-136 | zoom, F11 and element full screen, the find bar | 90 | +79 s |
 | `session` | 137-144 | the saved session and window, the single-instance IPC, restoring tabs, a real second start | 38 | +20 s |
 | `overlay` | 145-211 | suggestions, history (its keys, Tab wrap and confirm row), bookmarks, the main menu, downloads, Print, the settings tab opened from the menu | 136 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
