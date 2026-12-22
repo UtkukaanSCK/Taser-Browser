@@ -26,6 +26,10 @@
 //!   the settings pages are loaded again to read their text anew.
 //! - `updates`: ask GitHub once a day whether a newer Taser exists (`update`;
 //!   default on).
+//! - `sleep_tabs`: how long a background tab is left unused before its page is
+//!   suspended (off, 5m, 30m or 2h; default 30m; `sleep`).
+//! - `ctrl_tab_recent`: Ctrl+Tab goes to tabs in the order they were last used
+//!   rather than along the strip (default off).
 //!
 //! The page is a tab of its own, `taser://settings` (`ui/settings.html`, drawn
 //! by `ui/js/settings.js`): a UI page in the UI profile, never a content tab.
@@ -35,6 +39,7 @@
 
 use crate::app::App;
 use crate::i18n::{self, Language};
+use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
 use crate::win::Win;
@@ -43,6 +48,7 @@ use std::path::Path;
 #[cfg(any(test, feature = "selftest"))]
 use std::sync::atomic::AtomicU16;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
 
 /// Longest download folder path kept or accepted (characters).
 pub const MAX_DIR: usize = 1024;
@@ -250,6 +256,49 @@ impl LanguageChoice {
     }
 }
 
+/// How long a tab is unused before it sleeps (`sleep`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sleep {
+    #[serde(rename = "off")]
+    Off,
+    #[serde(rename = "5m")]
+    Minutes5,
+    /// Long enough that tabs one goes back and forth between stay awake.
+    #[default]
+    #[serde(rename = "30m")]
+    Minutes30,
+    #[serde(rename = "2h")]
+    Hours2,
+}
+
+impl Sleep {
+    pub const ALL: [Sleep; 4] = [Sleep::Off, Sleep::Minutes5, Sleep::Minutes30, Sleep::Hours2];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Sleep::Off => "off",
+            Sleep::Minutes5 => "5m",
+            Sleep::Minutes30 => "30m",
+            Sleep::Hours2 => "2h",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+
+    /// The unused time after which a tab sleeps; None: never.
+    pub fn after(self) -> Option<Duration> {
+        let minutes = match self {
+            Sleep::Off => return None,
+            Sleep::Minutes5 => 5,
+            Sleep::Minutes30 => 30,
+            Sleep::Hours2 => 120,
+        };
+        Some(Duration::from_secs(minutes * 60))
+    }
+}
+
 /// A part of the settings page, in the order of its sidebar. The page shows
 /// one at a time; `taser://settings/<id>` opens it at one, and each settings
 /// tab keeps the one it is at (`tabs::TabKind`).
@@ -259,6 +308,7 @@ pub enum Section {
     Appearance,
     Search,
     Startup,
+    Tabs,
     Privacy,
     Downloads,
     Languages,
@@ -266,10 +316,11 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 7] = [
+    pub const ALL: [Section; 8] = [
         Section::Appearance,
         Section::Search,
         Section::Startup,
+        Section::Tabs,
         Section::Privacy,
         Section::Downloads,
         Section::Languages,
@@ -282,6 +333,7 @@ impl Section {
             Section::Appearance => "appearance",
             Section::Search => "search",
             Section::Startup => "startup",
+            Section::Tabs => "tabs",
             Section::Privacy => "privacy",
             Section::Downloads => "downloads",
             Section::Languages => "languages",
@@ -340,6 +392,19 @@ pub struct Settings {
     /// switch: the extension is removed from the Extensions page.
     #[serde(deserialize_with = "lenient_on")]
     pub first_run_ublock: bool,
+    #[serde(deserialize_with = "lenient_default")]
+    pub sleep_tabs: Sleep,
+    #[serde(deserialize_with = "lenient_off")]
+    pub ctrl_tab_recent: bool,
+    /// Ask before a close that loses several tabs (`close_ask`).
+    #[serde(deserialize_with = "lenient_on")]
+    pub confirm_close: bool,
+    /// Every download asks where to save it (`downloads::ask`).
+    #[serde(deserialize_with = "lenient_off")]
+    pub ask_download: bool,
+    /// The zoom of a page that has none of its own (`page_tools`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub default_zoom: DefaultZoom,
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -381,6 +446,11 @@ impl Default for Settings {
             language: LanguageChoice::default(),
             update_check: true,
             first_run_ublock: true,
+            sleep_tabs: Sleep::default(),
+            ctrl_tab_recent: false,
+            default_zoom: DefaultZoom::default(),
+            confirm_close: true,
+            ask_download: false,
         }
     }
 }
@@ -670,6 +740,7 @@ pub fn apply(app: &mut App) {
     apply_folder(app);
     apply_tracking(app);
     apply_autofill(app);
+    crate::native::set_ask_download(app.settings.value.ask_download);
 }
 
 /// The level belongs to the content tabs' profile (where the extensions
@@ -752,11 +823,19 @@ fn apply_autofill(app: &App) {
 
 /// The privacy switches, for every tab's next navigation; GPC's header and
 /// script into or out of every tab (new tabs get them when made).
-fn apply_privacy(app: &App) {
+fn apply_privacy(app: &mut App) {
     set_privacy(&app.settings.value);
-    for (_, w) in app.wins.iter() {
-        for (id, v) in w.page_views() {
-            let _ = crate::native::apply_gpc(v, *id, app.settings.value.gpc);
+    let gpc = app.settings.value.gpc;
+    for (_, w) in app.wins.iter_mut() {
+        for (id, v) in &w.views {
+            let Some(tab) = w.tabs.get_mut(*id).filter(|t| t.is_web()) else { continue };
+            // The script is registered with the page's renderer, which a
+            // sleeping page has stopped. A switch that leaves GPC as it was
+            // wakes nothing.
+            if crate::native::gpc_on(*id) != gpc {
+                crate::sleep::wake(tab, v);
+            }
+            let _ = crate::native::apply_gpc(v, *id, gpc);
         }
     }
 }
@@ -835,12 +914,19 @@ struct View<'a> {
     appearance: &'a str,
     language: &'a str,
     updates: bool,
+    sleep_tabs: &'a str,
+    ctrl_tab_recent: bool,
     /// The running version, shown under "Updates".
     version: &'a str,
     /// WebView2's own folder, shown when `folder` is empty.
     default_folder: &'a str,
     /// The part of the page shown (`Section::id`), which the tab keeps.
     section: &'a str,
+    default_zoom: DefaultZoom,
+    confirm_close: bool,
+    ask_download: bool,
+    /// The zoom levels to choose from, in percent.
+    zoom_levels: Vec<u16>,
     /// A short code for the page to word (never text from here).
     status: &'a str,
     /// A private window's page has no "Clear browsing data".
@@ -869,9 +955,15 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         appearance: s.value.appearance.id(),
         language: s.value.language.id(),
         updates: s.value.update_check,
+        sleep_tabs: s.value.sleep_tabs.id(),
+        ctrl_tab_recent: s.value.ctrl_tab_recent,
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         section: section.id(),
+        default_zoom: s.value.default_zoom,
+        confirm_close: s.value.confirm_close,
+        ask_download: s.value.ask_download,
+        zoom_levels: ZOOM_STEPS.iter().map(|&f| zoom_percent(f)).collect(),
         status,
         private: win.private,
     };
@@ -905,6 +997,16 @@ fn render_all(app: &App, from: TabId, status: &str) {
                 let _ = view.evaluate_script(&js);
             }
         }
+    }
+}
+
+/// "Don't ask again", ticked in the close question (`close_ask`).
+pub fn stop_asking_before_close(app: &mut App) {
+    app.settings.value.confirm_close = false;
+    app.settings.save();
+    let pages: Vec<TabId> = app.wins.iter().flat_map(|(_, w)| w.tabs.settings_tabs()).collect();
+    for id in pages {
+        render_tab(app, id, true, "");
     }
 }
 
@@ -989,6 +1091,16 @@ pub enum SettingsCmd {
     Language(LanguageChoice),
     /// "Check for new versions once a day".
     Updates(bool),
+    /// "Put unused tabs to sleep".
+    SleepTabs(Sleep),
+    /// "Ctrl+Tab goes to the tab used last".
+    CtrlTabRecent(bool),
+    /// "Default zoom".
+    Zoom(DefaultZoom),
+    /// "Ask before closing several tabs".
+    ConfirmClose(bool),
+    /// "Always ask where to save files".
+    AskDownload(bool),
     /// The page has loaded and wants drawing.
     Ready,
     /// A part of the page was picked in its sidebar.
@@ -1015,6 +1127,11 @@ impl SettingsCmd {
         "st-appearance",
         "st-language",
         "st-updates",
+        "st-sleep",
+        "st-recenttabs",
+        "st-zoom",
+        "st-closeask",
+        "st-askdownload",
         "st-ready",
         "st-section",
         "st-clear",
@@ -1059,6 +1176,11 @@ impl SettingsCmd {
             ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
             ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
+            ("st-sleep", a) => Self::SleepTabs(Sleep::from_id(a)?),
+            ("st-recenttabs", a) => Self::CtrlTabRecent(switch(a)?),
+            ("st-zoom", a) => Self::Zoom(DefaultZoom::from_percent(a.parse().ok()?)?),
+            ("st-closeask", a) => Self::ConfirmClose(switch(a)?),
+            ("st-askdownload", a) => Self::AskDownload(switch(a)?),
             ("st-section", a) => Self::Section(Section::from_id(a)?),
             _ => return None,
         })
@@ -1210,6 +1332,18 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         // Off: a check under way has its answer dropped (`update`); on:
         // the timer's next tick checks if one is due.
         SettingsCmd::Updates(on) => app.settings.value.update_check = on,
+        // Both are read where they are used (`sleep::tick`, `App::ctrl_tab`).
+        SettingsCmd::SleepTabs(after) => app.settings.value.sleep_tabs = after,
+        SettingsCmd::CtrlTabRecent(on) => app.settings.value.ctrl_tab_recent = on,
+        SettingsCmd::Zoom(zoom) => {
+            let old = std::mem::replace(&mut app.settings.value.default_zoom, zoom);
+            crate::page_tools::apply_default_zoom(app, old);
+        }
+        SettingsCmd::ConfirmClose(on) => app.settings.value.confirm_close = on,
+        SettingsCmd::AskDownload(on) => {
+            app.settings.value.ask_download = on;
+            crate::native::set_ask_download(on);
+        }
     }
     if exit_changed {
         crate::exit_clear::on_settings_changed(app);
@@ -1230,6 +1364,33 @@ mod tests {
         let mut s: Settings = serde_json::from_str(json).unwrap();
         s.sanitize();
         s
+    }
+
+    #[test]
+    fn the_tab_settings_read_back_and_fall_back_to_their_defaults() {
+        let s = read("{}");
+        assert_eq!((s.sleep_tabs, s.ctrl_tab_recent), (Sleep::Minutes30, false));
+        for sleep in Sleep::ALL {
+            let s = read(&format!(r#"{{"sleep_tabs":"{}","ctrl_tab_recent":true}}"#, sleep.id()));
+            assert_eq!((s.sleep_tabs, s.ctrl_tab_recent), (sleep, true));
+            // What is saved is the id the page sends.
+            assert_eq!(serde_json::to_value(sleep).unwrap(), sleep.id());
+            assert_eq!(
+                SettingsCmd::parse_message(&format!("st-sleep:{}", sleep.id())),
+                Some(SettingsCmd::SleepTabs(sleep))
+            );
+        }
+        for bad in [r#"{"sleep_tabs":"1s","ctrl_tab_recent":1}"#, r#"{"sleep_tabs":5,"ctrl_tab_recent":"1"}"#] {
+            let s = read(bad);
+            assert_eq!((s.sleep_tabs, s.ctrl_tab_recent), (Sleep::Minutes30, false), "{bad}");
+        }
+        assert_eq!(Sleep::Off.after(), None);
+        assert_eq!(Sleep::Minutes5.after(), Some(Duration::from_secs(300)));
+        assert_eq!(Sleep::Hours2.after(), Some(Duration::from_secs(7200)));
+        assert_eq!(SettingsCmd::parse_message("st-recenttabs:1"), Some(SettingsCmd::CtrlTabRecent(true)));
+        for bad in ["st-sleep", "st-sleep:", "st-sleep:30", "st-recenttabs:2", "st-recenttabs"] {
+            assert_eq!(SettingsCmd::parse_message(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -1600,7 +1761,7 @@ mod tests {
     #[test]
     fn a_section_is_known_by_its_id_alone() {
         let ids: Vec<&str> = Section::ALL.iter().map(|s| s.id()).collect();
-        assert_eq!(ids, ["appearance", "search", "startup", "privacy", "downloads", "languages", "about"]);
+        assert_eq!(ids, ["appearance", "search", "startup", "tabs", "privacy", "downloads", "languages", "about"]);
         for s in Section::ALL {
             assert_eq!(Section::from_id(s.id()), Some(s));
         }

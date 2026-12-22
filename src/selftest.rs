@@ -31,7 +31,7 @@ use crate::overlay::Mode;
 use crate::page_tools::PageKey;
 use crate::policy::{Event, LaunchCmd, Refused};
 use crate::site_info::SiteCmd;
-use crate::tabs::TabId;
+use crate::tabs::{Rest, TabId};
 use crate::win::{Origin, WinId};
 use std::io::Write;
 use std::path::PathBuf;
@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1115;
+const EXPECTED_CHECKS: u32 = 1166;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 566;
+const FINAL_STEP: u32 = 625;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -95,7 +95,9 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
-    Suite { name: "pip-screenshot", first: 549, last: 566, needs_overlay: true, checks: 13 },
+    Suite { name: "tab-sleep", first: 549, last: 573, needs_overlay: true, checks: 20 },
+    Suite { name: "close-zoom-save", first: 574, last: 607, needs_overlay: true, checks: 31 },
+    Suite { name: "pip-screenshot", first: 608, last: 625, needs_overlay: true, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -878,24 +880,83 @@ const DELAYS: &[u64] = &[
     300, // 546 open the settings tab again
     300, // 547 close every web tab, so no web page is open; clear browsing data from the settings tab (gate: the page drawn)
     500, // 548 check the data was cleared through a hidden page, and answered; make two tabs again (gate: the answer came)
-    300, // 549 own start: one tab, a screenshot folder; open a page with two videos (gate: one tab loaded, window restored)
-    300, // 550 Ctrl+Shift+Y (gate: the videos have frames)
-    500, // 551 check the playing one is out; open the menu (gate: a video is in picture in picture)
-    300, // 552 click Picture in picture (gate: the menu is up)
-    500, // 553 check it came back; a video that asks not to be taken (gate: none is out)
-    300, // 554 Ctrl+Shift+Y (gate: the video has frames)
-    500, // 555 check the message and its line; a video in a sandboxed frame (gate: the message)
-    300, // 556 Ctrl+Shift+Y (gate: loaded)
-    300, // 557 check the message; a page with no video (gate: the message)
-    300, // 558 Ctrl+Shift+Y (gate: loaded)
-    300, // 559 check the message; open the menu (gate: the message)
-    300, // 560 click Screenshot (gate: the menu is up)
-    500, // 561 check the file and the message; Ctrl+Shift+S (gate: the message names the file)
-    500, // 562 check the second file; open the settings (gate: two whole files)
-    300, // 563 Ctrl+Shift+S (gate: the settings are shown)
-    300, // 564 check it was refused; close the tab (gate: the message)
-    500, // 565 check the line went; two tabs for the finale (gate: no message)
-    900, // 566 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 549 own start: one tab; load the page that will sleep (gate: one tab loaded)
+    300, // 550 open a second tab (gate: the first page loaded)
+    300, // 551 its page asks for the location (gate: the second page loaded)
+    300, // 552 open the settings tab (gate: the request was seen)
+    300, // 553 choose 5 minutes and recent switching in the page (gate: the page drawn)
+    500, // 554 check both reached the app; open a tab that stays loading, then the tab in use (gate: the settings)
+    300, // 555 shorten the time a tab has to be unused (gate: the tab in use loaded)
+    600, // 556 check the unused tab is suspended and the others are not; navigate it (gate: it is suspended)
+    300, // 557 check the sleeping tab loaded the address; mark its page, let it sleep again (gate: loaded)
+    300, // 558 activate it (gate: suspended)
+    300, // 559 check it woke with its state and runs script; leave it (gate: awake)
+    300, // 560 clear browsing data with only the sleeping tab to go through (gate: suspended again)
+    500, // 561 check it was answered; turn sleeping off in the settings (gate: the answer came)
+    300, // 562 check it woke; three tabs; Ctrl+Tab with Ctrl held, then released (gate: awake)
+    300, // 563 check the release ended the walk; one more Ctrl+Tab (gate: no walk)
+    300, // 564 check the order; Ctrl+PageDown keeps the strip's; setting off, so does Ctrl+Tab (gate: no walk)
+    300, // 565 open the settings; the two web tabs are left unused (gate: no walk, settings closed)
+    300, // 566 check a privacy switch: HTTPS-only wakes nothing, GPC wakes both (gate: both suspended)
+    300, // 567 check they sleep again; allow one site to notify (gate: both suspended again)
+    300, // 568 let them go unused once more (gate: the permission is saved)
+    300, // 569 check the site that may notify stayed awake; take that back (gate: it was kept, the other sleeps)
+    300, // 570 check it sleeps now; open a second tab of its site (gate: suspended)
+    300, // 571 open that site's information panel (gate: the tab loaded, the first one asleep)
+    300, // 572 allow notifications in the panel (gate: the panel is drawn)
+    300, // 573 check the site's sleeping tab woke and no other; clean up (gate: the panel says saved)
+    300, // 574 own start: one tab; load a page (gate: one window, restored)
+    300, // 575 open the settings tab (gate: the page loaded)
+    500, // 576 check the new settings' defaults; change all three on the page (gate: the page drawn)
+    300, // 577 check they reached Rust; change them back (gate: they took effect)
+    300, // 578 make 150 % the default; check the open tab; a new tab (gate: they are back)
+    300, // 579 check the new tab starts at it; go to another site (gate: loaded)
+    300, // 580 check it holds there and the strip shows no zoom; zoom in (gate: loaded)
+    300, // 581 check the strip shows the zoom; reset it (gate: the tab zoomed, the strip drawn)
+    300, // 582 check reset went to the default, the settings page to 100 %; zoom the first tab out (gate: reset)
+    500, // 583 put the default back to 100 %; check only the followers moved (gate: zoomed out)
+    300, // 584 open the settings, so that a tab at the default is behind (gate: its page has answered)
+    300, // 585 make 150 % the default while that tab sleeps (gate: it is suspended)
+    500, // 586 check it took the zoom; go to it
+    300, // 587 check its page shows the zoom (gate: it is awake)
+    300, // 588 one tab again; Ctrl+N
+    300, // 589 a second tab in the new window; click its close button (gate: two windows ready)
+    500, // 590 check the question; Esc (gate: it is drawn)
+    300, // 591 check the window stayed; close button again (gate: the question is gone)
+    500, // 592 tick don't ask again, cancel (gate: the question is drawn)
+    300, // 593 check nothing changed; close button again (gate: the question is gone)
+    500, // 594 tick don't ask again, close (gate: the question is drawn)
+    300, // 595 check the window closed and the question is off; Ctrl+N (gate: one window)
+    300, // 596 a second tab in the new window; click its close button (gate: two windows ready)
+    300, // 597 check it closed unasked; turn the question on; Ctrl+N (gate: one window)
+    300, // 598 click the one-tab window's close button (gate: two windows ready)
+    500, // 599 check it closed unasked; start blank, a second tab, Ctrl+Shift+Q (gate: one window)
+    500, // 600 check quitting asks; cancel (gate: the question is drawn)
+    300, // 601 check nothing quit; ask where to save; a download (gate: the question is gone)
+    500, // 602 check it waits for its path; cancel the dialog (gate: a dialog is due)
+    900, // 603 check nothing was saved; download again
+    300, // 604 a second download from another tab (gate: a dialog is due)
+    300, // 605 check one dialog at a time; close the first tab; pick a path (gate: one waits)
+    500, // 606 check the file and the next dialog; cancel it (gate: saved, the next dialog due)
+    300, // 607 check the closed tab's view is gone; two tabs for the finale (gate: let go)
+    300, // 608 own start: one tab, a screenshot folder; open a page with two videos (gate: one tab loaded, window restored)
+    300, // 609 Ctrl+Shift+Y (gate: the videos have frames)
+    500, // 610 check the playing one is out; open the menu (gate: a video is in picture in picture)
+    300, // 611 click Picture in picture (gate: the menu is up)
+    500, // 612 check it came back; a video that asks not to be taken (gate: none is out)
+    300, // 613 Ctrl+Shift+Y (gate: the video has frames)
+    500, // 614 check the message and its line; a video in a sandboxed frame (gate: the message)
+    300, // 615 Ctrl+Shift+Y (gate: loaded)
+    300, // 616 check the message; a page with no video (gate: the message)
+    300, // 617 Ctrl+Shift+Y (gate: loaded)
+    300, // 618 check the message; open the menu (gate: the message)
+    300, // 619 click Screenshot (gate: the menu is up)
+    500, // 620 check the file and the message; Ctrl+Shift+S (gate: the message names the file)
+    500, // 621 check the second file; open the settings (gate: two whole files)
+    300, // 622 Ctrl+Shift+S (gate: the settings are shown)
+    300, // 623 check it was refused; close the tab (gate: the message)
+    500, // 624 check the line went; two tabs for the finale (gate: no message)
+    900, // 625 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3538,6 +3599,8 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
                 .or_else(|| settings_tab_gate(n))
+                .or_else(|| tab_sleep_gate(n))
+                .or_else(|| close_zoom_save_gate(n))
                 .or_else(|| pip_gate(n))
                 .or_else(|| extension_gate(n));
         }
@@ -6493,7 +6556,8 @@ fn run(app: &mut App, n: u32) {
                     && urls == [r(0), r(1), r(2)]
                     && s.active == 1
                     && s.tabs[1].zoom == 150
-                    && s.tabs[2].zoom == 100
+                    // 9000 is no zoom: the tab will have the default one.
+                    && s.tabs[2].zoom == 0
                     && s.tabs[2].title.chars().count() == crate::session::MAX_TITLE,
                 format!("{:?} {urls:?} active {}", loaded.source, s.active),
             );
@@ -11555,7 +11619,9 @@ fn run(app: &mut App, n: u32) {
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
         536..=548 => settings_tab_step(app, n),
-        549..=565 => pip_step(app, n),
+        549..=573 => tab_sleep_step(app, n),
+        574..=607 => close_zoom_save_step(app, n),
+        608..=624 => pip_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -13353,9 +13419,13 @@ fn windows_step(app: &mut App, n: u32) {
                 cmd == Some(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Exit))),
                 format!("{cmd:?}"),
             );
+            // Without the question about several tabs, which this run would
+            // ask (`close-zoom-save` checks it).
+            let held_ask = std::mem::replace(&mut app.settings.value.confirm_close, false);
             if let Some(cmd) = cmd {
                 app.handle(UserEvent::Ui(second, cmd));
             }
+            app.settings.value.confirm_close = held_ask;
             check("windows-exit-asks-to-quit", app.quit, "Exit did not ask for a quit");
             // The quit runs `save_at_exit` once this event is over. The run goes on
             // to its finale, so the same save is made here and read back, with
@@ -16283,7 +16353,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "7"
+                        && field(&r, "items") == "8"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -16491,7 +16561,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                     app.settings.asking_to_clear()
                 ),
             );
-            // Two tabs for the finale, which closes them.
+            // Tabs to go on with: closing a lone settings tab ends the program.
             for _ in 0..2 {
                 app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             }
@@ -16499,6 +16569,801 @@ fn settings_tab_step(app: &mut App, n: u32) {
         }
         _ => {}
     }
+}
+
+/// The page that sleeps, before and after it is navigated while asleep.
+const SLEEPER_URL: &str = "https://example.com/?sleep=a&icon=none";
+const SLEEPER_MOVED_URL: &str = "https://example.com/?sleep=moved&icon=none";
+/// The page that asks for the location.
+const ASKER_URL: &str = "https://example.org/?sleep=ask&icon=none";
+/// Longer than the steps between its opening and the check take.
+const SLOW_URL: &str = "https://example.net/delay/10";
+const IN_USE_URL: &str = "https://example.net/?sleep=active&icon=none";
+/// The site of `IN_USE_URL`, which the last steps let notify.
+const NOTIFY_ORIGIN: &str = "https://example.net";
+const SECOND_URL: &str = "https://example.net/?sleep=second&icon=none";
+/// Stands in for the minutes of the setting, which a run cannot wait.
+const SHORT_SLEEP: Duration = Duration::from_millis(500);
+
+/// Whether the page of the tab remembered as `key` is suspended, by WebView2.
+fn suspended(app: &App, key: &'static str) -> bool {
+    app.view(recall(key) as TabId).is_some_and(crate::native::is_suspended)
+}
+
+/// The tab remembered as `key` is awake, by the app's state and by WebView2's.
+fn awake(app: &App, key: &'static str) -> bool {
+    let tab = app.win().tabs.get(recall(key) as TabId);
+    tab.is_some_and(|t| t.rest == Rest::Awake) && !suspended(app, key)
+}
+
+/// The tab remembered as `key` is asleep, by the app's state and by
+/// WebView2's.
+fn asleep(app: &App, key: &'static str) -> bool {
+    let tab = app.win().tabs.get(recall(key) as TabId);
+    tab.is_some_and(|t| t.rest == Rest::Asleep) && suspended(app, key)
+}
+
+/// Sets `NOTIFY_ORIGIN`'s notification permission through the tab remembered
+/// as `key`; `ts-notify` becomes `mark` once WebView2 has done it.
+fn set_notifications(app: &App, key: &'static str, state: i32, mark: i64) {
+    let Some(v) = app.view(recall(key) as TabId) else { return };
+    let kind = crate::site_info::NOTIFICATIONS;
+    crate::native::set_site_permission(v, kind, NOTIFY_ORIGIN, state, move |ok| {
+        remember("ts-notify", if ok { mark } else { -1 });
+    });
+}
+
+fn tab_sleep_gate(n: u32) -> Option<Gate> {
+    use crate::settings::Sleep;
+    Some(match n {
+        549 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        550 => Gate::app(|app| loaded(app, SLEEPER_URL)),
+        551 => Gate::app(|app| loaded(app, ASKER_URL)),
+        // WebView2 reported the request (step 551).
+        552 => Gate::app(|app| app.win().tabs.get(recall("ts-ask") as TabId).is_some_and(|t| t.asked_permission)),
+        553 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        554 => Gate::app(|app| app.settings.value.sleep_tabs == Sleep::Minutes5 && app.settings.value.ctrl_tab_recent),
+        555 => Gate::app(|app| loaded(app, IN_USE_URL)),
+        556 | 558 | 560 => Gate::app(|app| suspended(app, "ts-a")),
+        557 => Gate::app(|app| tab_loaded(app, recall("ts-a") as TabId, SLEEPER_MOVED_URL)),
+        559 | 562 => Gate::app(|app| awake(app, "ts-a") && answered()),
+        // "Clear browsing data" (step 560) came back.
+        561 => Gate::app(|app| app.win().overlay.cleared.is_some()),
+        // Ctrl is up (steps 562 and 563): the loop ended the walk.
+        563 | 564 => Gate::app(|app| !app.win().tabs.walking()),
+        565 => Gate::app(|app| !app.win().tabs.walking() && settings_gone(app)),
+        566 | 567 => Gate::app(|app| asleep(app, "ts-a") && asleep(app, "ts-used")),
+        568 => Gate::app(|_| recall("ts-notify") == 1),
+        // The profile was asked about the site's tab, and the other one,
+        // due at the same time, sleeps.
+        569 => Gate::app(|app| asleep(app, "ts-a") && app.kept_to_notify == Some(recall("ts-used") as TabId)),
+        570 => Gate::app(|app| recall("ts-notify") == 2 && asleep(app, "ts-used")),
+        571 => Gate::app(|app| loaded(app, SECOND_URL) && asleep(app, "ts-used")),
+        572 => Gate::app(|app| overlay_shows(app, Mode::SiteInfo) && app.win().site.origin() == NOTIFY_ORIGIN).and(
+            in_overlay(|| SITE_JS.to_string(), |r| field(r, "hidden") == "false" && field(r, "host") == "example.net"),
+        ),
+        573 => Gate::script(in_overlay(
+            || SITE_JS.to_string(),
+            |r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED),
+        )),
+        _ => return None,
+    })
+}
+
+/// The close question as its overlay page has drawn it.
+const CLOSE_ASK_JS: &str = "(() => { const q = (id) => document.getElementById(id); \
+    return `shown=${!q('close-ask').hidden};focus=${document.activeElement.id};never=${q('ca-never').checked};\
+title=${q('ca-title').textContent};body=${q('ca-body').textContent}`; })()";
+
+/// The strip's zoom indicator: `hidden`, or its text.
+const STRIP_ZOOM_JS: &str = "(() => { const z = document.getElementById('zoom'); \
+    return z.hidden ? 'hidden' : document.getElementById('zoom-level').textContent; })()";
+
+/// The settings page's controls for the default zoom, the close question and
+/// the save question.
+const NEW_SETTINGS_JS: &str = "`zoom=${document.getElementById('s-zoom').value};\
+closeask=${document.getElementById('s-closeask').checked};ask=${document.getElementById('s-askdownload').checked}`";
+
+/// A page's pixels per CSS pixel, in thousandths: it grows with the zoom.
+const PIXEL_RATIO_JS: &str = "String(Math.round(devicePixelRatio * 1000))";
+
+/// Changes the three of `NEW_SETTINGS_JS`, as the user does.
+const FLIP_NEW_SETTINGS_JS: &str = "(() => { const z = document.getElementById('s-zoom'); \
+    z.value = z.value === '100' ? '150' : '100'; z.dispatchEvent(new Event('change')); \
+    document.getElementById('s-closeask').click(); document.getElementById('s-askdownload').click(); })()";
+
+fn newest_overlay(app: &App) -> Option<&wry::WebView> {
+    app.wins.get(newest_window(app)).and_then(|w| w.overlay.view())
+}
+
+fn newest_overlay_js(app: &App, js: &str) {
+    match newest_overlay(app) {
+        Some(v) => {
+            let _ = v.evaluate_script(js);
+        }
+        None => check("second-window-overlay-exists", false, "no overlay webview"),
+    }
+}
+
+/// Clicks the close button of the newest window's strip.
+fn close_newest_window(app: &App) {
+    match strip_of(app, newest_window(app)) {
+        Some(v) => {
+            let _ = v.evaluate_script("document.getElementById('close').click()");
+        }
+        None => check("second-window-strip-exists", false, "no strip"),
+    }
+}
+
+/// Where the save-question steps put their files.
+fn save_folder() -> PathBuf {
+    dir().join("dl-ask")
+}
+
+/// The gates of the close-zoom-save suite.
+fn close_zoom_save_gate(n: u32) -> Option<Gate> {
+    let drawn = Script {
+        view: newest_overlay,
+        js: || CLOSE_ASK_JS.to_string(),
+        ok: |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
+    };
+    let two_windows = Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered());
+    let one_window = Gate::app(|app| app.wins.len() == 1 && answered());
+    let question = Gate::app(|app| overlay_of(app, newest_window(app), Mode::CloseAsk) && answered()).and(drawn);
+    let question_gone =
+        Gate::app(|app| app.wins.get(newest_window(app)).is_some_and(|w| w.overlay.mode == Mode::Hidden) && answered());
+    Some(match n {
+        574 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        575 => Gate::app(|app| loaded(app, "https://example.org/?default-zoom")),
+        576 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        577 => Gate::app(|app| {
+            let s = &app.settings.value;
+            s.default_zoom.percent() == 150 && !s.confirm_close && s.ask_download
+        }),
+        578 => Gate::app(|app| {
+            let s = &app.settings.value;
+            s.default_zoom.percent() == 100 && s.confirm_close && !s.ask_download
+        }),
+        579 => Gate::app(|app| loaded(app, "https://example.com/?fresh")),
+        580 => Gate::app(|app| loaded(app, "https://example.org/?other") && answered()),
+        581 => Gate::app(|app| tab_zoom(app) == 175 && answered())
+            .and(in_ui(|| STRIP_ZOOM_JS.to_string(), |r| r != "hidden")),
+        582 => Gate::app(|app| tab_zoom(app) == 150 && answered())
+            .and(in_ui(|| STRIP_ZOOM_JS.to_string(), |r| r == "hidden")),
+        583 => Gate::app(|app| tab_zoom(app) == 125 && answered()),
+        584 | 588 => Gate::app(|_| answered()),
+        585 => Gate::app(|app| suspended(app, "cz-fresh") && answered()),
+        587 => Gate::app(|app| awake(app, "cz-fresh") && answered()),
+        589 | 596 | 598 => two_windows,
+        590 | 592 | 594 => question,
+        591 | 593 => question_gone,
+        595 | 597 | 599 => one_window,
+        600 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
+            || CLOSE_ASK_JS.to_string(),
+            |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
+        )),
+        601 => Gate::app(|app| overlay_closed(app) && answered()),
+        602 => Gate::app(|app| app.downloads.asks.open().is_some() && answered()),
+        603 => Gate::app(|app| app.downloads.asks.open().is_none() && answered()),
+        604 => Gate::app(|app| app.downloads.asks.open().is_some() && answered()),
+        605 => Gate::app(|app| app.downloads.asks.open().is_some() && app.downloads.asks.waiting() == 1),
+        // Saved, with its mark written, and the second download's dialog due.
+        606 => Gate::app(|app| {
+            let zone = save_folder().join("picked.txt:Zone.Identifier");
+            i64::from(app.downloads.completed) > recall("cz-completed")
+                && std::fs::metadata(zone).is_ok()
+                && app.downloads.asks.open().is_some_and(|q| q.tab as i64 != recall("cz-dl-tab"))
+        }),
+        607 => Gate::app(|app| app.downloads.parked() == 0 && app.downloads.asks.open().is_none() && answered()),
+        _ => return None,
+    })
+}
+
+fn tab_sleep_step(app: &mut App, n: u32) {
+    use crate::settings::{SettingsCmd, Sleep};
+    app.wins.select(WinId::FIRST);
+    let tab = |key| recall(key) as TabId;
+    let active = |app: &App| app.win().tabs.active();
+    let open = |app: &mut App, url: &str, activate: bool| app.open_tab(url, crate::tabs::Placement::End, activate).ok();
+    match n {
+        549 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SLEEPER_URL.into())));
+        }
+        550 => {
+            remember("ts-a", active(app).map_or(-1, i64::from));
+            remember("ts-ask", open(app, ASKER_URL, true).map_or(-1, i64::from));
+        }
+        551 => page_js(app, "navigator.geolocation.getCurrentPosition(() => {}, () => {});"),
+        552 => {
+            crate::settings::open(app, None);
+            remember("ts-settings", active(app).map_or(-1, i64::from));
+        }
+        553 => {
+            settings_click(app, "input[name=s-sleep][value=\"5m\"]");
+            settings_click(app, "#s-recent");
+        }
+        554 => {
+            check(
+                "settings-page-sets-the-sleeping-time-and-recent-switching",
+                app.settings.value.sleep_tabs == Sleep::Minutes5 && app.settings.value.ctrl_tab_recent,
+                format!("{:?}; recent {}", app.settings.value.sleep_tabs, app.settings.value.ctrl_tab_recent),
+            );
+            remember("ts-slow", open(app, SLOW_URL, false).map_or(-1, i64::from));
+            remember("ts-used", open(app, IN_USE_URL, true).map_or(-1, i64::from));
+        }
+        555 => app.sleep_after_override = Some(SHORT_SLEEP),
+        556 => {
+            let rest = |app: &App, key| app.win().tabs.get(tab(key)).map(|t| t.rest);
+            check(
+                "an-unused-tab-is-suspended",
+                rest(app, "ts-a") == Some(Rest::Asleep) && suspended(app, "ts-a"),
+                format!("{:?}", rest(app, "ts-a")),
+            );
+            let slow = app.win().tabs.get(tab("ts-slow")).is_some_and(|t| t.loading);
+            check(
+                "tabs-in-use-are-not-suspended",
+                slow && awake(app, "ts-slow")
+                    && active(app) == Some(tab("ts-used"))
+                    && awake(app, "ts-used")
+                    && awake(app, "ts-settings"),
+                format!(
+                    "loading {slow}; {:?} {:?} {:?}",
+                    rest(app, "ts-slow"),
+                    rest(app, "ts-used"),
+                    rest(app, "ts-settings")
+                ),
+            );
+            check(
+                "a-tab-that-asked-for-a-permission-stays-awake",
+                awake(app, "ts-ask"),
+                format!("{:?}; suspended {}", rest(app, "ts-ask"), suspended(app, "ts-ask")),
+            );
+            // Not again until the next step has marked the page.
+            app.sleep_after_override = None;
+            if let Some(v) = app.view(tab("ts-a")) {
+                let _ = v.load_url(SLEEPER_MOVED_URL);
+            }
+        }
+        557 => {
+            let url = app.win().tabs.get(tab("ts-a")).map(|t| t.url.clone()).unwrap_or_default();
+            check("a-sleeping-tab-can-be-navigated", url == SLEEPER_MOVED_URL, &url);
+            if let Some(v) = app.view(tab("ts-a")) {
+                let _ = v.evaluate_script("window.__kept = 'yes';");
+            }
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        558 => app.activate(tab("ts-a")),
+        559 => {
+            let woken = awake(app, "ts-a");
+            eval(
+                app.view(tab("ts-a")),
+                "a-woken-tab-keeps-its-state-and-runs-script",
+                "String(window.__kept)",
+                move |r| {
+                    check(
+                        "a-woken-tab-keeps-its-state-and-runs-script",
+                        woken && r == "yes",
+                        format!("awake {woken}; {r}"),
+                    );
+                },
+            );
+            app.activate(tab("ts-used"));
+        }
+        560 => {
+            // The settings tab is in front, so a profile-wide call goes
+            // through the web page that is left, which sleeps.
+            app.activate(tab("ts-settings"));
+            let through_sleeper = app.content_view().is_some_and(crate::native::is_suspended);
+            remember("ts-through", i64::from(through_sleeper));
+            app.win_mut().overlay.cleared = None;
+            app.handle(UserEvent::SettingsPage(tab("ts-settings"), SettingsCmd::ClearData));
+        }
+        561 => {
+            check(
+                "profile-calls-work-through-a-sleeping-tab",
+                recall("ts-through") == 1 && app.win().overlay.cleared == Some(true),
+                format!("asleep {}; {:?}", recall("ts-through"), app.win().overlay.cleared),
+            );
+            app.handle(UserEvent::SettingsPage(tab("ts-settings"), SettingsCmd::SleepTabs(Sleep::Off)));
+        }
+        562 => {
+            check(
+                "turning-sleeping-off-wakes-the-tabs",
+                awake(app, "ts-a") && app.sleep_due.is_none(),
+                format!("due {:?}", app.sleep_due),
+            );
+            app.sleep_after_override = None;
+            let settings = tab("ts-settings");
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::SleepTabs(Sleep::default())));
+            app.close_tab(tab("ts-ask"), false);
+            app.close_tab(tab("ts-slow"), false);
+            // Used last to first: the tab in use, the settings, the first.
+            let (a, used) = (tab("ts-a"), tab("ts-used"));
+            for id in [a, settings, used] {
+                app.activate(id);
+            }
+            app.ctrl = Some(true);
+            press(app, vk::TAB, CTRL);
+            let first = active(app);
+            press(app, vk::TAB, CTRL);
+            let second = active(app);
+            check(
+                "ctrl-tab-walks-back-through-the-tabs-used",
+                first == Some(settings) && second == Some(a),
+                format!("{first:?} {second:?} want {settings} {a}"),
+            );
+            press(app, vk::TAB, CTRL_SHIFT);
+            let back = active(app);
+            check("ctrl-shift-tab-walks-the-other-way", back == Some(settings), format!("{back:?}"));
+            press(app, vk::TAB, CTRL);
+            app.ctrl = Some(false);
+        }
+        563 => {
+            check(
+                "releasing-ctrl-ends-the-walk",
+                !app.win().tabs.walking() && active(app) == Some(tab("ts-a")),
+                format!("{:?}", active(app)),
+            );
+            app.ctrl = Some(true);
+            press(app, vk::TAB, CTRL);
+            let previous = active(app);
+            check(
+                "the-tab-reached-becomes-the-newest",
+                previous == Some(tab("ts-used")),
+                format!("{previous:?} want {}", tab("ts-used")),
+            );
+            app.ctrl = Some(false);
+        }
+        564 => {
+            let (a, settings, used) = (tab("ts-a"), tab("ts-settings"), tab("ts-used"));
+            app.activate(a);
+            press(app, vk::NEXT, CTRL);
+            let next = active(app);
+            check("ctrl-page-down-keeps-the-strip-order", next == Some(settings), format!("{next:?}"));
+            app.ctrl = None;
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::CtrlTabRecent(false)));
+            // Along the strip this is the tab in use; the tab used last before
+            // the settings is the first.
+            press(app, vk::TAB, CTRL);
+            let after = active(app);
+            check(
+                "ctrl-tab-follows-the-strip-when-the-setting-is-off",
+                after == Some(used),
+                format!("{after:?} want {used}, not {a}"),
+            );
+            close_settings(app);
+        }
+        565 => {
+            // Both web tabs are left unused behind the settings.
+            crate::settings::open(app, None);
+            remember("ts-settings", active(app).map_or(-1, i64::from));
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        566 => {
+            let (https, gpc) = (app.settings.value.https_only, app.settings.value.gpc);
+            remember("ts-https", i64::from(https));
+            remember("ts-gpc", i64::from(gpc));
+            let settings = tab("ts-settings");
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::HttpsOnly(!https)));
+            check(
+                "a-privacy-switch-that-changes-no-page-leaves-tabs-asleep",
+                asleep(app, "ts-a") && asleep(app, "ts-used"),
+                format!("suspended {} {}", suspended(app, "ts-a"), suspended(app, "ts-used")),
+            );
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::Gpc(!gpc)));
+            check(
+                "a-tab-woken-by-a-privacy-switch-is-marked-awake",
+                awake(app, "ts-a") && awake(app, "ts-used"),
+                format!("suspended {} {}", suspended(app, "ts-a"), suspended(app, "ts-used")),
+            );
+        }
+        567 => {
+            check(
+                "a-woken-tab-goes-back-to-sleep",
+                asleep(app, "ts-a") && asleep(app, "ts-used"),
+                format!("suspended {} {}", suspended(app, "ts-a"), suspended(app, "ts-used")),
+            );
+            app.sleep_after_override = None;
+            let settings = tab("ts-settings");
+            let (https, gpc) = (recall("ts-https") == 1, recall("ts-gpc") == 1);
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::HttpsOnly(https)));
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::Gpc(gpc)));
+            set_notifications(app, "ts-used", crate::site_info::ALLOW, 1);
+        }
+        568 => {
+            app.kept_to_notify = None;
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        569 => {
+            let rest = app.win().tabs.get(tab("ts-used")).map(|t| t.rest);
+            check(
+                "a-tab-of-a-site-that-may-notify-stays-awake",
+                asleep(app, "ts-a") && !suspended(app, "ts-used") && rest != Some(Rest::Asleep),
+                format!("{rest:?}; suspended {}", suspended(app, "ts-used")),
+            );
+            set_notifications(app, "ts-used", crate::site_info::DEFAULT, 2);
+        }
+        570 => {
+            check(
+                "taking-the-permission-back-lets-the-tab-sleep",
+                asleep(app, "ts-used"),
+                format!("suspended {}", suspended(app, "ts-used")),
+            );
+            app.foreground = Some(true);
+            remember("ts-second", open(app, SECOND_URL, true).map_or(-1, i64::from));
+        }
+        571 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Site(SiteCmd::Open(120)))),
+        572 => {
+            // The woken tab stays awake whatever the check finds.
+            app.sleep_after_override = None;
+            overlay_js(app, "document.querySelector('#si-perms input[name=\"si-k-4\"][value=\"1\"]').click()");
+        }
+        573 => {
+            let rest = app.win().tabs.get(tab("ts-used")).map(|t| t.rest);
+            check(
+                "allowing-notifications-wakes-the-sites-sleeping-tabs",
+                !suspended(app, "ts-used") && rest != Some(Rest::Asleep) && suspended(app, "ts-a"),
+                format!("{rest:?}; other site suspended {}", suspended(app, "ts-a")),
+            );
+            set_notifications(app, "ts-used", crate::site_info::DEFAULT, 3);
+            crate::overlay::close(app);
+            app.foreground = None;
+            // Two tabs for the finale, which closes them.
+            app.close_tab(tab("ts-second"), false);
+            close_settings(app);
+        }
+        _ => {}
+    }
+}
+
+fn close_zoom_save_step(app: &mut App, n: u32) {
+    use crate::downloads::SaveEvent;
+    use crate::settings::{SettingsCmd, Startup};
+    app.wins.select(WinId::FIRST);
+    let second = newest_window(app);
+    match n {
+        574 => {
+            // Taser counts as in front whoever uses the desktop: a focus loss
+            // would close the question.
+            app.foreground = Some(true);
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            let url = "https://example.org/?default-zoom".to_string();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+        }
+        575 => crate::settings::open(app, None),
+        576 => {
+            settings_eval(app, "new-settings-show-their-defaults", NEW_SETTINGS_JS, |r| {
+                check("new-settings-show-their-defaults", r == "zoom=100;closeask=true;ask=false", &r);
+            });
+            settings_js(app, FLIP_NEW_SETTINGS_JS);
+        }
+        577 => {
+            let s = &app.settings.value;
+            check(
+                "new-settings-reach-rust",
+                s.default_zoom.percent() == 150 && !s.confirm_close && s.ask_download,
+                format!("{} {} {}", s.default_zoom.percent(), s.confirm_close, s.ask_download),
+            );
+            settings_js(app, FLIP_NEW_SETTINGS_JS);
+        }
+        578 => {
+            close_settings(app);
+            if let Some(id) = app.win().tabs.active() {
+                remember("cz-first", i64::from(id));
+            }
+            if let Some(zoom) = crate::page_tools::DefaultZoom::from_percent(150) {
+                settings_cmd(app, SettingsCmd::Zoom(zoom));
+            }
+            check("default-zoom-applies-to-an-open-tab", zoomed(app, "cz-first", 150), app.win().tabs.to_json());
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            let url = "https://example.com/?fresh".to_string();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+        }
+        579 => {
+            if let Some(id) = app.win().tabs.active() {
+                remember("cz-fresh", i64::from(id));
+            }
+            check("default-zoom-reaches-a-new-tab", zoomed(app, "cz-fresh", 150), app.win().tabs.to_json());
+            let url = "https://example.org/?other".to_string();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+        }
+        580 => {
+            check("default-zoom-holds-across-sites", zoomed(app, "cz-fresh", 150), app.win().tabs.to_json());
+            ui_eval(app, "strip-shows-no-zoom-at-the-default", STRIP_ZOOM_JS, |r| {
+                check("strip-shows-no-zoom-at-the-default", r == "hidden", &r);
+            });
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Page(PageKey::ZoomIn)));
+        }
+        581 => {
+            ui_eval(app, "zoom-away-from-the-default-shows-in-the-strip", STRIP_ZOOM_JS, |r| {
+                check("zoom-away-from-the-default-shows-in-the-strip", r.contains("175"), &r);
+            });
+            press(app, u32::from(b'0'), CTRL);
+        }
+        582 => {
+            check("zoom-reset-goes-to-the-default", zoomed(app, "cz-fresh", 150), app.win().tabs.to_json());
+            crate::settings::open(app, None);
+            let zoom = settings_view(app).and_then(crate::native::zoom_factor);
+            check(
+                "settings-page-stays-at-100-percent",
+                zoom.is_some_and(|z| (z - 1.0).abs() < 0.001),
+                format!("{zoom:?}"),
+            );
+            close_settings(app);
+            app.activate(recall("cz-first") as TabId);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Page(PageKey::ZoomOut)));
+        }
+        583 => {
+            if let Some(zoom) = crate::page_tools::DefaultZoom::from_percent(100) {
+                settings_cmd(app, SettingsCmd::Zoom(zoom));
+            }
+            check(
+                "default-zoom-change-keeps-a-tabs-own-zoom",
+                zoomed(app, "cz-first", 125) && zoomed(app, "cz-fresh", 100),
+                app.win().tabs.to_json(),
+            );
+            // 67 % is the step two thirds, on a new tab too.
+            if let Some(zoom) = crate::page_tools::DefaultZoom::from_percent(67) {
+                settings_cmd(app, SettingsCmd::Zoom(zoom));
+                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+                let factor = app.win().tabs.active().map_or(0.0, |id| native_zoom(app, id));
+                check("default-zoom-67-is-the-exact-step", (factor - 2.0 / 3.0).abs() < 0.0005, factor);
+                settings_cmd(app, SettingsCmd::Zoom(crate::page_tools::DefaultZoom::default()));
+            }
+        }
+        // A tab left behind, asleep, takes a changed default too.
+        584 => {
+            let view = app.view(recall("cz-fresh") as TabId);
+            eval(view, "cz-pixel-ratio-before-sleeping", PIXEL_RATIO_JS, |r| {
+                remember("cz-ratio", r.parse().unwrap_or(-1));
+            });
+            crate::settings::open(app, None);
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        585 => {
+            app.sleep_after_override = None;
+            let zoom = crate::page_tools::DefaultZoom::from_percent(150);
+            if let (Some(zoom), Some(tab)) = (zoom, app.win().tabs.settings_tab()) {
+                app.handle(UserEvent::SettingsPage(tab, SettingsCmd::Zoom(zoom)));
+            }
+        }
+        586 => {
+            let id = recall("cz-fresh") as TabId;
+            let rest = app.win().tabs.get(id).map(|t| t.rest);
+            check(
+                "a-sleeping-tab-takes-the-new-default-zoom",
+                zoomed(app, "cz-fresh", 150) && !suspended(app, "cz-fresh") && rest != Some(Rest::Asleep),
+                format!("{rest:?}; suspended {}; zoom {}", suspended(app, "cz-fresh"), native_zoom(app, id)),
+            );
+            app.activate(id);
+        }
+        587 => {
+            let before = recall("cz-ratio");
+            let view = app.view(recall("cz-fresh") as TabId);
+            eval(view, "a-woken-tab-shows-the-new-default-zoom", PIXEL_RATIO_JS, move |r| {
+                let now: i64 = r.parse().unwrap_or(-1);
+                // 100 % before it slept, 150 % now.
+                check(
+                    "a-woken-tab-shows-the-new-default-zoom",
+                    before > 0 && (now * 2 - before * 3).abs() <= 6,
+                    format!("{before} then {now}"),
+                );
+            });
+        }
+        588 => {
+            settings_cmd(app, SettingsCmd::Zoom(crate::page_tools::DefaultZoom::default()));
+            close_extra_tabs(app);
+            press(app, vk::N, CTRL);
+        }
+        589 | 596 => {
+            app.handle(UserEvent::Ui(second, UiCommand::NewTab));
+            close_newest_window(app);
+        }
+        590 => {
+            // Taser is in front, so the window was not asked forward.
+            let state =
+                app.wins.len() == 2 && tab_count(app, second) == 2 && !app.quit && app.brought_forward.is_none();
+            eval(newest_overlay(app), "close-button-asks-before-several-tabs", CLOSE_ASK_JS, move |r| {
+                let t = crate::i18n::t;
+                check(
+                    "close-button-asks-before-several-tabs",
+                    state
+                        && field(&r, "title") == t("close-ask.window.title")
+                        && field(&r, "body") == crate::i18n::plural("close-ask.window.body", 2, &[])
+                        && field(&r, "never") == "false",
+                    &r,
+                );
+            });
+            newest_overlay_js(app, &key_js("Escape"));
+        }
+        591 => {
+            check(
+                "close-question-escape-keeps-the-window",
+                app.wins.len() == 2 && tab_count(app, second) == 2 && app.settings.value.confirm_close,
+                format!("{} windows, {} tabs", app.wins.len(), tab_count(app, second)),
+            );
+            // Closed while Taser is behind other programs (the taskbar).
+            app.foreground = Some(false);
+            close_newest_window(app);
+        }
+        592 => {
+            app.foreground = Some(true);
+            check(
+                "close-question-brings-its-window-forward",
+                app.brought_forward == Some(second),
+                format!("{:?}", app.brought_forward),
+            );
+            newest_overlay_js(
+                app,
+                "document.getElementById('ca-never').click(); document.getElementById('ca-no').click()",
+            );
+        }
+        593 => {
+            check(
+                "close-question-cancel-never-changes-nothing",
+                app.wins.len() == 2 && app.settings.value.confirm_close,
+                format!("{} windows, asks {}", app.wins.len(), app.settings.value.confirm_close),
+            );
+            close_newest_window(app);
+        }
+        594 => newest_overlay_js(
+            app,
+            "document.getElementById('ca-never').click(); document.getElementById('ca-yes').click()",
+        ),
+        595 => {
+            check(
+                "close-question-yes-closes-and-stops-asking",
+                app.wins.len() == 1 && !app.settings.value.confirm_close && !app.quit,
+                format!("{} windows, asks {}", app.wins.len(), app.settings.value.confirm_close),
+            );
+            press(app, vk::N, CTRL);
+        }
+        597 => {
+            check(
+                "no-question-once-turned-off",
+                app.wins.len() == 1 && overlay_closed(app),
+                format!("{} windows, mode {:?}", app.wins.len(), app.win().overlay.mode),
+            );
+            settings_cmd(app, SettingsCmd::ConfirmClose(true));
+            press(app, vk::N, CTRL);
+        }
+        598 => close_newest_window(app),
+        599 => {
+            check(
+                "one-tab-window-closes-without-a-question",
+                app.wins.len() == 1 && overlay_closed(app) && app.settings.value.confirm_close,
+                format!("{} windows, mode {:?}", app.wins.len(), app.win().overlay.mode),
+            );
+            // Quitting loses the tabs only if the next start opens none.
+            settings_cmd(app, SettingsCmd::Startup(Startup::Blank));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            press(app, vk::Q, CTRL_SHIFT);
+        }
+        600 => {
+            let state = !app.quit && app.win().tabs.len() == 2;
+            overlay_eval(app, "quit-asks-when-tabs-would-be-lost", CLOSE_ASK_JS, move |r| {
+                check(
+                    "quit-asks-when-tabs-would-be-lost",
+                    state && field(&r, "title") == crate::i18n::t("close-ask.quit.title"),
+                    &r,
+                );
+            });
+            overlay_click(app, "#ca-no");
+        }
+        601 => {
+            check("quit-cancelled-keeps-running", !app.quit && app.win().tabs.len() == 2, app.win().tabs.len());
+            settings_cmd(app, SettingsCmd::Startup(Startup::Last));
+            settings_cmd(app, SettingsCmd::AskDownload(true));
+            close_extra_tabs(app);
+            // Into an empty folder of the self-test's own.
+            let folder = save_folder();
+            let _ = std::fs::remove_dir_all(&folder);
+            let _ = std::fs::create_dir_all(&folder);
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            // A port of 0 (no server) fails the next step's check.
+            remember("cz-port", serve_attachment().map_or(0, i64::from));
+            navigate_to_attachment(app);
+            remember("cz-started", i64::from(app.downloads.started));
+            remember("cz-failed", i64::from(app.downloads.failed));
+            remember("cz-completed", i64::from(app.downloads.completed));
+        }
+        602 => {
+            let folder = save_folder();
+            let q = app.downloads.asks.open().cloned();
+            check(
+                "download-waits-for-the-save-question",
+                q.as_ref().is_some_and(|q| {
+                    q.dir == folder && q.name == "xb-test.txt" && app.win().tabs.active().map(u64::from) == Some(q.tab)
+                }) && i64::from(app.downloads.started) == recall("cz-started")
+                    && !folder.join("xb-test.txt").exists(),
+                format!("{q:?}; started {}", app.downloads.started),
+            );
+            // What `sleep::in_use` asks: the tab does not sleep meanwhile.
+            check(
+                "a-save-question-keeps-its-tab-awake",
+                q.as_ref().is_some_and(|q| crate::downloads::keeps_view(app, q.tab as TabId)),
+                format!("{q:?}"),
+            );
+            if let Some(q) = q {
+                app.handle(UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path: None }));
+            }
+        }
+        603 => {
+            let files = std::fs::read_dir(save_folder()).map_or(usize::MAX, |d| d.count());
+            let d = &app.downloads;
+            check(
+                "download-save-cancelled-saves-nothing",
+                files == 0
+                    && i64::from(d.started) == recall("cz-started")
+                    && i64::from(d.failed) == recall("cz-failed")
+                    && d.parked() == 0,
+                format!("{files} files; {d:?}"),
+            );
+            navigate_to_attachment(app);
+        }
+        604 => {
+            if let Some(id) = app.win().tabs.active() {
+                remember("cz-dl-tab", i64::from(id));
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            navigate_to_attachment(app);
+        }
+        605 => {
+            let tab = recall("cz-dl-tab") as TabId;
+            let q = app.downloads.asks.open().cloned();
+            check(
+                "download-questions-come-one-at-a-time",
+                q.as_ref().is_some_and(|q| q.tab == u64::from(tab)) && app.downloads.asks.waiting() == 1,
+                format!("{q:?}; {} waiting", app.downloads.asks.waiting()),
+            );
+            app.close_tab(tab, true);
+            check(
+                "download-question-survives-its-closed-tab",
+                app.downloads.parked() == 1 && app.downloads.asks.open() == q.as_ref(),
+                format!("{} parked; {:?}", app.downloads.parked(), app.downloads.asks.open()),
+            );
+            if let Some(q) = q {
+                let path = Some(save_folder().join("picked.txt"));
+                app.handle(UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path }));
+            }
+        }
+        606 => {
+            let file = save_folder().join("picked.txt");
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            check("download-saves-where-it-was-chosen", text == DOWNLOAD_BODY, &text);
+            let zone = std::fs::read_to_string(save_folder().join("picked.txt:Zone.Identifier")).unwrap_or_default();
+            check("chosen-download-carries-the-mark-of-the-web", zone.contains("ZoneId=3"), &zone);
+            let q = app.downloads.asks.open().cloned();
+            check(
+                "next-save-question-follows",
+                q.as_ref().is_some_and(|q| app.win().tabs.active().map(u64::from) == Some(q.tab)),
+                format!("{q:?}"),
+            );
+            if let Some(q) = q {
+                app.handle(UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path: None }));
+            }
+            settings_cmd(app, SettingsCmd::AskDownload(false));
+        }
+        607 => {
+            check("closed-tabs-view-is-let-go-after-saving", app.downloads.parked() == 0, app.downloads.parked());
+            // Two tabs for the finale, which closes them.
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
+fn navigate_to_attachment(app: &mut App) {
+    let url = format!("http://127.0.0.1:{}/xb-test.txt", recall("cz-port"));
+    app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(url)));
 }
 
 // ---- Picture in picture and screenshots (suite `pip-screenshot`) ----
@@ -16623,25 +17488,25 @@ fn pip_gate(n: u32) -> Option<Gate> {
     }
     Some(match n {
         // Its own start: one tab with a page, nothing asked, the window restored.
-        549 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
-        550 => Gate::app(|app| loaded(app, "http://127.0.0.1:")).and(videos()),
-        // The shortcut (step 550) put the playing video out.
-        551 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "a")),
-        552 | 560 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
-        // The menu item (step 552) took it back.
-        553 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "none")),
-        554 => Gate::app(|app| active_url(app).ends_with("/off") && idle(app)).and(videos()),
-        555 => message(|r| r == crate::i18n::t("pip.disabled")),
-        556 => Gate::app(|app| active_url(app).ends_with("/framed") && idle(app)),
-        557 => message(|r| r == crate::i18n::t("pip.framed")),
-        558 => Gate::app(|app| loaded(app, "https://example.net/")),
-        559 => message(|r| r == crate::i18n::t("pip.no-video")),
-        561 => message(|r| shots().first().is_some_and(|p| r == saved_text(p))),
-        562 => Gate::app(|_| shots().len() == 2 && shots().iter().all(|p| whole_png(p).is_some())),
-        563 => Gate::app(settings_shows),
-        564 => message(|r| r == crate::i18n::t("screenshot.not-a-page")),
+        608 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        609 => Gate::app(|app| loaded(app, "http://127.0.0.1:")).and(videos()),
+        // The shortcut (step 609) put the playing video out.
+        610 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "a")),
+        611 | 619 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        // The menu item (step 611) took it back.
+        612 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "none")),
+        613 => Gate::app(|app| active_url(app).ends_with("/off") && idle(app)).and(videos()),
+        614 => message(|r| r == crate::i18n::t("pip.disabled")),
+        615 => Gate::app(|app| active_url(app).ends_with("/framed") && idle(app)),
+        616 => message(|r| r == crate::i18n::t("pip.framed")),
+        617 => Gate::app(|app| loaded(app, "https://example.net/")),
+        618 => message(|r| r == crate::i18n::t("pip.no-video")),
+        620 => message(|r| shots().first().is_some_and(|p| r == saved_text(p))),
+        621 => Gate::app(|_| shots().len() == 2 && shots().iter().all(|p| whole_png(p).is_some())),
+        622 => Gate::app(settings_shows),
+        623 => message(|r| r == crate::i18n::t("screenshot.not-a-page")),
         // The line's time is over.
-        565 => Gate::app(|app| !app.win().fullscreen.notice_up() && answered()),
+        624 => Gate::app(|app| !app.win().fullscreen.notice_up() && answered()),
         _ => return None,
     })
 }
@@ -16649,7 +17514,7 @@ fn pip_gate(n: u32) -> Option<Gate> {
 fn pip_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     match n {
-        549 => {
+        608 => {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
@@ -16660,28 +17525,28 @@ fn pip_step(app: &mut App, n: u32) {
             remember("pip-port", i64::from(port));
             navigate(app, format!("http://127.0.0.1:{port}/"));
         }
-        550 => {
+        609 => {
             press(app, vk::Y, CTRL_SHIFT);
         }
-        551 => {
+        610 => {
             // `#a` is the smaller one but it plays; `#b` waits.
             page_eval(app, "pip-shortcut-puts-the-video-in-picture-in-picture", PIP_JS, |r| {
                 check("pip-shortcut-puts-the-video-in-picture-in-picture", r == "a", &r);
             });
             press(app, vk::F, ALT);
         }
-        552 => overlay_click(app, "[data-item=pip]"),
-        553 => {
+        611 => overlay_click(app, "[data-item=pip]"),
+        612 => {
             let quiet = !app.win().fullscreen.notice_up();
             page_eval(app, "pip-menu-item-takes-the-video-out", PIP_JS, move |r| {
                 check("pip-menu-item-takes-the-video-out", r == "none" && quiet, format!("{r}; quiet {quiet}"));
             });
             navigate(app, format!("http://127.0.0.1:{}/off", recall("pip-port")));
         }
-        554 | 556 | 558 => {
+        613 | 615 | 617 => {
             press(app, vk::Y, CTRL_SHIFT);
         }
-        555 => {
+        614 => {
             page_eval(app, "pip-leaves-a-video-that-asks-not-to-be-taken", PIP_JS, |r| {
                 check("pip-leaves-a-video-that-asks-not-to-be-taken", r == "none", &r);
             });
@@ -16695,16 +17560,16 @@ fn pip_step(app: &mut App, n: u32) {
             });
             navigate(app, format!("http://127.0.0.1:{}/framed", recall("pip-port")));
         }
-        557 => {
+        616 => {
             check("pip-says-the-video-is-in-a-frame-of-another-site", app.win().fullscreen.notice_up(), "no message");
             navigate(app, "https://example.net/".into());
         }
-        559 => {
+        618 => {
             check("pip-says-there-is-no-video", app.win().fullscreen.notice_up(), "no message");
             press(app, vk::F, ALT);
         }
-        560 => overlay_click(app, "[data-item=screenshot]"),
-        561 => {
+        619 => overlay_click(app, "[data-item=screenshot]"),
+        620 => {
             let found = shots();
             let first = found.first().and_then(|p| Some((p.clone(), whole_png(p)?)));
             let named = found.first().and_then(|p| p.file_name()).is_some_and(|n| {
@@ -16727,7 +17592,7 @@ fn pip_step(app: &mut App, n: u32) {
             *FIRST_SHOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = first;
             press(app, vk::S, CTRL_SHIFT);
         }
-        562 => {
+        621 => {
             let first = FIRST_SHOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
             let kept = first.is_some_and(|(path, png)| whole_png(&path) == Some(png));
             check(
@@ -16737,10 +17602,10 @@ fn pip_step(app: &mut App, n: u32) {
             );
             navigate(app, "taser://settings".into());
         }
-        563 => {
+        622 => {
             press(app, vk::S, CTRL_SHIFT);
         }
-        564 => {
+        623 => {
             check(
                 "screenshot-of-a-page-of-tasers-own-is-refused",
                 settings_shows(app) && app.win().fullscreen.notice_up() && shots().len() == 2,
@@ -16748,7 +17613,7 @@ fn pip_step(app: &mut App, n: u32) {
             );
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
         }
-        565 => {
+        624 => {
             let (_, _, _, h) = bounds_of(app, &app.win().ui);
             ui_eval(app, "message-line-goes-away-after-its-time", MESSAGE_JS, move |r| {
                 check(
@@ -16822,6 +17687,8 @@ mod tests {
                 "language",
                 "address-bar",
                 "settings-tab",
+                "tab-sleep",
+                "close-zoom-save",
                 "pip-screenshot"
             ]
         );
@@ -16892,7 +17759,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("pip-screenshot,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(549..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(608..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

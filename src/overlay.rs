@@ -41,6 +41,7 @@ const PANEL_H: f64 = 560.0;
 /// The launch question's size.
 const LAUNCH_W: f64 = 440.0;
 const LAUNCH_H: f64 = 230.0;
+const CLOSE_ASK_H: f64 = 190.0;
 /// How far the launch question may be moved from the middle (sideways, each
 /// way) and down from under the strip, where the window has the room.
 const LAUNCH_SHIFT_X: f64 = 120.0;
@@ -161,6 +162,8 @@ pub enum Mode {
     Menu,
     /// The question before another application is started (see `policy`).
     Launch,
+    /// The question before tabs are lost (see `close_ask`).
+    CloseAsk,
     /// The Web Store install or removal question (see `webstore`).
     Store,
     /// The extensions page (see `ext_ui`).
@@ -188,6 +191,7 @@ impl Mode {
                 | Mode::Bookmarks
                 | Mode::Menu
                 | Mode::Launch
+                | Mode::CloseAsk
                 | Mode::Store
                 | Mode::Extensions
                 | Mode::ExtActions
@@ -458,6 +462,10 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         // The same for the Web Store question.
         crate::webstore::on_question_closed(app);
     }
+    if was == Mode::CloseAsk && mode != Mode::CloseAsk {
+        // And for the close question.
+        crate::close_ask::on_question_closed(app);
+    }
     if !app.win().overlay.ready {
         // The page is (re)loading: whatever focus was handed over went with
         // the old page, so the new one takes the keyboard once it is ready.
@@ -558,6 +566,11 @@ fn launch_spot() -> (f64, f64) {
 /// Shows the launch question drawn by `js` (an `xbo.launch(..)` call) and
 /// gives it the keyboard. Whatever closes the overlay answers it "no".
 pub fn show_launch(app: &mut App, js: String) {
+    // A page's question does not replace the user's own close question; it
+    // is answered "no" instead (`policy::sync_question`).
+    if app.win().overlay.mode == Mode::CloseAsk {
+        return;
+    }
     if app.win().overlay.mode != Mode::Launch {
         close(app);
     }
@@ -568,6 +581,21 @@ pub fn show_launch(app: &mut App, js: String) {
     // again and again cannot know that "Open" will be there.
     let bounds = launch_rect(win_size(app), launch_spot());
     show(app, Mode::Launch, js, bounds);
+}
+
+/// Shows the close question drawn by `js` (an `xbo.closeAsk(..)` call) in the
+/// middle and gives it the keyboard, wherever the keyboard was. Whatever
+/// closes the overlay answers it "no".
+pub fn show_close_ask(app: &mut App, js: String) {
+    if app.win().fullscreen.on() {
+        crate::page_tools::leave_fullscreen(app);
+    }
+    let bounds = question_rect(win_size(app), (0.5, 0.0), LAUNCH_W, CLOSE_ASK_H);
+    show(app, Mode::CloseAsk, js, bounds);
+    let o = &app.win().overlay;
+    if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
+        let _ = view.focus();
+    }
 }
 
 /// A place for the Web Store question, as `launch_spot`; a job keeps one for
@@ -666,6 +694,9 @@ fn reset(app: &mut App, hide: bool) {
     }
     if was == Mode::Store {
         crate::webstore::on_question_closed(app);
+    }
+    if was == Mode::CloseAsk {
+        crate::close_ask::on_question_closed(app);
     }
     let o = &mut app.win_mut().overlay;
     if let Some(view) = &o.view {
@@ -988,7 +1019,8 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         }
         OverlayCmd::Close => {
             // (The launch question answers its own blur: "launch-cancel",
-            // after a moment to see whether the keyboard comes back.)
+            // after a moment to see whether the keyboard comes back. The
+            // close question stays up.)
             // While the self-test has Taser count as in front
             // (`App::foreground`), a blur that only comes from the window
             // really being behind another program is no focus move.
@@ -998,7 +1030,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             let pretend = false;
             if !pretend
                 && app.win().overlay.mode.owns_keyboard()
-                && !matches!(app.win().overlay.mode, Mode::Launch | Mode::Store)
+                && !matches!(app.win().overlay.mode, Mode::Launch | Mode::CloseAsk | Mode::Store)
             {
                 crate::bookmarks::closing_on_blur(app);
                 close(app);
@@ -1081,6 +1113,7 @@ pub fn refresh(app: &mut App) {
         | Mode::Bookmarks
         | Mode::Menu
         | Mode::Launch
+        | Mode::CloseAsk
         | Mode::Store
         | Mode::Extensions
         | Mode::ExtActions
@@ -1130,6 +1163,7 @@ mod tests {
             Mode::Bookmarks,
             Mode::Menu,
             Mode::Launch,
+            Mode::CloseAsk,
             Mode::Store,
             Mode::Extensions,
             Mode::ExtActions,

@@ -194,6 +194,20 @@
   </div>
 </section>
 
+<!-- The question before tabs are lost (close_ask.rs): closing a window with
+     several tabs, or quitting. Cancel has the keyboard. -->
+<section id="close-ask" role="alertdialog" aria-labelledby="ca-title" aria-describedby="ca-body ca-private"
+  class="flex h-full flex-col gap-2 p-4" hidden>
+  <h1 id="ca-title" class="panel-title"></h1>
+  <p id="ca-body" class="leading-snug"></p>
+  <p id="ca-private" class="leading-snug empty:hidden"></p>
+  <label class="flex items-center gap-2"><input id="ca-never" type="checkbox" class="size-4 accent-accent">{{close-ask.never}}</label>
+  <div class="mt-auto flex items-center justify-end gap-2">
+    <button id="ca-yes" type="button" class="btn btn-secondary"></button>
+    <button id="ca-no" type="button" class="btn btn-primary">{{common.cancel}}</button>
+  </div>
+</section>
+
 <!-- The Web Store question (webstore.rs, extask.js): add or remove an
      extension. Its name and permissions come from the package: written as
      text, the list scrolls inside its box. -->

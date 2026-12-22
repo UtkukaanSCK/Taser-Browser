@@ -163,7 +163,8 @@ fn active_zoom(app: &App) -> u16 {
 /// other item, or the overlay would stay up empty.
 fn hands_over(item: Item, update_offered: bool) -> bool {
     match item {
-        Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads => true,
+        // (Exit may ask before it quits, in the overlay.)
+        Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
         Item::Update => update_offered,
         Item::NewTab
         | Item::NewWindow
@@ -176,8 +177,7 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         | Item::ZoomReset
         | Item::Print
         | Item::PictureInPicture
-        | Item::Screenshot
-        | Item::Exit => false,
+        | Item::Screenshot => false,
     }
 }
 
@@ -279,7 +279,7 @@ mod tests {
         assert!(hands_over(Item::Update, true));
         assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
-        for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads] {
+        for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads, Item::Exit] {
             assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
         }
         for item in [
@@ -292,7 +292,6 @@ mod tests {
             Item::Print,
             Item::PictureInPicture,
             Item::Screenshot,
-            Item::Exit,
         ] {
             assert!(!hands_over(item, true), "{item:?}");
         }
