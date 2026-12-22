@@ -329,6 +329,8 @@
       // So is being pinned: a pinned tab shows its icon only.
       const name = [text, pinNote(t), soundNote(t)].filter(Boolean).join(" ");
       n.el.toggleAttribute("data-pinned", !!t.pinned);
+      // A page of Taser's own (settings) wears its gear, not a site icon.
+      n.el.toggleAttribute("data-settings", t.kind === "settings");
       if (t.pinned) n.el.setAttribute("aria-roledescription", xbT("strip.tab-role-pinned"));
       else n.el.removeAttribute("aria-roledescription");
       n.el.title = name;

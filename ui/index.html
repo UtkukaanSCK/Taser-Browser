@@ -92,9 +92,10 @@
            class="group/sec -ml-1.5 mr-1.5 flex h-6 max-w-[60%] shrink-0 items-center gap-1 text-[12px] text-muted">
         <button id="site-info" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="{{strip.site-info}}"
                 aria-describedby="security-status"
-                class="flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-hover">
+                class="flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 hover:bg-hover hover:text-ink disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-hover">
           <svg aria-hidden="true" class="hidden size-3.5 shrink-0 group-data-[state=secure]/sec:block" viewBox="0 0 16 16"><path d="M4.5 7.5h7V13h-7zM6 7.5v-2a2 2 0 0 1 4 0v2"/></svg>
-          <svg aria-hidden="true" class="size-3.5 shrink-0 group-data-[state=cert]/sec:text-danger group-data-[state=crashed]/sec:text-danger group-data-[state=secure]/sec:hidden" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2zM8 6.5v3M8 11.25v.01"/></svg>
+          <svg aria-hidden="true" class="hidden size-3.5 shrink-0 group-data-[state=taser]/sec:block" viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zM2.5 6.5h11"/></svg>
+          <svg aria-hidden="true" class="size-3.5 shrink-0 group-data-[state=cert]/sec:text-danger group-data-[state=crashed]/sec:text-danger group-data-[state=secure]/sec:hidden group-data-[state=taser]/sec:hidden" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2zM8 6.5v3M8 11.25v.01"/></svg>
           <span id="security-text" aria-hidden="true" class="min-w-0 truncate text-ink empty:hidden"></span>
         </button>
         <button id="security-reload" type="button" hidden title="{{strip.reload-page.tip}}"
@@ -186,6 +187,7 @@
         <span class="dot size-1.5 rounded-full bg-accent"></span>
         <img class="icon size-4" alt="" draggable="false">
         <svg class="glyph size-3.5" viewBox="0 0 16 16"><path d="M4.5 2.5H9l2.5 2.5v8.5h-7zM9 2.5V5h2.5"/></svg>
+        <svg class="gear size-3.5" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"/></svg>
       </span>
       <span class="title min-w-0 flex-1 truncate leading-normal"></span>
       <button class="audio size-5 shrink-0 items-center justify-center rounded-md hover:bg-hover hover:text-ink" tabindex="-1" aria-hidden="true" title="{{strip.tab-mute}}" aria-label="{{strip.tab-mute}}">

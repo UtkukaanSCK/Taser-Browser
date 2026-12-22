@@ -1,17 +1,18 @@
 "use strict";
-// The settings page in the overlay webview. Rust sends the current values
-// (xbs.show) and applies every change it is told of (st-* commands); this page
-// only draws them. "Clear browsing data" is the history list's own command.
+// The settings page, shown in a tab of its own (settings.html, src/settings.rs).
+// Rust sends the current values and the section shown (xbs.show) and applies
+// every change it is told of (st-* commands); this page only draws them. It
+// keeps no state of its own but what is being typed: the search text, a box's
+// text and the open "clear browsing data" question.
 (() => {
   const $ = (id) => document.getElementById(id);
   const send = (msg) => window.ipc.postMessage(msg);
 
-  const page = $("settings");
-  const engines = [...page.querySelectorAll('input[name="s-engine"]')];
-  const startups = [...page.querySelectorAll('input[name="s-startup"]')];
-  const trackings = [...page.querySelectorAll('input[name="s-tracking"]')];
-  const appearances = [...page.querySelectorAll('input[name="s-appearance"]')];
-  const languages = [...page.querySelectorAll('input[name="s-language"]')];
+  const engines = [...document.querySelectorAll('input[name="s-engine"]')];
+  const startups = [...document.querySelectorAll('input[name="s-startup"]')];
+  const trackings = [...document.querySelectorAll('input[name="s-tracking"]')];
+  const appearances = [...document.querySelectorAll('input[name="s-appearance"]')];
+  const languages = [...document.querySelectorAll('input[name="s-language"]')];
   const autofill = $("s-autofill");
   const versionRow = $("s-version-row");
   const version = $("s-version");
@@ -32,6 +33,32 @@
   const actions = $("s-actions");
   const confirmRow = $("s-confirm");
 
+  const search = $("s-search");
+  const found = $("s-found");
+  const none = $("s-none");
+  const navItems = [...document.querySelectorAll("[data-nav]")];
+  const sections = [...document.querySelectorAll("[data-section]")];
+  // The search ignores case and accents by comparing with a collator, never by
+  // changing the case of a text (Turkish has a dotted and a dotless i).
+  const collator = (() => {
+    try {
+      return new Intl.Collator(document.documentElement.lang || undefined, { sensitivity: "base" });
+    } catch {
+      return new Intl.Collator(undefined, { sensitivity: "base" });
+    }
+  })();
+  const has = (text, word) => {
+    for (let i = 0; i + word.length <= text.length; i++) if (collator.compare(text.slice(i, i + word.length), word) === 0) return true;
+    return false;
+  };
+  // Each unit's text, read once (the text of a unit does not change: values
+  // are not part of it).
+  const units = [...document.querySelectorAll("[data-setting]")].map((el) => ({
+    el,
+    section: el.closest("[data-section]"),
+    text: el.textContent.replace(/\s+/g, " "),
+  }));
+
   const MESSAGES = {
     "folder-ok": xbT("settings.msg.folder-ok"),
     "folder-reset": xbT("settings.msg.folder-reset"),
@@ -45,17 +72,49 @@
   };
 
   const str = (v) => (typeof v === "string" ? v : "");
-  const visible = () => !page.hidden;
+  let section = "";
 
   function hideConfirm() {
     confirmRow.hidden = true;
     actions.hidden = false;
   }
 
+  /** What the search shows: the units whose text holds every word typed, in
+   *  every section; with nothing typed, the units of the section chosen. */
+  function filter() {
+    const words = search.value.split(/\s+/).filter(Boolean);
+    const searching = words.length > 0;
+    let count = 0;
+    const shown = new Set();
+    for (const u of units) {
+      const hit = searching ? words.every((w) => has(u.text, w)) : u.section.dataset.section === section;
+      u.el.hidden = !hit;
+      if (hit) {
+        count += 1;
+        shown.add(u.section);
+      }
+    }
+    for (const s of sections) s.hidden = !shown.has(s);
+    none.hidden = !searching || count > 0;
+    // Told once per change of the text, not on every redraw.
+    const said = searching ? xbT.plural("settings.found", count) : "";
+    if (found.textContent !== said) found.textContent = said;
+  }
+
+  function markSection() {
+    for (const b of navItems) {
+      if (b.dataset.nav === section) b.setAttribute("aria-current", "true");
+      else b.removeAttribute("aria-current");
+    }
+    filter();
+  }
+
   /** `keep`: an update of the open page (do not move focus or reset the status). */
   function show(data, keep) {
     const d = data && typeof data === "object" ? data : {};
-    page.hidden = false;
+    const was = section;
+    // Only a section of the page is one (Rust sends nothing else).
+    section = navItems.some((b) => b.dataset.nav === d.section) ? d.section : navItems[0].dataset.nav;
     for (const r of engines) r.checked = r.value === d.engine;
     for (const r of startups) r.checked = r.value === d.startup;
     for (const r of trackings) r.checked = r.value === d.tracking;
@@ -79,20 +138,46 @@
     if (!keep || (code.startsWith("home") && code !== "home-bad") || document.activeElement !== home) home.value = str(d.home);
     const def = str(d.default_folder);
     hint.textContent = d.folder ? "" : def ? xbT("settings.folder.default-is", { folder: def }) : "";
+    markSection();
+    // A section picked while the page is up (its sidebar, or an address that
+    // names one): focus moves to its heading, which a screen reader reads out.
+    if (keep && was !== "" && was !== section && search.value === "") {
+      const heading = document.getElementById("sec-" + section);
+      if (heading) heading.focus();
+    }
     if (!keep) {
       hideConfirm();
       status.textContent = "";
       // After a language change the page comes back where it was picked.
       const first = code === "language-ok" ? languages.find((r) => r.checked) : null;
-      (first || engines.find((r) => r.checked) || engines[0]).focus();
+      (first || navItems.find((b) => b.dataset.nav === section)).focus();
     }
     if (code) status.textContent = MESSAGES[code] || "";
   }
 
-  function hide() {
-    page.hidden = true;
-    hideConfirm();
+  /** "Clear browsing data" has finished (`ok`: all of it). */
+  function cleared(ok) {
+    status.textContent = ok === true ? xbT("browsing-data.cleared") : xbT("browsing-data.cleared-partly");
   }
+
+  for (const b of navItems) {
+    b.addEventListener("click", () => {
+      // Picking a section ends the search, which showed all of them.
+      if (search.value !== "") {
+        search.value = "";
+        filter();
+      }
+      send("st-section:" + b.dataset.nav);
+    });
+  }
+  search.addEventListener("input", filter);
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && search.value !== "") {
+      e.preventDefault();
+      search.value = "";
+      filter();
+    }
+  });
 
   for (const r of engines) r.addEventListener("change", () => r.checked && send("st-engine:" + r.value));
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
@@ -130,37 +215,23 @@
   $("s-yes").addEventListener("click", () => {
     hideConfirm();
     status.textContent = xbT("browsing-data.clearing");
-    send("ov-clear-data");
+    send("st-clear");
     $("s-clear").focus();
   });
   $("s-no").addEventListener("click", () => {
     hideConfirm();
     $("s-clear").focus();
   });
-
-  // Esc first backs out of the question; only then it closes the page (the
-  // overlay's own handler, which hears it after this one).
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key === "Escape" && visible() && !confirmRow.hidden) {
-        e.stopImmediatePropagation();
-        e.preventDefault();
-        hideConfirm();
-        $("s-clear").focus();
-      }
-    },
-    true,
-  );
-
-  document.addEventListener("xb-cleared", (e) => {
-    if (!visible()) return;
-    status.textContent = e.detail ? xbT("browsing-data.cleared") : xbT("browsing-data.cleared-partly");
+  // Esc backs out of the question.
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !confirmRow.hidden) {
+      e.preventDefault();
+      hideConfirm();
+      $("s-clear").focus();
+    }
   });
-  window.addEventListener("blur", () => {
-    if (visible()) send("ov-close");
-  });
-  document.addEventListener("xb-clear", hide);
 
-  window.xbs = Object.freeze({ show });
+  window.xbs = Object.freeze({ show, cleared });
+  // Ready once the page's script has run: Rust then sends what to draw.
+  send("st-ready");
 })();

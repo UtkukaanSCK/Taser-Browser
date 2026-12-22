@@ -178,8 +178,10 @@ fn clear_profile(app: &mut App, what: crate::native::ClearKinds, wait: Duration)
 }
 
 /// A hidden content webview with nothing loaded, for when there is no tab.
-fn scratch_view(app: &mut App) -> Option<wry::WebView> {
-    let builder = wry::WebViewBuilder::new_with_web_context(&mut app.context).with_visible(false);
+pub fn scratch_view(app: &mut App) -> Option<wry::WebView> {
+    // Not focused: wry moves the keyboard to a new webview by default, and
+    // the settings page that asked for a clear must keep it.
+    let builder = wry::WebViewBuilder::new_with_web_context(&mut app.context).with_visible(false).with_focused(false);
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;

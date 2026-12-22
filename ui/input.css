@@ -4,6 +4,7 @@
 @source "./js/strip.js";
 @source "./js/suggest.js";
 @source "./overlay.html";
+@source "./settings.html";
 @source "./js/overlay.js";
 @source "./js/bookmarks.js";
 @source "./js/menu.js";
@@ -333,10 +334,19 @@
       outline: 2px solid Highlight;
       outline-offset: 1px;
     }
+    .nav-item[aria-current="true"] {
+      text-decoration: underline;
+    }
+  }
+
+  /* The settings page's list of sections (settings.html): the one shown is
+     told by its weight and a bar at its start as well as the tint. */
+  .nav-item {
+    @apply flex h-9 w-full items-center rounded-md px-3 text-left whitespace-nowrap hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-[current=true]:bg-hover aria-[current=true]:font-semibold aria-[current=true]:shadow-[inset_3px_0_0_var(--color-accent)];
   }
 
   /* Settings: titled groups, each a recessed rounded box of rows split by
-     lines (settings in overlay.html). */
+     lines (settings.html). */
   .set-title {
     @apply block px-1 pb-2 font-semibold;
   }
@@ -460,6 +470,15 @@
   .tab[data-muted] .silent {
     display: block;
   }
+  /* A page of Taser's own wears its gear instead of the page glyph. */
+  .tab .gear {
+    display: none;
+  }
+  .tab[data-settings] .gear {
+    display: block;
+    color: var(--color-muted);
+  }
+  .tab[data-settings] .glyph,
   .tab[data-icon] .glyph,
   .tab[data-loading] .glyph,
   .tab[data-loading] .icon,

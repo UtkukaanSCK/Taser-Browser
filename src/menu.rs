@@ -156,12 +156,13 @@ fn active_zoom(app: &App) -> u16 {
 /// other item, or the overlay would stay up empty.
 fn hands_over(item: Item, update_offered: bool) -> bool {
     match item {
-        Item::History | Item::Bookmarks | Item::Settings | Item::Extensions | Item::Downloads => true,
+        Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads => true,
         Item::Update => update_offered,
         Item::NewTab
         | Item::NewWindow
         | Item::PrivateWindow
         | Item::PinTab
+        | Item::Settings
         | Item::Find
         | Item::ZoomOut
         | Item::ZoomIn
@@ -205,21 +206,21 @@ pub fn pick(app: &mut App, item: Item) {
         }
         Item::Find => {
             // The find bar is the page's: it needs the keyboard there.
-            if let Some(v) = app.active_view() {
+            if let Some(v) = app.active_page_view() {
                 let _ = wry::WebView::focus(v);
                 native::find(v);
             }
         }
         Item::Print => {
             app.focus_after_switch();
-            if let Some(v) = app.active_view() {
+            if let Some(v) = app.active_page_view() {
                 native::print(v);
             }
         }
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
         Item::Downloads => crate::downloads::open(app),
-        Item::Settings => crate::settings::open(app),
+        Item::Settings => crate::settings::open(app, None),
         Item::Extensions => crate::ext_ui::open(app),
         Item::Exit => app.on_shortcut(Shortcut::Quit),
         Item::ZoomOut | Item::ZoomIn | Item::ZoomReset => {}
@@ -261,12 +262,19 @@ mod tests {
         assert!(hands_over(Item::Update, true));
         assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
-        for item in [Item::History, Item::Bookmarks, Item::Settings, Item::Extensions, Item::Downloads] {
+        for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads] {
             assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
         }
-        for item in
-            [Item::NewTab, Item::NewWindow, Item::PrivateWindow, Item::PinTab, Item::Find, Item::Print, Item::Exit]
-        {
+        for item in [
+            Item::NewTab,
+            Item::NewWindow,
+            Item::PrivateWindow,
+            Item::PinTab,
+            Item::Settings,
+            Item::Find,
+            Item::Print,
+            Item::Exit,
+        ] {
             assert!(!hands_over(item, true), "{item:?}");
         }
     }

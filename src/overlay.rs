@@ -159,8 +159,6 @@ pub enum Mode {
     Bookmarks,
     /// The main menu (see `menu`).
     Menu,
-    /// The settings page (see `settings`).
-    Settings,
     /// The question before another application is started (see `policy`).
     Launch,
     /// The Web Store install or removal question (see `webstore`).
@@ -189,7 +187,6 @@ impl Mode {
             Mode::History
                 | Mode::Bookmarks
                 | Mode::Menu
-                | Mode::Settings
                 | Mode::Launch
                 | Mode::Store
                 | Mode::Extensions
@@ -823,7 +820,7 @@ fn search_address(text: &str) -> Option<String> {
     }
     match crate::url::resolve_input(text) {
         crate::url::Resolved::Url(_) => Some(crate::url::search_url(text.trim())),
-        crate::url::Resolved::Empty | crate::url::Resolved::Blocked => None,
+        crate::url::Resolved::Empty | crate::url::Resolved::Blocked | crate::url::Resolved::Settings(_) => None,
     }
 }
 
@@ -1037,20 +1034,19 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         // It clears the normal profile: not from a private window, whose page
         // has no button for it (a command that comes anyway is not obeyed).
         OverlayCmd::ClearData if app.win().private => {}
-        OverlayCmd::ClearData => match app.win().overlay.mode {
-            Mode::History => {
+        OverlayCmd::ClearData => {
+            if app.win().overlay.mode == Mode::History {
                 clear_data(app);
                 render_history(app, true);
             }
-            // The settings page asks for it too; it words the outcome itself.
-            Mode::Settings => clear_data(app),
-            _ => {}
-        },
+        }
         OverlayCmd::DataCleared(ok) => {
             #[cfg(feature = "selftest")]
             {
                 app.win_mut().overlay.cleared = Some(ok);
             }
+            // The settings tab that asked words the outcome itself.
+            crate::settings::on_cleared(app, ok);
             if let Some(view) = &app.win().overlay.view {
                 let _ = view.evaluate_script(&format!("xbo.cleared({ok})"));
             }
@@ -1074,7 +1070,6 @@ pub fn refresh(app: &mut App) {
         | Mode::Hidden
         | Mode::Bookmarks
         | Mode::Menu
-        | Mode::Settings
         | Mode::Launch
         | Mode::Store
         | Mode::Extensions
@@ -1098,8 +1093,14 @@ pub fn clear_data(app: &mut App) {
     let done = move |ok| {
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
     };
-    // The pages' profile, not the UI's own (`ui::UI_PROFILE`).
-    match app.content_view() {
+    // The pages' profile, not the UI's own (`ui::UI_PROFILE`). With no web
+    // page open anywhere (only a settings tab, which is in the UI's), a hidden
+    // blank one is made for it and kept until the answer comes
+    // (`settings::on_cleared`).
+    if app.content_view().is_none() {
+        app.settings.scratch = crate::exit_clear::scratch_view(app);
+    }
+    match app.content_view().or(app.settings.scratch.as_ref()) {
         Some(v) => native::clear_browsing_data(v, done),
         None => done(false),
     }
@@ -1118,7 +1119,6 @@ mod tests {
             Mode::History,
             Mode::Bookmarks,
             Mode::Menu,
-            Mode::Settings,
             Mode::Launch,
             Mode::Store,
             Mode::Extensions,
@@ -1313,8 +1313,8 @@ mod tests {
     }
 
     /// A page says it is ready only once all its deferred scripts have run:
-    /// what was waiting for it (a settings page opened on a new overlay, as
-    /// after a language change) is drawn with functions the later scripts
+    /// what was waiting for it (a page opened on a new overlay, as
+    /// after a failed load) is drawn with functions the later scripts
     /// define, and a call before they exist draws nothing (issue #106).
     #[test]
     fn the_pages_say_ready_after_all_their_scripts() {

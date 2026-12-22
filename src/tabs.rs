@@ -1,6 +1,7 @@
 //! Tab list state. Rust is the only owner; the UI just renders `to_json()`.
 
 use crate::history::{self, Candidate, SuggestSource};
+use crate::settings::Section;
 use crate::url::display_url;
 
 /// Most open tabs the address bar offers to switch to.
@@ -32,6 +33,17 @@ impl TabIds {
         self.next += 1;
         id
     }
+}
+
+/// What a tab shows: a web page in a content webview, or a page of Taser's own
+/// (made by the app, in the UI profile; never a content tab). The kind is
+/// fixed by the address the tab is made with and only `Tabs::make_web`
+/// changes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TabKind {
+    Web,
+    /// The settings page (`taser://settings`), at a section.
+    Settings(Section),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,11 +85,26 @@ pub struct Tab {
     /// user until unpinned. Only `Tabs` sets it, so pinned tabs always come
     /// first (see `set_pinned`).
     pinned: bool,
+    kind: TabKind,
 }
 
 impl Tab {
     pub fn pinned(&self) -> bool {
         self.pinned
+    }
+
+    /// The tab shows a web page, not a page of Taser's own: only then does
+    /// it have a content webview, history, zoom and a site behind it.
+    pub fn is_web(&self) -> bool {
+        self.kind == TabKind::Web
+    }
+
+    /// The section of the settings page the tab is at; None for any other tab.
+    pub fn settings_section(&self) -> Option<Section> {
+        match self.kind {
+            TabKind::Settings(section) => Some(section),
+            TabKind::Web => None,
+        }
     }
 }
 
@@ -135,6 +162,43 @@ impl Tabs {
         self.tabs.iter_mut().find(|t| t.id == id)
     }
 
+    /// The tab showing the settings page, if there is one.
+    pub fn settings_tab(&self) -> Option<TabId> {
+        self.settings_tabs().next()
+    }
+
+    /// Every tab showing the settings page, in strip order.
+    pub fn settings_tabs(&self) -> impl Iterator<Item = TabId> + '_ {
+        self.tabs.iter().filter(|t| t.settings_section().is_some()).map(|t| t.id)
+    }
+
+    /// Moves settings tab `id` to `section`. False for a tab that is not one.
+    pub fn set_section(&mut self, id: TabId, section: Section) -> bool {
+        let Some(t) = self.get_mut(id).filter(|t| t.settings_section().is_some()) else { return false };
+        t.kind = TabKind::Settings(section);
+        true
+    }
+
+    /// Settings tab `id` becomes the web page at `url` (typed in its address
+    /// bar): no page of Taser's own any more. The caller drops its webview.
+    /// False for a tab that is not a settings tab.
+    pub fn make_web(&mut self, id: TabId, url: &str) -> bool {
+        let Some(t) = self.get_mut(id).filter(|t| !t.is_web()) else { return false };
+        t.kind = TabKind::Web;
+        t.url = url.to_string();
+        t.title.clear();
+        t.favicon = None;
+        t.icon_dirty = true;
+        true
+    }
+
+    /// Gives every settings tab `title` (the language changed).
+    pub fn retitle_settings(&mut self, title: &str) {
+        for t in self.tabs.iter_mut().filter(|t| t.settings_section().is_some()) {
+            t.title = title.to_string();
+        }
+    }
+
     /// Every tab, in strip order.
     pub fn ids(&self) -> impl Iterator<Item = TabId> + '_ {
         self.tabs.iter().map(|t| t.id)
@@ -175,6 +239,7 @@ impl Tabs {
             new_tab_page: false,
             blank_tint: false,
             pinned: false,
+            kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
         };
         let at = match placement {
             Placement::End => self.tabs.len(),
@@ -388,6 +453,9 @@ impl Tabs {
             s.push_str(&t.zoom.to_string());
             s.push_str(",\"pinned\":");
             s.push_str(bool_str(t.pinned));
+            if t.settings_section().is_some() {
+                s.push_str(",\"kind\":\"settings\"");
+            }
             if icons && t.icon_dirty {
                 s.push_str(",\"icon\":");
                 match &t.favicon {
@@ -943,5 +1011,48 @@ mod tests {
         // Closing a pinned tab (the app's own closes) keeps the order.
         assert!(t.close(a));
         assert_eq!((order(&t), t.pinned_count()), (vec![b, p1, p2, x], 1));
+    }
+
+    #[test]
+    fn the_settings_address_makes_a_settings_tab() {
+        let mut t = Tabs::new();
+        let web = t.add("https://example.com/", Placement::End);
+        assert!(t.get(web).is_some_and(Tab::is_web), "a page is a web tab");
+        assert_eq!(t.settings_tab(), None);
+        let s = t.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(!t.get(s).unwrap().is_web());
+        assert_eq!(t.get(s).unwrap().settings_section(), Some(Section::default()));
+        assert_eq!(t.get(web).unwrap().settings_section(), None);
+        assert_eq!(t.settings_tab(), Some(s));
+        // The address alone decides: a look-alike is a web tab.
+        for url in ["taser://settings/privacy", "TASER://SETTINGS", "xb://ui/settings.html", "about:blank"] {
+            let id = t.add(url, Placement::End);
+            assert!(t.get(id).unwrap().is_web(), "{url}");
+        }
+        assert_eq!(t.settings_tabs().collect::<Vec<_>>(), vec![s]);
+        assert!(t.to_json().contains(&format!(r#""id":{s},"url":"taser://settings""#)));
+        assert_eq!(t.to_json().matches(r#""kind":"settings""#).count(), 1, "only the settings tab says so");
+    }
+
+    #[test]
+    fn a_settings_tab_keeps_its_section_and_can_become_a_page() {
+        let mut t = Tabs::new();
+        let web = t.add("https://example.com/", Placement::End);
+        let s = t.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(t.set_section(s, Section::Privacy));
+        assert_eq!(t.get(s).unwrap().settings_section(), Some(Section::Privacy));
+        assert!(!t.set_section(web, Section::Privacy), "a page has no section");
+        assert!(!t.set_section(999, Section::Privacy));
+        assert_eq!(t.get(web).unwrap().settings_section(), None);
+        t.retitle_settings("Ayarlar");
+        assert_eq!(t.get(s).unwrap().title, "Ayarlar");
+        assert_eq!(t.get(web).unwrap().title, "", "a page keeps its title");
+        // Typing an address in the tab turns it into that page.
+        assert!(!t.make_web(web, "https://a.example/"), "a page is not made a page again");
+        assert!(t.make_web(s, "https://a.example/"));
+        let tab = t.get(s).unwrap();
+        assert!(tab.is_web() && tab.url == "https://a.example/" && tab.title.is_empty());
+        assert_eq!(t.settings_tab(), None);
+        assert!(!t.to_json().contains("settings"));
     }
 }

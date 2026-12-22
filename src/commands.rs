@@ -3,7 +3,8 @@
 //! - `Shortcut`: what a key press may trigger. It is computed in Rust from a
 //!   native key event, so content pages cannot inject one and none carries
 //!   data (no URL, path or text). The one path IPC carries is `st-folder`
-//!   (settings page), checked in Rust: absolute, no UNC.
+//!   (settings page, whose own closed set is `settings::SettingsCmd`, not a
+//!   `UiCommand`), checked in Rust: absolute, no UNC.
 
 use crate::bookmarks::{BookmarkCmd, BookmarkKey};
 use crate::ext_ui::ExtCmd;
@@ -11,7 +12,6 @@ use crate::menu::MenuCmd;
 use crate::overlay::OverlayCmd;
 use crate::page_tools::{PageCmd, PageKey};
 use crate::policy::LaunchCmd;
-use crate::settings::SettingsCmd;
 use crate::site_info::SiteCmd;
 use crate::strip::{StripCmd, TabKey};
 use crate::tabs::TabId;
@@ -49,8 +49,6 @@ pub enum UiCommand {
     Bookmark(BookmarkCmd),
     /// The main menu (see `menu`).
     Menu(MenuCmd),
-    /// The settings page (see `settings`).
-    Settings(SettingsCmd),
     /// The answer to "open another application?" (see `policy`).
     Launch(LaunchCmd),
     /// The Web Store button and question (see `webstore`).
@@ -106,7 +104,6 @@ impl UiCommand {
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
-            (n, a) if SettingsCmd::NAMES.contains(&n) => Self::Settings(SettingsCmd::parse(n, a)?),
             ("launch-open" | "launch-cancel" | "launch-press", None) => Self::Launch(LaunchCmd::parse(name)?),
             (n, None) if crate::webstore::StoreCmd::NAMES.contains(&n) => {
                 Self::Store(crate::webstore::StoreCmd::parse(n)?)
@@ -246,6 +243,7 @@ impl Shortcut {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::SettingsCmd;
 
     #[test]
     fn parses_known_commands() {
@@ -284,25 +282,25 @@ mod tests {
             Some(UiCommand::Menu(MenuCmd::Pick(crate::menu::Item::Downloads)))
         );
         assert_eq!(UiCommand::parse("menu-pick:exit"), Some(UiCommand::Menu(MenuCmd::Pick(crate::menu::Item::Exit))));
-        assert_eq!(UiCommand::parse("st-autofill:0"), Some(UiCommand::Settings(SettingsCmd::Autofill(false))));
-        assert_eq!(UiCommand::parse("st-https:0"), Some(UiCommand::Settings(SettingsCmd::HttpsOnly(false))));
-        assert_eq!(UiCommand::parse("st-gpc:1"), Some(UiCommand::Settings(SettingsCmd::Gpc(true))));
-        assert_eq!(UiCommand::parse("st-exitclear:1"), Some(UiCommand::Settings(SettingsCmd::ExitClear(true))));
-        assert_eq!(UiCommand::parse("st-exitcache:0"), Some(UiCommand::Settings(SettingsCmd::ExitCache(false))));
+        assert_eq!(SettingsCmd::parse_message("st-autofill:0"), Some(SettingsCmd::Autofill(false)));
+        assert_eq!(SettingsCmd::parse_message("st-https:0"), Some(SettingsCmd::HttpsOnly(false)));
+        assert_eq!(SettingsCmd::parse_message("st-gpc:1"), Some(SettingsCmd::Gpc(true)));
+        assert_eq!(SettingsCmd::parse_message("st-exitclear:1"), Some(SettingsCmd::ExitClear(true)));
+        assert_eq!(SettingsCmd::parse_message("st-exitcache:0"), Some(SettingsCmd::ExitCache(false)));
         assert_eq!(
-            UiCommand::parse("st-appearance:dark"),
-            Some(UiCommand::Settings(SettingsCmd::Appearance(crate::settings::Appearance::Dark)))
+            SettingsCmd::parse_message("st-appearance:dark"),
+            Some(SettingsCmd::Appearance(crate::settings::Appearance::Dark))
         );
         {
             use crate::settings::LanguageChoice as L;
             for (arg, want) in [("system", L::System), ("en", L::English), ("tr", L::Turkish)] {
                 assert_eq!(
-                    UiCommand::parse(&format!("st-language:{arg}")),
-                    Some(UiCommand::Settings(SettingsCmd::Language(want)))
+                    SettingsCmd::parse_message(&format!("st-language:{arg}")),
+                    Some(SettingsCmd::Language(want))
                 );
             }
         }
-        assert_eq!(UiCommand::parse("st-updates:0"), Some(UiCommand::Settings(SettingsCmd::Updates(false))));
+        assert_eq!(SettingsCmd::parse_message("st-updates:0"), Some(SettingsCmd::Updates(false)));
         {
             use crate::update::page::UpdateCmd;
             assert_eq!(UiCommand::parse("up-start"), Some(UiCommand::Update(UpdateCmd::Start)));
@@ -314,7 +312,7 @@ mod tests {
                 Some(UiCommand::Menu(MenuCmd::Pick(crate::menu::Item::Update)))
             );
         }
-        assert_eq!(UiCommand::parse("st-updates:1"), Some(UiCommand::Settings(SettingsCmd::Updates(true))));
+        assert_eq!(SettingsCmd::parse_message("st-updates:1"), Some(SettingsCmd::Updates(true)));
         assert_eq!(UiCommand::parse("ext-actions:900"), Some(UiCommand::Ext(ExtCmd::Actions(900))));
         assert_eq!(UiCommand::parse("ext-check-updates"), Some(UiCommand::Ext(ExtCmd::CheckUpdates)));
         assert_eq!(UiCommand::parse("ext-check-updates:x"), None);
@@ -436,12 +434,14 @@ mod tests {
         let huge = format!("navigate:{}", "a".repeat(MAX_NAV_INPUT + 1));
         assert_eq!(UiCommand::parse(&huge), None);
         let home = "a".repeat(crate::settings::MAX_HOME);
-        assert_eq!(
-            UiCommand::parse(&format!("st-home:{home}")),
-            Some(UiCommand::Settings(SettingsCmd::Home(home.clone())))
-        );
-        assert_eq!(UiCommand::parse(&format!("st-home:{home}a")), None);
-        assert_eq!(UiCommand::parse("st-home:"), Some(UiCommand::Settings(SettingsCmd::Home(String::new()))));
+        assert_eq!(SettingsCmd::parse_message(&format!("st-home:{home}")), Some(SettingsCmd::Home(home.clone())));
+        assert_eq!(SettingsCmd::parse_message(&format!("st-home:{home}a")), None);
+        assert_eq!(SettingsCmd::parse_message("st-home:"), Some(SettingsCmd::Home(String::new())));
+        // The settings page has a channel of its own: none of its commands is a
+        // `UiCommand`, so the strip and the overlay cannot send one.
+        for msg in ["st-engine:google", "st-ready", "st-clear", "st-section:privacy", "st-home:"] {
+            assert_eq!(UiCommand::parse(msg), None, "{msg}");
+        }
     }
 
     const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
