@@ -19087,7 +19087,10 @@ fn tab_groups_step(app: &mut App, n: u32) {
 /// Saves the session with its group, checks the file, and brings the tabs
 /// back from it as a start would.
 fn restore_saved_groups(app: &mut App) {
+    // The full run has "clear on exit" on, which keeps the tabs out of the file.
+    let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
     crate::session::save(app);
+    app.settings.value.exit_clear = held_clear;
     check("groups-are-flushed", crate::store::flush(Duration::from_secs(2)), "writer did not finish in 2 s");
     let path = app.persist.paths().map(|(s, _)| s).unwrap_or_default();
     let text = std::fs::read_to_string(&path).unwrap_or_default();
