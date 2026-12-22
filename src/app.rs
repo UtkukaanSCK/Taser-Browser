@@ -1713,7 +1713,11 @@ impl App {
                 // The address loaded in its place is the same visit: it is
                 // the user's if the stopped navigation was.
                 tab.user_nav_next = tab.user_nav == Some(nav);
-                tab.url = crate::url::cap_url(&url);
+                // `tab.url` stays: only a page or a redirect gets here (the
+                // app's own loads are rewritten before they start), and until
+                // the new address commits, the page shown is still the old
+                // one. It must not stand under a name it picked. (After a
+                // redirect of a typed address, the bar may still have that one.)
                 tab.loading = true;
                 self.win_mut().dirty = true;
                 if let Some(v) = self.view(id)

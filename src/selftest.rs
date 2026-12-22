@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1170;
+const EXPECTED_CHECKS: u32 = 1171;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 632;
@@ -83,7 +83,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 131 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 132 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
@@ -10282,6 +10282,15 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "https-only-http-page-is-the-sites", "`doc=${document.URL}`", |r| {
                 check("https-only-http-page-is-the-sites", field(&r, "doc") == HTTPS_ONLY_HTTP, &r);
             });
+            // Until a rewritten load commits, the bar names the page shown, not
+            // the address it asked for. (Here and not in step 329: the load is
+            // real, and there it would take the next address's https offer away.
+            // This host has its exception already.)
+            if let Some(id) = app.win().tabs.active() {
+                let url = HTTPS_ONLY_HTTP.replacen("?https-only", "?rewritten", 1);
+                app.handle(UserEvent::Page(id, crate::app::PageEvent::Rewrite { url, nav: 0 }));
+            }
+            check("rewrite-keeps-the-address-until-it-commits", active_url(app) == HTTPS_ONLY_HTTP, active_url(app));
             app.handle(UserEvent::Ui(
                 app.win_id(),
                 UiCommand::Navigate("http://www.msftconnecttest.com/connecttest.txt?again".into()),
