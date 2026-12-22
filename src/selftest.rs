@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1155;
+const EXPECTED_CHECKS: u32 = 1156;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 608;
@@ -83,7 +83,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 131 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 132 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
@@ -10211,6 +10211,13 @@ fn run(app: &mut App, n: u32) {
             let hits = privacy_hits();
             let leaked = hits.iter().any(|(p, _)| p.contains("utm_") || p.contains("gclid"));
             log(&format!("INFO page link, server saw the tracked request first: {leaked} {hits:?}"));
+            // Until a rewritten load commits, the bar names the page shown,
+            // not the address it asked for.
+            if let Some(id) = app.win().tabs.active() {
+                let url = format!("http://127.0.0.1:{port}/gpc?b=3");
+                app.handle(UserEvent::Page(id, crate::app::PageEvent::Rewrite { url, nav: 0 }));
+            }
+            check("rewrite-keeps-the-address-until-it-commits", active_url(app) == want, active_url(app));
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(HTTPS_ONLY_HTTP.into())));
         }
         330 => {
