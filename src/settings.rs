@@ -38,8 +38,10 @@
 //! `overlay::clear_data`, shared with the history list.
 
 use crate::app::App;
+use crate::autostart;
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
+use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
 use crate::win::Win;
@@ -310,18 +312,21 @@ pub enum Section {
     Startup,
     Tabs,
     Privacy,
+    /// "Site permissions" (`site_list`).
+    Sites,
     Downloads,
     Languages,
     About,
 }
 
 impl Section {
-    pub const ALL: [Section; 8] = [
+    pub const ALL: [Section; 9] = [
         Section::Appearance,
         Section::Search,
         Section::Startup,
         Section::Tabs,
         Section::Privacy,
+        Section::Sites,
         Section::Downloads,
         Section::Languages,
         Section::About,
@@ -335,6 +340,7 @@ impl Section {
             Section::Startup => "startup",
             Section::Tabs => "tabs",
             Section::Privacy => "privacy",
+            Section::Sites => "sites",
             Section::Downloads => "downloads",
             Section::Languages => "languages",
             Section::About => "about",
@@ -682,6 +688,8 @@ pub struct State {
     /// A hidden page that "Clear browsing data" went through when no web
     /// page was open; dropped when the answer comes.
     pub scratch: Option<wry::WebView>,
+    /// The sites with saved permissions, as last read.
+    pub sites: site_list::SiteList,
 }
 
 impl State {
@@ -713,6 +721,7 @@ impl State {
             language_notice: None,
             clear_tab: None,
             scratch: None,
+            sites: site_list::SiteList::default(),
         }
     }
 
@@ -937,6 +946,11 @@ struct View<'a> {
     status: &'a str,
     /// A private window's page has no "Clear browsing data".
     private: bool,
+    /// "Open Taser when Windows starts", as the registry has it
+    /// (`autostart::Status::id`), and the program of another copy.
+    signin: &'a str,
+    signin_other: &'a str,
+    sites: site_list::View<'a>,
 }
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
@@ -944,6 +958,9 @@ struct View<'a> {
 fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Option<String> {
     let section = win.tabs.get(tab)?.settings_section()?;
     let s = &app.settings;
+    // Read each time the page is drawn: the registry is the truth.
+    let signin = autostart::this_exe()
+        .map_or(autostart::Status::Unreadable, |exe| autostart::status(&autostart::Keys::current(), &exe));
     let view = View {
         engine: s.value.engine.id(),
         startup: s.value.startup.id(),
@@ -972,6 +989,9 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         zoom_levels: ZOOM_STEPS.iter().map(|&f| zoom_percent(f)).collect(),
         status,
         private: win.private,
+        signin: signin.id(),
+        signin_other: signin.other(),
+        sites: s.sites.view(win.private),
     };
     let json = serde_json::to_string(&view).ok()?;
     Some(format!("xbs.show({json},{keep})"))
@@ -1046,6 +1066,7 @@ pub fn open_at(app: &mut App, section: Option<Section>, place: Placement) {
         app.win_mut().tabs.set_section(id, section);
         // (A page that is still loading draws the section when it is ready.)
         render_tab(app, id, true, "");
+        read_sites(app, section);
     }
     app.focus_after_switch();
 }
@@ -1055,8 +1076,42 @@ pub fn open_at(app: &mut App, section: Option<Section>, place: Placement) {
 fn on_ready(app: &mut App, tab: TabId) {
     let language = app.settings.language_notice.take_if(|t| *t == tab).is_some();
     render_tab(app, tab, false, if language { "language-ok" } else { "" });
+    if let Some(section) = app.win().tabs.get(tab).and_then(|t| t.settings_section()) {
+        read_sites(app, section);
+    }
     #[cfg(feature = "selftest")]
     crate::selftest::settings_page_ready(app, tab);
+}
+
+/// The list of sites is read when its part of the page is shown.
+fn read_sites(app: &mut App, section: Section) {
+    if section == Section::Sites && !app.win().private {
+        site_list::refresh(app);
+    }
+}
+
+/// Draws every settings tab again, for what changed under them.
+pub fn redraw(app: &App) {
+    for (_, win) in app.wins.iter() {
+        for id in win.tabs.settings_tabs() {
+            render_tab(app, id, true, "");
+        }
+    }
+}
+
+/// Tells tab `tab` how removing a site's permissions or data went (`code`,
+/// for the page to word).
+pub fn on_site(app: &App, tab: TabId, code: &'static str, origin: &str) {
+    let Ok(origin) = serde_json::to_string(origin) else { return };
+    for (_, win) in app.wins.iter() {
+        // Not a tab that has since gone to a web address: it keeps its id,
+        // and the site named here is no business of that page's.
+        if win.tabs.get(tab).and_then(|t| t.settings_section()).is_some()
+            && let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab)
+        {
+            let _ = view.evaluate_script(&format!("xbs.site(\"{code}\",{origin})"));
+        }
+    }
 }
 
 /// "Clear browsing data" has finished (`true`: all of it): the tab that asked
@@ -1113,6 +1168,15 @@ pub enum SettingsCmd {
     Section(Section),
     /// "Clear browsing data", after the page asked to be sure.
     ClearData,
+    /// The page is shown again: it is drawn anew. It names no section, as
+    /// Rust may have chosen another since the page was last drawn.
+    Shown,
+    /// "Open Taser when Windows starts".
+    SignIn(bool),
+    /// Remove every saved permission of a listed site.
+    SiteReset(String),
+    /// Delete a listed site's data, after the page asked to be sure.
+    SiteClear(String),
 }
 
 impl SettingsCmd {
@@ -1141,6 +1205,10 @@ impl SettingsCmd {
         "st-ready",
         "st-section",
         "st-clear",
+        "st-shown",
+        "st-signin",
+        "st-sitereset",
+        "st-siteclear",
     ];
 
     /// The command a message from the settings page is: `name` or `name:arg`.
@@ -1161,6 +1229,7 @@ impl SettingsCmd {
             return match name {
                 "st-ready" => Some(Self::Ready),
                 "st-clear" => Some(Self::ClearData),
+                "st-shown" => Some(Self::Shown),
                 _ => None,
             };
         };
@@ -1188,6 +1257,9 @@ impl SettingsCmd {
             ("st-closeask", a) => Self::ConfirmClose(switch(a)?),
             ("st-askdownload", a) => Self::AskDownload(switch(a)?),
             ("st-section", a) => Self::Section(Section::from_id(a)?),
+            ("st-signin", a) => Self::SignIn(switch(a)?),
+            ("st-sitereset", a) if site_list::is_site(a) => Self::SiteReset(a.to_string()),
+            ("st-siteclear", a) if site_list::is_site(a) => Self::SiteClear(a.to_string()),
             _ => return None,
         })
     }
@@ -1254,8 +1326,26 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         SettingsCmd::Section(section) => {
             app.win_mut().tabs.set_section(tab, section);
             // (Not saved: where the page is is not a setting.)
-            return render_tab(app, tab, true, "");
+            render_tab(app, tab, true, "");
+            return read_sites(app, section);
         }
+        SettingsCmd::Shown => {
+            render_tab(app, tab, true, "");
+            if let Some(section) = app.win().tabs.get(tab).and_then(|t| t.settings_section()) {
+                read_sites(app, section);
+            }
+            return;
+        }
+        // (The registry's, not `settings.json`'s: nothing to save.)
+        SettingsCmd::SignIn(on) => {
+            let done =
+                autostart::this_exe().is_some_and(|exe| autostart::set(&autostart::Keys::current(), &exe, on).is_ok());
+            return render_all(app, tab, if done { "" } else { "signin-failed" });
+        }
+        // The list is the normal profile's: nothing of it from a private window.
+        SettingsCmd::SiteReset(_) | SettingsCmd::SiteClear(_) if app.win().private => return,
+        SettingsCmd::SiteReset(origin) => return site_list::reset(app, tab, &origin),
+        SettingsCmd::SiteClear(origin) => return site_list::clear(app, tab, &origin),
         // Not from a private window, whose page has no button for it (a
         // command that comes anyway is not obeyed).
         SettingsCmd::ClearData if app.win().private => return,
@@ -1767,7 +1857,10 @@ mod tests {
     #[test]
     fn a_section_is_known_by_its_id_alone() {
         let ids: Vec<&str> = Section::ALL.iter().map(|s| s.id()).collect();
-        assert_eq!(ids, ["appearance", "search", "startup", "tabs", "privacy", "downloads", "languages", "about"]);
+        assert_eq!(
+            ids,
+            ["appearance", "search", "startup", "tabs", "privacy", "sites", "downloads", "languages", "about"]
+        );
         for s in Section::ALL {
             assert_eq!(Section::from_id(s.id()), Some(s));
         }
@@ -1814,5 +1907,42 @@ mod tests {
         assert_eq!(m(&format!("st-section:{}", "a".repeat(100_000))), None);
         assert_eq!(m(&format!("st-engine:{}", "a".repeat(100_000))), None);
         assert_eq!(m(&format!("st-home:{}", "a".repeat(MAX_HOME + 1))), None);
+    }
+
+    #[test]
+    fn opening_at_sign_in_is_a_switch_and_a_site_is_named_by_its_origin() {
+        let m = SettingsCmd::parse_message;
+        assert_eq!(m("st-signin:1"), Some(SettingsCmd::SignIn(true)));
+        assert_eq!(m("st-signin:0"), Some(SettingsCmd::SignIn(false)));
+        assert_eq!(m("st-shown"), Some(SettingsCmd::Shown));
+        assert_eq!(m("st-shown:"), None);
+        assert_eq!(m("st-shown:sites"), None);
+        // An origin has colons of its own: all after the first is the site.
+        let origin = "https://example.com:8443".to_string();
+        assert_eq!(m(&format!("st-sitereset:{origin}")), Some(SettingsCmd::SiteReset(origin.clone())));
+        assert_eq!(m(&format!("st-siteclear:{origin}")), Some(SettingsCmd::SiteClear(origin)));
+        for bad in [
+            "st-signin",
+            "st-signin:",
+            "st-signin:true",
+            "st-signin:1:1",
+            "st-sitereset",
+            "st-sitereset:",
+            "st-sitereset:example.com",
+            "st-sitereset:https://example.com/",
+            "st-sitereset: https://example.com",
+            "st-sitereset:file:///C:/x",
+            "st-siteclear",
+            "st-siteclear:",
+            "st-siteclear:*",
+            "st-siteclear:https://example.com/a",
+        ] {
+            assert_eq!(m(bad), None, "{bad:?}");
+        }
+        assert_eq!(m(&format!("st-siteclear:https://{}.com", "a".repeat(100_000))), None);
+        // None of them is heard on the strip's and the overlay's channel.
+        for msg in ["st-shown", "st-signin:1", "st-sitereset:https://example.com", "st-siteclear:https://example.com"] {
+            assert_eq!(crate::commands::UiCommand::parse(msg), None, "{msg}");
+        }
     }
 }

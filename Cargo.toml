@@ -46,6 +46,8 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Com",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
+  # The "open Taser when Windows starts" value (src/autostart.rs).
+  "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Input_KeyboardAndMouse",

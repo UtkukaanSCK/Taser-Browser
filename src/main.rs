@@ -9,6 +9,7 @@
 #[macro_use]
 mod log;
 mod app;
+mod autostart;
 mod bookmarks;
 mod bookmarks_html;
 mod close_ask;
@@ -42,6 +43,7 @@ mod selftest;
 mod session;
 mod settings;
 mod site_info;
+mod site_list;
 mod siteicons;
 mod sleep;
 mod store;
