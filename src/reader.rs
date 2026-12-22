@@ -252,6 +252,7 @@ fn on_command(app: &mut App, id: TabId, cmd: ReaderCmd) {
 /// bar must not name a site before its page is the one on screen.
 fn follow(app: &mut App, id: TabId, url: String) {
     close(app, id);
+    let url = crate::privacy::before_load(id, &url);
     if app.view(id).is_some_and(|page| page.load_url(&url).is_ok())
         && let Some(t) = app.win_mut().tabs.get_mut(id)
     {

@@ -1563,7 +1563,8 @@ impl App {
             UiCommand::Reload => self.reload_active(),
             UiCommand::Home => self.go_home(),
             UiCommand::Stop => {
-                if let Some(v) = self.active_view() {
+                // The tab's own view: a reader view over it has nothing to stop.
+                if let Some(v) = self.win().tabs.active().and_then(|id| self.view(id)) {
                     native::stop(v);
                 }
             }
