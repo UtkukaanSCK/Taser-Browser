@@ -108,7 +108,8 @@ the tab's URL, not from the page) and the way out. Known trade-offs:
   does not reach the page, so a page cannot use Esc for itself while
   fullscreen.
 - Leaving a page's fullscreen asks the page to call `document.exitFullscreen()`
-  in its own world, which its script can ignore. The window is restored
+  in its own world, which its script can ignore. The request does not count as
+  a click, so the page cannot open a pop-up with it. The window is restored
   regardless; a page that stays in element fullscreen then only fills its own
   area below the strip.
 - Keyboard Lock (`navigator.keyboard.lock()`) has no browser switch of its
