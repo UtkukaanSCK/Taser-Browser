@@ -428,6 +428,7 @@
   "dialog.import-bookmarks": "Import bookmarks",
   "dialog.export-bookmarks": "Export bookmarks",
   "dialog.save-download": "Save download",
+  "dialog.save-download-failed": "The Save window could not be opened, so the download was cancelled.",
   "dialog.bookmark-file": "Bookmark file (*.html)",
 
   "startup.shutting-down": "The previous Taser session has not fully closed yet; the profile folder is still in use.\nThis usually happens after the app was forced to close and passes within half a minute.\nTry again in a moment.",

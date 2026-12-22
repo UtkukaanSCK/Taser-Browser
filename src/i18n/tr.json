@@ -428,6 +428,7 @@
   "dialog.import-bookmarks": "Yer imlerini içe aktar",
   "dialog.export-bookmarks": "Yer imlerini dışa aktar",
   "dialog.save-download": "İndirmeyi kaydet",
+  "dialog.save-download-failed": "Kaydetme penceresi açılamadığı için indirme iptal edildi.",
   "dialog.bookmark-file": "Yer imi dosyası (*.html)",
 
   "startup.shutting-down": "Önceki Taser oturumu henüz tam olarak kapanmadı; profil klasörü hâlâ kullanımda.\nBu genellikle uygulama zorla kapatıldıktan sonra olur ve yarım dakika içinde geçer.\nBiraz sonra yeniden deneyin.",

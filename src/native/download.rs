@@ -576,7 +576,17 @@ mod imp {
                             args.SetHandled(true)?;
                             return Ok(());
                         }
-                        let deferral = args.GetDeferral()?;
+                        let deferral = match args.GetDeferral() {
+                            Ok(deferral) => deferral,
+                            Err(e) => {
+                                // It cannot wait to be asked about: cancelled,
+                                // not saved without the question.
+                                log!("a download cannot be held for its question; it is cancelled: {e}");
+                                args.SetCancel(true)?;
+                                args.SetHandled(true)?;
+                                return Ok(());
+                            }
+                        };
                         let question = Question::new(id, tab, proposed.as_deref());
                         let (args, proxy) = (args.clone(), p.clone());
                         HELD.with_borrow_mut(|held| {

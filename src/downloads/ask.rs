@@ -5,7 +5,7 @@
 //! The downloads themselves wait in `native` (held at their start); here is
 //! only which dialog comes next. Pure, so the order can be tested.
 
-use super::list::clean_name;
+use super::list::offered_name;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
@@ -32,10 +32,10 @@ pub struct Question {
 
 impl Question {
     /// From the path WebView2 proposes. The name comes from the server or the
-    /// page, so it is cleaned as the list's names are.
+    /// page, so it is made safe to offer (`offered_name`).
     pub fn new(id: u64, tab: u64, proposed: Option<&Path>) -> Question {
         let dir = proposed.and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
-        let name = proposed.and_then(Path::file_name).map(|n| clean_name(&n.to_string_lossy())).unwrap_or_default();
+        let name = proposed.and_then(Path::file_name).map(|n| offered_name(&n.to_string_lossy())).unwrap_or_default();
         let name = if name.is_empty() { FALLBACK_NAME.to_string() } else { name };
         Question { id, tab, dir, name }
     }
@@ -66,11 +66,14 @@ impl Asks {
         self.waiting.push_back(q);
     }
 
-    /// The question to open a dialog for now: none while one is open.
+    /// The question to open a dialog for now: none while one is open. An open
+    /// one whose download no longer waits counts as closed: its dialog's
+    /// window may be gone, and nothing says such a dialog ever answers.
     pub fn next(&mut self, wanted: impl Fn(u64) -> bool) -> Option<Question> {
-        if self.open.is_some() {
+        if self.open.as_ref().is_some_and(|q| wanted(q.id)) {
             return None;
         }
+        self.open = None;
         while let Some(q) = self.waiting.pop_front() {
             if wanted(q.id) {
                 self.open = Some(q.clone());
@@ -111,9 +114,34 @@ mod tests {
     fn a_question_offers_the_cleaned_name_in_the_download_folder() {
         let asked = Question::new(3, 7, Some(Path::new("C:\\Users\\x\\Downloads\\a\u{202E}fdp.exe")));
         assert_eq!(asked.dir, Path::new(r"C:\Users\x\Downloads"));
-        assert_eq!(asked.name, "afdp.exe");
+        assert_eq!(asked.name, "a_fdp.exe");
         assert_eq!(Question::new(1, 1, None).name, FALLBACK_NAME);
-        assert_eq!(Question::new(1, 1, Some(Path::new("C:\\x\\\u{200B}"))).name, FALLBACK_NAME);
+        assert_eq!(Question::new(1, 1, Some(Path::new("C:\\x\\ "))).name, FALLBACK_NAME);
+    }
+
+    #[test]
+    fn what_may_not_be_in_the_offered_name_is_replaced_not_taken_out() {
+        let offered = |name: &str| Question::new(1, 1, Some(&Path::new(r"C:\x").join(name))).name;
+        assert_eq!(offered("x.l\u{3164}nk"), "x.l_nk");
+        assert_eq!(offered("x.lnk\u{200B}"), "x.lnk_");
+        assert_eq!(offered("CO\u{200D}N"), "CO_N");
+        assert_eq!(offered("%USERPROFILE%.txt"), "_USERPROFILE_.txt");
+        assert_eq!(offered(" CON "), "_CON");
+        assert_eq!(offered("com1.txt"), "_com1.txt");
+        assert_eq!(offered("Rapor 2026.pdf"), "Rapor 2026.pdf");
+        let long = offered(&format!("NUL.{}.txt", "a".repeat(400)));
+        assert!(long.starts_with("_NUL.") && long.ends_with(".txt") && long.chars().count() == 200, "{long}");
+    }
+
+    #[test]
+    fn a_dialog_whose_download_is_gone_holds_up_no_other() {
+        let mut asks = Asks::default();
+        asks.add(q(1), |_| true);
+        asks.add(q(2), |_| true);
+        assert_eq!(asks.next(|_| true).map(|q| q.id), Some(1));
+        assert_eq!(asks.next(|id| id != 1).map(|q| q.id), Some(2));
+        assert_eq!(asks.close(1), None, "its late answer is nothing");
+        assert_eq!(asks.open().map(|q| q.id), Some(2));
     }
 
     #[test]

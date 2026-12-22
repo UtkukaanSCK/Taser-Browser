@@ -1199,9 +1199,11 @@ fn show_save_dialog(_: &native::Proxy, _: isize, _: bool, _: Question) -> bool {
     true
 }
 
-/// After `forget_tab` for one tab or a window's: the pages draw the list.
+/// After `forget_tab` for one tab or a window's: the pages draw the list, and
+/// a question that waited behind one of theirs gets its dialog.
 pub fn on_tabs_closed(app: &mut App) {
     after(app);
+    open_save_dialog(app);
 }
 
 /// A download event is the profile's, not a window's: `Event` names its webview

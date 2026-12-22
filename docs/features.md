@@ -88,9 +88,9 @@ not come back by themselves: every tab of a window closed while others stay,
 every private tab, and, when the next start will not open the last session,
 every other tab too. So quitting with the defaults (the last session opens
 again) and no private window asks nothing. It covers the window's close button,
-Alt+F4, the taskbar's "Close window" (a minimized window is restored to show
-the question), the menu's "Exit", Ctrl+Shift+Q and "Update". The question is in
-the window concerned: "Cancel" has the focus, Esc cancels, and "Don't ask
+Alt+F4, the taskbar's "Close window" (a window that is minimized or behind
+others is brought forward to show the question), the menu's "Exit",
+Ctrl+Shift+Q and "Update". The question is in the window concerned: "Cancel" has the focus, Esc cancels, and "Don't ask
 again" turns the setting off when the window is then closed (not when you
 cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for
@@ -395,7 +395,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom, `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`) | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`) | ~1.5 s after a change and at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
@@ -504,14 +504,19 @@ downloaded script gets Windows's security question first).
 **Asking where to save** ("Always ask where to save files", a setting under
 "Downloads", off by default). With it on, each download waits, and the system's
 Save dialog opens over its window, starting in the download folder with the
-proposed file name (cleaned as the list's names are); saving keeps the mark of
-the web as any download does. Cancelling the dialog cancels the download, which
+proposed file name. In it, control characters, unseen ones and `%` are `_`
+(not taken out, which could spell another extension), and a device name such as
+`CON` gets `_` in front. Saving keeps the mark of the web as any download
+does. Cancelling the dialog cancels the download, which
 is then not listed. Several downloads are asked about one at a time, in the
 order they started; at most 16 wait, and more are cancelled. A tab closed while
 its download waits or runs keeps its webview, hidden, as above; closing the
-window or quitting cancels the downloads still waiting for a path. A retry or a
+window or quitting cancels the downloads still waiting for a path, and the next
+dialog does not wait for one left over from them. A dialog that cannot be
+opened cancels the download and says so. A retry or a
 resume is not asked about again, and a private window's file is not added to
-Windows' recent documents.
+Windows' recent documents. An extension's popup has nothing to ask about: its
+downloads are refused ([extensions.md](extensions.md)).
 
 The strip's downloads button
 appears once the session has had a download, and its tooltip says

@@ -124,10 +124,13 @@ pub fn request(app: &mut App, closing: Closing) {
         }
         _ => now,
     };
-    // A minimized window shows no question (the taskbar's "Close window").
+    // A window that is minimized or behind others can be closed too (the
+    // taskbar's "Close window"): it comes forward, or nobody sees the question.
     if app.win().window.is_minimized() {
         app.win().window.set_minimized(false);
-        app.win().window.set_focus();
+    }
+    if !app.in_front() {
+        app.bring_to_front();
     }
     let kind = match closing {
         Closing::Window => "window",

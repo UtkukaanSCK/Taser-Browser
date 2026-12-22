@@ -147,10 +147,15 @@ impl DefaultZoom {
         self.0
     }
 
-    /// The exact step (67 % is two thirds, not 0.67).
     pub fn factor(self) -> f64 {
-        ZOOM_STEPS.iter().copied().find(|&s| zoom_percent(s) == self.0).unwrap_or(1.0)
+        zoom_factor_of(self.0)
     }
+}
+
+/// The factor for a tab's percent: the exact step where it is one (67 % is two
+/// thirds, not 0.67, or the next zoom out would land on 67 % again).
+pub fn zoom_factor_of(percent: u16) -> f64 {
+    ZOOM_STEPS.iter().copied().find(|&s| zoom_percent(s) == percent).unwrap_or(f64::from(percent) / 100.0)
 }
 
 /// Anything but a zoom level is an error, which the settings file reads as
@@ -675,6 +680,16 @@ mod tests {
         assert_eq!(zoom_percent(f64::INFINITY), 100);
         assert_eq!(zoom_percent(0.0), 100);
         assert_eq!(zoom_percent(1e9), 100);
+    }
+
+    #[test]
+    fn a_percent_gives_back_its_exact_step() {
+        assert_eq!(zoom_factor_of(67), 2.0 / 3.0);
+        assert_eq!(zoom_factor_of(33), 1.0 / 3.0);
+        assert_eq!(next_zoom(zoom_factor_of(67), false), Some(0.5));
+        assert_eq!(next_zoom(zoom_factor_of(33), true), Some(0.5));
+        // A zoom between the steps (Ctrl+wheel) is taken as it is.
+        assert_eq!(zoom_factor_of(120), 1.2);
     }
 
     #[test]

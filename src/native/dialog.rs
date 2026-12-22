@@ -41,6 +41,7 @@ mod imp {
         FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
         SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, MB_ICONWARNING, MB_OK, MessageBoxW};
     use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, w};
 
     /// The window's handle as a number, for `pick_file` on another thread.
@@ -54,35 +55,52 @@ mod imp {
     /// or None when the user cancelled or the dialog failed. Call it on a
     /// thread of its own: it sets up and tears down that thread's COM.
     pub fn pick_file(owner: isize, kind: FileDialog) -> Option<PathBuf> {
-        in_apartment(|| show(owner, kind))
+        in_apartment(|| show(owner, kind).inspect_err(|e| log!("file dialog failed: {e}")).ok().flatten())
     }
 
     /// The Save As dialog of a download, opened in `dir` with `name` filled
     /// in, as `pick_file` is called. `private`: the file is not added to
-    /// Windows' recent documents.
+    /// Windows' recent documents. A dialog that cannot be shown says so in a
+    /// message box, as the download is then cancelled like one the user
+    /// refused.
     #[cfg_attr(feature = "selftest", expect(dead_code, reason = "the self-test opens no system dialog"))]
     pub fn pick_download(owner: isize, dir: &Path, name: &str, private: bool) -> Option<PathBuf> {
-        in_apartment(|| show_download(owner, dir, name, private))
+        in_apartment(|| {
+            show_download(owner, dir, name, private).unwrap_or_else(|e| {
+                log!("the Save dialog failed: {e}");
+                tell(owner, i18n::t("dialog.save-download-failed"));
+                None
+            })
+        })
     }
 
     /// Runs a dialog on this thread with COM set up around it.
-    fn in_apartment(run: impl FnOnce() -> windows::core::Result<Option<PathBuf>>) -> Option<PathBuf> {
+    fn in_apartment(run: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
         // SAFETY: no reserved pointer; joins this thread to an apartment,
         // left below only if this call joined it.
         let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let picked = match run() {
-            Ok(p) => p,
-            Err(e) => {
-                log!("file dialog failed: {e}");
-                None
-            }
-        };
+        let picked = run();
         if init.is_ok() {
             // SAFETY: balances the CoInitializeEx above (S_FALSE included);
             // `run` has released every COM object it made by now.
             unsafe { CoUninitialize() };
         }
         picked
+    }
+
+    /// A warning over the window `owner`, on this thread until it is closed. An
+    /// owner that is gone gets none: its download went with it.
+    fn tell(owner: isize, message: &str) {
+        let owner = HWND(owner as _);
+        let (message, title) = (HSTRING::from(message), HSTRING::from("Taser"));
+        // SAFETY: the handle goes by value and either call fails for one that
+        // is no longer a window; both HSTRINGs are NUL-terminated and live
+        // until the call returns.
+        unsafe {
+            if IsWindow(Some(owner)).as_bool() {
+                MessageBoxW(Some(owner), &message, &title, MB_OK | MB_ICONWARNING);
+            }
+        }
     }
 
     /// Shows `dialog` owned by `owner`: the file picked, None on cancel.
@@ -137,9 +155,10 @@ mod imp {
             }
             // A folder that cannot be opened leaves the dialog where Windows
             // puts it.
-            match SHCreateItemFromParsingName::<_, _, IShellItem>(&folder, None) {
-                Ok(item) => dialog.SetFolder(&item)?,
-                Err(e) => log!("the download folder cannot be shown: {e}"),
+            let opened =
+                SHCreateItemFromParsingName::<_, _, IShellItem>(&folder, None).and_then(|item| dialog.SetFolder(&item));
+            if let Err(e) = opened {
+                log!("the download folder cannot be shown: {e}");
             }
             picked(&dialog, owner)
         }

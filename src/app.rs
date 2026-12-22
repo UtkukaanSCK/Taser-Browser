@@ -230,6 +230,9 @@ pub struct App {
     /// (None = ask Windows), so checks do not depend on who uses the desktop.
     #[cfg(feature = "selftest")]
     pub foreground: Option<bool>,
+    /// Self-test only: the window `bring_to_front` was last asked for.
+    #[cfg(feature = "selftest")]
+    pub brought_forward: Option<WinId>,
     /// Set when the app must quit with an error dialog (after the loop ends).
     pub fatal: Option<&'static str>,
     /// session.json / window.json (see `session`).
@@ -354,6 +357,8 @@ impl App {
             tab_ids: TabIds::default(),
             #[cfg(feature = "selftest")]
             foreground: None,
+            #[cfg(feature = "selftest")]
+            brought_forward: None,
             fatal: None,
             closed: ClosedTabs::default(),
             proxy,
@@ -636,7 +641,7 @@ impl App {
             self.win_mut().tabs.set_pinned(id, true);
         }
         if self.win().tabs.get(id).is_some_and(|t| t.zoom != zoom) {
-            page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
+            page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
         if muted
             && self.view(id).is_some_and(|v| native::set_muted(v, true))
@@ -935,7 +940,7 @@ impl App {
             crate::extensions::on_view_created(self);
         }
         if zoom != 100 {
-            page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
+            page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
         Ok(())
     }
@@ -1126,6 +1131,18 @@ impl App {
             return fg;
         }
         crate::native::is_foreground(&self.win().window)
+    }
+
+    /// Brings the current window in front of other programs'. The self-test
+    /// only notes that it was asked: where Windows refuses the foreground, tao
+    /// takes it with a synthetic Alt press, which would reach the desktop.
+    pub fn bring_to_front(&mut self) {
+        #[cfg(feature = "selftest")]
+        {
+            self.brought_forward = Some(self.win_id());
+        }
+        #[cfg(not(feature = "selftest"))]
+        self.win().window.set_focus();
     }
 
     pub fn focus_after_switch(&self) {

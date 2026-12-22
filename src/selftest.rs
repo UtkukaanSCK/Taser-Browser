@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1130;
+const EXPECTED_CHECKS: u32 = 1132;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 579;
@@ -95,7 +95,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
-    Suite { name: "close-zoom-save", first: 549, last: 579, needs_overlay: true, checks: 28 },
+    Suite { name: "close-zoom-save", first: 549, last: 579, needs_overlay: true, checks: 30 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -16708,6 +16708,14 @@ fn close_zoom_save_step(app: &mut App, n: u32) {
                 zoomed(app, "cz-first", 125) && zoomed(app, "cz-fresh", 100),
                 app.win().tabs.to_json(),
             );
+            // 67 % is the step two thirds, on a new tab too.
+            if let Some(zoom) = crate::page_tools::DefaultZoom::from_percent(67) {
+                settings_cmd(app, SettingsCmd::Zoom(zoom));
+                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+                let factor = app.win().tabs.active().map_or(0.0, |id| native_zoom(app, id));
+                check("default-zoom-67-is-the-exact-step", (factor - 2.0 / 3.0).abs() < 0.0005, factor);
+                settings_cmd(app, SettingsCmd::Zoom(crate::page_tools::DefaultZoom::default()));
+            }
         }
         559 => {
             close_extra_tabs(app);
@@ -16718,7 +16726,9 @@ fn close_zoom_save_step(app: &mut App, n: u32) {
             close_newest_window(app);
         }
         561 => {
-            let state = app.wins.len() == 2 && tab_count(app, second) == 2 && !app.quit;
+            // Taser is in front, so the window was not asked forward.
+            let state =
+                app.wins.len() == 2 && tab_count(app, second) == 2 && !app.quit && app.brought_forward.is_none();
             eval(newest_overlay(app), "close-button-asks-before-several-tabs", CLOSE_ASK_JS, move |r| {
                 let t = crate::i18n::t;
                 check(
@@ -16738,12 +16748,22 @@ fn close_zoom_save_step(app: &mut App, n: u32) {
                 app.wins.len() == 2 && tab_count(app, second) == 2 && app.settings.value.confirm_close,
                 format!("{} windows, {} tabs", app.wins.len(), tab_count(app, second)),
             );
+            // Closed while Taser is behind other programs (the taskbar).
+            app.foreground = Some(false);
             close_newest_window(app);
         }
-        563 => newest_overlay_js(
-            app,
-            "document.getElementById('ca-never').click(); document.getElementById('ca-no').click()",
-        ),
+        563 => {
+            app.foreground = Some(true);
+            check(
+                "close-question-brings-its-window-forward",
+                app.brought_forward == Some(second),
+                format!("{:?}", app.brought_forward),
+            );
+            newest_overlay_js(
+                app,
+                "document.getElementById('ca-never').click(); document.getElementById('ca-no').click()",
+            );
+        }
         564 => {
             check(
                 "close-question-cancel-never-changes-nothing",
