@@ -6506,7 +6506,8 @@ fn run(app: &mut App, n: u32) {
                     && urls == [r(0), r(1), r(2)]
                     && s.active == 1
                     && s.tabs[1].zoom == 150
-                    && s.tabs[2].zoom == 100
+                    // 9000 is no zoom: the tab will have the default one.
+                    && s.tabs[2].zoom == 0
                     && s.tabs[2].title.chars().count() == crate::session::MAX_TITLE,
                 format!("{:?} {urls:?} active {}", loaded.source, s.active),
             );
