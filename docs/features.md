@@ -173,7 +173,10 @@ as a pop-up does when the sign-in is done, closes its tab and gives the screen
 back to the tab that opened it; the opener's `close()` on it closes the tab
 too. A page that asks for a window with no click or key press (on load, say)
 gets `null` from `window.open` and no tab, and so does one that asks for another
-kind of address (`file:`, `javascript:`, `data:`) or one over 8 KiB. From a
+kind of address (`file:`, `javascript:`, `data:`) or one over 8 KiB. Until the
+window's page arrives, its address bar stays empty (the page that opened it can
+still write into the blank page shown there); a tab opened behind is labelled
+with the address it is loading until the page has a title. From a
 private tab the window is a private tab in the same window. When the address
 is one Taser would change before loading it (HTTPS-only upgrades it, or it has
 a tracking parameter), the window is not handed to the page: the request the

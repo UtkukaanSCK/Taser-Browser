@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1156;
+const EXPECTED_CHECKS: u32 = 1158;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 608;
@@ -91,7 +91,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
     Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
-    Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
+    Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 28 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
@@ -15262,6 +15262,7 @@ window.__open = function (how) {
   else if (how === 'noopener') window.__ret = String(window.open(child + '?noopener', '_blank', 'noopener'));
   else if (how === 'utm') window.__ret = String(window.open(child + '?keep=1&utm_source=a', 'xbutm'));
   else if (how === 'plain') window.__ret = String(window.open(child + '?plain', 'xbplain'));
+  else if (how === 'hang') window.__w = window.open(child.replace('/child', '/hang'), 'xbhang');
 };
 document.querySelector('button').onclick = function () { window.__open('features'); };
 window.__auto = String(window.open(child + '?auto', 'xbauto'));
@@ -15292,7 +15293,7 @@ addEventListener('message', function (e) { if (w && e.source === w) parent.postM
 </script>"#;
 
 /// A local server on 127.0.0.1 with the three pages above (`/opener`, `/child`, `/frame`;
-/// anything else is a 404). Two of them are two origins, as a site and its
+/// `/hang` is never answered, and anything else is a 404). Two of them are two origins, as a site and its
 /// sign-in page are. Returns its port.
 fn serve_popup_pages() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
@@ -15315,6 +15316,12 @@ fn serve_popup_pages() -> Option<u16> {
             return;
         }
         popup_hits().push(target.to_string());
+        if target.starts_with("/hang") {
+            // Held until the browser gives the connection up.
+            let _ = s.set_read_timeout(None);
+            while matches!(s.read(&mut chunk), Ok(1..)) {}
+            return;
+        }
         let (status, kind, body) = if target.starts_with("/opener") {
             ("200 OK", "text/html", POPUP_OPENER_PAGE)
         } else if target.starts_with("/child") {
@@ -15384,11 +15391,18 @@ fn popups_gate(n: u32) -> Option<Gate> {
         501 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
         502 => Gate::app(|app| loaded(app, &popup_url_a("/opener"))),
         // The window opened by the click is there and has said so.
-        503 | 505 => Gate::app(|app| {
+        503 => Gate::app(|app| {
             app.win().tabs.len() as i64 == recall("pop-len") + 1
                 && app.win().tabs.active() != Some(recall("pop-opener") as TabId)
+                && active_url(app).starts_with(&popup_url_b("/child"))
         })
         .and(popup_said_hello()),
+        // The window at an address that never answers is there and has asked for it.
+        505 => Gate::app(|app| {
+            app.win().tabs.len() as i64 == recall("pop-len") + 1
+                && app.win().tabs.active() != Some(recall("pop-opener") as TabId)
+                && popup_hits().iter().any(|t| t.starts_with("/hang"))
+        }),
         504 | 506 => popup_closed_gate(),
         // The noopener window's page has set its title.
         507 => Gate::app(|app| {
@@ -15547,8 +15561,8 @@ fn popups_step(app: &mut App, n: u32) {
             eval(app.view(opener), "popup-opener-sees-the-window-closed", "String(window.__w.closed)", |r| {
                 check("popup-opener-sees-the-window-closed", r == "true", &r);
             });
-            // Again, with the opener closing it.
-            page_js(app, "window.__msgs.length = 0; window.__open('features')");
+            // Again, at an address that never answers, with the opener closing it.
+            page_js(app, "window.__open('hang')");
         }
         505 => {
             let popup = app.win().tabs.active();
@@ -15558,6 +15572,24 @@ fn popups_step(app: &mut App, n: u32) {
                 popup.and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.opener == Some(opener))
                     && app.win().tabs.len() == len + 1,
                 app.win().tabs.to_json(),
+            );
+            // Its page has not arrived, so the opener can still write into the
+            // blank page there: nothing drawn may name the address it asked for.
+            check(
+                "popup-before-its-page-arrives-the-bar-names-no-address",
+                popup
+                    .and_then(|id| app.win().tabs.get(id))
+                    .is_some_and(|t| t.url == crate::url::BLANK && t.address() == popup_url_b("/hang"))
+                    && !app.win().tabs.to_json().contains("/hang"),
+                app.win().tabs.to_json(),
+            );
+            eval(
+                app.view(opener),
+                "popup-before-its-page-arrives-is-reachable-by-the-opener",
+                "window.__w.location.href",
+                |r| {
+                    check("popup-before-its-page-arrives-is-reachable-by-the-opener", r == "about:blank", &r);
+                },
             );
             eval(app.view(opener), "popup-opener-asks-to-close-the-window", "window.__w.close(); 'asked'", |r| {
                 check("popup-opener-asks-to-close-the-window", r == "asked", &r);
