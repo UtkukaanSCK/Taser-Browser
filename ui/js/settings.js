@@ -17,10 +17,12 @@
   // Off unless told on.
   const recent = $("s-recent");
   const autofill = $("s-autofill");
+  const zoom = $("s-zoom");
+  const askDownload = $("s-askdownload");
   const versionRow = $("s-version-row");
   const version = $("s-version");
-  // Privacy and update switches: element id -> command.
-  const switches = [["s-https", "st-https", "https_only"], ["s-strip", "st-strip", "strip_params"], ["s-gpc", "st-gpc", "gpc"], ["s-updates", "st-updates", "updates"]].map(
+  // Switches that are on unless told off: element id -> command.
+  const switches = [["s-https", "st-https", "https_only"], ["s-strip", "st-strip", "strip_params"], ["s-gpc", "st-gpc", "gpc"], ["s-updates", "st-updates", "updates"], ["s-closeask", "st-closeask", "confirm_close"]].map(
     ([id, cmd, key]) => ({ el: $(id), cmd, key }),
   );
   // Clearing at quit: off unless told on; its kinds show only while it is on.
@@ -128,7 +130,12 @@
     // "Clear browsing data" is the normal profile's: no row for it in a private window.
     $("s-clear").closest(".set-row").hidden = d.private === true;
     autofill.checked = d.autofill !== false;
+    // The levels are Rust's, the same as the zoom keys step through.
+    const levels = Array.isArray(d.zoom_levels) ? d.zoom_levels.filter(Number.isInteger) : [];
+    if (zoom.options.length !== levels.length) zoom.replaceChildren(...levels.map((n) => new Option(xbT("common.percent", { n }), String(n))));
+    zoom.value = String(d.default_zoom);
     for (const s of switches) s.el.checked = d[s.key] !== false;
+    askDownload.checked = d.ask_download === true;
     // The running version is data from Rust: text only, and no row without it.
     const ver = str(d.version);
     version.textContent = ver ? xbT("settings.version", { version: ver }) : "";
@@ -192,7 +199,9 @@
   for (const r of sleeps) r.addEventListener("change", () => r.checked && send("st-sleep:" + r.value));
   recent.addEventListener("change", () => send("st-recenttabs:" + (recent.checked ? "1" : "0")));
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
+  zoom.addEventListener("change", () => send("st-zoom:" + zoom.value));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));
+  askDownload.addEventListener("change", () => send("st-askdownload:" + (askDownload.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));
   for (const k of kinds) k.el.addEventListener("change", () => send(k.cmd + ":" + (k.el.checked ? "1" : "0")));
   const applyFolder = () => send("st-folder:" + folder.value.trim());

@@ -39,6 +39,7 @@
 
 use crate::app::App;
 use crate::i18n::{self, Language};
+use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
 use crate::win::Win;
@@ -395,6 +396,15 @@ pub struct Settings {
     pub sleep_tabs: Sleep,
     #[serde(deserialize_with = "lenient_off")]
     pub ctrl_tab_recent: bool,
+    /// Ask before a close that loses several tabs (`close_ask`).
+    #[serde(deserialize_with = "lenient_on")]
+    pub confirm_close: bool,
+    /// Every download asks where to save it (`downloads::ask`).
+    #[serde(deserialize_with = "lenient_off")]
+    pub ask_download: bool,
+    /// The zoom of a page that has none of its own (`page_tools`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub default_zoom: DefaultZoom,
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -438,6 +448,9 @@ impl Default for Settings {
             first_run_ublock: true,
             sleep_tabs: Sleep::default(),
             ctrl_tab_recent: false,
+            default_zoom: DefaultZoom::default(),
+            confirm_close: true,
+            ask_download: false,
         }
     }
 }
@@ -727,6 +740,7 @@ pub fn apply(app: &mut App) {
     apply_folder(app);
     apply_tracking(app);
     apply_autofill(app);
+    crate::native::set_ask_download(app.settings.value.ask_download);
 }
 
 /// The level belongs to the content tabs' profile (where the extensions
@@ -909,6 +923,11 @@ struct View<'a> {
     default_folder: &'a str,
     /// The part of the page shown (`Section::id`), which the tab keeps.
     section: &'a str,
+    default_zoom: DefaultZoom,
+    confirm_close: bool,
+    ask_download: bool,
+    /// The zoom levels to choose from, in percent.
+    zoom_levels: Vec<u16>,
     /// A short code for the page to word (never text from here).
     status: &'a str,
     /// A private window's page has no "Clear browsing data".
@@ -942,6 +961,10 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         section: section.id(),
+        default_zoom: s.value.default_zoom,
+        confirm_close: s.value.confirm_close,
+        ask_download: s.value.ask_download,
+        zoom_levels: ZOOM_STEPS.iter().map(|&f| zoom_percent(f)).collect(),
         status,
         private: win.private,
     };
@@ -975,6 +998,16 @@ fn render_all(app: &App, from: TabId, status: &str) {
                 let _ = view.evaluate_script(&js);
             }
         }
+    }
+}
+
+/// "Don't ask again", ticked in the close question (`close_ask`).
+pub fn stop_asking_before_close(app: &mut App) {
+    app.settings.value.confirm_close = false;
+    app.settings.save();
+    let pages: Vec<TabId> = app.wins.iter().flat_map(|(_, w)| w.tabs.settings_tabs()).collect();
+    for id in pages {
+        render_tab(app, id, true, "");
     }
 }
 
@@ -1063,6 +1096,12 @@ pub enum SettingsCmd {
     SleepTabs(Sleep),
     /// "Ctrl+Tab goes to the tab used last".
     CtrlTabRecent(bool),
+    /// "Default zoom".
+    Zoom(DefaultZoom),
+    /// "Ask before closing several tabs".
+    ConfirmClose(bool),
+    /// "Always ask where to save files".
+    AskDownload(bool),
     /// The page has loaded and wants drawing.
     Ready,
     /// A part of the page was picked in its sidebar.
@@ -1091,6 +1130,9 @@ impl SettingsCmd {
         "st-updates",
         "st-sleep",
         "st-recenttabs",
+        "st-zoom",
+        "st-closeask",
+        "st-askdownload",
         "st-ready",
         "st-section",
         "st-clear",
@@ -1137,6 +1179,9 @@ impl SettingsCmd {
             ("st-updates", a) => Self::Updates(switch(a)?),
             ("st-sleep", a) => Self::SleepTabs(Sleep::from_id(a)?),
             ("st-recenttabs", a) => Self::CtrlTabRecent(switch(a)?),
+            ("st-zoom", a) => Self::Zoom(DefaultZoom::from_percent(a.parse().ok()?)?),
+            ("st-closeask", a) => Self::ConfirmClose(switch(a)?),
+            ("st-askdownload", a) => Self::AskDownload(switch(a)?),
             ("st-section", a) => Self::Section(Section::from_id(a)?),
             _ => return None,
         })
@@ -1291,6 +1336,15 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         // Both are read where they are used (`sleep::tick`, `App::ctrl_tab`).
         SettingsCmd::SleepTabs(after) => app.settings.value.sleep_tabs = after,
         SettingsCmd::CtrlTabRecent(on) => app.settings.value.ctrl_tab_recent = on,
+        SettingsCmd::Zoom(zoom) => {
+            let old = std::mem::replace(&mut app.settings.value.default_zoom, zoom);
+            crate::page_tools::apply_default_zoom(app, old);
+        }
+        SettingsCmd::ConfirmClose(on) => app.settings.value.confirm_close = on,
+        SettingsCmd::AskDownload(on) => {
+            app.settings.value.ask_download = on;
+            crate::native::set_ask_download(on);
+        }
     }
     if exit_changed {
         crate::exit_clear::on_settings_changed(app);

@@ -26,6 +26,13 @@ version's section into its GitHub release.
   and stops if the tab sleeps.
 - "Ctrl+Tab goes to the tab used last", off by default, under "Tabs" in the
   settings.
+- Closing a window or quitting asks first when two or more tabs would not come
+  back at the next start. On by default; "Don't ask again" or the setting
+  turns it off.
+- A default zoom in the settings, for every page you have not zoomed yourself.
+  Ctrl+0 goes back to it.
+- "Always ask where to save files" in the settings: each download opens the
+  Windows Save dialog. Off by default.
 - `taser.log` now notes when WebView2's GPU process exits, with the reason
   and the exit code WebView2 gives (also in hex), in one line, not one per
   tab; exits within 2 s of a logged one share its line, so one line can

@@ -19,20 +19,21 @@ use std::time::{Duration, Instant};
 pub const MAX_TABS: usize = 500;
 /// Titles are kept to this many characters (as in `App::on_page`).
 pub const MAX_TITLE: usize = 512;
-/// Restored zoom outside this range (whole percent) reads as 100.
+/// A saved zoom outside this range (whole percent) is no zoom.
 const ZOOM_RANGE: std::ops::RangeInclusive<u16> = 25..=500;
 /// How long after a change the state is saved (not pushed back by later changes).
 pub const SAVE_DELAY: Duration = Duration::from_millis(1500);
 /// How long the exit waits for the files to reach the disk.
 const EXIT_FLUSH: Duration = Duration::from_secs(2);
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, Default, Clone, PartialEq)]
 #[serde(default)]
 pub struct SavedTab {
     pub url: String,
     pub title: String,
-    /// Whole percent, 100 = none. A hand-edited value that is no whole
-    /// number in range costs only this tab its zoom, not the whole file.
+    /// Whole percent, 100 = actual size. A missing value, or one that is no
+    /// whole number in range, is 0 here: the tab gets the default zoom, and
+    /// the rest of the file is kept.
     #[serde(deserialize_with = "lenient_u16")]
     pub zoom: u16,
     /// Pinned to the left of the strip. Written only when set; missing (an
@@ -64,12 +65,6 @@ fn lenient_bool<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error
 
 fn is_false(b: &bool) -> bool {
     !*b
-}
-
-impl Default for SavedTab {
-    fn default() -> Self {
-        Self { url: String::new(), title: String::new(), zoom: 100, pinned: false }
-    }
 }
 
 /// The tab strip, in order. Blank tabs are not saved: an empty session
@@ -152,7 +147,7 @@ fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize) {
             t.title = t.title.chars().take(MAX_TITLE).collect();
         }
         if !ZOOM_RANGE.contains(&t.zoom) {
-            t.zoom = 100;
+            t.zoom = 0;
         }
         // The saved active tab, or if it was dropped the nearest kept
         // one before it (else the first).
@@ -540,7 +535,10 @@ pub fn restore_window(app: &mut App, saved: &SavedWindow) -> Option<TabId> {
 fn restore_into(tab: &mut crate::tabs::Tab, saved: &SavedTab) {
     if tab.is_web() {
         tab.title.clone_from(&saved.title);
-        tab.zoom = saved.zoom;
+        // Else the new tab keeps the default zoom it was made with.
+        if saved.zoom != 0 {
+            tab.zoom = saved.zoom;
+        }
     }
     tab.new_tab_page = saved.url == crate::url::BLANK;
 }
@@ -630,7 +628,7 @@ mod tests {
         let mut s = Session { tabs: vec![t, z], active: 0, ..Default::default() };
         s.sanitize();
         assert_eq!(s.tabs[0].title.chars().count(), MAX_TITLE);
-        assert_eq!((s.tabs[0].zoom, s.tabs[1].zoom), (100, 150));
+        assert_eq!((s.tabs[0].zoom, s.tabs[1].zoom), (0, 150));
 
         let mut s = Session {
             tabs: (0..MAX_TABS + 50).map(|i| tab(&format!("https://t{i}/"))).collect(),
@@ -713,6 +711,16 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_saved_without_a_zoom_keeps_the_default_one() {
+        let mut tabs = Tabs::new();
+        let id = tabs.add("https://a/", Placement::End);
+        let new = tabs.get_mut(id).unwrap();
+        new.zoom = 150; // The default zoom, as `App::add_tab` sets it.
+        restore_into(new, &SavedTab { zoom: 0, ..tab("https://a/") });
+        assert_eq!(tabs.get(id).unwrap().zoom, 150);
+    }
+
+    #[test]
     fn wiping_the_session_leaves_no_old_tabs_in_a_backup() {
         let dir = crate::store::tests::temp_dir("session-wipe");
         let old = Session { tabs: vec![tab("https://old.example/")], ..Default::default() };
@@ -765,7 +773,7 @@ mod tests {
         std::fs::write(dir.join("session.json"), text).unwrap();
         let l = Store::<Session>::new(&dir).load();
         assert_eq!(l.source, crate::store::Source::File);
-        assert_eq!(l.value.tabs.iter().map(|t| t.zoom).collect::<Vec<_>>(), [100, 100, 100, 100, 100, 150]);
+        assert_eq!(l.value.tabs.iter().map(|t| t.zoom).collect::<Vec<_>>(), [0, 0, 0, 0, 0, 150]);
         assert_eq!(l.value.active, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }

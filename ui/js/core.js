@@ -56,7 +56,7 @@ const ui = {
     if (addr.value !== url) addr.value = url;
   }
 
-  function render(next, maximized) {
+  function render(next, maximized, defaultZoom) {
     const switched = next.active !== ui.state.active;
     ui.state = next;
     ui.renderTabs();
@@ -74,8 +74,10 @@ const ui = {
     maxBtn.setAttribute("aria-label", maxText);
     resizer.hidden = maximized;
     const zoom = t && Number.isInteger(t.zoom) ? t.zoom : 100;
-    zoomBtn.hidden = zoom === 100;
-    if (zoom !== 100) {
+    // Nothing to reset at the default zoom, nor on Taser's own pages.
+    const usual = !t || t.kind === "settings" || zoom === (Number.isInteger(defaultZoom) ? defaultZoom : 100);
+    zoomBtn.hidden = usual;
+    if (!usual) {
       zoomLevel.textContent = xbT("common.percent", { n: zoom });
       zoomBtn.title = xbT("strip.zoom.tip", { zoom });
       zoomBtn.setAttribute("aria-label", xbT("strip.zoom", { zoom }));

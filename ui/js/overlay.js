@@ -20,6 +20,7 @@
   const confirmText = $("h-confirm-text");
   const status = $("h-status");
   const question = $("launch");
+  const closeBox = $("close-ask");
   const questionUri = $("l-uri");
   const questionOpen = $("l-open");
   const questionCancel = $("l-cancel");
@@ -336,8 +337,43 @@
     questionTimer = setTimeout(() => send("launch-cancel"), num(data && data.ms) || 60000);
   }
 
+  /** The question before tabs are lost (close_ask.rs). The page only words
+      it; Rust holds what closes. */
+  function closeAsk(data) {
+    clear();
+    mode = "close-ask";
+    const tabs = num(data && data.tabs);
+    let title;
+    let body;
+    let yes;
+    if (data && data.kind === "quit") {
+      title = xbT("close-ask.quit.title");
+      body = xbT.plural("close-ask.quit.body", tabs);
+      yes = xbT("close-ask.quit");
+    } else if (data && data.kind === "update") {
+      title = xbT("close-ask.update.title");
+      body = xbT.plural("close-ask.quit.body", tabs);
+      yes = xbT("common.update");
+    } else {
+      title = xbT("close-ask.window.title");
+      body = xbT.plural("close-ask.window.body", tabs);
+      yes = xbT("common.close");
+    }
+    $("ca-title").textContent = title;
+    $("ca-body").textContent = body;
+    $("ca-private").textContent = data && data.private === true ? xbT("close-ask.private") : "";
+    $("ca-yes").textContent = yes;
+    $("ca-never").checked = false;
+    closeBox.hidden = false;
+    $("ca-no").focus();
+    // Told that it is on screen: a question that never is does not hold the
+    // window open (close_ask.rs).
+    send("ask-shown");
+  }
+
   function clear() {
     mode = "none";
+    closeBox.hidden = true;
     hideQuestion();
     hideConfirm();
     suggestList.replaceChildren();
@@ -428,6 +464,8 @@
     send("launch-open");
   });
   questionCancel.addEventListener("click", () => send("launch-cancel"));
+  $("ca-yes").addEventListener("click", () => send($("ca-never").checked ? "ask-close-never" : "ask-close"));
+  $("ca-no").addEventListener("click", () => send("ask-cancel"));
   // No browser menu or text drags in the overlay.
   document.addEventListener("mousedown", (e) => {
     if (e.button === 1) e.preventDefault();
@@ -436,7 +474,7 @@
   // Tab inside a panel wraps instead of leaving it: leaving by Tab would
   // blur the window, which closes the page. Only the step that would leave is
   // taken over; everywhere else Tab goes where the browser sends it.
-  const TRAPPED = ["history", "bm-edit", "bm-list", "extensions", "site", "downloads"].map($);
+  const TRAPPED = ["history", "bm-edit", "bm-list", "extensions", "site", "downloads", "close-ask"].map($);
   const TAB_STOPS = "a[href], button, input, select, textarea, [tabindex]";
   const stops = (panel) =>
     [...panel.querySelectorAll(TAB_STOPS)].filter((e) => {
@@ -485,7 +523,7 @@
     if (head) titles.observe(head, { subtree: true, childList: true, characterData: true });
   }
 
-  window.xbo = Object.freeze({ suggest, select, history, launch, launchGuard, launchFailed, clear, cleared });
+  window.xbo = Object.freeze({ suggest, select, history, launch, launchGuard, launchFailed, closeAsk, clear, cleared });
   // Ready once every script of the page has run (they are deferred, and this
   // one is not the last): Rust then draws what was waiting with the other
   // scripts' calls (`xbs.show`, `xbm.show`, ...), which must exist by then.

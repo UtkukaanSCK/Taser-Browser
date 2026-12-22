@@ -837,7 +837,7 @@ fn safe_rel_path(raw: &[u8]) -> Result<(String, bool), &'static str> {
 
 /// CON, PRN, AUX, NUL, COM0–9, LPT0–9 (and the superscript-digit forms),
 /// CONIN$, CONOUT$, with or without an extension.
-fn is_reserved_name(part: &str) -> bool {
+pub(crate) fn is_reserved_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or(part).trim_end_matches(' ');
     let upper = stem.to_ascii_uppercase();
     if matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {

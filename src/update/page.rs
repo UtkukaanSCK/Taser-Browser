@@ -31,6 +31,7 @@
 use super::download::{self, Failure, Verified};
 use super::{Checked, Event, Release, Version};
 use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::close_ask::Closing;
 use crate::overlay::{self, Mode};
 use crate::tabs::Placement;
 use serde::Serialize;
@@ -420,11 +421,8 @@ fn press(app: &mut App) {
     }
     match press_for(app.update.job.phase) {
         Press::Download => download(app),
-        Press::StartHeld => {
-            if let Some(setup) = app.update.job.ready.take() {
-                start_setup(app, setup);
-            }
-        }
+        // Installing quits Taser: asked about first when tabs would be lost.
+        Press::StartHeld => crate::close_ask::request(app, Closing::Update),
         Press::Nothing => {}
     }
 }
@@ -546,13 +544,31 @@ pub(super) fn on_downloaded(app: &mut App, result: Result<Verified, Failure>) {
             app.update.job.ready = setup;
         }
         Next::Start => {
-            app.update.job.end(Phase::Starting);
-            if let Some(setup) = setup {
-                return start_setup(app, setup);
+            app.update.job.end(Phase::Ready);
+            app.update.job.ready = setup;
+            redraw(app);
+            // The question, if one is due, goes where the page is.
+            let was = app.wins.current_id();
+            let asked_in = app.wins.iter().find(|(_, w)| w.overlay.mode == Mode::Update).map(|(id, _)| id);
+            if let Some(id) = asked_in {
+                app.wins.select(id);
             }
+            crate::close_ask::request(app, Closing::Update);
+            app.wins.select(was);
+            return;
         }
     }
     redraw(app);
+}
+
+/// Starts the Setup held ready, if there is one (`close_ask` has no objection
+/// left). The page is drawn again if it fails and the question had replaced it.
+pub fn start_held(app: &mut App) {
+    let Some(setup) = app.update.job.ready.take() else { return };
+    start_setup(app, setup);
+    if !app.quit && app.win().overlay.mode != Mode::Update {
+        render(app);
+    }
 }
 
 /// Starts Setup; on success Taser quits as closing the window does (Setup

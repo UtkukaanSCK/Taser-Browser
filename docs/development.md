@@ -337,7 +337,8 @@ sum of the `checks`, which a unit test keeps.
 | `tab-hit` | 516-517 | where a click in the strip lands, by `document.elementFromPoint`: in a restored window the top three rows (y = 0 to 2) are the resize handle, above the tab and above the close button's glyph, and the row below the handle (y = 3) is the close button's; the close button is 24 px with a 14 px glyph; the hit area stops 3 px left of the button and leaves the next tab's first pixel column to that tab; in a maximized window the top row above every tab belongs to that tab, y = 0 above the close glyph and the tab bar's last row under it are the close button's | 9 | not measured |
 | `address-bar` | 518-535 | the address bar's completion and the suggestion rows' icons, from one tab of its own with a site seeded in the history and one icon seeded in the cache (`input` events with a chosen `inputType`, no real keys): typed text completed with the rest of its host and only the rest selected, for a site with no icon (a page glyph) and one with it (an image, a PNG `data:` source, decoded, 16 px); the search row last, with a magnifier and the engine's name; Enter opening the completed address and closing the list; no completion after a deletion, for text with a space, or in an IME composition; Esc taking the completion back and keeping the list, then closing it; ↓ onto a search row alone (nothing in the history matching) keeping the typed text, announced as a search, and Enter opening the engine's search; a completion that comes late, for other text or with the caret elsewhere, not applied; Enter opening the box's text, not a row chosen before the box was edited; a site that answers over http only and only with its `www.`, completed from its first letters and opened at its own address | 25 | not measured |
 | `settings-tab` | 536-548 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered | 20 | not measured |
-| `tab-sleep` | 549-574 | sleeping tabs and Ctrl+Tab in order of use, from one tab of its own: the two settings chosen in the settings tab; with the unused time cut to half a second, the unused tab suspended and the active one, the settings tab, a loading tab and one that asked for the location not; a sleeping tab navigated, then woken with its state and running script; "Clear browsing data" answered when the only web page to go through is asleep; "Never" waking what sleeps; Ctrl+Tab walking back through the tabs used while Ctrl is held (a stand-in for the key), Ctrl+Shift+Tab the other way, the release keeping the tab reached; Ctrl+PageDown, and Ctrl+Tab with the setting off, along the strip; an HTTPS-only switch leaving tabs asleep, a GPC one waking them and their sleeping again; a tab of a site allowed to notify kept awake, sleeping once that is taken back, and woken by "Allow" in the site information panel; then the last tab closes | 22 | not measured |
+| `tab-sleep` | 549-573 | sleeping tabs and Ctrl+Tab in order of use, from one tab of its own: the two settings chosen in the settings tab; with the unused time cut to half a second, the unused tab suspended and the active one, the settings tab, a loading tab and one that asked for the location not; a sleeping tab navigated, then woken with its state and running script; "Clear browsing data" answered when the only web page to go through is asleep; "Never" waking what sleeps; Ctrl+Tab walking back through the tabs used while Ctrl is held (a stand-in for the key), Ctrl+Shift+Tab the other way, the release keeping the tab reached; Ctrl+PageDown, and Ctrl+Tab with the setting off, along the strip; an HTTPS-only switch leaving tabs asleep, a GPC one waking them and their sleeping again; a tab of a site allowed to notify kept awake, sleeping once that is taken back, and woken by "Allow" in the site information panel | 20 | not measured |
+| `close-zoom-save` | 574-608 | the three new settings with their defaults, changed from the settings page; the default zoom on an open tab, a new one and another site, the strip showing nothing at it, Ctrl+0 going back to it, a changed default leaving a tab's own zoom, 67% set as two thirds, and reaching a sleeping tab; the question before closing a window with several tabs (bringing a window that is not in front forward; Esc and Cancel keeping it, "Don't ask again", no question for one tab) and before quitting with a blank start; the question where to save a download (which keeps its tab awake), answered by the step in place of the system dialog: cancelled, saved with the mark of the web, two one after the other, the first one's tab closed meanwhile; then the last tab closes | 33 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -359,7 +360,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -400,12 +401,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 574 (it closes the last tab and
-ends a full run), so it joins the last suite, `tab-sleep`: see the
-`xb-selftest` skill for what to update. `tab-sleep` starts from one tab
-of the window (its first step closes what the suite before left) and ends
-with two tabs in the first window, which the finale closes, so a step added to
-it must leave two tabs there.
+A new step goes in front of the finale, step 608 (it closes the last tab and
+ends a full run), so it joins the last suite, `close-zoom-save`: see the
+`xb-selftest` skill for what to update. `close-zoom-save` starts from one tab
+of the window (its first step closes what the suite before left) and ends with
+two tabs in the first window, which the finale closes, so a step added to it
+must leave two tabs there.
 
 #### Test hosts
 
@@ -925,7 +926,8 @@ language is a table, a `Language` variant and its cases in
 | `src/private.rs` | the private window (#29): what one flag, `Win::private`, changes and where, the profile name, the strip's mark |
 | `src/commands.rs` | closed IPC command and shortcut sets |
 | `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu (with "Move to new window", which asks for the window; `App::move_tab` and `native::reparent` do the move) |
-| `src/page_tools.rs` | page zoom (keys, indicator) and fullscreen (F11, the page's own) |
+| `src/page_tools.rs` | page zoom (keys, indicator, the default zoom) and fullscreen (F11, the page's own) |
+| `src/close_ask.rs` | the question before closing a window or quitting with several tabs |
 | `src/native/mod.rs` | WebView2 features wry does not expose (keys, crashes, window) |
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, the windows a page opens (held until the tab's webview is handed to the page, `NewWindowTicket`), close |
 | `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
@@ -938,7 +940,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/error_page.rs` | writes Taser's error page into a tab whose load failed |
 | `src/native/privacy.rs` | Global Privacy Control in a tab: the `Sec-GPC` request hook and the `navigator` script |
 | `src/native/tools.rs` | settings- and menu-driven WebView2 calls: autofill, download folder, tracking prevention, Find, Print |
-| `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export), on a thread of their own |
+| `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export, a download's path), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
 | `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |
@@ -946,9 +948,10 @@ language is a table, a `Language` variant and its cases in
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |
+| `src/downloads/ask.rs` | "Always ask where to save files": the downloads waiting for the Save dialog, one at a time |
 | `ui/js/downloads.js` | the downloads page: rows drawn from text, the keyboard kept on its row |
 | `src/sleep.rs` | sleeping tabs: which tab may sleep, suspending it when its time comes, waking it |
-| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
+| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), default zoom, the close and save questions' switches, tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
 | `src/newtab.rs` | the new tab page written into blank tabs: wordmark, pill search box, most visited sites and bookmarks as round shortcuts, each with its site icon (`siteicons`) or a letter |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |

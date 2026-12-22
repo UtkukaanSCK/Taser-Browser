@@ -66,6 +66,9 @@ pub enum UserEvent {
     /// WebView2's download flyout state changed (see `downloads`). The
     /// counts are the profile's, shown in every window.
     Download(crate::downloads::Event),
+    /// A download waits for its path, or its Save dialog closed (see
+    /// `downloads::ask`).
+    SaveAs(crate::downloads::SaveEvent),
     /// A WebView2 extension call has answered (see `extensions`).
     Extension(crate::extensions::Event),
     /// An extension switch or removal has waited long enough for WebView2
@@ -124,6 +127,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::BookmarksLoaded
         | UserEvent::IconsLoaded
         | UserEvent::Download(_)
+        | UserEvent::SaveAs(_)
         | UserEvent::UpdateTimer
         | UserEvent::Update(_) => Route::Profile,
         #[cfg(feature = "selftest")]
@@ -249,6 +253,9 @@ pub struct App {
     pub ctrl: Option<bool>,
     /// When the next tab is to sleep (`sleep::tick`).
     pub sleep_due: Option<Instant>,
+    /// Self-test only: the window `bring_to_front` was last asked for.
+    #[cfg(feature = "selftest")]
+    pub brought_forward: Option<WinId>,
     /// Set when the app must quit with an error dialog (after the loop ends).
     pub fatal: Option<&'static str>,
     /// session.json / window.json (see `session`).
@@ -373,6 +380,8 @@ impl App {
             tab_ids: TabIds::default(),
             #[cfg(feature = "selftest")]
             foreground: None,
+            #[cfg(feature = "selftest")]
+            brought_forward: None,
             fatal: None,
             closed: ClosedTabs::default(),
             proxy,
@@ -661,8 +670,8 @@ impl App {
         if pinned {
             self.win_mut().tabs.set_pinned(id, true);
         }
-        if zoom != 100 {
-            page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
+        if self.win().tabs.get(id).is_some_and(|t| t.zoom != zoom) {
+            page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
         if muted
             && self.view(id).is_some_and(|v| native::set_muted(v, true))
@@ -747,9 +756,18 @@ impl App {
         let id = self.tab_ids.next();
         page_tools::tab_in_window(id, self.wins.current_id());
         let id = self.win_mut().tabs.insert(id, url, placement);
+        self.zoom_by_default(id);
         // A page of Taser's own is named by Taser, in the language in use.
         self.win_mut().tabs.retitle_settings(i18n::t("settings.title"));
         id
+    }
+
+    /// A web tab with no zoom of its own yet has the default one.
+    fn zoom_by_default(&mut self, id: TabId) {
+        let zoom = self.settings.value.default_zoom.percent();
+        if let Some(t) = self.win_mut().tabs.get_mut(id).filter(|t| t.is_web()) {
+            t.zoom = zoom;
+        }
     }
 
     /// Creates a tab + webview. Returns the new id.
@@ -956,7 +974,7 @@ impl App {
             crate::extensions::on_view_created(self);
         }
         if zoom != 100 {
-            page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
+            page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
         Ok(())
     }
@@ -1001,6 +1019,7 @@ impl App {
         if !self.win_mut().tabs.make_web(id, url) {
             return false;
         }
+        self.zoom_by_default(id);
         if let Some(i) = self.win().views.iter().position(|(v, _)| *v == id) {
             let (_, view) = self.win_mut().views.remove(i);
             let _ = view.set_visible(false);
@@ -1149,6 +1168,18 @@ impl App {
         crate::native::is_foreground(&self.win().window)
     }
 
+    /// Brings the current window in front of other programs'. The self-test
+    /// only notes that it was asked: where Windows refuses the foreground, tao
+    /// takes it with a synthetic Alt press, which would reach the desktop.
+    pub fn bring_to_front(&mut self) {
+        #[cfg(feature = "selftest")]
+        {
+            self.brought_forward = Some(self.win_id());
+        }
+        #[cfg(not(feature = "selftest"))]
+        self.win().window.set_focus();
+    }
+
     pub fn focus_after_switch(&self) {
         let blank =
             self.win().tabs.active().and_then(|id| self.win().tabs.get(id)).is_some_and(|t| t.url == url::BLANK);
@@ -1247,9 +1278,10 @@ impl App {
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
-                "xb.render({},{});{};{}",
+                "xb.render({},{},{});{};{}",
                 self.win().tabs.render_json(),
                 self.win().window.is_maximized(),
+                self.settings.value.default_zoom.percent(),
                 crate::policy::render_js(self),
                 crate::webstore::render_js(self)
             );
@@ -1376,6 +1408,7 @@ impl App {
             // (The star the same way: `bookmarks::sync_star` takes the file.)
             UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
+            UserEvent::SaveAs(ev) => crate::downloads::on_save_event(self, ev),
             UserEvent::Extension(ev) => {
                 crate::extensions::on_event(self, ev);
                 crate::webstore::after_extension_event(self);
@@ -1491,7 +1524,7 @@ impl App {
                 self.win().window.set_maximized(!self.win().window.is_maximized());
                 self.win_mut().dirty = true;
             }
-            UiCommand::CloseWindow => self.close_window(self.wins.current_id()),
+            UiCommand::CloseWindow => crate::close_ask::request(self, crate::close_ask::Closing::Window),
             UiCommand::DragWindow => {
                 let _ = self.win().window.drag_window();
             }
@@ -1516,6 +1549,7 @@ impl App {
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
             UiCommand::Menu(cmd) => crate::menu::on_command(self, cmd),
             UiCommand::Launch(cmd) => crate::policy::on_command(self, cmd),
+            UiCommand::CloseAsk(cmd) => crate::close_ask::on_command(self, cmd),
             UiCommand::Store(cmd) => crate::webstore::on_command(self, cmd),
             UiCommand::Ext(cmd) => crate::ext_ui::on_command(self, cmd),
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
@@ -1530,7 +1564,7 @@ impl App {
             Shortcut::NewWindow => self.new_window(),
             Shortcut::PrivateWindow => self.new_private_window(),
             // The quit path saves every window (`session::save_at_exit`).
-            Shortcut::Quit => self.quit = true,
+            Shortcut::Quit => crate::close_ask::request(self, crate::close_ask::Closing::Quit),
             Shortcut::CloseTab => {
                 if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);
@@ -1702,7 +1736,11 @@ impl App {
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
             PageEvent::Loading(true)
                 if self.win().tabs.active() == Some(id)
-                    && self.win().overlay.mode != crate::overlay::Mode::Extensions =>
+                    && !matches!(
+                        self.win().overlay.mode,
+                        // A page cannot take the close question away either.
+                        crate::overlay::Mode::Extensions | crate::overlay::Mode::CloseAsk
+                    ) =>
             {
                 crate::overlay::dismiss(self)
             }
