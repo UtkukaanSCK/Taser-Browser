@@ -131,7 +131,8 @@ fn lenient_others<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<SavedWin
 
 /// A tab URL worth saving and safe to load again.
 fn restorable(url: &str) -> bool {
-    crate::url::is_tab_url(url) && !crate::ui::is_ui_url(url) && !url.chars().any(char::is_control)
+    url == crate::url::SETTINGS_URL
+        || (crate::url::is_tab_url(url) && !crate::ui::is_ui_url(url) && !url.chars().any(char::is_control))
 }
 
 /// Cleans a window's saved tabs: at most `cap` of them, restorable addresses
@@ -533,14 +534,23 @@ pub fn restore_window(app: &mut App, saved: &SavedWindow) -> Option<TabId> {
     restore_tabs(app, &saved.tabs, saved.active)
 }
 
+/// What a saved tab keeps in the tab made from it. A page of Taser's own is
+/// named by Taser (`App::add_tab`) and has no site's zoom: the file's title
+/// and zoom are not copied into it.
+fn restore_into(tab: &mut crate::tabs::Tab, saved: &SavedTab) {
+    if tab.is_web() {
+        tab.title.clone_from(&saved.title);
+        tab.zoom = saved.zoom;
+    }
+    tab.new_tab_page = saved.url == crate::url::BLANK;
+}
+
 fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize) -> Option<TabId> {
     let mut active = None;
     for (i, t) in tabs.iter().enumerate() {
         let id = app.add_tab(&t.url, Placement::End);
         if let Some(tab) = app.win_mut().tabs.get_mut(id) {
-            tab.title.clone_from(&t.title);
-            tab.zoom = t.zoom;
-            tab.new_tab_page = t.url == crate::url::BLANK;
+            restore_into(tab, t);
         }
         if t.pinned {
             app.win_mut().tabs.set_pinned(id, true);
@@ -650,6 +660,56 @@ mod tests {
         let mut only_blank = Tabs::new();
         only_blank.add("about:blank", Placement::End);
         assert_eq!(Session::capture(&only_blank), Session::default());
+    }
+
+    #[test]
+    fn only_the_exact_settings_address_of_taser_is_kept() {
+        let mut s = Session {
+            tabs: vec![
+                tab("https://a.example/"),
+                tab(crate::url::SETTINGS_URL),
+                tab("taser://settings/privacy"),
+                tab("taser://settings/"),
+                tab("TASER://settings"),
+                tab("taser://evil"),
+                tab("xb://ui/settings.html"),
+                tab("http://xb.ui/settings.html"),
+            ],
+            active: 1,
+            ..Default::default()
+        };
+        s.sanitize();
+        assert_eq!(urls(&s), ["https://a.example/", "taser://settings"]);
+        assert_eq!(s.active, 1);
+    }
+
+    #[test]
+    fn capture_saves_the_settings_tab_by_its_address_only() {
+        let mut tabs = Tabs::new();
+        let a = tabs.add("https://a/", Placement::End);
+        let settings = tabs.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(tabs.set_section(settings, crate::settings::Section::Privacy));
+        tabs.activate(settings);
+        let s = Session::capture(&tabs);
+        assert_eq!(urls(&s), ["https://a/", "taser://settings"], "the section is not saved");
+        assert_eq!(s.active, 1);
+        tabs.activate(a);
+        assert_eq!(Session::capture(&tabs).active, 0);
+    }
+
+    #[test]
+    fn a_saved_zoom_and_title_go_into_a_web_tab_only() {
+        let mut tabs = Tabs::new();
+        let web = tabs.add("https://a/", Placement::End);
+        let settings = tabs.add(crate::url::SETTINGS_URL, Placement::End);
+        let named = tabs.get(settings).unwrap().title.clone();
+        for id in [web, settings] {
+            let saved =
+                SavedTab { title: "from the file".into(), zoom: 150, ..tab(tabs.get(id).unwrap().url.as_str()) };
+            restore_into(tabs.get_mut(id).unwrap(), &saved);
+        }
+        assert_eq!((tabs.get(web).unwrap().zoom, tabs.get(web).unwrap().title.as_str()), (150, "from the file"));
+        assert_eq!((tabs.get(settings).unwrap().zoom, &tabs.get(settings).unwrap().title), (100, &named));
     }
 
     #[test]

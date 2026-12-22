@@ -827,6 +827,8 @@ pub fn render_js(app: &mut App) -> String {
     let active = tabs.active().and_then(|id| tabs.get(id));
     let state = match active {
         Some(t) if policy.is_crashed(t.id) => "crashed",
+        // A page of Taser's own: no site behind it, and no lock to give.
+        Some(t) if !t.is_web() => "taser",
         Some(t) => match policy.indicator(t.id, &t.url, &t.page_url) {
             Security::None => "",
             Security::Secure => "secure",

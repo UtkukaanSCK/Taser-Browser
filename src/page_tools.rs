@@ -296,7 +296,7 @@ pub fn on_key(app: &mut App, key: PageKey) {
     match key {
         PageKey::ZoomIn | PageKey::ZoomOut => {
             let Some(id) = active else { return };
-            let Some(current) = app.view(id).and_then(native::zoom_factor) else { return };
+            let Some(current) = app.page_view(id).and_then(native::zoom_factor) else { return };
             if let Some(next) = next_zoom(current, key == PageKey::ZoomIn) {
                 set_zoom(app, id, next);
             }
@@ -323,7 +323,7 @@ pub fn on_key(app: &mut App, key: PageKey) {
 /// the host sets (only for Ctrl+wheel and per-site zoom on navigation), so
 /// the tab's state follows here, from the factor WebView2 actually took.
 pub fn set_zoom(app: &mut App, id: TabId, factor: f64) {
-    let Some(v) = app.view(id) else { return };
+    let Some(v) = app.page_view(id) else { return };
     native::set_zoom_factor(v, factor);
     let now = native::zoom_factor(v).unwrap_or(factor);
     on_zoom(app, id, now);

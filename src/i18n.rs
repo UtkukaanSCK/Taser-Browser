@@ -8,7 +8,7 @@
 //! the language and holds the text:
 //!
 //! - Rust code asks with [`t`], [`tf`] or [`plural`].
-//! - The two pages (`ui/index.html`, `ui/overlay.html`) are written with
+//! - The three pages (`ui/index.html`, `ui/overlay.html`, `ui/settings.html`) are written with
 //!   `{{key}}` where text goes; [`render_page`] fills them in when the page is
 //!   served (HTML-escaped, so a table can never add markup).
 //! - The page scripts read their text from `/js/strings.js` ([`script`], the
@@ -446,7 +446,8 @@ mod tests {
         assert_eq!(escape("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;'");
         assert_eq!(render_page("{{ not a key }} {{Bad}} {{"), "{{ not a key }} {{Bad}} {{");
         assert_eq!(render_page("{{no.such}}"), "no.such");
-        let pages = [include_str!("../ui/index.html"), include_str!("../ui/overlay.html")];
+        let pages =
+            [include_str!("../ui/index.html"), include_str!("../ui/overlay.html"), include_str!("../ui/settings.html")];
         for html in pages {
             let page = render_page(html);
             assert!(!page.contains("{{"), "a place is left over");

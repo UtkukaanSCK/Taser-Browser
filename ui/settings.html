@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="{{meta.lang}}">
+<head>
+<meta charset="utf-8">
+<title>{{settings.title}}</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/js/strings.js" defer></script>
+<script src="/js/i18n.js" defer></script>
+<script src="/js/settings.js" defer></script>
+</head>
+<!-- The settings page, shown in a tab of its own (taser://settings;
+     settings.js, src/settings.rs). Rust sends the values and the section
+     shown; this page draws them and reports each change. A section is a
+     list of units (data-setting): a titled box of rows (.set-card in
+     input.css). Radio rows pick with the whole row; an on/off setting is a
+     switch at the row's end with its note under the name. The search box
+     hides the units whose text does not hold what was typed. -->
+<body class="bg-toolbar text-ink font-sans text-[14px] leading-snug">
+<div class="flex h-full flex-col">
+  <header class="flex h-14 flex-none items-center gap-4 border-b border-line bg-surface px-6">
+    <h1 class="text-[18px] font-semibold">{{settings.title}}</h1>
+    <input id="s-search" type="search" maxlength="64" spellcheck="false" autocomplete="off"
+      placeholder="{{settings.search}}" aria-label="{{settings.search}}" aria-controls="s-main"
+      class="field ml-auto h-8 w-72 min-w-0 max-w-[60%]">
+  </header>
+  <div class="flex min-h-0 flex-1 flex-col sm:flex-row">
+    <nav aria-label="{{settings.nav}}" class="flex-none overflow-x-auto border-b border-line bg-surface p-2 sm:w-56 sm:overflow-y-auto sm:border-r sm:border-b-0">
+      <ul class="flex gap-1 sm:flex-col">
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="appearance" class="nav-item">{{settings.nav.appearance}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="search" class="nav-item">{{settings.nav.search}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="startup" class="nav-item">{{settings.nav.startup}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="privacy" class="nav-item">{{settings.nav.privacy}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="downloads" class="nav-item">{{settings.nav.downloads}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="languages" class="nav-item">{{settings.nav.languages}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="about" class="nav-item">{{settings.nav.about}}</button></li>
+      </ul>
+    </nav>
+    <main id="s-main" class="min-h-0 flex-1 overflow-y-auto px-6 py-5 [&_.set-card]:bg-surface">
+      <div class="mx-auto flex max-w-180 flex-col gap-6">
+        <!-- How many settings the search found, told to a screen reader. -->
+        <p id="s-found" role="status" class="sr-only"></p>
+        <p id="s-none" class="py-10 text-center text-muted" hidden>{{settings.search.none}}</p>
+
+        <section data-section="appearance" aria-labelledby="sec-appearance" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-appearance" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.appearance}}</h2>
+          <fieldset data-setting>
+            <legend class="sr-only">{{settings.appearance}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-appearance" value="system" class="radio">{{settings.appearance.system}}</label>
+              <label class="set-row"><input type="radio" name="s-appearance" value="light" class="radio">{{settings.appearance.light}}</label>
+              <label class="set-row"><input type="radio" name="s-appearance" value="dark" class="radio">{{settings.appearance.dark}}</label>
+            </div>
+            <p class="set-hint px-1 pt-2">{{settings.appearance.hint}}</p>
+          </fieldset>
+        </section>
+
+        <section data-section="search" aria-labelledby="sec-search" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-search" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.search}}</h2>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.engine}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-engine" value="duckduckgo" class="radio">DuckDuckGo</label>
+              <label class="set-row"><input type="radio" name="s-engine" value="google" class="radio">Google</label>
+              <label class="set-row"><input type="radio" name="s-engine" value="bing" class="radio">Bing</label>
+            </div>
+          </fieldset>
+        </section>
+
+        <section data-section="startup" aria-labelledby="sec-startup" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-startup" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.startup}}</h2>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.startup}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-startup" value="last" class="radio">{{settings.startup.last}}</label>
+              <label class="set-row"><input type="radio" name="s-startup" value="blank" class="radio">{{settings.startup.blank}}</label>
+              <label class="set-row"><input type="radio" name="s-startup" value="home" class="radio">{{settings.startup.home}}</label>
+            </div>
+          </fieldset>
+          <div data-setting>
+            <h3 id="s-home-title" class="set-title"><label for="s-home">{{settings.home}}</label></h3>
+            <div class="set-card">
+              <div class="set-row gap-2">
+                <input id="s-home" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="{{settings.home.placeholder}}"
+                  aria-describedby="s-home-hint" class="field flex-1">
+                <button id="s-home-apply" type="button" aria-labelledby="s-home-apply s-home-title" class="btn btn-secondary">{{common.apply}}</button>
+                <button id="s-home-reset" type="button" aria-labelledby="s-home-reset s-home-title" class="btn btn-secondary">{{settings.home.reset}}</button>
+              </div>
+            </div>
+            <p id="s-home-hint" class="set-hint px-1 pt-2">{{settings.home.hint}}</p>
+          </div>
+        </section>
+
+        <section data-section="privacy" aria-labelledby="sec-privacy" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-privacy" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.privacy}}</h2>
+          <div data-setting>
+            <h3 class="set-title">{{settings.forms}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-autofill">{{settings.autofill}}</label>
+                  <p id="s-autofill-hint" class="set-hint">{{settings.autofill.hint}}</p>
+                </div>
+                <input id="s-autofill" type="checkbox" role="switch" aria-describedby="s-autofill-hint" class="switch">
+              </div>
+            </div>
+          </div>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.tracking}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-tracking" value="basic" class="radio">{{settings.tracking.basic}}</label>
+              <label class="set-row"><input type="radio" name="s-tracking" value="balanced" class="radio">{{settings.tracking.balanced}}</label>
+              <label class="set-row"><input type="radio" name="s-tracking" value="strict" aria-describedby="s-tracking-hint" class="radio">{{settings.tracking.strict}}</label>
+              <label class="set-row"><input type="radio" name="s-tracking" value="off" class="radio">{{settings.tracking.off}}</label>
+            </div>
+            <p id="s-tracking-hint" class="set-hint px-1 pt-2">{{settings.tracking.hint}}</p>
+          </fieldset>
+          <div data-setting>
+            <h3 class="set-title">{{settings.privacy}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-https">{{settings.https}}</label>
+                  <p id="s-https-hint" class="set-hint">{{settings.https.hint}}</p>
+                </div>
+                <input id="s-https" type="checkbox" role="switch" aria-describedby="s-https-hint" class="switch">
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-strip">{{settings.strip}}</label>
+                </div>
+                <input id="s-strip" type="checkbox" role="switch" class="switch">
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-gpc">{{settings.gpc}}</label>
+                  <p id="s-gpc-hint" class="set-hint">{{settings.gpc.hint}}</p>
+                </div>
+                <input id="s-gpc" type="checkbox" role="switch" aria-describedby="s-gpc-hint" class="switch">
+              </div>
+            </div>
+          </div>
+          <div data-setting>
+            <h3 class="set-title">{{settings.data}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div id="s-actions" class="flex">
+                  <button id="s-clear" type="button" class="btn btn-secondary">{{browsing-data.clear}}</button>
+                </div>
+                <div id="s-confirm" class="flex flex-1 flex-wrap items-center gap-2" hidden>
+                  <span id="s-confirm-text" class="mr-auto leading-snug">{{browsing-data.confirm}}</span>
+                  <button id="s-yes" type="button" aria-describedby="s-confirm-text" class="btn btn-danger">{{common.delete}}</button>
+                  <button id="s-no" type="button" aria-describedby="s-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
+                </div>
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-exit">{{settings.exit}}</label>
+                  <p id="s-exit-hint" class="set-hint">{{settings.exit.hint}}</p>
+                </div>
+                <input id="s-exit" type="checkbox" role="switch" aria-describedby="s-exit-hint" class="switch">
+              </div>
+              <fieldset id="s-exit-kinds" class="flex flex-col gap-3 py-3 pr-3 pl-6" hidden>
+                <legend class="sr-only">{{settings.exit.kinds}}</legend>
+                <label class="flex items-center gap-2"><input id="s-exit-history" type="checkbox" class="size-4 accent-accent">{{settings.exit.history}}</label>
+                <label class="flex items-center gap-2"><input id="s-exit-cookies" type="checkbox" class="size-4 accent-accent">{{settings.exit.cookies}}</label>
+                <label class="flex items-center gap-2"><input id="s-exit-cache" type="checkbox" class="size-4 accent-accent">{{settings.exit.cache}}</label>
+              </fieldset>
+            </div>
+          </div>
+        </section>
+
+        <section data-section="downloads" aria-labelledby="sec-downloads" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-downloads" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.downloads}}</h2>
+          <div data-setting>
+            <h3 id="s-folder-title" class="set-title"><label for="s-folder">{{settings.folder}}</label></h3>
+            <div class="set-card">
+              <div class="set-row gap-2">
+                <input id="s-folder" type="text" maxlength="1024" spellcheck="false" autocomplete="off" class="field flex-1">
+                <button id="s-folder-apply" type="button" aria-labelledby="s-folder-apply s-folder-title" class="btn btn-secondary">{{common.apply}}</button>
+                <button id="s-folder-reset" type="button" aria-labelledby="s-folder-reset s-folder-title" class="btn btn-secondary">{{settings.folder.default}}</button>
+              </div>
+            </div>
+            <p id="s-folder-hint" class="set-hint break-all px-1 pt-2"></p>
+          </div>
+        </section>
+
+        <section data-section="languages" aria-labelledby="sec-languages" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-languages" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.languages}}</h2>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.language}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-language" value="system" class="radio">{{settings.language.system}}</label>
+              <label class="set-row" lang="en"><input type="radio" name="s-language" value="en" class="radio">{{settings.language.en}}</label>
+              <label class="set-row" lang="tr"><input type="radio" name="s-language" value="tr" class="radio">{{settings.language.tr}}</label>
+            </div>
+            <p class="set-hint px-1 pt-2">{{settings.language.hint}}</p>
+          </fieldset>
+        </section>
+
+        <section data-section="about" aria-labelledby="sec-about" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-about" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.about}}</h2>
+          <div data-setting>
+            <h3 class="set-title">{{settings.updates}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-updates">{{settings.updates.check}}</label>
+                  <p id="s-updates-hint" class="set-hint">{{settings.updates.hint}}</p>
+                </div>
+                <input id="s-updates" type="checkbox" role="switch" aria-describedby="s-updates-hint" class="switch">
+              </div>
+              <div id="s-version-row" class="set-row" hidden>
+                <p id="s-version" class="text-muted"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <footer class="flex-none border-t border-line bg-surface px-6 py-2">
+    <p id="s-status" role="status" class="min-h-4 leading-snug text-muted"></p>
+  </footer>
+</div>
+</body>
+</html>

@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into eighteen suites, runs of consecutive steps that each start right after a step
+into nineteen suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -322,12 +322,12 @@ sum of the `checks`, which a unit test keeps.
 | `tabs` | 21-87 | the strip's facts, CSP, reload, address focus, shortcuts, `window.open`, hostile titles, 30 tabs at three widths, maximize and minimize, popups, renderer crashes, dragging, audio | 190 | +108 s |
 | `page-tools` | 88-136 | zoom, F11 and element full screen, the find bar | 89 | +79 s |
 | `session` | 137-144 | the saved session and window, the single-instance IPC, restoring tabs, a real second start | 38 | +20 s |
-| `overlay` | 145-211 | suggestions, history (its keys, Tab wrap and confirm row), bookmarks, the main menu, the settings page, downloads, Print | 136 | +89 s |
+| `overlay` | 145-211 | suggestions, history (its keys, Tab wrap and confirm row), bookmarks, the main menu, downloads, Print, the settings tab opened from the menu | 136 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
 | `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 103 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 131 | not measured |
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
-| `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows | 23 | not measured |
+| `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; the settings tab retitled in each language | 25 | not measured |
 | `downloads` | 417-421 | pausing, resuming and cancelling a real, slowly served download: a pause is not running and no failure, a resume runs again without a new start and receives more bytes, a cancel counts as stopped, the strip's downloads button busy only while one runs | 17 | not measured |
 | `windows` | 422-448 | Ctrl+N and a second window: its own tab, IPC from it acting on it and a forged tab id refused, fullscreen and Esc in one window, the update dot, the downloads button and the extensions' buttons in both strips, appearance and language in both windows, the session with `others` read back and a saved window opened again, closing a window without quitting, events for a closed window dropped, closing a window that is not the one worked on and one with its menu open; Exit through the menu command asking to quit and saving every window; a tab moved to a new window: its page not loaded again, its pin, its events, no move item for a window's only tab, mute from the tab menu and its Unmute after, a tab of the other window refused from this strip, the new strip listing the tab, fullscreen following the tab; Esc returning the keyboard to the menu button | 59 | not measured |
 | `downloads-list` | 449-475 | the downloads page (Ctrl+J, the menu): a slow download paused, resumed and cancelled from its buttons with the row and the page following, a keyboard that stays in its row, Try again in a tab of its own that closes after it, a closed tab's webview parked while its download goes on, and dropped when it ends, five parked at once with the oldest given up and the four kept still cancelled, Clear list, a held file told to the model (stuck, or waiting in the flyout), a program-named download keeping WebView2's flyout, Open and Show in folder asked of the shell (never started), Delete, the same rows in a second window | 39 | not measured |
@@ -335,7 +335,8 @@ sum of the `checks`, which a unit test keeps.
 | `newtab` | 496-500 | the new tab page's site icons, from one tab of its own: a local page with a favicon kept under its site and drawn as an image in its tile (alt text empty, a PNG `data:` source, decoded), the next page, of another site, with no icon getting none (not the one before it) and keeping its letter, the page's layout (a centred column, the wordmark, a 46 px pill search box with its magnifier, round 112 px cells, the sites' heading kept for a screen reader), "Delete all history" emptying the cache and deleting the copies of its file (`.bak`, `.corrupt`) | 8 | not measured |
 | `popups` | 501-515 | the windows a page opens, from two local servers (two origins): a window opened with no click refused and `window.open` returning `null`; a click opening a tab right after the opener's with `window.opener` set, `window.open` returning the window, the window's message reaching the opener from that window, and the opener's message reaching it and the tab's start-up hooks having run; the window closing itself (its tab closes and the opener's tab is in front again, not the tab to its right, the opener sees `closed`) and the opener closing it; a `noopener` window with no opener; a click in a frame of another origin (where Google's button is) opening a linked tab whose message reaches the frame and the page; an address with a tracking parameter never requested as written (the page gets `null`, a cleaned unlinked tab opens); a request dropped as if its opener had closed, and one that cannot be held (no room), leaving the page with `null` and no stray tab or an unlinked tab; the same in a private window (a private tab, in the private profile, linked to its opener) | 26 | not measured |
 | `tab-hit` | 516-517 | where a click in the strip lands, by `document.elementFromPoint`: in a restored window the top three rows (y = 0 to 2) are the resize handle, above the tab and above the close button's glyph, and the row below the handle (y = 3) is the close button's; the close button is 24 px with a 14 px glyph; the hit area stops 3 px left of the button and leaves the next tab's first pixel column to that tab; in a maximized window the top row above every tab belongs to that tab, y = 0 above the close glyph and the tab bar's last row under it are the close button's | 9 | not measured |
-| `address-bar` | 518-536 | the address bar's completion and the suggestion rows' icons, from one tab of its own with a site seeded in the history and one icon seeded in the cache (`input` events with a chosen `inputType`, no real keys): typed text completed with the rest of its host and only the rest selected, for a site with no icon (a page glyph) and one with it (an image, a PNG `data:` source, decoded, 16 px); the search row last, with a magnifier and the engine's name; Enter opening the completed address and closing the list; no completion after a deletion, for text with a space, or in an IME composition; Esc taking the completion back and keeping the list, then closing it; ↓ onto a search row alone (nothing in the history matching) keeping the typed text, announced as a search, and Enter opening the engine's search; a completion that comes late, for other text or with the caret elsewhere, not applied; Enter opening the box's text, not a row chosen before the box was edited; a site that answers over http only and only with its `www.`, completed from its first letters and opened at its own address; then the last tab closes | 27 | not measured |
+| `address-bar` | 518-535 | the address bar's completion and the suggestion rows' icons, from one tab of its own with a site seeded in the history and one icon seeded in the cache (`input` events with a chosen `inputType`, no real keys): typed text completed with the rest of its host and only the rest selected, for a site with no icon (a page glyph) and one with it (an image, a PNG `data:` source, decoded, 16 px); the search row last, with a magnifier and the engine's name; Enter opening the completed address and closing the list; no completion after a deletion, for text with a space, or in an IME composition; Esc taking the completion back and keeping the list, then closing it; ↓ onto a search row alone (nothing in the history matching) keeping the typed text, announced as a search, and Enter opening the engine's search; a completion that comes late, for other text or with the caret elsewhere, not applied; Enter opening the box's text, not a row chosen before the box was edited; a site that answers over http only and only with its `www.`, completed from its first letters and opened at its own address | 25 | not measured |
+| `settings-tab` | 536-549 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered; then the last tab closes | 22 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -357,7 +358,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -398,12 +399,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 536 (it closes the last tab and
-ends a full run), so it joins the last suite, `address-bar`: see the
-`xb-selftest` skill for what to update. `address-bar` starts from one window of
-its own making (its first step closes what the suite before left, the second tab
-of `tab-hit`) and ends with two tabs in the first window, which the
-finale closes, so a step added to it must leave two tabs there.
+A new step goes in front of the finale, step 549 (it closes the last tab and
+ends a full run), so it joins the last suite, `settings-tab`: see the
+`xb-selftest` skill for what to update. `settings-tab` starts from one tab
+of the window (its first step closes what the suite before left, and opens the
+menu) and ends with two tabs in the first window, which the finale closes, so a
+step added to it must leave two tabs there.
 
 #### Test hosts
 
@@ -787,10 +788,10 @@ ours does.
   and the strip is loaded again (`App::reload_ui`, the way a failed UI
   renderer is) with the overlay dropped, since both read their text when
   they load, so a half-typed address is lost. When the strip says `ready`,
-  and no other overlay is open and Taser is in front, the settings page is
-  opened again on a new overlay (`settings::on_ui_loaded`), with the keyboard
-  on the language it was picked in, and says "Language changed." If the
-  strip could not be loaded, the page is not reopened. An error page
+  every settings tab loads its page again and gets its title in the new
+  language (`settings::reload_for_language`); the one the language was picked
+  in puts the keyboard on the choice and says "Language changed." when its
+  page is back. An error page
   already written into a tab is a finished document and keeps its language
   until the tab is reloaded. Texts Rust asks for when it needs them (the
   dialogs, messages, the fullscreen notice, the site panel) follow at once;
@@ -820,7 +821,7 @@ ours does.
   (`site_info`'s `CONN_*`, `SAID_*` and `Kind.name`, which the self-test
   reads too) is invisible to it, so a constant key needs a test of its own,
   like `site_info::every_text_has_its_key`.
-- **The two pages** (`ui/index.html`, `ui/overlay.html`) have `{{key}}` where
+- **The three pages** (`ui/index.html`, `ui/overlay.html`, `ui/settings.html`) have `{{key}}` where
   text goes; Rust fills them in, HTML-escaped, when it serves the page.
   The fullscreen notice (`page_tools::notice_parts`) sets the site in bold
   only when the text of `fullscreen.page` starts with `{site}`; otherwise the
@@ -938,13 +939,13 @@ language is a table, a `Language` variant and its cases in
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
-| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, settings, site information, launch and store questions, Extensions, the update page); placement and closing |
+| `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |
 | `ui/js/downloads.js` | the downloads page: rows drawn from text, the keyboard kept on its row |
-| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches, language |
+| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
 | `src/newtab.rs` | the new tab page written into blank tabs: wordmark, pill search box, most visited sites and bookmarks as round shortcuts, each with its site icon (`siteicons`) or a letter |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
@@ -975,7 +976,8 @@ language is a table, a `Language` variant and its cases in
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
 | `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |
-| `ui/js/menu.js`, `ui/js/settings.js` | menu and settings pages in the overlay; draw and report only |
+| `ui/js/menu.js` | the menu page in the overlay; draws and reports only |
+| `ui/settings.html`, `ui/js/settings.js` | the settings page, shown in a tab (`taser://settings`) in the UI profile: sections in a sidebar, a search box, the settings; draws and reports only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |
 | `ui/js/site.js` | the site information panel (overlay); draws and reports only |
 | `ui/js/update.js` | the update page (overlay): the versions, the release notes as text, progress and failures; reports its buttons only |

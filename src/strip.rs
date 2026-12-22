@@ -134,12 +134,13 @@ impl TabKey {
 pub struct ClosedTabs(VecDeque<(String, usize)>);
 
 impl ClosedTabs {
-    /// Remembers a closed tab. Only http(s) pages: a blank tab has nothing to
-    /// bring back, and nothing else is ever loaded in a content tab. Never
-    /// the UI's own origin, and never a URL over `MAX_URL_LEN` (refused, not
-    /// cut: a cut URL would reopen some other address).
+    /// Remembers a closed tab. Only http(s) pages and the settings page: a
+    /// blank tab has nothing to bring back, and nothing else is ever loaded in
+    /// a content tab. Never the UI's own origin, and never a URL over
+    /// `MAX_URL_LEN` (refused, not cut: a cut URL would reopen some other
+    /// address).
     pub fn push(&mut self, url: &str, index: usize) {
-        if !is_tab_url(url) || crate::ui::is_ui_url(url) {
+        if url != crate::url::SETTINGS_URL && (!is_tab_url(url) || crate::ui::is_ui_url(url)) {
             return;
         }
         if self.0.len() == MAX_CLOSED {
@@ -220,7 +221,7 @@ struct MenuView {
 /// again, so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, x: u16) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
-    let mutable = app.view(id).is_some();
+    let mutable = app.page_view(id).is_some();
     // (A private tab is not moved out: the new window would be a normal one, and
     // a page does not change profile, #29.)
     let movable = app.win().tabs.len() > 1 && app.can_open_window() && !app.win().private;
@@ -272,7 +273,7 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
         }
         StripCmd::ToggleMute(id) => {
             let Some(muted) = app.win().tabs.get(id).map(|t| !t.muted) else { return };
-            if app.view(id).is_some_and(|v| native::set_muted(v, muted)) {
+            if app.page_view(id).is_some_and(|v| native::set_muted(v, muted)) {
                 // IsMutedChanged confirms it too; showing it now saves a frame.
                 if let Some(t) = app.win_mut().tabs.get_mut(id) {
                     t.muted = muted;
@@ -333,6 +334,11 @@ pub fn on_key(app: &mut App, key: TabKey) {
         Some(KeyAction::Reopen) if app.win().private => {}
         Some(KeyAction::Reopen) => {
             let Some((url, at)) = app.closed.pop() else { return };
+            // The settings tab comes back where it was, unless the window has
+            // one by now (a window has only one).
+            if url == crate::url::SETTINGS_URL {
+                return crate::settings::open_at(app, None, Placement::At(at));
+            }
             match app.open_tab(&url, Placement::At(at), true) {
                 Ok(id) => {
                     if let Some(v) = app.view(id) {
@@ -524,6 +530,19 @@ mod tests {
         }
         assert_eq!(n, MAX_CLOSED);
         assert_eq!(oldest, Some(("https://e.test/5".to_string(), 5)), "the five oldest fell off");
+    }
+
+    #[test]
+    fn closed_stack_remembers_the_settings_page_by_its_address_only() {
+        let mut c = ClosedTabs::default();
+        c.push(crate::url::SETTINGS_URL, 2);
+        c.push("taser://settings/privacy", 1);
+        c.push("taser://evil", 1);
+        c.push("TASER://SETTINGS", 1);
+        c.push("xb://ui/settings.html", 1);
+        c.push("http://xb.ui/settings.html", 1);
+        assert_eq!(c.len(), 1);
+        assert_eq!(c.pop(), Some(("taser://settings".to_string(), 2)));
     }
 
     #[test]

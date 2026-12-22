@@ -19,6 +19,7 @@
     insecure: [xbT("security.insecure.text"), xbT("security.insecure.status")],
     cert: [xbT("security.cert.text"), xbT("security.cert.status")],
     crashed: [xbT("security.crashed.text"), xbT("security.crashed.status")],
+    taser: ["", xbT("security.taser.status")],
   };
   // "cert" once Rust distrusts every https page for the rest of the session
   // (too many certificate errors to remember each site). The new sentence
@@ -41,7 +42,8 @@
   });
 
   window.xbSecurity = Object.freeze({
-    /** `state`: "" (no mark), "secure", "insecure", "cert" or "crashed".
+    /** `state`: "" (no mark), "secure", "insecure", "cert", "crashed" or "taser"
+     *  (a page of Taser's own: a mark, but no site to ask about).
      *  `distrust`: no https page counts as secure until the next start. */
     render(state, distrust) {
       const known = state === "cert" && distrust === true ? DISTRUST : Object.hasOwn(STATES, state) ? STATES[state] : null;
@@ -56,6 +58,8 @@
         return;
       }
       mark.dataset.state = state;
+      // Nothing to ask about a page of Taser's own: the button is only a mark.
+      info.disabled = state === "taser";
       text.textContent = known[0];
       mark.title = known[1];
       info.title = xbT("security.tip", { status: known[1] });

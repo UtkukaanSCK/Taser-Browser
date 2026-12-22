@@ -1202,7 +1202,7 @@ pub fn toggle_flyout(app: &mut App) -> bool {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let Some(view) = app.active_view() else { return false };
+    let Some(view) = app.active_page_view() else { return false };
     native::toggle_downloads(view)
 }
 

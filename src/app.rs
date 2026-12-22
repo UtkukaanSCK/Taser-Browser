@@ -32,6 +32,10 @@ pub enum UserEvent {
     /// From a window's UI webview (the strip, the overlay or the popup;
     /// already origin-checked and parsed).
     Ui(WinId, UiCommand),
+    /// From a settings tab's page (already origin-checked and parsed): the
+    /// tab's, held by the closure that made its webview, so it follows the tab
+    /// to another window.
+    SettingsPage(TabId, crate::settings::SettingsCmd),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
     /// From a content webview. Untrusted: only updates that tab's display state.
@@ -108,9 +112,10 @@ fn route(event: &UserEvent) -> Route {
     match event {
         UserEvent::Ui(win, _) | UserEvent::NoticeTimeout(win, _) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
-        UserEvent::Page(tab, _) | UserEvent::Policy(tab, _) | UserEvent::OpenTab { opener: tab, .. } => {
-            Route::Tab(*tab)
-        }
+        UserEvent::Page(tab, _)
+        | UserEvent::SettingsPage(tab, _)
+        | UserEvent::Policy(tab, _)
+        | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
         UserEvent::OpenFromOtherInstance(_)
         | UserEvent::ExtTimeout(_)
@@ -655,31 +660,46 @@ impl App {
         self.view(self.win().tabs.active()?)
     }
 
+    /// The webview of tab `id` if it shows a web page: not the page of a tab
+    /// of Taser's own (settings), whose webview is in the UI profile and which
+    /// has no site, zoom, mute or page to print.
+    pub fn page_view(&self, id: TabId) -> Option<&WebView> {
+        self.win().tabs.get(id).filter(|t| t.is_web()).and_then(|_| self.view(id))
+    }
+
+    /// `page_view` of the active tab.
+    pub(crate) fn active_page_view(&self) -> Option<&WebView> {
+        self.page_view(self.win().tabs.active()?)
+    }
+
     /// A webview of the content profile (the tabs' one; the UI has its own,
-    /// `ui::UI_PROFILE`), for profile-wide calls: the current window's active
-    /// tab, else any tab of it, else any tab of any window. Never a private
-    /// window's: its webviews are in a profile of their own, and a
-    /// profile-wide call (clearing data, extensions, a store install, the
-    /// download folder) must not land there (#29; `private_view`).
+    /// `ui::UI_PROFILE`, and so has a tab of Taser's own), for profile-wide
+    /// calls: the current window's active tab, else any tab of it, else any
+    /// tab of any window. Never a private window's: its webviews are in a
+    /// profile of their own, and a profile-wide call (clearing data,
+    /// extensions, a store install, the download folder) must not land there
+    /// (#29; `private_view`).
     pub fn content_view(&self) -> Option<&WebView> {
         let own = (!self.win().private)
-            .then(|| self.active_view().or_else(|| self.win().views.first().map(|(_, v)| v)))
+            .then(|| self.active_page_view().or_else(|| self.win().page_views().next().map(|(_, v)| v)))
             .flatten();
-        own.or_else(|| self.wins.iter().filter(|(_, w)| !w.private).find_map(|(_, w)| w.views.first().map(|(_, v)| v)))
+        own.or_else(|| {
+            self.wins.iter().filter(|(_, w)| !w.private).find_map(|(_, w)| w.page_views().next().map(|(_, v)| v))
+        })
     }
 
     /// A webview of the private profile, from any private window: for the
     /// settings that must reach it as well (`settings`). None when there is
     /// no private window (the profile is gone with its last webview).
     pub fn private_view(&self) -> Option<&WebView> {
-        self.wins.iter().filter(|(_, w)| w.private).find_map(|(_, w)| w.views.first().map(|(_, v)| v))
+        self.wins.iter().filter(|(_, w)| w.private).find_map(|(_, w)| w.page_views().next().map(|(_, v)| v))
     }
 
     /// A webview of the current window's own profile, private or not: the
     /// active tab, else any tab of the window. For what is about the window's
     /// own pages (the site panel's permissions and cookies).
     pub fn window_view(&self) -> Option<&WebView> {
-        self.active_view().or_else(|| self.win().views.first().map(|(_, v)| v))
+        self.active_page_view().or_else(|| self.win().page_views().next().map(|(_, v)| v))
     }
 
     pub fn proxy(&self) -> &Proxy {
@@ -696,7 +716,10 @@ impl App {
     pub fn add_tab(&mut self, url: &str, placement: Placement) -> TabId {
         let id = self.tab_ids.next();
         page_tools::tab_in_window(id, self.wins.current_id());
-        self.win_mut().tabs.insert(id, url, placement)
+        let id = self.win_mut().tabs.insert(id, url, placement);
+        // A page of Taser's own is named by Taser, in the language in use.
+        self.win_mut().tabs.retitle_settings(i18n::t("settings.title"));
+        id
     }
 
     /// Creates a tab + webview. Returns the new id.
@@ -753,6 +776,11 @@ impl App {
     /// for, through this tab's own hooks. An address that `privacy::before_load`
     /// would change is loaded as a plain tab instead (see the body).
     fn create_view(&mut self, id: TabId, focused: bool, window: Option<native::NewWindowTicket>) -> wry::Result<()> {
+        // A page of Taser's own is made by its own builder: a window the page
+        // asked for is always a web tab.
+        if self.win().tabs.get(id).is_some_and(|t| !t.is_web()) {
+            return self.create_settings_view(id, focused);
+        }
         let Some((url, zoom, blank)) =
             self.win().tabs.get(id).map(|t| (t.url.clone(), t.zoom, t.new_tab_page && t.url == url::BLANK))
         else {
@@ -897,6 +925,53 @@ impl App {
             page_tools::set_zoom(self, id, f64::from(zoom) / 100.0);
         }
         Ok(())
+    }
+
+    /// Builds the webview of settings tab `id`: the settings page in the UI
+    /// profile, with the app's own shortcuts and failure reports and none of
+    /// a content tab's hooks (no page events, history, privacy rewriting,
+    /// downloads, extensions or zoom). Its page says `st-ready` when it has
+    /// loaded and is drawn then (`settings`).
+    fn create_settings_view(&mut self, id: TabId, focused: bool) -> wry::Result<()> {
+        let start = ui::Start {
+            bounds: self.content_bounds(),
+            background: blank_background(self.win().window.theme()),
+            focused,
+        };
+        let view = ui::build_settings(
+            &self.wins.current().window,
+            &mut self.context,
+            #[cfg(windows)]
+            &self.environment,
+            &self.proxy,
+            id,
+            start,
+        )?;
+        #[cfg(windows)]
+        {
+            native::attach_accelerators(&view, Origin::Tab(id), &self.proxy)?;
+            native::attach_process_failed(&view, Origin::Tab(id), &self.proxy)?;
+        }
+        self.win_mut().views.push((id, view));
+        if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.loading = false;
+        }
+        Ok(())
+    }
+
+    /// Settings tab `id` is to show the web page `url` (typed in the address
+    /// bar): the tab becomes a web tab and its settings webview is dropped.
+    /// The caller makes the page's webview (`revive`). False, and nothing
+    /// changes, for a tab that is not a settings tab.
+    fn leave_settings_page(&mut self, id: TabId, url: &str) -> bool {
+        if !self.win_mut().tabs.make_web(id, url) {
+            return false;
+        }
+        if let Some(i) = self.win().views.iter().position(|(v, _)| *v == id) {
+            let (_, view) = self.win_mut().views.remove(i);
+            let _ = view.set_visible(false);
+        }
+        true
     }
 
     /// Shows the active tab (creating its webview if it has none yet).
@@ -1230,6 +1305,15 @@ impl App {
         }
         match event {
             UserEvent::Ui(_, cmd) => self.on_ui(cmd),
+            UserEvent::SettingsPage(tab, cmd) => {
+                let updates = matches!(cmd, crate::settings::SettingsCmd::Updates(_));
+                crate::settings::on_command(self, tab, cmd);
+                // "Check for new versions" takes the dot with it, and off
+                // it stops an update under way.
+                if updates {
+                    crate::update::page::on_switch(self);
+                }
+            }
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::OpenTab { opener, url, background, window } => {
@@ -1340,10 +1424,7 @@ impl App {
                 if crate::timing::quit_when_ready() {
                     self.quit = true;
                 }
-                // (After a language change the settings page comes back instead,
-                // and keeps the keyboard.)
-                if !crate::settings::on_ui_loaded(self)
-                    && !self.win().fullscreen.on()
+                if !self.win().fullscreen.on()
                     && self
                         .win()
                         .tabs
@@ -1396,15 +1477,6 @@ impl App {
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
             UiCommand::Menu(cmd) => crate::menu::on_command(self, cmd),
-            UiCommand::Settings(cmd) => {
-                let updates = matches!(cmd, crate::settings::SettingsCmd::Updates(_));
-                crate::settings::on_command(self, cmd);
-                // "Check for new versions" takes the dot with it, and off
-                // it stops an update under way.
-                if updates {
-                    crate::update::page::on_switch(self);
-                }
-            }
             UiCommand::Launch(cmd) => crate::policy::on_command(self, cmd),
             UiCommand::Store(cmd) => crate::webstore::on_command(self, cmd),
             UiCommand::Ext(cmd) => crate::ext_ui::on_command(self, cmd),
@@ -1651,12 +1723,16 @@ impl App {
             Resolved::Blocked => {
                 let _ = self.win().ui.evaluate_script("xb.blocked()");
             }
+            Resolved::Settings(section) => crate::settings::open(self, section),
             Resolved::Url(u) => {
                 let Some(id) = self.win().tabs.active() else { return };
                 if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.new_tab_page = u == url::BLANK;
                 }
                 let u = crate::privacy::before_load(id, &u);
+                // Typed in a settings tab: the tab shows that page instead,
+                // as in Chrome (its own page is not kept).
+                self.leave_settings_page(id, &u);
                 if self.view(id).is_none() {
                     // A tab whose webview could not be made: try again, at
                     // the new address.
@@ -1746,6 +1822,12 @@ impl App {
         let _ = self.win().ui.set_background_color(background(theme));
         if let Some(v) = self.win().overlay.view() {
             let _ = v.set_background_color(crate::overlay::surface(theme));
+        }
+        // The settings pages are tabs: their webviews have the page's colour.
+        for (id, v) in &self.win().views {
+            if self.win().tabs.get(*id).is_some_and(|t| !t.is_web()) {
+                let _ = v.set_background_color(blank_background(theme));
+            }
         }
     }
 }

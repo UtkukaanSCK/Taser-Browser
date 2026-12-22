@@ -33,7 +33,8 @@ self-test build uses `<XB_SELFTEST_DIR>\profile` (`store::data_dir`). Everything
 3. A `SettingsCmd` variant, its name in `SettingsCmd::NAMES` (`st-<short>`),
    a `parse` arm with bounds, and handling in `settings::on_command`; apply it
    at once (settings take effect immediately) and save.
-4. Settings page: control in `ui/overlay.html`, wiring in `ui/js/settings.js`
+4. Settings page (the `taser://settings` tab): control in `ui/settings.html`
+   under its section, wiring in `ui/js/settings.js`
    (`show` draws the value; changes send `st-<short>:<value>`). Labels are
    keys in `src/i18n/en.json` (short English text), never literals.
 5. Tests in `settings.rs`: round trip of a full file, and the "hostile file"

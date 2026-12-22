@@ -2,11 +2,16 @@
 
 pub const SEARCH_URL: &str = "https://duckduckgo.com/?q=";
 pub const BLANK: &str = "about:blank";
+/// The address of Taser's own settings page. It is shown in the address bar
+/// and kept in the session; the page itself is `ui::SETTINGS_URL`.
+pub const SETTINGS_URL: &str = "taser://settings";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Resolved {
     /// Navigate to this URL.
     Url(String),
+    /// Taser's settings page, at a section if one was named.
+    Settings(Option<crate::settings::Section>),
     /// Input is empty; do nothing.
     Empty,
     /// Scheme is not allowed from the address bar (`javascript:`, `file:`, drive paths...).
@@ -34,6 +39,13 @@ pub fn resolve_input(raw: &str) -> Resolved {
         // "C:\Users" or "c:/x": a Windows drive path, i.e. a file URL in disguise.
         if scheme.len() == 1 && (rest.starts_with('\\') || rest.starts_with('/')) {
             return Resolved::Blocked;
+        }
+        if scheme == "taser" {
+            // Only the settings page; another `taser:` address is text to
+            // search for, as `about:` ones are.
+            if let Some(section) = settings_address(input) {
+                return Resolved::Settings(section);
+            }
         }
         if scheme == "about" {
             // Only the blank page. Other about: URLs (about:flags,
@@ -74,6 +86,24 @@ pub fn resolve_input(raw: &str) -> Resolved {
         HostKind::Loopback => Resolved::Url(format!("http://{input}")),
         HostKind::Public => Resolved::Url(format!("https://{input}")),
         HostKind::NotAHost => Resolved::Url(search_url(input)),
+    }
+}
+
+/// The settings page `input` names: `taser://settings`, optionally followed
+/// by one of its sections (`taser://settings/privacy`) and a closing `/`, in
+/// any letter case. `Some(None)` is the page itself; `None` is any other text.
+fn settings_address(input: &str) -> Option<Option<crate::settings::Section>> {
+    let (scheme, rest) = input.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("taser") {
+        return None;
+    }
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    if !host.eq_ignore_ascii_case("settings") {
+        return None;
+    }
+    match path.strip_suffix('/').unwrap_or(path) {
+        "" => Some(None),
+        section => crate::settings::Section::from_id(&section.to_ascii_lowercase()).map(Some),
     }
 }
 
@@ -526,6 +556,49 @@ mod tests {
         assert_eq!(resolve_input("about:settings"), url("https://duckduckgo.com/?q=about%3Asettings"));
         assert_eq!(resolve_input("about:"), url("https://duckduckgo.com/?q=about%3A"));
         assert_eq!(resolve_input("about:blank#x"), url("https://duckduckgo.com/?q=about%3Ablank%23x"));
+    }
+
+    #[test]
+    fn the_settings_page_has_an_address_of_its_own() {
+        use crate::settings::Section;
+        assert_eq!(SETTINGS_URL, "taser://settings");
+        assert_eq!(resolve_input("taser://settings"), Resolved::Settings(None));
+        assert_eq!(resolve_input("  TASER://Settings/  "), Resolved::Settings(None), "case and spaces do not matter");
+        assert_eq!(resolve_input("taser://settings/privacy"), Resolved::Settings(Some(Section::Privacy)));
+        assert_eq!(resolve_input("taser://settings/Privacy/"), Resolved::Settings(Some(Section::Privacy)));
+        for section in Section::ALL {
+            assert_eq!(
+                resolve_input(&format!("taser://settings/{}", section.id())),
+                Resolved::Settings(Some(section)),
+                "{}",
+                section.id()
+            );
+        }
+        // Anything else is text to search for, as an `about:` address is: no
+        // other address opens a page of Taser's own.
+        for text in [
+            "taser://settings/../x",
+            "taser://settings/privacy/x",
+            "taser://settings/nothing",
+            "taser://settings//privacy",
+            "taser://settings?x=1",
+            "taser://settings#privacy",
+            "taser://settingsx",
+            "taser://settings.evil.com",
+            "taser://evil",
+            "taser://",
+            "taser:settings",
+            "taser:",
+            "taser://settings/privacy%2f",
+            "taser://user@settings",
+        ] {
+            assert_eq!(resolve_input(text), url(&search_url(text)), "{text}");
+        }
+        // A very long address is searched for too (and never read as a section).
+        let long = format!("taser://settings/{}", "a".repeat(100_000));
+        assert!(matches!(resolve_input(&long), Resolved::Url(_)));
+        // The address bar still refuses to hand `xb://ui/settings.html` over.
+        assert!(matches!(resolve_input("xb://ui/settings.html"), Resolved::Url(u) if u.starts_with(SEARCH_URL)));
     }
 
     #[test]

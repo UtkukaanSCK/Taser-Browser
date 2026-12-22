@@ -1,6 +1,6 @@
 ---
 name: xb-ui-command
-description: How to add or change a UI → Rust IPC command, a strip/toolbar control, or an overlay page (menu, settings, panels, questions) in Taser while keeping the trust model intact. Use when touching src/commands.rs, src/overlay.rs, src/ui.rs, ui/*.html or ui/js/*.js, or when adding any button, panel, shortcut or UI text.
+description: How to add or change a UI → Rust IPC command, a strip/toolbar control, an overlay page (menu, panels, questions) or the settings tab in Taser while keeping the trust model intact. Use when touching src/commands.rs, src/overlay.rs, src/ui.rs, ui/*.html or ui/js/*.js, or when adding any button, panel, shortcut or UI text.
 ---
 
 # UI commands, overlay pages and the trust model
@@ -9,7 +9,11 @@ description: How to add or change a UI → Rust IPC command, a strip/toolbar con
 
 - Three kinds of webview in one tao window: the **UI strip** (`xb://ui/index.html`),
   the **overlay** (`xb://ui/overlay.html`, popups/panels), and **content tabs**.
-  Extension popups are a fourth (`src/popup.rs`).
+  Extension popups are a fourth (`src/popup.rs`). The settings tab
+  (`taser://settings`, `xb://ui/settings.html`) is a fifth: a tab whose
+  webview is in the `XbUi` profile, locked to that one page, with an IPC
+  channel of its own that carries only `SettingsCmd` (`ui::settings_command`,
+  `ui::is_settings_page`); the strip and overlay cannot send settings commands.
 - UI and overlay live in their own WebView2 profile (`XbUi`); content tabs and
   extensions can never reach their IPC. IPC from any other origin is rejected
   (`ui::is_ui_origin`). Content tabs must never load `xb.ui` (`ui::is_ui_url`).
