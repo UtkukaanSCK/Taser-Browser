@@ -596,6 +596,16 @@ pub fn close(app: &mut App) {
     reset(app, true);
 }
 
+/// Puts an open overlay page back on top, after another webview was raised.
+pub(crate) fn raise(app: &App) {
+    let o = &app.win().overlay;
+    if o.mode != Mode::Hidden
+        && let Some(view) = &o.view
+    {
+        native::raise(view);
+    }
+}
+
 /// Clears the overlay's page and mode but leaves its webview shown and
 /// focused, for a menu item that opens another page in it right away
 /// (hiding and showing the webview blurs its page, and that blur, arriving

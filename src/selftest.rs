@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1125;
+const EXPECTED_CHECKS: u32 = 1126;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 571;
@@ -95,7 +95,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
-    Suite { name: "reader-view", first: 549, last: 571, needs_overlay: true, checks: 23 },
+    Suite { name: "reader-view", first: 549, last: 571, needs_overlay: true, checks: 24 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -888,7 +888,7 @@ const DELAYS: &[u64] = &[
     300, // 556 check the reader; open the menu (gate: drawn)
     500, // 557 check the row leaves the reader; its Back button (gate: the menu is up)
     300, // 558 check the page is back; Ctrl+Shift+U (gate: no reader)
-    300, // 559 click the link in the reader (gate: drawn)
+    300, // 559 follow the reader's link; its address waits for its page (gate: drawn)
     300, // 560 check the page went there; Ctrl+Shift+U on a page without an article (gate: loaded)
     300, // 561 check it says so (gate: drawn)
     300, // 562 load the page with the article again (gate: scripts answered)
@@ -16785,7 +16785,19 @@ fn reader_step(app: &mut App, n: u32) {
             );
             press(app, vk::U, CTRL_SHIFT);
         }
-        559 => reader_click(app, "#r-body a", false),
+        559 => {
+            // What the page's plain click sends (`rd-link:0`), looked at
+            // before anything of the link's page can have arrived.
+            if let Some(id) = active {
+                let follow = crate::reader::Event::Command(crate::commands::ReaderCmd::Link(0));
+                app.handle(UserEvent::Reader(id, follow));
+            }
+            check(
+                "reader-link-does-not-name-itself-before-its-page-is-up",
+                reader_gone(app) && active_url(app) == READER_ARTICLE_URL,
+                tab_summary(app),
+            );
+        }
         560 => {
             check("reader-link-loads-in-the-page", page_is_back(app) && app.win().tabs.len() == 1, tab_summary(app));
             press(app, vk::U, CTRL_SHIFT);

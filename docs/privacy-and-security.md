@@ -263,7 +263,13 @@ hostile:
   (`XbReader`), for normal and private windows alike. It can ask only to be sent
   the article, to be closed and to follow one of its links by number.
 - Nothing is written to disk, and nothing is requested from the network: images
-  are left out.
+  are left out, and the names in its links are not looked up before one is
+  followed (`X-DNS-Prefetch-Control: off`).
+- Known limit: a link followed from the reader is loaded by Taser, not by the
+  site's page, so the site it leads to is expected to see it as it sees a typed
+  address (`Sec-Fetch-Site: none`, `SameSite=Strict` cookies sent), not as a
+  link from another site. Starting it from the page would let the page's
+  scripts see it and send it elsewhere.
 
 ## Security indicator and external applications
 

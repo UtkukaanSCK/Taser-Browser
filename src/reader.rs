@@ -15,9 +15,15 @@ use crate::commands::ReaderCmd;
 use crate::tabs::{Placement, TabId};
 use crate::{native, page_tools, ui};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 use wry::WebView;
 
 const EXTRACTOR: &str = include_str!("reader/extract.js");
+
+/// How long the extraction may take, over all its calls, before the request is
+/// given up: a page too busy to answer must not put the reader over whatever
+/// the user has moved on to.
+const DEADLINE: Duration = Duration::from_secs(5);
 
 /// What a tab's reader view is doing. A tab without one has no entry
 /// (`Win::readers`).
@@ -35,6 +41,10 @@ pub enum Event {
     Extracted {
         request: u64,
         article: Option<Box<Article>>,
+    },
+    /// `DEADLINE` has passed since `request` was made.
+    Expired {
+        request: u64,
     },
     /// From the reader page (origin-checked and parsed).
     Command(ReaderCmd),
@@ -103,18 +113,47 @@ fn open(app: &mut App, id: TabId) {
         let article = answer.and_then(|a| Article::from_answer(&a)).map(Box::new);
         let _ = proxy.send_event(UserEvent::Reader(id, Event::Extracted { request, article }));
     });
+    let proxy = app.proxy().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(DEADLINE);
+        let _ = proxy.send_event(UserEvent::Reader(id, Event::Expired { request }));
+    });
     app.win_mut().readers.push((id, Reader::Extracting { request }));
 }
 
 pub fn on_event(app: &mut App, id: TabId, event: Event) {
     match event {
         Event::Extracted { request, article } => on_extracted(app, id, request, article),
+        Event::Expired { request } => {
+            if awaits(app, id, request) {
+                log!("tab {id}: no reader view: the page did not answer in time");
+                forget(app, id);
+            }
+        }
         Event::Command(cmd) => on_command(app, id, cmd),
     }
 }
 
+/// Whether tab `id` is still waiting for the answer to `request`.
+fn awaits(app: &App, id: TabId, request: u64) -> bool {
+    matches!(entry(app, id), Some(Reader::Extracting { request: r }) if *r == request)
+}
+
+/// Whether the keyboard is where someone may be typing: the strip (the address
+/// bar, with or without suggestions) or an overlay page that holds it.
+fn typing(app: &App) -> bool {
+    app.win().overlay.mode.owns_keyboard()
+        || native::popup_focus(&app.win().window, &app.win().ui) == native::FocusAt::Popup
+}
+
+/// `App::present`, with what hangs from the strip kept on top.
+fn present(app: &App, id: TabId) {
+    app.present(id);
+    crate::overlay::raise(app);
+}
+
 fn on_extracted(app: &mut App, id: TabId, request: u64, article: Option<Box<Article>>) {
-    if !matches!(entry(app, id), Some(Reader::Extracting { request: r }) if *r == request) {
+    if !awaits(app, id, request) {
         return;
     }
     let view = match build(app, id) {
@@ -134,14 +173,18 @@ fn on_extracted(app: &mut App, id: TabId, request: u64, article: Option<Box<Arti
         let _ = page.set_visible(false);
     }
     if app.win().tabs.active() == Some(id) {
-        // What hangs over the page closes, as on a tab switch.
-        crate::overlay::close(app);
+        // What hangs over the page closes, as on a tab switch. Not what
+        // someone who has moved on is typing into: that keeps the keyboard.
+        let typing = typing(app);
+        if !typing {
+            crate::overlay::close(app);
+        }
         crate::popup::close(app, false);
-        app.present(id);
+        present(app, id);
         if app.win().fullscreen.notice_up() {
             native::raise(&app.win().ui);
         }
-        app.win_mut().focus_pending = true;
+        app.win_mut().focus_pending |= !typing;
     }
     app.mark_dirty();
 }
@@ -200,17 +243,16 @@ fn on_command(app: &mut App, id: TabId, cmd: ReaderCmd) {
     }
 }
 
-/// Leaves the reader and loads the link `url` in the page, as typed addresses
-/// are loaded. `url` is one `Article` kept: `http` or `https`.
+/// Leaves the reader and loads the link `url` in the page. `url` is one
+/// `Article` kept: `http` or `https`. The tab's address and spinner are left to
+/// the navigation's own events, as for a link clicked in a page: the address
+/// bar must not name a site before its page is the one on screen.
 fn follow(app: &mut App, id: TabId, url: String) {
     close(app, id);
     if app.view(id).is_some_and(|page| page.load_url(&url).is_ok())
         && let Some(t) = app.win_mut().tabs.get_mut(id)
     {
-        t.url = url;
-        t.loading = true;
         t.user_nav_next = true;
-        app.mark_dirty();
     }
 }
 
@@ -218,10 +260,9 @@ fn follow(app: &mut App, id: TabId, url: String) {
 /// keyboard goes to the page, unless it is in the strip or an overlay page
 /// (someone typing an address while the page navigates keeps typing).
 pub fn close(app: &mut App, id: TabId) {
-    let typing = app.win().overlay.mode.owns_keyboard()
-        || native::popup_focus(&app.win().window, &app.win().ui) == native::FocusAt::Popup;
+    let typing = typing(app);
     if forget(app, id) && app.win().tabs.active() == Some(id) {
-        app.present(id);
+        present(app, id);
         app.win_mut().focus_pending |= !typing;
     }
 }

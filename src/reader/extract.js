@@ -57,8 +57,14 @@
   // of that is link text.
   const facts = new Map();
   let nodes = 0;
+  // Set when a limit left something out.
+  let cut = false;
   const measure = (el, depth) => {
-    if (depth > MAX.depth || ++nodes > MAX.nodes || hidden(el)) return null;
+    if (depth > MAX.depth || ++nodes > MAX.nodes) {
+      cut = true;
+      return null;
+    }
+    if (hidden(el)) return null;
     const f = { size: 0, link: 0 };
     for (const child of childNodes(el)) {
       const type = nodeType(child);
@@ -183,7 +189,6 @@
   // being built.
   const here = location.href.split("#")[0];
   const left = { chars: MAX.chars, blocks: MAX.blocks, spans: MAX.spans, links: MAX.linkChars };
-  let cut = nodes >= MAX.nodes;
   const sink = () => ({ blocks: [], spans: [] });
 
   const push = (out, block) => {
@@ -224,24 +229,28 @@
     }
     left.chars -= text.length;
     text = clean(text);
-    const same =
-      last && last.em === format.em && last.strong === format.strong && last.code === format.code &&
-      last.href === format.href;
-    if (same) {
+    const alike = last && last.em === format.em && last.strong === format.strong && last.code === format.code;
+    if (alike && last.href === format.href) {
+      last.text += text;
+      return;
+    }
+    // Each run carries its address into the answer, so each one pays for it.
+    const href = format.href && format.href.length <= left.links ? format.href : null;
+    if (href) left.links -= href.length;
+    if (alike && last.href === href) {
       last.text += text;
     } else {
       left.spans--;
-      out.spans.push({ text, em: format.em, strong: format.strong, code: format.code, href: format.href });
+      out.spans.push({ text, em: format.em, strong: format.strong, code: format.code, href });
     }
   };
 
   const linkOf = (el) => {
     if (!(el instanceof HTMLAnchorElement) || !hasAttr(el, "href")) return null;
     const url = hrefOf(el);
-    if (url.length > 2048 || url.length > left.links || !/^https?:\/\//i.test(url)) return null;
+    if (url.length > 2048 || !/^https?:\/\//i.test(url)) return null;
     // A jump within this page means nothing in the reader.
     if (url.includes("#") && url.split("#")[0] === here) return null;
-    left.links -= url.length;
     return clean(url);
   };
 

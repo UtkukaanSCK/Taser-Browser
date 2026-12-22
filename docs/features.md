@@ -394,13 +394,18 @@ it.
   are links.
 - Zoom (Ctrl+plus, Ctrl+minus, Ctrl+0), find in page (Ctrl+F), print (Ctrl+P)
   and the light or dark colours apply to it. It has real headings and the
-  article's language, and takes the focus when it opens.
+  article's language, and takes the focus when it opens, unless you are typing
+  in the address bar or a list by then. A page that does not give its article
+  within 5 seconds gets no reader view.
 
 Known limits, left as they are: the text is found by Taser's own heuristics, so
 an unusual page can lose a part, keep some furniture or count as having no
 article; frames and shadow DOM are not read; a table becomes a line per row; a
-page that writes its text only as it is scrolled gives what is there; and
-Ctrl+mouse wheel does not zoom the reader.
+page that writes its text only as it is scrolled gives what is there;
+Ctrl+mouse wheel does not zoom the reader; and a link followed from the reader
+is started by Taser, like a typed address, not by the site's page, so it is
+expected to carry no `Referer` and to take the site's `SameSite=Strict` cookies
+with it.
 
 How the article is taken from a page that may be hostile:
 [v0.6-design.md](v0.6-design.md), "Reader view".

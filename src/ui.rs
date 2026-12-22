@@ -133,6 +133,9 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let builder = Response::builder()
         .header(header::CONTENT_SECURITY_POLICY, CSP)
         .header("X-Content-Type-Options", "nosniff")
+        // The reader's page is `http` and holds a stranger's links: their
+        // names are not looked up before one is followed.
+        .header("X-DNS-Prefetch-Control", "off")
         .header(header::CACHE_CONTROL, "no-store");
     let found = (req.method() == "GET").then(|| asset(req.uri().path())).flatten();
     match found {
@@ -613,6 +616,7 @@ mod tests {
         assert_eq!(get("/js/reader.js").status(), 200);
         let r = get("/reader.html");
         assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()["X-DNS-Prefetch-Control"], "off");
         assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         let r = get("/overlay.html");
         assert_eq!(r.status(), 200);
