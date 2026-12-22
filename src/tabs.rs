@@ -111,6 +111,11 @@ pub struct Tab {
     /// The address the page last committed (`url` may already show a typed
     /// one): where its title changes go in history.
     pub page_url: String,
+    /// The address a window handed to a page was asked for, until the tab is
+    /// given its first one (`set_url`). The opener chose it and can write into
+    /// the blank page still there, so the address bar must not name it: `url`
+    /// is `about:blank` meanwhile.
+    pending: Option<String>,
     /// A blank tab the app itself opened (or sent to `about:blank`), not
     /// navigated since: the only kind the new tab page is written into, as
     /// running a script in a page counts as a user gesture there.
@@ -134,6 +139,41 @@ pub struct Tab {
 impl Tab {
     pub fn pinned(&self) -> bool {
         self.pinned
+    }
+
+    /// The tab's webview was given to the page that asked for it (see
+    /// `pending`). A tab opened in the `background` has nothing else to be
+    /// told apart by, so its strip label names the address until the page
+    /// has a title.
+    pub fn hand_over(&mut self, background: bool) {
+        let asked = std::mem::replace(&mut self.url, crate::url::BLANK.to_owned());
+        if background {
+            self.title = placeholder_title(&asked);
+        }
+        self.pending = Some(asked);
+    }
+
+    /// The address bar shows `url` from now on: the page committed it (or
+    /// gave up on its load), or the user sent the tab there.
+    pub fn set_url(&mut self, url: String) {
+        if let Some(asked) = self.pending.take()
+            && self.title == placeholder_title(&asked)
+        {
+            self.title.clear();
+        }
+        self.url = url;
+    }
+
+    /// Where the tab is or is headed: what a saved session, "reopen closed
+    /// tab" and a move to another window keep. Each loads it as a plain tab,
+    /// which no page holds, so it may be shown there.
+    pub fn address(&self) -> &str {
+        self.pending.as_deref().unwrap_or(&self.url)
+    }
+
+    /// A blank tab, not one still waiting for its first page.
+    pub fn is_blank(&self) -> bool {
+        self.url == crate::url::BLANK && self.pending.is_none()
     }
 
     /// The tab shows a web page, not a page of Taser's own: only then does
@@ -289,6 +329,7 @@ impl Tabs {
             user_nav_next: false,
             user_nav: None,
             page_url: String::new(),
+            pending: None,
             new_tab_page: false,
             blank_tint: false,
             pinned: false,
@@ -610,6 +651,12 @@ pub fn shown_address(url: &str) -> String {
     crate::policy::display(&history::normalize(url)).into_owned()
 }
 
+/// The strip label of a handed window's background tab (`Tab::hand_over`),
+/// no longer than a page's title is kept.
+fn placeholder_title(url: &str) -> String {
+    shown_address(url).chars().take(512).collect()
+}
+
 /// One tab `matching` may offer.
 struct Offer<'a> {
     id: TabId,
@@ -685,6 +732,43 @@ mod tests {
         assert_eq!([x, y, z], [3, 4, 5]);
         a.close(x);
         assert_ne!(ids.next(), x, "a closed tab's id is not handed out again");
+    }
+
+    #[test]
+    fn a_handed_window_names_no_address_until_it_is_given_one() {
+        let mut t = Tabs::new();
+        let asked = "https://bank.example:444/login";
+        let id = t.add(asked, Placement::End);
+        let tab = t.get_mut(id).unwrap();
+        tab.hand_over(false);
+        assert_eq!((tab.url.as_str(), tab.title.as_str()), (crate::url::BLANK, ""));
+        assert_eq!(tab.address(), asked);
+        assert!(!tab.is_blank(), "it is waiting for a page");
+        assert!(!t.to_json().contains("bank.example"), "nothing drawn names it");
+        let tab = t.get_mut(id).unwrap();
+        tab.set_url("https://other.example/".into());
+        assert_eq!(tab.address(), "https://other.example/");
+        assert_eq!(tab.url, "https://other.example/");
+        // A load given up: the blank page it was left on.
+        tab.hand_over(false);
+        tab.set_url(crate::url::BLANK.into());
+        assert!(tab.is_blank());
+    }
+
+    #[test]
+    fn a_handed_background_tab_is_labelled_until_the_page_has_a_title() {
+        let mut t = Tabs::new();
+        let id = t.add("https://user:secret@a.example/p#f", Placement::End);
+        let tab = t.get_mut(id).unwrap();
+        tab.hand_over(true);
+        assert_eq!(tab.title, "https://a.example/p", "as a suggestion shows it");
+        tab.set_url(crate::url::BLANK.into());
+        assert_eq!(tab.title, "", "the label of a load given up goes");
+        tab.set_url("https://a.example/".into());
+        tab.hand_over(true);
+        tab.title = "A page".into();
+        tab.set_url("https://a.example/".into());
+        assert_eq!(tab.title, "A page", "a title of the page's own stays");
     }
 
     fn order(t: &Tabs) -> Vec<TabId> {
