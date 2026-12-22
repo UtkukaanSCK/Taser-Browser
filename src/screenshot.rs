@@ -4,7 +4,8 @@
 //! `native::capture_visible` takes it, a thread writes it, never over a file
 //! that is there, and the window says where it went. Nothing else records it:
 //! it is in no list and no history, in a private window too. The name is made
-//! of the date and time alone, so nothing of the page is in it.
+//! of the date and time alone, so nothing of the page is in it. Quitting waits
+//! for a write under way (`flush_now`), so it does not leave half a file.
 
 use crate::app::{App, UserEvent};
 use crate::i18n;
@@ -13,9 +14,16 @@ use crate::page_tools;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// Names tried for one second's screenshots before giving up.
 const NAME_TRIES: u32 = 100;
+
+/// One end for each thread writing a screenshot: it closes when the thread is
+/// done.
+static WRITERS: Mutex<Vec<Receiver<()>>> = Mutex::new(Vec::new());
 
 /// Saves what the active tab shows.
 pub fn take(app: &mut App) {
@@ -37,15 +45,36 @@ pub fn take(app: &mut App) {
         // The write is off the UI thread. The thread ends with its one file;
         // nothing of Taser's own is written there.
         let done = proxy.clone();
-        let writer = std::thread::Builder::new().name("xb-screenshot".into()).spawn(move || {
+        let (written, writer) = mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new().name("xb-screenshot".into()).spawn(move || {
             let saved = save(&folder, &stem, &png).map_err(|e| log!("cannot save the screenshot: {e}")).ok();
+            drop(written);
             let _ = done.send_event(UserEvent::Screenshot(win, saved));
         });
-        if let Err(e) = writer {
+        if let Err(e) = spawned {
             log!("cannot save the screenshot: {e}");
             let _ = proxy.send_event(UserEvent::Screenshot(win, None));
+            return;
         }
+        let mut writers = WRITERS.lock().unwrap_or_else(PoisonError::into_inner);
+        writers.retain(|w| w.try_recv() != Err(TryRecvError::Disconnected));
+        writers.push(writer);
     });
+}
+
+/// Waits, at most `timeout`, for the screenshots being written. False if one
+/// is still not on disk.
+pub fn flush_now(timeout: Duration) -> bool {
+    let writers = std::mem::take(&mut *WRITERS.lock().unwrap_or_else(PoisonError::into_inner));
+    all_done(&writers, timeout)
+}
+
+/// Whether every one of `writers` closed within `timeout`, all together.
+fn all_done(writers: &[Receiver<()>], timeout: Duration) -> bool {
+    let start = Instant::now();
+    writers
+        .iter()
+        .all(|w| w.recv_timeout(timeout.saturating_sub(start.elapsed())) == Err(RecvTimeoutError::Disconnected))
 }
 
 /// Tells the user where the screenshot went, or that there is none.
@@ -92,6 +121,20 @@ mod tests {
     fn names_a_screenshot_after_the_time_it_was_taken() {
         let t = LocalTime { year: 2026, month: 1, day: 2, hour: 3, minute: 4, second: 5 };
         assert_eq!(stem(t), "Taser 2026-01-02 03.04.05");
+    }
+
+    #[test]
+    fn waits_for_a_write_under_way_but_not_for_ever() {
+        let (written, writer) = mpsc::channel::<()>();
+        let writers = [writer];
+        assert!(!all_done(&writers, Duration::from_millis(20)), "still writing");
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            drop(written);
+        });
+        assert!(all_done(&writers, Duration::from_secs(10)));
+        assert!(all_done(&[], Duration::ZERO), "nothing to wait for");
+        thread.join().unwrap();
     }
 
     #[test]

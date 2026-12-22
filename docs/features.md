@@ -503,7 +503,8 @@ active page shows, not the strip or anything open over the page, as
 date and time on this computer; nothing of the page is in the name). A second
 one in the same second is `... (2).png`: a file that is there is never written
 over. The line under the strip then says the name and the folder, or that it
-could not be saved. It is not in the downloads list and not in the history, in
+could not be saved. Quitting waits up to 2 s for a file still being written; a
+screenshot quit before the page was captured is not saved at all. It is not in the downloads list and not in the history, in
 a private window too; the file stays when the private window closes. Taser's
 own settings page cannot be captured.
 

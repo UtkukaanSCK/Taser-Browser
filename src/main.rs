@@ -389,6 +389,9 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             if !app.icons.flush_now(std::time::Duration::from_secs(2)) {
                 log!("site icons not fully written at exit");
             }
+            if !screenshot::flush_now(std::time::Duration::from_secs(2)) {
+                log!("screenshot not fully written at exit");
+            }
             *flow = ControlFlow::Exit;
         } else if let Some(due) = [
             app.persist.due,
