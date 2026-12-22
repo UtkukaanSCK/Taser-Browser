@@ -50,7 +50,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 const EXPECTED_CHECKS: u32 = 1246;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 700;
+const FINAL_STEP: u32 = 701;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -100,7 +100,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
-    Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
+    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 33 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1024,17 +1024,18 @@ const DELAYS: &[u64] = &[
     300, // 687 check it left; collapse from outside (gate: it is no member)
     300, // 688 check session.json; restore it (gate: collapsed)
     300, // 689 check the restored strip; pin a tab, open its menu (gate: the restored page loaded)
-    300, // 690 check it has no group items; right click the chip (gate: the menu is drawn)
-    300, // 691 check the group menu; "Close group" (gate: the name has the keyboard)
-    300, // 692 check the question; Esc (gate: the question is drawn)
-    300, // 693 check the group is kept; right click the chip (gate: the question is closed)
-    300, // 694 "Close group" again (gate: the name has the keyboard)
-    300, // 695 confirm (gate: the question is drawn)
-    300, // 696 check the tabs are gone; group all that is left and collapse it (gate: the group is gone)
-    300, // 697 check a new tab opened; right click the chip (gate: the chip is collapsed)
-    300, // 698 "Ungroup" (gate: the name has the keyboard)
-    300, // 699 check the tabs stayed; two tabs for the finale (gate: the chip is gone)
-    300, // 700 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 690 check it has no group items; Esc (gate: the menu is drawn)
+    300, // 691 right click the chip (gate: the menu is closed)
+    300, // 692 check the group menu; "Close group" (gate: the name has the keyboard)
+    300, // 693 check the question; Esc (gate: the question is drawn)
+    300, // 694 check the group is kept; right click the chip (gate: the question is closed)
+    300, // 695 "Close group" again (gate: the name has the keyboard)
+    300, // 696 confirm (gate: the question is drawn)
+    300, // 697 check the tabs are gone; group all that is left and collapse it (gate: the group is gone)
+    300, // 698 check a new tab opened; right click the chip (gate: the chip is collapsed)
+    300, // 699 "Ungroup" (gate: the name has the keyboard)
+    300, // 700 check the tabs stayed; two tabs for the finale (gate: the chip is gone)
+    300, // 701 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11778,7 +11779,7 @@ fn run(app: &mut App, n: u32) {
         608..=631 => pip_step(app, n),
         632..=653 => reader_step(app, n),
         654..=669 => signin_sites_step(app, n),
-        670..=699 => tab_groups_step(app, n),
+        670..=700 => tab_groups_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -18748,14 +18749,14 @@ fn tab_groups_gate(n: u32) -> Option<Gate> {
         689 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 4 && answered())
             .and(strip(|r| field(r, "tabs") == "4" && field(r, "chips") == "1")),
         690 => tab_menu_up(),
-        691 | 694 | 698 => group_menu_up(),
-        692 | 695 => question_up(),
-        693 => Gate::app(|app| overlay_closed(app) && answered()),
-        696 => Gate::app(|app| first_group(app).is_none() && app.win().tabs.len() == 2 && answered())
+        692 | 695 | 699 => group_menu_up(),
+        693 | 696 => question_up(),
+        691 | 694 => Gate::app(|app| overlay_closed(app) && answered()),
+        697 => Gate::app(|app| first_group(app).is_none() && app.win().tabs.len() == 2 && answered())
             .and(strip(|r| field(r, "chips") == "0")),
-        697 => Gate::app(|app| app.win().tabs.len() == 3 && idle(app) && answered())
+        698 => Gate::app(|app| app.win().tabs.len() == 3 && idle(app) && answered())
             .and(strip(|r| field(r, "open") == "false")),
-        699 => Gate::app(|app| first_group(app).is_none() && overlay_closed(app) && answered())
+        700 => Gate::app(|app| first_group(app).is_none() && overlay_closed(app) && answered())
             .and(strip(|r| field(r, "chips") == "0")),
         _ => return None,
     })
@@ -19008,10 +19009,13 @@ fn tab_groups_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            crate::overlay::close(app);
-            chip_right_click(app);
+            // Esc hands the keyboard back to the strip, where a real right click
+            // would put it; closed any other way, the hidden menu's late `blur`
+            // closes the next one.
+            overlay_js(app, &key_js("Escape"));
         }
-        691 => {
+        691 => chip_right_click(app),
+        692 => {
             overlay_eval(app, "right-click-on-a-chip-opens-its-menu", GROUP_MENU_JS, |r| {
                 check(
                     "right-click-on-a-chip-opens-its-menu",
@@ -19021,7 +19025,7 @@ fn tab_groups_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#g-close");
         }
-        692 => {
+        693 => {
             overlay_eval(app, "close-group-asks-before-several-tabs", CLOSE_ASK_JS, |r| {
                 check(
                     "close-group-asks-before-several-tabs",
@@ -19032,13 +19036,13 @@ fn tab_groups_step(app: &mut App, n: u32) {
             });
             overlay_js(app, &key_js("Escape"));
         }
-        693 => {
+        694 => {
             check("escape-keeps-the-group", group_urls(app) == [GROUP_B, GROUP_C], app.win().tabs.to_json());
             chip_right_click(app);
         }
-        694 => overlay_click(app, "#g-close"),
-        695 => overlay_click(app, "#ca-yes"),
-        696 => {
+        695 => overlay_click(app, "#g-close"),
+        696 => overlay_click(app, "#ca-yes"),
+        697 => {
             check("close-group-closes-its-tabs", strip_urls(app) == [GROUP_A, GROUP_D], app.win().tabs.to_json());
             let (a, d) = (tab_at(app, GROUP_A), tab_at(app, GROUP_D));
             let (Some(a), Some(d)) = (a, d) else { return };
@@ -19048,7 +19052,7 @@ fn tab_groups_step(app: &mut App, n: u32) {
             send_ui(app, &format!("group-add:{a}:{group}"));
             send_ui(app, &format!("group-toggle:{group}"));
         }
-        697 => {
+        698 => {
             let active = active_tab(app);
             check(
                 "collapsing-the-only-group-opens-a-new-tab",
@@ -19059,8 +19063,8 @@ fn tab_groups_step(app: &mut App, n: u32) {
             );
             chip_right_click(app);
         }
-        698 => overlay_click(app, "#g-ungroup"),
-        699 => {
+        699 => overlay_click(app, "#g-ungroup"),
+        700 => {
             check(
                 "ungroup-keeps-the-tabs",
                 app.win().tabs.len() == 3

@@ -211,9 +211,11 @@ impl ClosedTabs {
 }
 
 /// The tab context menu: its width, row height and padding (overlay.html).
+/// The padding is the 4 px above and below the rows and the overlay's 1 px
+/// border at the top and the bottom.
 const MENU_W: f64 = 232.0;
 const MENU_ROW_H: f64 = 32.0;
-const MENU_PAD: f64 = 8.0;
+const MENU_PAD: f64 = 10.0;
 const MENU_EDGE: f64 = 8.0;
 /// The tab row's height: the menu opens just under it, over the toolbar.
 const TAB_ROW_H: f64 = 36.0;
@@ -548,16 +550,16 @@ mod tests {
             (p.x, p.y, s.width, s.height)
         };
         let size = |w, h| tao::dpi::LogicalSize::new(w, h);
-        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 2)), (100.0, 36.0, 232.0, 72.0));
-        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 1)), (100.0, 36.0, 232.0, 40.0));
+        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 2)), (100.0, 36.0, 232.0, 74.0));
+        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 1)), (100.0, 36.0, 232.0, 42.0));
         assert_eq!(
             parts(menu_rect(size(1200.0, 800.0), 1190.0, 2)),
-            (960.0, 36.0, 232.0, 72.0),
+            (960.0, 36.0, 232.0, 74.0),
             "pulled in from the right edge"
         );
         assert_eq!(
             parts(menu_rect(size(200.0, 800.0), 50.0, 2)),
-            (8.0, 36.0, 184.0, 72.0),
+            (8.0, 36.0, 184.0, 74.0),
             "narrow window: 8px each side"
         );
         assert_eq!(parts(menu_rect(size(1200.0, 90.0), 0.0, 2)), (0.0, 36.0, 232.0, 46.0), "short window");
