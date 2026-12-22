@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1104;
+const EXPECTED_CHECKS: u32 = 1115;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 549;
+const FINAL_STEP: u32 = 566;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -94,7 +94,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
-    Suite { name: "settings-tab", first: 536, last: 549, needs_overlay: true, checks: 22 },
+    Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
+    Suite { name: "pip-screenshot", first: 549, last: 566, needs_overlay: true, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -877,7 +878,24 @@ const DELAYS: &[u64] = &[
     300, // 546 open the settings tab again
     300, // 547 close every web tab, so no web page is open; clear browsing data from the settings tab (gate: the page drawn)
     500, // 548 check the data was cleared through a hidden page, and answered; make two tabs again (gate: the answer came)
-    900, // 549 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 549 own start: one tab, a screenshot folder; open a page with two videos (gate: one tab loaded, window restored)
+    300, // 550 Ctrl+Shift+Y (gate: the videos have frames)
+    500, // 551 check the playing one is out; open the menu (gate: a video is in picture in picture)
+    300, // 552 click Picture in picture (gate: the menu is up)
+    500, // 553 check it came back; a video that asks not to be taken (gate: none is out)
+    300, // 554 Ctrl+Shift+Y (gate: the video has frames)
+    500, // 555 check the message and its line; a video in a sandboxed frame (gate: the message)
+    300, // 556 Ctrl+Shift+Y (gate: loaded)
+    300, // 557 check the message; a page with no video (gate: the message)
+    300, // 558 Ctrl+Shift+Y (gate: loaded)
+    300, // 559 check the message; open the menu (gate: the message)
+    300, // 560 click Screenshot (gate: the menu is up)
+    500, // 561 check the file and the message; Ctrl+Shift+S (gate: the message names the file)
+    500, // 562 check the second file; open the settings (gate: two whole files)
+    300, // 563 Ctrl+Shift+S (gate: the settings are shown)
+    300, // 564 check it was refused; close the tab (gate: the message)
+    500, // 565 check the line went; two tabs for the finale (gate: no message)
+    900, // 566 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3520,6 +3538,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
                 .or_else(|| settings_tab_gate(n))
+                .or_else(|| pip_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11536,6 +11555,7 @@ fn run(app: &mut App, n: u32) {
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
         536..=548 => settings_tab_step(app, n),
+        549..=565 => pip_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16481,6 +16501,270 @@ fn settings_tab_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Picture in picture and screenshots (suite `pip-screenshot`) ----
+
+/// A canvas's stream in every `video` of the page, playing but for `#b`; the
+/// page then takes `requestPictureInPicture` away from its own scripts.
+const VIDEO_PAGE_SCRIPT: &str = "<script>const c=document.createElement('canvas');c.width=320;c.height=180;\
+const g=c.getContext('2d');let i=0;const d=()=>{g.fillStyle=i++%2?'#357':'#753';g.fillRect(0,0,320,180)};d();\
+setInterval(d,100);const s=c.captureStream();for(const v of document.querySelectorAll('video')){v.muted=true;\
+v.srcObject=s;v.play().then(()=>{if(v.id==='b')v.pause()})}\
+HTMLVideoElement.prototype.requestPictureInPicture=()=>Promise.reject(new Error('page'));</script>";
+
+/// `true` once the videos of a video page have frames: `#a` playing, `#b`
+/// (where there is one) paused.
+const VIDEOS_READY_JS: &str = "(() => { const a = document.getElementById('a'), b = document.getElementById('b'); \
+  return !!a && a.videoWidth > 0 && !a.paused && (!b || (b.videoWidth > 0 && b.paused)); })()";
+
+/// The id of the video in picture in picture, or `none`.
+const PIP_JS: &str = "document.pictureInPictureElement ? document.pictureInPictureElement.id : 'none'";
+
+/// The message line's text, empty while it is down.
+const MESSAGE_JS: &str = "(() => { const n = document.getElementById('fs-notice'); \
+  return n.hidden ? '' : document.getElementById('fs-notice-text').textContent; })()";
+
+/// Where the strip's page draws the message line, and whether the strip is
+/// still usable.
+const MESSAGE_LINE_JS: &str = "(() => { const n = document.getElementById('fs-notice'), r = n.getBoundingClientRect(); \
+  return `bar=${n.hasAttribute('data-bar')};top=${r.top};bottom=${r.bottom};height=${innerHeight};\
+inert=${document.getElementById('strip').inert}`; })()";
+
+/// The first screenshot's path and bytes, for the step after the second.
+static FIRST_SHOT: std::sync::Mutex<Option<(PathBuf, Vec<u8>)>> = std::sync::Mutex::new(None);
+
+/// Video pages: two videos, one that asks not to be taken, and one in a frame
+/// the page's own documents do not include. Returns the port.
+fn serve_video_pages() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = [0u8; 2048];
+        let n = stream.read(&mut buf).unwrap_or(0);
+        let request = String::from_utf8_lossy(&buf[..n]);
+        let body = match request.split(' ').nth(1) {
+            Some("/off") => format!("<video id=a disablepictureinpicture></video>{VIDEO_PAGE_SCRIPT}"),
+            Some("/framed") => "<iframe sandbox width=400 height=300 srcdoc=\"<video></video>\"></iframe>".to_string(),
+            _ => format!(
+                "<video id=a style=\"width:240px;height:135px\"></video>\
+                 <video id=b style=\"width:480px;height:270px\"></video>{VIDEO_PAGE_SCRIPT}"
+            ),
+        };
+        let body = format!("<!doctype html><title>Video</title>{body}");
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Some(port)
+}
+
+/// The download folder of the suite's screenshots.
+fn shot_dir() -> PathBuf {
+    dir().join("screenshots")
+}
+
+/// The files in `shot_dir`, by name.
+fn shots() -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(shot_dir()).into_iter().flatten().flatten();
+    let mut found: Vec<PathBuf> = entries.map(|e| e.path()).collect();
+    found.sort();
+    found
+}
+
+/// The file's bytes, if it is a PNG written to its end.
+fn whole_png(path: &std::path::Path) -> Option<Vec<u8>> {
+    let png = std::fs::read(path).ok()?;
+    (png.starts_with(b"\x89PNG\r\n\x1a\n") && png.ends_with(b"IEND\xae\x42\x60\x82")).then_some(png)
+}
+
+/// What the window says about the screenshot saved as `path`.
+fn saved_text(path: &std::path::Path) -> String {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let folder = path.parent().unwrap_or(path).to_string_lossy();
+    crate::i18n::tf("screenshot.saved", &[("name", &name), ("folder", &folder)])
+}
+
+/// The message line in a normal window: the UI webview one line taller than
+/// the strip, and the topmost of the window's children over that line.
+fn line_on_top(app: &App) -> (bool, String) {
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::Foundation::{HWND, POINT};
+    use windows::Win32::UI::WindowsAndMessaging::{CWP_SKIPINVISIBLE, ChildWindowFromPointEx};
+    let (_, y, w, h) = bounds_of(app, &app.win().ui);
+    let want = crate::app::UI_HEIGHT + crate::app::MESSAGE_HEIGHT;
+    let scale = app.win().window.scale_factor();
+    let line = crate::app::UI_HEIGHT + crate::app::MESSAGE_HEIGHT / 2.0;
+    let mut host = HWND::default();
+    let pt = POINT { x: (w / 2.0 * scale) as i32, y: (line * scale) as i32 };
+    // SAFETY: the self-test's own window and webview, on the UI thread;
+    // `host` is a local out parameter.
+    let hit = unsafe {
+        let _ = app.win().ui.controller().ParentWindow(&mut host);
+        ChildWindowFromPointEx(HWND(app.win().window.hwnd() as _), pt, CWP_SKIPINVISIBLE)
+    };
+    let ok = y.abs() <= 1.0 && (h - want).abs() <= 1.0 && !host.is_invalid() && hit == host;
+    (ok, format!("ui at {y}, {w}x{h}, child at the line {:?}, ui host {:?}", hit.0, host.0))
+}
+
+fn navigate(app: &mut App, url: String) {
+    app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+}
+
+/// The gates of the pip-screenshot suite.
+fn pip_gate(n: u32) -> Option<Gate> {
+    fn videos() -> Script {
+        in_page(|| VIDEOS_READY_JS.to_string(), |r| r == "true")
+    }
+    fn message(ok: fn(&str) -> bool) -> Gate {
+        Gate::app(|app| app.win().fullscreen.notice_up()).and(in_ui(|| MESSAGE_JS.to_string(), ok))
+    }
+    Some(match n {
+        // Its own start: one tab with a page, nothing asked, the window restored.
+        549 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        550 => Gate::app(|app| loaded(app, "http://127.0.0.1:")).and(videos()),
+        // The shortcut (step 550) put the playing video out.
+        551 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "a")),
+        552 | 560 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        // The menu item (step 552) took it back.
+        553 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "none")),
+        554 => Gate::app(|app| active_url(app).ends_with("/off") && idle(app)).and(videos()),
+        555 => message(|r| r == crate::i18n::t("pip.disabled")),
+        556 => Gate::app(|app| active_url(app).ends_with("/framed") && idle(app)),
+        557 => message(|r| r == crate::i18n::t("pip.framed")),
+        558 => Gate::app(|app| loaded(app, "https://example.net/")),
+        559 => message(|r| r == crate::i18n::t("pip.no-video")),
+        561 => message(|r| shots().first().is_some_and(|p| r == saved_text(p))),
+        562 => Gate::app(|_| shots().len() == 2 && shots().iter().all(|p| whole_png(p).is_some())),
+        563 => Gate::app(settings_shows),
+        564 => message(|r| r == crate::i18n::t("screenshot.not-a-page")),
+        // The line's time is over.
+        565 => Gate::app(|app| !app.win().fullscreen.notice_up() && answered()),
+        _ => return None,
+    })
+}
+
+fn pip_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        549 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            let _ = std::fs::remove_dir_all(shot_dir());
+            let _ = std::fs::create_dir_all(shot_dir());
+            app.settings.value.download_dir = shot_dir().to_string_lossy().into_owned();
+            let port = serve_video_pages().unwrap_or(0);
+            remember("pip-port", i64::from(port));
+            navigate(app, format!("http://127.0.0.1:{port}/"));
+        }
+        550 => {
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        551 => {
+            // `#a` is the smaller one but it plays; `#b` waits.
+            page_eval(app, "pip-shortcut-puts-the-video-in-picture-in-picture", PIP_JS, |r| {
+                check("pip-shortcut-puts-the-video-in-picture-in-picture", r == "a", &r);
+            });
+            press(app, vk::F, ALT);
+        }
+        552 => overlay_click(app, "[data-item=pip]"),
+        553 => {
+            let quiet = !app.win().fullscreen.notice_up();
+            page_eval(app, "pip-menu-item-takes-the-video-out", PIP_JS, move |r| {
+                check("pip-menu-item-takes-the-video-out", r == "none" && quiet, format!("{r}; quiet {quiet}"));
+            });
+            navigate(app, format!("http://127.0.0.1:{}/off", recall("pip-port")));
+        }
+        554 | 556 | 558 => {
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        555 => {
+            page_eval(app, "pip-leaves-a-video-that-asks-not-to-be-taken", PIP_JS, |r| {
+                check("pip-leaves-a-video-that-asks-not-to-be-taken", r == "none", &r);
+            });
+            let (on_top, info) = line_on_top(app);
+            ui_eval(app, "message-line-is-under-a-strip-that-stays-usable", MESSAGE_LINE_JS, move |r| {
+                check(
+                    "message-line-is-under-a-strip-that-stays-usable",
+                    on_top && r == "bar=true;top=76;bottom=108;height=108;inert=false",
+                    format!("{r}; {info}"),
+                );
+            });
+            navigate(app, format!("http://127.0.0.1:{}/framed", recall("pip-port")));
+        }
+        557 => {
+            check("pip-says-the-video-is-in-a-frame-of-another-site", app.win().fullscreen.notice_up(), "no message");
+            navigate(app, "https://example.net/".into());
+        }
+        559 => {
+            check("pip-says-there-is-no-video", app.win().fullscreen.notice_up(), "no message");
+            press(app, vk::F, ALT);
+        }
+        560 => overlay_click(app, "[data-item=screenshot]"),
+        561 => {
+            let found = shots();
+            let first = found.first().and_then(|p| Some((p.clone(), whole_png(p)?)));
+            let named = found.first().and_then(|p| p.file_name()).is_some_and(|n| {
+                let n = n.to_string_lossy();
+                n.starts_with("Taser ") && n.ends_with(".png") && n.len() == "Taser 2026-01-02 03.04.05.png".len()
+            });
+            // The picture is of the page: as wide as its webview, in pixels.
+            let wide = app
+                .active_view()
+                .and_then(|v| v.bounds().ok())
+                .map(|b| b.size.to_physical::<u32>(app.win().window.scale_factor()).width);
+            let taken = first.as_ref().and_then(|(_, png)| Some(u32::from_be_bytes(png.get(16..20)?.try_into().ok()?)));
+            check(
+                "screenshot-is-saved-as-a-png-in-the-download-folder",
+                found.len() == 1 && named && taken.zip(wide).is_some_and(|(a, b)| a.abs_diff(b) <= 2),
+                format!("{found:?}; {taken:?} px wide, page {wide:?}"),
+            );
+            // The gate compared the text: it has the file's name and folder.
+            check("screenshot-message-says-the-name-and-folder", app.win().fullscreen.notice_up(), "no message");
+            *FIRST_SHOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = first;
+            press(app, vk::S, CTRL_SHIFT);
+        }
+        562 => {
+            let first = FIRST_SHOT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            let kept = first.is_some_and(|(path, png)| whole_png(&path) == Some(png));
+            check(
+                "screenshot-shortcut-adds-a-file-and-keeps-the-first",
+                shots().len() == 2 && kept,
+                format!("{:?}; first kept {kept}", shots()),
+            );
+            navigate(app, "taser://settings".into());
+        }
+        563 => {
+            press(app, vk::S, CTRL_SHIFT);
+        }
+        564 => {
+            check(
+                "screenshot-of-a-page-of-tasers-own-is-refused",
+                settings_shows(app) && app.win().fullscreen.notice_up() && shots().len() == 2,
+                format!("{:?}", shots()),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
+        }
+        565 => {
+            let (_, _, _, h) = bounds_of(app, &app.win().ui);
+            ui_eval(app, "message-line-goes-away-after-its-time", MESSAGE_JS, move |r| {
+                check(
+                    "message-line-goes-away-after-its-time",
+                    r.is_empty() && (h - crate::app::UI_HEIGHT).abs() <= 1.0,
+                    format!("{r}; ui {h} high"),
+                );
+            });
+            app.settings.value.download_dir = String::new();
+            // Two tabs for the finale.
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -16529,7 +16813,17 @@ mod tests {
         let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
         assert_eq!(
             with,
-            ["overlay", "policy", "extensions", "settings", "tab-search", "language", "address-bar", "settings-tab"]
+            [
+                "overlay",
+                "policy",
+                "extensions",
+                "settings",
+                "tab-search",
+                "language",
+                "address-bar",
+                "settings-tab",
+                "pip-screenshot"
+            ]
         );
     }
 
@@ -16597,8 +16891,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("settings-tab,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(536..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("pip-screenshot,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(549..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

@@ -149,7 +149,8 @@ pub struct Fullscreen {
     pub window: bool,
     /// A page element (video, game) is fullscreen in this tab.
     pub page: Option<TabId>,
-    /// The notice is on screen.
+    /// The notice, or in a normal window a message line (`say`), is on
+    /// screen.
     notice: bool,
     /// Bumped by every notice shown or hidden, so only the latest notice's
     /// timer may hide it.
@@ -162,7 +163,7 @@ impl Fullscreen {
         self.window || self.page.is_some()
     }
 
-    /// Whether the fullscreen notice is on screen.
+    /// Whether the fullscreen notice or a message line is on screen.
     pub fn notice_up(&self) -> bool {
         self.notice
     }
@@ -453,12 +454,38 @@ fn show_notice(app: &mut App, page: bool) {
     crate::tabs::push_json_str(&mut js, &rest);
     js.push(')');
     let _ = app.win().ui.evaluate_script(&js);
+    put_up(app);
+    focus_page(app);
+}
+
+/// Tells the user `text`, a message of Taser's own that no page's words are
+/// in, for `NOTICE_TIME`: in fullscreen as the notice band, else as a line
+/// over the top of the page. Keyboard focus stays where it is.
+pub fn say(app: &mut App, text: &str) {
+    let full = app.win().fullscreen.on();
+    let mut js = String::from("xb.notice(null,");
+    crate::tabs::push_json_str(&mut js, text);
+    js.push_str(if full { ")" } else { ",true)" });
+    let _ = app.win().ui.evaluate_script(&js);
+    put_up(app);
+}
+
+/// The UI webview, as the notice or the message line, above the page, and
+/// what is open over the page still above it.
+pub fn raise_notice(app: &App) {
+    native::raise(&app.win().ui);
+    crate::overlay::raise(app);
+    crate::popup::raise(app);
+}
+
+/// Puts the notice whose text the UI webview just got on screen, and starts
+/// its timer.
+fn put_up(app: &mut App) {
     app.win_mut().fullscreen.notice = true;
     app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     app.layout();
-    native::raise(&app.win().ui);
+    raise_notice(app);
     let _ = app.win().ui.set_visible(true);
-    focus_page(app);
     let generation = app.win().fullscreen.notice_gen;
     let proxy = app.proxy().clone();
     let win = app.win_id();

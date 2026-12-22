@@ -788,8 +788,7 @@ fn download_dir(s: &mut State) -> Option<String> {
     chosen.or(s.system_dir.as_deref()).map(str::to_owned)
 }
 
-/// The folder downloads go to now (the self-test compares the private profile's).
-#[cfg(feature = "selftest")]
+/// The folder downloads go to now: a screenshot is saved there too.
 pub fn download_dir_in_effect(app: &mut App) -> Option<String> {
     download_dir(&mut app.settings)
 }

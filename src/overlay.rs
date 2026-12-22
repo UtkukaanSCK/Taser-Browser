@@ -488,6 +488,16 @@ pub fn tell_launch(app: &App, js: &str) {
     }
 }
 
+/// The overlay, if it shows anything, above the views raised after it was.
+pub fn raise(app: &App) {
+    let o = &app.win().overlay;
+    if o.mode != Mode::Hidden
+        && let Some(view) = &o.view
+    {
+        native::raise(view);
+    }
+}
+
 fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect) {
     let Some(view) = &o.view else { return };
     let _ = view.evaluate_script(js);

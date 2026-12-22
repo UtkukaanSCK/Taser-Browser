@@ -336,7 +336,8 @@ sum of the `checks`, which a unit test keeps.
 | `popups` | 501-515 | the windows a page opens, from two local servers (two origins): a window opened with no click refused and `window.open` returning `null`; a click opening a tab right after the opener's with `window.opener` set, `window.open` returning the window, the window's message reaching the opener from that window, and the opener's message reaching it and the tab's start-up hooks having run; the window closing itself (its tab closes and the opener's tab is in front again, not the tab to its right, the opener sees `closed`) and the opener closing it; a `noopener` window with no opener; a click in a frame of another origin (where Google's button is) opening a linked tab whose message reaches the frame and the page; an address with a tracking parameter never requested as written (the page gets `null`, a cleaned unlinked tab opens); a request dropped as if its opener had closed, and one that cannot be held (no room), leaving the page with `null` and no stray tab or an unlinked tab; the same in a private window (a private tab, in the private profile, linked to its opener) | 26 | not measured |
 | `tab-hit` | 516-517 | where a click in the strip lands, by `document.elementFromPoint`: in a restored window the top three rows (y = 0 to 2) are the resize handle, above the tab and above the close button's glyph, and the row below the handle (y = 3) is the close button's; the close button is 24 px with a 14 px glyph; the hit area stops 3 px left of the button and leaves the next tab's first pixel column to that tab; in a maximized window the top row above every tab belongs to that tab, y = 0 above the close glyph and the tab bar's last row under it are the close button's | 9 | not measured |
 | `address-bar` | 518-535 | the address bar's completion and the suggestion rows' icons, from one tab of its own with a site seeded in the history and one icon seeded in the cache (`input` events with a chosen `inputType`, no real keys): typed text completed with the rest of its host and only the rest selected, for a site with no icon (a page glyph) and one with it (an image, a PNG `data:` source, decoded, 16 px); the search row last, with a magnifier and the engine's name; Enter opening the completed address and closing the list; no completion after a deletion, for text with a space, or in an IME composition; Esc taking the completion back and keeping the list, then closing it; ↓ onto a search row alone (nothing in the history matching) keeping the typed text, announced as a search, and Enter opening the engine's search; a completion that comes late, for other text or with the caret elsewhere, not applied; Enter opening the box's text, not a row chosen before the box was edited; a site that answers over http only and only with its `www.`, completed from its first letters and opened at its own address | 25 | not measured |
-| `settings-tab` | 536-549 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered; then the last tab closes | 22 | not measured |
+| `settings-tab` | 536-548 | the settings page as a tab (`taser://settings`), from one tab of its own: opened from the menu, with its address, its title and a sidebar and search box that have names, a gear on the tab and the neutral "Taser page" mark (no button to press); the address bar asking for the page at a section switching to the open tab instead of making a second; the search hiding every setting but the ones with the typed text, saying when there are none, and the section coming back when it is cleared; a click on the sidebar moving the tab to a section and the focus to its heading; a change made in the page (the search engine) taking effect; the page refusing to leave itself (to a site, to another page of the browser's own, into a window) and a web page refusing to load it; Ctrl+W closing it and Ctrl+Shift+T bringing it back; the session keeping its address only; a web address typed in the tab turning it into that page; "Clear browsing data" from the tab with no web page open anywhere going through a hidden page and being answered | 20 | not measured |
+| `pip-screenshot` | 549-566 | picture in picture and screenshots, on local video pages and with a screenshot folder of its own: Ctrl+Shift+Y putting out the playing video rather than the larger paused one, on a page that replaced `requestPictureInPicture`; the menu item taking it back; the message for a video that asks not to be taken, for one in a sandboxed frame and for a page with none, the message line under a strip that stays usable and going after its time; the menu item saving a PNG as wide as the page and saying where, Ctrl+Shift+S adding a second file and leaving the first; the settings tab refused; then the last tab closes | 13 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -358,7 +359,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `pip-screenshot`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -399,12 +400,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 549 (it closes the last tab and
-ends a full run), so it joins the last suite, `settings-tab`: see the
-`xb-selftest` skill for what to update. `settings-tab` starts from one tab
-of the window (its first step closes what the suite before left, and opens the
-menu) and ends with two tabs in the first window, which the finale closes, so a
-step added to it must leave two tabs there.
+A new step goes in front of the finale, step 566 (it closes the last tab and
+ends a full run), so it joins the last suite, `pip-screenshot`: see the
+`xb-selftest` skill for what to update. `pip-screenshot` starts from one tab
+of the window (its first step closes what the suite before left) and ends with
+two tabs in the first window, which the finale closes, so a step added to it
+must leave two tabs there.
 
 #### Test hosts
 
@@ -924,10 +925,14 @@ language is a table, a `Language` variant and its cases in
 | `src/private.rs` | the private window (#29): what one flag, `Win::private`, changes and where, the profile name, the strip's mark |
 | `src/commands.rs` | closed IPC command and shortcut sets |
 | `src/strip.rs` | tab strip extras: reorder, reopen closed tab, Ctrl+1..9, mute, pin, the tab context menu (with "Move to new window", which asks for the window; `App::move_tab` and `native::reparent` do the move) |
-| `src/page_tools.rs` | page zoom (keys, indicator) and fullscreen (F11, the page's own) |
+| `src/page_tools.rs` | page zoom (keys, indicator), fullscreen (F11, the page's own) and the message line (`say`) |
+| `src/pip.rs` | picture in picture: the script that finds the video, run through the DevTools protocol, and the message for how it ended |
+| `src/screenshot.rs` | the screenshot: its name, the thread that writes it (never over a file), the message saying where |
 | `src/native/mod.rs` | WebView2 features wry does not expose (keys, crashes, window) |
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, the windows a page opens (held until the tab's webview is handed to the page, `NewWindowTicket`), close |
 | `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
+| `src/native/devtools.rs` | one call of the DevTools protocol on a webview, its answer capped |
+| `src/native/capture.rs` | a PNG of what a webview shows (`CapturePreview`), read with a size cap, and the local time |
 | `src/native/audio.rs` | per-tab "playing sound" state and muting |
 | `src/native/zoom.rs` | per-tab zoom factor: Ctrl+wheel on, change events, set/read |
 | `src/native/fullscreen.rs` | a page's element fullscreen (video, `requestFullscreen`) events |

@@ -180,6 +180,8 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | F5 / Ctrl+R / Ctrl+F5 | reload |
 | Ctrl+F | find in page (WebView2's find bar; also in the menu) |
 | Ctrl+P | print preview (WebView2's; also in the menu) |
+| Ctrl+Shift+Y | picture in picture on/off for the page's video (also in the menu) |
+| Ctrl+Shift+S | save a picture of the visible part of the page to the download folder (also in the menu) |
 | Ctrl+= / Ctrl++ / Ctrl+wheel up | zoom in |
 | Ctrl+- / Ctrl+wheel down | zoom out |
 | Ctrl+0 | reset zoom |

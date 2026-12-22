@@ -7,6 +7,12 @@ version's section into its GitHub release.
 
 ### Added
 
+- Picture in picture from the menu or with Ctrl+Shift+Y: the page's main video
+  goes into the floating window, and comes out again. A video in a frame from
+  another site cannot be reached; Taser says so.
+- A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
+  page is saved as a PNG in your download folder, never over a file that is
+  there, and Taser says where it went.
 - The address bar completes what you type, as Chrome's does: with `yo` typed
   and youtube.com in your history, the box shows `youtube.com` with
   `utube.com` selected; Enter opens it, typing on replaces the selection. It

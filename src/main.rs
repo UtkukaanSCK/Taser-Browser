@@ -29,10 +29,12 @@ mod net;
 mod newtab;
 mod overlay;
 mod page_tools;
+mod pip;
 mod policy;
 mod popup;
 mod privacy;
 mod private;
+mod screenshot;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;

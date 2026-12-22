@@ -406,6 +406,38 @@ refused as a network path. The Windows Startup folders (yours and all users',
 and anything below them) are refused, so a download cannot land where Windows
 runs it at sign-in.
 
+## Picture in picture and screenshots
+
+**Picture in picture** (Ctrl+Shift+Y, or "Picture in picture" in the menu) puts
+the active page's main video in the system's floating window, and takes it out
+again. The main video is a playing one before a paused one, and of those the
+one with the most of itself on screen; videos in frames of the page's own site
+and in open shadow trees count. When nothing can be done, a line under the
+strip (in fullscreen, the notice band) says why for 3.5 s: there is no video;
+the only video may be in a frame from another site; the video asks not to be
+taken (`disablePictureInPicture`, which Taser respects); it has loaded nothing
+yet (start it, then try again); or WebView2 refused.
+
+- A video in a frame from another site (most embedded players) cannot be
+  reached from the page. Use the button of the player itself, or open the
+  video on its own site.
+- The shortcut and the menu act on the active page. A video put out from
+  another tab is not taken back by them: the floating window has its own
+  close button.
+- The script runs through the DevTools protocol in a script world of its own,
+  so a page that replaces `requestPictureInPicture` does not change what it
+  does. The page is given a user gesture only when there is a video to take.
+
+**Screenshot** (Ctrl+Shift+S, or "Screenshot" in the menu) saves what the
+active page shows, not the strip or anything open over the page, as
+`Taser 2026-01-31 14.05.09.png` in the download folder of the settings (the
+date and time on this computer; nothing of the page is in the name). A second
+one in the same second is `... (2).png`: a file that is there is never written
+over. The line under the strip then says the name and the folder, or that it
+could not be saved. It is not in the downloads list and not in the history, in
+a private window too; the file stays when the private window closes. Taser's
+own settings page cannot be captured.
+
 ## Menu, downloads and settings
 
 The interface is shown in English or Turkish. The text is kept in one table per
@@ -427,7 +459,7 @@ uninstall), else the Windows display language; see [install.md](install.md).
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
-print, history, bookmarks, downloads, settings, "Extensions" (see
+print, picture in picture, screenshot, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information

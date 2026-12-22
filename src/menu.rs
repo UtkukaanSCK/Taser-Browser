@@ -15,7 +15,7 @@ use wry::Rect;
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 452.0;
+const MENU_H: f64 = 516.0;
 /// The "Update to Taser x.y.z" row, first while one is offered.
 const UPDATE_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
@@ -37,6 +37,11 @@ pub enum Item {
     ZoomIn,
     ZoomReset,
     Print,
+    /// The page's video into the picture-in-picture window, or out of it,
+    /// as Ctrl+Shift+Y does.
+    PictureInPicture,
+    /// A PNG of what the page shows, as Ctrl+Shift+S does.
+    Screenshot,
     History,
     Bookmarks,
     Downloads,
@@ -47,7 +52,7 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 16] = [
+    const ALL: [(&'static str, Item); 18] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("new-window", Item::NewWindow),
@@ -58,6 +63,8 @@ impl Item {
         ("zoom-in", Item::ZoomIn),
         ("zoom-reset", Item::ZoomReset),
         ("print", Item::Print),
+        ("pip", Item::PictureInPicture),
+        ("screenshot", Item::Screenshot),
         ("history", Item::History),
         ("bookmarks", Item::Bookmarks),
         ("downloads", Item::Downloads),
@@ -168,6 +175,8 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         | Item::ZoomIn
         | Item::ZoomReset
         | Item::Print
+        | Item::PictureInPicture
+        | Item::Screenshot
         | Item::Exit => false,
     }
 }
@@ -216,6 +225,14 @@ pub fn pick(app: &mut App, item: Item) {
             if let Some(v) = app.active_page_view() {
                 native::print(v);
             }
+        }
+        Item::PictureInPicture => {
+            app.focus_after_switch();
+            app.on_shortcut(Shortcut::PictureInPicture);
+        }
+        Item::Screenshot => {
+            app.focus_after_switch();
+            app.on_shortcut(Shortcut::Screenshot);
         }
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
@@ -273,6 +290,8 @@ mod tests {
             Item::Settings,
             Item::Find,
             Item::Print,
+            Item::PictureInPicture,
+            Item::Screenshot,
             Item::Exit,
         ] {
             assert!(!hands_over(item, true), "{item:?}");
@@ -288,9 +307,9 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 452.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 516.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 484.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 548.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));

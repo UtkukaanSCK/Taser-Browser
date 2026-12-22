@@ -191,6 +191,8 @@
   "menu.zoom-in": "Yakınlaştır",
   "menu.zoom-in.tip": "Yakınlaştır (Ctrl++)",
   "menu.print": "Yazdır",
+  "menu.pip": "Resim içinde resim",
+  "menu.screenshot": "Ekran görüntüsü al",
   "menu.history": "Geçmiş",
   "menu.bookmarks": "Yer imleri",
   "menu.downloads": "İndirilenler",
@@ -201,6 +203,16 @@
   "menu.tab": "Sekme",
   "menu.tab-close": "Sekmeyi kapat",
   "menu.tab-move-window": "Yeni pencereye taşı",
+
+  "pip.no-video": "Bu sayfada video yok",
+  "pip.framed": "Video bulunamadı. Başka bir siteden gelen çerçevedeki video kullanılamıyor",
+  "pip.disabled": "Bu sayfa videosu için resim içinde resme izin vermiyor",
+  "pip.not-ready": "Önce videoyu başlatın, sonra yeniden deneyin",
+  "pip.failed": "Resim içinde resim açılamadı",
+
+  "screenshot.saved": "{name} şu klasöre kaydedildi: {folder}",
+  "screenshot.failed": "Ekran görüntüsü kaydedilemedi",
+  "screenshot.not-a-page": "Yalnızca web sayfasının ekran görüntüsü alınabilir",
 
   "settings.title": "Ayarlar",
   "settings.engine": "Arama motoru",
