@@ -83,7 +83,7 @@
   </footer>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 484, or 516 with
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 548, or 580 with
      the update row): 32px rows, a 36px zoom row, two separators. The zoom row
      is one stop for ↑/↓: ←/→ zoom, Enter resets; the − and + buttons are for
      the mouse. The update row is first and there only while Rust knows of a
@@ -103,6 +103,8 @@
     <button type="button" role="menuitem" data-item="zoom-in" tabindex="-1" title="{{menu.zoom-in.tip}}" aria-label="{{menu.zoom-in}}" class="zbtn">+</button>
   </div>
   <button type="button" role="menuitem" data-item="print" data-stop class="mi">{{menu.print}}<kbd>Ctrl+P</kbd></button>
+  <button type="button" role="menuitem" data-item="pip" data-stop class="mi">{{menu.pip}}<kbd>Ctrl+Shift+Y</kbd></button>
+  <button type="button" role="menuitem" data-item="screenshot" data-stop class="mi">{{menu.screenshot}}<kbd>Ctrl+Shift+S</kbd></button>
   <button type="button" role="menuitem" data-item="history" data-stop class="mi">{{menu.history}}<kbd>Ctrl+H</kbd></button>
   <button type="button" role="menuitem" data-item="bookmarks" data-stop class="mi">{{menu.bookmarks}}<kbd>Ctrl+Shift+O</kbd></button>
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">{{menu.downloads}}<kbd>Ctrl+J</kbd></button>
@@ -190,6 +192,20 @@
          must start the wait again. -->
     <button id="l-open" type="button" aria-disabled="true" class="btn btn-secondary">{{launch.open}}</button>
     <button id="l-cancel" type="button" class="btn btn-primary">{{common.cancel}}</button>
+  </div>
+</section>
+
+<!-- The question before tabs are lost (close_ask.rs): closing a window with
+     several tabs, or quitting. Cancel has the keyboard. -->
+<section id="close-ask" role="alertdialog" aria-labelledby="ca-title" aria-describedby="ca-body ca-private"
+  class="flex h-full flex-col gap-2 p-4" hidden>
+  <h1 id="ca-title" class="panel-title"></h1>
+  <p id="ca-body" class="leading-snug"></p>
+  <p id="ca-private" class="leading-snug empty:hidden"></p>
+  <label class="flex items-center gap-2"><input id="ca-never" type="checkbox" class="size-4 accent-accent">{{close-ask.never}}</label>
+  <div class="mt-auto flex items-center justify-end gap-2">
+    <button id="ca-yes" type="button" class="btn btn-secondary"></button>
+    <button id="ca-no" type="button" class="btn btn-primary">{{common.cancel}}</button>
   </div>
 </section>
 

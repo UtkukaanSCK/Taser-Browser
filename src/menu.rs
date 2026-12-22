@@ -15,7 +15,7 @@ use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 484.0;
+const MENU_H: f64 = 548.0;
 /// The "Update to Taser x.y.z" row, first while one is offered.
 const UPDATE_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
@@ -39,6 +39,11 @@ pub enum Item {
     ZoomIn,
     ZoomReset,
     Print,
+    /// The page's video into the picture-in-picture window, or out of it,
+    /// as Ctrl+Shift+Y does.
+    PictureInPicture,
+    /// A PNG of what the page shows, as Ctrl+Shift+S does.
+    Screenshot,
     History,
     Bookmarks,
     Downloads,
@@ -49,7 +54,7 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 17] = [
+    const ALL: [(&'static str, Item); 19] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("new-window", Item::NewWindow),
@@ -61,6 +66,8 @@ impl Item {
         ("zoom-in", Item::ZoomIn),
         ("zoom-reset", Item::ZoomReset),
         ("print", Item::Print),
+        ("pip", Item::PictureInPicture),
+        ("screenshot", Item::Screenshot),
         ("history", Item::History),
         ("bookmarks", Item::Bookmarks),
         ("downloads", Item::Downloads),
@@ -160,12 +167,6 @@ fn reader_row(app: &App) -> &'static str {
     }
 }
 
-/// What Find and Print act on: the active tab's reader view while it is up,
-/// else its web page.
-fn shown_page(app: &App) -> Option<&WebView> {
-    app.win().tabs.active().and_then(|id| crate::reader::view(app, id)).or_else(|| app.active_page_view())
-}
-
 /// The active tab's zoom in whole percent.
 fn active_zoom(app: &App) -> u16 {
     app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map_or(100, |t| t.zoom)
@@ -178,7 +179,8 @@ fn active_zoom(app: &App) -> u16 {
 /// other item, or the overlay would stay up empty.
 fn hands_over(item: Item, update_offered: bool) -> bool {
     match item {
-        Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads => true,
+        // (Exit may ask before it quits, in the overlay.)
+        Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
         Item::Update => update_offered,
         Item::NewTab
         | Item::NewWindow
@@ -191,7 +193,8 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         | Item::ZoomIn
         | Item::ZoomReset
         | Item::Print
-        | Item::Exit => false,
+        | Item::PictureInPicture
+        | Item::Screenshot => false,
     }
 }
 
@@ -233,16 +236,24 @@ pub fn pick(app: &mut App, item: Item) {
         }
         Item::Find => {
             // The find bar is the page's: it needs the keyboard there.
-            if let Some(v) = shown_page(app) {
+            if let Some(v) = app.shown_page() {
                 let _ = WebView::focus(v);
                 native::find(v);
             }
         }
         Item::Print => {
             app.focus_after_switch();
-            if let Some(v) = shown_page(app) {
+            if let Some(v) = app.shown_page() {
                 native::print(v);
             }
+        }
+        Item::PictureInPicture => {
+            app.focus_after_switch();
+            app.on_shortcut(Shortcut::PictureInPicture);
+        }
+        Item::Screenshot => {
+            app.focus_after_switch();
+            app.on_shortcut(Shortcut::Screenshot);
         }
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
@@ -289,7 +300,7 @@ mod tests {
         assert!(hands_over(Item::Update, true));
         assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
-        for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads] {
+        for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads, Item::Exit] {
             assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
         }
         for item in [
@@ -301,7 +312,8 @@ mod tests {
             Item::Settings,
             Item::Find,
             Item::Print,
-            Item::Exit,
+            Item::PictureInPicture,
+            Item::Screenshot,
         ] {
             assert!(!hands_over(item, true), "{item:?}");
         }
@@ -316,9 +328,9 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 484.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 548.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 516.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 580.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));

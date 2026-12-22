@@ -170,8 +170,8 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+Shift+Q | exit: quit with every window open (the next start brings them all back) |
 | Ctrl+W | close the active tab (closing the last tab of a window closes the window, and the last window quits) |
 | Ctrl+Shift+T | reopen the last closed tab |
-| Ctrl+Tab / Ctrl+PgDn | next tab |
-| Ctrl+Shift+Tab / Ctrl+PgUp | previous tab |
+| Ctrl+Tab / Ctrl+PgDn | next tab (Ctrl+Tab: the tab used last, with that setting on) |
+| Ctrl+Shift+Tab / Ctrl+PgUp | previous tab (Ctrl+Shift+Tab: the other way through the order of use, with that setting on) |
 | Ctrl+1 … Ctrl+8 (also numpad) | go to tab 1–8 |
 | Ctrl+9 | go to the last tab |
 | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn | move the active tab left / right |
@@ -181,9 +181,11 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+F | find in page (WebView2's find bar; also in the menu) |
 | Ctrl+P | print preview (WebView2's; also in the menu) |
 | Ctrl+Shift+U | reader view: the page's article as plain text, and back (also in the menu) |
+| Ctrl+Shift+Y | picture in picture on/off for the page's video (also in the menu) |
+| Ctrl+Shift+S | save a picture of the visible part of the page to the download folder (also in the menu) |
 | Ctrl+= / Ctrl++ / Ctrl+wheel up | zoom in |
 | Ctrl+- / Ctrl+wheel down | zoom out |
-| Ctrl+0 | reset zoom |
+| Ctrl+0 | reset zoom to the default zoom (a setting) |
 | F11 | fullscreen on/off; Esc also leaves it |
 | Ctrl+H | history list |
 | Ctrl+D | bookmark the page and open its editor; on a bookmarked page, open the editor with Remove focused (Ctrl+D, Enter removes it) |

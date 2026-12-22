@@ -153,8 +153,8 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
 
 /// The command an IPC message from page `origin` asks for, if it may. The
 /// handler is only installed on our own webviews; the message must also
-/// come from our own page, in case it was navigated. The launch question is
-/// answered from the overlay (`overlay`) only. The settings page has a channel
+/// come from our own page, in case it was navigated. The launch and close
+/// questions are answered from the overlay (`overlay`) only. The settings page has a channel
 /// of its own (`settings_command`): nothing it sends is a `UiCommand`, and no
 /// `UiCommand` can be a settings change.
 fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
@@ -165,7 +165,7 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
     // page's own commands and the update page's come from the overlay only;
     // the strip sends the store button's and its extensions button's.
     UiCommand::parse(body).filter(|cmd| match cmd {
-        UiCommand::Launch(_) | UiCommand::Update(_) => overlay,
+        UiCommand::Launch(_) | UiCommand::CloseAsk(_) | UiCommand::Update(_) => overlay,
         UiCommand::Store(c) => overlay == c.is_answer(),
         UiCommand::Ext(x) => overlay || x.strip_may_send(),
         _ => true,

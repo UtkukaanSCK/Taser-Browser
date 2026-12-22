@@ -146,10 +146,16 @@ fn typing(app: &App) -> bool {
         || native::popup_focus(&app.win().window, &app.win().ui) == native::FocusAt::Popup
 }
 
-/// `App::present`, with what hangs from the strip kept on top.
+/// `App::present`, with what hangs over the page kept on top: the overlay, an
+/// extension's popup and the notice or message line.
 fn present(app: &App, id: TabId) {
     app.present(id);
-    crate::overlay::raise(app);
+    if app.win().fullscreen.notice_up() {
+        page_tools::raise_notice(app);
+    } else {
+        crate::overlay::raise(app);
+        crate::popup::raise(app);
+    }
 }
 
 fn on_extracted(app: &mut App, id: TabId, request: u64, article: Option<Box<Article>>) {
@@ -181,9 +187,6 @@ fn on_extracted(app: &mut App, id: TabId, request: u64, article: Option<Box<Arti
         }
         crate::popup::close(app, false);
         present(app, id);
-        if app.win().fullscreen.notice_up() {
-            native::raise(&app.win().ui);
-        }
         app.win_mut().focus_pending |= !typing;
     }
     app.mark_dirty();
@@ -303,7 +306,10 @@ pub fn on_page(app: &mut App, id: TabId, event: &PageEvent) {
         | PageEvent::Zoom(_)
         | PageEvent::Navigating { .. }
         | PageEvent::Visited { .. }
-        | PageEvent::BlankWritten => false,
+        | PageEvent::BlankWritten
+        | PageEvent::PermissionAsked
+        | PageEvent::SleepRefused
+        | PageEvent::SleepCheck(_) => false,
     };
     if leaves {
         close(app, id);

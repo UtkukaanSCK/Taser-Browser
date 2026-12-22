@@ -19,7 +19,7 @@ use crate::app::{App, UserEvent};
 use crate::commands::Mods;
 use crate::i18n;
 use crate::native;
-use crate::tabs::TabId;
+use crate::tabs::{Rest, TabId};
 use crate::win::{Origin, WinId};
 use std::cell::RefCell;
 
@@ -125,6 +125,47 @@ pub fn zoom_percent(factor: f64) -> u16 {
     if factor.is_finite() && (0.1..=10.0).contains(&factor) { (factor * 100.0).round() as u16 } else { 100 }
 }
 
+/// The zoom a page has when it has none of its own (the setting "Default
+/// zoom"): one of `ZOOM_STEPS`, in whole percent. Zoom is per tab, so a tab
+/// follows the default until it is zoomed, and again once reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct DefaultZoom(u16);
+
+impl Default for DefaultZoom {
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+impl DefaultZoom {
+    /// None for a percent that is not a zoom level.
+    pub fn from_percent(percent: u16) -> Option<Self> {
+        ZOOM_STEPS.iter().any(|&s| zoom_percent(s) == percent).then_some(Self(percent))
+    }
+
+    pub fn percent(self) -> u16 {
+        self.0
+    }
+
+    pub fn factor(self) -> f64 {
+        zoom_factor_of(self.0)
+    }
+}
+
+/// The factor for a tab's percent: the exact step where it is one (67 % is two
+/// thirds, not 0.67, or the next zoom out would land on 67 % again).
+pub fn zoom_factor_of(percent: u16) -> f64 {
+    ZOOM_STEPS.iter().copied().find(|&s| zoom_percent(s) == percent).unwrap_or(f64::from(percent) / 100.0)
+}
+
+/// Anything but a zoom level is an error, which the settings file reads as
+/// the default.
+impl<'de> serde::Deserialize<'de> for DefaultZoom {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::from_percent(u16::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("not a zoom level"))
+    }
+}
+
 /// Run in every content frame before the page's own scripts: removes
 /// Keyboard Lock (`navigator.keyboard.lock`), which in fullscreen would let
 /// a page keep Esc and F11 from the app. Child frames cannot lock at all
@@ -149,8 +190,10 @@ pub struct Fullscreen {
     pub window: bool,
     /// A page element (video, game) is fullscreen in this tab.
     pub page: Option<TabId>,
-    /// The notice is on screen.
-    notice: bool,
+    /// What is on screen over the page, if anything.
+    notice: Option<Band>,
+    /// The latest message that came while the fullscreen notice was up.
+    waiting: Option<String>,
     /// Bumped by every notice shown or hidden, so only the latest notice's
     /// timer may hide it.
     notice_gen: u32,
@@ -162,9 +205,25 @@ impl Fullscreen {
         self.window || self.page.is_some()
     }
 
-    /// Whether the fullscreen notice is on screen.
+    /// Whether the fullscreen notice or a message line is on screen.
     pub fn notice_up(&self) -> bool {
-        self.notice
+        self.notice.is_some()
+    }
+
+    /// Whether a message is waiting for the fullscreen notice to go.
+    #[cfg(feature = "selftest")]
+    pub fn message_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// Keeps `text` for later if the fullscreen notice is up, and says so: it
+    /// names the site that took the screen and must not be written over.
+    fn hold(&mut self, text: &str) -> bool {
+        let up = self.notice == Some(Band::Fullscreen);
+        if up {
+            self.waiting = Some(text.to_owned());
+        }
+        up
     }
 
     /// Tab `id` is gone or dead: it no longer holds page fullscreen. True if
@@ -177,6 +236,15 @@ impl Fullscreen {
             false
         }
     }
+}
+
+/// What the UI webview shows over the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Band {
+    /// The fullscreen notice: who took the screen and how to get it back.
+    Fullscreen,
+    /// A message of Taser's own (`say`).
+    Message,
 }
 
 /// The notice's host for a tab URL, as the address box shows it (punycode),
@@ -280,7 +348,7 @@ pub fn forget_window(win: WinId) {
 pub fn on_command(app: &mut App, cmd: PageCmd) {
     match cmd {
         PageCmd::ZoomReset(id) => {
-            set_zoom(app, id, 1.0);
+            reset_zoom(app, id);
             // The click took focus into the strip; the page gets its keys back.
             if app.win().tabs.active() == Some(id)
                 && let Some(v) = app.shown_view(id)
@@ -303,7 +371,7 @@ pub fn on_key(app: &mut App, key: PageKey) {
         }
         PageKey::ZoomReset => {
             if let Some(id) = active {
-                set_zoom(app, id, 1.0);
+                reset_zoom(app, id);
             }
         }
         PageKey::ToggleFullscreen => {
@@ -317,6 +385,44 @@ pub fn on_key(app: &mut App, key: PageKey) {
         }
         PageKey::ExitFullscreen => leave_fullscreen(app),
     }
+}
+
+/// Back to the default zoom.
+fn reset_zoom(app: &mut App, id: TabId) {
+    let factor = app.settings.value.default_zoom.factor();
+    set_zoom(app, id, factor);
+}
+
+/// The default zoom is no longer `old`: every web tab that had it (no zoom
+/// of its own) takes the new one, in every window. A tab zoomed otherwise
+/// keeps its zoom. A sleeping tab that takes it is woken.
+pub fn apply_default_zoom(app: &mut App, old: DefaultZoom) {
+    let new = app.settings.value.default_zoom;
+    if new == old {
+        return;
+    }
+    app.each_window(|app| {
+        let tabs = &app.win().tabs;
+        let followers: Vec<TabId> =
+            tabs.ids().filter(|&id| tabs.get(id).is_some_and(|t| t.is_web() && t.zoom == old.percent())).collect();
+        for id in followers {
+            // A sleeping page is woken first: a call that changes a page may
+            // resume it, and the tab would count as asleep while it runs.
+            let win = app.win_mut();
+            if let Some(tab) = win.tabs.get_mut(id).filter(|t| t.rest == Rest::Asleep)
+                && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+            {
+                crate::sleep::wake(tab, view);
+            }
+            if app.page_view(id).is_some() {
+                set_zoom(app, id, new.factor());
+            } else {
+                on_zoom(app, id, new.factor());
+            }
+        }
+    });
+    // The strips compare each tab with the default.
+    app.mark_all_dirty();
 }
 
 /// Sets tab `id`'s zoom. WebView2 raises no ZoomFactorChanged for a factor
@@ -431,6 +537,8 @@ fn apply(app: &mut App) {
     }
     app.layout();
     app.mark_dirty();
+    // The fullscreen notice may just have gone with the fullscreen.
+    say_waiting(app);
 }
 
 fn focus_page(app: &App) {
@@ -457,12 +565,49 @@ fn show_notice(app: &mut App, page: bool) {
     crate::tabs::push_json_str(&mut js, &rest);
     js.push(')');
     let _ = app.win().ui.evaluate_script(&js);
-    app.win_mut().fullscreen.notice = true;
+    put_up(app, Band::Fullscreen);
+    focus_page(app);
+}
+
+/// Tells the user `text`, a message of Taser's own that no page's words are
+/// in, for `NOTICE_TIME`: in fullscreen as the notice band, else as a line
+/// over the top of the page. Keyboard focus stays where it is. It waits while
+/// the fullscreen notice is up.
+pub fn say(app: &mut App, text: &str) {
+    if app.win_mut().fullscreen.hold(text) {
+        return;
+    }
+    let full = app.win().fullscreen.on();
+    let mut js = String::from("xb.notice(null,");
+    crate::tabs::push_json_str(&mut js, text);
+    js.push_str(if full { ")" } else { ",true)" });
+    let _ = app.win().ui.evaluate_script(&js);
+    put_up(app, Band::Message);
+}
+
+/// Says the message that waited, once the fullscreen notice is gone.
+fn say_waiting(app: &mut App) {
+    if let Some(text) = app.win_mut().fullscreen.waiting.take() {
+        say(app, &text);
+    }
+}
+
+/// The UI webview, as the notice or the message line, above the page, and
+/// what is open over the page still above it.
+pub fn raise_notice(app: &App) {
+    native::raise(&app.win().ui);
+    crate::overlay::raise(app);
+    crate::popup::raise(app);
+}
+
+/// Puts the notice whose text the UI webview just got on screen, and starts
+/// its timer.
+fn put_up(app: &mut App, band: Band) {
+    app.win_mut().fullscreen.notice = Some(band);
     app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     app.layout();
-    native::raise(&app.win().ui);
+    raise_notice(app);
     let _ = app.win().ui.set_visible(true);
-    focus_page(app);
     let generation = app.win().fullscreen.notice_gen;
     let proxy = app.proxy().clone();
     let win = app.win_id();
@@ -476,15 +621,15 @@ fn show_notice(app: &mut App, page: bool) {
 pub fn on_notice_timeout(app: &mut App, generation: u32) {
     if generation == app.win().fullscreen.notice_gen {
         hide_notice(app);
+        say_waiting(app);
     }
 }
 
 /// Takes the notice down (the strip stays hidden while fullscreen).
 fn hide_notice(app: &mut App) {
-    if !app.win().fullscreen.notice {
+    if app.win_mut().fullscreen.notice.take().is_none() {
         return;
     }
-    app.win_mut().fullscreen.notice = false;
     app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     let on = app.win().fullscreen.on();
     if on {
@@ -508,6 +653,18 @@ mod tests {
     const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, alt: false };
     const SHIFT: Mods = Mods { ctrl: false, shift: true, alt: false };
     const ALTGR: Mods = Mods { ctrl: true, shift: false, alt: true };
+
+    #[test]
+    fn a_message_waits_while_the_fullscreen_notice_is_up() {
+        let mut screen = Fullscreen::default();
+        assert!(!screen.hold("nothing is up"));
+        screen.notice = Some(Band::Message);
+        assert!(!screen.hold("over another message"));
+        screen.notice = Some(Band::Fullscreen);
+        assert!(screen.hold("first"));
+        assert!(screen.hold("latest"));
+        assert_eq!(screen.waiting.as_deref(), Some("latest"));
+    }
 
     #[test]
     fn parses_zoom_reset_only_with_a_tab_id() {
@@ -591,6 +748,18 @@ mod tests {
     }
 
     #[test]
+    fn default_zoom_is_a_zoom_level() {
+        for step in ZOOM_STEPS {
+            let z = DefaultZoom::from_percent(zoom_percent(step)).expect("every step is a level");
+            assert_eq!(z.factor(), step);
+        }
+        assert_eq!(DefaultZoom::default().percent(), 100);
+        for no in [0, 1, 99, 101, 120, 501, u16::MAX] {
+            assert_eq!(DefaultZoom::from_percent(no), None, "{no}");
+        }
+    }
+
+    #[test]
     fn zoom_percent_rounds_and_rejects_nonsense() {
         assert_eq!(zoom_percent(1.0), 100);
         assert_eq!(zoom_percent(1.1), 110);
@@ -601,6 +770,16 @@ mod tests {
         assert_eq!(zoom_percent(f64::INFINITY), 100);
         assert_eq!(zoom_percent(0.0), 100);
         assert_eq!(zoom_percent(1e9), 100);
+    }
+
+    #[test]
+    fn a_percent_gives_back_its_exact_step() {
+        assert_eq!(zoom_factor_of(67), 2.0 / 3.0);
+        assert_eq!(zoom_factor_of(33), 1.0 / 3.0);
+        assert_eq!(next_zoom(zoom_factor_of(67), false), Some(0.5));
+        assert_eq!(next_zoom(zoom_factor_of(33), true), Some(0.5));
+        // A zoom between the steps (Ctrl+wheel) is taken as it is.
+        assert_eq!(zoom_factor_of(120), 1.2);
     }
 
     #[test]
