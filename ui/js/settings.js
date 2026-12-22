@@ -13,6 +13,9 @@
   const trackings = [...document.querySelectorAll('input[name="s-tracking"]')];
   const appearances = [...document.querySelectorAll('input[name="s-appearance"]')];
   const languages = [...document.querySelectorAll('input[name="s-language"]')];
+  const sleeps = [...document.querySelectorAll('input[name="s-sleep"]')];
+  // Off unless told on.
+  const recent = $("s-recent");
   const autofill = $("s-autofill");
   const zoom = $("s-zoom");
   const askDownload = $("s-askdownload");
@@ -122,6 +125,8 @@
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
     for (const r of languages) r.checked = r.value === d.language;
+    for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
+    recent.checked = d.ctrl_tab_recent === true;
     // "Clear browsing data" is the normal profile's: no row for it in a private window.
     $("s-clear").closest(".set-row").hidden = d.private === true;
     autofill.checked = d.autofill !== false;
@@ -191,6 +196,8 @@
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
+  for (const r of sleeps) r.addEventListener("change", () => r.checked && send("st-sleep:" + r.value));
+  recent.addEventListener("change", () => send("st-recenttabs:" + (recent.checked ? "1" : "0")));
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
   zoom.addEventListener("change", () => send("st-zoom:" + zoom.value));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));

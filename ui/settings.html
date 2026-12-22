@@ -29,6 +29,7 @@
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="appearance" class="nav-item">{{settings.nav.appearance}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="search" class="nav-item">{{settings.nav.search}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="startup" class="nav-item">{{settings.nav.startup}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="tabs" class="nav-item">{{settings.nav.tabs}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="privacy" class="nav-item">{{settings.nav.privacy}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="downloads" class="nav-item">{{settings.nav.downloads}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="languages" class="nav-item">{{settings.nav.languages}}</button></li>
@@ -99,6 +100,32 @@
               </div>
             </div>
             <p id="s-home-hint" class="set-hint px-1 pt-2">{{settings.home.hint}}</p>
+          </div>
+        </section>
+
+        <section data-section="tabs" aria-labelledby="sec-tabs" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-tabs" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.tabs}}</h2>
+          <fieldset data-setting aria-describedby="s-sleep-hint">
+            <legend class="set-title">{{settings.sleep}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-sleep" value="off" class="radio">{{settings.sleep.off}}</label>
+              <label class="set-row"><input type="radio" name="s-sleep" value="5m" class="radio">{{settings.sleep.5m}}</label>
+              <label class="set-row"><input type="radio" name="s-sleep" value="30m" class="radio">{{settings.sleep.30m}}</label>
+              <label class="set-row"><input type="radio" name="s-sleep" value="2h" class="radio">{{settings.sleep.2h}}</label>
+            </div>
+            <p id="s-sleep-hint" class="set-hint px-1 pt-2">{{settings.sleep.hint}}</p>
+          </fieldset>
+          <div data-setting>
+            <h3 class="set-title">{{settings.switching}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-recent">{{settings.recent}}</label>
+                  <p id="s-recent-hint" class="set-hint">{{settings.recent.hint}}</p>
+                </div>
+                <input id="s-recent" type="checkbox" role="switch" aria-describedby="s-recent-hint" class="switch">
+              </div>
+            </div>
           </div>
           <div data-setting>
             <h3 class="set-title">{{settings.closing}}</h3>

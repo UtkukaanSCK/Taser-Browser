@@ -19,7 +19,7 @@ use crate::app::{App, UserEvent};
 use crate::commands::Mods;
 use crate::i18n;
 use crate::native;
-use crate::tabs::TabId;
+use crate::tabs::{Rest, TabId};
 use crate::win::{Origin, WinId};
 use std::cell::RefCell;
 
@@ -368,7 +368,7 @@ fn reset_zoom(app: &mut App, id: TabId) {
 
 /// The default zoom is no longer `old`: every web tab that had it (no zoom
 /// of its own) takes the new one, in every window. A tab zoomed otherwise
-/// keeps its zoom.
+/// keeps its zoom. A sleeping tab that takes it is woken.
 pub fn apply_default_zoom(app: &mut App, old: DefaultZoom) {
     let new = app.settings.value.default_zoom;
     if new == old {
@@ -379,6 +379,14 @@ pub fn apply_default_zoom(app: &mut App, old: DefaultZoom) {
         let followers: Vec<TabId> =
             tabs.ids().filter(|&id| tabs.get(id).is_some_and(|t| t.is_web() && t.zoom == old.percent())).collect();
         for id in followers {
+            // A sleeping page is woken first: a call that changes a page may
+            // resume it, and the tab would count as asleep while it runs.
+            let win = app.win_mut();
+            if let Some(tab) = win.tabs.get_mut(id).filter(|t| t.rest == Rest::Asleep)
+                && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+            {
+                crate::sleep::wake(tab, view);
+            }
             if app.page_view(id).is_some() {
                 set_zoom(app, id, new.factor());
             } else {

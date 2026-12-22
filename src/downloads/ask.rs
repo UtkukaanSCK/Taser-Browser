@@ -107,21 +107,23 @@ mod tests {
     use super::*;
 
     fn q(id: u64) -> Question {
-        Question::new(id, 1, Some(Path::new(r"C:\Users\x\Downloads\a.txt")))
+        Question::new(id, 1, Some(&Path::new("Downloads").join("a.txt")))
     }
 
     #[test]
     fn a_question_offers_the_cleaned_name_in_the_download_folder() {
-        let asked = Question::new(3, 7, Some(Path::new("C:\\Users\\x\\Downloads\\a\u{202E}fdp.exe")));
-        assert_eq!(asked.dir, Path::new(r"C:\Users\x\Downloads"));
+        // Joined, not written out: `\` separates nothing on macOS (CI).
+        let dir = Path::new("Users").join("x").join("Downloads");
+        let asked = Question::new(3, 7, Some(&dir.join("a\u{202E}fdp.exe")));
+        assert_eq!(asked.dir, dir);
         assert_eq!(asked.name, "a_fdp.exe");
         assert_eq!(Question::new(1, 1, None).name, FALLBACK_NAME);
-        assert_eq!(Question::new(1, 1, Some(Path::new("C:\\x\\ "))).name, FALLBACK_NAME);
+        assert_eq!(Question::new(1, 1, Some(&dir.join(" "))).name, FALLBACK_NAME);
     }
 
     #[test]
     fn what_may_not_be_in_the_offered_name_is_replaced_not_taken_out() {
-        let offered = |name: &str| Question::new(1, 1, Some(&Path::new(r"C:\x").join(name))).name;
+        let offered = |name: &str| Question::new(1, 1, Some(&Path::new("x").join(name))).name;
         assert_eq!(offered("x.l\u{3164}nk"), "x.l_nk");
         assert_eq!(offered("x.lnk\u{200B}"), "x.lnk_");
         assert_eq!(offered("CO\u{200D}N"), "CO_N");

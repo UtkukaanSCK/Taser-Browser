@@ -40,6 +40,7 @@ mod session;
 mod settings;
 mod site_info;
 mod siteicons;
+mod sleep;
 mod store;
 mod strip;
 mod tabs;
@@ -387,13 +388,20 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 log!("site icons not fully written at exit");
             }
             *flow = ControlFlow::Exit;
-        } else if let Some(due) =
-            [app.persist.due, app.history.due, app.icons.due, app.downloads.due(std::time::Instant::now())]
-                .into_iter()
-                .flatten()
-                .min()
+        } else if let Some(due) = [
+            app.persist.due,
+            app.history.due,
+            app.icons.due,
+            app.downloads.due(std::time::Instant::now()),
+            app.sleep_due,
+            app.walk_due(std::time::Instant::now()),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
         {
-            // Wake up for the pending saves even if nothing else happens.
+            // Wake up for the pending saves even if nothing else happens,
+            // for the next tab to sleep, and for Ctrl's release.
             *flow = ControlFlow::WaitUntil(due);
         }
     });
