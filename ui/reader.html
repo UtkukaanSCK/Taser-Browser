@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="{{meta.lang}}">
+<head>
+<meta charset="utf-8">
+<title>{{reader.title}}</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/js/strings.js" defer></script>
+<script src="/js/i18n.js" defer></script>
+<script src="/js/reader.js" defer></script>
+</head>
+<!-- The reader view, over the page it was made from (reader.js,
+     src/reader.rs). The article's parts are filled by reader.js from checked
+     data; the rest is fixed text in the browser's language. -->
+<body class="bg-toolbar text-ink font-sans">
+<main class="reader h-full overflow-y-auto">
+  <div class="mx-auto max-w-[44rem] px-6 pt-4 pb-16">
+    <button id="r-back" type="button" class="no-print flex h-8 items-center rounded-lg border border-line bg-surface px-3 text-[14px] hover:bg-hover">{{reader.back}}</button>
+    <article id="r-article" class="article mt-8 outline-none" tabindex="-1" hidden>
+      <h1 id="r-title" class="text-[1.9em] leading-tight font-semibold" hidden></h1>
+      <p id="r-byline" class="text-[0.85em] text-muted" hidden></p>
+      <div id="r-body"></div>
+    </article>
+    <p id="r-cut" class="mt-8 border-t border-line pt-4 text-[14px] text-muted" hidden>{{reader.cut}}</p>
+    <div id="r-none" class="mt-16 text-center" hidden>
+      <h1 class="text-[20px] font-semibold">{{reader.none}}</h1>
+      <p class="mt-2 text-[14px] text-muted">{{reader.none.note}}</p>
+    </div>
+  </div>
+</main>
+</body>
+</html>

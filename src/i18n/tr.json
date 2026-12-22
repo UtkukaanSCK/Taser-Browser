@@ -182,6 +182,7 @@
   "menu.new-private-window": "Yeni gizli pencere",
   "menu.pin": "Sekmeyi sabitle",
   "menu.unpin": "Sekmenin sabitlemesini kaldır",
+  "menu.reader": "Okuma görünümü",
   "menu.find": "Sayfada bul",
   "menu.zoom": "Yakınlaştırma",
   "menu.zoom-out": "Uzaklaştır",
@@ -203,6 +204,12 @@
   "menu.tab": "Sekme",
   "menu.tab-close": "Sekmeyi kapat",
   "menu.tab-move-window": "Yeni pencereye taşı",
+
+  "reader.title": "Okuma görünümü",
+  "reader.back": "Sayfaya dön",
+  "reader.none": "Bu sayfada makale bulunamadı",
+  "reader.none.note": "Okuma görünümü, okunacak bir makalesi olan sayfalarda çalışır.",
+  "reader.cut": "Makalenin bir bölümü gösterilmiyor: okuma görünümü için fazla büyük.",
 
   "pip.no-video": "Bu sayfada video yok",
   "pip.framed": "Video bulunamadı. Başka bir adresten gelen çerçevedeki video kullanılamıyor",
