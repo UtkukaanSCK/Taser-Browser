@@ -213,8 +213,27 @@ const NAME_TAIL: usize = 24;
 /// most `MAX_NAME` characters (a longer one is elided in the middle with `…`,
 /// the end kept), and no space at either end.
 pub fn clean_name(raw: &str) -> String {
-    let hidden = |c: char| {
-        matches!(
+    let chars: Vec<char> = raw.chars().filter(|&c| !is_unseen(c)).collect();
+    bounded(&chars).trim().to_string()
+}
+
+/// The name offered to the Save dialog: a file may get it, so a character
+/// `clean_name` takes out becomes `_` here. Taking it out could rebuild a name
+/// WebView2 had made safe (`x.l<filler>nk` is no shortcut, `x.lnk` is). `%`
+/// too (the dialog may expand `%NAME%`), and a device name gets `_` in front.
+pub fn offered_name(raw: &str) -> String {
+    let replaced: String = raw.chars().map(|c| if is_unseen(c) || c == '%' { '_' } else { c }).collect();
+    // Only plain spaces go: Windows strips those from a file name itself.
+    let name = replaced.trim_matches(' ');
+    let prefix = if crate::crx::is_reserved_name(name) { "_" } else { "" };
+    let chars: Vec<char> = prefix.chars().chain(name.chars()).collect();
+    bounded(&chars)
+}
+
+/// A control character, or one that is not seen or reorders its neighbours.
+fn is_unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(
             c,
             '\u{200B}'..='\u{200F}'
                 | '\u{202A}'..='\u{202E}'
@@ -227,15 +246,16 @@ pub fn clean_name(raw: &str) -> String {
                 | '\u{FEFF}'
                 | '\u{FFA0}'
         )
-    };
-    let chars: Vec<char> = raw.chars().filter(|&c| !c.is_control() && !hidden(c)).collect();
-    let kept: String = if chars.len() > MAX_NAME {
+}
+
+/// At most `MAX_NAME` characters: a longer one is elided in the middle.
+fn bounded(chars: &[char]) -> String {
+    if chars.len() > MAX_NAME {
         let head = MAX_NAME - NAME_TAIL - 1;
         chars[..head].iter().chain(&['\u{2026}']).chain(&chars[chars.len() - NAME_TAIL..]).collect()
     } else {
-        chars.into_iter().collect()
-    };
-    kept.trim().to_string()
+        chars.iter().collect()
+    }
 }
 
 /// The file name at the end of `path`, cleaned. None when there is none.

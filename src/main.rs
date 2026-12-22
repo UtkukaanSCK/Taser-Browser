@@ -11,6 +11,7 @@ mod log;
 mod app;
 mod bookmarks;
 mod bookmarks_html;
+mod close_ask;
 mod commands;
 mod crx;
 mod cws;
@@ -326,7 +327,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             // (it closed meanwhile) falls to the last arm and is dropped.
             Event::WindowEvent { window_id, event, .. } if app.select_window(window_id) => match event {
                 // Only this window; the last one's closing quits.
-                WindowEvent::CloseRequested => app.close_window(app.wins.current_id()),
+                WindowEvent::CloseRequested => close_ask::request(&mut app, close_ask::Closing::Window),
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     overlay::on_window_changed(&mut app);
                     popup::on_window_changed(&mut app);

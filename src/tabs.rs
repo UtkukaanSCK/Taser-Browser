@@ -99,7 +99,9 @@ pub struct Tab {
     /// The page is playing audio (shown even while muted).
     pub audible: bool,
     pub muted: bool,
-    /// Page zoom in whole percent (100 = none), as WebView2 last reported it.
+    /// Page zoom in whole percent (100 = actual size), as WebView2 last
+    /// reported it. A web tab starts at the default zoom (`page_tools`);
+    /// a settings tab is always at 100.
     pub zoom: u16,
     /// The next navigation to start was asked for by the user (address
     /// bar, a picked suggestion); taken by that navigation (see `history`).

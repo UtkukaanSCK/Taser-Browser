@@ -7,6 +7,7 @@
 //!   `UiCommand`), checked in Rust: absolute, no UNC.
 
 use crate::bookmarks::{BookmarkCmd, BookmarkKey};
+use crate::close_ask::CloseAskCmd;
 use crate::ext_ui::ExtCmd;
 use crate::menu::MenuCmd;
 use crate::overlay::OverlayCmd;
@@ -51,6 +52,8 @@ pub enum UiCommand {
     Menu(MenuCmd),
     /// The answer to "open another application?" (see `policy`).
     Launch(LaunchCmd),
+    /// The question before tabs are lost (see `close_ask`).
+    CloseAsk(CloseAskCmd),
     /// The Web Store button and question (see `webstore`).
     Store(crate::webstore::StoreCmd),
     /// The extensions page and the strip's extensions button (see `ext_ui`).
@@ -105,6 +108,9 @@ impl UiCommand {
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
             ("launch-open" | "launch-cancel" | "launch-press", None) => Self::Launch(LaunchCmd::parse(name)?),
+            ("ask-shown" | "ask-close" | "ask-close-never" | "ask-cancel", None) => {
+                Self::CloseAsk(CloseAskCmd::parse(name)?)
+            }
             (n, None) if crate::webstore::StoreCmd::NAMES.contains(&n) => {
                 Self::Store(crate::webstore::StoreCmd::parse(n)?)
             }
