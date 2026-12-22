@@ -7078,7 +7078,11 @@ fn run(app: &mut App, n: u32) {
                 // check at 162 then only proves that the list is emptied, not
                 // that a page the user closed is forgotten: the log says so.
                 log("INFO step 161: no page was closed before it, so one closed tab is planted");
-                app.closed.push("https://example.com/?closed=1", 0);
+                app.closed.push(crate::strip::ClosedTab {
+                    url: "https://example.com/?closed=1".into(),
+                    at: 0,
+                    container: None,
+                });
             }
             remember("closed-planted", i64::from(planted));
             remember("closed-before-delete", app.closed.len() as i64);
@@ -14856,7 +14860,11 @@ fn private_window_step(app: &mut App, n: u32) {
             // others closed is not reopened in private).
             app.wins.select(p);
             let (here_tabs, first_tabs, stack) = (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());
-            app.closed.push("https://example.com/closed-in-a-normal-window", 0);
+            app.closed.push(crate::strip::ClosedTab {
+                url: "https://example.com/closed-in-a-normal-window".into(),
+                at: 0,
+                container: None,
+            });
             press(app, vk::T, CTRL_SHIFT);
             let (here_after, first_after, stack_after) =
                 (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());
@@ -16709,21 +16717,21 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 tab.is_some()
                     && app.content_view().is_none()
                     && app.win().tabs.len() == 1
-                    && app.settings.scratch.is_some()
+                    && app.settings.scratch.len() == 1
                     && app.settings.asking_to_clear(),
-                format!("{}; scratch {}", tab_summary(app), app.settings.scratch.is_some()),
+                format!("{}; scratch {}", tab_summary(app), app.settings.scratch.len()),
             );
         }
         548 => {
             check(
                 "clear-data-with-only-a-settings-tab-is-answered-and-the-page-let-go",
                 app.win().overlay.cleared == Some(true)
-                    && app.settings.scratch.is_none()
+                    && app.settings.scratch.is_empty()
                     && !app.settings.asking_to_clear(),
                 format!(
                     "{:?}; scratch {}; asking {}",
                     app.win().overlay.cleared,
-                    app.settings.scratch.is_some(),
+                    app.settings.scratch.len(),
                     app.settings.asking_to_clear()
                 ),
             );

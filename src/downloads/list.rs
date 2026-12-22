@@ -8,6 +8,7 @@
 //! turn `x.pdf<RLO>exe` around, at most `MAX_NAME` characters) before they
 //! are kept.
 
+use crate::containers::ContainerId;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -72,6 +73,8 @@ pub struct Row {
     /// It began in a private window: the list of that window shows it, and no
     /// other (`Downloads::mark_private`).
     pub private: bool,
+    /// The container it began in (`Downloads::mark_container`).
+    pub container: Option<ContainerId>,
     /// The address, cut to `downloads::MAX_URI`.
     pub uri: String,
     /// The address was cut to `downloads::MAX_URI`: fetching it again would ask
@@ -101,6 +104,7 @@ impl Row {
             id,
             view,
             private: false,
+            container: None,
             name: name_from_uri(&uri),
             uri,
             uri_cut: false,

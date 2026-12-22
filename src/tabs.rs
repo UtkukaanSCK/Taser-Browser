@@ -1,5 +1,6 @@
 //! Tab list state. Rust is the only owner; the UI just renders `to_json()`.
 
+use crate::containers::ContainerId;
 use crate::history::{self, Candidate, SuggestSource};
 use crate::settings::Section;
 use crate::url::display_url;
@@ -136,6 +137,9 @@ pub struct Tab {
     /// The page has asked for a permission since it was loaded. Nothing says
     /// when such a question is answered, so the tab does not sleep.
     pub asked_permission: bool,
+    /// The container the tab is in (`containers`): set as the tab is made,
+    /// before its webview, and never changed.
+    pub container: Option<ContainerId>,
 }
 
 impl Tab {
@@ -339,6 +343,7 @@ impl Tabs {
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
             rest: Rest::Awake,
             asked_permission: false,
+            container: None,
         };
         let at = match placement {
             Placement::End => self.tabs.len(),
@@ -597,6 +602,10 @@ impl Tabs {
             s.push_str(bool_str(t.pinned));
             if t.settings_section().is_some() {
                 s.push_str(",\"kind\":\"settings\"");
+            }
+            if let Some(c) = t.container {
+                s.push_str(",\"container\":");
+                s.push_str(&c.get().to_string());
             }
             if icons && t.icon_dirty {
                 s.push_str(",\"icon\":");

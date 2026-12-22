@@ -11,6 +11,7 @@
   const updateItem = document.getElementById("m-update");
   const extensionsItem = document.getElementById("m-extensions");
   const readerItem = document.getElementById("m-reader");
+  const containersItem = document.getElementById("m-containers");
   // The keyboard stops, in order: the update row is one only while it shows,
   // and a greyed row is none.
   const stops = () => [...menu.querySelectorAll("[data-stop]")].filter((b) => !b.hidden && !b.disabled);
@@ -19,6 +20,10 @@
   const tabClose = document.getElementById("t-close");
   const tabMute = document.getElementById("t-mute");
   const tabWindow = document.getElementById("t-window");
+  const containerMenu = document.getElementById("container-menu");
+  const containerList = document.getElementById("c-list");
+  const containerEmpty = document.getElementById("c-empty");
+  const containerManage = document.getElementById("c-manage");
 
   const visible = () => !menu.hidden;
 
@@ -26,12 +31,14 @@
 
   // `pinned`: whether the active tab is pinned (the pin item's wording).
   // `update`: the newer version Rust knows of, or "" for none (no first row).
-  // `inPrivate`: a private window's menu has no Extensions row (it has none).
+  // `inPrivate`: a private window's menu has no Extensions row and no
+  // container row (it has neither).
   // `reader`: "on" while the tab has a reader view (the row leaves it), "off"
   // where one can be opened, else the row is greyed.
   function show(percent, pinned, update, inPrivate, reader) {
     menu.hidden = false;
     extensionsItem.hidden = inPrivate === true;
+    containersItem.hidden = inPrivate === true;
     readerItem.disabled = reader !== "on" && reader !== "off";
     // (The row's first child is its text; the shortcut stays after it.)
     readerItem.firstChild.textContent = reader === "on" ? xbT("reader.back") : xbT("menu.reader");
@@ -114,30 +121,66 @@
   tabClose.addEventListener("click", () => {
     if (tabId !== null) send("tab-close:" + tabId);
   });
-  tabMenu.addEventListener("keydown", (e) => {
-    if (e.isComposing) return;
-    const items = tabItems();
-    const at = items.indexOf(document.activeElement);
-    const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
-    let to = null;
-    if (plain && (e.key === "ArrowDown" || e.key === "ArrowUp")) to = at + (e.key === "ArrowDown" ? 1 : -1);
-    else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) to = at + (e.shiftKey ? -1 : 1);
-    else if (plain && e.key === "Home") to = 0;
-    else if (plain && e.key === "End") to = items.length - 1;
-    if (to === null) return;
-    e.preventDefault();
-    items[(to + items.length) % items.length].focus();
-  });
+  // The arrows, Tab, Home and End move through a small menu's items.
+  const walk = (el, itemsOf) =>
+    el.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      const items = itemsOf();
+      const at = items.indexOf(document.activeElement);
+      const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
+      let to = null;
+      if (plain && (e.key === "ArrowDown" || e.key === "ArrowUp")) to = at + (e.key === "ArrowDown" ? 1 : -1);
+      else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) to = at + (e.shiftKey ? -1 : 1);
+      else if (plain && e.key === "Home") to = 0;
+      else if (plain && e.key === "End") to = items.length - 1;
+      if (to === null) return;
+      e.preventDefault();
+      items[(to + items.length) % items.length].focus();
+    });
+  walk(tabMenu, tabItems);
+
+  // The list of containers to open a new tab in: `list` is
+  // { id: [name, colour] } from Rust. Names are the user's: text only.
+  function containers(list) {
+    const rows = Object.entries(list || {}).map(([id, [name, color]]) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "mi";
+      row.setAttribute("role", "menuitem");
+      const mark = document.createElement("span");
+      mark.className = "ctn-mark size-3 shrink-0 rounded-sm";
+      mark.dataset.color = color;
+      mark.setAttribute("aria-hidden", "true");
+      const text = document.createElement("span");
+      text.className = "truncate";
+      text.textContent = name;
+      row.append(mark, text);
+      row.addEventListener("click", () => send("menu-container:" + id));
+      return row;
+    });
+    containerList.replaceChildren(...rows);
+    containerEmpty.hidden = rows.length > 0;
+    hide();
+    containerMenu.hidden = false;
+    containerItems()[0].focus();
+  }
+
+  const containerItems = () => [...containerMenu.querySelectorAll("button")];
+
+  containerManage.addEventListener("click", () => send("menu-pick:manage-containers"));
+
+  walk(containerMenu, containerItems);
 
   // Focus moved elsewhere (the strip, the page): the menu closes.
   window.addEventListener("blur", () => {
-    if (visible() || !tabMenu.hidden) send("ov-close");
+    if (visible() || !tabMenu.hidden || !containerMenu.hidden) send("ov-close");
   });
   document.addEventListener("xb-clear", () => {
     hide();
     tabMenu.hidden = true;
+    containerMenu.hidden = true;
     tabId = null;
   });
 
-  window.xbm = Object.freeze({ show, zoom: setZoom, tab });
+  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers });
 })();

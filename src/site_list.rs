@@ -238,14 +238,18 @@ fn pick_page<T>(pages: impl IntoIterator<Item = (T, bool)>) -> Option<(T, bool)>
     pages.into_iter().min_by_key(|&(_, asleep)| asleep)
 }
 
-/// A web page of the normal profile to make profile calls through, not asleep:
+/// A web page of the normal profile (not a container's) to make profile calls
+/// through, not asleep:
 /// when all of them sleep one is woken, as a suspended page is not to be
 /// relied on to answer. One that runs is woken too: its time to sleep starts
 /// over, so it does not fall asleep before the answer. None when no web page
 /// is open.
 fn running_page(app: &mut App) -> Option<&wry::WebView> {
     let pages = app.wins.iter().filter(|(_, w)| !w.private).flat_map(|(win, w)| {
-        w.page_views().map(move |&(tab, _)| ((win, tab), w.tabs.get(tab).is_some_and(|t| t.rest == Rest::Asleep)))
+        w.page_views().filter_map(move |&(tab, _)| {
+            let t = w.tabs.get(tab).filter(|t| t.container.is_none())?;
+            Some(((win, tab), t.rest == Rest::Asleep))
+        })
     });
     let ((win, tab), _) = pick_page(pages)?;
     let (_, w) = app.wins.iter_mut().find(|(i, _)| *i == win)?;

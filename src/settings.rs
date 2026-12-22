@@ -39,6 +39,7 @@
 
 use crate::app::App;
 use crate::autostart;
+use crate::containers::{self, ContainerCmd};
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::site_list;
@@ -311,6 +312,8 @@ pub enum Section {
     Search,
     Startup,
     Tabs,
+    /// "Containers" (`containers`).
+    Containers,
     Privacy,
     /// "Site permissions" (`site_list`).
     Sites,
@@ -320,11 +323,12 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 9] = [
+    pub const ALL: [Section; 10] = [
         Section::Appearance,
         Section::Search,
         Section::Startup,
         Section::Tabs,
+        Section::Containers,
         Section::Privacy,
         Section::Sites,
         Section::Downloads,
@@ -339,6 +343,7 @@ impl Section {
             Section::Search => "search",
             Section::Startup => "startup",
             Section::Tabs => "tabs",
+            Section::Containers => "containers",
             Section::Privacy => "privacy",
             Section::Sites => "sites",
             Section::Downloads => "downloads",
@@ -685,9 +690,9 @@ pub struct State {
     /// The settings tab that asked to clear browsing data: it is told how it
     /// went (`on_cleared`).
     clear_tab: Option<TabId>,
-    /// A hidden page that "Clear browsing data" went through when no web
-    /// page was open; dropped when the answer comes.
-    pub scratch: Option<wry::WebView>,
+    /// Hidden pages that "Clear browsing data" went through for profiles with
+    /// no page open; dropped when the answer comes.
+    pub scratch: Vec<wry::WebView>,
     /// The sites with saved permissions, as last read.
     pub sites: site_list::SiteList,
 }
@@ -720,7 +725,7 @@ impl State {
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
             language_notice: None,
             clear_tab: None,
-            scratch: None,
+            scratch: Vec::new(),
             sites: site_list::SiteList::default(),
         }
     }
@@ -759,8 +764,9 @@ pub fn apply(app: &mut App) {
 /// `ICoreWebView2Profile3`); with no tab yet it waits and counts as done.
 fn apply_tracking(app: &mut App) -> bool {
     let level = app.settings.value.tracking.level();
-    // The private profile has its own level; it follows the setting too.
-    if let Some(v) = app.private_view() {
+    // The private profile and each container's have their own level; they
+    // follow the setting too.
+    for v in app.private_view().into_iter().chain(app.container_views().map(|(_, v)| v)) {
         crate::native::set_tracking(v, level);
     }
     let Some(v) = app.content_view() else {
@@ -800,7 +806,7 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
     if let Some(v) = app.content_view() {
         ok &= give_appearance(v);
     }
-    if let Some(v) = app.private_view() {
+    for v in app.private_view().into_iter().chain(app.container_views().map(|(_, v)| v)) {
         ok &= give_appearance(v);
     }
     if !ok {
@@ -861,7 +867,7 @@ fn apply_privacy(app: &mut App) {
 /// made later does it (`on_view_created`).
 fn apply_folder(app: &mut App) {
     let Some(dir) = download_dir(&mut app.settings) else { return };
-    if let Some(v) = app.private_view() {
+    for v in app.private_view().into_iter().chain(app.container_views().map(|(_, v)| v)) {
         crate::native::set_download_folder(v, &dir);
     }
     match app.content_view() {
@@ -887,12 +893,12 @@ pub fn download_dir_in_effect(app: &mut App) -> Option<String> {
     download_dir(&mut app.settings)
 }
 
-/// A private window's webview was made, in a profile of its own (`XbPrivate`)
-/// that the other settings did not reach: gives it the tracking level, the
-/// download folder and the appearance, before its first page loads. Private
-/// downloads are kept (the folder is the same), and tracking prevention is
-/// the setting's, as for any tab.
-pub fn on_private_view_created(app: &mut App, view: &wry::WebView) {
+/// A webview was made in a profile of its own (`XbPrivate`, or a
+/// container's) that the other settings did not reach: gives it the tracking
+/// level and the download folder before its first page loads (the appearance
+/// follows as for any tab). Downloads are kept there too (the folder is the
+/// same), and tracking prevention is the setting's.
+pub fn on_own_profile_view_created(app: &mut App, view: &wry::WebView) {
     crate::native::set_tracking(view, app.settings.value.tracking.level());
     if let Some(dir) = download_dir(&mut app.settings) {
         crate::native::set_download_folder(view, &dir);
@@ -951,6 +957,8 @@ struct View<'a> {
     signin: &'a str,
     signin_other: &'a str,
     sites: site_list::View<'a>,
+    /// None in a private window, which has no containers.
+    containers: Option<containers::View<'a>>,
 }
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
@@ -992,6 +1000,7 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         signin: signin.id(),
         signin_other: signin.other(),
         sites: s.sites.view(win.private),
+        containers: (!win.private).then(|| app.containers.view()),
     };
     let json = serde_json::to_string(&view).ok()?;
     Some(format!("xbs.show({json},{keep})"))
@@ -1117,7 +1126,7 @@ pub fn on_site(app: &App, tab: TabId, code: &'static str, origin: &str) {
 /// "Clear browsing data" has finished (`true`: all of it): the tab that asked
 /// is told, and says so.
 pub fn on_cleared(app: &mut App, ok: bool) {
-    app.settings.scratch = None;
+    app.settings.scratch.clear();
     // Once: a later clear from the history list tells no settings tab.
     let Some(tab) = app.settings.clear_tab.take() else { return };
     for (_, win) in app.wins.iter() {
@@ -1177,6 +1186,8 @@ pub enum SettingsCmd {
     SiteReset(String),
     /// Delete a listed site's data, after the page asked to be sure.
     SiteClear(String),
+    /// Add, rename, recolour or delete a container.
+    Container(ContainerCmd),
 }
 
 impl SettingsCmd {
@@ -1209,6 +1220,10 @@ impl SettingsCmd {
         "st-signin",
         "st-sitereset",
         "st-siteclear",
+        "st-cadd",
+        "st-cname",
+        "st-ccolor",
+        "st-cdel",
     ];
 
     /// The command a message from the settings page is: `name` or `name:arg`.
@@ -1260,6 +1275,7 @@ impl SettingsCmd {
             ("st-signin", a) => Self::SignIn(switch(a)?),
             ("st-sitereset", a) if site_list::is_site(a) => Self::SiteReset(a.to_string()),
             ("st-siteclear", a) if site_list::is_site(a) => Self::SiteClear(a.to_string()),
+            ("st-cadd" | "st-cname" | "st-ccolor" | "st-cdel", a) => Self::Container(ContainerCmd::parse(name, a)?),
             _ => return None,
         })
     }
@@ -1346,6 +1362,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         SettingsCmd::SiteReset(_) | SettingsCmd::SiteClear(_) if app.win().private => return,
         SettingsCmd::SiteReset(origin) => return site_list::reset(app, tab, &origin),
         SettingsCmd::SiteClear(origin) => return site_list::clear(app, tab, &origin),
+        // (`containers.json`'s, not `settings.json`'s: nothing to save here.)
+        SettingsCmd::Container(_) if app.win().private => return,
+        SettingsCmd::Container(cmd) => {
+            let status = containers::on_command(app, cmd);
+            return render_all(app, tab, status);
+        }
         // Not from a private window, whose page has no button for it (a
         // command that comes anyway is not obeyed).
         SettingsCmd::ClearData if app.win().private => return,
@@ -1859,7 +1881,18 @@ mod tests {
         let ids: Vec<&str> = Section::ALL.iter().map(|s| s.id()).collect();
         assert_eq!(
             ids,
-            ["appearance", "search", "startup", "tabs", "privacy", "sites", "downloads", "languages", "about"]
+            [
+                "appearance",
+                "search",
+                "startup",
+                "tabs",
+                "containers",
+                "privacy",
+                "sites",
+                "downloads",
+                "languages",
+                "about"
+            ]
         );
         for s in Section::ALL {
             assert_eq!(Section::from_id(s.id()), Some(s));

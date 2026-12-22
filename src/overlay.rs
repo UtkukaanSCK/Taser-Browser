@@ -212,6 +212,8 @@ pub enum Opener {
     Extensions,
     /// The padlock: the site information panel.
     Site,
+    /// The new tab button: the container list.
+    NewTab,
 }
 
 impl Opener {
@@ -221,6 +223,7 @@ impl Opener {
             Self::Menu => "menu",
             Self::Extensions => "extensions",
             Self::Site => "site",
+            Self::NewTab => "new-tab",
         }
     }
 }
@@ -1125,7 +1128,7 @@ pub fn refresh(app: &mut App) {
     }
 }
 
-/// "Clear browsing data": the history file, and the profile's cookies
+/// "Clear browsing data": the history file, and the profiles' cookies
 /// and DOM storage plus the disk cache, not the extensions' own storage
 /// (see `native::clear_browsing_data`).
 pub fn clear_data(app: &mut App) {
@@ -1136,17 +1139,11 @@ pub fn clear_data(app: &mut App) {
     let done = move |ok| {
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
     };
-    // The pages' profile, not the UI's own (`ui::UI_PROFILE`). With no web
-    // page open anywhere (only a settings tab, which is in the UI's), a hidden
+    // The pages' profiles (the default one and the containers'), never the
+    // UI's own (`ui::UI_PROFILE`). Where a profile has no page open, a hidden
     // blank one is made for it and kept until the answer comes
     // (`settings::on_cleared`).
-    if app.content_view().is_none() {
-        app.settings.scratch = crate::exit_clear::scratch_view(app);
-    }
-    match app.content_view().or(app.settings.scratch.as_ref()) {
-        Some(v) => native::clear_browsing_data(v, done),
-        None => done(false),
-    }
+    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, done);
 }
 
 #[cfg(test)]

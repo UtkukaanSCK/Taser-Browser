@@ -12,6 +12,10 @@ const ui = {
   send: (msg) => window.ipc.postMessage(msg),
   /** The last state pushed by Rust: { active, tabs: [...] }. */
   state: { active: null, tabs: [] },
+  /** The containers, as { id: [name, colour] }, pushed with the state. */
+  containers: {},
+  /** [name, colour] of the container tab `t` is in, or undefined. */
+  containerOf: (t) => (t && t.container !== undefined ? ui.containers[t.container] : undefined),
   /** Draws ui.state.tabs; set by strip.js. */
   renderTabs: () => {},
   /** Puts the keyboard on tab `id`; set by strip.js. */
@@ -34,6 +38,8 @@ const ui = {
   const zoomLevel = $("zoom-level");
   const downloadsBtn = $("downloads-btn");
   const menuBtn = $("menu-btn");
+  const containerChip = $("container-chip");
+  const containerName = $("container-name");
   const blockedStatus = $("blocked-status");
   const notice = $("fs-notice");
   const noticeSite = $("fs-notice-site");
@@ -56,11 +62,24 @@ const ui = {
     if (addr.value !== url) addr.value = url;
   }
 
-  function render(next, maximized, defaultZoom) {
+  // The address bar names the shown tab's container, beside its colour.
+  function showContainer(c) {
+    containerChip.hidden = !c;
+    addr.setAttribute("aria-label", c ? xbT("strip.address-in", { name: c[0] }) : xbT("strip.address"));
+    if (!c) return;
+    const [name, color] = c;
+    containerChip.dataset.color = color;
+    containerName.textContent = name;
+    containerChip.title = xbT("strip.container.tip", { name });
+  }
+
+  function render(next, maximized, defaultZoom, containers) {
     const switched = next.active !== ui.state.active;
     ui.state = next;
+    ui.containers = containers || {};
     ui.renderTabs();
     const t = activeTab();
+    showContainer(ui.containerOf(t));
     back.disabled = !(t && t.back);
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
@@ -130,6 +149,11 @@ const ui = {
   fwd.addEventListener("click", () => send("forward"));
   reload.addEventListener("click", () => send(reload.hasAttribute("data-loading") ? "stop" : "reload"));
   newTab.addEventListener("click", () => send("new"));
+  // Right click, Shift+F10 or the Menu key: a new tab in a container.
+  newTab.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    send("menu-containers:" + Math.max(0, Math.round(newTab.getBoundingClientRect().left)));
+  });
   $("home").addEventListener("click", () => send("home"));
   menuBtn.addEventListener("click", () => send("menu-toggle"));
   downloadsBtn.addEventListener("click", () => send("menu-pick:downloads"));
@@ -169,10 +193,10 @@ const ui = {
       ui.focusTab(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of three names Rust
+     *  keyboard goes back to that button. `which` is one of four names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
-      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info" }[which];
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
     },

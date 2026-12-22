@@ -463,6 +463,12 @@ pub fn on_store_button(app: &mut App, tab: TabId, action: Action, id: &str) {
     if app.win().private {
         return;
     }
+    // A container tab has no extensions either, and the user should not think
+    // the one they asked for will work there.
+    if app.container_of(tab).is_some() {
+        crate::page_tools::say(app, i18n::t("containers.no-extensions"));
+        return;
+    }
     if app.webstore.job.is_some() || app.ext_ui.is_busy_with(id) {
         // One at a time; the strip's button shows that one is under way.
         // The Extensions page's own switch or removal of it ends first.

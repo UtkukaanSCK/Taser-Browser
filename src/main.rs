@@ -14,6 +14,7 @@ mod bookmarks;
 mod bookmarks_html;
 mod close_ask;
 mod commands;
+mod containers;
 mod crx;
 mod cws;
 mod downloads;
@@ -278,6 +279,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     app.bookmarks = bookmarks::Bookmarks::new(dir);
     app.icons = siteicons::SiteIcons::new(dir);
     app.settings = settings;
+    app.containers = containers::Containers::open(dir);
     app.extensions = extensions::Extensions::open(dir);
     app.update = update::State::open(dir);
     session::track_window(&mut app);
@@ -286,6 +288,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     // What clearing at quit left undone (a crash, say), before any page
     // loads; with history cleared the last session's tabs go with it.
     let forget_tabs = exit_clear::at_start(&mut app);
+    // What could not be deleted of a deleted container.
+    containers::purge_pending(&mut app);
 
     // The last session's tabs (only the active one loads now), then the
     // address given on the command line in a new tab; else one blank tab

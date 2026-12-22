@@ -77,14 +77,29 @@ mod imp {
         }
     }
 
-    /// The profile's name as WebView2 reports it (the selftest reads it).
-    #[cfg(feature = "selftest")]
+    /// The profile's name as WebView2 reports it.
     pub fn profile_name(view: &WebView) -> Option<String> {
         // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         unsafe {
             let mut name = PWSTR::null();
             profile(view).ok()?.ProfileName(&mut name).ok()?;
             Some(take_pwstr(name))
+        }
+    }
+
+    /// Marks the view's profile to be deleted and closes its webviews; the
+    /// folder goes when the browser process ends. Only ever for a
+    /// container's profile: the caller has checked whose view it is. False
+    /// on a runtime that cannot.
+    pub fn delete_profile(view: &WebView) -> bool {
+        // SAFETY: UI thread, owned interfaces (module docs).
+        let deleted = profile(view).and_then(|p| p.cast::<ICoreWebView2Profile8>()).and_then(|p| unsafe { p.Delete() });
+        match deleted {
+            Ok(()) => true,
+            Err(e) => {
+                log!("cannot delete a profile: {e}");
+                false
+            }
         }
     }
 
@@ -216,9 +231,11 @@ mod imp {
     pub fn is_private(_: &WebView) -> bool {
         false
     }
-    #[cfg(feature = "selftest")]
     pub fn profile_name(_: &WebView) -> Option<String> {
         None
+    }
+    pub fn delete_profile(_: &WebView) -> bool {
+        false
     }
     pub fn download_folder(_: &WebView) -> Option<String> {
         None
