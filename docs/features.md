@@ -485,7 +485,9 @@ and in open shadow trees count. When nothing can be done, a line under the
 strip (in fullscreen, the notice band) says why for 3.5 s: there is no video;
 the only video may be in a frame from another site; the video asks not to be
 taken (`disablePictureInPicture`, which Taser respects); it has loaded nothing
-yet (start it, then try again); or WebView2 refused.
+yet (start it, then try again); or WebView2 refused. While the full-screen
+notice (which site holds the screen) is up, such a message, a screenshot's too,
+waits for it to go.
 
 - A video in a frame from another site (most embedded players) cannot be
   reached from the page. Use the button of the player itself, or open the

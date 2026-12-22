@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1168;
+const EXPECTED_CHECKS: u32 = 1170;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 629;
+const FINAL_STEP: u32 = 632;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -97,7 +97,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
     Suite { name: "tab-sleep", first: 549, last: 573, needs_overlay: true, checks: 20 },
     Suite { name: "close-zoom-save", first: 574, last: 607, needs_overlay: true, checks: 31 },
-    Suite { name: "pip-screenshot", first: 608, last: 629, needs_overlay: true, checks: 15 },
+    Suite { name: "pip-screenshot", first: 608, last: 632, needs_overlay: true, checks: 17 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -959,8 +959,11 @@ const DELAYS: &[u64] = &[
     300, // 625 Ctrl+Shift+Y (gate: the videos have frames)
     300, // 626 a new tab over it; unused tabs sleep at once (gate: the video is out)
     300, // 627 check the tab was kept awake; take the video back (gate: it was passed over)
-    300, // 628 check it sleeps now; the setting back (gate: it is suspended)
-    900, // 629 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 628 check it sleeps now; the setting back; a page with no video (gate: it is suspended)
+    300, // 629 F11 and at once Ctrl+Shift+Y (gate: loaded)
+    300, // 630 check the notice stayed; F11 (gate: the message waits)
+    300, // 631 check the message followed (gate: the message)
+    900, // 632 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11625,7 +11628,7 @@ fn run(app: &mut App, n: u32) {
         536..=548 => settings_tab_step(app, n),
         549..=573 => tab_sleep_step(app, n),
         574..=607 => close_zoom_save_step(app, n),
-        608..=628 => pip_step(app, n),
+        608..=631 => pip_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17516,6 +17519,9 @@ fn pip_gate(n: u32) -> Option<Gate> {
         // The window was looked for, and found, when the tab came due.
         627 => Gate::app(|app| app.kept_floating == Some(recall("pip-tab") as TabId)),
         628 => Gate::app(|app| asleep(app, "pip-tab")),
+        629 => Gate::app(|app| loaded(app, "https://example.net/")),
+        630 => Gate::app(|app| app.win().fullscreen.message_waiting()),
+        631 => message(|r| r == crate::i18n::t("pip.no-video")),
         _ => return None,
     })
 }
@@ -17653,6 +17659,30 @@ fn pip_step(app: &mut App, n: u32) {
         628 => {
             check("a-tab-sleeps-once-that-window-is-closed", asleep(app, "pip-tab"), "it is awake");
             app.sleep_after_override = None;
+            navigate(app, "https://example.net/".into());
+        }
+        629 => {
+            // The answer of the look comes after the notice is up.
+            press(app, crate::page_tools::keys::F11, NONE);
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        630 => {
+            let full = app.win().fullscreen.on();
+            ui_eval(app, "a-message-waits-for-the-full-screen-notice", MESSAGE_JS, move |r| {
+                check(
+                    "a-message-waits-for-the-full-screen-notice",
+                    full && !r.is_empty() && r != crate::i18n::t("pip.no-video"),
+                    &r,
+                );
+            });
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        631 => {
+            check(
+                "the-waiting-message-follows-the-notice",
+                !app.win().fullscreen.on() && !app.win().fullscreen.message_waiting(),
+                "still full screen, or still waiting",
+            );
         }
         _ => {}
     }

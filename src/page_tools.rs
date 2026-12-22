@@ -190,9 +190,10 @@ pub struct Fullscreen {
     pub window: bool,
     /// A page element (video, game) is fullscreen in this tab.
     pub page: Option<TabId>,
-    /// The notice, or in a normal window a message line (`say`), is on
-    /// screen.
-    notice: bool,
+    /// What is on screen over the page, if anything.
+    notice: Option<Band>,
+    /// The latest message that came while the fullscreen notice was up.
+    waiting: Option<String>,
     /// Bumped by every notice shown or hidden, so only the latest notice's
     /// timer may hide it.
     notice_gen: u32,
@@ -206,7 +207,23 @@ impl Fullscreen {
 
     /// Whether the fullscreen notice or a message line is on screen.
     pub fn notice_up(&self) -> bool {
-        self.notice
+        self.notice.is_some()
+    }
+
+    /// Whether a message is waiting for the fullscreen notice to go.
+    #[cfg(feature = "selftest")]
+    pub fn message_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// Keeps `text` for later if the fullscreen notice is up, and says so: it
+    /// names the site that took the screen and must not be written over.
+    fn hold(&mut self, text: &str) -> bool {
+        let up = self.notice == Some(Band::Fullscreen);
+        if up {
+            self.waiting = Some(text.to_owned());
+        }
+        up
     }
 
     /// Tab `id` is gone or dead: it no longer holds page fullscreen. True if
@@ -219,6 +236,15 @@ impl Fullscreen {
             false
         }
     }
+}
+
+/// What the UI webview shows over the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Band {
+    /// The fullscreen notice: who took the screen and how to get it back.
+    Fullscreen,
+    /// A message of Taser's own (`say`).
+    Message,
 }
 
 /// The notice's host for a tab URL, as the address box shows it (punycode),
@@ -507,6 +533,8 @@ fn apply(app: &mut App) {
     }
     app.layout();
     app.mark_dirty();
+    // The fullscreen notice may just have gone with the fullscreen.
+    say_waiting(app);
 }
 
 fn focus_page(app: &App) {
@@ -533,20 +561,31 @@ fn show_notice(app: &mut App, page: bool) {
     crate::tabs::push_json_str(&mut js, &rest);
     js.push(')');
     let _ = app.win().ui.evaluate_script(&js);
-    put_up(app);
+    put_up(app, Band::Fullscreen);
     focus_page(app);
 }
 
 /// Tells the user `text`, a message of Taser's own that no page's words are
 /// in, for `NOTICE_TIME`: in fullscreen as the notice band, else as a line
-/// over the top of the page. Keyboard focus stays where it is.
+/// over the top of the page. Keyboard focus stays where it is. It waits while
+/// the fullscreen notice is up.
 pub fn say(app: &mut App, text: &str) {
+    if app.win_mut().fullscreen.hold(text) {
+        return;
+    }
     let full = app.win().fullscreen.on();
     let mut js = String::from("xb.notice(null,");
     crate::tabs::push_json_str(&mut js, text);
     js.push_str(if full { ")" } else { ",true)" });
     let _ = app.win().ui.evaluate_script(&js);
-    put_up(app);
+    put_up(app, Band::Message);
+}
+
+/// Says the message that waited, once the fullscreen notice is gone.
+fn say_waiting(app: &mut App) {
+    if let Some(text) = app.win_mut().fullscreen.waiting.take() {
+        say(app, &text);
+    }
 }
 
 /// The UI webview, as the notice or the message line, above the page, and
@@ -559,8 +598,8 @@ pub fn raise_notice(app: &App) {
 
 /// Puts the notice whose text the UI webview just got on screen, and starts
 /// its timer.
-fn put_up(app: &mut App) {
-    app.win_mut().fullscreen.notice = true;
+fn put_up(app: &mut App, band: Band) {
+    app.win_mut().fullscreen.notice = Some(band);
     app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     app.layout();
     raise_notice(app);
@@ -578,15 +617,15 @@ fn put_up(app: &mut App) {
 pub fn on_notice_timeout(app: &mut App, generation: u32) {
     if generation == app.win().fullscreen.notice_gen {
         hide_notice(app);
+        say_waiting(app);
     }
 }
 
 /// Takes the notice down (the strip stays hidden while fullscreen).
 fn hide_notice(app: &mut App) {
-    if !app.win().fullscreen.notice {
+    if app.win_mut().fullscreen.notice.take().is_none() {
         return;
     }
-    app.win_mut().fullscreen.notice = false;
     app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     let on = app.win().fullscreen.on();
     if on {
@@ -610,6 +649,18 @@ mod tests {
     const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, alt: false };
     const SHIFT: Mods = Mods { ctrl: false, shift: true, alt: false };
     const ALTGR: Mods = Mods { ctrl: true, shift: false, alt: true };
+
+    #[test]
+    fn a_message_waits_while_the_fullscreen_notice_is_up() {
+        let mut screen = Fullscreen::default();
+        assert!(!screen.hold("nothing is up"));
+        screen.notice = Some(Band::Message);
+        assert!(!screen.hold("over another message"));
+        screen.notice = Some(Band::Fullscreen);
+        assert!(screen.hold("first"));
+        assert!(screen.hold("latest"));
+        assert_eq!(screen.waiting.as_deref(), Some("latest"));
+    }
 
     #[test]
     fn parses_zoom_reset_only_with_a_tab_id() {
