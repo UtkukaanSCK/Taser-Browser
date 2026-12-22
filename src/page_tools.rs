@@ -351,7 +351,7 @@ pub fn on_command(app: &mut App, cmd: PageCmd) {
             reset_zoom(app, id);
             // The click took focus into the strip; the page gets its keys back.
             if app.win().tabs.active() == Some(id)
-                && let Some(v) = app.view(id)
+                && let Some(v) = app.shown_view(id)
             {
                 let _ = v.focus();
             }
@@ -432,6 +432,10 @@ pub fn set_zoom(app: &mut App, id: TabId, factor: f64) {
     let Some(v) = app.page_view(id) else { return };
     native::set_zoom_factor(v, factor);
     let now = native::zoom_factor(v).unwrap_or(factor);
+    // The reader view over the page reads at the tab's zoom.
+    if let Some(reader) = crate::reader::view(app, id) {
+        native::set_zoom_factor(reader, now);
+    }
     on_zoom(app, id, now);
 }
 
@@ -542,7 +546,7 @@ fn apply(app: &mut App) {
 }
 
 fn focus_page(app: &App) {
-    if let Some(v) = app.win().tabs.active().and_then(|id| app.view(id)) {
+    if let Some(v) = app.active_view() {
         let _ = v.focus();
     }
 }

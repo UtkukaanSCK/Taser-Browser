@@ -182,6 +182,7 @@
   "menu.new-private-window": "New private window",
   "menu.pin": "Pin tab",
   "menu.unpin": "Unpin tab",
+  "menu.reader": "Reader view",
   "menu.find": "Find on page",
   "menu.zoom": "Zoom",
   "menu.zoom-out": "Zoom out",
@@ -203,6 +204,12 @@
   "menu.tab": "Tab",
   "menu.tab-close": "Close tab",
   "menu.tab-move-window": "Move to new window",
+
+  "reader.title": "Reader view",
+  "reader.back": "Back to the page",
+  "reader.none": "No article on this page",
+  "reader.none.note": "The reader view works on pages that have an article to read.",
+  "reader.cut": "Part of the article is left out: it is too large for the reader view.",
 
   "pip.no-video": "There is no video on this page",
   "pip.framed": "No video found. A video in a frame from another address cannot be used",

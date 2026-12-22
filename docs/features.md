@@ -91,6 +91,9 @@ lists them); such a tab is asked again after the same time.
   running, and which tab that is cannot be told from outside the page. The tabs
   are asked again after the same time.
 - Content scripts of extensions in a sleeping page stop with the page.
+- A tab in the reader view sleeps like any other: what sleeps is the page under
+  the reader, the article stays on screen, and coming back to the tab wakes the
+  page.
 - Private windows do the same.
 
 ## Fullscreen
@@ -445,6 +448,44 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
 
+## Reader view
+
+Ctrl+Shift+U, or "Reader view" in the menu, shows the article of the active
+tab's page as plain text in the page's place; the menu row is greyed where there
+is nothing to read from (a new tab page, the settings, a page still loading to
+another address). The page itself is not reloaded: it stays underneath as it
+was, and the address bar, history, bookmarks and the saved session keep naming
+it.
+
+- **What is shown:** the title, the author if the page names one, headings,
+  paragraphs, lists, quotes, code blocks, emphasis and links. No images, video
+  or embedded content. A page without an article (too little text, or mostly
+  links) says so. An article past the limits is cut, and says that too.
+- **Leaving:** the same key, Esc, the mouse's back button, "Back to the page",
+  the menu row, or Back (the page does not go back). Forward, Reload, an address
+  typed in the address bar, and the page moving to another address by itself
+  (`pushState` too) leave it and do what they say.
+- **Links** open in the tab (leaving the reader); Ctrl+click, Shift+click or a
+  middle click opens them in a new tab behind it. Only `http` and `https` links
+  are links.
+- Zoom (Ctrl+plus, Ctrl+minus, Ctrl+0), find in page (Ctrl+F), print (Ctrl+P)
+  and the light or dark colours apply to it. It has real headings and the
+  article's language, and takes the focus when it opens, unless you are typing
+  in the address bar or a list by then. A page that does not give its article
+  within 5 seconds gets no reader view.
+
+Known limits, left as they are: the text is found by Taser's own heuristics, so
+an unusual page can lose a part, keep some furniture or count as having no
+article; frames and shadow DOM are not read; a table becomes a line per row; a
+page that writes its text only as it is scrolled gives what is there;
+Ctrl+mouse wheel does not zoom the reader; and a link followed from the reader
+is started by Taser, like a typed address, not by the site's page, so it is
+expected to carry no `Referer` and to take the site's `SameSite=Strict` cookies
+with it.
+
+How the article is taken from a page that may be hostile:
+[v0.6-design.md](v0.6-design.md), "Reader view".
+
 ## Data files
 
 All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
@@ -498,7 +539,8 @@ up, such a message, a screenshot's too, waits for it to go.
   same site (`player.example.com` inside `www.example.com`), or a sandboxed
   frame. Use the button of the player itself, or open the video at its own
   address.
-- The shortcut and the menu act on the active page. A video put out from
+- The shortcut and the menu act on the active page (with the reader view up,
+  on the page under it, whose video goes on playing). A video put out from
   another tab is not taken back by them: the floating window has its own
   close button.
 - The script runs through the DevTools protocol in a script world of its own,
@@ -508,7 +550,8 @@ up, such a message, a screenshot's too, waits for it to go.
   site's own shortcut on either key does not work.
 
 **Screenshot** (Ctrl+Shift+S, or "Screenshot" in the menu) saves what the
-active page shows, not the strip or anything open over the page, as `Taser
+active page shows (with the reader view up, the reader), not the strip or
+anything open over the page, as `Taser
 2026-01-31 14.05.09.png` in the download folder of the settings (the date and
 time on this computer; nothing of the page is in the name). A second one in the
 same second is `... (2).png`: a file that is there is never written over. The
@@ -540,7 +583,8 @@ uninstall), else the Windows display language; see [install.md](install.md).
 
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
-below), new tab, pin or unpin the active tab, find, zoom (−, +, reset),
+below), new tab, pin or unpin the active tab, the reader view (see "Reader view"
+below), find, zoom (−, +, reset),
 print, picture in picture, screenshot, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
