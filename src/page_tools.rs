@@ -125,6 +125,42 @@ pub fn zoom_percent(factor: f64) -> u16 {
     if factor.is_finite() && (0.1..=10.0).contains(&factor) { (factor * 100.0).round() as u16 } else { 100 }
 }
 
+/// The zoom a page has when it has none of its own (the setting "Default
+/// zoom"): one of `ZOOM_STEPS`, in whole percent. Zoom is per tab, so a tab
+/// follows the default until it is zoomed, and again once reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+pub struct DefaultZoom(u16);
+
+impl Default for DefaultZoom {
+    fn default() -> Self {
+        Self(100)
+    }
+}
+
+impl DefaultZoom {
+    /// None for a percent that is not a zoom level.
+    pub fn from_percent(percent: u16) -> Option<Self> {
+        ZOOM_STEPS.iter().any(|&s| zoom_percent(s) == percent).then_some(Self(percent))
+    }
+
+    pub fn percent(self) -> u16 {
+        self.0
+    }
+
+    /// The exact step (67 % is two thirds, not 0.67).
+    pub fn factor(self) -> f64 {
+        ZOOM_STEPS.iter().copied().find(|&s| zoom_percent(s) == self.0).unwrap_or(1.0)
+    }
+}
+
+/// Anything but a zoom level is an error, which the settings file reads as
+/// the default.
+impl<'de> serde::Deserialize<'de> for DefaultZoom {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::from_percent(u16::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("not a zoom level"))
+    }
+}
+
 /// Run in every content frame before the page's own scripts: removes
 /// Keyboard Lock (`navigator.keyboard.lock`), which in fullscreen would let
 /// a page keep Esc and F11 from the app. Child frames cannot lock at all
@@ -280,7 +316,7 @@ pub fn forget_window(win: WinId) {
 pub fn on_command(app: &mut App, cmd: PageCmd) {
     match cmd {
         PageCmd::ZoomReset(id) => {
-            set_zoom(app, id, 1.0);
+            reset_zoom(app, id);
             // The click took focus into the strip; the page gets its keys back.
             if app.win().tabs.active() == Some(id)
                 && let Some(v) = app.view(id)
@@ -303,7 +339,7 @@ pub fn on_key(app: &mut App, key: PageKey) {
         }
         PageKey::ZoomReset => {
             if let Some(id) = active {
-                set_zoom(app, id, 1.0);
+                reset_zoom(app, id);
             }
         }
         PageKey::ToggleFullscreen => {
@@ -317,6 +353,36 @@ pub fn on_key(app: &mut App, key: PageKey) {
         }
         PageKey::ExitFullscreen => leave_fullscreen(app),
     }
+}
+
+/// Back to the default zoom.
+fn reset_zoom(app: &mut App, id: TabId) {
+    let factor = app.settings.value.default_zoom.factor();
+    set_zoom(app, id, factor);
+}
+
+/// The default zoom is no longer `old`: every web tab that had it (no zoom
+/// of its own) takes the new one, in every window. A tab zoomed otherwise
+/// keeps its zoom.
+pub fn apply_default_zoom(app: &mut App, old: DefaultZoom) {
+    let new = app.settings.value.default_zoom;
+    if new == old {
+        return;
+    }
+    app.each_window(|app| {
+        let tabs = &app.win().tabs;
+        let followers: Vec<TabId> =
+            tabs.ids().filter(|&id| tabs.get(id).is_some_and(|t| t.is_web() && t.zoom == old.percent())).collect();
+        for id in followers {
+            if app.page_view(id).is_some() {
+                set_zoom(app, id, new.factor());
+            } else {
+                on_zoom(app, id, new.factor());
+            }
+        }
+    });
+    // The strips compare each tab with the default.
+    app.mark_all_dirty();
 }
 
 /// Sets tab `id`'s zoom. WebView2 raises no ZoomFactorChanged for a factor
@@ -583,6 +649,18 @@ mod tests {
         for w in ZOOM_STEPS.windows(2) {
             assert_eq!(next_zoom(w[0], true), Some(w[1]));
             assert_eq!(next_zoom(w[1], false), Some(w[0]));
+        }
+    }
+
+    #[test]
+    fn default_zoom_is_a_zoom_level() {
+        for step in ZOOM_STEPS {
+            let z = DefaultZoom::from_percent(zoom_percent(step)).expect("every step is a level");
+            assert_eq!(z.factor(), step);
+        }
+        assert_eq!(DefaultZoom::default().percent(), 100);
+        for no in [0, 1, 99, 101, 120, 501, u16::MAX] {
+            assert_eq!(DefaultZoom::from_percent(no), None, "{no}");
         }
     }
 

@@ -15,12 +15,20 @@
 //! given up first. A download whose webview is given up (or its window closed)
 //! stays in the list as "not followed" (`Downloads::forget_view`): it goes on in
 //! the background, with no control and no end seen.
+//!
+//! With "Always ask where to save files" on, a download is in the list only
+//! once it has a path: until then `native` holds it, and `ask` says whose
+//! Save dialog is next (`on_save_event`). A tab closed meanwhile is parked
+//! like one whose download runs.
 
+mod ask;
 mod list;
 
 use crate::app::App;
 use crate::native;
 use crate::overlay::Mode;
+use ask::Asks;
+pub use ask::{MAX_ASKED, Question, SaveEvent};
 use list::name_from_path;
 pub use list::{Row, RowState, Why, holds_flyout};
 use std::path::PathBuf;
@@ -220,6 +228,8 @@ pub struct Downloads {
     dropped: Vec<u64>,
     /// Webviews that had an operation end since `take_ended_views`.
     ended_views: Vec<u64>,
+    /// The "where to save" questions, waiting for their dialog.
+    pub asks: Asks,
     /// What the page says in its status line (read aloud by a screen reader):
     /// a code the page has a text for, and the name of the download it is
     /// about. A download that finished or failed, or an "Open" or "Show in
@@ -1057,10 +1067,12 @@ fn close_retry_tabs(app: &mut App, ended: &[u64]) {
     }
 }
 
-/// Closing tab `tab` would end a download that is on its way (its operation
-/// dies with its webview): `park` keeps the webview instead.
+/// Closing tab `tab` would end a download that is on its way, or one whose
+/// path is still being asked (its operation dies with its webview): `park`
+/// keeps the webview instead.
 pub fn keeps_view(app: &App, tab: crate::tabs::TabId) -> bool {
-    app.downloads.has_live(u64::from(tab), Instant::now())
+    let tab = u64::from(tab);
+    app.downloads.has_live(tab, Instant::now()) || native::asks_about(tab)
 }
 
 /// Keeps the webview of a closed tab, hidden, muted and on a blank page (to free
@@ -1095,7 +1107,8 @@ fn drop_parked(app: &mut App, tab: crate::tabs::TabId) {
 /// webview is only kept for the ones on their way.
 fn release_parked(app: &mut App) {
     let now = Instant::now();
-    let done = app.downloads.parked.unkept(|t| app.downloads.has_live(u64::from(t), now));
+    let done =
+        app.downloads.parked.unkept(|t| app.downloads.has_live(u64::from(t), now) || native::asks_about(u64::from(t)));
     for tab in done {
         drop_parked(app, tab);
     }
@@ -1119,6 +1132,71 @@ pub fn forget_tab(app: &mut App, tab: crate::tabs::TabId) {
     app.downloads.retry_tabs.retain(|(t, _)| *t != tab);
     native::forget_tab_downloads(u64::from(tab));
     app.downloads.forget_view(u64::from(tab));
+}
+
+/// A held download was reported, or its Save dialog closed. Like `on_event`,
+/// this reads nothing of the current window.
+pub fn on_save_event(app: &mut App, ev: SaveEvent) {
+    match ev {
+        SaveEvent::Asked(q) => app.downloads.asks.add(q, native::is_held),
+        SaveEvent::Chosen { id, path } => {
+            let Some(q) = app.downloads.asks.close(id) else { return };
+            save_as(app, &q, path);
+        }
+    }
+    open_save_dialog(app);
+}
+
+/// Saves the held download `q` at `path`, or cancels it.
+fn save_as(app: &mut App, q: &Question, path: Option<PathBuf>) {
+    match native::answer_save(q.id, path) {
+        // Applied here, not posted: the list must know of the download before
+        // anything else lets a parked webview go.
+        Some(events) => events.into_iter().for_each(|ev| on_event(app, ev)),
+        None => {
+            // A tab "Try again" opened has nothing more to wait for, and a
+            // parked one nothing to be kept for.
+            close_retry_tabs(app, &[q.tab]);
+            after(app);
+        }
+    }
+}
+
+/// Opens the Save dialog of the next download that waits, if none is open:
+/// owned by its tab's window, on a thread of its own, which ends with the
+/// answer (`SaveEvent::Chosen`).
+fn open_save_dialog(app: &mut App) {
+    while let Some(q) = app.downloads.asks.next(native::is_held) {
+        let window = app.wins.iter().find(|(_, w)| {
+            let is_it = |t: &crate::tabs::TabId| u64::from(*t) == q.tab;
+            w.views.iter().map(|(t, _)| t).chain(w.parked.iter().map(|(t, _)| t)).any(is_it)
+        });
+        let asked = window
+            .is_some_and(|(_, w)| show_save_dialog(app.proxy(), native::owner_handle(&w.window), w.private, q.clone()));
+        if asked {
+            return;
+        }
+        app.downloads.asks.close(q.id);
+        save_as(app, &q, None);
+    }
+}
+
+/// False if the dialog's thread could not be started.
+#[cfg(not(feature = "selftest"))]
+fn show_save_dialog(proxy: &native::Proxy, owner: isize, private: bool, q: Question) -> bool {
+    let proxy = proxy.clone();
+    let spawned = std::thread::Builder::new().name("xb-save-as".into()).spawn(move || {
+        let path = native::pick_download(owner, &q.dir, &q.name, private);
+        let _ = proxy.send_event(crate::app::UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path }));
+    });
+    spawned.inspect_err(|e| log!("no thread for the Save dialog: {e}")).is_ok()
+}
+
+/// The self-test opens no system dialog: the question stays open until the
+/// step answers it with `SaveEvent::Chosen`.
+#[cfg(feature = "selftest")]
+fn show_save_dialog(_: &native::Proxy, _: isize, _: bool, _: Question) -> bool {
+    true
 }
 
 /// After `forget_tab` for one tab or a window's: the pages draw the list.

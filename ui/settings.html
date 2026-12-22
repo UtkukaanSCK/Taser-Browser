@@ -52,6 +52,18 @@
             </div>
             <p class="set-hint px-1 pt-2">{{settings.appearance.hint}}</p>
           </fieldset>
+          <div data-setting>
+            <h3 class="set-title">{{settings.zoom}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-zoom">{{settings.zoom.default}}</label>
+                  <p id="s-zoom-hint" class="set-hint">{{settings.zoom.default.hint}}</p>
+                </div>
+                <select id="s-zoom" aria-describedby="s-zoom-hint" class="field"></select>
+              </div>
+            </div>
+          </div>
         </section>
 
         <section data-section="search" aria-labelledby="sec-search" class="flex flex-col gap-5" hidden>
@@ -87,6 +99,18 @@
               </div>
             </div>
             <p id="s-home-hint" class="set-hint px-1 pt-2">{{settings.home.hint}}</p>
+          </div>
+          <div data-setting>
+            <h3 class="set-title">{{settings.closing}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-closeask">{{settings.close-ask}}</label>
+                  <p id="s-closeask-hint" class="set-hint">{{settings.close-ask.hint}}</p>
+                </div>
+                <input id="s-closeask" type="checkbox" role="switch" aria-describedby="s-closeask-hint" class="switch">
+              </div>
+            </div>
           </div>
         </section>
 
@@ -181,6 +205,18 @@
               </div>
             </div>
             <p id="s-folder-hint" class="set-hint break-all px-1 pt-2"></p>
+          </div>
+          <div data-setting>
+            <h3 class="set-title">{{settings.downloading}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-askdownload">{{settings.ask-download}}</label>
+                  <p id="s-askdownload-hint" class="set-hint">{{settings.ask-download.hint}}</p>
+                </div>
+                <input id="s-askdownload" type="checkbox" role="switch" aria-describedby="s-askdownload-hint" class="switch">
+              </div>
+            </div>
           </div>
         </section>
 

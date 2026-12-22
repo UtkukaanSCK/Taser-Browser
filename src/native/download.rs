@@ -12,6 +12,13 @@
 //! list may control it: pause, resume and cancel are `control_operation`.
 //! They die with their tab's webview (probed), so `forget_view` lets them go
 //! with it.
+//!
+//! With "Always ask where to save files" on (`set_ask_download`), a new
+//! download is held at its start: the event is deferred (`GetDeferral`), so
+//! the handler returns at once and no dialog runs inside it, and the download
+//! waits in `HELD` until `answer_save` gives it a path or cancels it. The
+//! list hears of it only once it has a path. A retry or a resume of an
+//! earlier attempt already has its path and is not asked about again.
 
 use super::Proxy;
 use wry::WebView;
@@ -20,15 +27,16 @@ use wry::WebView;
 mod imp {
     use super::*;
     use crate::app::UserEvent;
-    use crate::downloads::{Detail, Event, Why};
+    use crate::downloads::{Detail, Event, MAX_ASKED, Question, SaveEvent, Why};
     use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::Win32::Foundation::POINT;
-    use windows::core::{BOOL, Interface};
+    use windows::core::{BOOL, HSTRING, Interface};
     use wry::WebViewExtWindows;
 
     thread_local! {
@@ -40,6 +48,32 @@ mod imp {
 
     /// The most operations kept: a few more than the list holds rows.
     const MAX_OPS: usize = 256;
+
+    /// A download held at its start until the user has said where to save it.
+    struct Held {
+        tab: u64,
+        uri: String,
+        /// The proposed name's type keeps the flyout shown
+        /// (`downloads::holds_flyout`).
+        program: bool,
+        args: ICoreWebView2DownloadStartingEventArgs,
+        deferral: ICoreWebView2Deferral,
+        op: ICoreWebView2DownloadOperation,
+        proxy: Proxy,
+    }
+
+    thread_local! {
+        /// The held downloads, by their number (`Event::op`), at most
+        /// `MAX_ASKED`. UI thread only, like every WebView2 object.
+        static HELD: RefCell<HashMap<u64, Held>> = RefCell::new(HashMap::new());
+        /// The setting "Always ask where to save files".
+        static ASK: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Puts the setting to work, for the downloads that start from now on.
+    pub fn set_ask_download(on: bool) {
+        ASK.set(on);
+    }
 
     #[cfg(feature = "selftest")]
     thread_local! {
@@ -260,17 +294,103 @@ mod imp {
     }
 
     /// Lets go of every operation of tab `tab`: its webview is gone, and they
-    /// answer nothing (probed).
+    /// answer nothing (probed). A download still waiting for its path is
+    /// cancelled.
     pub fn forget_tab_downloads(tab: u64) {
         OPS.with_borrow_mut(|ops| ops.retain(|_, (t, _)| *t != tab));
+        cancel_held(|h| h.tab == tab);
     }
 
     /// Lets go of every operation (the program ends): a COM object left in a
     /// thread-local would outlive COM's own shutdown.
     pub fn forget_all_downloads() {
         OPS.with_borrow_mut(HashMap::clear);
+        cancel_held(|_| true);
         #[cfg(feature = "selftest")]
         LAST.with(|last| last.borrow_mut().take());
+    }
+
+    /// A download of tab `tab` waits for its path: the webview must stay.
+    pub fn asks_about(tab: u64) -> bool {
+        HELD.with_borrow(|held| held.values().any(|h| h.tab == tab))
+    }
+
+    /// Download `id` still waits for its path.
+    pub fn is_held(id: u64) -> bool {
+        HELD.with_borrow(|held| held.contains_key(&id))
+    }
+
+    /// Cancels the held downloads `which` picks.
+    fn cancel_held(which: impl Fn(&Held) -> bool) {
+        // Taken out first: completing a deferral may bring other WebView2
+        // events in on this very stack.
+        let gone: Vec<Held> = HELD.with_borrow_mut(|held| {
+            let ids: Vec<u64> = held.iter().filter(|(_, h)| which(h)).map(|(id, _)| *id).collect();
+            ids.iter().filter_map(|id| held.remove(id)).collect()
+        });
+        for held in gone {
+            refuse(&held.args, &held.deferral);
+        }
+    }
+
+    /// Ends a deferred start with a cancel: nothing is saved, and no flyout.
+    fn refuse(args: &ICoreWebView2DownloadStartingEventArgs, deferral: &ICoreWebView2Deferral) {
+        // SAFETY: UI thread (the only one that holds these), owned interfaces,
+        // plain values. A failure (the webview may be gone) is only logged.
+        unsafe {
+            if let Err(e) = args.SetCancel(true).and_then(|()| args.SetHandled(true)) {
+                log!("a held download could not be cancelled: {e}");
+            }
+            if let Err(e) = deferral.Complete() {
+                log!("a held download could not be released: {e}");
+            }
+        }
+    }
+
+    /// The answer for held download `id`: save it at `path`, or cancel it
+    /// (None). The events that add it to the list, for the caller to apply at
+    /// once (the list must know of it before anything else lets its webview
+    /// go). None when nothing is saved: cancelled, refused, or not held any
+    /// more.
+    pub fn answer_save(id: u64, path: Option<PathBuf>) -> Option<[Event; 2]> {
+        let held = HELD.with_borrow_mut(|held| held.remove(&id))?;
+        let Some(path) = path.filter(|p| p.is_absolute() && p.file_name().is_some()) else {
+            refuse(&held.args, &held.deferral);
+            return None;
+        };
+        let target = HSTRING::from(path.as_path());
+        // SAFETY: UI thread, an owned interface; `target` is a NUL-terminated
+        // HSTRING that outlives the call.
+        if let Err(e) = unsafe { held.args.SetResultFilePath(&target) } {
+            // Never saved anywhere but where the user said.
+            log!("download {id}: the chosen path was refused: {e}");
+            refuse(&held.args, &held.deferral);
+            return None;
+        }
+        let flyout = held.program || crate::downloads::holds_flyout(file_name(&path).as_deref());
+        keep(id, held.tab, held.op.clone());
+        let events = started(&held.op, id, held.tab, held.uri.clone(), false, flyout, Some(path));
+        let state = watch(&held.op, id, &held.proxy);
+        // SAFETY: UI thread, owned interfaces, plain values.
+        unsafe {
+            if let Err(e) = held.args.SetHandled(!flyout) {
+                log!("download {id}: the flyout could not be set: {e}");
+            }
+            if let Err(e) = held.deferral.Complete() {
+                log!("download {id}: it could not be released: {e}");
+            }
+        }
+        // What happened to it while it was held (the connection may have
+        // dropped) brought no event to a handler that was not there yet: the
+        // handler reads the state once now.
+        let read = state.and_then(|handler| {
+            // SAFETY: UI thread; our own handler with the live operation.
+            unsafe { handler.Invoke(&held.op, None) }
+        });
+        if let Err(e) = read {
+            log!("download {id}: its state is not followed: {e}");
+        }
+        Some(events)
     }
 
     /// What the list asks of a download.
@@ -300,6 +420,122 @@ mod imp {
         }
     }
 
+    /// The events that put a download that begins into the list. `chosen`:
+    /// the path the user picked, which the operation may not report yet.
+    fn started(
+        op: &ICoreWebView2DownloadOperation,
+        id: u64,
+        tab: u64,
+        uri: String,
+        continues: bool,
+        flyout: bool,
+        chosen: Option<PathBuf>,
+    ) -> [Event; 2] {
+        let mut detail = read_detail(op, None);
+        detail.flyout = Some(flyout);
+        if chosen.is_some() {
+            detail.path = chosen;
+        }
+        [Event::Started { op: id, view: tab, uri, continues }, Event::Detail { op: id, detail }]
+    }
+
+    /// Registers the handlers that follow operation `id`, and hands back the
+    /// one for its state (`answer_save` calls it once itself).
+    fn watch(
+        op: &ICoreWebView2DownloadOperation,
+        id: u64,
+        p: &Proxy,
+    ) -> windows::core::Result<ICoreWebView2StateChangedEventHandler> {
+        let done = p.clone();
+        let progress = p.clone();
+        // What was counted for this operation so far (see `step`).
+        let phase = Cell::new(Phase::Running);
+        let state = StateChangedEventHandler::create(Box::new(move |sender, _| {
+            let Some(op) = sender else { return Ok(()) };
+            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+            let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+            // SAFETY: UI thread, `op` is the live operation this event is
+            // about; the out parameters are locals.
+            unsafe {
+                op.State(&mut state)?;
+                // Only an interrupted download has a reason worth
+                // reading; a failed read counts as "none".
+                if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+                    let _ = op.InterruptReason(&mut reason);
+                }
+            }
+            let ev = match step(state, reason, phase.get()) {
+                Step::Ignore => return Ok(()),
+                Step::Pause => {
+                    phase.set(Phase::Paused);
+                    Event::Paused { op: id }
+                }
+                Step::Resume => {
+                    phase.set(Phase::Running);
+                    Event::Resumed { op: id }
+                }
+                Step::Finish { ok } => {
+                    // Not kept past its end: a COM object left in a
+                    // thread-local would outlive COM's own shutdown.
+                    #[cfg(feature = "selftest")]
+                    LAST.with(|last| last.borrow_mut().take());
+                    // A completed one is done with; a stopped one
+                    // stays, for a resume (`CanResume`).
+                    let stopped = (!ok).then_some(reason);
+                    let detail = read_detail(&op, stopped);
+                    if ok {
+                        forget_operations(&[id]);
+                    }
+                    let file = detail.path.clone();
+                    let _ = done.send_event(UserEvent::Download(Event::Detail { op: id, detail }));
+                    phase.set(Phase::Ended);
+                    Event::Finished { op: id, ok, file }
+                }
+            };
+            let _ = done.send_event(UserEvent::Download(ev));
+            Ok(())
+        }));
+        let mut t = 0i64;
+        // SAFETY: UI thread, `op` is a live interface; the handlers are owned
+        // by the operation from here, and the tokens are locals (the handlers
+        // go with the operation).
+        unsafe {
+            op.add_StateChanged(&state, &mut t)?;
+            // Bytes arrive about every 500 ms while they flow, and
+            // the stall rule (`downloads::Downloads`) works in 30
+            // s, so at most one in `PROGRESS_EVERY` is passed on:
+            // many downloads would wake the loop for nothing. A
+            // running download that sends none for a while stops
+            // counting as running, so a failed registration costs
+            // a download that shows as not running, and nothing
+            // else.
+            let last_sent = Cell::new(None::<Instant>);
+            let mut bt = 0i64;
+            if let Err(e) = op.add_BytesReceivedChanged(
+                &BytesReceivedChangedEventHandler::create(Box::new(move |sender, _| {
+                    let now = Instant::now();
+                    if progress_due(last_sent.get(), now) {
+                        last_sent.set(Some(now));
+                        let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
+                        if let Some(op) = sender {
+                            // (Only the bytes: the rest cannot have changed.)
+                            let d = read_detail(&op, None);
+                            let _ = progress.send_event(UserEvent::Download(Event::Detail {
+                                op: id,
+                                detail: Detail { received: d.received, total: d.total, ..Detail::default() },
+                            }));
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut bt,
+            ) {
+                log!("download {id}: no bytes events, it may show as not running: {e}");
+            }
+        }
+        Ok(state)
+    }
+
     pub fn attach_downloads(view: &WebView, tab: u64, proxy: &Proxy) -> windows::core::Result<()> {
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
@@ -323,102 +559,38 @@ mod imp {
                         args.SetHandled(false)?;
                         return Ok(());
                     };
-                    let detail = read_detail(&op, None);
+                    let proposed = read_detail(&op, None).path;
                     // Hidden for the types WebView2 does not hold, shown for the
                     // rest (see the module docs); a name that cannot be read
                     // keeps it shown.
-                    let flyout = crate::downloads::holds_flyout(detail.path.as_deref().and_then(file_name).as_deref());
-                    args.SetHandled(!flyout)?;
+                    let program = crate::downloads::holds_flyout(proposed.as_deref().and_then(file_name).as_deref());
                     #[cfg(feature = "selftest")]
                     LAST.with(|last| *last.borrow_mut() = Some(op.clone()));
                     let id = NEXT_OP.fetch_add(1, Ordering::Relaxed);
                     let (uri, continues) = describe_start(&op);
-                    keep(id, tab, op.clone());
-                    let _ = p.send_event(UserEvent::Download(Event::Started { op: id, view: tab, uri, continues }));
-                    let _ = p.send_event(UserEvent::Download(Event::Detail {
-                        op: id,
-                        detail: Detail { flyout: Some(flyout), ..detail },
-                    }));
-                    let done = p.clone();
-                    let progress = p.clone();
-                    // What was counted for this operation so far (see `step`).
-                    let phase = Cell::new(Phase::Running);
-                    let mut t = 0i64;
-                    op.add_StateChanged(
-                        &StateChangedEventHandler::create(Box::new(move |sender, _| {
-                            let Some(op) = sender else { return Ok(()) };
-                            let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
-                            op.State(&mut state)?;
-                            // Only an interrupted download has a reason worth
-                            // reading; a failed read counts as "none".
-                            let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
-                            if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
-                                let _ = op.InterruptReason(&mut reason);
-                            }
-                            let ev = match step(state, reason, phase.get()) {
-                                Step::Ignore => return Ok(()),
-                                Step::Pause => {
-                                    phase.set(Phase::Paused);
-                                    Event::Paused { op: id }
-                                }
-                                Step::Resume => {
-                                    phase.set(Phase::Running);
-                                    Event::Resumed { op: id }
-                                }
-                                Step::Finish { ok } => {
-                                    // Not kept past its end: a COM object left in a
-                                    // thread-local would outlive COM's own shutdown.
-                                    #[cfg(feature = "selftest")]
-                                    LAST.with(|last| last.borrow_mut().take());
-                                    // A completed one is done with; a stopped one
-                                    // stays, for a resume (`CanResume`).
-                                    let stopped = (!ok).then_some(reason);
-                                    let detail = read_detail(&op, stopped);
-                                    if ok {
-                                        forget_operations(&[id]);
-                                    }
-                                    let file = detail.path.clone();
-                                    let _ = done.send_event(UserEvent::Download(Event::Detail { op: id, detail }));
-                                    phase.set(Phase::Ended);
-                                    Event::Finished { op: id, ok, file }
-                                }
-                            };
-                            let _ = done.send_event(UserEvent::Download(ev));
-                            Ok(())
-                        })),
-                        &mut t,
-                    )?;
-                    // Bytes arrive about every 500 ms while they flow, and
-                    // the stall rule (`downloads::Downloads`) works in 30
-                    // s, so at most one in `PROGRESS_EVERY` is passed on:
-                    // many downloads would wake the loop for nothing. A
-                    // running download that sends none for a while stops
-                    // counting as running, so a failed registration costs
-                    // a download that shows as not running, and nothing
-                    // else.
-                    let last_sent = Cell::new(None::<Instant>);
-                    let mut bt = 0i64;
-                    if let Err(e) = op.add_BytesReceivedChanged(
-                        &BytesReceivedChangedEventHandler::create(Box::new(move |sender, _| {
-                            let now = Instant::now();
-                            if progress_due(last_sent.get(), now) {
-                                last_sent.set(Some(now));
-                                let _ = progress.send_event(UserEvent::Download(Event::Progress { op: id }));
-                                if let Some(op) = sender {
-                                    // (Only the bytes: the rest cannot have changed.)
-                                    let d = read_detail(&op, None);
-                                    let _ = progress.send_event(UserEvent::Download(Event::Detail {
-                                        op: id,
-                                        detail: Detail { received: d.received, total: d.total, ..Detail::default() },
-                                    }));
-                                }
-                            }
-                            Ok(())
-                        })),
-                        &mut bt,
-                    ) {
-                        log!("download {id}: no bytes events, it may show as not running: {e}");
+                    // (A retry or a resume already has its path.)
+                    if ASK.get() && !continues {
+                        if HELD.with_borrow(HashMap::len) >= MAX_ASKED {
+                            log!("too many downloads wait for a place to be saved; one is cancelled");
+                            args.SetCancel(true)?;
+                            args.SetHandled(true)?;
+                            return Ok(());
+                        }
+                        let deferral = args.GetDeferral()?;
+                        let question = Question::new(id, tab, proposed.as_deref());
+                        let (args, proxy) = (args.clone(), p.clone());
+                        HELD.with_borrow_mut(|held| {
+                            held.insert(id, Held { tab, uri, program, args, deferral, op, proxy })
+                        });
+                        let _ = p.send_event(UserEvent::SaveAs(SaveEvent::Asked(question)));
+                        return Ok(());
                     }
+                    args.SetHandled(!program)?;
+                    keep(id, tab, op.clone());
+                    for ev in started(&op, id, tab, uri, continues, program, None) {
+                        let _ = p.send_event(UserEvent::Download(ev));
+                    }
+                    watch(&op, id, &p)?;
                     Ok(())
                 })),
                 &mut token,
@@ -691,6 +863,16 @@ mod imp {
     pub fn forget_operations(_: &[u64]) {}
     pub fn forget_tab_downloads(_: u64) {}
     pub fn forget_all_downloads() {}
+    pub fn set_ask_download(_: bool) {}
+    pub fn asks_about(_: u64) -> bool {
+        false
+    }
+    pub fn is_held(_: u64) -> bool {
+        false
+    }
+    pub fn answer_save(_: u64, _: Option<std::path::PathBuf>) -> Option<[crate::downloads::Event; 2]> {
+        None
+    }
     pub fn shell_file(_: std::path::PathBuf, _: bool, done: impl FnOnce(bool) + Send + 'static) {
         done(false);
     }

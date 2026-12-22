@@ -31,7 +31,7 @@ const EXIT_FLUSH: Duration = Duration::from_secs(2);
 pub struct SavedTab {
     pub url: String,
     pub title: String,
-    /// Whole percent, 100 = none. A hand-edited value that is no whole
+    /// Whole percent, 100 = actual size. A hand-edited value that is no whole
     /// number in range costs only this tab its zoom, not the whole file.
     #[serde(deserialize_with = "lenient_u16")]
     pub zoom: u16,

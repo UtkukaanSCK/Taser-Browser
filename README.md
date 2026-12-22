@@ -182,7 +182,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+P | print preview (WebView2's; also in the menu) |
 | Ctrl+= / Ctrl++ / Ctrl+wheel up | zoom in |
 | Ctrl+- / Ctrl+wheel down | zoom out |
-| Ctrl+0 | reset zoom |
+| Ctrl+0 | reset zoom to the default zoom (a setting) |
 | F11 | fullscreen on/off; Esc also leaves it |
 | Ctrl+H | history list |
 | Ctrl+D | bookmark the page and open its editor; on a bookmarked page, open the editor with Remove focused (Ctrl+D, Enter removes it) |

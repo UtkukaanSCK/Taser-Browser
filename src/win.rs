@@ -76,6 +76,8 @@ pub struct Win {
     pub ui: WebView,
     /// Suggestions and the history list (see `overlay`), made on first use.
     pub overlay: Overlay,
+    /// The question before this window's tabs are lost (see `close_ask`).
+    pub close_ask: Option<crate::close_ask::Ask>,
     /// An extension's popup, made when it opens (see `popup`).
     pub popup: Popup,
     pub window: Window,
@@ -126,6 +128,7 @@ impl Win {
             parked: Vec::new(),
             ui,
             overlay: Overlay::default(),
+            close_ask: None,
             popup: Popup::default(),
             tabs: Tabs::new(),
             placement: WindowState::default(),

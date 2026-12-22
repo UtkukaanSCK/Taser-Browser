@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1104;
+const EXPECTED_CHECKS: u32 = 1130;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 549;
+const FINAL_STEP: u32 = 579;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -94,7 +94,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
-    Suite { name: "settings-tab", first: 536, last: 549, needs_overlay: true, checks: 22 },
+    Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
+    Suite { name: "close-zoom-save", first: 549, last: 579, needs_overlay: true, checks: 28 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -877,7 +878,37 @@ const DELAYS: &[u64] = &[
     300, // 546 open the settings tab again
     300, // 547 close every web tab, so no web page is open; clear browsing data from the settings tab (gate: the page drawn)
     500, // 548 check the data was cleared through a hidden page, and answered; make two tabs again (gate: the answer came)
-    900, // 549 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 549 own start: one tab; load a page (gate: one window, restored)
+    300, // 550 open the settings tab (gate: the page loaded)
+    500, // 551 check the new settings' defaults; change all three on the page (gate: the page drawn)
+    300, // 552 check they reached Rust; change them back (gate: they took effect)
+    300, // 553 make 150 % the default; check the open tab; a new tab (gate: they are back)
+    300, // 554 check the new tab starts at it; go to another site (gate: loaded)
+    300, // 555 check it holds there and the strip shows no zoom; zoom in (gate: loaded)
+    300, // 556 check the strip shows the zoom; reset it (gate: the tab zoomed, the strip drawn)
+    300, // 557 check reset went to the default, the settings page to 100 %; zoom the first tab out (gate: reset)
+    500, // 558 put the default back to 100 %; check only the followers moved (gate: zoomed out)
+    300, // 559 one tab again; Ctrl+N
+    300, // 560 a second tab in the new window; click its close button (gate: two windows ready)
+    500, // 561 check the question; Esc (gate: it is drawn)
+    300, // 562 check the window stayed; close button again (gate: the question is gone)
+    500, // 563 tick don't ask again, cancel (gate: the question is drawn)
+    300, // 564 check nothing changed; close button again (gate: the question is gone)
+    500, // 565 tick don't ask again, close (gate: the question is drawn)
+    300, // 566 check the window closed and the question is off; Ctrl+N (gate: one window)
+    300, // 567 a second tab in the new window; click its close button (gate: two windows ready)
+    300, // 568 check it closed unasked; turn the question on; Ctrl+N (gate: one window)
+    300, // 569 click the one-tab window's close button (gate: two windows ready)
+    500, // 570 check it closed unasked; start blank, a second tab, Ctrl+Shift+Q (gate: one window)
+    500, // 571 check quitting asks; cancel (gate: the question is drawn)
+    300, // 572 check nothing quit; ask where to save; a download (gate: the question is gone)
+    500, // 573 check it waits for its path; cancel the dialog (gate: a dialog is due)
+    900, // 574 check nothing was saved; download again
+    300, // 575 a second download from another tab (gate: a dialog is due)
+    300, // 576 check one dialog at a time; close the first tab; pick a path (gate: one waits)
+    500, // 577 check the file and the next dialog; cancel it (gate: saved, the next dialog due)
+    300, // 578 check the closed tab's view is gone; two tabs for the finale (gate: let go)
+    900, // 579 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3520,6 +3551,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
                 .or_else(|| settings_tab_gate(n))
+                .or_else(|| close_zoom_save_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11536,6 +11568,7 @@ fn run(app: &mut App, n: u32) {
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
         536..=548 => settings_tab_step(app, n),
+        549..=578 => close_zoom_save_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -13333,9 +13366,13 @@ fn windows_step(app: &mut App, n: u32) {
                 cmd == Some(UiCommand::Menu(crate::menu::MenuCmd::Pick(crate::menu::Item::Exit))),
                 format!("{cmd:?}"),
             );
+            // Without the question about several tabs, which this run would
+            // ask (`close-zoom-save` checks it).
+            let held_ask = std::mem::replace(&mut app.settings.value.confirm_close, false);
             if let Some(cmd) = cmd {
                 app.handle(UserEvent::Ui(second, cmd));
             }
+            app.settings.value.confirm_close = held_ask;
             check("windows-exit-asks-to-quit", app.quit, "Exit did not ask for a quit");
             // The quit runs `save_at_exit` once this event is over. The run goes on
             // to its finale, so the same save is made here and read back, with
@@ -16471,7 +16508,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                     app.settings.asking_to_clear()
                 ),
             );
-            // Two tabs for the finale, which closes them.
+            // Tabs to go on with: closing a lone settings tab ends the program.
             for _ in 0..2 {
                 app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             }
@@ -16479,6 +16516,390 @@ fn settings_tab_step(app: &mut App, n: u32) {
         }
         _ => {}
     }
+}
+
+/// The close question as its overlay page has drawn it.
+const CLOSE_ASK_JS: &str = "(() => { const q = (id) => document.getElementById(id); \
+    return `shown=${!q('close-ask').hidden};focus=${document.activeElement.id};never=${q('ca-never').checked};\
+title=${q('ca-title').textContent};body=${q('ca-body').textContent}`; })()";
+
+/// The strip's zoom indicator: `hidden`, or its text.
+const STRIP_ZOOM_JS: &str = "(() => { const z = document.getElementById('zoom'); \
+    return z.hidden ? 'hidden' : document.getElementById('zoom-level').textContent; })()";
+
+/// The settings page's controls for the default zoom, the close question and
+/// the save question.
+const NEW_SETTINGS_JS: &str = "`zoom=${document.getElementById('s-zoom').value};\
+closeask=${document.getElementById('s-closeask').checked};ask=${document.getElementById('s-askdownload').checked}`";
+
+/// Changes the three of `NEW_SETTINGS_JS`, as the user does.
+const FLIP_NEW_SETTINGS_JS: &str = "(() => { const z = document.getElementById('s-zoom'); \
+    z.value = z.value === '100' ? '150' : '100'; z.dispatchEvent(new Event('change')); \
+    document.getElementById('s-closeask').click(); document.getElementById('s-askdownload').click(); })()";
+
+fn newest_overlay(app: &App) -> Option<&wry::WebView> {
+    app.wins.get(newest_window(app)).and_then(|w| w.overlay.view())
+}
+
+fn newest_overlay_js(app: &App, js: &str) {
+    match newest_overlay(app) {
+        Some(v) => {
+            let _ = v.evaluate_script(js);
+        }
+        None => check("second-window-overlay-exists", false, "no overlay webview"),
+    }
+}
+
+/// Clicks the close button of the newest window's strip.
+fn close_newest_window(app: &App) {
+    match strip_of(app, newest_window(app)) {
+        Some(v) => {
+            let _ = v.evaluate_script("document.getElementById('close').click()");
+        }
+        None => check("second-window-strip-exists", false, "no strip"),
+    }
+}
+
+/// Where the save-question steps put their files.
+fn save_folder() -> PathBuf {
+    dir().join("dl-ask")
+}
+
+/// The gates of the close-zoom-save suite.
+fn close_zoom_save_gate(n: u32) -> Option<Gate> {
+    let drawn = Script {
+        view: newest_overlay,
+        js: || CLOSE_ASK_JS.to_string(),
+        ok: |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
+    };
+    let two_windows = Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered());
+    let one_window = Gate::app(|app| app.wins.len() == 1 && answered());
+    let question = Gate::app(|app| overlay_of(app, newest_window(app), Mode::CloseAsk) && answered()).and(drawn);
+    let question_gone =
+        Gate::app(|app| app.wins.get(newest_window(app)).is_some_and(|w| w.overlay.mode == Mode::Hidden) && answered());
+    Some(match n {
+        549 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        550 => Gate::app(|app| loaded(app, "https://example.org/?default-zoom")),
+        551 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        552 => Gate::app(|app| {
+            let s = &app.settings.value;
+            s.default_zoom.percent() == 150 && !s.confirm_close && s.ask_download
+        }),
+        553 => Gate::app(|app| {
+            let s = &app.settings.value;
+            s.default_zoom.percent() == 100 && s.confirm_close && !s.ask_download
+        }),
+        554 => Gate::app(|app| loaded(app, "https://example.com/?fresh")),
+        555 => Gate::app(|app| loaded(app, "https://example.org/?other") && answered()),
+        556 => Gate::app(|app| tab_zoom(app) == 175 && answered())
+            .and(in_ui(|| STRIP_ZOOM_JS.to_string(), |r| r != "hidden")),
+        557 => Gate::app(|app| tab_zoom(app) == 150 && answered())
+            .and(in_ui(|| STRIP_ZOOM_JS.to_string(), |r| r == "hidden")),
+        558 => Gate::app(|app| tab_zoom(app) == 125 && answered()),
+        560 | 567 | 569 => two_windows,
+        561 | 563 | 565 => question,
+        562 | 564 => question_gone,
+        566 | 568 | 570 => one_window,
+        571 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()).and(in_overlay(
+            || CLOSE_ASK_JS.to_string(),
+            |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no",
+        )),
+        572 => Gate::app(|app| overlay_closed(app) && answered()),
+        573 => Gate::app(|app| app.downloads.asks.open().is_some() && answered()),
+        574 => Gate::app(|app| app.downloads.asks.open().is_none() && answered()),
+        575 => Gate::app(|app| app.downloads.asks.open().is_some() && answered()),
+        576 => Gate::app(|app| app.downloads.asks.open().is_some() && app.downloads.asks.waiting() == 1),
+        // Saved, with its mark written, and the second download's dialog due.
+        577 => Gate::app(|app| {
+            let zone = save_folder().join("picked.txt:Zone.Identifier");
+            i64::from(app.downloads.completed) > recall("cz-completed")
+                && std::fs::metadata(zone).is_ok()
+                && app.downloads.asks.open().is_some_and(|q| q.tab as i64 != recall("cz-dl-tab"))
+        }),
+        578 => Gate::app(|app| app.downloads.parked() == 0 && app.downloads.asks.open().is_none() && answered()),
+        _ => return None,
+    })
+}
+
+fn close_zoom_save_step(app: &mut App, n: u32) {
+    use crate::downloads::SaveEvent;
+    use crate::settings::{SettingsCmd, Startup};
+    app.wins.select(WinId::FIRST);
+    let second = newest_window(app);
+    match n {
+        549 => {
+            // Taser counts as in front whoever uses the desktop: a focus loss
+            // would close the question.
+            app.foreground = Some(true);
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            let url = "https://example.org/?default-zoom".to_string();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+        }
+        550 => crate::settings::open(app, None),
+        551 => {
+            settings_eval(app, "new-settings-show-their-defaults", NEW_SETTINGS_JS, |r| {
+                check("new-settings-show-their-defaults", r == "zoom=100;closeask=true;ask=false", &r);
+            });
+            settings_js(app, FLIP_NEW_SETTINGS_JS);
+        }
+        552 => {
+            let s = &app.settings.value;
+            check(
+                "new-settings-reach-rust",
+                s.default_zoom.percent() == 150 && !s.confirm_close && s.ask_download,
+                format!("{} {} {}", s.default_zoom.percent(), s.confirm_close, s.ask_download),
+            );
+            settings_js(app, FLIP_NEW_SETTINGS_JS);
+        }
+        553 => {
+            close_settings(app);
+            if let Some(id) = app.win().tabs.active() {
+                remember("cz-first", i64::from(id));
+            }
+            if let Some(zoom) = crate::page_tools::DefaultZoom::from_percent(150) {
+                settings_cmd(app, SettingsCmd::Zoom(zoom));
+            }
+            check("default-zoom-applies-to-an-open-tab", zoomed(app, "cz-first", 150), app.win().tabs.to_json());
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            let url = "https://example.com/?fresh".to_string();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+        }
+        554 => {
+            if let Some(id) = app.win().tabs.active() {
+                remember("cz-fresh", i64::from(id));
+            }
+            check("default-zoom-reaches-a-new-tab", zoomed(app, "cz-fresh", 150), app.win().tabs.to_json());
+            let url = "https://example.org/?other".to_string();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+        }
+        555 => {
+            check("default-zoom-holds-across-sites", zoomed(app, "cz-fresh", 150), app.win().tabs.to_json());
+            ui_eval(app, "strip-shows-no-zoom-at-the-default", STRIP_ZOOM_JS, |r| {
+                check("strip-shows-no-zoom-at-the-default", r == "hidden", &r);
+            });
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Page(PageKey::ZoomIn)));
+        }
+        556 => {
+            ui_eval(app, "zoom-away-from-the-default-shows-in-the-strip", STRIP_ZOOM_JS, |r| {
+                check("zoom-away-from-the-default-shows-in-the-strip", r.contains("175"), &r);
+            });
+            press(app, u32::from(b'0'), CTRL);
+        }
+        557 => {
+            check("zoom-reset-goes-to-the-default", zoomed(app, "cz-fresh", 150), app.win().tabs.to_json());
+            crate::settings::open(app, None);
+            let zoom = settings_view(app).and_then(crate::native::zoom_factor);
+            check(
+                "settings-page-stays-at-100-percent",
+                zoom.is_some_and(|z| (z - 1.0).abs() < 0.001),
+                format!("{zoom:?}"),
+            );
+            close_settings(app);
+            app.activate(recall("cz-first") as TabId);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Page(PageKey::ZoomOut)));
+        }
+        558 => {
+            if let Some(zoom) = crate::page_tools::DefaultZoom::from_percent(100) {
+                settings_cmd(app, SettingsCmd::Zoom(zoom));
+            }
+            check(
+                "default-zoom-change-keeps-a-tabs-own-zoom",
+                zoomed(app, "cz-first", 125) && zoomed(app, "cz-fresh", 100),
+                app.win().tabs.to_json(),
+            );
+        }
+        559 => {
+            close_extra_tabs(app);
+            press(app, vk::N, CTRL);
+        }
+        560 | 567 => {
+            app.handle(UserEvent::Ui(second, UiCommand::NewTab));
+            close_newest_window(app);
+        }
+        561 => {
+            let state = app.wins.len() == 2 && tab_count(app, second) == 2 && !app.quit;
+            eval(newest_overlay(app), "close-button-asks-before-several-tabs", CLOSE_ASK_JS, move |r| {
+                let t = crate::i18n::t;
+                check(
+                    "close-button-asks-before-several-tabs",
+                    state
+                        && field(&r, "title") == t("close-ask.window.title")
+                        && field(&r, "body") == crate::i18n::plural("close-ask.window.body", 2, &[])
+                        && field(&r, "never") == "false",
+                    &r,
+                );
+            });
+            newest_overlay_js(app, &key_js("Escape"));
+        }
+        562 => {
+            check(
+                "close-question-escape-keeps-the-window",
+                app.wins.len() == 2 && tab_count(app, second) == 2 && app.settings.value.confirm_close,
+                format!("{} windows, {} tabs", app.wins.len(), tab_count(app, second)),
+            );
+            close_newest_window(app);
+        }
+        563 => newest_overlay_js(
+            app,
+            "document.getElementById('ca-never').click(); document.getElementById('ca-no').click()",
+        ),
+        564 => {
+            check(
+                "close-question-cancel-never-changes-nothing",
+                app.wins.len() == 2 && app.settings.value.confirm_close,
+                format!("{} windows, asks {}", app.wins.len(), app.settings.value.confirm_close),
+            );
+            close_newest_window(app);
+        }
+        565 => newest_overlay_js(
+            app,
+            "document.getElementById('ca-never').click(); document.getElementById('ca-yes').click()",
+        ),
+        566 => {
+            check(
+                "close-question-yes-closes-and-stops-asking",
+                app.wins.len() == 1 && !app.settings.value.confirm_close && !app.quit,
+                format!("{} windows, asks {}", app.wins.len(), app.settings.value.confirm_close),
+            );
+            press(app, vk::N, CTRL);
+        }
+        568 => {
+            check(
+                "no-question-once-turned-off",
+                app.wins.len() == 1 && overlay_closed(app),
+                format!("{} windows, mode {:?}", app.wins.len(), app.win().overlay.mode),
+            );
+            settings_cmd(app, SettingsCmd::ConfirmClose(true));
+            press(app, vk::N, CTRL);
+        }
+        569 => close_newest_window(app),
+        570 => {
+            check(
+                "one-tab-window-closes-without-a-question",
+                app.wins.len() == 1 && overlay_closed(app) && app.settings.value.confirm_close,
+                format!("{} windows, mode {:?}", app.wins.len(), app.win().overlay.mode),
+            );
+            // Quitting loses the tabs only if the next start opens none.
+            settings_cmd(app, SettingsCmd::Startup(Startup::Blank));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            press(app, vk::Q, CTRL_SHIFT);
+        }
+        571 => {
+            let state = !app.quit && app.win().tabs.len() == 2;
+            overlay_eval(app, "quit-asks-when-tabs-would-be-lost", CLOSE_ASK_JS, move |r| {
+                check(
+                    "quit-asks-when-tabs-would-be-lost",
+                    state && field(&r, "title") == crate::i18n::t("close-ask.quit.title"),
+                    &r,
+                );
+            });
+            overlay_click(app, "#ca-no");
+        }
+        572 => {
+            check("quit-cancelled-keeps-running", !app.quit && app.win().tabs.len() == 2, app.win().tabs.len());
+            settings_cmd(app, SettingsCmd::Startup(Startup::Last));
+            settings_cmd(app, SettingsCmd::AskDownload(true));
+            close_extra_tabs(app);
+            // Into an empty folder of the self-test's own.
+            let folder = save_folder();
+            let _ = std::fs::remove_dir_all(&folder);
+            let _ = std::fs::create_dir_all(&folder);
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            // A port of 0 (no server) fails the next step's check.
+            remember("cz-port", serve_attachment().map_or(0, i64::from));
+            navigate_to_attachment(app);
+            remember("cz-started", i64::from(app.downloads.started));
+            remember("cz-failed", i64::from(app.downloads.failed));
+            remember("cz-completed", i64::from(app.downloads.completed));
+        }
+        573 => {
+            let folder = save_folder();
+            let q = app.downloads.asks.open().cloned();
+            check(
+                "download-waits-for-the-save-question",
+                q.as_ref().is_some_and(|q| {
+                    q.dir == folder && q.name == "xb-test.txt" && app.win().tabs.active().map(u64::from) == Some(q.tab)
+                }) && i64::from(app.downloads.started) == recall("cz-started")
+                    && !folder.join("xb-test.txt").exists(),
+                format!("{q:?}; started {}", app.downloads.started),
+            );
+            if let Some(q) = q {
+                app.handle(UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path: None }));
+            }
+        }
+        574 => {
+            let files = std::fs::read_dir(save_folder()).map_or(usize::MAX, |d| d.count());
+            let d = &app.downloads;
+            check(
+                "download-save-cancelled-saves-nothing",
+                files == 0
+                    && i64::from(d.started) == recall("cz-started")
+                    && i64::from(d.failed) == recall("cz-failed")
+                    && d.parked() == 0,
+                format!("{files} files; {d:?}"),
+            );
+            navigate_to_attachment(app);
+        }
+        575 => {
+            if let Some(id) = app.win().tabs.active() {
+                remember("cz-dl-tab", i64::from(id));
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            navigate_to_attachment(app);
+        }
+        576 => {
+            let tab = recall("cz-dl-tab") as TabId;
+            let q = app.downloads.asks.open().cloned();
+            check(
+                "download-questions-come-one-at-a-time",
+                q.as_ref().is_some_and(|q| q.tab == u64::from(tab)) && app.downloads.asks.waiting() == 1,
+                format!("{q:?}; {} waiting", app.downloads.asks.waiting()),
+            );
+            app.close_tab(tab, true);
+            check(
+                "download-question-survives-its-closed-tab",
+                app.downloads.parked() == 1 && app.downloads.asks.open() == q.as_ref(),
+                format!("{} parked; {:?}", app.downloads.parked(), app.downloads.asks.open()),
+            );
+            if let Some(q) = q {
+                let path = Some(save_folder().join("picked.txt"));
+                app.handle(UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path }));
+            }
+        }
+        577 => {
+            let file = save_folder().join("picked.txt");
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            check("download-saves-where-it-was-chosen", text == DOWNLOAD_BODY, &text);
+            let zone = std::fs::read_to_string(save_folder().join("picked.txt:Zone.Identifier")).unwrap_or_default();
+            check("chosen-download-carries-the-mark-of-the-web", zone.contains("ZoneId=3"), &zone);
+            let q = app.downloads.asks.open().cloned();
+            check(
+                "next-save-question-follows",
+                q.as_ref().is_some_and(|q| app.win().tabs.active().map(u64::from) == Some(q.tab)),
+                format!("{q:?}"),
+            );
+            if let Some(q) = q {
+                app.handle(UserEvent::SaveAs(SaveEvent::Chosen { id: q.id, path: None }));
+            }
+            settings_cmd(app, SettingsCmd::AskDownload(false));
+        }
+        578 => {
+            check("closed-tabs-view-is-let-go-after-saving", app.downloads.parked() == 0, app.downloads.parked());
+            // Two tabs for the finale, which closes them.
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
+fn navigate_to_attachment(app: &mut App) {
+    let url = format!("http://127.0.0.1:{}/xb-test.txt", recall("cz-port"));
+    app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(url)));
 }
 
 #[cfg(test)]
@@ -16529,7 +16950,17 @@ mod tests {
         let with: Vec<&str> = SUITES.iter().filter(|s| s.needs_overlay).map(|s| s.name).collect();
         assert_eq!(
             with,
-            ["overlay", "policy", "extensions", "settings", "tab-search", "language", "address-bar", "settings-tab"]
+            [
+                "overlay",
+                "policy",
+                "extensions",
+                "settings",
+                "tab-search",
+                "language",
+                "address-bar",
+                "settings-tab",
+                "close-zoom-save"
+            ]
         );
     }
 
@@ -16597,8 +17028,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("settings-tab,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(536..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("close-zoom-save,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(549..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

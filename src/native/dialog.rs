@@ -1,5 +1,6 @@
 //! The system's Open and Save file dialogs, for bookmark import and export
-//! (`bookmarks::transfer`). wry and tao have none.
+//! (`bookmarks::transfer`) and for "Always ask where to save files"
+//! (`downloads::ask`). wry and tao have none.
 //!
 //! The dialog runs on a thread of its own, in its own COM apartment, owned
 //! by the browser window (which it disables while it is open), the way
@@ -10,9 +11,11 @@
 //! no unit test may risk opening one. The self-test gives import and export
 //! a preset file instead (`bookmarks::transfer`); both dialogs are opened by
 //! hand in `docs/v0.3-manual-checklist.md`, "Bookmark import and export
-//! (real dialogs)".
+//! (real dialogs)". The download's Save dialog is the same: the self-test
+//! answers the question itself, and `docs/v0.6-manual-checklist.md` opens
+//! the real one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Which dialog to show.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,8 +37,9 @@ mod imp {
     };
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST,
-        FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+        FOS_DONTADDTORECENT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_OVERWRITEPROMPT,
+        FOS_PATHMUSTEXIST, FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
+        SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
     };
     use windows::core::{HRESULT, HSTRING, Interface, PCWSTR, w};
 
@@ -50,10 +54,23 @@ mod imp {
     /// or None when the user cancelled or the dialog failed. Call it on a
     /// thread of its own: it sets up and tears down that thread's COM.
     pub fn pick_file(owner: isize, kind: FileDialog) -> Option<PathBuf> {
+        in_apartment(|| show(owner, kind))
+    }
+
+    /// The Save As dialog of a download, opened in `dir` with `name` filled
+    /// in, as `pick_file` is called. `private`: the file is not added to
+    /// Windows' recent documents.
+    #[cfg_attr(feature = "selftest", expect(dead_code, reason = "the self-test opens no system dialog"))]
+    pub fn pick_download(owner: isize, dir: &Path, name: &str, private: bool) -> Option<PathBuf> {
+        in_apartment(|| show_download(owner, dir, name, private))
+    }
+
+    /// Runs a dialog on this thread with COM set up around it.
+    fn in_apartment(run: impl FnOnce() -> windows::core::Result<Option<PathBuf>>) -> Option<PathBuf> {
         // SAFETY: no reserved pointer; joins this thread to an apartment,
         // left below only if this call joined it.
         let init = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) };
-        let picked = match show(owner, kind) {
+        let picked = match run() {
             Ok(p) => p,
             Err(e) => {
                 log!("file dialog failed: {e}");
@@ -62,10 +79,70 @@ mod imp {
         };
         if init.is_ok() {
             // SAFETY: balances the CoInitializeEx above (S_FALSE included);
-            // `show` has released every COM object it made by now.
+            // `run` has released every COM object it made by now.
             unsafe { CoUninitialize() };
         }
         picked
+    }
+
+    /// Shows `dialog` owned by `owner`: the file picked, None on cancel.
+    fn picked(dialog: &IFileDialog, owner: isize) -> windows::core::Result<Option<PathBuf>> {
+        // SAFETY: the dialog is an owned interface on this thread. `owner`
+        // goes by value: a handle that is no longer a window fails Show.
+        // GetDisplayName's string is the caller's, read once to a String and
+        // then freed with CoTaskMemFree.
+        unsafe {
+            match dialog.Show(Some(HWND(owner as _))) {
+                Err(e) if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => return Ok(None),
+                shown => shown?,
+            }
+            let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = name.to_string();
+            CoTaskMemFree(Some(name.0 as _));
+            Ok(Some(PathBuf::from(path?)))
+        }
+    }
+
+    fn show_download(owner: isize, dir: &Path, name: &str, private: bool) -> windows::core::Result<Option<PathBuf>> {
+        // Kept in bindings of this function, so they outlive every call below.
+        let title = HSTRING::from(i18n::t("dialog.save-download"));
+        let file_name = HSTRING::from(name);
+        let folder = HSTRING::from(dir);
+        // The type a name typed without one gets: the proposed name's, when
+        // it is a plain one.
+        let extension = Path::new(name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| e.len() <= 16 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .map(HSTRING::from);
+        let recent = if private { FOS_DONTADDTORECENT } else { Default::default() };
+        // SAFETY: the dialog is an owned interface on this thread; every
+        // string is a NUL-terminated HSTRING that outlives the call it is
+        // passed to (the dialog copies it); no bind context.
+        unsafe {
+            let dialog: IFileDialog =
+                CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?.cast()?;
+            dialog.SetOptions(
+                dialog.GetOptions()?
+                    | FOS_FORCEFILESYSTEM
+                    | FOS_NOCHANGEDIR
+                    | FOS_OVERWRITEPROMPT
+                    | FOS_PATHMUSTEXIST
+                    | recent,
+            )?;
+            dialog.SetTitle(&title)?;
+            dialog.SetFileName(&file_name)?;
+            if let Some(extension) = &extension {
+                dialog.SetDefaultExtension(extension)?;
+            }
+            // A folder that cannot be opened leaves the dialog where Windows
+            // puts it.
+            match SHCreateItemFromParsingName::<_, _, IShellItem>(&folder, None) {
+                Ok(item) => dialog.SetFolder(&item)?,
+                Err(e) => log!("the download folder cannot be shown: {e}"),
+            }
+            picked(&dialog, owner)
+        }
     }
 
     /// The dialog itself, on a thread `pick_file` set up. (Without COM it
@@ -82,9 +159,6 @@ mod imp {
         // strings are static and NUL-terminated, `filter_name` is a NUL-
         // terminated HSTRING that outlives SetFileTypes, and the filter array
         // does too (SetFileTypes takes its length from the slice).
-        // `owner` goes by value: a handle that is no longer a window fails
-        // Show. GetDisplayName's string is the caller's, read once to a
-        // String and then freed with CoTaskMemFree.
         unsafe {
             let (dialog, extra): (IFileDialog, _) = match kind {
                 FileDialog::OpenBookmarks => (
@@ -105,14 +179,7 @@ mod imp {
             if kind == FileDialog::SaveBookmarks {
                 dialog.SetFileName(w!("bookmarks.html"))?;
             }
-            match dialog.Show(Some(HWND(owner as _))) {
-                Err(e) if e.code() == HRESULT::from_win32(ERROR_CANCELLED.0) => return Ok(None),
-                shown => shown?,
-            }
-            let name = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
-            let path = name.to_string();
-            CoTaskMemFree(Some(name.0 as _));
-            Ok(Some(PathBuf::from(path?)))
+            picked(&dialog, owner)
         }
     }
 }
@@ -126,6 +193,11 @@ mod imp {
     }
 
     pub fn pick_file(_: isize, _: FileDialog) -> Option<PathBuf> {
+        None
+    }
+
+    #[cfg_attr(feature = "selftest", expect(dead_code, reason = "the self-test opens no system dialog"))]
+    pub fn pick_download(_: isize, _: &Path, _: &str, _: bool) -> Option<PathBuf> {
         None
     }
 }
