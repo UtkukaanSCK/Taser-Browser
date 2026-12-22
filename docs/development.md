@@ -324,7 +324,7 @@ sum of the `checks`, which a unit test keeps.
 | `session` | 137-144 | the saved session and window, the single-instance IPC, restoring tabs, a real second start | 38 | +20 s |
 | `overlay` | 145-211 | suggestions, history (its keys, Tab wrap and confirm row), bookmarks, the main menu, downloads, Print, the settings tab opened from the menu | 136 | +89 s |
 | `policy` | 212-257 | security indicators, the launch question, certificate errors, crashed pages, Taser's error page | 71 | +80 s |
-| `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 103 | +94 s |
+| `extensions` | 258-318 | the start's reconcile, add, switch, remove, the popup and options, the Web Store, store updates | 104 | +94 s |
 | `settings` | 319-376 | the new tab page and home, privacy, site info, pinning, bookmark import, clearing at quit, appearance, Taser's update | 132 | not measured |
 | `tab-search` | 377-399 | the address bar offering the open tabs: by address and by title, the switch with ↓ and Enter and with a click, the current and a closed tab left out, tabs on one page once, at most three tab rows, no `user:password@` | 28 | not measured |
 | `language` | 400-416 | the language setting: Turkish picked, the strip and the settings page loaded again in it with no English of a sample of keys left, the menu, an error page and the new tab page in Turkish; English back, with an open new tab page following; Same as Windows; a choice beating Windows; the settings tab retitled in each language | 25 | not measured |

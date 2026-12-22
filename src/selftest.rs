@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1197;
+const EXPECTED_CHECKS: u32 = 1198;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 654;
@@ -82,7 +82,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
-    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
+    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 104 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 132 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
@@ -1617,14 +1617,17 @@ fn page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Se
 /// `page_eval` without the user gesture `ExecuteScript` lends the page, for a
 /// step that then looks at what the page may do without one.
 fn quiet_page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
-    let Some(v) = page_view(app) else { return check(name, false, "no webview to run the script in") };
+    quiet_eval(page_view(app), name, js, then);
+}
+
+/// `eval` without the user gesture.
+fn quiet_eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
+    let Some(v) = v else { return check(name, false, "no webview to run the script in") };
     eval_started(name);
-    let params = serde_json::json!({ "expression": js, "userGesture": false, "returnByValue": true }).to_string();
-    crate::native::devtools(v).call("Runtime.evaluate", &params, move |reply| {
-        let value: serde_json::Value = reply.and_then(|r| serde_json::from_str(&r).ok()).unwrap_or_default();
-        match value.pointer("/result/value").and_then(|v| v.as_str()) {
+    crate::native::run_without_gesture(v, js, move |value| {
+        match value.as_ref().and_then(|v| v.as_str()) {
             Some(r) => then(r.to_owned()),
-            None => check(name, false, format!("no string came back: {value}")),
+            None => check(name, false, format!("no string came back: {value:?}")),
         }
         eval_answered(name);
     });
@@ -1933,6 +1936,9 @@ struct Gate {
     app: Option<fn(&App) -> bool>,
     /// A script's answer, asked once the condition above holds.
     script: Option<Script>,
+    /// The script runs without the user gesture `ExecuteScript` lends the
+    /// page: the step looks at whether the page had one.
+    quiet: bool,
 }
 
 /// A script run in a view and the answer it must give.
@@ -1945,11 +1951,15 @@ struct Script {
 
 impl Gate {
     fn app(f: fn(&App) -> bool) -> Self {
-        Self { app: Some(f), script: None }
+        Self { app: Some(f), script: None, quiet: false }
+    }
+
+    fn quiet(self) -> Self {
+        Self { quiet: true, ..self }
     }
 
     fn script(script: Script) -> Self {
-        Self { app: None, script: Some(script) }
+        Self { app: None, script: Some(script), quiet: false }
     }
 
     /// The same condition on the app, and a script's answer as well.
@@ -2814,7 +2824,8 @@ fn extension_gate(n: u32) -> Option<Gate> {
                     && iw < crate::popup::POPUP_W
                     && ih < 100.0
             },
-        }),
+        })
+        .quiet(),
         // The popup's `window.close()` (step 273) closed it, and the focus
         // is back on its button.
         274 => Gate::app(|app| crate::popup::view(app).is_none())
@@ -3592,6 +3603,7 @@ fn gate(n: u32) -> Option<Gate> {
         45 => Gate {
             app: Some(|app| app.win().tabs.active() == Some(recall("click") as TabId)),
             script: Some(Script { view: |app| Some(&app.win().ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
+            quiet: false,
         },
         // The fetch step 6 started has settled (it is blocked, if the test
         // hosts hold): `live-host-is-unreachable` reads its answer. And the
@@ -3676,15 +3688,21 @@ fn gate_open(app: &App, n: u32) -> bool {
     }
     let Some(script) = gate.script else { return true };
     let ask = ASK.load(Ordering::SeqCst);
+    let answer = move |open: bool| {
+        if ASK.load(Ordering::SeqCst) == ask {
+            ANSWER.store(if open { READY } else { NOT_READY }, Ordering::SeqCst);
+        }
+    };
     let started = (script.view)(app).map(|v| {
-        v.evaluate_script_with_callback(&(script.js)(), move |r| {
-            // Every real result is JSON; wry passes "" when the script threw
-            // (the view is not ready yet).
-            let open = !r.is_empty() && (script.ok)(&decode(&r));
-            if ASK.load(Ordering::SeqCst) == ask {
-                ANSWER.store(if open { READY } else { NOT_READY }, Ordering::SeqCst);
-            }
-        })
+        if gate.quiet {
+            crate::native::run_without_gesture(v, &(script.js)(), move |value| {
+                answer(value.as_ref().and_then(|v| v.as_str()).is_some_and(script.ok));
+            });
+            return Ok(());
+        }
+        // Every real result is JSON; wry passes "" when the script threw
+        // (the view is not ready yet).
+        v.evaluate_script_with_callback(&(script.js)(), move |r| answer(!r.is_empty() && (script.ok)(&decode(&r))))
     });
     if !matches!(started, Some(Ok(()))) {
         ANSWER.store(NOT_READY, Ordering::SeqCst);
@@ -9002,8 +9020,8 @@ fn run(app: &mut App, n: u32) {
             // still exists and does not throw, so the page cannot tell),
             // and the page sees no host objects.
             let bridge = crate::popup::view(app).and_then(crate::native::host_bridge);
-            const JS: &str = "`url=${document.body.dataset.url};id=${document.body.dataset.id};n=${document.body.dataset.n};href=${location.href};objects=${(() => { try { const w = window.chrome && window.chrome.webview; return !!(w && w.hostObjects && Object.keys(w.hostObjects).length); } catch (e) { return false; } })()};iw=${innerWidth};ih=${innerHeight};sw=${document.documentElement.scrollWidth};sh=${document.documentElement.scrollHeight}`";
-            eval(crate::popup::view(app), "ext-popup-tabs-query", JS, move |r| {
+            const JS: &str = "`url=${document.body.dataset.url};id=${document.body.dataset.id};n=${document.body.dataset.n};href=${location.href};objects=${(() => { try { const w = window.chrome && window.chrome.webview; return !!(w && w.hostObjects && Object.keys(w.hostObjects).length); } catch (e) { return false; } })()};iw=${innerWidth};ih=${innerHeight};sw=${document.documentElement.scrollWidth};sh=${document.documentElement.scrollHeight};active=${navigator.userActivation.hasBeenActive}`";
+            quiet_eval(crate::popup::view(app), "ext-popup-tabs-query", JS, move |r| {
                 // WebView2's own tab for the active page, found by its
                 // address: one tab, with WebView2's id.
                 check(
@@ -9033,6 +9051,9 @@ fn run(app: &mut App, n: u32) {
                         && sh <= ih,
                     format!("viewport {iw}x{ih}, content {sw}x{sh}"),
                 );
+                // Nobody has clicked in the popup: measuring it over and over
+                // must not count as that.
+                check("ext-popup-measured-without-a-gesture", field(&r, "active") == "false", &r);
             });
             // The strip's button still holds the UI's focus from its click
             // (step 271): let it go, so only the popup's close can give it
