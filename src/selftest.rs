@@ -1111,7 +1111,9 @@ fn drive(proxy: &Proxy, n: u32) -> bool {
         }
         match answer {
             RAN => {
-                if waited {
+                // Not for the finale: its run has written DONE, which stays the
+                // log's last line (CI reads it there).
+                if waited && n != FINAL_STEP {
                     log(&format!(
                         "INFO step {n} ran {} ms after it was first asked for (its gate)",
                         began.elapsed().as_millis()
