@@ -12,7 +12,7 @@ use crate::app::{App, UserEvent};
 use crate::i18n;
 use crate::native::{self, PermissionSetting};
 use crate::site_info::{self, ALLOW, BLOCK, DEFAULT};
-use crate::tabs::TabId;
+use crate::tabs::{Rest, TabId};
 use crate::win::WinId;
 use serde::Serialize;
 use std::cell::Cell;
@@ -232,9 +232,32 @@ impl SiteList {
     }
 }
 
-/// Runs `call` with a webview of the normal profile: an open page's, else a
-/// hidden blank one. What `call`'s answers leave in the `Reply` comes back as
-/// `done` makes it; with no webview `call` is dropped unrun, so a failure does.
+/// Of `pages`, each with whether it sleeps, the one to call the profile
+/// through: the first that runs, else the first, which is then to be woken.
+fn pick_page<T>(pages: impl IntoIterator<Item = (T, bool)>) -> Option<(T, bool)> {
+    pages.into_iter().min_by_key(|&(_, asleep)| asleep)
+}
+
+/// A web page of the normal profile to make profile calls through, not asleep:
+/// when all of them sleep one is woken, as a suspended page is not to be
+/// relied on to answer. None when no web page is open.
+fn running_page(app: &mut App) -> Option<&wry::WebView> {
+    let pages = app.wins.iter().filter(|(_, w)| !w.private).flat_map(|(win, w)| {
+        w.page_views().map(move |&(tab, _)| ((win, tab), w.tabs.get(tab).is_some_and(|t| t.rest == Rest::Asleep)))
+    });
+    let ((win, tab), asleep) = pick_page(pages)?;
+    let (_, w) = app.wins.iter_mut().find(|(i, _)| *i == win)?;
+    let (_, view) = w.views.iter().find(|(v, _)| *v == tab)?;
+    if asleep {
+        crate::sleep::wake(w.tabs.get_mut(tab)?, view);
+    }
+    Some(view)
+}
+
+/// Runs `call` with a webview of the normal profile: an open page's
+/// (`running_page`), else a hidden blank one. What `call`'s answers leave in
+/// the `Reply` comes back as `done` makes it; with no webview `call` is dropped
+/// unrun, so a failure does.
 fn ask<T: Default + 'static>(
     app: &mut App,
     done: impl FnOnce(T) -> Done + 'static,
@@ -245,12 +268,15 @@ fn ask<T: Default + 'static>(
     let reply = Reply::new(move |value| {
         let _ = proxy.send_event(UserEvent::SiteList(done(value)));
     });
-    if app.content_view().is_none() && app.settings.sites.scratch.is_none() {
+    if let Some(view) = running_page(app) {
+        call(view, reply);
+        return;
+    }
+    if app.settings.sites.scratch.is_none() {
         let win = app.win_id();
         app.settings.sites.scratch = crate::exit_clear::scratch_view(app).map(|view| (win, view));
     }
-    let scratch = app.settings.sites.scratch.as_ref().map(|(_, view)| view);
-    if let Some(view) = app.content_view().or(scratch) {
+    if let Some((_, view)) = &app.settings.sites.scratch {
         call(view, reply);
     }
 }
@@ -445,6 +471,13 @@ mod tests {
         assert_eq!(serde_json::to_value(list.view(false)).unwrap()["state"], "failed");
         list.take(Some(Vec::new()));
         assert_eq!(serde_json::to_value(list.view(false)).unwrap()["state"], "read");
+    }
+
+    #[test]
+    fn a_running_page_is_picked_before_a_sleeping_one() {
+        assert_eq!(pick_page([(1, true), (2, false), (3, false)]), Some((2, false)));
+        assert_eq!(pick_page([(1, true), (2, true)]), Some((1, true)), "all asleep: the first, to be woken");
+        assert_eq!(pick_page::<u8>([]), None);
     }
 
     #[test]
