@@ -154,12 +154,14 @@
   </div>
 </div>
 
-<!-- Fullscreen notice (core.js, xb.notice). While it is up the UI webview is
-     only this band over the top of the page, and the strip under it is inert.
-     The site name comes from the host, set through textContent only. -->
+<!-- Fullscreen notice and message line (core.js, xb.notice). In fullscreen
+     the UI webview is only this band over the top of the page, and the strip
+     under it is inert; in a normal window (data-bar) it grows by a line under
+     the strip, at UI_HEIGHT in app.rs, which stays usable. The site name comes
+     from the host, set through textContent only. -->
 <div id="fs-notice" hidden role="status"
-     class="fixed inset-0 z-50 flex items-center justify-center overflow-hidden whitespace-nowrap bg-notice px-4 text-[13px] text-on-notice">
-  <span id="fs-notice-site" dir="ltr" class="font-semibold"></span><span id="fs-notice-text"></span>
+     class="fixed inset-0 z-50 flex items-center justify-center overflow-hidden whitespace-nowrap bg-notice px-4 text-[13px] text-on-notice data-[bar]:top-[76px]">
+  <span id="fs-notice-site" dir="ltr" class="font-semibold"></span><span id="fs-notice-text" class="min-w-0 truncate"></span>
 </div>
 
 <!-- A tab shrinks from 232px down to min-w-9 (36px); past that the list scrolls.

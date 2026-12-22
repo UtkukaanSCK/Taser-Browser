@@ -14,6 +14,12 @@
 //! whose site may notify, or whose list could not be read, stays awake and is
 //! asked about again after the same time.
 //!
+//! No tab is suspended while a picture-in-picture window is open (`checked`):
+//! the video's page has to keep running, and which tab that is cannot be told
+//! from outside it (a frame of another origin hides it even from the page).
+//! The window is looked for only when a tab is about to be suspended, and a
+//! failed look counts as one that is open.
+//!
 //! `tick` runs at the end of every event-loop pass (`App::flush`), and `due`
 //! says when the loop must wake for the next tab, so nothing polls.
 
@@ -94,6 +100,12 @@ pub fn checked(app: &mut App, id: TabId, list: Option<&[PermissionSetting]>, now
     let Some(tab) = win.tabs.get(id).filter(|t| t.rest == Rest::Checking) else { return };
     // The tab may have been used since the question.
     let (used, notifies) = (in_use(app, win, tab), may_notify(list, &tab.url));
+    let floating = !used
+        && !notifies
+        && win.views.iter().find(|(v, _)| *v == id).is_none_or(|(_, view)| crate::native::floating_window_open(view));
+    #[cfg(feature = "selftest")]
+    let kept_floating = floating.then_some(id);
+    let used = used || floating;
     let next = if used {
         Rest::Awake
     } else if notifies {
@@ -104,6 +116,10 @@ pub fn checked(app: &mut App, id: TabId, list: Option<&[PermissionSetting]>, now
     #[cfg(feature = "selftest")]
     if !used && notifies && list.is_some() {
         app.kept_to_notify = Some(id);
+    }
+    #[cfg(feature = "selftest")]
+    if kept_floating.is_some() {
+        app.kept_floating = kept_floating;
     }
     let proxy = app.proxy().clone();
     let win = app.win_mut();

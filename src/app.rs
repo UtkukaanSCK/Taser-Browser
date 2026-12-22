@@ -49,8 +49,13 @@ pub enum UserEvent {
     /// A WebView2 process died or hung: a tab's, or a window's UI (its
     /// strip or overlay).
     ProcessFailed { origin: Origin, failure: Failure },
-    /// The fullscreen notice's timer of a window ran out (see `page_tools`).
+    /// The notice's or message line's timer of a window ran out (see
+    /// `page_tools`).
     NoticeTimeout(WinId, u32),
+    /// What became of a press of the picture-in-picture shortcut (`pip`).
+    Pip(WinId, crate::pip::Outcome),
+    /// A screenshot's file, or `None` if there is none (`screenshot`).
+    Screenshot(WinId, Option<std::path::PathBuf>),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
     /// Taser was started again (see `instance`): open this checked web
@@ -114,7 +119,10 @@ fn route(event: &UserEvent) -> Route {
         Origin::Tab(t) => Route::Tab(*t),
     };
     match event {
-        UserEvent::Ui(win, _) | UserEvent::NoticeTimeout(win, _) => Route::Win(*win),
+        UserEvent::Ui(win, _)
+        | UserEvent::NoticeTimeout(win, _)
+        | UserEvent::Pip(win, _)
+        | UserEvent::Screenshot(win, _) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
@@ -248,6 +256,9 @@ pub struct App {
     /// The tab last kept awake because its site may notify.
     #[cfg(feature = "selftest")]
     pub kept_to_notify: Option<TabId>,
+    /// The tab last kept awake for a picture-in-picture window.
+    #[cfg(feature = "selftest")]
+    pub kept_floating: Option<TabId>,
     /// Self-test only: what `ctrl_held` answers instead of asking Windows.
     #[cfg(feature = "selftest")]
     pub ctrl: Option<bool>,
@@ -392,6 +403,8 @@ impl App {
             sleep_after_override: None,
             #[cfg(feature = "selftest")]
             kept_to_notify: None,
+            #[cfg(feature = "selftest")]
+            kept_floating: None,
             #[cfg(feature = "selftest")]
             ctrl: None,
             sleep_due: None,
@@ -1141,9 +1154,9 @@ impl App {
             native::resume(v);
             let _ = v.set_visible(true);
         }
-        // The fullscreen notice stays above whichever page is shown.
+        // The notice or message line stays above whichever page is shown.
         if self.win().fullscreen.notice_up() {
-            native::raise(&self.win().ui);
+            page_tools::raise_notice(self);
         }
         if let Some(old) = self.win().shown {
             self.win_mut().to_hide.push(old);
@@ -1203,11 +1216,12 @@ impl App {
     pub fn layout(&self) {
         let size = self.size();
         // While fullscreen the UI webview is hidden, or shown only as the
-        // notice band.
-        let ui = if self.win().fullscreen.on() && self.win().fullscreen.notice_up() {
-            notice_rect(size)
-        } else {
-            ui_rect(size)
+        // notice band; else it is the strip, with a line below it while a
+        // message is up.
+        let ui = match (self.win().fullscreen.on(), self.win().fullscreen.notice_up()) {
+            (true, true) => notice_rect(size),
+            (false, true) => message_rect(size),
+            (_, false) => ui_rect(size),
         };
         let _ = self.win().ui.set_bounds(ui);
         if let Some(v) = self.active_view() {
@@ -1407,6 +1421,8 @@ impl App {
             }
             UserEvent::ProcessFailed { origin, failure } => self.on_process_failed(origin, failure),
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
+            UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
+            UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
@@ -1588,6 +1604,8 @@ impl App {
             Shortcut::Bookmark(key) => crate::bookmarks::on_key(self, key),
             Shortcut::Menu => crate::menu::toggle(self),
             Shortcut::Downloads => crate::downloads::toggle(self),
+            Shortcut::PictureInPicture => crate::pip::toggle(self),
+            Shortcut::Screenshot => crate::screenshot::take(self),
         }
     }
 
@@ -1993,6 +2011,18 @@ pub fn full_rect(size: LogicalSize<f64>) -> Rect {
     Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: size.into() }
 }
 
+/// Height of the message line under the strip (logical px).
+pub const MESSAGE_HEIGHT: f64 = 32.0;
+
+/// The UI webview while it shows a message: the strip, and the line over the
+/// top of the page (`ui/index.html` puts it at `UI_HEIGHT`).
+pub fn message_rect(size: LogicalSize<f64>) -> Rect {
+    Rect {
+        position: LogicalPosition::new(0.0, 0.0).into(),
+        size: LogicalSize::new(size.width, (UI_HEIGHT + MESSAGE_HEIGHT).min(size.height)).into(),
+    }
+}
+
 /// Width, height and top margin of the fullscreen notice band (logical px).
 pub const NOTICE_SIZE: (f64, f64, f64) = (600.0, 40.0, 16.0);
 
@@ -2024,6 +2054,13 @@ mod tests {
         let dark = js.find("@media (prefers-color-scheme: dark)").expect("the page has a dark scheme");
         assert!(js[..dark].contains(&page(blank_background(Theme::Light))), "light: {js}");
         assert!(js[dark..].contains(&page(blank_background(Theme::Dark))), "dark: {js}");
+    }
+
+    #[test]
+    fn a_message_line_adds_to_the_strip_and_stays_in_the_window() {
+        let size = |w, h| message_rect(LogicalSize::new(w, h)).size.to_logical::<f64>(1.0);
+        assert_eq!((size(1280.0, 800.0).width, size(1280.0, 800.0).height), (1280.0, 108.0));
+        assert_eq!(size(1280.0, 90.0).height, 90.0);
     }
 
     #[test]

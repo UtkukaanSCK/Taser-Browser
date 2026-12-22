@@ -30,10 +30,12 @@ mod net;
 mod newtab;
 mod overlay;
 mod page_tools;
+mod pip;
 mod policy;
 mod popup;
 mod privacy;
 mod private;
+mod screenshot;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;
@@ -386,6 +388,9 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             }
             if !app.icons.flush_now(std::time::Duration::from_secs(2)) {
                 log!("site icons not fully written at exit");
+            }
+            if !screenshot::flush_now(std::time::Duration::from_secs(2)) {
+                log!("screenshot not fully written at exit");
             }
             *flow = ControlFlow::Exit;
         } else if let Some(due) = [

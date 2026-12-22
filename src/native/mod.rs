@@ -65,7 +65,9 @@ impl ClearKinds {
 }
 
 mod audio;
+mod capture;
 mod content;
+mod devtools;
 mod dialog;
 mod download;
 mod error_page;
@@ -80,7 +82,9 @@ mod suspend;
 mod tools;
 mod zoom;
 pub use audio::*;
+pub use capture::*;
 pub use content::*;
+pub use devtools::*;
 pub use dialog::*;
 pub use download::*;
 pub use error_page::*;
@@ -94,6 +98,23 @@ pub use site::*;
 pub use suspend::*;
 pub use tools::*;
 pub use zoom::*;
+
+/// A completion not called yet; taken by whichever comes first.
+#[cfg(windows)]
+type Pending<T> = std::rc::Rc<std::cell::Cell<Option<Box<dyn FnOnce(T)>>>>;
+
+/// Calls `done` once: from the handler with the outcome WebView2 reports, or
+/// through the cell if the call could not even start.
+#[cfg(windows)]
+fn once<T: 'static>(done: impl FnOnce(T) + 'static) -> (Pending<T>, impl Fn(T)) {
+    let cell: Pending<T> = std::rc::Rc::new(std::cell::Cell::new(Some(Box::new(done))));
+    let later = cell.clone();
+    (cell, move |v| {
+        if let Some(done) = later.take() {
+            done(v);
+        }
+    })
+}
 
 #[cfg(windows)]
 mod imp {

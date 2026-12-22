@@ -304,6 +304,13 @@ pub fn on_size(app: &mut App, generation: u32, w: u32, h: u32) {
     }
 }
 
+/// The open popup, if any, above the views raised after it was.
+pub fn raise(app: &App) {
+    if let Some(view) = &app.win().popup.view {
+        native::raise(view);
+    }
+}
+
 /// Closes the popup, if one is open. `refocus`: the popup had the keyboard
 /// and nothing else took it; it goes back to the strip's button the popup
 /// hangs from, or, with the button gone, to the page (or the address bar).

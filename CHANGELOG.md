@@ -7,6 +7,12 @@ version's section into its GitHub release.
 
 ### Added
 
+- Picture in picture from the menu or with Ctrl+Shift+Y: the page's main video
+  goes into the floating window, and comes out again. A video in a frame from
+  another address cannot be reached; Taser says so.
+- A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
+  page is saved as a PNG in your download folder, never over a file that is
+  there, and Taser says where it went.
 - The address bar completes what you type, as Chrome's does: with `yo` typed
   and youtube.com in your history, the box shows `youtube.com` with
   `utube.com` selected; Enter opens it, typing on replaces the selection. It
@@ -22,7 +28,8 @@ version's section into its GitHub release.
   and is resumed when you go back to it. It is on by default, after 30 minutes;
   the new "Tabs" section of the settings offers 5 minutes, 2 hours and never.
   Tabs playing sound, downloading, asking for a permission or on a site allowed
-  to notify stay awake. An upload a page runs from its own script is not seen
+  to notify stay awake, and no tab sleeps while a picture-in-picture window is
+  open. An upload a page runs from its own script is not seen
   and stops if the tab sleeps.
 - "Ctrl+Tab goes to the tab used last", off by default, under "Tabs" in the
   settings.

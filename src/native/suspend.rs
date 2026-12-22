@@ -1,5 +1,6 @@
-//! Suspending a tab's page and resuming it (ICoreWebView2_3, `sleep`), and
-//! seeing that a page asks for a permission.
+//! Suspending a tab's page and resuming it (ICoreWebView2_3, `sleep`),
+//! seeing that a page asks for a permission, and seeing that a
+//! picture-in-picture window is open.
 //!
 //! WebView2 suspends only a hidden webview, resumes one that becomes visible
 //! or is navigated, and refuses (the completion says so) a page it must keep
@@ -11,7 +12,9 @@
 //! Self-test checks: only a live WebView2 can be suspended, so the in-app
 //! self-test does it: `an-unused-tab-is-suspended`,
 //! `a-woken-tab-keeps-its-state-and-runs-script`,
-//! `a-tab-that-asked-for-a-permission-stays-awake`.
+//! `a-tab-that-asked-for-a-permission-stays-awake`,
+//! `a-tab-with-a-picture-in-picture-window-stays-awake`,
+//! `a-tab-sleeps-once-that-window-is-closed`.
 
 use super::Proxy;
 use crate::tabs::TabId;
@@ -23,8 +26,58 @@ mod imp {
     use crate::app::{PageEvent, UserEvent};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
-    use windows::core::Interface;
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GWL_EXSTYLE, GetClassNameW, GetWindowLongPtrW, GetWindowThreadProcessId, IsWindowVisible,
+        WS_EX_TOPMOST,
+    };
+    use windows::core::{BOOL, Interface};
     use wry::WebViewExtWindows;
+
+    /// What `floating_window_open` looks for, and whether it was there.
+    struct Search {
+        process: u32,
+        found: bool,
+    }
+
+    /// Whether the WebView2 browser process that shows `view` has a
+    /// picture-in-picture window open: a visible, always-on-top window of its
+    /// own (the pages are child windows of Taser's). Which tab's video is in
+    /// it cannot be told. A failed look says yes.
+    pub fn floating_window_open(view: &WebView) -> bool {
+        let mut search = Search { process: 0, found: false };
+        // SAFETY: UI thread, owned interfaces, out parameters (module docs).
+        if unsafe { view.webview().BrowserProcessId(&mut search.process) }.is_err() {
+            return true;
+        }
+        // SAFETY: the parameter is the address of `search`, which outlives the
+        // call; `EnumWindows` calls `look` on this thread before it returns.
+        let listed = unsafe { EnumWindows(Some(look), LPARAM(&raw mut search as isize)) };
+        listed.is_err() || search.found
+    }
+
+    /// One top-level window of `floating_window_open`'s list. It always asks
+    /// for the next, so that only a failed list is an error.
+    unsafe extern "system" fn look(window: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `search` is the `&mut Search` `floating_window_open` passed,
+        // alive and touched by nothing else while `EnumWindows` runs.
+        let search = unsafe { &mut *(search.0 as *mut Search) };
+        let (mut process, mut class) = (0u32, [0u16; 64]);
+        // SAFETY: a window the system just listed (one that has gone makes
+        // these return nothing); the out parameters are locals, and the class
+        // name is cut to the buffer's length.
+        let (topmost, length) = unsafe {
+            GetWindowThreadProcessId(window, Some(&mut process));
+            if process != search.process || !IsWindowVisible(window).as_bool() {
+                return true.into();
+            }
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+            (style & WS_EX_TOPMOST.0 != 0, GetClassNameW(window, &mut class))
+        };
+        let class = usize::try_from(length).ok().and_then(|n| class.get(..n)).unwrap_or_default();
+        search.found |= topmost && String::from_utf16_lossy(class).starts_with("Chrome_WidgetWin");
+        true.into()
+    }
 
     /// Asks for the hidden webview of `tab` to be suspended. A refusal comes
     /// back later as `PageEvent::SleepRefused`.
@@ -85,6 +138,9 @@ mod imp {
         Err(())
     }
     pub fn resume(_: &WebView) {}
+    pub fn floating_window_open(_: &WebView) -> bool {
+        true
+    }
     #[cfg(feature = "selftest")]
     pub fn is_suspended(_: &WebView) -> bool {
         false
