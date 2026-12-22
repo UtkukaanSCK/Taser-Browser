@@ -25,7 +25,7 @@ const PANEL_W: f64 = 340.0;
 const HEAD_H: f64 = 82.0;
 const LIST_HEAD_H: f64 = 40.0;
 const ROW_H: f64 = 36.0;
-const FOOT_H: f64 = 104.0;
+const FOOT_H: f64 = 116.0;
 /// The overlay page's own 1px border, above and below.
 const BORDER: f64 = 2.0;
 const EDGE: f64 = 8.0;

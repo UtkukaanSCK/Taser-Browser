@@ -12,7 +12,7 @@ version's section into its GitHub release.
   entry off, and uninstalling removes it.
 - "Site permissions" in the settings: the sites that have a saved permission,
   with what each may, and buttons to reset one site's permissions or delete
-  its cookies and data.
+  the cookies and data of its address.
 - The address bar completes what you type, as Chrome's does: with `yo` typed
   and youtube.com in your history, the box shows `youtube.com` with
   `utube.com` selected; Enter opens it, typing on replaces the selection. It

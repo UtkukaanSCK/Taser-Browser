@@ -570,14 +570,18 @@ the normal profile, by address, each with what it is allowed or refused.
 "Reset permissions" reads the list again and puts every one of that site's
 permissions back to the default, the ones given since the row was drawn
 included. A permission Taser has no name for reads "Another permission".
-"Delete this site's data" asks first, then deletes that site's
-cookies and storage, as the site information panel does (see
+"Delete this site's data" asks first, then deletes the
+cookies and storage of that address, as the site information panel does (see
 [privacy-and-security.md](privacy-and-security.md)); its saved permissions
-stay until they are reset. Sites that only keep cookies or other data are
-not listed: WebView2 has no list of them, and "Clear browsing data" deletes
-everything. A host written with a trailing dot (`https://example.com.`) is
-listed with the one without it, and resetting or deleting covers both. A
-list that cannot be read whole is reported as unreadable, not shown short.
+stay until they are reset. It covers that one address: you may stay signed in
+where the site keeps its sign-in on another address
+(`accounts.example.com`), and cookies set for the whole domain may remain.
+Sites that only keep cookies or other data are not listed: WebView2 has no
+list of them, and "Clear browsing data" deletes everything. A host written
+with a trailing dot (`https://example.com.`) is listed with the one without
+it, and resetting covers both. Deleting clears the dotted one only if it has
+a saved permission of its own. A list that cannot be read whole is reported
+as unreadable, not shown short.
 At most the first 200 sites by address are shown, with a line
 saying so when there are more. The rows are read from the profile each time
 the section is opened or the page is shown again; a site's address is drawn

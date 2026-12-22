@@ -293,7 +293,7 @@
   "settings.sites.reset": "İzinleri sıfırla",
   "settings.sites.reset-done": "{site} sitesinin izinleri sıfırlandı.",
   "settings.sites.reset-failed": "{site} sitesinin izinlerinin tümü sıfırlanamadı.",
-  "settings.sites.cleared": "{site} sitesinin çerezleri ve verileri silindi.",
+  "settings.sites.cleared": "{site} adresinin verileri silindi. Tüm alan adı için ayarlanan çerezler kalmış olabilir.",
   "settings.sites.clear-failed": "{site} sitesinin verileri silinemedi.",
 
   "extensions.title": "Uzantılar",
@@ -345,7 +345,7 @@
 
   "site.permissions": "İzinler",
   "site.clear": "Bu sitenin verilerini sil",
-  "site.confirm": "Bu sitenin çerezleri ve verileri silinsin mi? Bu sitedeki oturumunuz kapanır.",
+  "site.confirm": "Bu adresin çerezleri ve verileri silinsin mi? Site oturumu başka bir adreste ya da tüm alan adı için tutuyorsa oturumunuz açık kalabilir.",
   "site.choice-ask": "Sor",
   "site.choice-default": "Varsayılan",
   "site.choice-allow": "İzin ver",
@@ -358,7 +358,7 @@
   "site.said.save-failed": "İzin değiştirilemedi.",
   "site.said.list-failed": "Bu sitenin izinleri okunamadı.",
   "site.said.clearing": "Siliniyor…",
-  "site.said.cleared": "Bu sitenin çerezleri ve verileri silindi.",
+  "site.said.cleared": "Bu adresin verileri silindi. Tüm alan adı için ayarlanan çerezler kalmış olabilir.",
   "site.said.clear-failed": "Bu sitenin verileri silinemedi.",
   "site.perm.location": "Konum",
   "site.perm.camera": "Kamera",

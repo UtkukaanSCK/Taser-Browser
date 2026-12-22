@@ -270,7 +270,9 @@ only). It names the site and its connection and lists its permissions: Location,
 other kind only once the site has one set. Each has "Ask" (for autoplay "Default"), "Allow" or "Block". A choice is kept in the profile at
 once; some take effect when the page is loaded again. "Delete this site's data" asks first, then deletes that one site's cookies and storage (local and
 session storage, IndexedDB, cache storage, service workers), leaving every
-other site and the extensions' storage as they were. Tracker blocking stays
+other site and the extensions' storage as they were. It covers that one
+address: you may stay signed in where the site keeps its sign-in on another
+address, and cookies set for the whole domain may remain. Tracker blocking stays
 one profile-wide level (WebView2 has no per-site switch for it); uBlock Origin
 Lite has its own per-site switch in its popup.
 

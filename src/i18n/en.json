@@ -293,7 +293,7 @@
   "settings.sites.reset": "Reset permissions",
   "settings.sites.reset-done": "The permissions of {site} were reset.",
   "settings.sites.reset-failed": "Not all permissions of {site} could be reset.",
-  "settings.sites.cleared": "The cookies and data of {site} were deleted.",
+  "settings.sites.cleared": "The data of {site} was deleted. Cookies set for its whole domain may remain.",
   "settings.sites.clear-failed": "The data of {site} could not be deleted.",
 
   "extensions.title": "Extensions",
@@ -345,7 +345,7 @@
 
   "site.permissions": "Permissions",
   "site.clear": "Delete this site's data",
-  "site.confirm": "Delete this site's cookies and data? You will be signed out of this site.",
+  "site.confirm": "Delete the cookies and data of this address? You may stay signed in if the site keeps its sign-in on another address or for its whole domain.",
   "site.choice-ask": "Ask",
   "site.choice-default": "Default",
   "site.choice-allow": "Allow",
@@ -358,7 +358,7 @@
   "site.said.save-failed": "The permission could not be changed.",
   "site.said.list-failed": "This site's permissions could not be read.",
   "site.said.clearing": "Deleting…",
-  "site.said.cleared": "This site's cookies and data were deleted.",
+  "site.said.cleared": "This address's data was deleted. Cookies set for the whole domain may remain.",
   "site.said.clear-failed": "This site's data could not be deleted.",
   "site.perm.location": "Location",
   "site.perm.camera": "Camera",
