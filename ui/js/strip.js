@@ -1,9 +1,10 @@
 "use strict";
-// The tab list: one element per tab, kept in state order, with a roving
-// tabindex keyboard model. Tabs that do not fit scroll sideways (wheel,
-// arrows, dragging); a tab can be dragged to a new place within its group
-// (pinned tabs first, then the others). Right click, Shift+F10 or the Menu
-// key ask Rust for the tab's context menu. Loaded after core.js.
+// The tab list: one element per tab, and a chip before each tab group's
+// tabs, kept in state order, with a roving tabindex keyboard model. Tabs that
+// do not fit scroll sideways (wheel, arrows, dragging); a tab can be dragged
+// to a new place (pinned tabs among themselves), into a group or out of one.
+// Right click, Shift+F10 or the Menu key ask Rust for the menu of a tab or a
+// chip. A collapsed group's tabs are hidden. Loaded after core.js.
 (() => {
   const { $, send } = ui;
 
@@ -15,6 +16,8 @@
 
   /** id -> { el, title, icon, audio, close, iconUrl } */
   const nodes = new Map();
+  /** Tab group id -> { el, name } */
+  const chips = new Map();
 
   const label = (t) => t.title || t.url || xbT("strip.new-tab");
 
@@ -22,7 +25,8 @@
   // else is dropped, so the <img> can never load from the network.
   const ICON = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
-  /** Drag in progress: { el, id, from, x0, pointer, moved, mids }. */
+  /** Drag in progress: { el, id, from, was, x0, pointer, moved }; `was` is
+      the tab's group as the drag began. */
   let drag = null;
   const DRAG_START = 5;
 
@@ -34,6 +38,22 @@
   // A pinned tab shows only its icon: the name says it is pinned.
   const pinNote = (t) => (t.pinned ? xbT("strip.tab-pinned") : "");
   const pinned = (el) => el.hasAttribute("data-pinned");
+
+  const isTab = (el) => el.getAttribute("role") === "tab";
+  /** The tabs and chips on screen, in strip order. */
+  const items = () => [...tabsEl.children].filter((el) => !el.hidden);
+  /** A tab's place among all tabs, hidden ones too: what Rust counts. */
+  const tabIndex = (el) => [...tabsEl.children].filter(isTab).indexOf(el);
+  const shownBefore = (el) => {
+    let at = el.previousElementSibling;
+    while (at && at.hidden) at = at.previousElementSibling;
+    return at;
+  };
+  const shownAfter = (el) => {
+    let at = el.nextElementSibling;
+    while (at && at.hidden) at = at.nextElementSibling;
+    return at;
+  };
 
   function tabNode(id) {
     const el = tpl.cloneNode(true);
@@ -59,9 +79,7 @@
     // key are handled in tabKey.
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      const r = el.getBoundingClientRect();
-      const x = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom ? e.clientX : r.left;
-      openMenu(id, x);
+      openMenu(id, menuX(e, el));
     });
     node.close.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -83,6 +101,41 @@
     n.el.toggleAttribute("data-icon", ok);
   }
 
+  function chipNode(id) {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "chip";
+    el.tabIndex = -1;
+    el.dataset.group = id;
+    const name = document.createElement("span");
+    name.className = "truncate";
+    el.append(name);
+    el.addEventListener("click", () => send("group-toggle:" + id));
+    el.addEventListener("keydown", (e) => chipKey(e, el, id));
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      openGroupMenu(id, menuX(e, el));
+    });
+    const node = { el, name };
+    chips.set(id, node);
+    return node;
+  }
+
+  /** The chip of group `g`, which has `count` tabs. */
+  function drawChip(g, count) {
+    const c = chips.get(g.id) || chipNode(g.id);
+    const name = g.name || xbT("strip.group-unnamed");
+    if (c.name.textContent !== name) c.name.textContent = name;
+    const text = g.collapsed
+      ? xbT.plural("strip.group-collapsed", count, { name })
+      : xbT.plural("strip.group-expanded", count, { name });
+    c.el.title = text;
+    c.el.setAttribute("aria-label", text);
+    c.el.setAttribute("aria-expanded", g.collapsed ? "false" : "true");
+    c.el.dataset.color = g.color;
+    return c.el;
+  }
+
   // Focus without letting the browser scroll anything but the tab list.
   function focusTab(el) {
     el.focus({ preventScroll: true });
@@ -90,64 +143,98 @@
   }
 
   // Tab keyboard model: roving tabindex (the selected tab is the tab stop),
-  // arrows/Home/End move focus, Enter/Space activate, Delete closes.
+  // arrows/Home/End move focus over tabs and chips, Enter/Space activate,
+  // Delete closes.
   function openMenu(id, x) {
     send(`tab-menu:${id}:${Math.max(0, Math.round(x))}`);
   }
 
-  function tabKey(e, el, id) {
-    if (e.target !== el || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-    const tabs = [...tabsEl.children];
-    const i = tabs.indexOf(el);
-    let to = null;
+  function openGroupMenu(id, x) {
+    send(`group-menu:${id}:${Math.max(0, Math.round(x))}`);
+  }
+
+  // Where a right click's menu opens: at the pointer, or at the element's left
+  // edge when the event has no pointer inside it.
+  function menuX(e, el) {
+    const r = el.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return inside ? e.clientX : r.left;
+  }
+
+  const ownKey = (e, el) => e.target === el && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey;
+
+  /** Arrows, Home and End move along the strip. False for any other key. */
+  function moveFocus(e, el) {
+    const all = items();
+    const i = all.indexOf(el);
+    let to;
     switch (e.key) {
       case "ArrowRight":
-        to = tabs[(i + 1) % tabs.length];
+        to = all[(i + 1) % all.length];
         break;
       case "ArrowLeft":
-        to = tabs[(i - 1 + tabs.length) % tabs.length];
+        to = all[(i - 1 + all.length) % all.length];
         break;
       case "Home":
-        to = tabs[0];
+        to = all[0];
         break;
       case "End":
-        to = tabs[tabs.length - 1];
+        to = all[all.length - 1];
         break;
-      case "Enter":
-      case " ":
-        e.preventDefault();
-        if (!e.repeat) send("activate:" + id);
-        return;
-      case "F10":
-        if (!e.shiftKey) return;
-      // falls through: Shift+F10 is the Menu key
-      case "ContextMenu":
-        e.preventDefault();
-        if (!e.repeat) openMenu(id, el.getBoundingClientRect().left);
-        return;
-      case "Delete": {
-        e.preventDefault();
-        // A held key auto-repeats on the neighbour focused below: one press, one close.
-        // A pinned tab is unpinned first.
-        if (e.repeat || pinned(el)) return;
-        // Closing an inactive tab leaves focus on its neighbour. Closing the active
-        // tab makes Rust move focus on to the new page (or the address field of a
-        // blank tab) once the state arrives. Closing the last tab quits the app.
-        const next = tabs[i + 1] || tabs[i - 1];
-        if (next) focusTab(next);
-        send("close:" + id);
-        return;
-      }
       default:
-        return;
+        return false;
     }
     e.preventDefault();
     focusTab(to);
+    return true;
+  }
+
+  /** Shift+F10 or the Menu key: opens the menu at `el`'s left edge. */
+  function menuKey(e, el, open) {
+    if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return false;
+    e.preventDefault();
+    if (!e.repeat) open(el.getBoundingClientRect().left);
+    return true;
+  }
+
+  function tabKey(e, el, id) {
+    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x) => openMenu(id, x))) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!e.repeat) send("activate:" + id);
+    } else if (e.key === "Delete") {
+      e.preventDefault();
+      // A held key auto-repeats on the neighbour focused below: one press, one close.
+      // A pinned tab is unpinned first.
+      if (e.repeat || pinned(el)) return;
+      // Closing an inactive tab leaves focus on its neighbour. Closing the active
+      // tab makes Rust move focus on to the new page (or the address field of a
+      // blank tab) once the state arrives. Closing the last tab quits the app.
+      const all = items();
+      const i = all.indexOf(el);
+      const next = all.slice(i + 1).find(isTab) || all.slice(0, i).reverse().find(isTab);
+      if (next) focusTab(next);
+      send("close:" + id);
+    }
+  }
+
+  // A chip is a button: Enter and Space click it. A held key clicks once.
+  function chipKey(e, el, id) {
+    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x) => openGroupMenu(id, x))) return;
+    if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
   }
 
   ui.focusTab = (id) => {
     const n = nodes.get(id);
-    if (n) focusTab(n.el);
+    if (!n) return;
+    // A tab in a collapsed group is not on screen: its chip takes the keyboard.
+    if (n.el.hidden) ui.focusGroup(Number(n.el.dataset.group));
+    else focusTab(n.el);
+  };
+
+  ui.focusGroup = (id) => {
+    const c = chips.get(id);
+    if (c) focusTab(c.el);
   };
 
   // Scrolls the list just enough to show `el` whole, with the active tab's
@@ -178,7 +265,8 @@
 
   // One click moves by a page of tabs, at least one tab.
   function page(dir) {
-    const tab = tabsEl.firstElementChild ? tabsEl.firstElementChild.offsetWidth : 36;
+    const first = tabsEl.querySelector('[role="tab"]:not([hidden])');
+    const tab = first ? first.offsetWidth : 36;
     const step = Math.max(tab, Math.floor(tabsEl.clientWidth / tab) * tab);
     tabsEl.scrollLeft += dir * step;
     arrows();
@@ -201,7 +289,6 @@
     { passive: false },
   );
   new ResizeObserver(() => {
-    if (drag) drag.mids = null;
     fit();
     const sel = tabsEl.querySelector('[aria-selected="true"]');
     if (sel) reveal(sel);
@@ -209,15 +296,16 @@
 
   // Dragging a tab: past a few pixels it follows the pointer and the other
   // tabs make room (the element itself is moved in the DOM); on release the
-  // new position goes to Rust, whose next state confirms or undoes it.
-  // Escape, a cancelled pointer or lost capture put the old order back.
+  // new position and group go to Rust, whose next state confirms or undoes
+  // them. Escape, a cancelled pointer or lost capture put the old order back.
   tabsEl.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     const el = e.target.closest('[role="tab"]');
     if (!el || e.target.closest("button")) return;
     // A drag whose release never arrived is stale: this press replaces it.
     if (drag) stopDrag(false);
-    drag = { el, id: el.dataset.id, from: [...tabsEl.children].indexOf(el), x0: e.clientX, pointer: e.pointerId, moved: false, mids: null };
+    const was = el.dataset.group || null;
+    drag = { el, id: el.dataset.id, from: tabIndex(el), was, x0: e.clientX, pointer: e.pointerId, moved: false };
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
@@ -227,43 +315,54 @@
       drag.el.setAttribute("data-dragging", "");
       tabsEl.setPointerCapture(e.pointerId);
     }
-    // Swap with a neighbour once the pointer passes its middle. Tabs of a
-    // group all have the same width and a tab never leaves its group, so
-    // the middles (by DOM position) are measured once per scroll position,
-    // not after every move.
-    if (!drag.mids || drag.mids.scroll !== tabsEl.scrollLeft) drag.mids = middles();
-    const { at, lo, hi } = drag.mids;
     const focused = document.activeElement;
-    let i = [...tabsEl.children].indexOf(drag.el);
-    const from = i;
-    while (i > lo && e.clientX < at[i - 1]) i--;
-    while (i < hi && e.clientX > at[i + 1]) i++;
-    if (i !== from) {
-      const kids = tabsEl.children;
-      tabsEl.insertBefore(drag.el, i < from ? kids[i] : kids[i].nextSibling);
+    if (follow(e.clientX)) {
       // A moved element loses keyboard focus; give it back.
       if (focused && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
+      // The colour of the group it would land in.
+      const chip = chips.get(Number(dropGroup()));
+      if (chip) drag.el.dataset.color = chip.el.dataset.color;
+      else delete drag.el.dataset.color;
     }
     // Near an edge, scroll toward it.
     const r = tabsEl.getBoundingClientRect();
     if (e.clientX < r.left + 16) tabsEl.scrollLeft -= 8;
     else if (e.clientX > r.right - 16) tabsEl.scrollLeft += 8;
   });
-  // Middle of the tab at each strip position, in client coordinates, and
-  // the positions the dragged tab may take: those of its group.
-  function middles() {
-    const kids = [...tabsEl.children];
-    const pins = kids.filter(pinned).length;
-    const own = pinned(drag.el);
-    return {
-      scroll: tabsEl.scrollLeft,
-      at: kids.map((el) => {
-        const b = el.getBoundingClientRect();
-        return b.left + b.width / 2;
-      }),
-      lo: own ? 0 : pins,
-      hi: own ? pins - 1 : kids.length - 1,
+  // Swaps the dragged tab with a neighbour once the pointer passes its middle:
+  // the tab or chip shown at that side, measured each time, since chips and
+  // tabs differ in width. A collapsed group goes by its chip, its hidden tabs
+  // with it, and no tab crosses the pinned tabs' end. True if it moved.
+  function follow(x) {
+    const el = drag.el;
+    const middle = (of) => {
+      const b = of.getBoundingClientRect();
+      return b.left + b.width / 2;
     };
+    const stays = (of) => !of || pinned(of) !== pinned(el);
+    let moved = false;
+    for (let at = shownBefore(el); !stays(at) && x < middle(at); at = shownBefore(el)) {
+      tabsEl.insertBefore(el, at);
+      moved = true;
+    }
+    for (let at = shownAfter(el); !stays(at) && x > middle(at); at = shownAfter(el)) {
+      // After it and what it hides.
+      tabsEl.insertBefore(el, shownAfter(at));
+      moved = true;
+    }
+    return moved;
+  }
+  // The group the dragged tab is meant to be in where it stands: right after
+  // an open group's chip, between two of a group's tabs, or still beside its
+  // own group. Rust checks it against its order (Tabs::dropped_into).
+  function dropGroup() {
+    const before = shownBefore(drag.el);
+    if (!before) return null;
+    if (!isTab(before)) return before.getAttribute("aria-expanded") === "true" ? before.dataset.group : null;
+    const group = before.dataset.group;
+    const after = shownAfter(drag.el);
+    const within = after && isTab(after) && after.dataset.group === group;
+    return group && (group === drag.was || within) ? group : null;
   }
   // Ends the drag. `drop`: the user let go, so the new place goes to Rust;
   // otherwise it is cancelled. Either way the DOM keeps the dragged order
@@ -272,11 +371,15 @@
   // order comes back right away, so a dropped tab never snaps back first.
   function stopDrag(drop) {
     const d = drag;
+    if (!d.moved) {
+      drag = null;
+      return;
+    }
+    const to = tabIndex(d.el);
+    const group = dropGroup();
     drag = null;
-    if (!d.moved) return;
     d.el.removeAttribute("data-dragging");
-    const to = [...tabsEl.children].indexOf(d.el);
-    if (drop && to !== d.from && to >= 0) send(`move:${d.id}:${to}`);
+    if (drop && to >= 0 && (to !== d.from || group !== d.was)) send(`move:${d.id}:${to}` + (group ? ":" + group : ""));
     else ui.renderTabs();
     if (tabsEl.hasPointerCapture(d.pointer)) tabsEl.releasePointerCapture(d.pointer);
   }
@@ -309,6 +412,9 @@
   ui.renderTabs = function renderTabs() {
     const state = ui.state;
     const seen = new Set(state.tabs.map((t) => t.id));
+    const groups = new Map((state.groups || []).map((g) => [g.id, g]));
+    const counts = new Map();
+    for (const t of state.tabs) counts.set(t.group, (counts.get(t.group) || 0) + 1);
     // Closed tabs go first: a stale node left in place would make the ordering
     // below move every tab after it, and a moved element loses keyboard focus.
     for (const [id, n] of nodes) {
@@ -317,18 +423,45 @@
         nodes.delete(id);
       }
     }
+    for (const [id, c] of chips) {
+      if (!groups.has(id)) {
+        c.el.remove();
+        chips.delete(id);
+      }
+    }
+    const focused = tabsEl.contains(document.activeElement) ? document.activeElement : null;
     // The one tab stop: the active tab (or the first tab while none is active).
     const stop = seen.has(state.active) ? state.active : state.tabs[0]?.id;
     let prev = null;
+    // Keep DOM order equal to state order without touching nodes already in
+    // place. While a tab is being dragged the user's order stands.
+    const place = (el) => {
+      const want = prev ? prev.nextSibling : tabsEl.firstChild;
+      if (want !== el && (!drag || !drag.moved || !el.isConnected)) tabsEl.insertBefore(el, want);
+      prev = el;
+    };
+    let last;
     for (const t of state.tabs) {
+      const group = groups.get(t.group);
+      if (group && t.group !== last) place(drawChip(group, counts.get(t.group)));
+      last = t.group;
       const n = nodes.get(t.id) || tabNode(t.id);
       const text = label(t);
       if (n.title.textContent !== text) n.title.textContent = text;
       // The title is the accessible name; the buttons' own labels stay out of
       // it. The sound state is part of it: narrow tabs show no sound button.
-      // So is being pinned: a pinned tab shows its icon only.
-      const name = [text, pinNote(t), soundNote(t)].filter(Boolean).join(" ");
+      // So are being pinned (a pinned tab shows its icon only) and the group.
+      const groupNote = group ? xbT("strip.tab-in-group", { name: group.name || xbT("strip.group-unnamed") }) : "";
+      const name = [text, pinNote(t), groupNote, soundNote(t)].filter(Boolean).join(" ");
       n.el.toggleAttribute("data-pinned", !!t.pinned);
+      if (group) {
+        n.el.dataset.group = group.id;
+        n.el.dataset.color = group.color;
+      } else {
+        delete n.el.dataset.group;
+        delete n.el.dataset.color;
+      }
+      n.el.hidden = !!group && group.collapsed;
       // A page of Taser's own (settings) wears its gear, not a site icon.
       n.el.toggleAttribute("data-settings", t.kind === "settings");
       if (t.pinned) n.el.setAttribute("aria-roledescription", xbT("strip.tab-role-pinned"));
@@ -347,14 +480,14 @@
         n.audio.title = sound;
         n.audio.setAttribute("aria-label", sound);
       }
-      // Keep DOM order equal to state order without touching nodes already in
-      // place. While a tab is being dragged the user's order stands.
-      const want = prev ? prev.nextSibling : tabsEl.firstChild;
-      if (want !== n.el && (!drag || !drag.moved || !n.el.isConnected)) tabsEl.insertBefore(n.el, want);
-      prev = n.el;
+      place(n.el);
     }
-    // Tabs came, went or resized: measure the middles again.
-    if (drag) drag.mids = null;
+    // The keyboard stays where it was: a moved element loses it, and a tab
+    // that was just collapsed away hands it to its group's chip.
+    if (focused && focused.isConnected) {
+      const to = focused.hidden ? chips.get(Number(focused.dataset.group))?.el : focused;
+      if (to && to !== document.activeElement) to.focus({ preventScroll: true });
+    }
     fit();
     // Bring the active tab into view when it changes or tabs come and go.
     if (state.active !== shown.active || state.tabs.length !== shown.count) {
