@@ -711,6 +711,8 @@ mod tests {
             ("src/site_info.rs", "if ok { SAID_CLEARED } else { SAID_CLEAR_FAILED }"),
             // The name of each permission row.
             ("src/site_info.rs", "k.name"),
+            // The same names in the settings tab's list of sites.
+            ("src/site_list.rs", "p.name"),
             // `every_text_has_its_key` itself, over all of the above.
             ("src/site_info.rs", "key"),
             ("src/selftest.rs", "crate::site_info::SAID_SAVED"),

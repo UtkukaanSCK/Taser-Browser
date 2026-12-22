@@ -16,6 +16,7 @@
 //! An update is the same install over the old one: settings and the
 //! profile stay, the answers start from what settings.json says.
 
+use crate::autostart;
 use crate::choices::{self, Choices, Merge};
 use crate::i18n;
 use crate::paths::Paths;
@@ -342,6 +343,10 @@ pub fn uninstall(paths: &Paths, delete_data: bool) -> Removal {
     #[cfg(not(feature = "selftest"))]
     system::notify_associations_changed();
     let exe = paths.exe();
+    // "Open Taser when Windows starts", if the user turned it on.
+    if let Err(e) = autostart::remove(&autostart::Keys::under(REG_BASE), &exe) {
+        left.push(i18n::tf("removal.left-registry", &[("reason", &e.to_string())]));
+    }
     let exe_gone = match remove_file(&exe) {
         Ok(()) => true,
         Err(e) => {

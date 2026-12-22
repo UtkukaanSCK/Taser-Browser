@@ -296,9 +296,20 @@ only). It names the site and its connection and lists its permissions: Location,
 other kind only once the site has one set. Each has "Ask" (for autoplay "Default"), "Allow" or "Block". A choice is kept in the profile at
 once; some take effect when the page is loaded again. "Delete this site's data" asks first, then deletes that one site's cookies and storage (local and
 session storage, IndexedDB, cache storage, service workers), leaving every
-other site and the extensions' storage as they were. Tracker blocking stays
+other site and the extensions' storage as they were. It covers that one
+address: you may stay signed in where the site keeps its sign-in on another
+address, and cookies set for the whole domain may remain. Tracker blocking stays
 one profile-wide level (WebView2 has no per-site switch for it); uBlock Origin
 Lite has its own per-site switch in its popup.
+
+The settings tab's "Site permissions" section lists the same saved
+permissions for every site at once, resets one site's and deletes one site's
+data (see [features.md](features.md#menu-downloads-and-settings)). The
+addresses come from the profile: they are checked to be web origins, bounded
+in number and length and drawn as text, and a command naming a site is obeyed
+only if that list has it. The settings page's channel can name no permission
+kind or state, so it cannot grant anything. It does reset refusals too: a
+site that was blocked may then ask again.
 
 A page opens a window only when a click or key press of the user asked for it,
 and only at a web address; otherwise `window.open` returns `null`. The window is a tab like any other: the same

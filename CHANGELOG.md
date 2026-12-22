@@ -19,6 +19,12 @@ version's section into its GitHub release.
 - A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
   page is saved as a PNG in your download folder, never over a file that is
   there, and Taser says where it went.
+- "Open Taser when Windows starts", a switch under "Startup" in the
+  settings, off until you turn it on. It says when Windows has turned the
+  entry off, and uninstalling removes it.
+- "Site permissions" in the settings: the sites that have a saved permission,
+  with what each may, and buttons to reset one site's permissions or delete
+  the cookies and data of its address.
 - The address bar completes what you type, as Chrome's does: with `yo` typed
   and youtube.com in your history, the box shows `youtube.com` with
   `utube.com` selected; Enter opens it, typing on replaces the selection. It
