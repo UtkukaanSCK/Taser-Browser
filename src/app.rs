@@ -11,6 +11,7 @@ use crate::tabs::{Placement, TabId, TabIds};
 use crate::ui;
 use crate::url::{self, Resolved};
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
+use std::time::Instant;
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::window::{ResizeDirection, Theme, Window};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
@@ -178,6 +179,10 @@ pub enum PageEvent {
     /// The new tab page's script has run in the tab (`newtab::fill`). From
     /// that script's own completion callback, not from the page.
     BlankWritten,
+    /// The page asked for a permission (`native::attach_permission_watch`).
+    PermissionAsked,
+    /// WebView2 did not suspend the tab (`sleep`).
+    SleepRefused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -187,6 +192,9 @@ pub enum Failure {
     RendererExited,
     RendererUnresponsive,
 }
+
+/// How often Ctrl is looked at while Ctrl+Tab walks the order of use.
+const CTRL_POLL: std::time::Duration = std::time::Duration::from_millis(30);
 
 /// The UI is reloaded after a renderer failure, but not after this many
 /// failures within `UI_FAILURE_WINDOW`.
@@ -226,6 +234,15 @@ pub struct App {
     /// (None = ask Windows), so checks do not depend on who uses the desktop.
     #[cfg(feature = "selftest")]
     pub foreground: Option<bool>,
+    /// Self-test only: the unused time after which a tab sleeps, in place of
+    /// the setting's minutes (see `sleep`).
+    #[cfg(feature = "selftest")]
+    pub sleep_after_override: Option<std::time::Duration>,
+    /// Self-test only: what `ctrl_held` answers instead of asking Windows.
+    #[cfg(feature = "selftest")]
+    pub ctrl: Option<bool>,
+    /// When the next tab is to sleep (`sleep::tick`).
+    pub sleep_due: Option<Instant>,
     /// Set when the app must quit with an error dialog (after the loop ends).
     pub fatal: Option<&'static str>,
     /// session.json / window.json (see `session`).
@@ -356,6 +373,11 @@ impl App {
             context,
             handovers: crate::instance::Repeats::default(),
             new_windows: Vec::new(),
+            #[cfg(feature = "selftest")]
+            sleep_after_override: None,
+            #[cfg(feature = "selftest")]
+            ctrl: None,
+            sleep_due: None,
             persist: Default::default(),
             history: Default::default(),
             bookmarks: Default::default(),
@@ -880,6 +902,10 @@ impl App {
                 native::attach_content_events(view, id, &self.proxy)?;
                 native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
                 native::attach_downloads(view, u64::from(id), &self.proxy)?;
+                // Without it a page's open question does not keep it awake.
+                if let Err(e) = native::attach_permission_watch(view, id, &self.proxy) {
+                    log!("tab {id}: permission requests are not seen: {e}");
+                }
                 // A private tab that could not have autofill and password saving
                 // switched off is not made (it would offer to keep what it is
                 // shown); a normal tab still works, and the failure is logged.
@@ -1080,6 +1106,7 @@ impl App {
         if let Some(v) = want.and_then(|id| self.view(id)) {
             let _ = v.set_bounds(rect);
             native::raise(v);
+            native::resume(v);
             let _ = v.set_visible(true);
         }
         // The fullscreen notice stays above whichever page is shown.
@@ -1178,10 +1205,13 @@ impl App {
             }
         }
         self.wins.select(keep);
+        self.end_walks();
         crate::session::save_if_due(self);
         self.history.flush_if_due(std::time::Instant::now());
         self.icons.flush_if_due(std::time::Instant::now());
         crate::downloads::tick(self);
+        // After the windows: the views that were left behind are hidden now.
+        crate::sleep::tick(self, std::time::Instant::now());
         // However the load got merged (`HistoryLoaded`, or a flush that
         // polled first), a list or suggestions shown meanwhile lacked the file.
         let history_merged = self.history.take_merged();
@@ -1506,12 +1536,9 @@ impl App {
                 self.focus_address();
             }
             Shortcut::Reload => self.reload_active(),
-            Shortcut::NextTab | Shortcut::PrevTab => {
-                let step = if sc == Shortcut::NextTab { 1 } else { -1 };
-                if let Some(id) = self.win().tabs.cycle(step) {
-                    self.activate(id);
-                }
-            }
+            Shortcut::NextTab => self.cycle_tab(1),
+            Shortcut::PrevTab => self.cycle_tab(-1),
+            Shortcut::CtrlTab { reverse } => self.ctrl_tab(reverse),
             Shortcut::Back => self.with_active(|v| v.go_back()),
             Shortcut::Forward => self.with_active(|v| v.go_forward()),
             Shortcut::Tab(key) => strip::on_key(self, key),
@@ -1521,6 +1548,54 @@ impl App {
             Shortcut::Menu => crate::menu::toggle(self),
             Shortcut::Downloads => crate::downloads::toggle(self),
         }
+    }
+
+    /// Activates the tab `step` places along the strip.
+    fn cycle_tab(&mut self, step: isize) {
+        if let Some(id) = self.win().tabs.cycle(step) {
+            self.activate(id);
+        }
+    }
+
+    /// Ctrl+Tab: the tab used before this one, further back with each press,
+    /// when the setting says so (`Tabs::walk`), else along the strip.
+    fn ctrl_tab(&mut self, reverse: bool) {
+        if !self.settings.value.ctrl_tab_recent {
+            self.cycle_tab(if reverse { -1 } else { 1 });
+        } else if self.win_mut().tabs.walk(reverse).is_some() {
+            self.sync_visibility();
+            self.win_mut().focus_pending = true;
+            self.win_mut().dirty = true;
+        }
+    }
+
+    fn walking(&self) -> bool {
+        self.wins.iter().any(|(_, w)| w.tabs.walking())
+    }
+
+    fn ctrl_held(&self) -> bool {
+        #[cfg(feature = "selftest")]
+        if let Some(held) = self.ctrl {
+            return held;
+        }
+        native::ctrl_down()
+    }
+
+    /// Ends the Ctrl+Tab walks once Ctrl is up. No event is waited for: a
+    /// key-up goes to whatever has the keyboard by then, which may be another
+    /// app or a page just made. `walk_due` has the loop look instead.
+    fn end_walks(&mut self) {
+        if !self.walking() || self.ctrl_held() {
+            return;
+        }
+        for (_, w) in self.wins.iter_mut() {
+            w.tabs.commit_walk();
+        }
+    }
+
+    /// While Ctrl+Tab is walking: when to look at Ctrl again.
+    pub fn walk_due(&self, now: Instant) -> Option<Instant> {
+        self.walking().then(|| now + CTRL_POLL)
     }
 
     fn on_page(&mut self, id: TabId, ev: PageEvent) {
@@ -1600,6 +1675,18 @@ impl App {
                 }
                 return self.history.record(&url, &title, user);
             }
+            PageEvent::PermissionAsked => {
+                if let Some(tab) = self.win_mut().tabs.get_mut(id) {
+                    tab.asked_permission = true;
+                }
+                return;
+            }
+            PageEvent::SleepRefused => {
+                if let Some(tab) = self.win_mut().tabs.get_mut(id) {
+                    crate::sleep::refused(tab, Instant::now());
+                }
+                return;
+            }
             // (Not the Extensions page: it is about the browser, not this
             // page, and its own removal loads pages, see `ext_ui::close_pages`.)
             PageEvent::Loading(true)
@@ -1643,7 +1730,9 @@ impl App {
             | PageEvent::Fullscreen(_)
             | PageEvent::Navigating { .. }
             | PageEvent::Rewrite { .. }
-            | PageEvent::Visited { .. } => {}
+            | PageEvent::Visited { .. }
+            | PageEvent::PermissionAsked
+            | PageEvent::SleepRefused => {}
             PageEvent::Audio { playing, muted } => {
                 tab.audible = playing;
                 tab.muted = muted;

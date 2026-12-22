@@ -3,6 +3,7 @@
 use crate::history::{self, Candidate, SuggestSource};
 use crate::settings::Section;
 use crate::url::display_url;
+use std::time::{Duration, Instant};
 
 /// Most open tabs the address bar offers to switch to.
 pub const MAX_TAB_SUGGESTIONS: usize = 3;
@@ -46,6 +47,39 @@ enum TabKind {
     Settings(Section),
 }
 
+/// Whether a tab's page runs, or is suspended (`sleep`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Rest {
+    /// In use, or not looked at yet.
+    #[default]
+    Awake,
+    /// Not in use since then.
+    Unused(Instant),
+    /// Suspension asked for, and not refused.
+    Asleep,
+}
+
+impl Rest {
+    /// The state at `now` of a tab that sleeps once unused for `after`
+    /// (None: tabs do not sleep). A tab in use starts its time over.
+    pub fn advance(self, after: Option<Duration>, in_use: bool, now: Instant) -> Rest {
+        let Some(after) = after.filter(|_| !in_use) else { return Rest::Awake };
+        match self {
+            Rest::Awake => Rest::Unused(now),
+            Rest::Unused(since) if now.saturating_duration_since(since) >= after => Rest::Asleep,
+            other => other,
+        }
+    }
+
+    /// When `advance` next has something to do with no other change.
+    pub fn due(self, after: Option<Duration>) -> Option<Instant> {
+        match self {
+            Rest::Unused(since) => since.checked_add(after?),
+            Rest::Awake | Rest::Asleep => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
     pub id: TabId,
@@ -86,6 +120,11 @@ pub struct Tab {
     /// first (see `set_pinned`).
     pinned: bool,
     kind: TabKind,
+    /// Whether the page sleeps (`sleep`).
+    pub rest: Rest,
+    /// The page has asked for a permission since it was loaded. Nothing says
+    /// when such a question is answered, so the tab does not sleep.
+    pub asked_permission: bool,
 }
 
 impl Tab {
@@ -112,6 +151,11 @@ impl Tab {
 pub struct Tabs {
     tabs: Vec<Tab>,
     active: Option<TabId>,
+    /// Every tab, the most recently used first: what Ctrl+Tab walks when it
+    /// goes by use (`walk`). The first is the active tab, except during a walk.
+    recent: Vec<TabId>,
+    /// Where in `recent` the walk under way is; None when there is none.
+    walk: Option<usize>,
 }
 
 /// Where a new tab goes in the strip.
@@ -139,7 +183,7 @@ pub fn window_title(tab: Option<&Tab>, private: bool) -> String {
 
 impl Tabs {
     pub fn new() -> Self {
-        Self { tabs: Vec::new(), active: None }
+        Self::default()
     }
 
     pub fn len(&self) -> usize {
@@ -152,6 +196,11 @@ impl Tabs {
 
     pub fn active(&self) -> Option<TabId> {
         self.active
+    }
+
+    /// Every tab, in strip order.
+    pub fn iter(&self) -> impl Iterator<Item = &Tab> {
+        self.tabs.iter()
     }
 
     pub fn get(&self, id: TabId) -> Option<&Tab> {
@@ -240,6 +289,8 @@ impl Tabs {
             blank_tint: false,
             pinned: false,
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
+            rest: Rest::Awake,
+            asked_permission: false,
         };
         let at = match placement {
             Placement::End => self.tabs.len(),
@@ -257,8 +308,11 @@ impl Tabs {
         // pinned tab's popups, a tab reopened where a pinned one now is).
         let at = at.max(self.pinned_count());
         self.tabs.insert(at, tab);
+        // A tab not yet shown was used longest ago.
+        self.recent.push(id);
         if self.active.is_none() {
             self.active = Some(id);
+            self.used(id);
         }
         id
     }
@@ -284,23 +338,56 @@ impl Tabs {
 
     /// Makes `id` the active tab. Returns false if no such tab.
     pub fn activate(&mut self, id: TabId) -> bool {
-        if self.index_of(id).is_some() {
-            self.active = Some(id);
-            true
-        } else {
-            false
+        if self.index_of(id).is_none() {
+            return false;
+        }
+        self.commit_walk();
+        self.active = Some(id);
+        self.used(id);
+        true
+    }
+
+    /// `id` is the tab used last.
+    fn used(&mut self, id: TabId) {
+        self.recent.retain(|t| *t != id);
+        self.recent.insert(0, id);
+    }
+
+    /// One Ctrl+Tab by order of use: the next tab used less recently
+    /// (`reverse`: more recently), around the ends, made active. The order
+    /// stays as it is until `commit_walk`, so repeated presses go further.
+    /// None, and nothing changes, with fewer than two tabs.
+    pub fn walk(&mut self, reverse: bool) -> Option<TabId> {
+        let n = self.recent.len();
+        if n < 2 {
+            return None;
+        }
+        let from = self.walk.unwrap_or(0);
+        let to = if reverse { (from + n - 1) % n } else { (from + 1) % n };
+        let id = *self.recent.get(to)?;
+        self.walk = Some(to);
+        self.active = Some(id);
+        Some(id)
+    }
+
+    /// A walk is under way (Ctrl is still held).
+    pub fn walking(&self) -> bool {
+        self.walk.is_some()
+    }
+
+    /// Ends the walk: the tab it is at is the one used last.
+    pub fn commit_walk(&mut self) {
+        if self.walk.take().is_some()
+            && let Some(id) = self.active
+        {
+            self.used(id);
         }
     }
 
     /// Removes a tab. If it was active, the tab to its right (or else left)
     /// becomes active. Returns false if no such tab.
     pub fn close(&mut self, id: TabId) -> bool {
-        let Some(i) = self.index_of(id) else { return false };
-        self.tabs.remove(i);
-        if self.active == Some(id) {
-            self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
-        }
-        true
+        self.take(id).is_some()
     }
 
     /// Takes tab `id` out of the list, whole (title, zoom, pinned state, opener),
@@ -308,9 +395,14 @@ impl Tabs {
     /// else left) becomes active if it was.
     pub fn take(&mut self, id: TabId) -> Option<Tab> {
         let i = self.index_of(id)?;
+        self.commit_walk();
         let tab = self.tabs.remove(i);
+        self.recent.retain(|t| *t != id);
         if self.active == Some(id) {
             self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
+            if let Some(next) = self.active {
+                self.used(next);
+            }
         }
         Some(tab)
     }
@@ -328,7 +420,9 @@ impl Tabs {
         tab.icon_dirty = true;
         tab.opener = None;
         let at = if tab.pinned { self.pinned_count() } else { self.tabs.len() };
+        self.commit_walk();
         self.active = Some(tab.id);
+        self.used(tab.id);
         self.tabs.insert(at, tab);
         true
     }
@@ -1054,5 +1148,100 @@ mod tests {
         assert!(tab.is_web() && tab.url == "https://a.example/" && tab.title.is_empty());
         assert_eq!(t.settings_tab(), None);
         assert!(!t.to_json().contains("settings"));
+    }
+
+    #[test]
+    fn a_tab_sleeps_only_after_it_is_unused_for_the_whole_time() {
+        let after = Some(Duration::from_secs(60));
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let unused = Rest::Awake.advance(after, false, start);
+        assert_eq!(unused, Rest::Unused(start));
+        assert_eq!(unused.due(after), Some(at(60)));
+        assert_eq!(unused.advance(after, false, at(59)), unused, "the time does not start over");
+        assert_eq!(unused.advance(after, false, at(60)), Rest::Asleep);
+        assert_eq!(Rest::Asleep.advance(after, false, at(61)), Rest::Asleep);
+        assert_eq!((Rest::Asleep.due(after), Rest::Awake.due(after)), (None, None));
+        for rest in [Rest::Awake, unused, Rest::Asleep] {
+            assert_eq!(rest.advance(after, true, at(600)), Rest::Awake, "a tab in use: {rest:?}");
+            assert_eq!(rest.advance(None, false, at(600)), Rest::Awake, "sleeping off: {rest:?}");
+        }
+        assert_eq!(unused.due(None), None);
+    }
+
+    /// The order Ctrl+Tab goes by, the tab used last first.
+    fn recent(t: &Tabs) -> Vec<TabId> {
+        assert_eq!(t.recent.len(), t.len(), "every tab, once");
+        assert!(t.ids().all(|id| t.recent.contains(&id)), "every tab, once");
+        if !t.walking() {
+            assert_eq!(t.recent.first().copied(), t.active(), "the active tab was used last");
+        }
+        t.recent.clone()
+    }
+
+    #[test]
+    fn the_order_of_use_follows_every_change_of_tabs() {
+        let mut t = Tabs::new();
+        let a = t.add("a", Placement::End);
+        let b = t.add("b", Placement::End);
+        let c = t.add("c", Placement::End);
+        assert_eq!(recent(&t), [a, b, c], "never shown: in the order they came");
+        t.activate(c);
+        t.activate(b);
+        assert_eq!(recent(&t), [b, c, a]);
+        // Closing the active tab goes to its neighbour, as before.
+        t.close(b);
+        assert_eq!(t.active(), Some(c));
+        assert_eq!(recent(&t), [c, a]);
+        let d = t.add("d", Placement::At(0));
+        assert_eq!(recent(&t), [c, a, d]);
+        t.close(a);
+        assert_eq!(recent(&t), [c, d]);
+        let mut other = Tabs::new();
+        let e = other.add("e", Placement::End);
+        let moved = t.take(c).unwrap();
+        assert_eq!(recent(&t), [d]);
+        other.adopt(moved);
+        assert_eq!(recent(&other), [c, e]);
+    }
+
+    #[test]
+    fn a_walk_goes_further_back_and_is_committed_once() {
+        let mut t = Tabs::new();
+        assert_eq!(t.walk(false), None);
+        let a = t.add("a", Placement::End);
+        assert_eq!(t.walk(false), None, "one tab");
+        let b = t.add("b", Placement::End);
+        let c = t.add("c", Placement::End);
+        t.activate(b);
+        t.activate(c);
+        assert_eq!(recent(&t), [c, b, a]);
+        // Held: back, further back, around.
+        assert_eq!(t.walk(false), Some(b));
+        assert_eq!(t.walk(false), Some(a));
+        assert_eq!(t.walk(false), Some(c));
+        assert_eq!(t.walk(true), Some(a), "Shift goes the other way");
+        assert_eq!(recent(&t), [c, b, a], "the order stands while Ctrl is held");
+        assert_eq!(t.active(), Some(a));
+        t.commit_walk();
+        assert!(!t.walking());
+        assert_eq!(recent(&t), [a, c, b]);
+        // One press and release goes back and forth.
+        assert_eq!(t.walk(false), Some(c));
+        t.commit_walk();
+        assert_eq!(t.walk(false), Some(a));
+        t.commit_walk();
+        assert_eq!(recent(&t), [a, c, b]);
+        // Shift first: the tab used longest ago.
+        assert_eq!(t.walk(true), Some(b));
+        // Anything else that changes tabs ends the walk where it is.
+        let d = t.add("d", Placement::End);
+        assert!(t.walking(), "a tab opened behind does not");
+        t.activate(d);
+        assert_eq!(recent(&t), [d, b, a, c]);
+        t.walk(false);
+        t.close(a);
+        assert!(!t.walking());
+        assert_eq!(recent(&t), [b, d, c]);
     }
 }

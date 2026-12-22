@@ -950,6 +950,7 @@ fn reload_store_tab(app: &App, tab: Option<TabId>, id: &str) {
     let Some(tab) = tab else { return };
     let on_page = app.win().tabs.get(tab).is_some_and(|t| cws::detail_id(&t.url).as_deref() == Some(id));
     if on_page && let Some(v) = app.view(tab) {
+        crate::native::resume(v);
         let _ = v.reload();
     }
 }

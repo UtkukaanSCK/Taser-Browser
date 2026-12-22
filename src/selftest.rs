@@ -31,7 +31,7 @@ use crate::overlay::Mode;
 use crate::page_tools::PageKey;
 use crate::policy::{Event, LaunchCmd, Refused};
 use crate::site_info::SiteCmd;
-use crate::tabs::TabId;
+use crate::tabs::{Rest, TabId};
 use crate::win::{Origin, WinId};
 use std::io::Write;
 use std::path::PathBuf;
@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1104;
+const EXPECTED_CHECKS: u32 = 1118;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 549;
+const FINAL_STEP: u32 = 565;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -94,7 +94,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 26 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
-    Suite { name: "settings-tab", first: 536, last: 549, needs_overlay: true, checks: 22 },
+    Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
+    Suite { name: "tab-sleep", first: 549, last: 565, needs_overlay: false, checks: 16 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -877,7 +878,23 @@ const DELAYS: &[u64] = &[
     300, // 546 open the settings tab again
     300, // 547 close every web tab, so no web page is open; clear browsing data from the settings tab (gate: the page drawn)
     500, // 548 check the data was cleared through a hidden page, and answered; make two tabs again (gate: the answer came)
-    900, // 549 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 549 own start: one tab; load the page that will sleep (gate: one tab loaded)
+    300, // 550 open a second tab (gate: the first page loaded)
+    300, // 551 its page asks for the location (gate: the second page loaded)
+    300, // 552 open the settings tab (gate: the request was seen)
+    300, // 553 choose 5 minutes and recent switching in the page (gate: the page drawn)
+    500, // 554 check both reached the app; open a tab that stays loading, then the tab in use (gate: the settings)
+    300, // 555 shorten the time a tab has to be unused (gate: the tab in use loaded)
+    600, // 556 check the unused tab is suspended and the others are not; navigate it (gate: it is suspended)
+    300, // 557 check the sleeping tab loaded the address; mark its page, let it sleep again (gate: loaded)
+    300, // 558 activate it (gate: suspended)
+    300, // 559 check it woke with its state and runs script; leave it (gate: awake)
+    300, // 560 clear browsing data with only the sleeping tab to go through (gate: suspended again)
+    500, // 561 check it was answered; turn sleeping off in the settings (gate: the answer came)
+    300, // 562 check it woke; three tabs; Ctrl+Tab with Ctrl held, then released (gate: awake)
+    300, // 563 check the release ended the walk; one more Ctrl+Tab (gate: no walk)
+    300, // 564 check the order; Ctrl+PageDown keeps the strip's; setting off, so does Ctrl+Tab (gate: no walk)
+    900, // 565 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3520,6 +3537,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
                 .or_else(|| settings_tab_gate(n))
+                .or_else(|| tab_sleep_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11536,6 +11554,7 @@ fn run(app: &mut App, n: u32) {
         516 | 517 => tab_hit_step(app, n),
         518..=535 => address_bar_step(app, n),
         536..=548 => settings_tab_step(app, n),
+        549..=564 => tab_sleep_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -16263,7 +16282,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "7"
+                        && field(&r, "items") == "8"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -16481,6 +16500,232 @@ fn settings_tab_step(app: &mut App, n: u32) {
     }
 }
 
+/// The page that sleeps, before and after it is navigated while asleep.
+const SLEEPER_URL: &str = "https://example.com/?sleep=a&icon=none";
+const SLEEPER_MOVED_URL: &str = "https://example.com/?sleep=moved&icon=none";
+/// The page that asks for the location.
+const ASKER_URL: &str = "https://example.org/?sleep=ask&icon=none";
+/// Longer than the steps between its opening and the check take.
+const SLOW_URL: &str = "https://example.net/delay/10";
+const IN_USE_URL: &str = "https://example.net/?sleep=active&icon=none";
+/// Stands in for the minutes of the setting, which a run cannot wait.
+const SHORT_SLEEP: Duration = Duration::from_millis(500);
+
+/// Whether the page of the tab remembered as `key` is suspended, by WebView2.
+fn suspended(app: &App, key: &'static str) -> bool {
+    app.view(recall(key) as TabId).is_some_and(crate::native::is_suspended)
+}
+
+/// The tab remembered as `key` is awake, by the app's state and by WebView2's.
+fn awake(app: &App, key: &'static str) -> bool {
+    let tab = app.win().tabs.get(recall(key) as TabId);
+    tab.is_some_and(|t| t.rest == Rest::Awake) && !suspended(app, key)
+}
+
+fn tab_sleep_gate(n: u32) -> Option<Gate> {
+    use crate::settings::Sleep;
+    Some(match n {
+        549 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        550 => Gate::app(|app| loaded(app, SLEEPER_URL)),
+        551 => Gate::app(|app| loaded(app, ASKER_URL)),
+        // WebView2 reported the request (step 551).
+        552 => Gate::app(|app| app.win().tabs.get(recall("ts-ask") as TabId).is_some_and(|t| t.asked_permission)),
+        553 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        554 => Gate::app(|app| app.settings.value.sleep_tabs == Sleep::Minutes5 && app.settings.value.ctrl_tab_recent),
+        555 => Gate::app(|app| loaded(app, IN_USE_URL)),
+        556 | 558 | 560 => Gate::app(|app| suspended(app, "ts-a")),
+        557 => Gate::app(|app| tab_loaded(app, recall("ts-a") as TabId, SLEEPER_MOVED_URL)),
+        559 | 562 => Gate::app(|app| awake(app, "ts-a") && answered()),
+        // "Clear browsing data" (step 560) came back.
+        561 => Gate::app(|app| app.win().overlay.cleared.is_some()),
+        // Ctrl is up (steps 562 and 563): the loop ended the walk.
+        563 | 564 => Gate::app(|app| !app.win().tabs.walking()),
+        _ => return None,
+    })
+}
+
+fn tab_sleep_step(app: &mut App, n: u32) {
+    use crate::settings::{SettingsCmd, Sleep};
+    app.wins.select(WinId::FIRST);
+    let tab = |key| recall(key) as TabId;
+    let active = |app: &App| app.win().tabs.active();
+    let open = |app: &mut App, url: &str, activate: bool| app.open_tab(url, crate::tabs::Placement::End, activate).ok();
+    match n {
+        549 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SLEEPER_URL.into())));
+        }
+        550 => {
+            remember("ts-a", active(app).map_or(-1, i64::from));
+            remember("ts-ask", open(app, ASKER_URL, true).map_or(-1, i64::from));
+        }
+        551 => page_js(app, "navigator.geolocation.getCurrentPosition(() => {}, () => {});"),
+        552 => {
+            crate::settings::open(app, None);
+            remember("ts-settings", active(app).map_or(-1, i64::from));
+        }
+        553 => {
+            settings_click(app, "input[name=s-sleep][value=\"5m\"]");
+            settings_click(app, "#s-recent");
+        }
+        554 => {
+            check(
+                "settings-page-sets-the-sleeping-time-and-recent-switching",
+                app.settings.value.sleep_tabs == Sleep::Minutes5 && app.settings.value.ctrl_tab_recent,
+                format!("{:?}; recent {}", app.settings.value.sleep_tabs, app.settings.value.ctrl_tab_recent),
+            );
+            remember("ts-slow", open(app, SLOW_URL, false).map_or(-1, i64::from));
+            remember("ts-used", open(app, IN_USE_URL, true).map_or(-1, i64::from));
+        }
+        555 => app.sleep_after_override = Some(SHORT_SLEEP),
+        556 => {
+            let rest = |app: &App, key| app.win().tabs.get(tab(key)).map(|t| t.rest);
+            check(
+                "an-unused-tab-is-suspended",
+                rest(app, "ts-a") == Some(Rest::Asleep) && suspended(app, "ts-a"),
+                format!("{:?}", rest(app, "ts-a")),
+            );
+            let slow = app.win().tabs.get(tab("ts-slow")).is_some_and(|t| t.loading);
+            check(
+                "tabs-in-use-are-not-suspended",
+                slow && awake(app, "ts-slow")
+                    && active(app) == Some(tab("ts-used"))
+                    && awake(app, "ts-used")
+                    && awake(app, "ts-settings"),
+                format!(
+                    "loading {slow}; {:?} {:?} {:?}",
+                    rest(app, "ts-slow"),
+                    rest(app, "ts-used"),
+                    rest(app, "ts-settings")
+                ),
+            );
+            check(
+                "a-tab-that-asked-for-a-permission-stays-awake",
+                awake(app, "ts-ask"),
+                format!("{:?}; suspended {}", rest(app, "ts-ask"), suspended(app, "ts-ask")),
+            );
+            // Not again until the next step has marked the page.
+            app.sleep_after_override = None;
+            if let Some(v) = app.view(tab("ts-a")) {
+                let _ = v.load_url(SLEEPER_MOVED_URL);
+            }
+        }
+        557 => {
+            let url = app.win().tabs.get(tab("ts-a")).map(|t| t.url.clone()).unwrap_or_default();
+            check("a-sleeping-tab-can-be-navigated", url == SLEEPER_MOVED_URL, &url);
+            if let Some(v) = app.view(tab("ts-a")) {
+                let _ = v.evaluate_script("window.__kept = 'yes';");
+            }
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        558 => app.activate(tab("ts-a")),
+        559 => {
+            let woken = awake(app, "ts-a");
+            eval(
+                app.view(tab("ts-a")),
+                "a-woken-tab-keeps-its-state-and-runs-script",
+                "String(window.__kept)",
+                move |r| {
+                    check(
+                        "a-woken-tab-keeps-its-state-and-runs-script",
+                        woken && r == "yes",
+                        format!("awake {woken}; {r}"),
+                    );
+                },
+            );
+            app.activate(tab("ts-used"));
+        }
+        560 => {
+            // The settings tab is in front, so a profile-wide call goes
+            // through the web page that is left, which sleeps.
+            app.activate(tab("ts-settings"));
+            let through_sleeper = app.content_view().is_some_and(crate::native::is_suspended);
+            remember("ts-through", i64::from(through_sleeper));
+            app.win_mut().overlay.cleared = None;
+            app.handle(UserEvent::SettingsPage(tab("ts-settings"), SettingsCmd::ClearData));
+        }
+        561 => {
+            check(
+                "profile-calls-work-through-a-sleeping-tab",
+                recall("ts-through") == 1 && app.win().overlay.cleared == Some(true),
+                format!("asleep {}; {:?}", recall("ts-through"), app.win().overlay.cleared),
+            );
+            app.handle(UserEvent::SettingsPage(tab("ts-settings"), SettingsCmd::SleepTabs(Sleep::Off)));
+        }
+        562 => {
+            check(
+                "turning-sleeping-off-wakes-the-tabs",
+                awake(app, "ts-a") && app.sleep_due.is_none(),
+                format!("due {:?}", app.sleep_due),
+            );
+            app.sleep_after_override = None;
+            let settings = tab("ts-settings");
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::SleepTabs(Sleep::default())));
+            app.close_tab(tab("ts-ask"), false);
+            app.close_tab(tab("ts-slow"), false);
+            // Used last to first: the tab in use, the settings, the first.
+            let (a, used) = (tab("ts-a"), tab("ts-used"));
+            for id in [a, settings, used] {
+                app.activate(id);
+            }
+            app.ctrl = Some(true);
+            press(app, vk::TAB, CTRL);
+            let first = active(app);
+            press(app, vk::TAB, CTRL);
+            let second = active(app);
+            check(
+                "ctrl-tab-walks-back-through-the-tabs-used",
+                first == Some(settings) && second == Some(a),
+                format!("{first:?} {second:?} want {settings} {a}"),
+            );
+            press(app, vk::TAB, CTRL_SHIFT);
+            let back = active(app);
+            check("ctrl-shift-tab-walks-the-other-way", back == Some(settings), format!("{back:?}"));
+            press(app, vk::TAB, CTRL);
+            app.ctrl = Some(false);
+        }
+        563 => {
+            check(
+                "releasing-ctrl-ends-the-walk",
+                !app.win().tabs.walking() && active(app) == Some(tab("ts-a")),
+                format!("{:?}", active(app)),
+            );
+            app.ctrl = Some(true);
+            press(app, vk::TAB, CTRL);
+            let previous = active(app);
+            check(
+                "the-tab-reached-becomes-the-newest",
+                previous == Some(tab("ts-used")),
+                format!("{previous:?} want {}", tab("ts-used")),
+            );
+            app.ctrl = Some(false);
+        }
+        564 => {
+            let (a, settings, used) = (tab("ts-a"), tab("ts-settings"), tab("ts-used"));
+            app.activate(a);
+            press(app, vk::NEXT, CTRL);
+            let next = active(app);
+            check("ctrl-page-down-keeps-the-strip-order", next == Some(settings), format!("{next:?}"));
+            app.ctrl = None;
+            app.handle(UserEvent::SettingsPage(settings, SettingsCmd::CtrlTabRecent(false)));
+            // Along the strip this is the tab in use; the tab used last before
+            // the settings is the first.
+            press(app, vk::TAB, CTRL);
+            let after = active(app);
+            check(
+                "ctrl-tab-follows-the-strip-when-the-setting-is-off",
+                after == Some(used),
+                format!("{after:?} want {used}, not {a}"),
+            );
+            // Two tabs for the finale, which closes them.
+            close_settings(app);
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -16597,8 +16842,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("settings-tab,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(536..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("tab-sleep,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(549..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
