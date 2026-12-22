@@ -2116,8 +2116,10 @@ fn page_gate(n: u32) -> Option<Gate> {
         5 => Gate::app(|app| loaded(app, "https://example.com") && active_tab(app).is_some_and(|t| t.can_forward)),
         6 => Gate::app(|app| loaded(app, "https://example.org")),
         8 => Gate::app(|app| active_url(app) == "https://example.org/pushed#frag"),
-        // The page of step 8 has loaded, and its own script has run.
-        9 => Gate::app(|app| active_title(app) == "Hostile" && idle(app)),
+        // The page of step 8 has loaded, and its own script has run to its
+        // end, the late popup included: step 9's script would lend that one
+        // a gesture if it came after it.
+        9 => Gate::app(|app| active_title(app) == "Hostile, done" && idle(app)),
         // The page of step 9 is written: its link is there to click.
         10 => Gate::script(in_page(|| "String(!!document.getElementById('l'))".to_string(), |r| r == "true")),
         // The click (step 10) opened a tab.
@@ -3881,7 +3883,10 @@ fn run(app: &mut App, n: u32) {
                      try { window.chrome.webview.postMessage('quit'); } catch (e) {}\
                      try { window.ipc.postMessage('new'); } catch (e) {}\
                      window.open('https://example.net/');\
-                     setTimeout(() => window.open('https://example.net/?late'), 100);\
+                     setTimeout(() => {\
+                       window.open('https://example.net/?late');\
+                       document.title = 'Hostile, done';\
+                     }, 100);\
                      </script>",
                 );
             }
