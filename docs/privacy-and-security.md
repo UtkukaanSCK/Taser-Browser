@@ -208,6 +208,7 @@ What it does and does not do, so the name is not taken for more:
 | Browsing data: cookies, storage, IndexedDB, cache, WebView2's history | held in memory and discarded with the last private window (the check above). That none of it is written to the profile's folder is not verified here: the 2026-12-09 probe in [v0.5-design.md](v0.5-design.md) saw no marker in the private profile's files, and the manual checklist repeats it |
 | The profile's folder `EBWebView\WV2Profile_xbprivate\` | created: databases with no data rows and preferences, about 0.9 MB. It stays after the window closes. |
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
+| Screenshots | the picture you take is in the download folder, under a name of the date and time; no list and no history has it |
 | Bookmarks | a bookmark you add is kept in `bookmarks.json`: adding one is your choice |
 | `taser.log` | as everywhere: addresses written as `<url>`, titles never |
 | Crash dumps (`EBWebView\Crashpad\`) | browser-wide: a dump of a crashed renderer may hold page content. Not tested. |

@@ -211,13 +211,15 @@ const ui = {
       menuBtn.title = dot ? xbT("strip.menu.tip-update") : xbT("strip.menu.tip");
       menuBtn.setAttribute("aria-label", dot ? xbT("strip.menu-update") : xbT("strip.menu"));
     },
-    /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it. */
-    notice(site, text) {
+    /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it.
+        With `bar` it is a message line under the strip, which stays usable. */
+    notice(site, text, bar) {
       const on = typeof text === "string";
       noticeSite.textContent = on && typeof site === "string" ? site : "";
       noticeText.textContent = on ? text : "";
       notice.hidden = !on;
-      $("strip").inert = on;
+      notice.toggleAttribute("data-bar", on && bar === true);
+      $("strip").inert = on && bar !== true;
     },
   });
 

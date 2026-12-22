@@ -191,6 +191,8 @@
   "menu.zoom-in": "Zoom in",
   "menu.zoom-in.tip": "Zoom in (Ctrl++)",
   "menu.print": "Print",
+  "menu.pip": "Picture in picture",
+  "menu.screenshot": "Screenshot",
   "menu.history": "History",
   "menu.bookmarks": "Bookmarks",
   "menu.downloads": "Downloads",
@@ -201,6 +203,16 @@
   "menu.tab": "Tab",
   "menu.tab-close": "Close tab",
   "menu.tab-move-window": "Move to new window",
+
+  "pip.no-video": "There is no video on this page",
+  "pip.framed": "No video found. A video in a frame from another address cannot be used",
+  "pip.disabled": "This page does not allow picture in picture for its video",
+  "pip.not-ready": "Start the video, then try again",
+  "pip.failed": "Picture in picture could not be opened",
+
+  "screenshot.saved": "Saved {name} to {folder}",
+  "screenshot.failed": "The screenshot could not be saved",
+  "screenshot.not-a-page": "Only a web page can be captured",
 
   "settings.title": "Settings",
   "settings.engine": "Search engine",
