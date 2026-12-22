@@ -256,6 +256,9 @@ pub struct App {
     /// The tab last kept awake because its site may notify.
     #[cfg(feature = "selftest")]
     pub kept_to_notify: Option<TabId>,
+    /// The tab last kept awake for a picture-in-picture window.
+    #[cfg(feature = "selftest")]
+    pub kept_floating: Option<TabId>,
     /// Self-test only: what `ctrl_held` answers instead of asking Windows.
     #[cfg(feature = "selftest")]
     pub ctrl: Option<bool>,
@@ -400,6 +403,8 @@ impl App {
             sleep_after_override: None,
             #[cfg(feature = "selftest")]
             kept_to_notify: None,
+            #[cfg(feature = "selftest")]
+            kept_floating: None,
             #[cfg(feature = "selftest")]
             ctrl: None,
             sleep_due: None,

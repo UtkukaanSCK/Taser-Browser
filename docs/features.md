@@ -86,8 +86,10 @@ lists them); such a tab is asked again after the same time.
 - A permission a page asks for in one tab does not wake other tabs of the site
   that already sleep.
 - A script dialog (`alert`, `confirm`, `prompt`) is not observed.
-- A picture-in-picture window is not looked for: a muted or paused video shown
-  in one may freeze when its tab falls asleep.
+- No tab falls asleep while a picture-in-picture window is open, whether Taser's
+  shortcut or the player's own button opened it: the video's page has to keep
+  running, and which tab that is cannot be told from outside the page. The tabs
+  are asked again after the same time.
 - Content scripts of extensions in a sleeping page stop with the page.
 - Private windows do the same.
 

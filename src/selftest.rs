@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1166;
+const EXPECTED_CHECKS: u32 = 1168;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 625;
+const FINAL_STEP: u32 = 629;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -97,7 +97,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
     Suite { name: "tab-sleep", first: 549, last: 573, needs_overlay: true, checks: 20 },
     Suite { name: "close-zoom-save", first: 574, last: 607, needs_overlay: true, checks: 31 },
-    Suite { name: "pip-screenshot", first: 608, last: 625, needs_overlay: true, checks: 13 },
+    Suite { name: "pip-screenshot", first: 608, last: 629, needs_overlay: true, checks: 15 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -955,8 +955,12 @@ const DELAYS: &[u64] = &[
     500, // 621 check the second file; open the settings (gate: two whole files)
     300, // 622 Ctrl+Shift+S (gate: the settings are shown)
     300, // 623 check it was refused; close the tab (gate: the message)
-    500, // 624 check the line went; two tabs for the finale (gate: no message)
-    900, // 625 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 624 check the line went; the video page again (gate: no message)
+    300, // 625 Ctrl+Shift+Y (gate: the videos have frames)
+    300, // 626 a new tab over it; unused tabs sleep at once (gate: the video is out)
+    300, // 627 check the tab was kept awake; take the video back (gate: it was passed over)
+    300, // 628 check it sleeps now; the setting back (gate: it is suspended)
+    900, // 629 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11621,7 +11625,7 @@ fn run(app: &mut App, n: u32) {
         536..=548 => settings_tab_step(app, n),
         549..=573 => tab_sleep_step(app, n),
         574..=607 => close_zoom_save_step(app, n),
-        608..=624 => pip_step(app, n),
+        608..=628 => pip_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17507,6 +17511,11 @@ fn pip_gate(n: u32) -> Option<Gate> {
         623 => message(|r| r == crate::i18n::t("screenshot.not-a-page")),
         // The line's time is over.
         624 => Gate::app(|app| !app.win().fullscreen.notice_up() && answered()),
+        625 => Gate::app(|app| loaded(app, "http://127.0.0.1:")).and(videos()),
+        626 => Gate::script(in_page(|| PIP_JS.to_string(), |r| r == "a")),
+        // The window was looked for, and found, when the tab came due.
+        627 => Gate::app(|app| app.kept_floating == Some(recall("pip-tab") as TabId)),
+        628 => Gate::app(|app| asleep(app, "pip-tab")),
         _ => return None,
     })
 }
@@ -17623,8 +17632,27 @@ fn pip_step(app: &mut App, n: u32) {
                 );
             });
             app.settings.value.download_dir = String::new();
-            // Two tabs for the finale.
+            navigate(app, format!("http://127.0.0.1:{}/", recall("pip-port")));
+        }
+        625 => {
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        626 => {
+            remember("pip-tab", app.win().tabs.active().map_or(-1, i64::from));
+            // Two tabs, as the finale needs; this one is not a web page.
             app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            app.kept_floating = None;
+            app.sleep_after_override = Some(SHORT_SLEEP);
+        }
+        627 => {
+            check("a-tab-with-a-picture-in-picture-window-stays-awake", !suspended(app, "pip-tab"), "it was suspended");
+            if let Some(v) = app.view(recall("pip-tab") as TabId) {
+                let _ = v.evaluate_script("document.exitPictureInPicture()");
+            }
+        }
+        628 => {
+            check("a-tab-sleeps-once-that-window-is-closed", asleep(app, "pip-tab"), "it is awake");
+            app.sleep_after_override = None;
         }
         _ => {}
     }

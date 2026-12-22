@@ -28,7 +28,8 @@ version's section into its GitHub release.
   and is resumed when you go back to it. It is on by default, after 30 minutes;
   the new "Tabs" section of the settings offers 5 minutes, 2 hours and never.
   Tabs playing sound, downloading, asking for a permission or on a site allowed
-  to notify stay awake. An upload a page runs from its own script is not seen
+  to notify stay awake, and no tab sleeps while a picture-in-picture window is
+  open. An upload a page runs from its own script is not seen
   and stops if the tab sleeps.
 - "Ctrl+Tab goes to the tab used last", off by default, under "Tabs" in the
   settings.
