@@ -62,7 +62,7 @@ const ARTICLE: &str = r#"<head><meta charset="utf-8"><title>Test article</title>
 <h1>The keeper's log</h1>
 <p>The lamp was lit a little before six, as on every evening of that autumn, and the keeper wrote down the
 hour in the same careful hand. The wind had been rising since noon. You can read what came after on
-<a href="https://example.org/next">the next page</a> of the log, which he kept for thirty years.</p>
+<a href="https://example.org/next?utm_source=keeper">the next page</a> of the log, which he kept for thirty years.</p>
 <p>Nothing in a lighthouse happens quickly. The stairs are climbed one at a time, the glass is cleaned in the
 same circles, and the weights of the clockwork sink at the pace they were built for. Here are
 <a href="javascript:window.__pwned=1">a script link</a>, <a href="data:text/html,x">a data link</a> and

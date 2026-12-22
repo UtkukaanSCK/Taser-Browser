@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1195;
+const EXPECTED_CHECKS: u32 = 1196;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 654;
@@ -98,7 +98,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-sleep", first: 549, last: 573, needs_overlay: true, checks: 20 },
     Suite { name: "close-zoom-save", first: 574, last: 607, needs_overlay: true, checks: 31 },
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
-    Suite { name: "reader-view", first: 632, last: 654, needs_overlay: true, checks: 24 },
+    Suite { name: "reader-view", first: 632, last: 654, needs_overlay: true, checks: 25 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -17897,6 +17897,10 @@ fn reader_step(app: &mut App, n: u32) {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
+            // The article's link carries a tracking parameter. Dropping those is
+            // on here whatever the suites before left (`settings` turns it off):
+            // put back in step 653.
+            crate::privacy::set(app.settings.value.https_only, true, app.settings.value.gpc);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(READER_ARTICLE_URL.into())));
         }
         633 => {
@@ -17947,7 +17951,7 @@ fn reader_step(app: &mut App, n: u32) {
                 check(
                     "reader-keeps-only-web-links-outside-taser",
                     field(&r, "links") == "1"
-                        && field(&r, "href") == "https://example.org/next"
+                        && field(&r, "href") == "https://example.org/next?utm_source=keeper"
                         && field(&r, "dropped") == "true",
                     &r,
                 );
@@ -18055,6 +18059,15 @@ fn reader_step(app: &mut App, n: u32) {
         }
         643 => {
             check("reader-link-loads-in-the-page", page_is_back(app) && app.win().tabs.len() == 1, tab_summary(app));
+            // Cleaned before the load: a navigation stopped in its hook has
+            // sent its request already. (Ctrl+click asked for it as well.)
+            let asked: Vec<String> =
+                crate::testhosts::seen().into_iter().filter(|r| r.contains("example.org /next")).collect();
+            check(
+                "reader-link-asks-for-the-cleaned-address-only",
+                !asked.is_empty() && !asked.iter().any(|r| r.contains("utm_source")),
+                format!("{asked:?}"),
+            );
             press(app, vk::U, CTRL_SHIFT);
         }
         644 => {
@@ -18109,6 +18122,8 @@ fn reader_step(app: &mut App, n: u32) {
         653 => {
             let text = crate::i18n::t("menu.reader");
             check_reader_row(app, "menu-greys-the-reader-view-where-there-is-no-page", text.to_string(), true);
+            let s = &app.settings.value;
+            crate::privacy::set(s.https_only, s.strip_params, s.gpc);
             // Two tabs for the finale, which closes them.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
