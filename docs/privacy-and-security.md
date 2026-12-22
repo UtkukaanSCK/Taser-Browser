@@ -16,7 +16,7 @@ Three switches under "Privacy" in the settings, all on by default:
   `yclid`, `_hsenc`, `_hsmsclk` and others, in `src/url_clean.rs`) are removed
   from the address before a page loads. The rest of the query, its order and
   the `#fragment` stay. When a page or a redirect asked for the load, the
-  address bar does not change until the cleaned (or upgraded) address opens.
+  address bar does not take the cleaned (or upgraded) address until it opens.
 - **Global Privacy Control** (`gpc`): every request a tab makes carries
   `Sec-GPC: 1`, and pages see `navigator.globalPrivacyControl === true`.
 
