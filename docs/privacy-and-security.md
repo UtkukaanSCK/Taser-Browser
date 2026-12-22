@@ -280,7 +280,8 @@ data (see [features.md](features.md#menu-downloads-and-settings)). The
 addresses come from the profile: they are checked to be web origins, bounded
 in number and length and drawn as text, and a command naming a site is obeyed
 only if that list has it. The settings page's channel can name no permission
-kind or state, so it can only take a permission away, never give one.
+kind or state, so it cannot grant anything. It does reset refusals too: a
+site that was blocked may then ask again.
 
 A page opens a window only when a click or key press of the user asked for it,
 and only at a web address; otherwise `window.open` returns `null`. The window is a tab like any other: the same

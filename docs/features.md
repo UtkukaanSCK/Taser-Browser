@@ -557,21 +557,28 @@ page is shown again, so the switch tells what Windows holds:
   characters from that key) or Windows refuses: a line says so, and the
   switch shows what is there.
 
-Uninstalling takes the value and Windows' note away, unless the value starts
-another `taser.exe` that is still there (see [install.md](install.md)). A
+Switching off, and uninstalling, remove the value only when it starts that
+very copy of Taser: one that names something else stays, even a file that is
+no longer there. Uninstalling takes Windows' note away with the value (see
+[install.md](install.md)). A
 self-test build writes to keys of its own under `HKCU\Software\TaserTest`,
 which Windows runs nothing from.
 
 **Site permissions.** The settings' "Site permissions" section
 (`taser://settings/sites`) lists the sites that have a saved permission in
 the normal profile, by address, each with what it is allowed or refused.
-"Reset permissions" puts every one of that site's permissions back to the
-default. "Delete this site's data" asks first, then deletes that site's
+"Reset permissions" reads the list again and puts every one of that site's
+permissions back to the default, the ones given since the row was drawn
+included. A permission Taser has no name for reads "Another permission".
+"Delete this site's data" asks first, then deletes that site's
 cookies and storage, as the site information panel does (see
 [privacy-and-security.md](privacy-and-security.md)); its saved permissions
 stay until they are reset. Sites that only keep cookies or other data are
 not listed: WebView2 has no list of them, and "Clear browsing data" deletes
-everything. At most the first 200 sites by address are shown, with a line
+everything. A host written with a trailing dot (`https://example.com.`) is
+listed with the one without it, and resetting or deleting covers both. A
+list that cannot be read whole is reported as unreadable, not shown short.
+At most the first 200 sites by address are shown, with a line
 saying so when there are more. The rows are read from the profile each time
 the section is opened or the page is shown again; a site's address is drawn
 as text, and a command naming a site is obeyed only if the list has it. Each

@@ -289,6 +289,7 @@
   "settings.sites.more": "Only the first {n} sites are shown.",
   "settings.sites.allowed": "{name}: allowed",
   "settings.sites.blocked": "{name}: blocked",
+  "settings.sites.unnamed": "Another permission",
   "settings.sites.reset": "Reset permissions",
   "settings.sites.reset-done": "The permissions of {site} were reset.",
   "settings.sites.reset-failed": "Not all permissions of {site} could be reset.",

@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1120;
+const EXPECTED_CHECKS: u32 = 1121;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 565;
@@ -95,7 +95,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
     Suite { name: "address-bar", first: 518, last: 535, needs_overlay: true, checks: 25 },
     Suite { name: "settings-tab", first: 536, last: 548, needs_overlay: true, checks: 20 },
-    Suite { name: "signin-sites", first: 549, last: 565, needs_overlay: false, checks: 18 },
+    Suite { name: "signin-sites", first: 549, last: 565, needs_overlay: false, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -16542,6 +16542,11 @@ const SITE_DATA_JS: &str =
 const SITE_STORE_JS: &str = "(document.cookie = 'xbst=1; max-age=600; path=/; Secure', localStorage.setItem('xbst', '1'), \
     String(document.cookie.includes('xbst=1')))";
 
+/// A cookie for the whole domain (`Domain=`), and whether it is there.
+const DOMAIN_COOKIE_STORE_JS: &str =
+    "(document.cookie = 'xbdm=1; Domain=example.com; max-age=600; path=/; Secure', 'set')";
+const DOMAIN_COOKIE_JS: &str = "String(document.cookie.includes('xbdm=1'))";
+
 fn signin_status() -> crate::autostart::Status {
     let exe = crate::autostart::this_exe().unwrap_or_default();
     crate::autostart::status(&crate::autostart::Keys::current(), &exe)
@@ -16687,6 +16692,12 @@ fn signin_sites_step(app: &mut App, n: u32) {
                     log(&format!("INFO the page stored no cookie: {r}"));
                 }
             });
+            eval(app.content_view(), "sites-a-page-stores-a-domain-cookie", DOMAIN_COOKIE_STORE_JS, |r| {
+                if r != "set" {
+                    log(&format!("INFO the page stored no domain cookie: {r}"));
+                }
+            });
+            remember("ss-domain", 0);
             remember("ss-saved", 0);
             if let Some(view) = app.content_view() {
                 // Location (3) refused to one site, camera (2) allowed to another.
@@ -16739,6 +16750,9 @@ fn signin_sites_step(app: &mut App, n: u32) {
             settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=ask]");
         }
         559 => {
+            eval(app.content_view(), "sites-the-domain-cookie-is-there-before", DOMAIN_COOKIE_JS, |r| {
+                remember("ss-domain", i64::from(r == "true"));
+            });
             settings_eval(app, "sites-delete-data-asks-first", SITES_JS, |r| {
                 check("sites-delete-data-asks-first", field(&r, "asking") == "true" && field(&r, "focus") == "no", &r);
             });
@@ -16783,6 +16797,16 @@ fn signin_sites_step(app: &mut App, n: u32) {
                     "sites-delete-data-removes-cookies-and-storage",
                     field(&r, "cookie") == "false" && field(&r, "stored") == "false",
                     &r,
+                );
+            });
+            // Recorded, not judged: whether the deletion reaches a cookie set
+            // for the whole domain is not known.
+            eval(app.content_view(), "sites-delete-data-domain-cookie-outcome-is-recorded", DOMAIN_COOKIE_JS, |r| {
+                log(&format!("INFO the Domain= cookie after \"Delete this site's data\": survived={r}"));
+                check(
+                    "sites-delete-data-domain-cookie-outcome-is-recorded",
+                    recall("ss-domain") == 1 && (r == "true" || r == "false"),
+                    format!("there before {}; survived={r}", recall("ss-domain")),
                 );
             });
             settings_click(app, "li[data-origin=\"https://example.com\"] [data-act=reset]");

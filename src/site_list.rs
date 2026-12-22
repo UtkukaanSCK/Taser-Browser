@@ -13,9 +13,10 @@ use crate::i18n;
 use crate::native::{self, PermissionSetting};
 use crate::site_info::{self, ALLOW, BLOCK, DEFAULT};
 use crate::tabs::TabId;
+use crate::win::WinId;
 use serde::Serialize;
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// How many sites the page is given, the first by address.
@@ -23,6 +24,8 @@ const MAX_SITES: usize = 200;
 /// A longer text is no origin (a scheme, a host name of at most 253
 /// characters and a port).
 const MAX_ORIGIN: usize = 300;
+/// The key of the name of a kind the site panel has none for.
+const OTHER_KIND: &str = "settings.sites.unnamed";
 
 /// Whether `text` is a web origin as this list writes one
 /// (`scheme://host[:port]`): what a command naming a site must be.
@@ -53,7 +56,6 @@ struct Site {
 fn group(list: &[PermissionSetting]) -> (Vec<Site>, bool) {
     let mut by_origin: BTreeMap<String, Vec<Perm>> = BTreeMap::new();
     for (kind, stored, state) in list {
-        let Some(kind) = site_info::kind_of(*kind) else { continue };
         if *state != ALLOW && *state != BLOCK {
             continue;
         }
@@ -62,8 +64,9 @@ fn group(list: &[PermissionSetting]) -> (Vec<Site>, bool) {
             continue;
         }
         let perms = by_origin.entry(origin).or_default();
-        if !perms.iter().any(|p| p.kind == kind.id && p.stored == *stored) {
-            perms.push(Perm { kind: kind.id, name: kind.name, state: *state, stored: stored.clone() });
+        if !perms.iter().any(|p| p.kind == *kind && p.stored == *stored) {
+            let name = site_info::kind_of(*kind).map_or(OTHER_KIND, |k| k.name);
+            perms.push(Perm { kind: *kind, name, state: *state, stored: stored.clone() });
         }
     }
     let more = by_origin.len() > MAX_SITES;
@@ -87,6 +90,45 @@ enum Load {
     Failed,
 }
 
+/// The calls that put every saved permission of `origin` back to "ask":
+/// each kind, with the origin as the profile wrote it.
+fn to_reset(list: &[PermissionSetting], origin: &str) -> Vec<(i32, String)> {
+    list.iter()
+        .filter(|(_, stored, state)| *state != DEFAULT && site_info::origin_of(stored).as_deref() == Some(origin))
+        .map(|(kind, stored, _)| (*kind, stored.clone()))
+        .collect()
+}
+
+/// The origins whose data is `site`'s: the one listed, and any other way the
+/// profile wrote it. `origin_of` drops a host's trailing dot, but to WebView2
+/// `https://a.test.` keeps cookies and storage of its own.
+fn data_origins(site: &Site) -> BTreeSet<String> {
+    site.perms.iter().map(|p| p.stored.trim_end_matches('/').to_string()).chain([site.origin.clone()]).collect()
+}
+
+/// What the event loop is told of one or more calls to WebView2. It is sent
+/// when the last holder lets go: after the last answer, or when WebView2
+/// drops a handler it never ran (its webview closed), which leaves the value
+/// it started with, a failure.
+struct Reply<T: Default> {
+    value: Cell<T>,
+    send: Option<Box<dyn FnOnce(T)>>,
+}
+
+impl<T: Default> Reply<T> {
+    fn new(send: impl FnOnce(T) + 'static) -> Rc<Self> {
+        Rc::new(Self { value: Cell::default(), send: Some(Box::new(send)) })
+    }
+}
+
+impl<T: Default> Drop for Reply<T> {
+    fn drop(&mut self) {
+        if let Some(send) = self.send.take() {
+            send(self.value.take());
+        }
+    }
+}
+
 /// The list as last read, and what is under way. `settings::State` keeps it.
 #[derive(Default)]
 pub struct SiteList {
@@ -97,9 +139,9 @@ pub struct SiteList {
     serial: u32,
     /// Calls to WebView2 not answered yet.
     pending: u32,
-    /// A hidden page they went through when no web page was open; dropped
-    /// when the last answer is in.
-    scratch: Option<wry::WebView>,
+    /// A hidden page they went through when no web page was open, and the
+    /// window it is in; dropped when the last answer is in.
+    scratch: Option<(WinId, wry::WebView)>,
 }
 
 /// An answer from WebView2, sent back to the event loop.
@@ -107,6 +149,9 @@ pub struct SiteList {
 pub enum Done {
     /// The profile's permission settings (`None`: unreadable).
     Listed { serial: u32, list: Option<Vec<PermissionSetting>> },
+    /// The permission settings as they are now, to reset `origin`'s for tab
+    /// `tab`.
+    ToReset { tab: TabId, origin: String, list: Option<Vec<PermissionSetting>> },
     /// The settings tab `tab` had a site's permissions removed.
     Reset { tab: TabId, origin: String, ok: bool },
     /// It had a site's data deleted.
@@ -128,7 +173,7 @@ struct SiteView<'a> {
     perms: Vec<PermView>,
 }
 
-#[derive(Serialize)]
+#[derive(PartialEq, Serialize)]
 struct PermView {
     name: &'static str,
     allow: bool,
@@ -148,12 +193,32 @@ impl SiteList {
         let sites = self
             .sites
             .iter()
-            .map(|s| SiteView {
-                origin: &s.origin,
-                perms: s.perms.iter().map(|p| PermView { name: i18n::t(p.name), allow: p.state == ALLOW }).collect(),
+            .map(|s| {
+                let mut perms = Vec::new();
+                for p in &s.perms {
+                    let perm = PermView { name: i18n::t(p.name), allow: p.state == ALLOW };
+                    // Two kinds with no name of their own read the same.
+                    if !perms.contains(&perm) {
+                        perms.push(perm);
+                    }
+                }
+                SiteView { origin: &s.origin, perms }
             })
             .collect();
         View { state, more: self.more, sites }
+    }
+
+    /// Takes the list WebView2 answered with (`None`: unreadable, which is
+    /// not an empty list).
+    fn take(&mut self, answer: Option<Vec<PermissionSetting>>) {
+        self.load = if answer.is_some() { Load::Read } else { Load::Failed };
+        (self.sites, self.more) = group(&answer.unwrap_or_default());
+    }
+
+    /// Window `id` is closing: a hidden page made in it goes with it, and
+    /// what it had not answered is then told as failed (`Reply`).
+    pub fn window_closed(&mut self, id: WinId) {
+        self.scratch.take_if(|(win, _)| *win == id);
     }
 
     fn find(&self, origin: &str) -> Option<&Site> {
@@ -167,15 +232,32 @@ impl SiteList {
     }
 }
 
-/// Runs `f` with a webview of the normal profile: an open page's, else a
-/// hidden blank one. False (and `f` not run) if there is neither.
-fn with_profile(app: &mut App, f: impl FnOnce(&wry::WebView)) -> bool {
+/// Runs `call` with a webview of the normal profile: an open page's, else a
+/// hidden blank one. What `call`'s answers leave in the `Reply` comes back as
+/// `done` makes it; with no webview `call` is dropped unrun, so a failure does.
+fn ask<T: Default + 'static>(
+    app: &mut App,
+    done: impl FnOnce(T) -> Done + 'static,
+    call: impl FnOnce(&wry::WebView, Rc<Reply<T>>),
+) {
+    app.settings.sites.pending += 1;
+    let proxy = app.proxy().clone();
+    let reply = Reply::new(move |value| {
+        let _ = proxy.send_event(UserEvent::SiteList(done(value)));
+    });
     if app.content_view().is_none() && app.settings.sites.scratch.is_none() {
-        app.settings.sites.scratch = crate::exit_clear::scratch_view(app);
+        let win = app.win_id();
+        app.settings.sites.scratch = crate::exit_clear::scratch_view(app).map(|view| (win, view));
     }
-    let Some(view) = app.content_view().or(app.settings.sites.scratch.as_ref()) else { return false };
-    f(view);
-    true
+    let scratch = app.settings.sites.scratch.as_ref().map(|(_, view)| view);
+    if let Some(view) = app.content_view().or(scratch) {
+        call(view, reply);
+    }
+}
+
+/// Asks WebView2 for the profile's permission settings.
+fn ask_list(app: &mut App, done: impl FnOnce(Option<Vec<PermissionSetting>>) -> Done + 'static) {
+    ask(app, done, |view, reply| native::site_permissions(view, move |list| reply.value.set(list)));
 }
 
 /// Reads the list again; the settings pages are drawn when it comes.
@@ -187,76 +269,59 @@ pub fn refresh(app: &mut App) {
         list.load = Load::Asked;
     }
     let serial = list.serial;
-    let proxy = app.proxy().clone();
-    let asked = with_profile(app, |view| {
-        native::site_permissions(view, move |list| {
-            let _ = proxy.send_event(UserEvent::SiteList(Done::Listed { serial, list }));
-        });
-    });
-    if asked {
-        app.settings.sites.pending += 1;
-    } else {
-        app.settings.sites.load = Load::Failed;
-        crate::settings::redraw(app);
-    }
+    ask_list(app, move |list| Done::Listed { serial, list });
 }
 
 /// Removes every saved permission of `origin`, if the list has the site; tab
 /// `tab` is told how it went.
 pub fn reset(app: &mut App, tab: TabId, origin: &str) {
-    let Some(site) = app.settings.sites.find(origin) else { return };
-    let calls: Vec<(i32, String)> = site.perms.iter().map(|p| (p.kind, p.stored.clone())).collect();
-    let origin = site.origin.clone();
-    let proxy = app.proxy().clone();
-    // Calls not answered, and whether every answer so far was yes.
-    let left = Rc::new(Cell::new((calls.len(), true)));
-    let started = with_profile(app, |view| {
+    let Some(origin) = app.settings.sites.find(origin).map(|s| s.origin.clone()) else { return };
+    // What the profile holds now, not what the page was drawn from: a
+    // permission given since goes too.
+    ask_list(app, move |list| Done::ToReset { tab, origin, list });
+}
+
+fn reset_listed(app: &mut App, tab: TabId, origin: String, list: &[PermissionSetting]) {
+    let calls = to_reset(list, &origin);
+    let wanted = calls.len();
+    let done = move |yes: usize| Done::Reset { tab, origin, ok: yes == wanted };
+    ask(app, done, |view, reply| {
         for (kind, stored) in calls {
-            let (left, proxy, origin) = (left.clone(), proxy.clone(), origin.clone());
+            let reply = reply.clone();
             native::set_site_permission(view, kind, &stored, DEFAULT, move |ok| {
-                let (n, all) = left.get();
-                left.set((n.saturating_sub(1), all && ok));
-                if n == 1 {
-                    let _ = proxy.send_event(UserEvent::SiteList(Done::Reset { tab, origin, ok: all && ok }));
-                }
+                reply.value.set(reply.value.get() + usize::from(ok));
             });
         }
     });
-    if started {
-        app.settings.sites.pending += 1;
-    } else {
-        crate::settings::on_site(app, tab, "site-reset-failed", &origin);
-    }
 }
 
 /// Deletes what `origin` stored (its cookies and storage), if the list has
 /// the site; tab `tab` is told how it went. The page asked first.
 pub fn clear(app: &mut App, tab: TabId, origin: &str) {
-    let Some(origin) = app.settings.sites.find(origin).map(|s| s.origin.clone()) else { return };
-    let proxy = app.proxy().clone();
-    let (site, asked) = (origin.clone(), origin.clone());
-    let started = with_profile(app, |view| {
-        native::clear_site_data(view, &asked, move |ok| {
-            let _ = proxy.send_event(UserEvent::SiteList(Done::Cleared { tab, origin: site, ok }));
-        });
+    let Some(site) = app.settings.sites.find(origin) else { return };
+    let (origin, origins) = (site.origin.clone(), data_origins(site));
+    let wanted = origins.len();
+    let done = move |yes: usize| Done::Cleared { tab, origin, ok: yes == wanted };
+    ask(app, done, |view, reply| {
+        for origin in origins {
+            let reply = reply.clone();
+            native::clear_site_data(view, &origin, move |ok| reply.value.set(reply.value.get() + usize::from(ok)));
+        }
     });
-    if started {
-        app.settings.sites.pending += 1;
-    } else {
-        crate::settings::on_site(app, tab, "site-clear-failed", &origin);
-    }
 }
 
 pub fn on_done(app: &mut App, done: Done) {
     app.settings.sites.pending = app.settings.sites.pending.saturating_sub(1);
     match done {
-        Done::Listed { serial, list: answer } => {
-            let list = &mut app.settings.sites;
-            if serial == list.serial {
-                list.load = if answer.is_some() { Load::Read } else { Load::Failed };
-                (list.sites, list.more) = group(&answer.unwrap_or_default());
+        Done::Listed { serial, list } => {
+            if serial == app.settings.sites.serial {
+                app.settings.sites.take(list);
                 crate::settings::redraw(app);
             }
+        }
+        Done::ToReset { tab, origin, list: Some(list) } => reset_listed(app, tab, origin, &list),
+        Done::ToReset { tab, origin, list: None } => {
+            crate::settings::on_site(app, tab, "site-reset-failed", &origin);
         }
         Done::Reset { tab, origin, ok } => {
             crate::settings::on_site(app, tab, if ok { "site-reset" } else { "site-reset-failed" }, &origin);
@@ -311,7 +376,7 @@ mod tests {
             setting(1, "https://a.test/", BLOCK),
             setting(2, "https://a.test/", ALLOW),
             setting(3, "https://c.test/", DEFAULT),
-            setting(99, "https://c.test/", ALLOW),
+            setting(99, "https://c.test/", DEFAULT),
             setting(3, "chrome-extension://abc/", ALLOW),
             setting(3, "about:blank", ALLOW),
             setting(3, "https://d d.test/", ALLOW),
@@ -333,6 +398,72 @@ mod tests {
         assert_eq!(sites[0].origin, "https://s0000.test");
         let (sites, more) = group(&many[..MAX_SITES]);
         assert_eq!((sites.len(), more), (MAX_SITES, false));
+    }
+
+    #[test]
+    fn a_kind_without_a_name_is_shown_once_under_a_general_one() {
+        let (sites, _) = group(&[
+            setting(98, "https://a.test/", ALLOW),
+            setting(99, "https://a.test/", ALLOW),
+            setting(2, "https://a.test/", BLOCK),
+        ]);
+        assert_eq!(sites[0].perms.iter().filter(|p| p.name == OTHER_KIND).count(), 2);
+        let list = SiteList { sites, load: Load::Read, ..SiteList::default() };
+        let perms = &serde_json::to_value(list.view(false)).unwrap()["sites"][0]["perms"];
+        assert_eq!(perms.as_array().map(Vec::len), Some(2));
+        assert_eq!(perms[1], serde_json::json!({ "name": i18n::t("settings.sites.unnamed"), "allow": true }));
+    }
+
+    #[test]
+    fn a_reset_takes_every_kind_and_spelling_of_the_one_site() {
+        let list = [
+            setting(2, "https://a.test/", ALLOW),
+            setting(99, "https://a.test/", BLOCK),
+            setting(1, "https://a.test./", BLOCK),
+            setting(3, "https://a.test/", DEFAULT),
+            setting(2, "http://a.test/", ALLOW),
+            setting(2, "https://b.test/", ALLOW),
+        ];
+        let calls = to_reset(&list, "https://a.test");
+        let calls: Vec<(i32, &str)> = calls.iter().map(|(k, s)| (*k, s.as_str())).collect();
+        assert_eq!(calls, [(2, "https://a.test/"), (99, "https://a.test/"), (1, "https://a.test./")]);
+    }
+
+    #[test]
+    fn a_trailing_dot_origin_has_its_data_deleted_too() {
+        let (sites, _) = group(&[setting(2, "https://a.test./", ALLOW)]);
+        assert_eq!(sites[0].origin, "https://a.test");
+        assert_eq!(data_origins(&sites[0]).into_iter().collect::<Vec<_>>(), ["https://a.test", "https://a.test."]);
+        let (sites, _) = group(&[setting(2, "https://a.test/", ALLOW)]);
+        assert_eq!(data_origins(&sites[0]).into_iter().collect::<Vec<_>>(), ["https://a.test"]);
+    }
+
+    #[test]
+    fn a_list_that_could_not_be_read_is_not_an_empty_one() {
+        let mut list = SiteList::default();
+        list.take(None);
+        assert_eq!(serde_json::to_value(list.view(false)).unwrap()["state"], "failed");
+        list.take(Some(Vec::new()));
+        assert_eq!(serde_json::to_value(list.view(false)).unwrap()["state"], "read");
+    }
+
+    #[test]
+    fn a_reply_is_sent_once_and_fails_if_it_is_never_answered() {
+        let sent = Rc::new(Cell::new((0, 9)));
+        let send = |sent: &Rc<Cell<(u32, usize)>>| {
+            let sent = sent.clone();
+            move |value| sent.set((sent.get().0 + 1, value))
+        };
+        let reply = Reply::new(send(&sent));
+        let other = reply.clone();
+        drop(reply);
+        assert_eq!(sent.get(), (0, 9), "a holder is left");
+        drop(other);
+        assert_eq!(sent.get(), (1, 0));
+        let reply = Reply::new(send(&sent));
+        reply.value.set(2);
+        drop(reply);
+        assert_eq!(sent.get(), (2, 2));
     }
 
     #[test]

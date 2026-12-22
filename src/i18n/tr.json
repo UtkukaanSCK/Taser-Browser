@@ -289,6 +289,7 @@
   "settings.sites.more": "Yalnızca ilk {n} site gösteriliyor.",
   "settings.sites.allowed": "{name}: izinli",
   "settings.sites.blocked": "{name}: engelli",
+  "settings.sites.unnamed": "Başka bir izin",
   "settings.sites.reset": "İzinleri sıfırla",
   "settings.sites.reset-done": "{site} sitesinin izinleri sıfırlandı.",
   "settings.sites.reset-failed": "{site} sitesinin izinlerinin tümü sıfırlanamadı.",

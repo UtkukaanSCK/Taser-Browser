@@ -530,6 +530,7 @@ impl App {
         crate::downloads::forget_parked_of(self, id);
         page_tools::forget_window(id);
         crate::bookmarks::on_window_closed(self, id);
+        self.settings.sites.window_closed(id);
         // The webviews go before their window (`Win`'s field order).
         drop(self.wins.remove(id));
         // The last private window ended the private session: its downloads

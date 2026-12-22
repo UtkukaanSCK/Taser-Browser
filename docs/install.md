@@ -77,8 +77,8 @@ the browsing data in `%LOCALAPPDATA%\Taser` too (the default keeps it). The
 "Installed apps" entry goes last, and only once `taser.exe` is gone, so a
 removal that fails halfway can be run again from there. The "Open Taser when
 Windows starts" value (see [features.md](features.md#menu-downloads-and-settings))
-and Windows' note about it go too, unless the value starts another
-`taser.exe` that is still there. Once the entry is
+and Windows' note about it go too, if the value starts the `taser.exe` being
+removed; a value that starts anything else stays. Once the entry is
 gone, `uninstall.exe` deletes itself and the install folder a moment after
 it closes.
 

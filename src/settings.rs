@@ -997,7 +997,11 @@ pub fn redraw(app: &App) {
 pub fn on_site(app: &App, tab: TabId, code: &'static str, origin: &str) {
     let Ok(origin) = serde_json::to_string(origin) else { return };
     for (_, win) in app.wins.iter() {
-        if let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab) {
+        // Not a tab that has since gone to a web address: it keeps its id,
+        // and the site named here is no business of that page's.
+        if win.tabs.get(tab).and_then(|t| t.settings_section()).is_some()
+            && let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab)
+        {
             let _ = view.evaluate_script(&format!("xbs.site(\"{code}\",{origin})"));
         }
     }

@@ -152,25 +152,38 @@ pub fn status(keys: &Keys, exe: &str) -> Status {
 /// own note that the entry is off stays as it is.
 pub fn set(keys: &Keys, exe: &str, on: bool) -> io::Result<()> {
     if !on {
-        return imp::delete_value(&keys.run);
+        // This copy's value alone: whatever else is under the name is not
+        // the switch's to remove.
+        return match status(keys, exe) {
+            Status::On | Status::Blocked => imp::delete_value(&keys.run),
+            Status::Off | Status::Elsewhere(_) => Ok(()),
+            Status::Unreadable => Err(io::Error::other("the Run value could not be read")),
+        };
     }
     let command = command_for(exe).ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?;
     imp::write_command(&keys.run, &command)
 }
 
-/// Setup's uninstall of `exe`: takes the value and Windows' note about it
-/// away, unless the value starts another copy of Taser that is still there.
+/// Setup's uninstall of `exe`, asked while that file is still there: takes
+/// the value and Windows' note about it away if the value starts it. A value
+/// that starts anything else, a file that is gone included, stays with its
+/// note.
 #[allow(dead_code)] // Setup's (installer/src/install.rs), not Taser's.
 pub fn remove(keys: &Keys, exe: &Path) -> io::Result<()> {
-    if let Found::Command(command) = imp::read_command(&keys.run)? {
-        let program = program_of(&command);
-        // A network path is left as another copy's, without going to look.
-        if !same_path(program, &exe.to_string_lossy()) && (program.starts_with(r"\\") || Path::new(program).is_file()) {
-            return Ok(());
-        }
+    let Found::Command(command) = imp::read_command(&keys.run)? else { return Ok(()) };
+    if !is_program(program_of(&command), exe) {
+        return Ok(());
     }
     imp::delete_value(&keys.run)?;
     imp::delete_value(&keys.approved)
+}
+
+/// Whether `program` is `exe`: the same text, or another spelling of the same
+/// file, which only the disk can tell. A network path is not gone to look at.
+fn is_program(program: &str, exe: &Path) -> bool {
+    exe.to_str().is_some_and(|exe| same_path(program, exe))
+        || (!program.starts_with(r"\\")
+            && matches!((std::fs::canonicalize(program), std::fs::canonicalize(exe)), (Ok(a), Ok(b)) if a == b))
 }
 
 /// The self-test's and the unit tests' keys, gone.
@@ -256,7 +269,9 @@ mod imp {
         };
         match e {
             ERROR_SUCCESS => Ok((bytes > 0).then_some(buf[0])),
-            ERROR_FILE_NOT_FOUND => Ok(None),
+            // Not the few bytes Windows writes there: not understood, so
+            // not "turned off".
+            ERROR_FILE_NOT_FOUND | ERROR_UNSUPPORTED_TYPE | ERROR_MORE_DATA => Ok(None),
             e => Err(os_error(e)),
         }
     }
@@ -397,21 +412,62 @@ mod tests {
         assert_eq!(status(&keys, &exe), Status::Off);
         set(&keys, &exe, true).unwrap();
         assert_eq!(status(&keys, &exe), Status::Blocked);
-        // Another copy that is there keeps its entry through an uninstall.
+        // Another copy's uninstall leaves the entry; this one's takes both.
         remove(&keys, Path::new(r"C:\gone\taser.exe")).unwrap();
         assert_eq!(status(&keys, &exe), Status::Blocked);
         remove(&keys, Path::new(&exe)).unwrap();
         assert_eq!(status(&keys, &exe), Status::Off);
         assert_eq!(imp::read_approved(&keys.approved).unwrap(), None);
-        // One that names a file no longer there goes with any uninstall.
-        set(&keys, r"C:\gone\taser.exe", true).unwrap();
-        remove(&keys, Path::new(&exe)).unwrap();
-        assert_eq!(status(&keys, &exe), Status::Off);
         // A value of another type, or an over-long one, is not ours and is not read.
         imp::write_binary(&keys.run, &[1, 2, 3]).unwrap();
         assert_eq!(status(&keys, &exe), Status::Elsewhere(String::new()));
         imp::write_command(&keys.run, &"a".repeat(MAX_COMMAND * 2)).unwrap();
         assert_eq!(status(&keys, &exe), Status::Elsewhere(String::new()));
+        delete_test_keys(&keys).unwrap();
+    }
+
+    #[test]
+    fn off_and_uninstall_leave_a_value_that_is_not_this_copy() {
+        let keys = Keys::under(&format!(r"Software\TaserTest\unit-other-{}", std::process::id()));
+        delete_test_keys(&keys).unwrap();
+        let exe = this_exe().unwrap();
+        let here = Path::new(&exe);
+        // A file that is there, one that is not, and a value of another type.
+        let there = std::env::var("ComSpec").unwrap();
+        for other in [there.as_str(), r"C:\gone\taser.exe"] {
+            set(&keys, other, true).unwrap();
+            set_test_approval(&keys, 3).unwrap();
+            set(&keys, &exe, false).unwrap();
+            remove(&keys, here).unwrap();
+            assert_eq!(status(&keys, &exe), Status::Elsewhere(other.to_string()));
+            assert_eq!(imp::read_approved(&keys.approved).unwrap(), Some(3));
+        }
+        imp::write_binary(&keys.run, &[1, 2, 3]).unwrap();
+        set(&keys, &exe, false).unwrap();
+        remove(&keys, here).unwrap();
+        assert_eq!(status(&keys, &exe), Status::Elsewhere(String::new()));
+        // Another spelling of this file is this file.
+        let dir = here.parent().unwrap().to_str().unwrap();
+        let name = here.file_name().unwrap().to_str().unwrap();
+        imp::write_command(&keys.run, &format!(r#""{dir}\.\{name}""#)).unwrap();
+        remove(&keys, here).unwrap();
+        assert_eq!(imp::read_command(&keys.run).unwrap(), Found::Missing);
+        delete_test_keys(&keys).unwrap();
+    }
+
+    #[test]
+    fn a_note_that_is_not_understood_does_not_turn_the_entry_off() {
+        let keys = Keys::under(&format!(r"Software\TaserTest\unit-note-{}", std::process::id()));
+        delete_test_keys(&keys).unwrap();
+        let exe = this_exe().unwrap();
+        set(&keys, &exe, true).unwrap();
+        // Of another type, then longer than what is read.
+        imp::write_command(&keys.approved, "3").unwrap();
+        assert_eq!(status(&keys, &exe), Status::On);
+        imp::write_binary(&keys.approved, &[3; 100]).unwrap();
+        assert_eq!(status(&keys, &exe), Status::On);
+        set(&keys, &exe, false).unwrap();
+        assert_eq!(status(&keys, &exe), Status::Off);
         delete_test_keys(&keys).unwrap();
     }
 }

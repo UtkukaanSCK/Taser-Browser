@@ -47,7 +47,7 @@ mod imp {
         let started = profile4(view).and_then(|p| unsafe {
             p.GetNonDefaultPermissionSettings(&GetNonDefaultPermissionSettingsCompletedHandler::create(Box::new(
                 move |r, list| {
-                    finish(r.ok().and(list).map(|l| read(&l)));
+                    finish(r.ok().and(list).and_then(|l| read(&l)));
                     Ok(())
                 },
             )))
@@ -60,29 +60,31 @@ mod imp {
         }
     }
 
-    fn read(list: &ICoreWebView2PermissionSettingCollectionView) -> Vec<PermissionSetting> {
-        let mut out = Vec::new();
-        // SAFETY: UI thread (a handler calls it), owned interfaces, out
-        // parameters (module docs); the indices asked for are below the
-        // count the list gave.
-        unsafe {
-            let mut n = 0u32;
-            if list.Count(&mut n).is_err() {
-                return out;
+    /// The list's settings; `None` if any part of it could not be read.
+    fn read(list: &ICoreWebView2PermissionSettingCollectionView) -> Option<Vec<PermissionSetting>> {
+        let mut n = 0u32;
+        // SAFETY: UI thread (a handler calls it), owned interface, an out
+        // parameter that outlives the call (module docs).
+        unsafe { list.Count(&mut n) }.ok()?;
+        every(n, |i| {
+            let (mut kind, mut state, mut origin) =
+                (COREWEBVIEW2_PERMISSION_KIND(0), COREWEBVIEW2_PERMISSION_STATE(0), PWSTR::null());
+            // SAFETY: as above; `i` is below the count the list gave, and
+            // the text the last call gives is freed by `take_pwstr`.
+            unsafe {
+                let s = list.GetValueAtIndex(i).ok()?;
+                s.PermissionKind(&mut kind).ok()?;
+                s.PermissionState(&mut state).ok()?;
+                s.PermissionOrigin(&mut origin).ok()?;
             }
-            for i in 0..n {
-                let Ok(s) = list.GetValueAtIndex(i) else { continue };
-                let (mut kind, mut state, mut origin) =
-                    (COREWEBVIEW2_PERMISSION_KIND(0), COREWEBVIEW2_PERMISSION_STATE(0), PWSTR::null());
-                if s.PermissionKind(&mut kind).is_ok()
-                    && s.PermissionState(&mut state).is_ok()
-                    && s.PermissionOrigin(&mut origin).is_ok()
-                {
-                    out.push((kind.0, take_pwstr(origin), state.0));
-                }
-            }
-        }
-        out
+            Some((kind.0, take_pwstr(origin), state.0))
+        })
+    }
+
+    /// Items `0..n`, or `None` if one of them is missing: a shorter list
+    /// would read as "no permission" for what only failed to be read.
+    fn every<T>(n: u32, item: impl FnMut(u32) -> Option<T>) -> Option<Vec<T>> {
+        (0..n).map(item).collect()
     }
 
     /// Sets permission `kind` of `origin` (`https://host[:port]`) to `state`
@@ -164,6 +166,13 @@ mod imp {
             let (cell, finish) = once(|_: u32| panic!("not started: run through the cell"));
             assert!(cell.take().is_some());
             finish(3);
+        }
+
+        #[test]
+        fn a_list_with_an_unread_item_is_no_list() {
+            assert_eq!(every(3, Some), Some(vec![0, 1, 2]));
+            assert_eq!(every(3, |i| (i != 1).then_some(i)), None);
+            assert_eq!(every(0, |_| None::<u32>), Some(Vec::new()));
         }
 
         #[test]
