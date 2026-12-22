@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1213;
+const EXPECTED_CHECKS: u32 = 1215;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 670;
@@ -78,11 +78,11 @@ struct Suite {
 const SUITES: &[Suite] = &[
     Suite { name: "navigation", first: 0, last: 20, needs_overlay: false, checks: 40 },
     Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 190 },
-    Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 89 },
+    Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 90 },
     Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
-    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 103 },
+    Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 104 },
     Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 132 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
@@ -439,7 +439,7 @@ const DELAYS: &[u64] = &[
     3500, // 103 check 1200x800; write the requestFullscreen page
     1000, // 104 CDP click requestFullscreen
     1500, // 105 check element fullscreen and the site notice; Esc
-    1500, // 106 check restored; second tab; back to a fresh page
+    900,  // 106 check restored, no pop-up on the way out; second tab; back to a fresh page
     3500, // 107 write the requestFullscreen page
     1000, // 108 CDP click requestFullscreen again
     1500, // 109 check fullscreen, notice again; other tab fails; tab switch ends it
@@ -1631,6 +1631,25 @@ fn page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Se
     eval(app.win().tabs.active().and_then(|id| app.view(id)), name, js, then);
 }
 
+/// `page_eval` without the user gesture `ExecuteScript` lends the page, for a
+/// step that then looks at what the page may do without one.
+fn quiet_page_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
+    quiet_eval(page_view(app), name, js, then);
+}
+
+/// `eval` without the user gesture.
+fn quiet_eval(v: Option<&wry::WebView>, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
+    let Some(v) = v else { return check(name, false, "no webview to run the script in") };
+    eval_started(name);
+    crate::native::run_without_gesture(v, js, move |value| {
+        match value.as_ref().and_then(|v| v.as_str()) {
+            Some(r) => then(r.to_owned()),
+            None => check(name, false, format!("no string came back: {value:?}")),
+        }
+        eval_answered(name);
+    });
+}
+
 /// The same in a web page while a tab of Taser's own (settings) is the shown
 /// one: the active page, else the first of the window.
 fn web_eval(app: &App, name: &'static str, js: &str, then: impl Fn(String) + Send + 'static) {
@@ -1934,6 +1953,9 @@ struct Gate {
     app: Option<fn(&App) -> bool>,
     /// A script's answer, asked once the condition above holds.
     script: Option<Script>,
+    /// The script runs without the user gesture `ExecuteScript` lends the
+    /// page: the step looks at whether the page had one.
+    quiet: bool,
 }
 
 /// A script run in a view and the answer it must give.
@@ -1946,11 +1968,15 @@ struct Script {
 
 impl Gate {
     fn app(f: fn(&App) -> bool) -> Self {
-        Self { app: Some(f), script: None }
+        Self { app: Some(f), script: None, quiet: false }
+    }
+
+    fn quiet(self) -> Self {
+        Self { quiet: true, ..self }
     }
 
     fn script(script: Script) -> Self {
-        Self { app: None, script: Some(script) }
+        Self { app: None, script: Some(script), quiet: false }
     }
 
     /// The same condition on the app, and a script's answer as well.
@@ -2409,6 +2435,11 @@ fn page_gate(n: u32) -> Option<Gate> {
         94 => Gate::app(|app| zoomed(app, "zoom-a", 90)),
         // The click on the indicator (step 94) reset the zoom.
         95 => Gate::app(|app| zoomed(app, "zoom-a", 100)),
+        // Esc (step 105) reached the page: it left full screen and said how.
+        106 => Gate::app(|app| {
+            let page = app.win().tabs.get(recall("zoom-a") as TabId);
+            !app.win().fullscreen.on() && page.is_some_and(|t| t.title.starts_with("Left, "))
+        }),
         // What the second tab's session wrote has landed (step 138).
         138 => Gate::app(|app| {
             let before = recall("tabs-before-ipc");
@@ -2810,7 +2841,8 @@ fn extension_gate(n: u32) -> Option<Gate> {
                     && iw < crate::popup::POPUP_W
                     && ih < 100.0
             },
-        }),
+        })
+        .quiet(),
         // The popup's `window.close()` (step 273) closed it, and the focus
         // is back on its button.
         274 => Gate::app(|app| crate::popup::view(app).is_none())
@@ -3588,6 +3620,7 @@ fn gate(n: u32) -> Option<Gate> {
         45 => Gate {
             app: Some(|app| app.win().tabs.active() == Some(recall("click") as TabId)),
             script: Some(Script { view: |app| Some(&app.win().ui), js: tab_strip_js, ok: |r| strip_settled(r, MIN_W) }),
+            quiet: false,
         },
         // The fetch step 6 started has settled (it is blocked, if the test
         // hosts hold): `live-host-is-unreachable` reads its answer. And the
@@ -3673,15 +3706,21 @@ fn gate_open(app: &App, n: u32) -> bool {
     }
     let Some(script) = gate.script else { return true };
     let ask = ASK.load(Ordering::SeqCst);
+    let answer = move |open: bool| {
+        if ASK.load(Ordering::SeqCst) == ask {
+            ANSWER.store(if open { READY } else { NOT_READY }, Ordering::SeqCst);
+        }
+    };
     let started = (script.view)(app).map(|v| {
-        v.evaluate_script_with_callback(&(script.js)(), move |r| {
-            // Every real result is JSON; wry passes "" when the script threw
-            // (the view is not ready yet).
-            let open = !r.is_empty() && (script.ok)(&decode(&r));
-            if ASK.load(Ordering::SeqCst) == ask {
-                ANSWER.store(if open { READY } else { NOT_READY }, Ordering::SeqCst);
-            }
-        })
+        if gate.quiet {
+            crate::native::run_without_gesture(v, &(script.js)(), move |value| {
+                answer(value.as_ref().and_then(|v| v.as_str()).is_some_and(script.ok));
+            });
+            return Ok(());
+        }
+        // Every real result is JSON; wry passes "" when the script threw
+        // (the view is not ready yet).
+        v.evaluate_script_with_callback(&(script.js)(), move |r| answer(!r.is_empty() && (script.ok)(&decode(&r))))
     });
     if !matches!(started, Some(Ok(()))) {
         ANSWER.store(NOT_READY, Ordering::SeqCst);
@@ -6097,7 +6136,9 @@ fn run(app: &mut App, n: u32) {
                 format!("{:?}", app.win().fullscreen),
             );
             check_layout("page-fullscreen-covers-screen", fullscreen_layout(app));
-            page_eval(app, "page-fullscreen-element-fills-screen", FS_PAGE_JS, |r| {
+            // (Asked without a gesture: what the page has when it leaves full
+            // screen, below, is not the test's.)
+            quiet_page_eval(app, "page-fullscreen-element-fills-screen", FS_PAGE_JS, |r| {
                 check(
                     "page-fullscreen-element-fills-screen",
                     field(&r, "fs") == "stage"
@@ -6118,6 +6159,7 @@ fn run(app: &mut App, n: u32) {
                 "Esc left to the page",
             );
             capture(app, "17-fullscreen-page");
+            remember("fs-tabs", app.win().tabs.len() as i64);
             // Esc through the host: it restores the window whatever the page does.
             let sc = press_live(app, crate::page_tools::keys::ESCAPE, NONE);
             check(
@@ -6132,6 +6174,15 @@ fn run(app: &mut App, n: u32) {
                 "page-fullscreen-state-cleared",
                 !app.win().fullscreen.on() && !app.win().fullscreen.notice_up(),
                 format!("{:?}", app.win().fullscreen),
+            );
+            // The page tried a pop-up as it left: Taser's own request to leave
+            // must not count as the user's click.
+            let title = app.win().tabs.get(recall("zoom-a") as TabId).map(|t| t.title.clone()).unwrap_or_default();
+            let (tabs, before) = (app.win().tabs.len() as i64, recall("fs-tabs"));
+            check(
+                "leaving-page-fullscreen-lends-no-gesture",
+                title == "Left, no gesture, refused" && tabs == before,
+                format!("title {title:?}, {tabs} tabs, {before} before"),
             );
             page_eval(app, "page-left-fullscreen", "`fs=${document.fullscreenElement}`", |r| {
                 check("page-left-fullscreen", field(&r, "fs") == "null", &r);
@@ -8990,8 +9041,8 @@ fn run(app: &mut App, n: u32) {
             // still exists and does not throw, so the page cannot tell),
             // and the page sees no host objects.
             let bridge = crate::popup::view(app).and_then(crate::native::host_bridge);
-            const JS: &str = "`url=${document.body.dataset.url};id=${document.body.dataset.id};n=${document.body.dataset.n};href=${location.href};objects=${(() => { try { const w = window.chrome && window.chrome.webview; return !!(w && w.hostObjects && Object.keys(w.hostObjects).length); } catch (e) { return false; } })()};iw=${innerWidth};ih=${innerHeight};sw=${document.documentElement.scrollWidth};sh=${document.documentElement.scrollHeight}`";
-            eval(crate::popup::view(app), "ext-popup-tabs-query", JS, move |r| {
+            const JS: &str = "`url=${document.body.dataset.url};id=${document.body.dataset.id};n=${document.body.dataset.n};href=${location.href};objects=${(() => { try { const w = window.chrome && window.chrome.webview; return !!(w && w.hostObjects && Object.keys(w.hostObjects).length); } catch (e) { return false; } })()};iw=${innerWidth};ih=${innerHeight};sw=${document.documentElement.scrollWidth};sh=${document.documentElement.scrollHeight};active=${navigator.userActivation.hasBeenActive}`";
+            quiet_eval(crate::popup::view(app), "ext-popup-tabs-query", JS, move |r| {
                 // WebView2's own tab for the active page, found by its
                 // address: one tab, with WebView2's id.
                 check(
@@ -9021,6 +9072,9 @@ fn run(app: &mut App, n: u32) {
                         && sh <= ih,
                     format!("viewport {iw}x{ih}, content {sw}x{sh}"),
                 );
+                // Nobody has clicked in the popup: measuring it over and over
+                // must not count as that.
+                check("ext-popup-measured-without-a-gesture", field(&r, "active") == "false", &r);
             });
             // The strip's button still holds the UI's focus from its click
             // (step 271): let it go, so only the popup's close can give it
@@ -12388,7 +12442,17 @@ top=${!!hit && b.contains(hit)};label=${b.getAttribute('aria-label')}`; })()";
 const FULLSCREEN_HTML: &str = r#"<!doctype html><title>Fullscreen</title>
 <style>html,body{margin:0}#go{position:absolute;left:0;top:0;width:300px;height:200px}#stage{margin-top:220px;background:#246;color:#fff}</style>
 <button id="go" onclick="document.getElementById('stage').requestFullscreen().then(() => { window.__fs = 'on'; }, (e) => { window.__fs = e.name + ': ' + e.message; })">go</button>
-<div id="stage">needle one, needle two, needle three</div>"#;
+<div id="stage">needle one, needle two, needle three</div>
+<script>
+// The first of the three pages tries a pop-up as it leaves full screen, and
+// says in its title whether it had a gesture and got a window. (Entering used
+// up the click's.)
+if (location.search === '?fullscreen') document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) return;
+  const gesture = navigator.userActivation.isActive ? 'a gesture' : 'no gesture';
+  document.title = `Left, ${gesture}, ${window.open('https://example.net/?left') ? 'opened' : 'refused'}`;
+});
+</script>"#;
 
 /// The fullscreen element and its size against the screen (CSS px).
 const FS_PAGE_JS: &str = "(() => { const e = document.fullscreenElement, r = e ? e.getBoundingClientRect() : { width: 0, height: 0 }; \
@@ -12476,7 +12540,7 @@ fn check_notice(app: &App, names: [&'static str; 3], site: &'static str, text: &
         );
     });
     let name = names[2];
-    page_eval(app, name, "`focus=${document.hasFocus()}`", move |r| {
+    quiet_page_eval(app, name, "`focus=${document.hasFocus()}`", move |r| {
         check(name, field(&r, "focus") == "true", &r);
     });
 }

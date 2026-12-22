@@ -1,12 +1,43 @@
-//! DevTools protocol calls made by the host (`pip`). The protocol reaches
-//! what `ExecuteScript` cannot: a script world of Taser's own, where the
-//! page's scripts cannot replace what is called, and a script run with or
-//! without a user gesture, as asked (`ExecuteScript` always has one).
-//! Elsewhere (no WebView2) every call fails.
+//! DevTools protocol calls made by the host (`pip`, `page_tools`, `popup`). The
+//! protocol reaches what `ExecuteScript` cannot: a script world of Taser's
+//! own, where the page's scripts cannot replace what is called, and a script
+//! run with or without a user gesture, as asked (`ExecuteScript` always has
+//! one). Elsewhere (no WebView2) every call fails.
 //!
-//! Self-test checks: `pip-shortcut-puts-the-video-in-picture-in-picture`.
+//! Self-test checks: `pip-shortcut-puts-the-video-in-picture-in-picture`,
+//! `leaving-page-fullscreen-lends-no-gesture`,
+//! `ext-popup-measured-without-a-gesture`.
 
+use serde_json::{Value, json};
 use wry::WebView;
+
+/// Runs `js` in the page's own world without a user gesture. With
+/// `evaluate_script` the page gets one, and could open a pop-up with it.
+/// `done` gets the script's value, or `None` if it threw, could not run or
+/// answered more than `VALUE_MAX` (at most once, on the UI thread, as
+/// `DevTools::call`).
+pub fn run_without_gesture(view: &WebView, js: &str, done: impl FnOnce(Option<Value>) + 'static) {
+    // By value: else DevTools keeps a handle to an object that comes back.
+    let params = json!({ "expression": js, "userGesture": false, "returnByValue": true });
+    devtools(view).call("Runtime.evaluate", &params.to_string(), |reply| done(reply.as_deref().and_then(value)));
+}
+
+/// Longest reply to a script taken (bytes of JSON). The page can change what
+/// a script of ours answers, and the reply is read on the UI thread.
+const VALUE_MAX: usize = 64 * 1024;
+
+/// The value in a `Runtime.evaluate` reply; `None` for a thrown one, or one
+/// too long.
+fn value(reply: &str) -> Option<Value> {
+    if reply.len() > VALUE_MAX {
+        return None;
+    }
+    let mut reply: Value = serde_json::from_str(reply).ok()?;
+    if reply.get("exceptionDetails").is_some() {
+        return None;
+    }
+    reply.pointer_mut("/result/value").map(Value::take)
+}
 
 #[cfg(windows)]
 mod imp {
@@ -74,3 +105,31 @@ mod imp {
 }
 
 pub use imp::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_value_comes_back_and_a_thrown_one_does_not() {
+        assert_eq!(value(r#"{"result":{"type":"object","value":[216,90]}}"#), Some(json!([216, 90])));
+        assert_eq!(value(r#"{"result":{"type":"object","subtype":"null","value":null}}"#), Some(Value::Null));
+        for none in [
+            r#"{"result":{"type":"undefined"}}"#,
+            r#"{"result":{"type":"number","value":1},"exceptionDetails":{"text":"Uncaught"}}"#,
+            "{}",
+            "[]",
+            "",
+        ] {
+            assert_eq!(value(none), None, "{none}");
+        }
+    }
+
+    #[test]
+    fn a_reply_too_long_has_no_value() {
+        let reply = |n: usize| format!(r#"{{"result":{{"value":"{}"}}}}"#, "a".repeat(n));
+        let around = reply(0).len();
+        assert!(value(&reply(VALUE_MAX - around)).is_some());
+        assert_eq!(value(&reply(VALUE_MAX - around + 1)), None);
+    }
+}

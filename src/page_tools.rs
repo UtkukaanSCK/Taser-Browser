@@ -507,9 +507,13 @@ pub fn leave_fullscreen(app: &mut App) {
 /// request runs in the page's own world, so its script can ignore or undo
 /// it. The window is restored regardless (the page then only fills its own
 /// content area below the strip, as before this feature).
+///
+/// Not with `evaluate_script`: that counts as a user gesture, and the page's
+/// `fullscreenchange` handler could open a pop-up with it.
 fn exit_page(app: &App, id: TabId) {
     if let Some(v) = app.view(id) {
-        let _ = v.evaluate_script("document.fullscreenElement && document.exitFullscreen().catch(() => {})");
+        const EXIT: &str = "document.fullscreenElement && document.exitFullscreen().catch(() => {})";
+        crate::native::run_without_gesture(v, EXIT, |_| {});
     }
 }
 
