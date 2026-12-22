@@ -651,7 +651,13 @@ pub fn on_event(app: &mut App, tab: TabId, ev: Event) {
     }
     match ev {
         Event::CertError { uri, navs } => app.policy.cert_error(&uri, &navs),
-        Event::Page { error } => app.policy.set_failed(tab, error),
+        Event::Page { error } => {
+            // A new document has asked for no permission yet (`sleep`).
+            if let Some(t) = app.win_mut().tabs.get_mut(tab) {
+                t.asked_permission = false;
+            }
+            app.policy.set_failed(tab, error);
+        }
         Event::Failed => app.policy.set_failed(tab, true),
         Event::Loaded => app.policy.crashed.retain(|t| *t != tab),
         Event::ExternalLaunch { user: false, .. } => {

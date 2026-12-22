@@ -39,6 +39,57 @@ left, and to the visible pill's edge on its right, which is 2 px inside the
 tab's own, so a neighbouring tab's first pixel column is never the button's).
 The empty space right of the "+" drags the window.
 
+**Ctrl+Tab in order of use** ("Ctrl+Tab goes to the tab used last", under
+"Tabs" in the settings; off by default). Ctrl+Tab goes to the tab of the window
+used before this one, and each further press with Ctrl still held goes one
+further back, then round to where it started; Ctrl+Shift+Tab goes the other
+way. Releasing Ctrl makes the tab reached the one used last. A tab passed over
+on the way does not count as used. Ctrl+PageUp and Ctrl+PageDown follow the
+tab strip, as Ctrl+Tab does with the setting off.
+
+- The order is each window's own and is not saved: after a restart it is the
+  active tab, then the others as they stand in the strip.
+- A restored tab that was never shown loads when the walk reaches it.
+- Taser looks every 30 ms, while a walk is under way, for whether Ctrl is still
+  down. Releasing it and pressing it again within that time counts as holding
+  it, and so does doing both while a restored tab the walk reached is still
+  being made: the next press then goes one tab further.
+
+## Sleeping tabs
+
+A tab left unused is put to sleep: WebView2 suspends its page, which keeps
+what it holds (scroll position, typed text, script state) but runs no script or
+timer, so it cannot update or notify until it is used again. Selecting the tab
+wakes it, and so does anything that loads another page in it.
+
+"Put unused tabs to sleep", under "Tabs" in the settings: never, or after 5
+minutes, 30 minutes (the default) or 2 hours of not being used.
+
+A tab stays awake while it is the active tab of its window, is not a web page
+(`http` or `https`: the new tab page, the settings, extensions' pages), is
+loading, plays sound (muted or not), has a download under way, has asked for
+a permission (location, notifications, camera and so on; until the tab loads a
+new page), or is on a site allowed to show notifications. That last is read
+from the profile each time a tab comes due, so a permission given in an earlier
+run or taken back since counts; allowing it in the site information panel wakes
+the site's sleeping tabs. WebView2 also refuses to suspend a page it must keep running, such
+as one using the camera or the microphone or capturing the screen, or holding
+a Web Lock or an IndexedDB transaction
+([Edge's sleeping tabs FAQ](https://techcommunity.microsoft.com/t5/articles/sleeping-tabs-faq/m-p/1705434)
+lists them); such a tab is asked again after the same time.
+
+- The tab strip does not mark a sleeping tab.
+- An upload a page runs from its own script, or a file it gathers that way
+  before saving it, is not seen: after the time asleep in the background it
+  stops with the page. Keep the tab in front, or set the sleeping to "Never".
+- A permission a page asks for in one tab does not wake other tabs of the site
+  that already sleep.
+- A script dialog (`alert`, `confirm`, `prompt`) is not observed.
+- A picture-in-picture window is not looked for: a muted or paused video shown
+  in one may freeze when its tab falls asleep.
+- Content scripts of extensions in a sleeping page stop with the page.
+- Private windows do the same.
+
 ## Fullscreen
 
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
@@ -385,7 +436,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |

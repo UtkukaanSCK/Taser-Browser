@@ -80,6 +80,11 @@ mod imp {
         }
     }
 
+    /// Whether tab `tab` has GPC in it.
+    pub fn gpc_on(tab: TabId) -> bool {
+        TABS.with(|t| t.borrow().get(&tab).is_some_and(|s| s.on))
+    }
+
     /// Puts GPC into tab `tab` (`on`) or takes it out; doing what is
     /// already done does nothing.
     pub fn apply_gpc(view: &WebView, tab: TabId, on: bool) -> windows::core::Result<()> {
@@ -169,6 +174,10 @@ mod imp {
 
     pub fn apply_gpc(_: &WebView, _: TabId, _: bool) -> Result<(), ()> {
         Ok(())
+    }
+
+    pub fn gpc_on(_: TabId) -> bool {
+        false
     }
 
     pub fn forget_gpc(_: TabId) {}

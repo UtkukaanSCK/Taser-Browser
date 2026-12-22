@@ -76,6 +76,7 @@ mod policy;
 mod popup;
 mod privacy;
 mod site;
+mod suspend;
 mod tools;
 mod zoom;
 pub use audio::*;
@@ -90,6 +91,7 @@ pub use policy::*;
 pub use popup::*;
 pub use privacy::*;
 pub use site::*;
+pub use suspend::*;
 pub use tools::*;
 pub use zoom::*;
 
@@ -370,6 +372,13 @@ mod imp {
         Some(info.TokenIsElevated != 0)
     }
 
+    /// Whether Ctrl is down now, whichever window has the keyboard.
+    pub fn ctrl_down() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        // SAFETY: GetAsyncKeyState takes a key code and only reads key state.
+        unsafe { GetAsyncKeyState(VK_CONTROL.0.into()) < 0 }
+    }
+
     /// Whether `window` is the foreground window (not some other program's).
     pub fn is_foreground(window: &tao::window::Window) -> bool {
         use tao::platform::windows::WindowExtWindows;
@@ -637,6 +646,9 @@ mod imp {
     }
     pub fn is_elevated() -> Option<bool> {
         None
+    }
+    pub fn ctrl_down() -> bool {
+        false
     }
     pub fn is_foreground(_: &tao::window::Window) -> bool {
         true

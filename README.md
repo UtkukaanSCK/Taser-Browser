@@ -170,8 +170,8 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+Shift+Q | exit: quit with every window open (the next start brings them all back) |
 | Ctrl+W | close the active tab (closing the last tab of a window closes the window, and the last window quits) |
 | Ctrl+Shift+T | reopen the last closed tab |
-| Ctrl+Tab / Ctrl+PgDn | next tab |
-| Ctrl+Shift+Tab / Ctrl+PgUp | previous tab |
+| Ctrl+Tab / Ctrl+PgDn | next tab (Ctrl+Tab: the tab used last, with that setting on) |
+| Ctrl+Shift+Tab / Ctrl+PgUp | previous tab (Ctrl+Shift+Tab: the other way through the order of use, with that setting on) |
 | Ctrl+1 … Ctrl+8 (also numpad) | go to tab 1–8 |
 | Ctrl+9 | go to the last tab |
 | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn | move the active tab left / right |
