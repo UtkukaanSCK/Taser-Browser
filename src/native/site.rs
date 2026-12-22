@@ -13,7 +13,7 @@ pub type PermissionSetting = (i32, String, i32);
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use std::{cell::Cell, rc::Rc};
+    use crate::native::once;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::core::{HSTRING, Interface, PWSTR};
@@ -22,21 +22,6 @@ mod imp {
     fn profile4(view: &WebView) -> windows::core::Result<ICoreWebView2Profile4> {
         // SAFETY: UI thread, owned interfaces (module docs).
         unsafe { view.webview().cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile4>() }
-    }
-
-    /// A completion not called yet; taken by whichever comes first.
-    type Pending<T> = Rc<Cell<Option<Box<dyn FnOnce(T)>>>>;
-
-    /// Calls `done` once: from the handler with the outcome WebView2
-    /// reports, or through the cell if the call could not even start.
-    fn once<T: 'static>(done: impl FnOnce(T) + 'static) -> (Pending<T>, impl Fn(T)) {
-        let cell: Pending<T> = Rc::new(Cell::new(Some(Box::new(done))));
-        let later = cell.clone();
-        (cell, move |v| {
-            if let Some(done) = later.take() {
-                done(v);
-            }
-        })
     }
 
     /// Every permission setting of the profile that is not "ask" (the
@@ -149,6 +134,7 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use std::{cell::Cell, rc::Rc};
 
         #[test]
         fn a_completion_runs_once() {

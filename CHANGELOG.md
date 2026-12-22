@@ -7,6 +7,12 @@ version's section into its GitHub release.
 
 ### Added
 
+- Picture in picture from the menu or with Ctrl+Shift+Y: the page's main video
+  goes into the floating window, and comes out again. A video in a frame from
+  another address cannot be reached; Taser says so.
+- A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
+  page is saved as a PNG in your download folder, never over a file that is
+  there, and Taser says where it went.
 - "Open Taser when Windows starts", a switch under "Startup" in the
   settings, off until you turn it on. It says when Windows has turned the
   entry off, and uninstalling removes it.
@@ -24,6 +30,22 @@ version's section into its GitHub release.
   site's own small icon (or a page glyph) at 16 px, and the last row, with a
   magnifier, searches for the typed text on the engine you chose in the
   settings. Nothing is sent to the engine while you type.
+- Sleeping tabs: a tab left unused in the background has its page suspended,
+  and is resumed when you go back to it. It is on by default, after 30 minutes;
+  the new "Tabs" section of the settings offers 5 minutes, 2 hours and never.
+  Tabs playing sound, downloading, asking for a permission or on a site allowed
+  to notify stay awake, and no tab sleeps while a picture-in-picture window is
+  open. An upload a page runs from its own script is not seen
+  and stops if the tab sleeps.
+- "Ctrl+Tab goes to the tab used last", off by default, under "Tabs" in the
+  settings.
+- Closing a window or quitting asks first when two or more tabs would not come
+  back at the next start. On by default; "Don't ask again" or the setting
+  turns it off.
+- A default zoom in the settings, for every page you have not zoomed yourself.
+  Ctrl+0 goes back to it.
+- "Always ask where to save files" in the settings: each download opens the
+  Windows Save dialog. Off by default.
 - `taser.log` now notes when WebView2's GPU process exits, with the reason
   and the exit code WebView2 gives (also in hex), in one line, not one per
   tab; exits within 2 s of a logged one share its line, so one line can

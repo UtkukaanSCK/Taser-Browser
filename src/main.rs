@@ -12,6 +12,7 @@ mod app;
 mod autostart;
 mod bookmarks;
 mod bookmarks_html;
+mod close_ask;
 mod commands;
 mod crx;
 mod cws;
@@ -30,10 +31,12 @@ mod net;
 mod newtab;
 mod overlay;
 mod page_tools;
+mod pip;
 mod policy;
 mod popup;
 mod privacy;
 mod private;
+mod screenshot;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;
@@ -41,6 +44,7 @@ mod settings;
 mod site_info;
 mod site_list;
 mod siteicons;
+mod sleep;
 mod store;
 mod strip;
 mod tabs;
@@ -327,7 +331,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             // (it closed meanwhile) falls to the last arm and is dropped.
             Event::WindowEvent { window_id, event, .. } if app.select_window(window_id) => match event {
                 // Only this window; the last one's closing quits.
-                WindowEvent::CloseRequested => app.close_window(app.wins.current_id()),
+                WindowEvent::CloseRequested => close_ask::request(&mut app, close_ask::Closing::Window),
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     overlay::on_window_changed(&mut app);
                     popup::on_window_changed(&mut app);
@@ -387,14 +391,24 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             if !app.icons.flush_now(std::time::Duration::from_secs(2)) {
                 log!("site icons not fully written at exit");
             }
+            if !screenshot::flush_now(std::time::Duration::from_secs(2)) {
+                log!("screenshot not fully written at exit");
+            }
             *flow = ControlFlow::Exit;
-        } else if let Some(due) =
-            [app.persist.due, app.history.due, app.icons.due, app.downloads.due(std::time::Instant::now())]
-                .into_iter()
-                .flatten()
-                .min()
+        } else if let Some(due) = [
+            app.persist.due,
+            app.history.due,
+            app.icons.due,
+            app.downloads.due(std::time::Instant::now()),
+            app.sleep_due,
+            app.walk_due(std::time::Instant::now()),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
         {
-            // Wake up for the pending saves even if nothing else happens.
+            // Wake up for the pending saves even if nothing else happens,
+            // for the next tab to sleep, and for Ctrl's release.
             *flow = ControlFlow::WaitUntil(due);
         }
     });

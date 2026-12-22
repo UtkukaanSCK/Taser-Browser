@@ -15,7 +15,8 @@ Three switches under "Privacy" in the settings, all on by default:
   (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_eid`, `igshid`,
   `yclid`, `_hsenc`, `_hsmsclk` and others, in `src/url_clean.rs`) are removed
   from the address before a page loads. The rest of the query, its order and
-  the `#fragment` stay.
+  the `#fragment` stay. When a page or a redirect asked for the load, the
+  address bar does not take the cleaned (or upgraded) address until it opens.
 - **Global Privacy Control** (`gpc`): every request a tab makes carries
   `Sec-GPC: 1`, and pages see `navigator.globalPrivacyControl === true`.
 
@@ -207,6 +208,7 @@ What it does and does not do, so the name is not taken for more:
 | Browsing data: cookies, storage, IndexedDB, cache, WebView2's history | held in memory and discarded with the last private window (the check above). That none of it is written to the profile's folder is not verified here: the 2026-12-09 probe in [v0.5-design.md](v0.5-design.md) saw no marker in the private profile's files, and the manual checklist repeats it |
 | The profile's folder `EBWebView\WV2Profile_xbprivate\` | created: databases with no data rows and preferences, about 0.9 MB. It stays after the window closes. |
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
+| Screenshots | the picture you take is in the download folder, under a name of the date and time; no list and no history has it |
 | Bookmarks | a bookmark you add is kept in `bookmarks.json`: adding one is your choice |
 | `taser.log` | as everywhere: addresses written as `<url>`, titles never |
 | Crash dumps (`EBWebView\Crashpad\`) | browser-wide: a dump of a crashed renderer may hold page content. Not tested. |
@@ -290,6 +292,10 @@ and only at a web address; otherwise `window.open` returns `null`. The window is
 hooks, address checks, downloads and privacy rules, no access to Taser's own
 pages or commands. The one thing it shares with its opener is what the web
 gives a pop-up: `window.opener`, `postMessage` and `close()` between the two.
+The opener can also write into the blank page such a window starts with, and it
+chose the address the window loads, so the address bar does not name that
+address until the window reports one of its own: a window that never gets an
+answer cannot pass for the site it was pointed at.
 A pop-up whose address Taser would change (HTTPS-only, tracking parameters) is
 not linked to its page, so that the request is never sent as the page wrote it. A `noopener` window, which a
 `target="_blank"` link is by default, has none of it.

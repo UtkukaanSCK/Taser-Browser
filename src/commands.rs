@@ -7,6 +7,7 @@
 //!   `UiCommand`), checked in Rust: absolute, no UNC.
 
 use crate::bookmarks::{BookmarkCmd, BookmarkKey};
+use crate::close_ask::CloseAskCmd;
 use crate::ext_ui::ExtCmd;
 use crate::menu::MenuCmd;
 use crate::overlay::OverlayCmd;
@@ -51,6 +52,8 @@ pub enum UiCommand {
     Menu(MenuCmd),
     /// The answer to "open another application?" (see `policy`).
     Launch(LaunchCmd),
+    /// The question before tabs are lost (see `close_ask`).
+    CloseAsk(CloseAskCmd),
     /// The Web Store button and question (see `webstore`).
     Store(crate::webstore::StoreCmd),
     /// The extensions page and the strip's extensions button (see `ext_ui`).
@@ -105,6 +108,9 @@ impl UiCommand {
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
             ("launch-open" | "launch-cancel" | "launch-press", None) => Self::Launch(LaunchCmd::parse(name)?),
+            ("ask-shown" | "ask-close" | "ask-close-never" | "ask-cancel", None) => {
+                Self::CloseAsk(CloseAskCmd::parse(name)?)
+            }
             (n, None) if crate::webstore::StoreCmd::NAMES.contains(&n) => {
                 Self::Store(crate::webstore::StoreCmd::parse(n)?)
             }
@@ -137,8 +143,16 @@ pub enum Shortcut {
     CloseTab,
     FocusAddress,
     Reload,
+    /// Ctrl+PageDown: the tab to the right, around the end.
     NextTab,
+    /// Ctrl+PageUp.
     PrevTab,
+    /// Ctrl+Tab, and Ctrl+Shift+Tab (`reverse`): along the strip like the
+    /// two above, or by order of use when the setting says so
+    /// (`App::ctrl_tab`).
+    CtrlTab {
+        reverse: bool,
+    },
     Back,
     Forward,
     /// Reopen, Ctrl+1..9 and keyboard reorder (see `strip`).
@@ -153,6 +167,12 @@ pub enum Shortcut {
     Menu,
     /// Ctrl+J: the downloads page (see `downloads`).
     Downloads,
+    /// Ctrl+Shift+Y and the menu: the page's video into the
+    /// picture-in-picture window, or out of it (see `pip`).
+    PictureInPicture,
+    /// Ctrl+Shift+S and the menu: a PNG of what the page shows (see
+    /// `screenshot`).
+    Screenshot,
 }
 
 /// Windows virtual-key codes used below (identical values on every keyboard layout).
@@ -170,8 +190,10 @@ pub mod vk {
     pub const N: u32 = 0x4E;
     pub const Q: u32 = 0x51;
     pub const R: u32 = 0x52;
+    pub const S: u32 = 0x53;
     pub const T: u32 = 0x54;
     pub const W: u32 = 0x57;
+    pub const Y: u32 = 0x59;
     pub const F5: u32 = 0x74;
     pub const BROWSER_BACK: u32 = 0xA6;
     pub const BROWSER_FORWARD: u32 = 0xA7;
@@ -209,11 +231,12 @@ impl Shortcut {
             L if ctrl_only && !m.shift => Self::FocusAddress,
             H if ctrl_only && !m.shift => Self::History,
             J if ctrl_only && !m.shift => Self::Downloads,
+            Y if ctrl_only && m.shift => Self::PictureInPicture,
+            S if ctrl_only && m.shift => Self::Screenshot,
             F | E if alt_only && !m.shift => Self::Menu,
             R if ctrl_only => Self::Reload,
             F5 if none || ctrl_only => Self::Reload,
-            TAB if ctrl_only && m.shift => Self::PrevTab,
-            TAB if ctrl_only => Self::NextTab,
+            TAB if ctrl_only => Self::CtrlTab { reverse: m.shift },
             NEXT if ctrl_only && !m.shift => Self::NextTab,
             PRIOR if ctrl_only && !m.shift => Self::PrevTab,
             LEFT if alt_only && !m.shift => Self::Back,
@@ -232,7 +255,7 @@ impl Shortcut {
     /// Whether holding the key down should repeat the action.
     pub fn repeats(self) -> bool {
         match self {
-            Self::NextTab | Self::PrevTab => true,
+            Self::NextTab | Self::PrevTab | Self::CtrlTab { .. } => true,
             Self::Tab(k) => k.repeats(),
             Self::Page(k) => k.repeats(),
             _ => false,
@@ -470,6 +493,15 @@ mod tests {
         assert_eq!(Shortcut::from_key(J, CTRL), Some(Shortcut::Downloads));
         assert_eq!(Shortcut::from_key(J, CTRL_SHIFT), None);
         assert_eq!(Shortcut::from_key(J, NONE), None, "plain J types a letter");
+        assert_eq!(Shortcut::from_key(Y, CTRL_SHIFT), Some(Shortcut::PictureInPicture));
+        assert_eq!(Shortcut::from_key(S, CTRL_SHIFT), Some(Shortcut::Screenshot));
+        for key in [Y, S] {
+            assert_eq!(Shortcut::from_key(key, CTRL), None, "Ctrl+Y and Ctrl+S stay the page's");
+            assert_eq!(Shortcut::from_key(key, NONE), None, "a plain letter types");
+            assert_eq!(Shortcut::from_key(key, ALTGR), None, "AltGr types a character");
+        }
+        // A held key must not take one picture per repeat.
+        assert!(!Shortcut::PictureInPicture.repeats() && !Shortcut::Screenshot.repeats());
         assert_eq!(Shortcut::from_key(F, ALT), Some(Shortcut::Menu));
         assert_eq!(Shortcut::from_key(E, ALT), Some(Shortcut::Menu));
         assert_eq!(Shortcut::from_key(F, Mods { shift: true, ..ALT }), None);
@@ -477,8 +509,8 @@ mod tests {
         assert_eq!(Shortcut::from_key(F, ALTGR), None, "AltGr+F is a character");
         assert_eq!(Shortcut::from_key(H, NONE), None, "plain H types a letter");
         assert_eq!(Shortcut::from_key(R, CTRL), Some(Shortcut::Reload));
-        assert_eq!(Shortcut::from_key(TAB, CTRL), Some(Shortcut::NextTab));
-        assert_eq!(Shortcut::from_key(TAB, CTRL_SHIFT), Some(Shortcut::PrevTab));
+        assert_eq!(Shortcut::from_key(TAB, CTRL), Some(Shortcut::CtrlTab { reverse: false }));
+        assert_eq!(Shortcut::from_key(TAB, CTRL_SHIFT), Some(Shortcut::CtrlTab { reverse: true }));
         assert_eq!(Shortcut::from_key(LEFT, ALT), Some(Shortcut::Back));
         assert_eq!(Shortcut::from_key(RIGHT, ALT), Some(Shortcut::Forward));
     }
@@ -540,6 +572,7 @@ mod tests {
     #[test]
     fn only_tab_cycling_repeats() {
         assert!(Shortcut::NextTab.repeats());
+        assert!(Shortcut::CtrlTab { reverse: true }.repeats(), "a held Ctrl+Tab goes on");
         assert!(!Shortcut::CloseTab.repeats());
         assert!(!Shortcut::NewTab.repeats());
         assert!(!Shortcut::NewWindow.repeats(), "a held Ctrl+N opens one window");

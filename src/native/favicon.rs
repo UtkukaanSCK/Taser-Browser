@@ -69,46 +69,14 @@ fn push_base64(out: &mut String, bytes: &[u8]) {
 mod imp {
     use super::*;
     use crate::app::{PageEvent, UserEvent};
+    use crate::native::capture::read_capped;
     use crate::url::is_web_url;
     use std::cell::Cell;
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
-    use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
     use windows::core::{BOOL, Interface, PWSTR};
     use wry::WebViewExtWindows;
-
-    /// Reads the whole stream, or None if it is longer than `MAX_ICON_BYTES`
-    /// (at most one byte more is ever read) or reading fails.
-    fn read_capped(stream: &IStream) -> Option<Vec<u8>> {
-        let mut buf = vec![0u8; MAX_ICON_BYTES + 1];
-        let mut total = 0usize;
-        // SAFETY: UI thread, owned interfaces (module docs); Read writes at
-        // most `rest.len()` bytes into `rest` (a u32: at most
-        // MAX_ICON_BYTES + 1), and a count it claims beyond that is refused
-        // before it is used. Seek's new-position out parameter is left out.
-        unsafe {
-            let _ = stream.Seek(0, STREAM_SEEK_SET, None);
-            loop {
-                let mut n = 0u32;
-                let rest = &mut buf[total..];
-                stream.Read(rest.as_mut_ptr().cast(), rest.len() as u32, Some(&mut n)).ok().ok()?;
-                if n == 0 {
-                    break;
-                }
-                // A stream claiming more than it was given room for is broken.
-                if n as usize > rest.len() {
-                    return None;
-                }
-                total += n as usize;
-                if total >= buf.len() {
-                    return None;
-                }
-            }
-        }
-        buf.truncate(total);
-        Some(buf)
-    }
 
     /// The site (see `history::site_of`) of the page in `wv` if it has an
     /// icon of its own: it is a web page and WebView2 has an icon URL for it
@@ -150,7 +118,7 @@ mod imp {
                 return Ok(());
             }
             let icon = match (hr, stream) {
-                (Ok(()), Some(s)) => read_capped(&s).and_then(|b| png_data_url(&b)),
+                (Ok(()), Some(s)) => read_capped(&s, MAX_ICON_BYTES).and_then(|b| png_data_url(&b)),
                 _ => None,
             };
             let _ = p.send_event(UserEvent::Page(tab, PageEvent::Favicon { icon, site: site.clone() }));
@@ -224,6 +192,7 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use windows::Win32::System::Com::{IStream, STREAM_SEEK_SET};
         use windows::Win32::UI::Shell::SHCreateMemStream;
 
         fn stream(bytes: &[u8]) -> IStream {
@@ -233,12 +202,12 @@ mod imp {
 
         #[test]
         fn reads_a_whole_stream_up_to_the_cap() {
-            assert_eq!(read_capped(&stream(&[])), Some(Vec::new()));
+            assert_eq!(read_capped(&stream(&[]), MAX_ICON_BYTES), Some(Vec::new()));
             let full: Vec<u8> = (0..MAX_ICON_BYTES).map(|i| i as u8).collect();
-            assert_eq!(read_capped(&stream(&full)), Some(full.clone()), "exactly at the cap");
+            assert_eq!(read_capped(&stream(&full), MAX_ICON_BYTES), Some(full.clone()), "exactly at the cap");
             let over = vec![7u8; MAX_ICON_BYTES + 1];
-            assert_eq!(read_capped(&stream(&over)), None, "one byte over");
-            assert_eq!(read_capped(&stream(&vec![7u8; 4 * MAX_ICON_BYTES])), None);
+            assert_eq!(read_capped(&stream(&over), MAX_ICON_BYTES), None, "one byte over");
+            assert_eq!(read_capped(&stream(&vec![7u8; 4 * MAX_ICON_BYTES]), MAX_ICON_BYTES), None);
         }
 
         #[test]
@@ -247,7 +216,7 @@ mod imp {
             // SAFETY: an owned stream; the new-position out parameter is
             // left out.
             unsafe { s.Seek(4, STREAM_SEEK_SET, None) }.expect("seek");
-            assert_eq!(read_capped(&s).as_deref(), Some(&b"0123456789"[..]));
+            assert_eq!(read_capped(&s, MAX_ICON_BYTES).as_deref(), Some(&b"0123456789"[..]));
         }
     }
 }

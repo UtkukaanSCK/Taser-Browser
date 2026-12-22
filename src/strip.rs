@@ -152,7 +152,7 @@ impl ClosedTabs {
     /// Remembers tab `id` of `tabs`, which is about to close.
     pub fn remember(&mut self, tabs: &Tabs, id: TabId) {
         if let (Some(t), Some(i)) = (tabs.get(id), tabs.index_of(id)) {
-            self.push(&t.url, i);
+            self.push(t.address(), i);
         }
     }
 
@@ -561,6 +561,16 @@ mod tests {
         assert_eq!(c.len(), 0, "a URL cut for display is refused too");
         c.push(&at_cap, 2);
         assert_eq!(c.pop(), Some((at_cap, 2)), "exactly at the cap, kept whole");
+    }
+
+    #[test]
+    fn closed_stack_remembers_the_asked_address_of_a_window_still_loading() {
+        let mut tabs = Tabs::new();
+        let id = tabs.add("https://a.test/", Placement::End);
+        tabs.get_mut(id).unwrap().hand_over(false);
+        let mut c = ClosedTabs::default();
+        c.remember(&tabs, id);
+        assert_eq!(c.pop(), Some(("https://a.test/".to_string(), 0)));
     }
 
     #[test]

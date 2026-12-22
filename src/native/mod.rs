@@ -65,7 +65,9 @@ impl ClearKinds {
 }
 
 mod audio;
+mod capture;
 mod content;
+mod devtools;
 mod dialog;
 mod download;
 mod error_page;
@@ -76,10 +78,13 @@ mod policy;
 mod popup;
 mod privacy;
 mod site;
+mod suspend;
 mod tools;
 mod zoom;
 pub use audio::*;
+pub use capture::*;
 pub use content::*;
+pub use devtools::*;
 pub use dialog::*;
 pub use download::*;
 pub use error_page::*;
@@ -90,8 +95,26 @@ pub use policy::*;
 pub use popup::*;
 pub use privacy::*;
 pub use site::*;
+pub use suspend::*;
 pub use tools::*;
 pub use zoom::*;
+
+/// A completion not called yet; taken by whichever comes first.
+#[cfg(windows)]
+type Pending<T> = std::rc::Rc<std::cell::Cell<Option<Box<dyn FnOnce(T)>>>>;
+
+/// Calls `done` once: from the handler with the outcome WebView2 reports, or
+/// through the cell if the call could not even start.
+#[cfg(windows)]
+fn once<T: 'static>(done: impl FnOnce(T) + 'static) -> (Pending<T>, impl Fn(T)) {
+    let cell: Pending<T> = std::rc::Rc::new(std::cell::Cell::new(Some(Box::new(done))));
+    let later = cell.clone();
+    (cell, move |v| {
+        if let Some(done) = later.take() {
+            done(v);
+        }
+    })
+}
 
 #[cfg(windows)]
 mod imp {
@@ -370,6 +393,13 @@ mod imp {
         Some(info.TokenIsElevated != 0)
     }
 
+    /// Whether Ctrl is down now, whichever window has the keyboard.
+    pub fn ctrl_down() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        // SAFETY: GetAsyncKeyState takes a key code and only reads key state.
+        unsafe { GetAsyncKeyState(VK_CONTROL.0.into()) < 0 }
+    }
+
     /// Whether `window` is the foreground window (not some other program's).
     pub fn is_foreground(window: &tao::window::Window) -> bool {
         use tao::platform::windows::WindowExtWindows;
@@ -637,6 +667,9 @@ mod imp {
     }
     pub fn is_elevated() -> Option<bool> {
         None
+    }
+    pub fn ctrl_down() -> bool {
+        false
     }
     pub fn is_foreground(_: &tao::window::Window) -> bool {
         true

@@ -946,10 +946,12 @@ fn retirable(root: &Path, id: &str, old: &Path, new: &Path) -> bool {
 
 /// The store page still shows the extension's detail page: reloads it so its
 /// button shows what changed.
-fn reload_store_tab(app: &App, tab: Option<TabId>, id: &str) {
+fn reload_store_tab(app: &mut App, tab: Option<TabId>, id: &str) {
     let Some(tab) = tab else { return };
-    let on_page = app.win().tabs.get(tab).is_some_and(|t| cws::detail_id(&t.url).as_deref() == Some(id));
-    if on_page && let Some(v) = app.view(tab) {
+    let win = app.win_mut();
+    let Some(t) = win.tabs.get_mut(tab).filter(|t| cws::detail_id(&t.url).as_deref() == Some(id)) else { return };
+    if let Some((_, v)) = win.views.iter().find(|(v, _)| *v == tab) {
+        crate::sleep::wake(t, v);
         let _ = v.reload();
     }
 }
