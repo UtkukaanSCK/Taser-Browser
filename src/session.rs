@@ -206,7 +206,7 @@ impl Session {
         for id in (0..tabs.len()).filter_map(|i| tabs.nth(i)) {
             let Some(t) = tabs.get(id) else { continue };
             let is_active = Some(id) == active;
-            if s.tabs.len() >= MAX_TABS || !restorable(&t.url) {
+            if s.tabs.len() >= MAX_TABS || !restorable(t.address()) {
                 // An active blank tab (not saved): the nearest saved one before it.
                 if is_active {
                     s.active = s.tabs.len().saturating_sub(1);
@@ -216,7 +216,12 @@ impl Session {
             if is_active {
                 s.active = s.tabs.len();
             }
-            s.tabs.push(SavedTab { url: t.url.clone(), title: t.title.clone(), zoom: t.zoom, pinned: t.pinned() });
+            s.tabs.push(SavedTab {
+                url: t.address().to_owned(),
+                title: t.title.clone(),
+                zoom: t.zoom,
+                pinned: t.pinned(),
+            });
         }
         s
     }
@@ -679,6 +684,14 @@ mod tests {
         s.sanitize();
         assert_eq!(urls(&s), ["https://a.example/", "taser://settings"]);
         assert_eq!(s.active, 1);
+    }
+
+    #[test]
+    fn capture_saves_the_asked_address_of_a_window_still_loading() {
+        let mut tabs = Tabs::new();
+        let id = tabs.add("https://a/", Placement::End);
+        tabs.get_mut(id).unwrap().hand_over(false);
+        assert_eq!(urls(&Session::capture(&tabs)), ["https://a/"]);
     }
 
     #[test]

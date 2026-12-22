@@ -281,6 +281,10 @@ and only at a web address; otherwise `window.open` returns `null`. The window is
 hooks, address checks, downloads and privacy rules, no access to Taser's own
 pages or commands. The one thing it shares with its opener is what the web
 gives a pop-up: `window.opener`, `postMessage` and `close()` between the two.
+The opener can also write into the blank page such a window starts with, and it
+chose the address the window loads, so the address bar does not name that
+address until the window reports one of its own: a window that never gets an
+answer cannot pass for the site it was pointed at.
 A pop-up whose address Taser would change (HTTPS-only, tracking parameters) is
 not linked to its page, so that the request is never sent as the page wrote it. A `noopener` window, which a
 `target="_blank"` link is by default, has none of it.

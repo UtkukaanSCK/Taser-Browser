@@ -664,7 +664,7 @@ impl App {
     fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
         let from = self.wins.current_id();
         let Some((url, pinned, zoom, muted)) =
-            self.win().tabs.get(tab).map(|t| (t.url.clone(), t.pinned(), t.zoom, t.muted))
+            self.win().tabs.get(tab).map(|t| (t.address().to_owned(), t.pinned(), t.zoom, t.muted))
         else {
             return false;
         };
@@ -858,6 +858,7 @@ impl App {
         let window = window.filter(|_| cleaned == url);
         let url = cleaned;
         let url = url.as_str();
+        let handed = window.is_some();
         let p = self.proxy.clone();
         let bounds = self.content_bounds();
         // A private window's tabs are in the in-memory `XbPrivate` profile.
@@ -979,6 +980,10 @@ impl App {
         self.win_mut().views.push((id, view));
         if let Some(t) = self.win_mut().tabs.get_mut(id) {
             t.blank_tint = tint.is_some();
+            // Set before the next render; the webview's own events come later.
+            if handed {
+                t.hand_over(!focused);
+            }
         }
         // Profile-wide work that found no content webview at start. A private
         // window's pages are in no such profile, and have no extensions.
@@ -1194,8 +1199,7 @@ impl App {
     }
 
     pub fn focus_after_switch(&self) {
-        let blank =
-            self.win().tabs.active().and_then(|id| self.win().tabs.get(id)).is_some_and(|t| t.url == url::BLANK);
+        let blank = self.win().tabs.active().and_then(|id| self.win().tabs.get(id)).is_some_and(|t| t.is_blank());
         // In fullscreen the strip is hidden: focus stays with the page.
         if blank && !self.win().fullscreen.on() {
             self.focus_address();
@@ -1512,12 +1516,7 @@ impl App {
                     self.quit = true;
                 }
                 if !self.win().fullscreen.on()
-                    && self
-                        .win()
-                        .tabs
-                        .active()
-                        .and_then(|id| self.win().tabs.get(id))
-                        .is_some_and(|t| t.url == url::BLANK)
+                    && self.win().tabs.active().and_then(|id| self.win().tabs.get(id)).is_some_and(|t| t.is_blank())
                 {
                     self.focus_address();
                 }
@@ -1821,7 +1820,7 @@ impl App {
                 if u != url::BLANK {
                     tab.new_tab_page = false;
                 }
-                tab.url = crate::url::cap_url(&u);
+                tab.set_url(crate::url::cap_url(&u));
                 tab.page_url.clone_from(&tab.url);
             }
             PageEvent::Loading(l) => tab.loading = l,
@@ -1898,7 +1897,7 @@ impl App {
                     // A tab whose webview could not be made: try again, at
                     // the new address.
                     if let Some(t) = self.win_mut().tabs.get_mut(id) {
-                        t.url = u;
+                        t.set_url(u);
                         t.user_nav_next = true;
                     }
                     self.revive(id);
@@ -1918,7 +1917,7 @@ impl App {
                 }
                 let _ = v.focus();
                 if let Some(t) = self.win_mut().tabs.get_mut(id) {
-                    t.url = u;
+                    t.set_url(u);
                     t.loading = true;
                     t.user_nav_next = true;
                 }
