@@ -5,6 +5,8 @@
 @source "./js/suggest.js";
 @source "./overlay.html";
 @source "./settings.html";
+@source "./reader.html";
+@source "./js/reader.js";
 @source "./js/overlay.js";
 @source "./js/bookmarks.js";
 @source "./js/menu.js";
@@ -135,7 +137,7 @@
      of the extensions list. The tint alone is under 1.3:1, so keyboard focus
      also draws a ring inside the row. No outline-none (see .row-btn). */
   .mi {
-    @apply flex h-8 w-full items-center gap-2 px-3 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent;
+    @apply flex h-8 w-full items-center gap-2 px-3 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
   }
   .mi kbd {
     @apply ml-auto font-sans text-[12px] text-muted;
@@ -554,6 +556,81 @@
   }
   .tab[data-pinned] .fav {
     display: flex !important;
+  }
+}
+
+/* The reader view (reader.html): text that is read, so it selects and has
+   the text pointer, unlike the rest of the browser's pages. reader.js builds
+   the elements under .article. */
+@layer components {
+  .reader {
+    cursor: auto;
+    user-select: text;
+  }
+  .article {
+    @apply text-[18px] leading-[1.65];
+    overflow-wrap: anywhere;
+  }
+  .article :is(h2, h3) {
+    @apply mt-8 text-[1.3em] leading-snug font-semibold;
+  }
+  .article h3 {
+    @apply text-[1.15em];
+  }
+  .article :is(h4, h5, h6) {
+    @apply mt-6 font-semibold;
+  }
+  .article :is(p, ul, ol, blockquote, pre) {
+    @apply mt-4;
+  }
+  .article ul {
+    @apply list-disc ps-6;
+  }
+  .article ol {
+    @apply list-decimal ps-6;
+  }
+  .article li {
+    @apply mt-1;
+  }
+  .article li > :first-child {
+    @apply mt-0;
+  }
+  .article blockquote {
+    @apply border-s-4 border-line ps-4 text-muted;
+  }
+  .article pre {
+    @apply overflow-x-auto rounded-lg border border-line bg-surface p-4 font-mono text-[0.85em] leading-normal;
+    overflow-wrap: normal;
+  }
+  .article :not(pre) > code {
+    @apply rounded-md bg-hover px-1 font-mono text-[0.9em];
+  }
+  .article a {
+    @apply cursor-pointer text-accent-text underline underline-offset-2;
+  }
+}
+
+/* Printing the reader view: all of the article, not the screenful, and in
+   the light theme's colours (backgrounds are not printed). Unlayered, so
+   it wins over the rules and utilities above. */
+@media print {
+  html,
+  body,
+  .reader {
+    height: auto;
+    overflow: visible;
+  }
+  body {
+    --color-ink: #000000;
+    --color-muted: #474747;
+    --color-accent-text: #000000;
+    color: #000000;
+  }
+  .article pre {
+    white-space: pre-wrap;
+  }
+  .no-print {
+    display: none;
   }
 }
 

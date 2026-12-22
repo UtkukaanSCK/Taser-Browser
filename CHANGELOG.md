@@ -7,6 +7,12 @@ version's section into its GitHub release.
 
 ### Added
 
+- A reader view. Ctrl+Shift+U or "Reader view" in the menu shows the article
+  of the page as plain text (headings, paragraphs, lists, quotes, code and
+  links) in the zoom and light or dark colours you use; the same key, Esc,
+  Back or "Back to the page" returns to the page, which has not been reloaded.
+  Images are left out. A page with no article says so. Nothing about it is
+  saved or sent anywhere.
 - Picture in picture from the menu or with Ctrl+Shift+Y: the page's main video
   goes into the floating window, and comes out again. A video in a frame from
   another address cannot be reached; Taser says so.

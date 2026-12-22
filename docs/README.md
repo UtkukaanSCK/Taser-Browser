@@ -29,7 +29,7 @@ checks a script cannot do. They are kept as they were written.
 | [v0.4-manual-checklist.md](v0.4-manual-checklist.md) | v0.4 manual test checklist |
 | [v0.5-design.md](v0.5-design.md) | v0.5 design notes: a private window whose profile is never written; a downloads list of Taser's own; multiple windows; a Windows on ARM build |
 | [v0.5-manual-checklist.md](v0.5-manual-checklist.md) | v0.5 manual test checklist |
-| [v0.6-design.md](v0.6-design.md) | v0.6 design notes: sleeping tabs, and Ctrl+Tab in order of use; the question before closing several tabs, the default zoom, asking where to save a download; picture in picture and screenshots |
+| [v0.6-design.md](v0.6-design.md) | v0.6 design notes: sleeping tabs, and Ctrl+Tab in order of use; the question before closing several tabs, the default zoom, asking where to save a download; picture in picture and screenshots; the reader view |
 | [v0.6-manual-checklist.md](v0.6-manual-checklist.md) | v0.6 manual test checklist |
 | [macos-design.md](macos-design.md) | a macOS build on WKWebView (#81): what builds today, what in `src/native/` is WebView2-only, the cost of CI on macOS, the staged plan |
 | [signing.md](signing.md) | code signing for Windows (#32): SignPath Foundation's terms against Taser, Azure Artifact Signing and Certum compared, a sketch of signed releases, drafts for the application |

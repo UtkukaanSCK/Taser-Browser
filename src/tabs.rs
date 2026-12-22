@@ -124,6 +124,8 @@ pub struct Tab {
     /// place of WebView2's white, and has not had white back yet (see
     /// `App::create_view`).
     pub blank_tint: bool,
+    /// Its reader view is up (see `reader`): the strip's Back leaves it.
+    pub reading: bool,
     /// Pinned: kept at the left of the strip, narrow, not closed by the
     /// user until unpinned. Only `Tabs` sets it, so pinned tabs always come
     /// first (see `set_pinned`).
@@ -332,6 +334,7 @@ impl Tabs {
             pending: None,
             new_tab_page: false,
             blank_tint: false,
+            reading: false,
             pinned: false,
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
             rest: Rest::Awake,
@@ -581,7 +584,7 @@ impl Tabs {
             s.push_str(",\"loading\":");
             s.push_str(bool_str(t.loading));
             s.push_str(",\"back\":");
-            s.push_str(bool_str(t.can_back));
+            s.push_str(bool_str(t.can_back || t.reading));
             s.push_str(",\"fwd\":");
             s.push_str(bool_str(t.can_forward));
             s.push_str(",\"audio\":");

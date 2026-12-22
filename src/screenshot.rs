@@ -1,5 +1,5 @@
 //! Screenshot (Ctrl+Shift+S and the menu): the part of the active page on
-//! screen, as a PNG in the download folder.
+//! screen (its reader view while that is up), as a PNG in the download folder.
 //!
 //! `native::capture_visible` takes it, a thread writes it, never over a file
 //! that is there, and the window says where it went. Nothing else records it:
@@ -29,7 +29,7 @@ static WRITERS: Mutex<Vec<Receiver<()>>> = Mutex::new(Vec::new());
 /// Saves what the active tab shows.
 pub fn take(app: &mut App) {
     let folder = crate::settings::download_dir_in_effect(app).map(PathBuf::from);
-    let Some(view) = app.active_page_view() else {
+    let Some(view) = app.shown_page() else {
         return page_tools::say(app, i18n::t("screenshot.not-a-page"));
     };
     let Some(folder) = folder else {
