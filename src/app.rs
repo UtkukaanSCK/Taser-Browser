@@ -41,6 +41,9 @@ pub enum UserEvent {
     /// An answer to the settings tab's site list (`site_list`); the list is
     /// the profile's.
     SiteList(crate::site_list::Done),
+    /// A deleted container's data was cleared, or could not be
+    /// (`containers::cleared`).
+    ContainerCleared(ContainerId, bool),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
     /// From a content webview. Untrusted: only updates that tab's display state.
@@ -146,7 +149,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::SaveAs(_)
         | UserEvent::UpdateTimer
         | UserEvent::Update(_)
-        | UserEvent::SiteList(_) => Route::Profile,
+        | UserEvent::SiteList(_)
+        | UserEvent::ContainerCleared(_, _) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
     }
@@ -1531,6 +1535,7 @@ impl App {
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
             UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
+            UserEvent::ContainerCleared(id, ok) => crate::containers::cleared(self, id, ok),
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
             UserEvent::SaveAs(ev) => crate::downloads::on_save_event(self, ev),
             UserEvent::Extension(ev) => {

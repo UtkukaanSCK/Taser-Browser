@@ -216,6 +216,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "extensions.json",
         "exit-clear.json",
         "update.json",
+        "containers.json",
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
@@ -18733,7 +18734,7 @@ fn containers_gate(n: u32) -> Option<Gate> {
         693 => Gate::app(|_| answered()).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "5")),
         694 => Gate::app(|app| app.containers.list().last().is_some_and(|c| c.name() == "Renamed")),
         695 => Gate::app(|_| answered()).and(in_settings(|| CTN_ASKING_JS.to_string(), |r| r == "true")),
-        696 => Gate::app(|app| app.containers.list().len() == 4),
+        696 => Gate::app(|app| app.containers.list().len() == 4 && app.containers.pending().is_empty()),
         676 | 680 | 688 => Gate::app(|_| answered()),
         _ => return None,
     })

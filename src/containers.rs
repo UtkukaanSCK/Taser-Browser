@@ -6,7 +6,7 @@
 //! made and never changes it. The list is `containers.json`; a profile's name
 //! is made from its container's id, never from anything the user typed.
 
-use crate::app::App;
+use crate::app::{App, UserEvent};
 use crate::i18n;
 use crate::store::{self, Source, Store, Stored};
 use crate::tabs::TabId;
@@ -239,9 +239,9 @@ impl Stored for ContainerFile {
 pub struct Containers {
     store: Option<Store<ContainerFile>>,
     file: ContainerFile,
-    /// Hidden webviews made to reach a profile that has no tab, kept while
-    /// WebView2 answers.
-    pub scratch: Vec<WebView>,
+    /// Hidden webviews of deleted containers, kept while their profile's data
+    /// is being cleared (`purge`).
+    clearing: Vec<(ContainerId, WebView)>,
 }
 
 impl Containers {
@@ -261,7 +261,7 @@ impl Containers {
                 ContainerFile::starting(path.exists() || store::sibling(&path, ".corrupt").exists())
             }
         };
-        Self { store: Some(store), file, scratch: Vec::new() }
+        Self { store: Some(store), file, clearing: Vec::new() }
     }
 
     fn save(&mut self) {
@@ -484,8 +484,9 @@ pub fn delete(app: &mut App, id: ContainerId) -> bool {
     true
 }
 
-/// Deletes the data of a deleted container; kept for the next start if it
-/// cannot be done now.
+/// Deletes the data of a deleted container. Its profile is deleted only once
+/// its cookies and storage are cleared (`cleared`): until both are done the id
+/// stays in the file, and the next start tries again.
 fn purge(app: &mut App, id: ContainerId) {
     if !app.containers.pending().contains(&id) {
         return;
@@ -494,13 +495,21 @@ fn purge(app: &mut App, id: ContainerId) {
         log!("a deleted container's data is still there; tried again at the next start");
         return;
     };
-    // The cookies and storage go at once; the folder when WebView2 closes.
-    crate::native::clear_browsing_data(&view, |_| {});
-    if crate::native::delete_profile(&view) {
+    let proxy = app.proxy().clone();
+    crate::native::clear_browsing_data(&view, move |ok| {
+        let _ = proxy.send_event(UserEvent::ContainerCleared(id, ok));
+    });
+    app.containers.clearing.push((id, view));
+}
+
+/// The answer to `purge`'s clear.
+pub fn cleared(app: &mut App, id: ContainerId, ok: bool) {
+    let Some(i) = app.containers.clearing.iter().position(|(of, _)| *of == id) else { return };
+    let (_, view) = app.containers.clearing.swap_remove(i);
+    if ok && crate::native::delete_profile(&view) {
         app.containers.deleted(id);
     } else {
-        // Kept so that the clear above can finish.
-        app.containers.scratch.push(view);
+        log!("a deleted container's data is still there; tried again at the next start");
     }
 }
 
