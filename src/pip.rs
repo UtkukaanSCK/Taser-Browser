@@ -5,8 +5,11 @@
 //! (`native::devtools`), where the page cannot replace what it calls. It is
 //! run without a user gesture first, to leave, or to see whether there is a
 //! video to take; only then with one, which `requestPictureInPicture` needs,
-//! so a page where nothing can be done is not handed one. The answer comes
-//! from the page's renderer: it is read into `Outcome` and nothing else.
+//! so a page where the first run finds nothing to do is not handed one. A page
+//! that changes between the two runs (sets `disablePictureInPicture`, removes
+//! the video or resets its source) is still handed one and can keep it. The
+//! answer comes from the page's renderer: it is read into `Outcome` and
+//! nothing else.
 //!
 //! A video in a frame of another origin is out of reach (the script is not let
 //! into its document), and so is leaving a picture-in-picture window that such

@@ -684,7 +684,8 @@ up, such a message, a screenshot's too, waits for it to go.
   close button.
 - The script runs through the DevTools protocol in a script world of its own,
   so a page that replaces `requestPictureInPicture` does not change what it
-  does. The page is given a user gesture only when there is a video to take.
+  does. The page is given a user gesture only when a first look finds a video
+  to take; a page that changes right after that look can keep it.
 - Taser takes Ctrl+Shift+Y and Ctrl+Shift+S before the page sees them, so a
   site's own shortcut on either key does not work.
 
