@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1269;
+const EXPECTED_CHECKS: u32 = 1271;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 722;
@@ -101,7 +101,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
     Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
-    Suite { name: "recently-closed", first: 701, last: 722, needs_overlay: true, checks: 23 },
+    Suite { name: "recently-closed", first: 701, last: 722, needs_overlay: true, checks: 25 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -19204,7 +19204,8 @@ by=${g('h-closed-list').getAttribute('aria-labelledby')};rows=${rows.length};url
 names=${rows.map((b) => b.getAttribute('aria-label')).join('|')};\
 text=${rows.map((b) => [...b.lastElementChild.children].map((e) => e.textContent).join(' ')).join('|')};\
 visits=${!g('h-visits-title').hidden};visited=${g('h-list').children.length};\
-focus=${document.activeElement?.closest('#h-closed-list') ? document.activeElement.title : document.activeElement?.id}`; })()";
+focus=${document.activeElement?.closest('#h-closed-list') ? document.activeElement.title : document.activeElement?.id};\
+keyboard=${document.hasFocus()}`; })()";
 
 /// The keys over both blocks, with two closed rows: the index of the row with
 /// the focus (all rows, top to bottom) after ↓ from the search box (`down`),
@@ -19232,8 +19233,11 @@ const RC_FORGET_JS: &str = "(() => { const b = document.querySelector('#h-closed
     const o = [`tip=${b.title}`, `name=${b.getAttribute('aria-label')}`]; b.focus(); \
     try { wv.postMessage = (m) => sent.push(m); } catch (e) {} \
     if (wv.postMessage === real) { o.push('first=not-replaced'); return o.join(';'); } \
-    b.click(); wv.postMessage = real; \
-    o.push(`first=${sent.length}`, `armed=${b.textContent}`, `asked=${b.getAttribute('aria-label')}`); b.click(); \
+    b.click(); \
+    o.push(`first=${sent.length}`, `armed=${b.textContent}`, `asked=${b.getAttribute('aria-label')}`); \
+    const held = (t) => !t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })); \
+    const before = sent.length; o.push(`heldrow=${held(b)}`); held(document.getElementById('h-search')); \
+    o.push(`heldsent=${sent.length - before}`); wv.postMessage = real; b.click(); \
     return o.join(';'); })()";
 
 /// Types `text` in the history list's search box.
@@ -19317,13 +19321,17 @@ fn recently_closed_step(app: &mut App, n: u32) {
             send_ui(app, &format!("group-add:{stay}:{group}"));
             app.close_tab(old, true);
             app.close_tab(new, true);
-            // Two key presses have a pass of the event loop between them: the
-            // focus a close leaves to `flush` is moved before the list takes it.
-            app.flush();
+            // In the same pass of the loop, as two commands already waiting
+            // are: the focus the close leaves to `flush` must not move now.
             press(app, u32::from(b'H'), CTRL);
         }
         703 => {
             overlay_eval(app, "recently-closed-rows", RC_JS, |r| {
+                check(
+                    "recently-closed-the-list-keeps-the-keyboard-after-a-close",
+                    field(&r, "keyboard") == "true" && field(&r, "focus") == "h-search",
+                    &r,
+                );
                 check(
                     "recently-closed-block-is-headed-and-above-the-visits",
                     field(&r, "shown") == "true"
@@ -19469,6 +19477,13 @@ fn recently_closed_step(app: &mut App, n: u32) {
                     && field(&r, "asked") == crate::i18n::tf("common.delete-armed-label", &[("name", "httpbin.org")]),
                 &r,
             );
+            // A held Enter: no click on the row's buttons, no visit opened
+            // from the search box the focus may have moved to.
+            check(
+                "recently-closed-a-held-enter-presses-nothing",
+                field(&r, "heldrow") == "true" && field(&r, "heldsent") == "0",
+                &r,
+            );
         }),
         712 => {
             let visit_stays = app.history.list("").0.iter().any(|e| e.u.ends_with("?r=new"));
@@ -19502,11 +19517,12 @@ fn recently_closed_step(app: &mut App, n: u32) {
             });
             app.wins.select(p);
             // Its first list (serial 1) and its first row, as a page that lied
-            // would ask.
+            // would ask. It has no row here, so this alone does not prove that
+            // private windows are refused: the unit test of `closed_row` does.
             send_ui(app, "ov-reopen:1:0");
             send_ui(app, "ov-forget:1:0");
             check(
-                "recently-closed-a-private-window-reopens-and-forgets-nothing",
+                "recently-closed-forged-picks-in-a-private-window-change-nothing",
                 rc_stack(app) == [RC_LAST] && tab_count(app, p) == 1 && tab_count(app, WinId::FIRST) == 3,
                 format!("{:?}; {} and {} tabs", rc_stack(app), tab_count(app, p), tab_count(app, WinId::FIRST)),
             );
@@ -19524,7 +19540,6 @@ fn recently_closed_step(app: &mut App, n: u32) {
             if let Some(id) = app.win().tabs.settings_tab() {
                 app.close_tab(id, true);
             }
-            app.flush();
             press(app, u32::from(b'H'), CTRL);
         }
         718 => {
@@ -19549,7 +19564,6 @@ fn recently_closed_step(app: &mut App, n: u32) {
             if let Some(id) = app.win().tabs.settings_tab() {
                 app.close_tab(id, false);
             }
-            app.flush();
             press(app, u32::from(b'H'), CTRL);
         }
         720 => overlay_js(

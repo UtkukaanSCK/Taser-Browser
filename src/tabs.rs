@@ -116,6 +116,9 @@ pub struct Tab {
     /// The address the page last committed (`url` may already show a typed
     /// one): where its title changes go in history.
     pub page_url: String,
+    /// The page's document changed and has not named itself yet: `title` is
+    /// still the one before (see `strip::own_title`).
+    pub title_stale: bool,
     /// The address a window handed to a page was asked for, until the tab is
     /// given its first one (`set_url`). The opener chose it and can write into
     /// the blank page still there, so the address bar must not name it: `url`
@@ -346,6 +349,7 @@ impl Tabs {
             page_url: String::new(),
             pending: None,
             new_tab_page: false,
+            title_stale: false,
             blank_tint: false,
             reading: false,
             pinned: false,

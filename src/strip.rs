@@ -168,9 +168,10 @@ pub struct Taken {
 
 /// Tab `t`'s title when it is of the address `t` stands for, else none. A
 /// typed address is the tab's before its page is in, and until then the title
-/// is still the old page's, or the blank page's.
+/// is still the old page's, or the blank page's. The same after a new page is
+/// in and before it has named itself.
 fn own_title(t: &Tab) -> &str {
-    let page_is_in = t.page_url == t.address();
+    let page_is_in = t.page_url == t.address() && !t.title_stale;
     // No page yet and none on the way: a restored tab nobody has shown, or the
     // settings tab, which Taser titles itself.
     let at_rest = t.page_url.is_empty() && !t.loading && t.address() == t.url;
@@ -828,6 +829,8 @@ mod tests {
             closed.pop().expect("remembered").title
         }
         assert_eq!(kept(|_| {}), "A page", "the page is in");
+        // The next page is in, its title is not.
+        assert_eq!(kept(|t| t.title_stale = true), "");
         // Typed, and the page shown is still the old one.
         assert_eq!(kept(|t| t.set_url("https://b.test/".into())), "");
         // A restored tab nobody has shown, and the settings tab.

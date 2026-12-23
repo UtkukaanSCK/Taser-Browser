@@ -436,6 +436,11 @@
   }
 
   search.addEventListener("input", () => send("ov-filter:" + search.value));
+  // A held Enter repeats as presses. On a recently closed row, after its × has
+  // removed it, they would land on the next row and reopen that tab.
+  closedBlock.addEventListener("keydown", (e) => {
+    if (e.repeat && e.key === "Enter") e.preventDefault();
+  });
   $("h-delete-all").addEventListener("click", () => askConfirm(xbT("history.confirm-delete-all"), "ov-delete-all"));
   $("h-clear").addEventListener("click", () =>
     askConfirm(xbT("browsing-data.confirm"), "ov-clear-data"),
@@ -460,7 +465,8 @@
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      if (list.querySelector("button[data-open]")) send(`ov-open:${gen}:0`);
+      // Not a repeat: the focus lands here when the last row under an × goes.
+      if (!e.repeat && list.querySelector("button[data-open]")) send(`ov-open:${gen}:0`);
     } else if (e.key === "ArrowDown") {
       const first = openers()[0];
       if (first) {

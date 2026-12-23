@@ -434,14 +434,15 @@ its place.
 starts with up to 8 of the tabs closed last, newest first, under the heading
 "Recently closed"; the visits follow under "History". A row has the site's icon
 when it is known, the page's title (its address when it has none, or when the
-tab was closed while a new address was still loading, the title being the old
-page's) and the address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its
+tab was closed before the page at that address had given its title, the one
+the tab had then being the old page's) and the address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its
 place, its group when that is still there, the settings tab's one-per-window
 rule), takes it off the list and closes the panel. It is that tab the row
 brings back even when other tabs were closed or reopened since the list was
 drawn; when it is not on the closed list any more, nothing opens and the list
 is drawn again. A tab that does not open keeps its place in the list. A row's
 × then "Delete?" takes that one tab off the list and leaves history as it is.
+A held Enter does not go on to press the rows that move up.
 ↑/↓, Home and End go through both blocks as one list; Enter in the empty search
 box still opens the first visit. A private window never shows the block. The
 titles are kept in memory only, cut as history titles are, and go with the
