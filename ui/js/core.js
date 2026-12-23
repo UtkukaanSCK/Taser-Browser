@@ -15,6 +15,8 @@ const ui = {
   state: { active: null, tabs: [] },
   /** True while the tabs are a column down the left (xb.side). */
   side: false,
+  /** The list went to the other axis; set by strip.js. */
+  turned: () => {},
   /** Draws ui.state.tabs; set by strip.js. */
   renderTabs: () => {},
   /** Puts the keyboard on tab `id`; set by strip.js. */
@@ -179,6 +181,7 @@ const ui = {
      *  top). Sent before the state drawn with it, which measures the tabs. */
     side(width, collapsed) {
       const on = Number.isFinite(width) && width > 0;
+      const turned = on !== ui.side;
       ui.side = on;
       strip.toggleAttribute("data-side", on);
       strip.toggleAttribute("data-collapsed", on && collapsed === true);
@@ -186,6 +189,7 @@ const ui = {
       const list = $("tablist");
       if (on) list.setAttribute("aria-orientation", "vertical");
       else list.removeAttribute("aria-orientation");
+      if (turned) ui.turned();
     },
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
