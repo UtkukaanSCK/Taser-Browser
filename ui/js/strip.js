@@ -124,13 +124,15 @@
   /** The chip of group `g`, which has `count` tabs. */
   function drawChip(g, count) {
     const c = chips.get(g.id) || chipNode(g.id);
-    const name = g.name || xbT("strip.group-unnamed");
+    // Never empty: Rust names an unnamed group by its colour.
+    const name = g.name;
     if (c.name.textContent !== name) c.name.textContent = name;
-    const text = g.collapsed
+    // The tooltip says whether it is collapsed; the accessible name leaves
+    // that to aria-expanded, so it is not said twice.
+    c.el.title = g.collapsed
       ? xbT.plural("strip.group-collapsed", count, { name })
       : xbT.plural("strip.group-expanded", count, { name });
-    c.el.title = text;
-    c.el.setAttribute("aria-label", text);
+    c.el.setAttribute("aria-label", xbT.plural("strip.group-label", count, { name }));
     c.el.setAttribute("aria-expanded", g.collapsed ? "false" : "true");
     c.el.dataset.color = g.color;
     return c.el;
@@ -451,7 +453,7 @@
       // The title is the accessible name; the buttons' own labels stay out of
       // it. The sound state is part of it: narrow tabs show no sound button.
       // So are being pinned (a pinned tab shows its icon only) and the group.
-      const groupNote = group ? xbT("strip.tab-in-group", { name: group.name || xbT("strip.group-unnamed") }) : "";
+      const groupNote = group ? xbT("strip.tab-in-group", { name: group.name }) : "";
       const name = [text, pinNote(t), groupNote, soundNote(t)].filter(Boolean).join(" ");
       n.el.toggleAttribute("data-pinned", !!t.pinned);
       if (group) {

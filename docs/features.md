@@ -28,17 +28,19 @@ for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
 and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
-first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it inside its
-group, pinned or not, and new tabs open after the pinned ones.
+first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it on its side of
+the pinned tabs, and new tabs open after the pinned ones.
 
 **Tab groups.** A tab's context menu has "Add to new group", one "Add to group:
 …" item for each other group of the window, and "Remove from group"; a pinned
 tab is never in a group. A group has a name (at most 64 characters, may be
 empty), one of eight colours and is expanded or collapsed, and its tabs are
-always next to each other. The strip draws a chip before them with the name
-("Unnamed group" when there is none) and marks the tabs with the colour; the
-chip's tooltip and accessible name give the number of tabs and whether the
-group is collapsed.
+always next to each other. Bidirectional control characters are dropped from a
+name, and one that would show nothing counts as empty. The strip draws a chip
+before the tabs with the name (without one, "Unnamed group (Blue)", its colour
+in words) and marks the tabs with the colour. The chip's tooltip gives the
+number of tabs and whether the group is collapsed; its accessible name gives
+the number, and its expanded state the rest.
 
 - A click, Enter or Space on the chip collapses or expands the group.
   Collapsing the group that holds the active tab goes to the nearest shown tab
@@ -50,7 +52,8 @@ group is collapsed.
 - Right click, Shift+F10 or the Menu key on the chip opens the group's menu: the
   name (saved as it is typed), the colour, "New tab in group", "Ungroup" and
   "Close group". Closing a group of two tabs or more asks first (see "Ask before
-  closing several tabs").
+  closing several tabs"). When the group holds every tab of the window, the
+  window stays, with a new tab.
 - A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
   + do not. A tab dragged to just after an open group's chip, or between two of
   its tabs, is in the group; dragged away, it leaves.
@@ -58,7 +61,9 @@ group is collapsed.
   joining or leaving it. Pinning a tab, or moving it to another window, takes it
   out of its group.
 - Closing a group's last tab removes the group. Ctrl+Shift+T puts a closed tab
-  back into its group when that is still there.
+  back into its group when that is still there. It reaches the last 25 closed
+  tabs only: of a larger group closed at once, the first ones are not among
+  them.
 
 **Where a click on a tab lands.** A tab is as tall as the tab bar (36 px); its
 visible pill is inset 4 px from the top, but the strip above the pill belongs
@@ -179,7 +184,8 @@ every other tab too. So quitting with the defaults (the last session opens
 again) and no private window asks nothing. It covers the window's close button,
 Alt+F4, the taskbar's "Close window" (a window that is minimized or behind
 others is brought forward to show the question), the menu's "Exit",
-Ctrl+Shift+Q and "Update". The question is in the window concerned: "Cancel" has the focus, Esc cancels, and "Don't ask
+Ctrl+Shift+Q and "Update". "Close group" in a tab group's menu asks the same
+way for a group of two tabs or more. The question is in the window concerned: "Cancel" has the focus, Esc cancels, and "Don't ask
 again" turns the setting off when the window is then closed (not when you
 cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for

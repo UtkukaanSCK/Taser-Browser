@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1246;
+const EXPECTED_CHECKS: u32 = 1248;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 701;
@@ -100,7 +100,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
-    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 33 },
+    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 35 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -18595,7 +18595,8 @@ const GROUP_D: &str = "https://example.org/?g=d";
 const GROUP_CHILD: &str = "https://example.org/?g=child";
 
 /// The strip's tabs and chips: `order` (`t<id>`, hidden ones with `-`, and
-/// `c<group>`), the first chip as drawn (`text`, `label`, `open`, `color`),
+/// `c<group>`), the first chip as drawn (`text`, `label`, `open`, `tip`, `color`,
+/// and `whole`: its name is not cut short),
 /// whether the first grouped tab's line has the chip's colour (`line`), and
 /// whether a chip has the keyboard (`chipfocus`).
 const STRIP_GROUPS_JS: &str = "(() => { const list = document.getElementById('tablist'); \
@@ -18605,6 +18606,7 @@ const STRIP_GROUPS_JS: &str = "(() => { const list = document.getElementById('ta
         ? 't' + e.dataset.id + (e.hidden ? '-' : '') : 'c' + e.dataset.group).join(','); \
     return `tabs=${tabs.length};chips=${list.querySelectorAll('.chip').length};order=${order};\
 text=${c?.textContent ?? ''};label=${c?.getAttribute('aria-label') ?? ''};open=${c?.getAttribute('aria-expanded') ?? ''};\
+tip=${c?.title ?? ''};whole=${!!c && c.firstElementChild.scrollWidth <= c.firstElementChild.clientWidth};\
 color=${c?.dataset.color ?? ''};\
 line=${!!gl && gl.offsetWidth > 0 && getComputedStyle(gl).borderBottomColor === getComputedStyle(c).backgroundColor};\
 chipfocus=${document.activeElement === c}`; })()";
@@ -18673,6 +18675,11 @@ fn first_group(app: &App) -> Option<&crate::tabs::TabGroup> {
     app.win().tabs.groups_in_order().next()
 }
 
+/// How an unnamed grey group is named.
+fn unnamed_grey() -> String {
+    crate::i18n::tf("menu.group-unnamed", &[("color", crate::i18n::t("group.color.grey"))])
+}
+
 /// The addresses of the first group's tabs, in strip order.
 fn group_urls(app: &App) -> Vec<String> {
     let tabs = &app.win().tabs;
@@ -18734,16 +18741,16 @@ fn tab_groups_gate(n: u32) -> Option<Gate> {
         }),
         678 => Gate::app(|app| overlay_closed(app) && answered())
             .and(strip(|r| field(r, "chipfocus") == "true" && field(r, "text") == "Work")),
-        679 => Gate::app(|app| collapsed(app) && loaded(app, GROUP_D) && answered())
+        679 => Gate::app(|app| collapsed(app) && loaded(app, GROUP_C) && answered())
             .and(strip(|r| field(r, "open") == "false")),
-        680 => Gate::app(|app| app.win().tabs.active() == Some(recalled_tab("tg-d")) && answered()),
+        680 => Gate::app(|app| app.win().tabs.active() == Some(recalled_tab("tg-c")) && answered()),
         681 => Gate::app(|app| loaded(app, GROUP_B) && !collapsed(app) && answered())
             .and(strip(|r| field(r, "open") == "true")),
         682 => Gate::app(|app| app.win().tabs.len() == 5 && loaded(app, GROUP_CHILD) && answered()),
         683 => Gate::app(|app| app.win().tabs.len() == 6 && idle(app) && answered()),
         684 => Gate::app(|app| app.win().tabs.len() == 5 && loaded(app, GROUP_CHILD) && answered()),
         685 => Gate::app(|_| answered()).and(strip(|r| field(r, "tabs") == "4")),
-        686 => Gate::app(|app| grouped(app, "tg-d") && answered()),
+        686 => Gate::app(|app| grouped(app, "tg-c") && answered()),
         687 => Gate::app(|app| !grouped(app, "tg-d") && answered()),
         688 => Gate::app(|app| collapsed(app) && answered()),
         689 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 4 && answered())
@@ -18808,34 +18815,34 @@ fn tab_groups_step(app: &mut App, n: u32) {
             let [a, b, c, d] = ["tg-a", "tg-b", "tg-c", "tg-d"].map(recalled_tab);
             let order = format!("t{a},c{},t{b},t{c},t{d}", group.map_or(0, |g| g.id.0));
             ui_eval(app, "strip-draws-the-chip-before-its-tab", STRIP_GROUPS_JS, move |r| {
-                let name = crate::i18n::t("strip.group-unnamed");
+                let name = unnamed_grey();
                 check(
                     "strip-draws-the-chip-before-its-tab",
                     field(&r, "order") == order
                         && field(&r, "text") == name
-                        && field(&r, "label") == crate::i18n::plural("strip.group-expanded", 1, &[("name", name)])
+                        && field(&r, "whole") == "true"
+                        && field(&r, "label") == crate::i18n::plural("strip.group-label", 1, &[("name", &name)])
+                        && field(&r, "tip") == crate::i18n::plural("strip.group-expanded", 1, &[("name", &name)])
                         && field(&r, "open") == "true"
                         && field(&r, "color") == "grey",
                     &r,
                 );
                 check("a-grouped-tab-wears-the-groups-colour", field(&r, "line") == "true", &r);
             });
-            let note = crate::i18n::tf("strip.tab-in-group", &[("name", crate::i18n::t("strip.group-unnamed"))]);
+            let note = crate::i18n::tf("strip.tab-in-group", &[("name", &unnamed_grey())]);
             ui_eval(
                 app,
                 "a-grouped-tabs-name-says-its-group",
                 &format!("document.querySelector('#tablist [data-id=\"{b}\"]').getAttribute('aria-label')"),
                 move |r| check("a-grouped-tabs-name-says-its-group", r.contains(&note), &r),
             );
-            tab_context_menu(app, c);
+            tab_context_menu(app, d);
         }
         674 => {
             overlay_eval(app, "tab-menu-offers-the-windows-groups", TAB_MENU_GROUPS_JS, |r| {
-                let color = crate::i18n::t("group.color.grey");
-                let name = crate::i18n::tf("menu.group-unnamed", &[("color", color)]);
                 check(
                     "tab-menu-offers-the-windows-groups",
-                    field(&r, "row") == crate::i18n::tf("menu.tab-add-to", &[("name", &name)])
+                    field(&r, "row") == crate::i18n::tf("menu.tab-add-to", &[("name", &unnamed_grey())])
                         && field(&r, "fits") == "true",
                     &r,
                 );
@@ -18845,7 +18852,7 @@ fn tab_groups_step(app: &mut App, n: u32) {
         675 => {
             check(
                 "add-to-group-puts-the-tab-next-to-the-others",
-                group_urls(app) == [GROUP_B, GROUP_C] && strip_urls(app) == [GROUP_A, GROUP_B, GROUP_C, GROUP_D],
+                group_urls(app) == [GROUP_B, GROUP_D] && strip_urls(app) == [GROUP_A, GROUP_B, GROUP_D, GROUP_C],
                 app.win().tabs.to_json(),
             );
             chip_key(app, "F10", true);
@@ -18879,21 +18886,20 @@ fn tab_groups_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            overlay_js(
-                app,
-                "document.getElementById('g-name').dispatchEvent(new KeyboardEvent('keydown', \
-                 { key: 'Enter', bubbles: true, cancelable: true }))",
-            );
+            // Only closing the menu may put the keyboard back on the chip.
+            ui_js(app, "document.activeElement?.blur()");
+            overlay_js(app, &key_js("Escape"));
         }
         678 => {
             ui_eval(app, "the-chip-shows-its-new-name-and-colour", STRIP_GROUPS_JS, |r| {
                 check(
                     "the-chip-shows-its-new-name-and-colour",
                     field(&r, "color") == "blue"
-                        && field(&r, "label") == crate::i18n::plural("strip.group-expanded", 2, &[("name", "Work")])
+                        && field(&r, "label") == crate::i18n::plural("strip.group-label", 2, &[("name", "Work")])
                         && field(&r, "line") == "true",
                     &r,
                 );
+                check("esc-puts-the-keyboard-back-on-the-chip", field(&r, "chipfocus") == "true", &r);
             });
             app.activate(recalled_tab("tg-b"));
             ui_js(app, "document.querySelector('#tablist .chip').click()");
@@ -18901,16 +18907,17 @@ fn tab_groups_step(app: &mut App, n: u32) {
         679 => {
             check(
                 "collapsing-the-active-group-goes-to-the-tab-after-it",
-                app.win().tabs.active() == Some(recalled_tab("tg-d")) && only_active_visible(app),
+                app.win().tabs.active() == Some(recalled_tab("tg-c")) && only_active_visible(app),
                 app.win().tabs.to_json(),
             );
-            let [b, c] = ["tg-b", "tg-c"].map(recalled_tab);
+            let [b, d] = ["tg-b", "tg-d"].map(recalled_tab);
             ui_eval(app, "a-collapsed-group-hides-its-tabs", STRIP_GROUPS_JS, move |r| {
                 let order = field(&r, "order");
                 check(
                     "a-collapsed-group-hides-its-tabs",
-                    order.contains(&format!("t{b}-,t{c}-"))
-                        && field(&r, "label") == crate::i18n::plural("strip.group-collapsed", 2, &[("name", "Work")]),
+                    order.contains(&format!("t{b}-,t{d}-"))
+                        && field(&r, "open") == "false"
+                        && field(&r, "tip") == crate::i18n::plural("strip.group-collapsed", 2, &[("name", "Work")]),
                     &r,
                 );
             });
@@ -18918,13 +18925,17 @@ fn tab_groups_step(app: &mut App, n: u32) {
             press(app, vk::NEXT, CTRL);
         }
         680 => {
-            check("ctrl-pgdn-skips-a-collapsed-group", collapsed(app), app.win().tabs.to_json());
+            check(
+                "ctrl-pgdn-skips-a-collapsed-group",
+                collapsed(app) && app.win().tabs.active() == Some(recalled_tab("tg-c")),
+                app.win().tabs.to_json(),
+            );
             press(app, u32::from(b'2'), CTRL);
         }
         681 => {
             check(
                 "activating-a-hidden-tab-expands-its-group",
-                app.win().tabs.active() == Some(recalled_tab("tg-b")),
+                app.win().tabs.active() == Some(recalled_tab("tg-b")) && !collapsed(app),
                 app.win().tabs.to_json(),
             );
             page_js(app, &format!("window.open('{GROUP_CHILD}')"));
@@ -18964,12 +18975,12 @@ fn tab_groups_step(app: &mut App, n: u32) {
         }
         685 => {
             let [b, c, d] = ["tg-b", "tg-c", "tg-d"].map(recalled_tab);
-            drag_tab(app, d, &format!("[data-id=\"{b}\"]"), &format!("[data-id=\"{c}\"]"));
+            drag_tab(app, c, &format!("[data-id=\"{b}\"]"), &format!("[data-id=\"{d}\"]"));
         }
         686 => {
             check(
                 "dragging-a-tab-into-a-group-joins-it",
-                group_urls(app) == [GROUP_B, GROUP_D, GROUP_C],
+                group_urls(app) == [GROUP_B, GROUP_C, GROUP_D],
                 app.win().tabs.to_json(),
             );
             let [a, d] = ["tg-a", "tg-d"].map(recalled_tab);
@@ -19074,14 +19085,37 @@ fn tab_groups_step(app: &mut App, n: u32) {
             ui_eval(app, "ungrouped-tabs-are-all-shown", STRIP_GROUPS_JS, |r| {
                 check("ungrouped-tabs-are-all-shown", !field(&r, "order").contains('-'), &r);
             });
+            close_a_group_of_every_tab(app);
             // Two tabs, as the finale needs.
-            if let Some(id) = app.win().tabs.active() {
-                app.close_tab(id, false);
-            }
+            app.add_tab(GROUP_A, crate::tabs::Placement::End);
+            app.mark_dirty();
             app.foreground = None;
         }
         _ => {}
     }
+}
+
+/// Puts all of the window's tabs in one group and closes it: the window stays,
+/// with a new tab.
+fn close_a_group_of_every_tab(app: &mut App) {
+    let ids: Vec<TabId> = app.win().tabs.ids().collect();
+    let Some((&first, rest)) = ids.split_first() else { return };
+    send_ui(app, &format!("group-new:{first}"));
+    let Some(group) = first_group(app).map(|g| g.id) else { return };
+    for id in rest {
+        send_ui(app, &format!("group-add:{id}:{}", group.0));
+    }
+    let members = app.win().tabs.group_members(group).len();
+    crate::tab_groups::close_group(app, group);
+    let left = active_tab(app);
+    check(
+        "closing-a-group-of-every-tab-keeps-the-window",
+        members == ids.len()
+            && members > 1
+            && app.win().tabs.len() == 1
+            && left.is_some_and(|t| !ids.contains(&t.id) && t.group().is_none() && t.url == "about:blank"),
+        app.win().tabs.to_json(),
+    );
 }
 
 /// Saves the session with its group, checks the file, and brings the tabs
@@ -19103,8 +19137,12 @@ fn restore_saved_groups(app: &mut App) {
     let saved = crate::store::Store::<crate::session::Session>::new(dir).load().value;
     let old: Vec<TabId> = app.win().tabs.ids().collect();
     let restored = crate::session::restore(app, &saved).is_some();
-    for id in old {
-        app.close_tab(id, false);
+    // Only once the others are there: closing them all would close the window
+    // and hide the failure.
+    if restored {
+        for id in old {
+            app.close_tab(id, false);
+        }
     }
     let group = first_group(app);
     check(

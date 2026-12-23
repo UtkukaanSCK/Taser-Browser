@@ -199,7 +199,7 @@
   /* A tab group's chip in the strip, and a colour of the group menu. Both
      take their fill from data-color (below). */
   .chip {
-    @apply mx-0.5 flex h-6 max-w-32 shrink-0 items-center self-center rounded-md border border-transparent px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
+    @apply mx-0.5 flex h-6 max-w-48 shrink-0 items-center self-center rounded-md border border-transparent px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
     background: var(--group);
     color: var(--group-ink);
   }

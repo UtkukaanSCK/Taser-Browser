@@ -4,6 +4,7 @@
 //! collapsed one.
 
 use super::{Tab, TabId, TabIds, Tabs};
+use std::borrow::Cow;
 use std::ops::Range;
 
 /// The longest group name, in characters.
@@ -56,27 +57,81 @@ impl GroupColor {
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|c| c.name() == name)
     }
+
+    /// The colour's name for the user.
+    fn shown_name(self) -> &'static str {
+        match self {
+            Self::Grey => crate::i18n::t("group.color.grey"),
+            Self::Blue => crate::i18n::t("group.color.blue"),
+            Self::Red => crate::i18n::t("group.color.red"),
+            Self::Yellow => crate::i18n::t("group.color.yellow"),
+            Self::Green => crate::i18n::t("group.color.green"),
+            Self::Pink => crate::i18n::t("group.color.pink"),
+            Self::Purple => crate::i18n::t("group.color.purple"),
+            Self::Cyan => crate::i18n::t("group.color.cyan"),
+        }
+    }
+}
+
+/// Unicode's Bidi_Control characters: in a name they would reorder the text
+/// around it.
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A character that draws nothing by itself: white space, the blank braille
+/// cell and Unicode's default ignorable ones. The joiners are among them, so
+/// only a whole name of these counts as none.
+fn is_unseen(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFF8}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{E0000}'..='\u{E0FFF}'
+        )
 }
 
 /// A group's name: at most `MAX_GROUP_NAME` characters, none of them a
-/// control character, no space at either end. It may be empty (the strip
-/// then says so).
+/// control or bidirectional control character, no space at either end. It may
+/// be empty, as a name that would show nothing is (the strip then says so).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GroupName(String);
 
 impl GroupName {
     /// A name the user typed: None when it is too long or has a control
-    /// character.
+    /// character. Bidirectional controls are dropped, so a paste still works.
     pub fn new(text: &str) -> Option<Self> {
-        let ok = text.chars().count() <= MAX_GROUP_NAME && !text.chars().any(char::is_control);
-        ok.then(|| Self(text.trim().to_owned()))
+        if text.chars().any(char::is_control) {
+            return None;
+        }
+        let kept: String = text.chars().filter(|&c| !is_bidi_control(c)).take(MAX_GROUP_NAME + 1).collect();
+        (kept.chars().count() <= MAX_GROUP_NAME).then(|| Self::tidy(&kept))
     }
 
     /// A stored name: control characters dropped, the rest cut to the length.
     pub fn lossy(text: &str) -> Self {
-        let kept: String = text.chars().filter(|c| !c.is_control()).collect();
+        let kept: String = text.chars().filter(|&c| !c.is_control() && !is_bidi_control(c)).collect();
         let cut: String = kept.trim().chars().take(MAX_GROUP_NAME).collect();
-        Self(cut.trim_end().to_owned())
+        Self::tidy(&cut)
+    }
+
+    /// Trimmed, or empty when nothing of it would be seen.
+    fn tidy(text: &str) -> Self {
+        if text.chars().all(is_unseen) { Self::default() } else { Self(text.trim().to_owned()) }
     }
 
     pub fn as_str(&self) -> &str {
@@ -90,6 +145,17 @@ pub struct TabGroup {
     pub name: GroupName,
     pub color: GroupColor,
     pub collapsed: bool,
+}
+
+impl TabGroup {
+    /// The name as the strip and the tab menu show it: an unnamed group is
+    /// told from the others by its colour, in words.
+    pub fn shown_name(&self) -> Cow<'_, str> {
+        match self.name.as_str() {
+            "" => Cow::Owned(crate::i18n::tf("menu.group-unnamed", &[("color", self.color.shown_name())])),
+            name => Cow::Borrowed(name),
+        }
+    }
 }
 
 impl Tabs {
@@ -593,6 +659,39 @@ mod tests {
             assert_eq!(GroupColor::parse(c.name()), Some(c));
         }
         assert_eq!(GroupColor::parse("Grey"), None);
+    }
+
+    #[test]
+    fn a_name_drops_bidi_controls_and_may_not_be_invisible() {
+        for (typed, kept) in [
+            ("a\u{202E}b", "ab"),
+            ("\u{200F} work \u{2069}", "work"),
+            ("\u{061C}\u{200E}", ""),
+            ("\u{200B}", ""),
+            (" \u{200C}\u{200D} \u{FEFF}\u{3164}\u{2800} ", ""),
+            // The joiners inside a name stay: Persian and joined emoji need them.
+            ("\u{645}\u{6CC}\u{200C}\u{62E}", "\u{645}\u{6CC}\u{200C}\u{62E}"),
+            ("\u{1F468}\u{200D}\u{1F469}", "\u{1F468}\u{200D}\u{1F469}"),
+        ] {
+            assert_eq!(GroupName::new(typed).map(|n| n.as_str().to_owned()), Some(kept.to_owned()), "{typed:?}");
+            assert_eq!(GroupName::lossy(typed).as_str(), kept, "{typed:?}");
+        }
+        // Dropped characters do not count towards the length.
+        let full = "a".repeat(MAX_GROUP_NAME);
+        let typed = GroupName::new(&format!("\u{202E}{full}\u{202C}"));
+        assert_eq!(typed, Some(GroupName::lossy(&full)));
+        assert_eq!(GroupName::new(&format!("{full}b")), None);
+    }
+
+    #[test]
+    fn an_unnamed_group_is_shown_by_its_colour() {
+        let (mut t, id) = tabs(2);
+        let g = group(&mut t, 1000, &[id[1]]);
+        assert!(t.set_group_color(g, GroupColor::Blue));
+        assert_eq!(t.tab_group(g).map(|g| g.shown_name().into_owned()).as_deref(), Some("Unnamed group (Blue)"));
+        assert!(t.to_json().contains(r#""name":"Unnamed group (Blue)""#), "{}", t.to_json());
+        assert!(t.set_group_name(g, GroupName::lossy("Work")));
+        assert_eq!(t.tab_group(g).map(|g| g.shown_name().into_owned()).as_deref(), Some("Work"));
     }
 
     #[test]

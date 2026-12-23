@@ -663,7 +663,7 @@ impl Tabs {
             s.push_str("{\"id\":");
             s.push_str(&g.id.0.to_string());
             s.push_str(",\"name\":");
-            push_json_str(&mut s, g.name.as_str());
+            push_json_str(&mut s, &g.shown_name());
             s.push_str(",\"color\":");
             push_json_str(&mut s, g.color.name());
             s.push_str(",\"collapsed\":");

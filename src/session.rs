@@ -274,13 +274,14 @@ impl Session {
         // The group last written to `s.groups`: a group's tabs are next to
         // each other, so each group is written once.
         let mut last_group: Option<GroupId> = None;
+        // The active tab is not saved: how many saved tabs come before it.
+        let mut unsaved_active = None;
         for id in (0..tabs.len()).filter_map(|i| tabs.nth(i)) {
             let Some(t) = tabs.get(id) else { continue };
             let is_active = Some(id) == active;
             if s.tabs.len() >= MAX_TABS || !restorable(t.address()) {
-                // An active blank tab (not saved): the nearest saved one before it.
                 if is_active {
-                    s.active = s.tabs.len().saturating_sub(1);
+                    unsaved_active = Some(s.tabs.len());
                 }
                 continue;
             }
@@ -303,7 +304,24 @@ impl Session {
                 pinned: t.pinned(),
             });
         }
+        if let Some(before) = unsaved_active {
+            s.active = s.stand_in(before);
+        }
         s
+    }
+
+    /// The saved tab that is to be active when the one that was (a blank tab)
+    /// is not saved, `at` saved tabs coming before it: the nearest one that no
+    /// collapsed group hides, since restoring it as active would expand the
+    /// group. Back first, then forward; when all are hidden, the one before.
+    fn stand_in(&self, at: usize) -> usize {
+        let shown = |t: &SavedTab| !t.group.and_then(|g| self.groups.get(g)).is_some_and(|g| g.collapsed);
+        let (before, after) = self.tabs.split_at(at.min(self.tabs.len()));
+        before
+            .iter()
+            .rposition(shown)
+            .or_else(|| after.iter().position(shown).map(|i| before.len() + i))
+            .unwrap_or_else(|| at.saturating_sub(1))
     }
 }
 
@@ -911,6 +929,37 @@ mod tests {
         assert!(text.contains(r#""groups":[{"name":"Work","color":"blue","collapsed":true}]"#), "{text}");
         assert_eq!(Store::<Session>::new(&dir).load().value, s);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_active_blank_tab_does_not_expand_a_collapsed_group() {
+        // The strip as letters, `a` and `b` in one collapsed group, `.` the
+        // active blank tab; then the tab saved as active.
+        for (strip, active) in [("cab.", "c"), ("ab.c", "c"), ("cab.d", "c"), (".abc", "c"), ("ab.", "b"), (".ab", "a")]
+        {
+            let mut tabs = Tabs::new();
+            let (mut members, mut blank) = (Vec::new(), None);
+            for letter in strip.chars() {
+                let url = match letter {
+                    '.' => "about:blank".to_string(),
+                    l => format!("https://{l}/"),
+                };
+                let id = tabs.add(&url, Placement::End);
+                match letter {
+                    'a' | 'b' => members.push(id),
+                    '.' => blank = Some(id),
+                    _ => {}
+                }
+            }
+            let group = GroupId(9001);
+            assert!(tabs.new_group(group, members[0]));
+            assert!(tabs.add_to_group(members[1], group));
+            tabs.activate(blank.expect("every strip has one"));
+            assert!(tabs.set_collapsed(group, true));
+            let s = Session::capture(&tabs);
+            let saved = s.tabs.get(s.active).map(|t| t.url.as_str());
+            assert_eq!(saved, Some(format!("https://{active}/").as_str()), "{strip}");
+        }
     }
 
     #[test]

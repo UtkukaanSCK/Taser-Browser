@@ -26,18 +26,6 @@
   const groupName = document.getElementById("g-name");
   const groupColors = document.getElementById("g-colors");
   const swatches = [...groupColors.querySelectorAll("button")];
-
-  /** The colours a group can have (tabs/groups.rs), by name. */
-  const COLOR_NAME = {
-    grey: () => xbT("group.color.grey"),
-    blue: () => xbT("group.color.blue"),
-    red: () => xbT("group.color.red"),
-    yellow: () => xbT("group.color.yellow"),
-    green: () => xbT("group.color.green"),
-    pink: () => xbT("group.color.pink"),
-    purple: () => xbT("group.color.purple"),
-    cyan: () => xbT("group.color.cyan"),
-  };
   const isId = (v) => Number.isSafeInteger(v) && v >= 0;
 
   const visible = () => !menu.hidden;
@@ -115,11 +103,10 @@
     b.type = "button";
     b.setAttribute("role", "menuitem");
     b.className = "mi";
-    const color = Object.hasOwn(COLOR_NAME, g.color) ? COLOR_NAME[g.color]() : "";
-    const name = typeof g.name === "string" && g.name ? g.name : xbT("menu.group-unnamed", { color });
     const text = document.createElement("span");
     text.className = "min-w-0 truncate";
-    text.textContent = xbT("menu.tab-add-to", { name });
+    // Never empty: Rust names an unnamed group by its colour.
+    text.textContent = xbT("menu.tab-add-to", { name: g.name });
     b.title = text.textContent;
     b.append(text);
     b.addEventListener("click", () => {

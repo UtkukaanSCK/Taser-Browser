@@ -115,7 +115,11 @@ impl MenuGroups {
     pub fn of(tabs: &Tabs, id: TabId) -> Self {
         let Some(tab) = tabs.get(id).filter(|t| !t.pinned()) else { return Self::default() };
         let own = tab.group();
-        let add = tabs.groups_in_order().filter(|g| Some(g.id) != own).map(GroupView::from).collect();
+        let add = tabs
+            .groups_in_order()
+            .filter(|g| Some(g.id) != own)
+            .map(|g| GroupView { name: g.shown_name().into_owned(), ..GroupView::from(g) })
+            .collect();
         Self { can_start: true, leave: own.is_some(), add }
     }
 
@@ -182,7 +186,7 @@ fn regroup(app: &mut App, change: impl FnOnce(&mut Tabs) -> bool) {
 
 /// The group's chip. Collapsing the group with the active tab goes to the
 /// nearest shown tab outside it first, or opens a new one when there is none.
-/// The keyboard stays on the chip.
+/// The keyboard stays on the chip; a new tab's address bar takes it.
 fn toggle(app: &mut App, group: GroupId) {
     let Some(collapsed) = app.win().tabs.tab_group(group).map(|g| g.collapsed) else { return };
     let active = app.win().tabs.active().and_then(|id| app.win().tabs.get(id));
@@ -215,10 +219,15 @@ fn new_tab(app: &mut App, group: GroupId) {
 }
 
 /// Closes the group's tabs, as Ctrl+W would one by one: Ctrl+Shift+T brings
-/// them back, and closing the window's last tab closes the window. The active
-/// tab goes last (or is left first), so no other tab is loaded on the way.
+/// them back, as far as the list of closed tabs reaches (none in a private
+/// window). The window stays: when the group holds all its tabs it gets a new
+/// one first, and nothing is closed if that fails. The active tab goes last (or
+/// is left first), so no other tab is loaded on the way.
 pub fn close_group(app: &mut App, group: GroupId) {
     let mut members = app.win().tabs.group_members(group);
+    if !members.is_empty() && members.len() == app.win().tabs.len() && app.new_blank_tab().is_none() {
+        return;
+    }
     let active = app.win().tabs.active();
     if active.is_some_and(|id| members.contains(&id)) {
         match app.win().tabs.shown_outside(group) {
@@ -319,6 +328,7 @@ mod tests {
         t.new_group(GroupId(100), ids[0]);
         t.new_group(GroupId(101), ids[1]);
         assert_eq!(items(&t, ids[0]), (true, true, 1, 3), "its own group is not listed");
+        assert_eq!(MenuGroups::of(&t, ids[0]).add[0].name, "Unnamed group (Blue)", "listed as the strip names it");
         assert_eq!(items(&t, ids[2]), (true, false, 2, 3));
         t.set_pinned(ids[2], true);
         assert_eq!(items(&t, ids[2]), (false, false, 0, 0), "a pinned tab is in no group");
