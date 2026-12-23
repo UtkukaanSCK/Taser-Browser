@@ -239,6 +239,13 @@
   .tab[data-color] .gline {
     display: block;
   }
+  /* The pages' line height is 1, so a cut-off text would also cut the tails of
+     g, p and y. The padding gives them room and the margin takes it back:
+     nothing moves. */
+  .truncate {
+    padding-block: 3px;
+    margin-block: -3px;
+  }
   .mi {
     @apply flex h-8 w-full items-center gap-2 px-3 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
   }
