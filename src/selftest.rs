@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1363;
+const EXPECTED_CHECKS: u32 = 1364;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 832;
+const FINAL_STEP: u32 = 834;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -104,7 +104,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "small-gaps", first: 701, last: 718, needs_overlay: true, checks: 11 },
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
-    Suite { name: "vertical-tabs", first: 782, last: 832, needs_overlay: true, checks: 40 },
+    Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
+    Suite { name: "robust-files", first: 832, last: 834, needs_overlay: false, checks: 3 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1170,8 +1171,10 @@ const DELAYS: &[u64] = &[
     300, // 828 check it; the usual width and height (gate: expanded)
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
-    500, // 831 check the window is as before; two tabs for the finale (gate: no column)
-    900, // 832 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 831 check the window is as before (gate: no column)
+    300, // 832 own start: one tab; a second one; a picture that cannot be renamed (gate: one window, loaded)
+    300, // 833 check the line names the .part file (gate: the message)
+    900, // 834 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3861,6 +3864,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| containers_gate(n))
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
+                .or_else(|| robust_files_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| extension_gate(n));
         }
@@ -11926,6 +11930,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
+        832..=833 => robust_files_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22020,11 +22025,68 @@ fn vertical_list_step(app: &mut App, n: u32) {
             let pinned = recalled_tab("vt-pin");
             send_ui(app, &format!("pin:{pinned}"));
             close_extra_tabs(app);
-            if let Err(e) = app.open_tab(&column_url("/b"), crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
-            }
             app.win().window.set_always_on_top(false);
             app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
+// ---- What stays usable when something fails (suite `robust-files`) ----
+
+/// The folder of the picture that is not renamed. `&amp;` in its name shows a
+/// line that was read as markup.
+fn kept_dir() -> PathBuf {
+    dir().join("kept &amp; shots")
+}
+
+/// Saves a picture where every name is taken, so it keeps its `.part` name,
+/// and says so as after a screenshot.
+fn screenshot_left_as_part(app: &mut App) {
+    let folder = kept_dir();
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut taken = std::iter::once("kept.png".to_string()).chain((2..=100).map(|n| format!("kept ({n}).png")));
+    let saved = std::fs::create_dir_all(&folder)
+        .and_then(|()| taken.try_for_each(|name| std::fs::write(folder.join(name), b"taken")))
+        .and_then(|()| crate::screenshot::save(&folder, "kept", b"a picture"));
+    match saved {
+        Ok(kept) => crate::screenshot::on_saved(app, Some(kept)),
+        Err(e) => log(&format!("INFO step 832: the picture was not written: {e}")),
+    }
+}
+
+fn robust_files_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // Its own start: one window with a loaded page.
+        832 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        833 => Gate::app(|app| app.win().fullscreen.notice_up())
+            .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
+        _ => return None,
+    })
+}
+
+fn robust_files_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            // For the finale: no step of this suite closes a tab.
+            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+            screenshot_left_as_part(app);
+        }
+        833 => {
+            let folder = kept_dir();
+            let whole = std::fs::read(folder.join("kept.png.part")).is_ok_and(|bytes| bytes == b"a picture");
+            let folder = folder.to_string_lossy();
+            let want = crate::i18n::tf("screenshot.kept", &[("name", "kept.png.part"), ("folder", &folder)]);
+            ui_eval(app, "screenshot-that-cannot-be-renamed-says-where-it-is", MESSAGE_JS, move |r| {
+                check(
+                    "screenshot-that-cannot-be-renamed-says-where-it-is",
+                    whole && r == want,
+                    format!("on disk {whole}, line {r:?}"),
+                );
+            });
         }
         _ => {}
     }
@@ -22164,8 +22226,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("vertical-tabs,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(782..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("robust-files,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

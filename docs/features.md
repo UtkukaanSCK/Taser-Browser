@@ -697,8 +697,10 @@ line under the strip then says the name and the folder, or that it could not be
 saved. While it is written the file is called `... .png.part`; it gets the
 `.png` name once it is whole on disk, so a crash or a power cut leaves no half
 picture under that name. A whole picture that cannot be given its name (another
-program holds the file) stays as the `.part` file: renaming it by hand keeps
-it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+program holds the file) stays as the `.part` file, and the line says that it was
+not renamed and names that file and its folder: renaming it by hand makes it a
+picture. A `.part` file left by a crash, a power cut or a quit may be half a
+picture.
 Quitting waits up to 2 s for a file still being written (on a drive that does
 not answer, neither the picture nor a `.part` file may be left); a screenshot
 quit before the page was captured is not saved at all. It is not in the
