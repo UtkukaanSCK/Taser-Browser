@@ -1033,6 +1033,8 @@ mod imp {
             mark_quitting(false);
             assert!(!marked_quitting(window));
             for other in ["quit", "Quitting", "quitting!", "quitting, not"] {
+                // SAFETY: a window this thread made; the HSTRING lives until the
+                // end of the statement.
                 unsafe { SetWindowTextW(window, &HSTRING::from(other)) }.unwrap();
                 assert!(!marked_quitting(window), "{other}");
             }
