@@ -30,6 +30,7 @@
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="search" class="nav-item">{{settings.nav.search}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="startup" class="nav-item">{{settings.nav.startup}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="tabs" class="nav-item">{{settings.nav.tabs}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="containers" class="nav-item">{{settings.nav.containers}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="privacy" class="nav-item">{{settings.nav.privacy}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="sites" class="nav-item">{{settings.nav.sites}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="downloads" class="nav-item">{{settings.nav.downloads}}</button></li>
@@ -150,6 +151,37 @@
                 </div>
                 <input id="s-closeask" type="checkbox" role="switch" aria-describedby="s-closeask-hint" class="switch">
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section data-section="containers" aria-labelledby="sec-containers" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-containers" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.containers}}</h2>
+          <div data-setting>
+            <h3 id="s-containers-title" tabindex="-1" class="set-title">{{settings.containers}}</h3>
+            <p id="s-c-private" class="set-hint px-1" hidden>{{settings.containers.private}}</p>
+            <div id="s-c-all">
+              <p class="set-hint px-1 pb-2">{{settings.containers.hint}} {{containers.no-extensions}}</p>
+              <ul id="s-containers" aria-labelledby="s-containers-title" class="set-card" hidden></ul>
+              <p id="s-c-empty" class="set-hint px-1 pt-2" hidden>{{containers.empty}}</p>
+              <div class="set-card mt-3">
+                <div class="set-row flex-wrap gap-2">
+                  <input id="s-cadd-name" type="text" maxlength="32" spellcheck="false" autocomplete="off"
+                    placeholder="{{settings.containers.new}}" aria-label="{{settings.containers.new}}" class="field min-w-0 flex-1">
+                  <select id="s-cadd-color" aria-label="{{settings.containers.color}}" class="field">
+                    <option value="blue">{{containers.color.blue}}</option>
+                    <option value="turquoise">{{containers.color.turquoise}}</option>
+                    <option value="green">{{containers.color.green}}</option>
+                    <option value="yellow">{{containers.color.yellow}}</option>
+                    <option value="orange">{{containers.color.orange}}</option>
+                    <option value="red">{{containers.color.red}}</option>
+                    <option value="pink">{{containers.color.pink}}</option>
+                    <option value="purple">{{containers.color.purple}}</option>
+                  </select>
+                  <button id="s-cadd" type="button" class="btn btn-secondary">{{common.add}}</button>
+                </div>
+              </div>
+              <p id="s-c-full" class="set-hint px-1 pt-2" hidden>{{settings.containers.full}}</p>
             </div>
           </div>
         </section>

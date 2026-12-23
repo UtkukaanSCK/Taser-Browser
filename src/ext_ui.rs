@@ -688,6 +688,10 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
     if app.win().private && cmd.needs_extensions() {
         return;
     }
+    // A popup acts on the tab shown, and extensions do not run in a container.
+    if matches!(cmd, ExtCmd::Actions(_) | ExtCmd::Popup(_)) && app.active_container().is_some() {
+        return;
+    }
     match cmd {
         ExtCmd::Actions(right) => toggle_actions(app, f64::from(right)),
         ExtCmd::Enable { id, on } => start(app, id, false, on),
@@ -795,12 +799,12 @@ pub fn on_ui_ready(app: &mut App) {
     on_changed(app);
 }
 
-fn sync_button(app: &mut App) {
+pub fn sync_button(app: &mut App) {
     if !app.win().ui_ready {
         return;
     }
-    // (A private window has no extensions: no button.)
-    let show = !app.win().private && !with_popups(app).is_empty();
+    // (A private window and a container have no extensions: no button.)
+    let show = !app.win().private && app.active_container().is_none() && !with_popups(app).is_empty();
     if app.win().ext_strip.button != Some(show) {
         app.win_mut().ext_strip.button = Some(show);
         let _ = app.win().ui.evaluate_script(&format!("xbExtBtn.show({show})"));

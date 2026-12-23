@@ -88,6 +88,10 @@
            meaning is the status text after it, unseen but read out whenever it
            changes. The mark is a button that opens the site information panel
            (site_info.rs): the site's permissions and its data. -->
+      <!-- The container of the shown tab (core.js), by name and colour. -->
+      <span id="container-chip" hidden class="ctn-mark -ml-1.5 mr-1.5 flex h-6 max-w-32 shrink-0 items-center rounded-md px-2 text-[11px] font-semibold">
+        <span id="container-name" class="truncate leading-normal"></span>
+      </span>
       <div id="security" hidden
            class="group/sec -ml-1.5 mr-1.5 flex h-6 max-w-[60%] shrink-0 items-center gap-1 text-[12px] text-muted">
         <button id="site-info" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="{{strip.site-info}}"
@@ -190,6 +194,12 @@
         <img class="icon size-4" alt="" draggable="false">
         <svg class="glyph size-3.5" viewBox="0 0 16 16"><path d="M4.5 2.5H9l2.5 2.5v8.5h-7zM9 2.5V5h2.5"/></svg>
         <svg class="gear size-3.5" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05"/></svg>
+      </span>
+      <!-- The container's mark (strip.js): its name on its colour, the first
+           letter in a narrow tab, in the corner of the icon in the narrowest. -->
+      <span class="ctn-mark flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-semibold leading-none @max-[52px]:absolute @max-[52px]:right-0 @max-[52px]:bottom-1 @max-[52px]:h-3 @max-[52px]:min-w-3 @max-[52px]:px-0.5 @max-[52px]:text-[8px]" aria-hidden="true" hidden>
+        <span class="ctn-name max-w-16 truncate @max-[150px]:hidden"></span>
+        <span class="ctn-letter hidden @max-[150px]:inline"></span>
       </span>
       <span class="title min-w-0 flex-1 truncate leading-normal"></span>
       <button class="audio size-5 shrink-0 items-center justify-center rounded-md hover:bg-hover hover:text-ink" tabindex="-1" aria-hidden="true" title="{{strip.tab-mute}}" aria-label="{{strip.tab-mute}}">

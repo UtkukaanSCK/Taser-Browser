@@ -169,6 +169,31 @@ Known limits, left as they are:
   memory, or a fault in native code (WebView2's own, or Windows') ends Taser
   without a line about it: the log then stops after its last ordinary line.
 
+## Containers
+
+A container tab runs in a WebView2 profile of its own, so its cookies, site
+data, cache, HTTP sign-ins and site permissions are not shared with other
+containers or with tabs outside containers (how they are used is in
+[features.md](features.md#containers)). The three switches under "Privacy",
+tracking prevention and "Clear browsing data" (now and at quit) reach every
+container.
+
+What it does not do:
+
+- **Extensions do not run there**, an ad blocker included.
+- It does not hide you from a site: the address your computer is seen at, and
+  what the browser tells about itself, are the same in every container.
+- History, bookmarks, site icons, the download list and the suggestions in the
+  address bar are shared, and what you download lands in the same folder.
+- A site you chose to open over http, past the HTTPS-only page, stays allowed
+  over http in every container, and in private windows, until Taser closes.
+- If `containers.json` is lost or damaged, Taser reads its `.bak`, the list
+  as it was before the last run that changed it: containers you added since
+  are not in it. If the `.bak` is lost too, only the four starting containers
+  come back, with whatever their profiles still hold. Either way the data of a
+  container that is no longer in the list stays on disk: no tab reaches it,
+  and "Clear browsing data" does not clear it.
+
 ## Private window
 
 Ctrl+Shift+N (or "New private window" in the menu) opens a window whose pages

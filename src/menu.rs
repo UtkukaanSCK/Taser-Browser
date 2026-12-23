@@ -8,6 +8,7 @@
 
 use crate::app::{App, UI_HEIGHT};
 use crate::commands::Shortcut;
+use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::page_tools::{self, PageKey};
@@ -15,7 +16,12 @@ use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 548.0;
+const MENU_H: f64 = 580.0;
+/// The container list: its rows, the note under them and the rest (paddings,
+/// border, divider); must match overlay.html.
+const ROW_H: f64 = 32.0;
+const NOTE_H: f64 = 48.0;
+const LIST_PAD: f64 = 11.0;
 /// The "Update to Taser x.y.z" row, first while one is offered.
 const UPDATE_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
@@ -26,6 +32,10 @@ pub enum Item {
     /// "Update to Taser x.y.z": the update page (`update::page`).
     Update,
     NewTab,
+    /// "New tab in container": the list of containers, in the same place.
+    Containers,
+    /// The list's "Manage containers": the settings, at that part.
+    ManageContainers,
     /// Another window, as Ctrl+N does.
     NewWindow,
     /// A private window, as Ctrl+Shift+N does.
@@ -54,9 +64,11 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 19] = [
+    const ALL: [(&'static str, Item); 21] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
+        ("containers", Item::Containers),
+        ("manage-containers", Item::ManageContainers),
         ("new-window", Item::NewWindow),
         ("new-private-window", Item::PrivateWindow),
         ("pin-tab", Item::PinTab),
@@ -89,15 +101,24 @@ pub enum MenuCmd {
     /// An item was chosen (also: the strip's downloads button, and Ctrl+F or
     /// Ctrl+P typed in the strip, which WebView2 would answer in the strip).
     Pick(Item),
+    /// The new tab button's context menu: the container list, with its left
+    /// edge at the button's (CSS px of the strip).
+    Containers(u16),
+    /// A new tab in this container.
+    NewTabIn(ContainerId),
 }
 
 impl MenuCmd {
-    pub const NAMES: &[&str] = &["menu-toggle", "menu-pick"];
+    pub const NAMES: &[&str] = &["menu-toggle", "menu-pick", "menu-containers", "menu-container"];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
         match (name, arg) {
             ("menu-toggle", None) => Some(Self::Toggle),
             ("menu-pick", Some(a)) => Item::from_name(a).map(Self::Pick),
+            ("menu-containers", Some(a)) if a.bytes().all(|b| b.is_ascii_digit()) => {
+                a.parse().ok().map(Self::Containers)
+            }
+            ("menu-container", Some(a)) => ContainerId::parse(a).map(Self::NewTabIn),
             _ => None,
         }
     }
@@ -108,7 +129,42 @@ pub fn on_command(app: &mut App, cmd: MenuCmd) {
         // (Only the strip's ⋮ button sends it: the keyboard is in the strip.)
         MenuCmd::Toggle => toggle_from(app, true),
         MenuCmd::Pick(item) => pick(app, item),
+        // A private window has no containers.
+        MenuCmd::Containers(_) | MenuCmd::NewTabIn(_) if app.win().private => {}
+        MenuCmd::Containers(x) => {
+            overlay::hand_over_from_strip(app, Some(overlay::Opener::NewTab));
+            show_containers(app, Some(f64::from(x)));
+        }
+        MenuCmd::NewTabIn(id) => {
+            if app.containers.get(id).is_some() {
+                overlay::close(app);
+                app.new_blank_tab_in(Some(id));
+            }
+        }
     }
+}
+
+/// Shows the containers to open a new tab in, under the strip: at `x`, or
+/// where the main menu is.
+fn show_containers(app: &mut App, x: Option<f64>) {
+    if app.win().fullscreen.on() {
+        page_tools::leave_fullscreen(app);
+    }
+    let rows = app.containers.list().len();
+    let bounds = containers_rect(overlay::win_size(app), x, rows);
+    let js = format!("xbm.containers({})", app.containers.strip_json());
+    overlay::show(app, Mode::Menu, js, bounds);
+}
+
+fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, rows: usize) -> Rect {
+    let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
+    let y = UI_HEIGHT + 2.0;
+    let right = (size.width - w - EDGE).max(0.0);
+    let x = x.map_or(right, |x| x.min(right));
+    // The rows (a line saying there are none, where there are none) and
+    // "Manage containers".
+    let full = (rows.max(1) + 1) as f64 * ROW_H + NOTE_H + LIST_PAD;
+    overlay::rect(x, y, w, full.min((size.height - y - EDGE).max(1.0)))
 }
 
 /// Where the list goes: at the right, under the strip, inside the window;
@@ -180,9 +236,10 @@ fn active_zoom(app: &App) -> u16 {
 fn hands_over(item: Item, update_offered: bool) -> bool {
     match item {
         // (Exit may ask before it quits, in the overlay.)
-        Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
+        Item::Containers | Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
         Item::Update => update_offered,
         Item::NewTab
+        | Item::ManageContainers
         | Item::NewWindow
         | Item::PrivateWindow
         | Item::PinTab
@@ -201,6 +258,10 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
 /// Runs a menu item. All but the zoom items close the menu first; the zoom
 /// ones leave it open to be pressed again, showing the new percentage.
 pub fn pick(app: &mut App, item: Item) {
+    // A private window has no containers (its menu has no such row).
+    if app.win().private && matches!(item, Item::Containers | Item::ManageContainers) {
+        return;
+    }
     let zoom = match item {
         Item::ZoomOut => Some(PageKey::ZoomOut),
         Item::ZoomIn => Some(PageKey::ZoomIn),
@@ -222,6 +283,8 @@ pub fn pick(app: &mut App, item: Item) {
     match item {
         Item::Update => crate::update::page::open(app),
         Item::NewTab => app.on_shortcut(Shortcut::NewTab),
+        Item::Containers => show_containers(app, None),
+        Item::ManageContainers => crate::settings::open(app, Some(crate::settings::Section::Containers)),
         Item::NewWindow => app.on_shortcut(Shortcut::NewWindow),
         Item::PrivateWindow => app.on_shortcut(Shortcut::PrivateWindow),
         Item::PinTab => {
@@ -320,17 +383,38 @@ mod tests {
     }
 
     #[test]
+    fn a_container_is_named_by_its_id_alone() {
+        let id = ContainerId::new(7).expect("not zero");
+        assert_eq!(MenuCmd::parse("menu-container", Some("7")), Some(MenuCmd::NewTabIn(id)));
+        assert_eq!(MenuCmd::parse("menu-containers", None), None);
+        assert_eq!(MenuCmd::parse("menu-containers", Some("120")), Some(MenuCmd::Containers(120)));
+        for bad in [None, Some(""), Some("0"), Some("-1"), Some("7:1"), Some("Work"), Some("99999999999999999999")] {
+            assert_eq!(MenuCmd::parse("menu-container", bad), None, "{bad:?}");
+        }
+        for bad in [Some(""), Some("-1"), Some("1.5"), Some("x"), Some("99999")] {
+            assert_eq!(MenuCmd::parse("menu-containers", bad), None, "{bad:?}");
+        }
+        // The list stays in the window, wherever it was asked for.
+        let size = LogicalSize::new(480.0, 240.0);
+        for x in [None, Some(0.0), Some(470.0), Some(f64::from(u16::MAX))] {
+            let (left, top, width, height) = parts(containers_rect(size, x, 12));
+            assert!(left >= 0.0 && left + width <= 480.0 && top + height <= 240.0, "{x:?}");
+        }
+    }
+
+    #[test]
     fn names_cover_every_command() {
         for n in MenuCmd::NAMES {
-            assert!(MenuCmd::parse(n, Some("find")).is_some() || MenuCmd::parse(n, None).is_some(), "{n}");
+            let taken = [Some("find"), Some("1"), None].into_iter().any(|arg| MenuCmd::parse(n, arg).is_some());
+            assert!(taken, "{n}");
         }
     }
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 548.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 580.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 580.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 612.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));

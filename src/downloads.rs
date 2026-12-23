@@ -25,6 +25,7 @@ mod ask;
 mod list;
 
 use crate::app::App;
+use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::Mode;
 use ask::Asks;
@@ -251,6 +252,9 @@ pub struct Downloads {
     /// are never reused, so an id here is one webview; `forget_view` takes it
     /// out.
     private_views: Vec<u64>,
+    /// The webviews of containers' tabs, and which container: "Try again"
+    /// asks for a download in the container it began in.
+    container_views: Vec<(u64, ContainerId)>,
 }
 
 /// The tabs whose webviews are parked, oldest first (the webviews are in their
@@ -384,6 +388,7 @@ impl Downloads {
         let mut row = Row::new(id, slot.view, slot.uri.clone(), slot.op, now);
         row.uri_cut = slot.cut_short;
         row.private = self.is_private(slot.view);
+        row.container = self.container_of(slot.view);
         self.rows.push(row);
         while self.rows.len() > MAX_ROWS {
             let i = self.rows.iter().position(|r| !r.state.live()).unwrap_or(0);
@@ -482,6 +487,7 @@ impl Downloads {
     /// ones that ended either (their operations died with it).
     pub fn forget_view(&mut self, view: u64) {
         self.private_views.retain(|v| *v != view);
+        self.container_views.retain(|(v, _)| *v != view);
         for r in self.rows.iter_mut().filter(|r| r.view == view) {
             if r.state.live() {
                 r.state = RowState::NotFollowed;
@@ -582,6 +588,17 @@ impl Downloads {
 
     fn is_private(&self, view: u64) -> bool {
         self.private_views.contains(&view)
+    }
+
+    /// Marks webview `view` as one of container `container`.
+    pub fn mark_container(&mut self, view: u64, container: ContainerId) {
+        if self.container_of(view).is_none() {
+            self.container_views.push((view, container));
+        }
+    }
+
+    fn container_of(&self, view: u64) -> Option<ContainerId> {
+        self.container_views.iter().find(|(v, _)| *v == view).map(|(_, c)| *c)
     }
 
     /// The last private window closed: its downloads leave the list, as its
@@ -992,14 +1009,19 @@ fn retry(app: &mut App, id: u64) {
         return;
     };
     let (op, can_resume, uri, fetch) = (row.op, row.can_resume, row.uri.clone(), row.view(Instant::now()).retry);
-    let name = row.name.clone();
+    let (name, container) = (row.name.clone(), row.container);
     if can_resume && op != 0 && native::control_operation(op, native::DownloadAction::Resume) {
         return;
     }
     if !fetch {
         return;
     }
-    match app.open_tab(&uri, crate::tabs::Placement::End, false) {
+    // A deleted container's download is not asked for outside it.
+    if container.is_some_and(|c| app.containers.get(c).is_none()) {
+        app.downloads.note = Some(Said { code: "retry-failed", name, private });
+        return;
+    }
+    match app.open_tab_contained(&uri, crate::tabs::Placement::End, false, container) {
         Ok(tab) => {
             app.downloads.retry_tabs.push((tab, uri));
             if app.downloads.retry_tabs.len() > MAX_SLOTS {
@@ -1069,9 +1091,14 @@ fn close_retry_tabs(app: &mut App, ended: &[u64]) {
 
 /// Closing tab `tab` would end a download that is on its way, or one whose
 /// path is still being asked (its operation dies with its webview): `park`
-/// keeps the webview instead.
+/// keeps the webview instead. Never for a tab of a deleted container: its
+/// downloads stop with it, and it must not take another tab's place among the
+/// kept ones.
 pub fn keeps_view(app: &App, tab: crate::tabs::TabId) -> bool {
     let tab = u64::from(tab);
+    if app.downloads.container_of(tab).is_some_and(|c| app.containers.get(c).is_none()) {
+        return false;
+    }
     app.downloads.has_live(tab, Instant::now()) || native::asks_about(tab)
 }
 
@@ -1112,6 +1139,21 @@ fn release_parked(app: &mut App) {
     for tab in done {
         drop_parked(app, tab);
     }
+}
+
+/// Container `container` is deleted: the webviews kept for its closed tabs'
+/// downloads go too.
+pub fn drop_container(app: &mut App, container: ContainerId) {
+    let tabs: Vec<crate::tabs::TabId> = app
+        .wins
+        .iter()
+        .flat_map(|(_, w)| w.parked.iter().map(|(t, _)| *t))
+        .filter(|t| app.downloads.container_of(u64::from(*t)) == Some(container))
+        .collect();
+    for tab in tabs {
+        drop_parked(app, tab);
+    }
+    on_tabs_closed(app);
 }
 
 /// Window `win` (the current one) is closing: its parked webviews go with it,

@@ -192,8 +192,9 @@ pub fn shim(app: &App) -> String {
 pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     close(app, false);
     // The popup is built in the default profile, where the extensions are: a
-    // private window has none, and would show a page of the other profile.
-    if app.win().private {
+    // private window and a container have none, and it would act on a page of
+    // another profile.
+    if app.win().private || app.active_container().is_some() {
         return;
     }
     let prefix = format!("chrome-extension://{id}/");

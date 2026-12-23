@@ -14,6 +14,7 @@ mod bookmarks;
 mod bookmarks_html;
 mod close_ask;
 mod commands;
+mod containers;
 mod crx;
 mod cws;
 mod downloads;
@@ -279,11 +280,15 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     app.bookmarks = bookmarks::Bookmarks::new(dir);
     app.icons = siteicons::SiteIcons::new(dir);
     app.settings = settings;
+    app.containers = containers::Containers::open(dir);
     app.extensions = extensions::Extensions::open(dir);
     app.update = update::State::open(dir);
     session::track_window(&mut app);
     timing::mark("ui-webview-created");
 
+    // What could not be deleted of a deleted container. Before the clear
+    // below, which then waits for these purges and does not repeat them.
+    containers::purge_pending(&mut app);
     // What clearing at quit left undone (a crash, say), before any page
     // loads; with history cleared the last session's tabs go with it.
     let forget_tabs = exit_clear::at_start(&mut app);

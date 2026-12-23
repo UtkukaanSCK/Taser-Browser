@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1259;
+const EXPECTED_CHECKS: u32 = 1295;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 719;
+const FINAL_STEP: u32 = 753;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -101,7 +101,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
     Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
-    Suite { name: "small-gaps", first: 701, last: 719, needs_overlay: true, checks: 13 },
+    Suite { name: "small-gaps", first: 701, last: 718, needs_overlay: true, checks: 11 },
+    Suite { name: "containers", first: 719, last: 753, needs_overlay: true, checks: 38 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -217,6 +218,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "extensions.json",
         "exit-clear.json",
         "update.json",
+        "containers.json",
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
@@ -323,7 +325,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
@@ -1053,8 +1055,42 @@ const DELAYS: &[u64] = &[
     500, // 715 check the deletion; notifications back to ask (gate: the panel says deleted)
     300, // 716 close the panel; load the dotted host again (gate: the panel says saved)
     500, // 717 check its data is gone; load example.com (gate: it loaded)
-    500, // 718 check its data stayed; a tab for the finale (gate: it loaded)
-    300, // 719 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 718 check its data stayed (gate: it loaded)
+    300, // 719 own start: one tab; a page in the default profile (gate: one tab loaded, window restored)
+    300, // 720 store a cookie and storage there; open the menu (gate: the page loaded)
+    300, // 721 click New tab in container (gate: the menu is up)
+    300, // 722 check the list; pick the first (gate: the list is drawn)
+    300, // 723 check the new tab; load a page (gate: its tab is in the container)
+    300, // 724 check nothing of the default profile; store data (gate: loaded)
+    300, // 725 a second container's tab (gate: the script answered)
+    300, // 726 check nothing of the others; store data; back to the first tab (gate: loaded)
+    300, // 727 check the default kept its own; window.open from a container tab (gate: loaded)
+    300, // 728 check the pop-up stays; strict tracking prevention (gate: the pop-up loaded)
+    300, // 729 check a new and the open container tabs have it; a tracked address (gate: the script answered)
+    300, // 730 check stripping and GPC; an http address (gate: loaded)
+    300, // 731 check HTTPS-only; open a second window (gate: the https page loaded)
+    600, // 732 move a container tab there and back (gate: the window is ready)
+    300, // 733 group two container tabs; close one and reopen it (gate: one window)
+    300, // 734 check it came back; save and restore the session (gate: loaded)
+    300, // 735 check the restored tab loads with its cookie; a third container (gate: loaded)
+    300, // 736 store data there (gate: loaded)
+    300, // 737 close that tab; go to the first container's (gate: the script answered)
+    300, // 738 clear browsing data (gate: loaded)
+    300, // 739 check an open tab's data went; open the third again (gate: cleared)
+    300, // 740 check its data went too; store there again (gate: loaded)
+    300, // 741 close every container tab; the clear at quit; open two (gate: the script answered)
+    300, // 742 check the data of one with no tab went (gate: loaded)
+    300, // 743 a sleeping tab, a tab with no page; settings at Containers (gate: the script answered)
+    300, // 744 add a container (gate: the section drawn)
+    300, // 745 check it; rename it (gate: five rows)
+    300, // 746 check the name; ask to delete the second (gate: renamed)
+    300, // 747 check it asks first; confirm (gate: the question is shown)
+    300, // 748 check its tabs went; four downloads, a second window (gate: off the list)
+    600, // 749 park the four; a download in a container in the second window (gate: they run)
+    300, // 750 delete that container; clear while it is purged (gate: the fifth runs)
+    300, // 751 check the clear answered; clear, and close its window (gate: deleted)
+    600, // 752 check that clear answered; two tabs for the finale (gate: the answer)
+    900, // 753 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -2708,7 +2744,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         184 => Gate::app(|app| overlay_closed(app) && app.win().tabs.len() == 1 && idle(app)),
         // The menu is up, with the focus on its first item.
         185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
-        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-window")),
+        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "containers")),
         187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "exit")),
         // The menu is closed and the page has the keys again.
         188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
@@ -3741,6 +3777,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| signin_sites_gate(n))
                 .or_else(|| tab_groups_gate(n))
                 .or_else(|| small_gaps_gate(n))
+                .or_else(|| containers_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -7654,7 +7691,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("ArrowDown"));
         }
         186 => {
-            overlay_active(app, "menu-arrow-down-moves-on", "new-window");
+            overlay_active(app, "menu-arrow-down-moves-on", "containers");
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
@@ -11801,6 +11838,7 @@ fn run(app: &mut App, n: u32) {
         654..=669 => signin_sites_step(app, n),
         670..=700 => tab_groups_step(app, n),
         701..=718 => small_gaps_step(app, n),
+        719..=752 => containers_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -12026,8 +12064,6 @@ fn small_gaps_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            // The finale closes two tabs.
-            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
     }
@@ -16787,7 +16823,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "9"
+                        && field(&r, "items") == "10"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -16977,21 +17013,21 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 tab.is_some()
                     && app.content_view().is_none()
                     && app.win().tabs.len() == 1
-                    && app.settings.scratch.is_some()
+                    && app.settings.scratch.len() == 1
                     && app.settings.asking_to_clear(),
-                format!("{}; scratch {}", tab_summary(app), app.settings.scratch.is_some()),
+                format!("{}; scratch {}", tab_summary(app), app.settings.scratch.len()),
             );
         }
         548 => {
             check(
                 "clear-data-with-only-a-settings-tab-is-answered-and-the-page-let-go",
                 app.win().overlay.cleared == Some(true)
-                    && app.settings.scratch.is_none()
+                    && app.settings.scratch.is_empty()
                     && !app.settings.asking_to_clear(),
                 format!(
                     "{:?}; scratch {}; asking {}",
                     app.win().overlay.cleared,
-                    app.settings.scratch.is_some(),
+                    app.settings.scratch.len(),
                     app.settings.asking_to_clear()
                 ),
             );
@@ -19390,6 +19426,818 @@ fn restore_saved_groups(app: &mut App) {
     );
 }
 
+// ---- Containers (src/containers.rs): tabs whose cookies, storage and
+// sign-ins are kept apart, on a 127.0.0.1 server (suite `containers`) ----
+
+/// The page's own cookie and storage value named `ctn`.
+const CTN_READ_JS: &str = "`cookie=${document.cookie.split('; ').filter((c) => c.startsWith('ctn=')).join('+')};\
+     store=${localStorage.getItem('ctn')}`";
+/// Whether the page holds either of the two.
+const CTN_LEFT_JS: &str = "`${document.cookie.includes('ctn=')}|${localStorage.getItem('ctn')}`";
+/// The rows of the list of containers in the menu, once it is shown.
+const CTN_MENU_JS: &str = "String(document.getElementById('container-menu').hidden ? 0 : document.querySelectorAll('#c-list > button').length)";
+const CTN_ROWS_JS: &str = "String(document.querySelectorAll('#s-containers > li').length)";
+const CTN_ASKING_JS: &str =
+    "String([...document.querySelectorAll('#s-containers [data-part=confirm]')].some((e) => !e.hidden))";
+
+/// Stores `value` as the page's `ctn` cookie and storage value; the answer is
+/// what the page held before.
+fn ctn_store_js(value: &str) -> String {
+    format!(
+        "(() => {{ const held = {CTN_READ_JS}; document.cookie = 'ctn={value}; max-age=3600; path=/'; \
+         localStorage.setItem('ctn', '{value}'); return held; }})()"
+    )
+}
+
+/// An address on the suite's server.
+fn ctn_url(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("ctn-port"))
+}
+
+/// The cookies the last request for `path` came with.
+fn ctn_sent(path: &str) -> Option<String> {
+    private_hits(path).pop()
+}
+
+/// Notes how often `path` was asked for, for a gate that waits for the next.
+fn ctn_note_requests(path: &str) {
+    remember("ctn-asked", private_hits(path).len() as i64);
+}
+
+/// `path` was asked for since `ctn_note_requests`.
+fn ctn_requested_since(path: &str) -> bool {
+    private_hits(path).len() as i64 > recall("ctn-asked")
+}
+
+/// `path` was asked for again, and the active tab has its page.
+fn ctn_asked_again(app: &App, path: &str) -> bool {
+    ctn_requested_since(path) && loaded(app, &ctn_url(path)) && answered()
+}
+
+/// The container of the current window's active tab, as a number.
+fn ctn_active(app: &App) -> Option<u64> {
+    app.active_container().map(crate::containers::ContainerId::get)
+}
+
+/// The WebView2 profile of tab `id`'s page, in the current window.
+fn ctn_profile(app: &App, id: Option<TabId>) -> String {
+    id.and_then(|id| app.view(id)).and_then(crate::native::profile_name).unwrap_or_default()
+}
+
+/// The current window's first tab whose address contains `part`.
+fn ctn_tab(app: &App, part: &str) -> Option<TabId> {
+    app.win().tabs.ids().find(|id| tab_url(app, *id).contains(part))
+}
+
+fn ctn_open(app: &mut App, path: &str, container: u64) {
+    let url = ctn_url(path);
+    let id = crate::containers::ContainerId::new(container);
+    if let Err(e) = app.open_tab_contained(&url, crate::tabs::Placement::End, true, id) {
+        log(&format!("INFO no tab in container {container}: {e}"));
+    }
+}
+
+/// The tabs of the four downloads of step 748.
+const CTN_SLOW: [&str; 4] = ["ctn-slow-0", "ctn-slow-1", "ctn-slow-2", "ctn-slow-3"];
+
+/// The download of the tab remembered as `key` is on its way, with bytes in.
+fn ctn_downloading(app: &App, key: &'static str) -> bool {
+    let view = recall(key);
+    app.downloads
+        .rows()
+        .iter()
+        .any(|r| r.view as i64 == view && r.state == crate::downloads::RowState::Running && r.received > 0)
+}
+
+/// A clear of every profile's cache whose answer is counted in
+/// `ctn-clear-answers`; its views are kept where "Clear browsing data" keeps
+/// them.
+fn ctn_clear_counted(app: &mut App) {
+    let what = crate::native::ClearKinds { site_data: false, cache: true, history: false };
+    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, what, |ok| {
+        remember("ctn-clear-answers", recall("ctn-clear-answers").max(0) + 1);
+        remember("ctn-clear-ok", i64::from(ok));
+    });
+}
+
+/// How many hidden views a clear would make now, one per profile with no
+/// awake tab. (With nothing chosen nothing is cleared.)
+fn ctn_scratch_needed(app: &mut App) -> usize {
+    let nothing = crate::native::ClearKinds { site_data: false, cache: false, history: false };
+    crate::exit_clear::clear_all_profiles(app, nothing, |_| {}).len()
+}
+
+/// The group of tab `id`, in the current window.
+fn ctn_group(app: &App, id: Option<TabId>) -> Option<crate::tabs::GroupId> {
+    id.and_then(|id| app.win().tabs.get(id)).and_then(crate::tabs::Tab::group)
+}
+
+/// Saves the session, reads the file back as a start does, adds a tab of a
+/// container that is not there, restores it in place of the open tabs and
+/// checks where each one came back.
+fn ctn_restore(app: &mut App) {
+    // In a full run clearing on exit is on, and it forgets the saved tabs.
+    let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+    crate::session::save(app);
+    app.settings.value.exit_clear = held_clear;
+    if !crate::store::flush(Duration::from_secs(2)) {
+        log("INFO the session was not written in 2 s");
+    }
+    let path = app.persist.paths().map(|(session, _)| session).unwrap_or_default();
+    let dir = path.parent().unwrap_or(&path);
+    let mut saved = crate::store::Store::<crate::session::Session>::new(dir).load().value;
+    saved.tabs.push(crate::session::SavedTab {
+        url: ctn_url("/ctn-gone"),
+        title: "gone".into(),
+        zoom: 100,
+        pinned: false,
+        container: Some(999_999),
+        group: None,
+    });
+    let old: Vec<TabId> = app.win().tabs.ids().collect();
+    // Before the restore: the next request for this page is the restored tab's.
+    ctn_note_requests("/ctn-work");
+    // Only then: with nothing restored, closing them all would end the run.
+    let restored = crate::session::restore(app, &saved).is_some();
+    if restored {
+        for &id in &old {
+            app.close_tab(id, false);
+        }
+    }
+    let fresh = restored && app.win().tabs.ids().all(|id| !old.contains(&id));
+    let got: Vec<(String, Option<u64>)> = app
+        .win()
+        .tabs
+        .ids()
+        .map(|id| (tab_url(app, id), app.container_of(id).map(crate::containers::ContainerId::get)))
+        .collect();
+    let came_back = |part: &str, container| got.iter().any(|(url, c)| url.contains(part) && *c == container);
+    check(
+        "containers-a-restored-tab-returns-to-its-container",
+        fresh
+            && got.len() == 4
+            && came_back("/ctn-again", None)
+            && came_back("/ctn-personal", Some(1))
+            && came_back("/ctn-work", Some(2))
+            && came_back("?ctn-https", Some(1)),
+        format!("restored {restored}, new ids {fresh}, {got:?}"),
+    );
+    let (work, personal) = (ctn_tab(app, "/ctn-work"), ctn_tab(app, "/ctn-personal"));
+    let group = ctn_group(app, work);
+    check(
+        "containers-a-restored-tab-keeps-its-group-too",
+        fresh
+            && group.is_some()
+            && group == ctn_group(app, personal)
+            && work.and_then(|id| app.container_of(id)).map(crate::containers::ContainerId::get) == Some(2),
+        app.win().tabs.to_json(),
+    );
+}
+
+fn containers_gate(n: u32) -> Option<Gate> {
+    use crate::settings::Section;
+    fn drawn(app: &App) -> bool {
+        settings_shows(app) && settings_section_is(app, Section::Containers)
+    }
+    fn page_is(app: &App, path: &str) -> bool {
+        loaded(app, &ctn_url(path)) && answered()
+    }
+    Some(match n {
+        // Its own start: one tab with a page, the window restored.
+        719 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        720 => Gate::app(|app| page_is(app, "/ctn-default")),
+        721 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        722 => {
+            Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| CTN_MENU_JS.to_string(), |r| r == "4"))
+        }
+        723 => Gate::app(|app| ctn_active(app) == Some(1) && overlay_closed(app) && idle(app) && answered()),
+        724 => Gate::app(|app| page_is(app, "/ctn-personal")),
+        726 => Gate::app(|app| page_is(app, "/ctn-work")),
+        727 => Gate::app(|app| page_is(app, "/ctn-again")),
+        728 => Gate::app(|app| app.win().tabs.len() == 4 && page_is(app, "/ctn-popup")),
+        // The page and the picture on it were asked for.
+        730 => Gate::app(|app| privacy_hits().iter().any(|(p, _)| p == "/gpc-img") && idle(app) && answered()),
+        731 => Gate::app(|app| loaded(app, "https://example.com/?ctn-https") && answered()),
+        732 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        733 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        734 | 735 => Gate::app(|app| ctn_asked_again(app, "/ctn-work")),
+        736 => Gate::app(|app| page_is(app, "/ctn-bank")),
+        738 => Gate::app(|app| ctn_asked_again(app, "/ctn-personal")),
+        739 => Gate::app(|app| app.win().overlay.cleared.is_some() && answered())
+            .and(in_page(|| CTN_LEFT_JS.to_string(), |r| r == "false|null")),
+        740 => Gate::app(|app| page_is(app, "/ctn-cleared")),
+        742 => Gate::app(|app| page_is(app, "/ctn-quit")),
+        744 => Gate::app(drawn).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "4")),
+        745 => Gate::app(|_| answered()).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "5")),
+        746 => Gate::app(|app| app.containers.list().last().is_some_and(|c| c.name() == "Renamed")),
+        747 => Gate::app(|_| answered()).and(in_settings(|| CTN_ASKING_JS.to_string(), |r| r == "true")),
+        748 => Gate::app(|app| app.containers.list().len() == 4 && app.containers.pending().is_empty()),
+        749 => Gate::app(|app| {
+            app.wins.len() == 2
+                && window_ready(app, newest_window(app))
+                && CTN_SLOW.iter().all(|key| ctn_downloading(app, key))
+                && answered()
+        }),
+        750 => Gate::app(|app| ctn_downloading(app, "ctn-slow-there") && answered()),
+        751 => Gate::app(|app| {
+            recall("ctn-clear-answers") >= 1
+                && app.containers.pending().is_empty()
+                && app.downloads.parked() == 0
+                && answered()
+        }),
+        752 => Gate::app(|_| recall("ctn-clear-answers") >= 2 && answered()),
+        725 | 729 | 737 | 741 | 743 => Gate::app(|_| answered()),
+        _ => return None,
+    })
+}
+
+fn containers_step(app: &mut App, n: u32) {
+    use crate::containers::ContainerId;
+    use crate::settings::{Section, SettingsCmd, Startup, Tracking};
+    use crate::strip::TabKey;
+    app.wins.select(WinId::FIRST);
+    let go = |app: &mut App, url: String| app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+    let active = app.win().tabs.active();
+    match n {
+        719 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            // Earlier suites leave their own choices: these are what the
+            // steps below prove inside a container.
+            for cmd in [
+                SettingsCmd::Startup(Startup::Last),
+                SettingsCmd::Tracking(Tracking::Balanced),
+                SettingsCmd::HttpsOnly(true),
+                SettingsCmd::StripParams(true),
+                SettingsCmd::Gpc(true),
+            ] {
+                settings_cmd(app, cmd);
+            }
+            let folder = dir().join("dl-ctn");
+            if let Err(e) = std::fs::create_dir_all(&folder) {
+                log(&format!("INFO no download folder for the containers suite: {e}"));
+            }
+            settings_cmd(app, SettingsCmd::Folder(folder.to_string_lossy().into_owned()));
+            settings_cmd(app, SettingsCmd::AskDownload(false));
+            let port = serve_cookie_page();
+            if port.is_none() {
+                log("INFO the containers server did not start");
+            }
+            remember("ctn-port", i64::from(port.unwrap_or(0)));
+            go(app, ctn_url("/ctn-default"));
+        }
+        720 => {
+            page_eval(app, "containers-default-page-stores", &ctn_store_js("default"), |r| {
+                log(&format!("INFO the default profile's page held: {r}"));
+            });
+            crate::menu::toggle(app);
+        }
+        721 => {
+            overlay_eval(
+                app,
+                "containers-menu-item-says-it-opens-a-menu",
+                "String(document.getElementById('m-containers').getAttribute('aria-haspopup'))",
+                |r| check("containers-menu-item-says-it-opens-a-menu", r == "menu", &r),
+            );
+            overlay_click(app, "#m-containers");
+        }
+        722 => {
+            let names = ["containers.personal", "containers.work", "containers.banking", "containers.shopping"]
+                .map(crate::i18n::t);
+            let want = format!("{}#{}", names.join("|"), crate::i18n::t("containers.no-extensions"));
+            overlay_eval(
+                app,
+                "containers-menu-lists-the-starting-four",
+                "[...document.querySelectorAll('#c-list > button')].map((b) => b.textContent).join('|') + '#' \
+                 + document.getElementById('c-note').textContent",
+                move |r| check("containers-menu-lists-the-starting-four", r == want, &r),
+            );
+            overlay_click(app, "#c-list > button");
+        }
+        723 => {
+            let profile = ctn_profile(app, active);
+            check(
+                "containers-menu-opens-a-tab-in-the-container",
+                profile.eq_ignore_ascii_case("xbc-1") && app.win().tabs.len() == 2,
+                format!("profile {profile:?}, {} tabs", app.win().tabs.len()),
+            );
+            go(app, ctn_url("/ctn-personal"));
+        }
+        724 => {
+            let sent = ctn_sent("/ctn-personal");
+            page_eval(
+                app,
+                "containers-nothing-of-the-default-profile-is-in-one",
+                &ctn_store_js("personal"),
+                move |r| {
+                    check(
+                        "containers-nothing-of-the-default-profile-is-in-one",
+                        sent.as_deref().is_some_and(|c| !c.contains("ctn="))
+                            && field(&r, "cookie").is_empty()
+                            && field(&r, "store") == "null",
+                        format!("sent {sent:?}; {r}"),
+                    );
+                },
+            );
+            let name = crate::i18n::t("containers.personal");
+            let said = crate::i18n::tf("strip.tab-container", &[("name", name)]);
+            ui_eval(
+                app,
+                "containers-tab-and-address-bar-name-the-container",
+                "`chip=${document.getElementById('container-chip').hidden ? '' : \
+                 document.getElementById('container-name').textContent};\
+                 tab=${document.querySelector('[role=tab][aria-selected=true]').getAttribute('aria-label')};\
+                 desc=${document.getElementById('address').getAttribute('aria-description')}`",
+                move |r| {
+                    check(
+                        "containers-tab-and-address-bar-name-the-container",
+                        field(&r, "chip") == name && field(&r, "tab").contains(&said),
+                        &r,
+                    );
+                    check(
+                        "containers-address-field-says-extensions-are-off",
+                        field(&r, "desc") == crate::i18n::t("containers.no-extensions"),
+                        &r,
+                    );
+                },
+            );
+        }
+        725 => ctn_open(app, "/ctn-work", 2),
+        726 => {
+            let sent = ctn_sent("/ctn-work");
+            page_eval(app, "containers-are-apart-from-each-other", &ctn_store_js("work"), move |r| {
+                check(
+                    "containers-are-apart-from-each-other",
+                    sent.as_deref().is_some_and(|c| !c.contains("ctn="))
+                        && field(&r, "cookie").is_empty()
+                        && field(&r, "store") == "null",
+                    format!("sent {sent:?}; {r}"),
+                );
+            });
+            remember("ctn-work", active.map_or(-1, i64::from));
+            if let Some(first) = ctn_tab(app, "/ctn-default") {
+                app.activate(first);
+            }
+            go(app, ctn_url("/ctn-again"));
+        }
+        727 => {
+            let sent = ctn_sent("/ctn-again");
+            page_eval(app, "containers-default-profile-keeps-its-own-data", CTN_READ_JS, move |r| {
+                check(
+                    "containers-default-profile-keeps-its-own-data",
+                    sent.as_deref()
+                        .is_some_and(|c| c.contains("ctn=default") && !c.contains("personal") && !c.contains("work"))
+                        && field(&r, "cookie") == "ctn=default"
+                        && field(&r, "store") == "default",
+                    format!("sent {sent:?}; {r}"),
+                );
+            });
+            ui_eval(
+                app,
+                "containers-address-field-says-nothing-outside-one",
+                "`desc=${document.getElementById('address').getAttribute('aria-description')}`",
+                |r| check("containers-address-field-says-nothing-outside-one", field(&r, "desc") == "null", &r),
+            );
+            if let Some(personal) = ctn_tab(app, "/ctn-personal") {
+                app.activate(personal);
+            }
+            page_eval(app, "containers-page-opens-a-window", "window.open('/ctn-popup'); 'asked'", |r| {
+                log(&format!("INFO window.open from the container tab: {r}"));
+            });
+        }
+        728 => {
+            let profile = ctn_profile(app, active);
+            let sent = ctn_sent("/ctn-popup");
+            check(
+                "containers-pop-up-stays-in-the-container",
+                ctn_active(app) == Some(1)
+                    && profile.eq_ignore_ascii_case("xbc-1")
+                    && sent.as_deref().is_some_and(|c| c.contains("ctn=personal")),
+                format!("container {:?}, profile {profile:?}, sent {sent:?}", ctn_active(app)),
+            );
+            settings_cmd(app, SettingsCmd::Tracking(Tracking::Strict));
+            if let Some(popup) = active {
+                app.activate(popup);
+            }
+        }
+        729 => {
+            // A tab made now, in a container that had none, is made as the
+            // settings say.
+            ctn_open(app, "/ctn-settings", 4);
+            let made = app.win().tabs.active().filter(|id| app.container_of(*id).is_some() && Some(*id) != active);
+            let view = made.and_then(|id| app.view(id));
+            let level = view.and_then(crate::native::tracking);
+            let folder = view.and_then(crate::native::download_folder).unwrap_or_default();
+            check(
+                "containers-a-new-tab-there-takes-the-settings",
+                level == Some(3) && folder.eq_ignore_ascii_case(&app.settings.value.download_dir),
+                format!("level {level:?}, folder {folder:?}, chosen {:?}", app.settings.value.download_dir),
+            );
+            if let Some(id) = made {
+                app.close_tab(id, false);
+            }
+            if let Some(popup) = active {
+                app.activate(popup);
+            }
+            let levels: Vec<Option<i32>> = app.container_views().map(|(_, v)| crate::native::tracking(v)).collect();
+            check(
+                "containers-tracking-prevention-reaches-their-tabs",
+                levels.len() >= 3 && levels.iter().all(|l| *l == Some(3)),
+                format!("{levels:?}"),
+            );
+            let port = serve_privacy_page().unwrap_or(0);
+            PRIVACY_HITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+            go(app, format!("http://127.0.0.1:{port}/gpc?utm_source=x&a=1&fbclid=y"));
+        }
+        730 => {
+            let hits = privacy_hits();
+            let ours: Vec<_> = hits.iter().filter(|(p, _)| p.starts_with("/gpc")).collect();
+            check(
+                "containers-tracking-parameters-are-stripped-there",
+                ours.iter().any(|(p, _)| p == "/gpc?a=1")
+                    && !ours.iter().any(|(p, _)| p.contains("utm_") || p.contains("fbclid")),
+                format!("{hits:?}"),
+            );
+            let header = !ours.is_empty() && ours.iter().all(|(_, gpc)| *gpc);
+            page_eval(app, "containers-gpc-holds-there", "`gpc=${navigator.globalPrivacyControl}`", move |r| {
+                check("containers-gpc-holds-there", header && field(&r, "gpc") == "true", format!("{header}; {r}"));
+            });
+            go(app, "http://example.com/?ctn-https".into());
+        }
+        731 => {
+            check(
+                "containers-https-only-holds-there",
+                active_url(app) == "https://example.com/?ctn-https" && ctn_active(app) == Some(1),
+                format!("{} in {:?}", active_url(app), ctn_active(app)),
+            );
+            settings_cmd(app, SettingsCmd::Tracking(Tracking::Balanced));
+            app.request_window(crate::app::NewWindow::default());
+        }
+        732 => {
+            let new = newest_window(app);
+            let work = recall("ctn-work") as TabId;
+            let container = |app: &App| app.container_of(work).map(ContainerId::get);
+            let moved = app.move_tab(work, new);
+            app.wins.select(new);
+            let there = (app.window_of_tab(work) == Some(new), container(app), ctn_profile(app, Some(work)));
+            app.wins.select(WinId::FIRST);
+            let back = app.move_tab(work, WinId::FIRST);
+            app.close_window(new);
+            check(
+                "containers-a-moved-tab-keeps-its-container",
+                moved
+                    && back
+                    && there.0
+                    && there.1 == Some(2)
+                    && there.2.eq_ignore_ascii_case("xbc-2")
+                    && container(app) == Some(2),
+                format!("moved {moved}, there {there:?}, back {back}, now {:?}", container(app)),
+            );
+        }
+        733 => {
+            let work = recall("ctn-work") as TabId;
+            app.activate(work);
+            // A group of tabs of two containers. The other member keeps it
+            // there while this one is closed.
+            send_ui(app, &format!("group-new:{work}"));
+            if let (Some(group), Some(personal)) = (ctn_group(app, Some(work)), ctn_tab(app, "/ctn-personal")) {
+                send_ui(app, &format!("group-add:{personal}:{}", group.0));
+            }
+            ctn_note_requests("/ctn-work");
+            app.close_tab(work, true);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(TabKey::Reopen)));
+        }
+        734 => {
+            let profile = ctn_profile(app, active);
+            let sent = ctn_sent("/ctn-work");
+            check(
+                "containers-a-reopened-tab-comes-back-in-its-container",
+                ctn_active(app) == Some(2)
+                    && profile.eq_ignore_ascii_case("xbc-2")
+                    && sent.as_deref().is_some_and(|c| c.contains("ctn=work")),
+                format!("container {:?}, profile {profile:?}, sent {sent:?}", ctn_active(app)),
+            );
+            let group = ctn_group(app, active);
+            check(
+                "containers-a-reopened-tab-keeps-its-group-too",
+                group.is_some() && group == ctn_group(app, ctn_tab(app, "/ctn-personal")),
+                app.win().tabs.to_json(),
+            );
+            ctn_restore(app);
+            if let Some(work) = ctn_tab(app, "/ctn-work") {
+                app.activate(work);
+            }
+        }
+        735 => {
+            let profile = ctn_profile(app, active);
+            let sent = ctn_sent("/ctn-work");
+            // Else `sent` is from before the restore.
+            let again = ctn_requested_since("/ctn-work");
+            check(
+                "containers-a-restored-tab-loads-with-its-cookies",
+                again
+                    && ctn_active(app) == Some(2)
+                    && profile.eq_ignore_ascii_case("xbc-2")
+                    && sent.as_deref().is_some_and(|c| c.contains("ctn=work")),
+                format!("asked again {again}, container {:?}, profile {profile:?}, sent {sent:?}", ctn_active(app)),
+            );
+            ctn_open(app, "/ctn-bank", 3);
+        }
+        736 => {
+            // What is cleared later must have been there.
+            remember("ctn-bank-held", 0);
+            let js = format!("{}; {CTN_READ_JS}", ctn_store_js("bank"));
+            page_eval(app, "containers-third-page-stores", &js, |r| {
+                let held = field(&r, "cookie") == "ctn=bank" && field(&r, "store") == "bank";
+                remember("ctn-bank-held", i64::from(held));
+            });
+        }
+        737 => {
+            // The third container is left with data and no tab.
+            if let Some(bank) = active {
+                app.close_tab(bank, false);
+            }
+            ctn_note_requests("/ctn-personal");
+            if let Some(personal) = ctn_tab(app, "/ctn-personal") {
+                app.activate(personal);
+            }
+        }
+        738 => {
+            app.win_mut().overlay.cleared = None;
+            crate::overlay::clear_data(app);
+        }
+        739 => {
+            let cleared = app.win().overlay.cleared;
+            page_eval(app, "containers-clearing-covers-an-open-tab", CTN_LEFT_JS, move |r| {
+                check(
+                    "containers-clearing-covers-an-open-tab",
+                    cleared == Some(true) && r == "false|null",
+                    format!("{cleared:?}; {r}"),
+                );
+            });
+            ctn_open(app, "/ctn-cleared", 3);
+        }
+        740 => {
+            let sent = ctn_sent("/ctn-cleared");
+            let held = recall("ctn-bank-held") == 1;
+            page_eval(app, "containers-clearing-covers-one-with-no-tab", CTN_READ_JS, move |r| {
+                check(
+                    "containers-clearing-covers-one-with-no-tab",
+                    held && sent.as_deref().is_some_and(|c| !c.contains("ctn="))
+                        && field(&r, "cookie").is_empty()
+                        && field(&r, "store") == "null",
+                    format!("held before {held}; sent {sent:?}; {r}"),
+                );
+            });
+            remember("ctn-quit-held", 0);
+            let js = format!("{}; {CTN_READ_JS}", ctn_store_js("quit"));
+            page_eval(app, "containers-stores-before-the-quit-clear", &js, |r| {
+                let held = field(&r, "cookie") == "ctn=quit" && field(&r, "store") == "quit";
+                remember("ctn-quit-held", i64::from(held));
+            });
+        }
+        741 => {
+            // Every container tab closed: the used containers have data and no
+            // tab.
+            let contained: Vec<TabId> = app.win().tabs.ids().filter(|id| app.container_of(*id).is_some()).collect();
+            for id in contained {
+                app.close_tab(id, false);
+            }
+            let used = app.containers.to_clear();
+            let tabless = used.iter().filter(|c| app.container_views().all(|(of, _)| of != **c)).count();
+            let kinds = crate::exit_clear::Kinds { history: false, cookies: true, cache: true };
+            let began = std::time::Instant::now();
+            let failed = crate::exit_clear::clear_for_quit(app, kinds);
+            log(&format!(
+                "INFO the clear at quit: {} used containers, {tabless} of them without a tab, {} ms, left {failed:?}",
+                used.len(),
+                began.elapsed().as_millis()
+            ));
+            remember("ctn-quit-cleared", i64::from(!failed.any() && tabless == used.len() && tabless >= 3));
+            ctn_open(app, "/ctn-work", 2);
+            ctn_open(app, "/ctn-quit", 3);
+        }
+        742 => {
+            let sent = ctn_sent("/ctn-quit");
+            let (held, cleared) = (recall("ctn-quit-held") == 1, recall("ctn-quit-cleared") == 1);
+            page_eval(app, "containers-a-quit-clears-one-with-no-tab", CTN_READ_JS, move |r| {
+                check(
+                    "containers-a-quit-clears-one-with-no-tab",
+                    held && cleared
+                        && sent.as_deref().is_some_and(|c| !c.contains("ctn="))
+                        && field(&r, "cookie").is_empty()
+                        && field(&r, "store") == "null",
+                    format!("held before {held}, cleared {cleared}; sent {sent:?}; {r}"),
+                );
+            });
+        }
+        743 => {
+            // The tab behind is the only one of its container: asleep, its
+            // view cannot be cleared through.
+            let work = ctn_tab(app, "/ctn-work").filter(|id| Some(*id) != active);
+            let awake = ctn_scratch_needed(app);
+            let was = work
+                .and_then(|id| app.win_mut().tabs.get_mut(id))
+                .map(|t| std::mem::replace(&mut t.rest, crate::tabs::Rest::Asleep));
+            let asleep = ctn_scratch_needed(app);
+            if let (Some(t), Some(was)) = (work.and_then(|id| app.win_mut().tabs.get_mut(id)), was) {
+                t.rest = was;
+            }
+            check(
+                "containers-a-sleeping-tab-is-not-cleared-through",
+                was.is_some() && asleep == awake + 1,
+                format!("{awake} hidden views with it awake, {asleep} asleep"),
+            );
+            // The shown container tab without its page. The window has a page
+            // outside containers, which would be borrowed.
+            let had = app.window_view().is_some();
+            let other = app.win().uncontained_view().is_some();
+            let at = active.and_then(|id| app.win().views.iter().position(|(v, _)| *v == id));
+            let entry = at.map(|i| app.win_mut().views.remove(i));
+            let without = app.window_view().is_some();
+            if let (Some(i), Some(entry)) = (at, entry) {
+                app.win_mut().views.insert(i, entry);
+            }
+            check(
+                "containers-a-tab-without-a-page-borrows-no-other-profile",
+                ctn_active(app) == Some(3) && had && other && at.is_some() && !without,
+                format!("a view before {had}, one outside containers {other}, without the page's {without}"),
+            );
+            crate::settings::open(app, Some(Section::Containers));
+        }
+        744 => settings_js(
+            app,
+            "document.getElementById('s-cadd-name').value = 'Selftest'; document.getElementById('s-cadd').click()",
+        ),
+        745 => {
+            let names: Vec<&str> = app.containers.list().iter().map(crate::containers::Container::name).collect();
+            check(
+                "containers-settings-adds-one",
+                names.len() == 5 && names.last() == Some(&"Selftest"),
+                format!("{names:?}"),
+            );
+            settings_js(
+                app,
+                "(() => { const i = document.querySelector('#s-containers li:last-child [data-act=name]'); \
+                 i.value = 'Renamed'; i.dispatchEvent(new Event('change', { bubbles: true })); })()",
+            );
+        }
+        746 => {
+            let last = app.containers.list().last().map(crate::containers::Container::name);
+            check("containers-settings-renames-one", last == Some("Renamed"), format!("{last:?}"));
+            settings_eval(
+                app,
+                "containers-settings-says-it-renamed",
+                "document.getElementById('s-status').textContent",
+                |r| {
+                    let want = crate::i18n::t("settings.msg.container-renamed");
+                    check("containers-settings-says-it-renamed", r == want, &r);
+                },
+            );
+            settings_click(app, "#s-containers li[data-id=\"2\"] [data-act=ask]");
+        }
+        747 => {
+            let there = ContainerId::new(2).is_some_and(|c| app.containers.get(c).is_some())
+                && ctn_tab(app, "/ctn-work").is_some();
+            settings_eval(app, "containers-settings-asks-before-deleting", CTN_ASKING_JS, move |r| {
+                check(
+                    "containers-settings-asks-before-deleting",
+                    there && r == "true",
+                    format!("still there {there}, question shown {r}"),
+                );
+            });
+            // Every text the status line takes from here on.
+            settings_js(
+                app,
+                "(() => { const s = document.getElementById('s-status'); window.ctnSaid = []; \
+                 new MutationObserver(() => window.ctnSaid.push(s.textContent)) \
+                 .observe(s, { childList: true, characterData: true, subtree: true }); })()",
+            );
+            settings_click(app, "#s-containers li[data-id=\"2\"] [data-act=yes]");
+        }
+        748 => {
+            let gone = ContainerId::new(2).is_some_and(|c| app.containers.get(c).is_none());
+            let tabs = app.wins.iter().flat_map(|(_, w)| w.tabs.ids().filter_map(|id| w.tabs.get(id)?.container));
+            let of_it = tabs.filter(|c| c.get() == 2).count();
+            let pending = app.containers.pending();
+            check(
+                "containers-deleting-one-closes-its-tabs-and-deletes-its-profile",
+                gone && of_it == 0 && pending.is_empty(),
+                format!("gone {gone}, {of_it} tabs, still to delete {pending:?}"),
+            );
+            settings_eval(app, "containers-settings-says-deleting-before-deleted", "window.ctnSaid.join('|')", |r| {
+                let want = [
+                    crate::i18n::t("settings.msg.container-deleting"),
+                    crate::i18n::t("settings.msg.container-deleted"),
+                ]
+                .join("|");
+                check("containers-settings-says-deleting-before-deleted", r == want, &r);
+            });
+            // As many downloads on closed tabs as are kept, and a window for one
+            // more in a container.
+            let slow = serve_slow_attachment().unwrap_or(0);
+            remember("ctn-slow-port", i64::from(slow));
+            for (n, key) in CTN_SLOW.into_iter().enumerate() {
+                let url = format!("http://127.0.0.1:{slow}/xb-slow.bin?{n}");
+                match app.open_tab(&url, crate::tabs::Placement::End, true) {
+                    Ok(id) => remember(key, i64::from(id)),
+                    Err(e) => log(&format!("INFO no tab for a download: {e}")),
+                }
+            }
+            app.request_window(crate::app::NewWindow::default());
+        }
+        749 => {
+            close_settings(app);
+            for key in CTN_SLOW {
+                app.close_tab(recall(key) as TabId, false);
+            }
+            let new = newest_window(app);
+            app.wins.select(new);
+            let url = format!("http://127.0.0.1:{}/xb-slow.bin?there", recall("ctn-slow-port"));
+            match app.open_tab_contained(&url, crate::tabs::Placement::End, true, ContainerId::new(4)) {
+                Ok(id) => remember("ctn-slow-there", i64::from(id)),
+                Err(e) => log(&format!("INFO no tab for a download in the other window: {e}")),
+            }
+            app.wins.select(WinId::FIRST);
+        }
+        750 => {
+            let other = newest_window(app);
+            let there = recall("ctn-slow-there") as TabId;
+            let raised = |app: &App| app.wins.get(other).map(|w| w.focus_pending);
+            let kept = |app: &App| {
+                CTN_SLOW.iter().all(|key| app.win().parked.iter().any(|(t, _)| i64::from(*t) == recall(key)))
+            };
+            let before = (raised(app), app.downloads.parked(), kept(app), ctn_downloading(app, "ctn-slow-there"));
+            remember("ctn-clear-answers", 0);
+            crate::settings::open(app, None);
+            let four = ContainerId::new(4);
+            if let (Some(tab), Some(four)) = (app.win().tabs.settings_tab(), four) {
+                let delete = crate::containers::ContainerCmd::Delete(four);
+                app.handle(UserEvent::SettingsPage(tab, SettingsCmd::Container(delete)));
+            }
+            app.wins.select(WinId::FIRST);
+            check(
+                "containers-a-delete-raises-no-other-window",
+                before.0 == Some(false)
+                    && raised(app) == Some(false)
+                    && app.wins.get(other).is_some_and(|w| w.tabs.get(there).is_none()),
+                format!("the other window wants the keyboard: {:?}, then {:?}", before.0, raised(app)),
+            );
+            check(
+                "containers-a-deleted-containers-download-takes-no-place",
+                before.1 == 4 && before.2 && before.3 && app.downloads.parked() == 4 && kept(app),
+                format!("before {before:?}, now {} parked, the four {}", app.downloads.parked(), kept(app)),
+            );
+            // A clear while that container's data is still being deleted.
+            let purged =
+                four.is_some_and(|c| app.containers.purging(c).is_some() && app.containers.to_clear().contains(&c));
+            remember("ctn-clear-met-a-purge", i64::from(purged));
+            ctn_clear_counted(app);
+            let ops: Vec<u64> = app
+                .downloads
+                .rows()
+                .iter()
+                .filter(|r| CTN_SLOW.iter().any(|key| r.view as i64 == recall(key)))
+                .map(|r| r.op)
+                .collect();
+            for op in ops {
+                crate::native::control_operation(op, crate::native::DownloadAction::Cancel);
+            }
+            close_settings(app);
+        }
+        751 => {
+            let (answers, ok) = (recall("ctn-clear-answers"), recall("ctn-clear-ok"));
+            let met = recall("ctn-clear-met-a-purge") == 1;
+            check(
+                "containers-a-clear-during-a-delete-answers-once",
+                met && answers == 1 && ok == 1 && app.containers.pending().is_empty(),
+                format!("met a purge {met}, {answers} answers, ok {ok}, pending {:?}", app.containers.pending()),
+            );
+            // A clear whose hidden views belong to a window that closes at once.
+            let new = newest_window(app);
+            app.wins.select(new);
+            ctn_clear_counted(app);
+            remember("ctn-clear-views", app.settings.scratch.len() as i64);
+            app.close_window(new);
+            app.wins.select(WinId::FIRST);
+        }
+        752 => {
+            let (answers, ok, views) = (recall("ctn-clear-answers"), recall("ctn-clear-ok"), recall("ctn-clear-views"));
+            check(
+                "containers-a-clear-answers-after-its-window-closed",
+                answers == 2 && views >= 1 && app.wins.len() == 1,
+                format!("{answers} answers, the last {ok}, {views} hidden views, {} windows", app.wins.len()),
+            );
+            log(&format!("INFO the clear whose window closed said {}", ok == 1));
+            // Two tabs for the finale, which closes them.
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -19452,7 +20300,8 @@ mod tests {
                 "pip-screenshot",
                 "reader-view",
                 "tab-groups",
-                "small-gaps"
+                "small-gaps",
+                "containers"
             ]
         );
     }
@@ -19521,8 +20370,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("small-gaps,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(701..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("containers,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(719..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

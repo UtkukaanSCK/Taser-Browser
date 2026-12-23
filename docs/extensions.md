@@ -6,6 +6,13 @@ profile only: the strip and the overlay run in a separate profile (`XbUi`)
 that no extension reaches. There is no password manager: WebView2 never
 offers to save passwords, whatever the autofill setting says.
 
+**Containers run no extensions.** A tab in a
+[container](features.md#containers) has a WebView2 profile of its own, and
+extensions are installed into the default one only: an ad blocker, uBlock
+Origin Lite included, does nothing there, and the extensions' buttons are not
+shown on such a tab. The list "New tab in container", the settings'
+"Containers" section and the address bar's container mark say so.
+
 **Ad blocking on first start.** uBlock Origin Lite
 (`ddkjiahejlhfcafbddmgiahcphecmpfh`) installs by itself on the first start
 that has a data folder, unless the box for it on Setup's privacy page was
