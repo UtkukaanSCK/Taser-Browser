@@ -62,8 +62,14 @@ windows = { version = "0.62.2", features = [
 #
 # `src/testhosts/tls.rs` serves the test hosts over TLS with Windows' own
 # SChannel, so the self-test needs no TLS crate. The `windows` crate's SSPI
-# bindings it uses are switched on by this feature only.
-selftest = ["windows/Win32_Security_Authentication_Identity", "windows/Win32_Security_Credentials"]
+# bindings it uses are switched on by this feature only. Likewise the XPS
+# bindings, for `PrintWindow`, with which the self-test looks at what a whole
+# window shows (`src/native/pixels.rs`).
+selftest = [
+  "windows/Win32_Security_Authentication_Identity",
+  "windows/Win32_Security_Credentials",
+  "windows/Win32_Storage_Xps",
+]
 
 # Shared by every member (profiles are workspace-wide).
 [profile.release]

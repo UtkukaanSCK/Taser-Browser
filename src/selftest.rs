@@ -26,13 +26,13 @@
 
 use crate::app::{App, UserEvent};
 use crate::commands::{Mods, Shortcut, UiCommand, vk};
-use crate::native::Proxy;
+use crate::native::{Proxy, pixels};
 use crate::overlay::Mode;
 use crate::page_tools::PageKey;
 use crate::policy::{Event, LaunchCmd, Refused};
 use crate::site_info::SiteCmd;
 use crate::tabs::{GroupColor, Rest, TabId};
-use crate::win::{Origin, WinId};
+use crate::win::{Origin, Win, WinId};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1248;
+const EXPECTED_CHECKS: u32 = 1265;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 701;
+const FINAL_STEP: u32 = 728;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -100,7 +100,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
-    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 35 },
+    Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
+    Suite { name: "vertical-tabs", first: 701, last: 728, needs_overlay: true, checks: 19 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1034,8 +1035,35 @@ const DELAYS: &[u64] = &[
     300, // 697 check the tabs are gone; group all that is left and collapse it (gate: the group is gone)
     300, // 698 check a new tab opened; right click the chip (gate: the chip is collapsed)
     300, // 699 "Ungroup" (gate: the name has the keyboard)
-    300, // 700 check the tabs stayed; two tabs for the finale (gate: the chip is gone)
-    300, // 701 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 700 check the tabs stayed (gate: the chip is gone)
+    300, // 701 vertical tabs: one tab, two animated pages (gate: idle)
+    300, // 702 a message, column off (gate: both pages loaded)
+    300, // 703 switch the column on; check the rects (gate: message up, painted)
+    500, // 704 capture, mark the UI (gate: painted)
+    300, // 705 check nothing covers the page; raise the UI (gate: marker drawn)
+    300, // 706 check the captures see that; lay out (gate: marker over the page)
+    300, // 707 switch tab, check at once (gate: marker in the column only)
+    500, // 708 check the second tab; open the menu (gate: painted)
+    600, // 709 check the menu over the page; an extension pop-up (gate: the menu is up)
+    600, // 710 check the pop-up over the page; a message (gate: the pop-up is up)
+    500, // 711 check the message raised nothing; F11 (gate: message up, painted)
+    500, // 712 check the notice band; F11 with it up (gate: full screen, painted)
+    500, // 713 check the UI is under; F11 (gate: restored, painted)
+    300, // 714 F11 back with the notice gone (gate: the notice timed out)
+    500, // 715 check the UI is under; narrow the window (gate: restored, painted)
+    500, // 716 check the narrow window; widen it (gate: laid out, painted)
+    500, // 717 open the article (gate: laid out, painted)
+    300, // 718 reader view (gate: the article loaded)
+    500, // 719 check the reader; the settings tab (gate: the reader drawn)
+    600, // 720 check the settings tab; a second window (gate: it shows)
+    300, // 721 the second window: a page (gate: the window is ready)
+    300, // 722 mark its UI (gate: the page loaded)
+    500, // 723 check it; a private window (gate: marker drawn)
+    300, // 724 the private window: a page (gate: the window is ready)
+    300, // 725 mark its UI (gate: the page loaded)
+    500, // 726 check it; close both, switch the column off (gate: marker drawn)
+    500, // 727 check the window is as before; two tabs for the finale (gate: one window)
+    300, // 728 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3721,6 +3749,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| reader_gate(n))
                 .or_else(|| signin_sites_gate(n))
                 .or_else(|| tab_groups_gate(n))
+                .or_else(|| vertical_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11780,6 +11809,7 @@ fn run(app: &mut App, n: u32) {
         632..=653 => reader_step(app, n),
         654..=669 => signin_sites_step(app, n),
         670..=700 => tab_groups_step(app, n),
+        701..=727 => vertical_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -19156,6 +19186,563 @@ fn restore_saved_groups(app: &mut App) {
     );
 }
 
+// ---- The tab column (suite `vertical-tabs`) ----
+//
+// With the column on, the UI webview covers the whole window behind the page.
+// These steps look for one thing wherever a webview is raised or the window
+// is laid out again: the UI webview never over the page, neither drawn nor
+// under the mouse. The suite's pages paint themselves magenta all the time,
+// and the UI webview gets a layer of cyan over all it draws (`VT_MARK_JS`),
+// so one pixel tells which of the two is on top (`native::pixels`). The
+// window looked at is made topmost, so that its pixels on the screen can be
+// read too; those another window covers are left alone.
+
+/// A page that repaints all the time in shades of magenta: its background
+/// (a CSS animation), a canvas drawn every frame and a video of that canvas.
+const COLUMN_PAGE: &str = "<!doctype html><title>Column</title><style>\
+html,body{margin:0;width:100%;height:100%;overflow:hidden;animation:bg .3s infinite alternate}\
+@keyframes bg{from{background:#ff00ff}to{background:#c800e0}}\
+canvas,video{position:fixed;width:50%;height:50%;object-fit:fill}\
+canvas{left:0;top:0}video{right:0;bottom:0}</style>\
+<canvas width=320 height=180></canvas><video muted playsinline></video>\
+<script>const c=document.querySelector('canvas'),g=c.getContext('2d');let n=0;\
+const draw=()=>{g.fillStyle=n++%2?'#e000f0':'#ff10d0';g.fillRect(0,0,320,180);requestAnimationFrame(draw)};draw();\
+const v=document.querySelector('video');v.muted=true;v.srcObject=c.captureStream();v.play();</script>";
+
+/// Lays cyan, changing all the time, over everything the UI webview draws
+/// (the mouse goes through it).
+const VT_MARK_JS: &str = "(() => { if (document.getElementById('xb-vt-mark')) return; \
+  const d = document.createElement('div'); d.id = 'xb-vt-mark'; \
+  Object.assign(d.style, { position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none' }); \
+  document.body.appendChild(d); \
+  d.animate([{ backgroundColor: 'rgb(0, 255, 255)' }, { backgroundColor: 'rgb(0, 200, 255)' }], \
+    { duration: 240, iterations: Infinity, direction: 'alternate' }); })()";
+
+/// Takes `VT_MARK_JS`'s layer away.
+const VT_UNMARK_JS: &str = "document.getElementById('xb-vt-mark')?.remove()";
+
+fn is_magenta((r, g, b): pixels::Rgb) -> bool {
+    r > 170 && g < 100 && b > 170
+}
+
+fn is_marker((r, g, b): pixels::Rgb) -> bool {
+    r < 60 && g > 170 && b > 170
+}
+
+/// Serves `COLUMN_PAGE` at every path. Returns the port.
+fn serve_column_pages() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.read(&mut [0u8; 2048]);
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{COLUMN_PAGE}",
+            COLUMN_PAGE.len()
+        );
+    });
+    Some(port)
+}
+
+/// The address of the suite's page `path`.
+fn column_url(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("vt-port"))
+}
+
+/// Takes window `id` to the suite's page `path`.
+fn vt_navigate(app: &mut App, id: WinId, path: &str) {
+    app.handle(UserEvent::Ui(id, UiCommand::Navigate(column_url(path))));
+}
+
+/// The content view of window `w`'s active tab.
+fn vt_page(w: &Win) -> Option<&wry::WebView> {
+    let id = w.tabs.active()?;
+    w.views.iter().find(|(v, _)| *v == id).map(|(_, v)| v)
+}
+
+/// The active tab of window `id` shows one of the suite's pages, loaded.
+fn vt_loaded(app: &App, id: WinId) -> bool {
+    app.wins.get(id).is_some_and(|w| {
+        let tab = w.tabs.active().and_then(|t| w.tabs.get(t));
+        tab.is_some_and(|t| t.title == "Column" && !t.loading) && vt_page(w).is_some()
+    })
+}
+
+/// A rectangle of the window's client area in physical pixels.
+#[derive(Debug, Clone, Copy)]
+struct Px {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl Px {
+    /// Where `v` is in window `w`; empty if it cannot say.
+    fn of(w: &Win, v: &wry::WebView) -> Self {
+        let scale = w.window.scale_factor();
+        let Ok(b) = v.bounds() else { return Self { left: 0, top: 0, right: 0, bottom: 0 } };
+        let (p, s) = (b.position.to_physical::<i32>(scale), b.size.to_physical::<i32>(scale));
+        Self { left: p.x, top: p.y, right: p.x + s.width, bottom: p.y + s.height }
+    }
+
+    fn has(self, x: i32, y: i32) -> bool {
+        (self.left..self.right).contains(&x) && (self.top..self.bottom).contains(&y)
+    }
+
+    fn center(self) -> (i32, i32) {
+        ((self.left + self.right) / 2, (self.top + self.bottom) / 2)
+    }
+
+    /// Five by five points, the outer ones a pixel inside the edges.
+    fn grid(self) -> impl Iterator<Item = (i32, i32)> {
+        let along = |from: i32, to: i32| {
+            let d = to - from;
+            [from + 1, from + d / 4, from + d / 2, from + d * 3 / 4, to - 2]
+        };
+        let (xs, ys) = (along(self.left, self.right), along(self.top, self.bottom));
+        ys.into_iter().flat_map(move |y| xs.into_iter().map(move |x| (x, y)))
+    }
+}
+
+/// The first few of what was wrong, or `ok`.
+fn vt_result(wrong: Vec<String>, ok: String) -> Result<String, String> {
+    if wrong.is_empty() {
+        Ok(ok)
+    } else {
+        Err(format!("{} wrong: {}", wrong.len(), wrong.iter().take(4).cloned().collect::<Vec<_>>().join("; ")))
+    }
+}
+
+/// The UI webview's host window is under every other webview's.
+fn vt_ui_under(w: &Win) -> Result<String, String> {
+    let ui = pixels::host(&w.ui).map_err(|e| e.to_string())?;
+    let all = pixels::children(&w.window);
+    if all.len() >= 2 && all.last() == Some(&ui) {
+        Ok(format!("ui host {:?} under {} others", ui.0, all.len() - 1))
+    } else {
+        Err(format!("ui host {:?} is not the bottom one of {all:?}", ui.0))
+    }
+}
+
+/// `upper`'s host window is above `lower`'s.
+fn vt_above(w: &Win, upper: &wry::WebView, lower: &wry::WebView) -> bool {
+    let all = pixels::children(&w.window);
+    let at = |v| pixels::host(v).ok().and_then(|h| all.iter().position(|c| *c == h));
+    at(upper).zip(at(lower)).is_some_and(|(u, l)| u < l)
+}
+
+/// What window `w` shows where `view` is, `over` (an overlay, a pop-up, the
+/// notice band) lying on parts of it: at every point the topmost child window
+/// and the mouse are the view on top there, and neither the window's picture
+/// nor the screen shows the UI webview's marker, unless the UI webview is the
+/// one on top (the notice band). With `painted`, `view` is one of the suite's
+/// pages and every point of it has to show the page.
+fn vt_look(w: &Win, view: &wry::WebView, over: &[&wry::WebView], painted: bool) -> Result<String, String> {
+    let shot = pixels::window_shot(&w.window).map_err(|e| format!("no picture: {e}"))?;
+    let (mut wrong, mut points, mut on_screen) = (Vec::new(), 0, 0);
+    for (x, y) in Px::of(w, view).grid() {
+        let top = over.iter().copied().find(|o| Px::of(w, o).has(x, y));
+        let host = pixels::host(top.unwrap_or(view)).map_err(|e| e.to_string())?;
+        let band = top.is_some_and(|t| std::ptr::eq(t, &w.ui));
+        points += 1;
+        let child = pixels::child_at(&w.window, x, y);
+        if child != host {
+            wrong.push(format!("({x}, {y}) child window {:?}, want {:?}", child.0, host.0));
+        }
+        if let Some((hit, rgb)) = pixels::screen_at(&w.window, x, y) {
+            on_screen += 1;
+            if !pixels::within(host, hit) {
+                wrong.push(format!("({x}, {y}) mouse to {:?}, outside {:?}", hit.0, host.0));
+            }
+            if !band && rgb.is_some_and(is_marker) {
+                wrong.push(format!("({x}, {y}) the screen shows the UI ({rgb:?})"));
+            }
+        }
+        let seen = shot.at(x, y);
+        if !band && seen.is_none_or(is_marker) {
+            wrong.push(format!("({x}, {y}) the window shows the UI ({seen:?})"));
+        } else if painted && top.is_none() && !seen.is_some_and(is_magenta) {
+            wrong.push(format!("({x}, {y}) not the page's paint ({seen:?})"));
+        }
+    }
+    vt_result(wrong, format!("{points} points, {on_screen} of them read on the screen"))
+}
+
+/// Points of the column, left of the page: the UI webview's marker is there,
+/// and the mouse goes to the UI webview.
+fn vt_column(w: &Win) -> Result<String, String> {
+    let shot = pixels::window_shot(&w.window).map_err(|e| format!("no picture: {e}"))?;
+    let page = Px::of(w, vt_page(w).ok_or("no page")?);
+    let ui = pixels::host(&w.ui).map_err(|e| e.to_string())?;
+    let bottom = page.bottom - 30;
+    let (mut wrong, mut points) = (Vec::new(), 0);
+    for x in [page.left / 4, page.left * 3 / 4, page.left - 2] {
+        for y in [page.top + 70, (page.top + page.bottom) / 2, bottom] {
+            points += 1;
+            let seen = shot.at(x, y);
+            if !seen.is_some_and(is_marker) {
+                wrong.push(format!("({x}, {y}) not the UI ({seen:?})"));
+            }
+            let child = pixels::child_at(&w.window, x, y);
+            if child != ui || pixels::screen_at(&w.window, x, y).is_some_and(|(hit, _)| !pixels::within(ui, hit)) {
+                wrong.push(format!("({x}, {y}) the mouse does not go to the UI"));
+            }
+        }
+    }
+    vt_result(wrong, format!("column of {} px, {points} points", page.left))
+}
+
+/// The page is uncovered, the UI webview under it, and the column shows it.
+fn vt_uncovered(w: &Win) -> Result<String, String> {
+    let under = vt_ui_under(w)?;
+    let page = vt_look(w, vt_page(w).ok_or("no page")?, &[], true)?;
+    let column = vt_column(w)?;
+    Ok(format!("{under}; page: {page}; {column}"))
+}
+
+/// The pixel of window `w`'s picture at `at`.
+fn vt_pixel(w: &Win, at: (i32, i32)) -> Option<pixels::Rgb> {
+    pixels::window_shot(&w.window).ok().and_then(|s| s.at(at.0, at.1))
+}
+
+/// The page has painted: its magenta is at its centre.
+fn vt_painted(w: &Win) -> bool {
+    vt_page(w).is_some_and(|v| vt_pixel(w, Px::of(w, v).center()).is_some_and(is_magenta))
+}
+
+/// The page has painted, and the column left of it shows the UI's marker.
+fn vt_marked(w: &Win) -> bool {
+    vt_painted(w)
+        && vt_page(w).is_some_and(|v| {
+            let page = Px::of(w, v);
+            vt_pixel(w, (page.left / 2, page.center().1)).is_some_and(is_marker)
+        })
+}
+
+/// Saves window `w`'s picture as `<name>.png`.
+fn vt_save(w: &Win, name: &str) {
+    let saved = pixels::window_shot(&w.window)
+        .map_err(|e| e.to_string())
+        .and_then(|s| std::fs::write(dir().join(format!("{name}.png")), s.png()).map_err(|e| e.to_string()));
+    if let Err(e) = saved {
+        log(&format!("INFO {name}.png was not written: {e}"));
+    }
+}
+
+/// The page's and the UI webview's logical bounds are what they are with a
+/// column `side` wide in a window `width` by `height`.
+fn vt_rects(app: &App, side: f64, width: f64, height: f64) -> Result<String, String> {
+    let page = vt_page(app.win()).ok_or("no page")?;
+    let (got_ui, got_page) = (bounds_of(app, &app.win().ui), bounds_of(app, page));
+    let want_ui = (0.0, 0.0, width, if side > 0.0 { height } else { crate::app::UI_HEIGHT });
+    let want_page = (side, crate::app::UI_HEIGHT, width - side, height - crate::app::UI_HEIGHT);
+    let near = |a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)| {
+        [a.0 - b.0, a.1 - b.1, a.2 - b.2, a.3 - b.3].iter().all(|d| d.abs() <= 1.0)
+    };
+    let info = format!("ui {got_ui:?} want {want_ui:?}, page {got_page:?} want {want_page:?}");
+    if near(got_ui, want_ui) && near(got_page, want_page) { Ok(info) } else { Err(info) }
+}
+
+/// The window made last, made current and ready for a step.
+fn vt_newest(app: &mut App) -> WinId {
+    let id = newest_window(app);
+    app.wins.select(id);
+    app.foreground = Some(true);
+    id
+}
+
+fn vertical_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        701 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        702 => Gate::app(|app| {
+            let w = app.win();
+            w.tabs.len() == 2
+                && w.tabs.ids().all(|id| w.tabs.get(id).is_some_and(|t| t.title == "Column" && !t.loading))
+        }),
+        703 => Gate::app(|app| app.win().fullscreen.notice_up() && vt_painted(app.win())),
+        704 => Gate::app(|app| vt_painted(app.win())),
+        705 | 707 => Gate::app(|app| vt_marked(app.win())),
+        706 => Gate::app(|app| {
+            let w = app.win();
+            vt_page(w).is_some_and(|v| vt_pixel(w, Px::of(w, v).center()).is_some_and(is_marker))
+        }),
+        708 => Gate::app(|app| vt_painted(app.win())),
+        709 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        710 => Gate::app(|app| crate::popup::view(app).is_some_and(visible)),
+        711 => Gate::app(|app| app.win().fullscreen.notice_up() && vt_painted(app.win())),
+        712 => Gate::app(|app| app.win().fullscreen.on() && app.win().fullscreen.notice_up() && vt_painted(app.win())),
+        713 | 715 => Gate::app(|app| !app.win().fullscreen.on() && laid_out_beside(app) && vt_painted(app.win())),
+        // The notice goes after its time.
+        714 => Gate::app(|app| app.win().fullscreen.on() && !app.win().fullscreen.notice_up()),
+        716 => Gate::app(|app| window_is(app, 570.0, 400.0) && laid_out_beside(app) && vt_painted(app.win())),
+        717 => Gate::app(|app| window_is(app, 1200.0, 800.0) && laid_out_beside(app) && vt_painted(app.win())),
+        718 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && answered()),
+        719 => reader_drawn(),
+        720 => Gate::app(|app| settings_shows(app) && answered()),
+        721 | 724 => Gate::app(|app| {
+            let want = if app.win().tabs.len() == 2 { 2 } else { 3 };
+            app.wins.len() >= want && window_ready(app, newest_window(app))
+        }),
+        722 | 725 => Gate::app(|app| vt_loaded(app, newest_window(app))),
+        723 | 726 => Gate::app(|app| app.wins.get(newest_window(app)).is_some_and(vt_marked)),
+        727 => Gate::app(|app| app.wins.len() == 1 && laid_out_now(app) && answered()),
+        _ => return None,
+    })
+}
+
+/// The page has its place beside the column, for the window's present size.
+fn laid_out_beside(app: &App) -> bool {
+    let (w, h) = logical_size(app);
+    vt_rects(app, app.side(), w, h).is_ok()
+}
+
+fn vertical_step(app: &mut App, n: u32) {
+    if !(721..=726).contains(&n) {
+        app.wins.select(WinId::FIRST);
+    }
+    match n {
+        701 => {
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.win().window.set_minimized(false);
+            app.win().window.set_maximized(false);
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            app.win().window.set_always_on_top(true);
+            app.foreground = Some(true);
+            remember("vt-port", serve_column_pages().map_or(0, i64::from));
+            vt_navigate(app, WinId::FIRST, "/a");
+            if let Err(e) = app.open_tab(&column_url("/b"), crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab: {e}"));
+            }
+        }
+        // A message is up (the UI webview above the page) as the column is
+        // switched on.
+        702 => crate::page_tools::say(app, "vertical tabs"),
+        703 => {
+            settings_cmd(app, crate::settings::SettingsCmd::VerticalTabs(true));
+            let rects = vt_rects(app, f64::from(crate::app::SIDE_WIDTH), 1200.0, 800.0);
+            let under = vt_ui_under(app.win());
+            let message_gone = !app.win().fullscreen.notice_up();
+            let seen = rects.and_then(|r| under.map(|u| format!("{r}; {u}; message gone {message_gone}")));
+            check_layout(
+                "vertical-tabs-switched-on-lays-the-page-beside-the-column",
+                seen.and_then(|s| if message_gone { Ok(s) } else { Err(s) }),
+            );
+        }
+        704 => {
+            vt_save(app.win(), "vt-column");
+            ui_js(app, VT_MARK_JS);
+        }
+        705 => {
+            // Several looks, each at another moment of the two animations,
+            // with the strip drawn again in between.
+            let mut seen = Ok(String::new());
+            for _ in 0..5 {
+                app.mark_dirty();
+                app.flush();
+                seen = seen.and_then(|_| vt_uncovered(app.win()));
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            vt_save(app.win(), "vt-column-marked");
+            check_layout("vertical-tabs-page-is-never-covered-while-both-repaint", seen);
+            // What the checks would see if it happened: the UI raised here.
+            crate::native::raise(&app.win().ui);
+        }
+        706 => {
+            let w = app.win();
+            let seen = match vt_page(w) {
+                Some(page) => vt_look(w, page, &[], true),
+                None => Err("no page".into()),
+            };
+            let center = vt_page(w).map(|v| Px::of(w, v).center()).unwrap_or_default();
+            let pixel = vt_pixel(w, center);
+            let screen = pixels::screen_at(&w.window, center.0, center.1).and_then(|(_, rgb)| rgb);
+            let mouse_on_ui = pixels::host(&w.ui).is_ok_and(|h| pixels::child_at(&w.window, center.0, center.1) == h);
+            vt_save(w, "vt-raised");
+            log(&format!("INFO the look at the raised UI said: {seen:?}; screen {screen:?}"));
+            check(
+                "vertical-tabs-capture-would-show-the-ui-over-the-page",
+                seen.is_err() && pixel.is_some_and(is_marker) && screen.is_none_or(is_marker) && mouse_on_ui,
+                format!("window {pixel:?}, screen {screen:?}, mouse on the UI {mouse_on_ui}, look {seen:?}"),
+            );
+            app.layout();
+        }
+        707 => {
+            let second = app.win().tabs.ids().nth(1);
+            if let Some(id) = second {
+                app.activate(id);
+            }
+            // At once: what the switch itself left.
+            let w = app.win();
+            let under = vt_ui_under(w);
+            let on_page = vt_page(w).is_some_and(|v| {
+                let (x, y) = Px::of(w, v).center();
+                pixels::host(v).is_ok_and(|h| pixels::child_at(&w.window, x, y) == h)
+            });
+            check(
+                "vertical-tabs-tab-switch-keeps-the-ui-under-the-page",
+                second.is_some() && w.tabs.active() == second && under.is_ok() && on_page,
+                format!("switched to {second:?}, mouse on the page {on_page}, {under:?}"),
+            );
+        }
+        708 => {
+            check_layout("vertical-tabs-second-tab-is-not-covered", vt_uncovered(app.win()));
+            let first = app.win().tabs.ids().next();
+            if let Some(id) = first {
+                app.activate(id);
+            }
+            crate::menu::toggle(app);
+        }
+        709 => {
+            let w = app.win();
+            let seen = match (vt_page(w), w.overlay.view()) {
+                (Some(page), Some(menu)) if vt_above(w, menu, page) => {
+                    vt_ui_under(w).and_then(|_| vt_look(w, page, &[menu], true))
+                }
+                _ => Err("the menu is not above the page".into()),
+            };
+            vt_save(w, "vt-menu");
+            check_layout("vertical-tabs-menu-lies-over-the-page", seen);
+            crate::overlay::close(app);
+            app.focus_after_switch();
+            let right = logical_size(app).0 - 20.0;
+            crate::popup::open(app, "abcdefghijklmnopabcdefghijklmnop", "popup.html", right);
+        }
+        710 => {
+            let w = app.win();
+            let seen = match (vt_page(w), crate::popup::view(app)) {
+                (Some(page), Some(popup)) if vt_above(w, popup, page) => {
+                    vt_ui_under(w).and_then(|_| vt_look(w, page, &[popup], true))
+                }
+                _ => Err("the pop-up is not above the page".into()),
+            };
+            vt_save(w, "vt-popup");
+            check_layout("vertical-tabs-extension-popup-lies-over-the-page", seen);
+            crate::popup::close(app, true);
+            crate::page_tools::say(app, "vertical tabs");
+        }
+        711 => {
+            vt_save(app.win(), "vt-message");
+            check_layout("vertical-tabs-message-does-not-raise-the-ui", vt_uncovered(app.win()));
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        712 => {
+            let w = app.win();
+            let look = vt_page(w).ok_or("no page".to_string()).and_then(|page| vt_look(w, page, &[&w.ui], true));
+            let seen = notice_on_top(app).and_then(|a| look.map(|b| format!("{a}; {b}")));
+            vt_save(app.win(), "vt-full-screen-notice");
+            check_layout("vertical-tabs-full-screen-notice-lies-over-the-page", seen);
+            // Out again with the notice still up, looked at at once and, in
+            // the next step, after the page has painted.
+            press(app, crate::page_tools::keys::F11, NONE);
+            remember("vt-under", i64::from(vt_ui_under(app.win()).is_ok()));
+        }
+        713 => {
+            let at_once = recall("vt-under") == 1;
+            let seen = vt_uncovered(app.win()).and_then(|s| {
+                if at_once && !app.win().fullscreen.notice_up() {
+                    Ok(s)
+                } else {
+                    Err(format!("at once {at_once}; {s}"))
+                }
+            });
+            check_layout("vertical-tabs-leaving-full-screen-with-the-notice-up-puts-the-ui-under", seen);
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        714 => {
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        715 => {
+            check_layout("vertical-tabs-full-screen-and-back-leaves-the-ui-under", vt_uncovered(app.win()));
+            app.win().window.set_inner_size(LogicalSize::new(570.0, 400.0));
+        }
+        716 => {
+            // The column gives way to the page: 170 of the 220.
+            let seen =
+                vt_rects(app, 170.0, 570.0, 400.0).and_then(|r| vt_uncovered(app.win()).map(|s| format!("{r}; {s}")));
+            vt_save(app.win(), "vt-narrow");
+            check_layout("vertical-tabs-narrow-window-keeps-the-page-beside-the-column", seen);
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+        }
+        717 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(READER_ARTICLE_URL.into()))),
+        718 => crate::reader::toggle(app),
+        719 => {
+            let w = app.win();
+            let seen = match reader_view(app) {
+                Some(reader) => vt_ui_under(w).and_then(|_| vt_look(w, reader, &[], false)),
+                None => Err("no reader view".into()),
+            };
+            vt_save(w, "vt-reader");
+            check_layout("vertical-tabs-reader-view-is-not-covered", seen);
+            crate::reader::toggle(app);
+            crate::settings::open(app, None);
+        }
+        720 => {
+            let w = app.win();
+            let seen = match settings_view(app) {
+                Some(page) => vt_ui_under(w).and_then(|_| vt_look(w, page, &[], false)),
+                None => Err("no settings tab".into()),
+            };
+            vt_save(w, "vt-settings");
+            check_layout("vertical-tabs-settings-tab-is-not-covered", seen);
+            close_settings(app);
+            let first = app.win().tabs.ids().next();
+            if let Some(id) = first {
+                app.activate(id);
+            }
+            vt_navigate(app, WinId::FIRST, "/a");
+            // No longer in front of the windows looked at next.
+            app.win().window.set_always_on_top(false);
+            app.request_window(crate::app::NewWindow::default());
+        }
+        721 | 724 => {
+            let id = vt_newest(app);
+            app.win().window.set_always_on_top(true);
+            vt_navigate(app, id, "/a");
+        }
+        722 | 725 => {
+            vt_newest(app);
+            ui_js(app, VT_MARK_JS);
+        }
+        723 => {
+            vt_newest(app);
+            vt_save(app.win(), "vt-second-window");
+            check_layout("vertical-tabs-second-window-is-not-covered", vt_uncovered(app.win()));
+            app.win().window.set_always_on_top(false);
+            app.request_window(crate::app::NewWindow { private: true, ..Default::default() });
+        }
+        726 => {
+            vt_newest(app);
+            vt_save(app.win(), "vt-private-window");
+            let private = app.win().private;
+            let seen = vt_uncovered(app.win());
+            check_layout(
+                "vertical-tabs-private-window-is-not-covered",
+                seen.and_then(|s| if private { Ok(s) } else { Err(format!("not a private window; {s}")) }),
+            );
+            let others: Vec<WinId> = app.wins.ids().into_iter().filter(|id| *id != WinId::FIRST).collect();
+            for id in others {
+                app.close_window(id);
+            }
+            app.wins.select(WinId::FIRST);
+            app.foreground = Some(true);
+            settings_cmd(app, crate::settings::SettingsCmd::VerticalTabs(false));
+        }
+        727 => {
+            let tabs = app.win().tabs.len();
+            let seen = vt_rects(app, 0.0, 1200.0, 800.0)
+                .and_then(|r| if tabs == 2 { Ok(r) } else { Err(format!("{tabs} tabs; {r}")) });
+            check_layout("vertical-tabs-switched-off-is-the-window-as-before", seen);
+            ui_js(app, VT_UNMARK_JS);
+            app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -19217,7 +19804,8 @@ mod tests {
                 "close-zoom-save",
                 "pip-screenshot",
                 "reader-view",
-                "tab-groups"
+                "tab-groups",
+                "vertical-tabs"
             ]
         );
     }
@@ -19286,8 +19874,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("tab-groups,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(670..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("vertical-tabs,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(701..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

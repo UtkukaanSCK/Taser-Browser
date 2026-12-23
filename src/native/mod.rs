@@ -74,6 +74,8 @@ mod error_page;
 mod extensions;
 mod favicon;
 mod fullscreen;
+#[cfg(all(windows, feature = "selftest"))]
+pub mod pixels;
 mod policy;
 mod popup;
 mod privacy;
