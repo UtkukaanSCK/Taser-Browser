@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- Tabs in a column on the left instead of along the top: a switch under
+  "Tabs" in the settings, off until you turn it on. Drag the column's edge
+  (or use the left and right arrows on it) to set its width, and fold it to
+  the tabs' icons with the button at the top left.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
   close it from the chip's menu. Groups come back with your session.

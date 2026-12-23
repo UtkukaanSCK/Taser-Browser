@@ -17,6 +17,7 @@
   const sleeps = [...document.querySelectorAll('input[name="s-sleep"]')];
   // Off unless told on.
   const recent = $("s-recent");
+  const vertical = $("s-vertical");
   const autofill = $("s-autofill");
   const zoom = $("s-zoom");
   const askDownload = $("s-askdownload");
@@ -251,6 +252,7 @@
     showSites(d.sites);
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
     recent.checked = d.ctrl_tab_recent === true;
+    vertical.checked = d.vertical_tabs === true;
     // "Clear browsing data" is the normal profile's: no row for it in a private window.
     $("s-clear").closest(".set-row").hidden = d.private === true;
     autofill.checked = d.autofill !== false;
@@ -355,6 +357,7 @@
   window.addEventListener("focus", shownAgain);
   for (const r of sleeps) r.addEventListener("change", () => r.checked && send("st-sleep:" + r.value));
   recent.addEventListener("change", () => send("st-recenttabs:" + (recent.checked ? "1" : "0")));
+  vertical.addEventListener("change", () => send("st-vertical:" + (vertical.checked ? "1" : "0")));
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
   zoom.addEventListener("change", () => send("st-zoom:" + zoom.value));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));

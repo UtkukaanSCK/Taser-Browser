@@ -951,6 +951,7 @@ struct View<'a> {
     updates: bool,
     sleep_tabs: &'a str,
     ctrl_tab_recent: bool,
+    vertical_tabs: bool,
     /// The running version, shown under "Updates".
     version: &'a str,
     /// WebView2's own folder, shown when `folder` is empty.
@@ -1000,6 +1001,7 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
         ctrl_tab_recent: s.value.ctrl_tab_recent,
+        vertical_tabs: s.value.vertical_tabs,
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         section: section.id(),

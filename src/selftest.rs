@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1266;
+const EXPECTED_CHECKS: u32 = 1281;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 729;
+const FINAL_STEP: u32 = 749;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -101,7 +101,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
     Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
-    Suite { name: "vertical-tabs", first: 701, last: 729, needs_overlay: true, checks: 20 },
+    Suite { name: "vertical-tabs", first: 701, last: 749, needs_overlay: true, checks: 35 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1064,7 +1064,27 @@ const DELAYS: &[u64] = &[
     500, // 726 check it; close it, F11 in the first window (gate: marker drawn)
     500, // 727 switch the column off from the second window, close it (gate: full screen, notice up)
     500, // 728 check the window is as before; two tabs for the finale (gate: one window)
-    300, // 729 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 729 light; the settings page at Tabs (gate: one window, idle)
+    300, // 730 click the column's switch there (gate: the page has its data)
+    500, // 731 check it; a low window full of tabs (gate: the column drawn)
+    300, // 732 pin one, group two, show the last (gate: all loaded)
+    500, // 733 check the scrolling and the arrow keys; picture (gate: the last shown)
+    300, // 734 a tab's menu near the bottom (gate: evals answered)
+    500, // 735 check it lies inside the window (gate: the menu drawn)
+    300, // 736 the group's menu from its chip (gate: the menu gone)
+    500, // 737 check it; drag a tab above the pinned one (gate: the menu drawn)
+    300, // 738 check it stopped; drag a tab into the group (gate: it moved)
+    300, // 739 check it joined; drag it out (gate: grouped)
+    300, // 740 check it left; the edge's arrow keys (gate: ungrouped)
+    300, // 741 check the width; drag the edge (gate: the column wider)
+    300, // 742 check it and the bounds; fold the column (gate: wider again)
+    500, // 743 check and save it; picture; dark (gate: folded)
+    500, // 744 picture; expand (gate: dark, painted)
+    300, // 745 check it; the usual width and height (gate: expanded)
+    500, // 746 picture; light (gate: the column drawn)
+    500, // 747 picture; switch off (gate: light, painted)
+    500, // 748 check the window is as before; two tabs for the finale (gate: no column)
+    300, // 749 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3751,6 +3771,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| signin_sites_gate(n))
                 .or_else(|| tab_groups_gate(n))
                 .or_else(|| vertical_gate(n))
+                .or_else(|| vertical_list_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11811,6 +11832,7 @@ fn run(app: &mut App, n: u32) {
         654..=669 => signin_sites_step(app, n),
         670..=700 => tab_groups_step(app, n),
         701..=728 => vertical_step(app, n),
+        729..=748 => vertical_list_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -19233,6 +19255,10 @@ fn is_marker((r, g, b): pixels::Rgb) -> bool {
     r < 60 && g > 170 && b > 170
 }
 
+/// The title of the suite's page `/long`: more than any column can hold.
+const LONG_COLUMN_TITLE: &str =
+    "<title>A page whose title is far too long to fit in the tab column however wide it is made</title>";
+
 /// Serves `COLUMN_PAGE` at every path. Returns the port.
 fn serve_column_pages() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
@@ -19240,11 +19266,16 @@ fn serve_column_pages() -> Option<u16> {
     serve_each(listener, |mut stream| {
         use std::io::Read;
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-        let _ = stream.read(&mut [0u8; 2048]);
+        let mut request = [0u8; 2048];
+        let n = stream.read(&mut request).unwrap_or(0);
+        let mut page = COLUMN_PAGE.to_string();
+        if request.get(..n).is_some_and(|r| r.starts_with(b"GET /long ")) {
+            page = page.replacen("<title>Column</title>", LONG_COLUMN_TITLE, 1);
+        }
         let _ = write!(
             stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{COLUMN_PAGE}",
-            COLUMN_PAGE.len()
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+            page.len()
         );
     });
     Some(port)
@@ -19795,6 +19826,397 @@ fn vertical_step(app: &mut App, n: u32) {
                 .and_then(|r| if tabs == 2 { Ok(r) } else { Err(format!("{tabs} tabs; {r}")) });
             check_layout("vertical-tabs-switched-off-is-the-window-as-before", seen);
             ui_js(app, VT_UNMARK_JS);
+            app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
+// The second half of the vertical-tabs suite (steps 729 to 748): the switch
+// on the settings page, the column full of tabs (scrolling, keys, menus,
+// dragging), its width and folding, and off again. It runs in a window 400
+// high, so that the list scrolls, until the last pictures.
+
+/// The column as the strip draws it. `names`: how many tab titles and close
+/// buttons have a box; `mid`: the first tab's icon is in the middle of the
+/// column.
+const VT_COLUMN_JS: &str = "(() => { const q = (id) => document.getElementById(id), s = q('strip'), l = q('tablist'), \
+    g = q('side-grip'), t = q('side-toggle'), head = q('side-title'), \
+    a = l.querySelector('[aria-selected=\"true\"] .title'), \
+    icon = l.querySelector('[role=tab] .fav').getBoundingClientRect(), column = q('tabs').getBoundingClientRect(); \
+    return `mid=${Math.abs((icon.left + icon.right) - (column.left + column.right)) <= 3};side=${s.hasAttribute('data-side')};folded=${s.hasAttribute('data-collapsed')};\
+orient=${l.getAttribute('aria-orientation')};title=${!!a && a.textContent !== '' && head.textContent === a.textContent};\
+titleshown=${head.getClientRects().length > 0};grip=${!g.hidden};now=${g.getAttribute('aria-valuenow')};\
+max=${g.getAttribute('aria-valuemax')};toggle=${!t.hidden};label=${t.getAttribute('aria-label')};\
+names=${[...l.querySelectorAll('[role=tab] .title, [role=tab] .close')].filter((e) => e.getClientRects().length > 0).length};\
+focus=${document.activeElement.id};dark=${matchMedia('(prefers-color-scheme: dark)').matches}`; })()";
+
+/// The full column: whether it scrolls, and what is in view.
+const VT_SCROLL_JS: &str = "(() => { const q = (id) => document.getElementById(id), l = q('tablist'), \
+    box = l.getBoundingClientRect(), a = l.querySelector('[aria-selected=\"true\"]').getBoundingClientRect(), \
+    n = q('new-tab').getBoundingClientRect(), pinned = l.querySelector('[data-pinned] .title'); \
+    return `scrolls=${l.scrollHeight > l.clientHeight};scrolled=${l.scrollTop > 0};\
+active=${a.top >= box.top - 1 && a.bottom <= box.bottom + 1};\
+newtab=${n.height > 0 && n.top >= box.bottom - 1 && n.bottom <= innerHeight};\
+arrows=${[...document.querySelectorAll('#tabs .arrow')].some((e) => e.getClientRects().length > 0)};\
+overflow=${q('tabs').hasAttribute('data-overflow')};pinned=${!!pinned && pinned.getClientRects().length > 0}`; })()";
+
+/// Keys from the active tab: where the keyboard is after each, as the place
+/// of the tab in the column.
+const VT_KEYS_JS: &str = "(() => { const l = document.getElementById('tablist'), \
+    ids = [...l.querySelectorAll('[role=tab]')].map((t) => t.dataset.id); \
+    l.querySelector('[aria-selected=\"true\"]').focus(); \
+    const key = (k) => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', \
+    { key: k, bubbles: true, cancelable: true })); return ids.indexOf(document.activeElement.dataset.id); }; \
+    const home = key('Home'), top = l.scrollTop <= 4; \
+    return `home=${home};top=${top};down=${key('ArrowDown')};right=${key('ArrowRight')};up=${key('ArrowUp')};\
+end=${key('End')};low=${l.scrollTop > 0};wrap=${key('ArrowDown')};n=${ids.length}`; })()";
+
+/// A right click on the lowest tab wholly in view.
+const VT_LOW_MENU_JS: &str = "(() => { const l = document.getElementById('tablist'), box = l.getBoundingClientRect(); \
+    const t = [...l.querySelectorAll('[role=tab]')].filter((e) => e.getBoundingClientRect().bottom <= box.bottom).pop(), \
+    r = t.getBoundingClientRect(); \
+    t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, \
+    clientX: r.left + 20, clientY: r.bottom - 4 })); })()";
+
+/// Right arrow on the column's edge, with the keyboard on it.
+const VT_GRIP_KEY_JS: &str = "(() => { const g = document.getElementById('side-grip'); g.focus(); \
+    g.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true })); })()";
+
+/// The column's edge dragged 100 px to the right.
+const VT_GRIP_DRAG_JS: &str = "(() => { const g = document.getElementById('side-grip'), \
+    r = g.getBoundingClientRect(), x = r.left + r.width / 2; \
+    const send = (type, clientX) => g.dispatchEvent(new PointerEvent(type, \
+    { button: 0, pointerId: 1, bubbles: true, cancelable: true, clientX })); \
+    send('pointerdown', x); send('pointermove', x + 100); send('pointerup', x + 100); })()";
+
+/// The column's width folded to the icons (`SIDE_COLLAPSED` in app.rs).
+const VT_FOLDED: f64 = 48.0;
+
+/// Drags tab `id` to `dy` px from halfway between the middles of the rows of
+/// tabs `a` and `b`, as the pointer events a mouse would send, with the
+/// column scrolled to its top.
+fn drag_row(app: &App, id: TabId, a: TabId, b: TabId, dy: i32) {
+    ui_js(
+        app,
+        &format!(
+            "(() => {{ const l = document.getElementById('tablist'); l.scrollTop = 0; \
+             const row = (id) => l.querySelector('[data-id=\"' + id + '\"]'); \
+             const mid = (e) => {{ const r = e.getBoundingClientRect(); return r.top + r.height / 2; }}; \
+             const el = row({id}), from = mid(el), y = (mid(row({a})) + mid(row({b}))) / 2 + ({dy}); \
+             const send = (type, clientY) => el.dispatchEvent(new PointerEvent(type, \
+             {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, clientY }})); \
+             send('pointerdown', from); send('pointermove', y); send('pointermove', y); send('pointerup', y); }})()"
+        ),
+    );
+}
+
+/// The window's `n`th tab (0 if there is none, which no tab is).
+fn vt_tab(app: &App, n: usize) -> TabId {
+    tab_order(app).get(n).copied().unwrap_or_default()
+}
+
+/// The overlay's menu `mode` is up over the page and wholly inside the
+/// window. Returns its bounds.
+fn vt_menu_inside(app: &App, mode: Mode) -> Result<(f64, f64, f64, f64), String> {
+    let w = app.win();
+    let (Some(page), Some(menu)) = (vt_page(w), w.overlay.view()) else {
+        return Err("no page or no overlay".into());
+    };
+    if !overlay_shows(app, mode) || !vt_above(w, menu, page) {
+        return Err(format!("the menu is not up over the page (overlay {:?})", w.overlay.mode));
+    }
+    let (width, height) = logical_size(app);
+    let (x, y, mw, mh) = bounds_of(app, menu);
+    if x >= 0.0 && y >= 0.0 && x + mw <= width + 1.0 && y + mh <= height + 1.0 {
+        Ok((x, y, mw, mh))
+    } else {
+        Err(format!("menu at {x},{y} sized {mw}x{mh} in a window {width}x{height}"))
+    }
+}
+
+fn vt_dark(app: &mut App, appearance: crate::settings::Appearance) {
+    settings_cmd(app, crate::settings::SettingsCmd::Appearance(appearance));
+    let last = tab_order(app).last().copied();
+    if let Some(id) = last {
+        app.activate(id);
+    }
+}
+
+fn vertical_list_gate(n: u32) -> Option<Gate> {
+    fn column(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| VT_COLUMN_JS.to_string(), ok)
+    }
+    /// The column is `side` wide and the page beside it.
+    fn wide(app: &App, side: f64) -> bool {
+        (app.side() - side).abs() < 0.5 && laid_out_beside(app) && answered()
+    }
+    Some(match n {
+        729 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        730 => Gate::app(|app| settings_shows(app) && answered()).and(in_settings(
+            || "`ready=${!!document.querySelector('input[name=s-appearance]:checked')}`".to_string(),
+            |r| field(r, "ready") == "true",
+        )),
+        731 => {
+            Gate::app(|app| wide(app, f64::from(crate::app::SIDE_WIDTH))).and(column(|r| field(r, "side") == "true"))
+        }
+        732 => Gate::app(|app| {
+            let w = app.win();
+            window_is(app, 1200.0, 400.0)
+                && w.tabs.len() == 13
+                && w.tabs.ids().all(|id| w.tabs.get(id).is_some_and(|t| !t.loading && !t.title.is_empty()))
+                && laid_out_beside(app)
+        }),
+        733 => Gate::app(|app| app.win().tabs.active() == tab_order(app).last().copied() && answered()),
+        734 => Gate::app(|app| answered() && vt_painted(app.win())),
+        744 => Gate::app(|app| window_is(app, 1200.0, 800.0) && wide(app, VT_FOLDED) && vt_painted(app.win()))
+            .and(column(|r| field(r, "dark") == "true")),
+        735 => Gate::app(|app| overlay_shows(app, Mode::TabMenu) && answered())
+            .and(in_overlay(|| TAB_MENU_GROUPS_JS.to_string(), |r| field(r, "shown") == "true")),
+        736 => Gate::app(|app| overlay_closed(app) && answered()),
+        737 => Gate::app(|app| overlay_shows(app, Mode::GroupMenu) && answered())
+            .and(in_overlay(|| GROUP_MENU_JS.to_string(), |r| field(r, "shown") == "true")),
+        738 => Gate::app(|app| vt_tab(app, 1) == recalled_tab("vt-drag") && answered()),
+        739 => Gate::app(|app| grouped(app, "vt-drag") && answered()),
+        740 => Gate::app(|app| !grouped(app, "vt-drag") && answered()),
+        741 => Gate::app(|app| wide(app, f64::from(crate::app::SIDE_WIDTH) + 10.0)),
+        742 => Gate::app(|app| wide(app, f64::from(crate::app::SIDE_WIDTH) + 110.0)),
+        743 => Gate::app(|app| wide(app, VT_FOLDED)).and(column(|r| field(r, "folded") == "true")),
+        745 => {
+            Gate::app(|app| wide(app, f64::from(crate::app::SIDE_MAX))).and(column(|r| field(r, "folded") == "false"))
+        }
+        746 => Gate::app(|app| wide(app, f64::from(crate::app::SIDE_WIDTH)) && vt_painted(app.win())),
+        747 => Gate::app(|app| answered() && laid_out_beside(app) && vt_painted(app.win()))
+            .and(column(|r| field(r, "dark") == "false")),
+        748 => Gate::app(|app| app.side() == 0.0 && laid_out_now(app) && answered()),
+        _ => return None,
+    })
+}
+
+fn vertical_list_step(app: &mut App, n: u32) {
+    use crate::app::{SIDE_MAX, SIDE_MIN, SIDE_WIDTH};
+    use crate::settings::{Appearance, SettingsCmd};
+    app.wins.select(WinId::FIRST);
+    match n {
+        729 => {
+            let before = Appearance::ALL.iter().position(|a| *a == app.settings.value.appearance);
+            remember("vt-appearance", before.map_or(0, |i| i as i64));
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
+            app.foreground = Some(true);
+            app.win().window.set_always_on_top(true);
+            crate::settings::open(app, Some(crate::settings::Section::Tabs));
+        }
+        730 => settings_click(app, "#s-vertical"),
+        731 => {
+            vt_save(app.win(), "vt-settings-switch");
+            let saved = app.settings.value.vertical_tabs;
+            let rects = vt_rects(app, f64::from(SIDE_WIDTH), 1200.0, 800.0);
+            ui_eval(app, "vertical-tabs-settings-switch-turns-the-column-on", VT_COLUMN_JS, move |r| {
+                let list = ["side", "title", "titleshown", "grip", "toggle"].iter().all(|k| field(&r, k) == "true")
+                    && field(&r, "orient") == "vertical"
+                    && field(&r, "label") == crate::i18n::t("strip.side-collapse");
+                let edge = num(&r, "now") == f64::from(SIDE_WIDTH) && num(&r, "max") == f64::from(SIDE_MAX);
+                check(
+                    "vertical-tabs-settings-switch-turns-the-column-on",
+                    saved && rects.is_ok() && list && edge,
+                    format!("saved {saved}, {rects:?}, strip {r}"),
+                );
+            });
+            close_settings(app);
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 400.0));
+            let paths = (0..10).map(|i| format!("/t{i}")).chain(["/long".to_string()]);
+            for path in paths {
+                if let Err(e) = app.open_tab(&column_url(&path), crate::tabs::Placement::End, false) {
+                    log(&format!("INFO no tab {path}: {e}"));
+                }
+            }
+        }
+        732 => {
+            let (pin, a, b) = (vt_tab(app, 0), vt_tab(app, 3), vt_tab(app, 4));
+            send_ui(app, &format!("pin:{pin}"));
+            send_ui(app, &format!("group-new:{a}"));
+            if let Some(group) = first_group(app).map(|g| g.id.0) {
+                send_ui(app, &format!("group-add:{b}:{group}"));
+            }
+            let last = tab_order(app).last().copied();
+            if let Some(id) = last {
+                app.activate(id);
+            }
+        }
+        733 => {
+            vt_save(app.win(), "vt-many-light");
+            ui_eval(app, "vertical-tabs-many-tabs-scroll-in-the-column", VT_SCROLL_JS, |r| {
+                let good = ["scrolls", "scrolled", "active", "newtab", "pinned"].iter().all(|k| field(&r, k) == "true")
+                    && field(&r, "arrows") == "false"
+                    && field(&r, "overflow") == "false";
+                check("vertical-tabs-many-tabs-scroll-in-the-column", good, &r);
+            });
+            ui_eval(app, "vertical-tabs-arrow-keys-move-up-and-down-the-column", VT_KEYS_JS, |r| {
+                let n = num(&r, "n");
+                let places =
+                    [("home", 0.0), ("down", 1.0), ("right", 1.0), ("up", 0.0), ("end", n - 1.0), ("wrap", 0.0)];
+                let good = n == 13.0
+                    && places.iter().all(|(k, at)| num(&r, k) == *at)
+                    && field(&r, "top") == "true"
+                    && field(&r, "low") == "true";
+                check("vertical-tabs-arrow-keys-move-up-and-down-the-column", good, &r);
+            });
+        }
+        734 => ui_js(app, VT_LOW_MENU_JS),
+        735 => {
+            let (_, height) = logical_size(app);
+            // Moved up to end at the window's margin: it did not fit below
+            // the pointer.
+            let seen = vt_menu_inside(app, Mode::TabMenu).and_then(|(x, y, w, h)| {
+                if (y + h - (height - 8.0)).abs() <= 1.0 && x < f64::from(SIDE_WIDTH) {
+                    Ok(format!("menu at {x},{y} sized {w}x{h}"))
+                } else {
+                    Err(format!("menu at {x},{y} sized {w}x{h}, window {height} high"))
+                }
+            });
+            vt_save(app.win(), "vt-tab-menu");
+            check_layout("vertical-tabs-tab-menu-near-the-bottom-stays-inside-the-window", seen);
+            crate::overlay::close(app);
+            app.focus_after_switch();
+        }
+        736 => {
+            ui_js(app, "document.getElementById('tablist').scrollTop = 0");
+            chip_key(app, "F10", true);
+        }
+        737 => {
+            let seen = vt_menu_inside(app, Mode::GroupMenu).and_then(|(x, y, w, h)| {
+                let info = format!("menu at {x},{y} sized {w}x{h}");
+                if x < f64::from(SIDE_WIDTH) { Ok(info) } else { Err(info) }
+            });
+            vt_save(app.win(), "vt-group-menu");
+            check_layout("vertical-tabs-group-menu-stays-inside-the-window", seen);
+            crate::overlay::close(app);
+            app.focus_after_switch();
+            let (pinned, moved) = (vt_tab(app, 0), vt_tab(app, 2));
+            remember("vt-pin", i64::from(pinned));
+            remember("vt-drag", i64::from(moved));
+            drag_row(app, moved, pinned, pinned, -6);
+        }
+        738 => {
+            let order = tab_order(app);
+            check(
+                "vertical-tabs-drag-stops-at-the-pinned-tabs",
+                vt_tab(app, 0) == recalled_tab("vt-pin") && is_pinned(app, vt_tab(app, 0)),
+                format!("{order:?}"),
+            );
+            // Between the group's two tabs.
+            let (moved, a, b) = (vt_tab(app, 5), vt_tab(app, 3), vt_tab(app, 4));
+            remember("vt-drag", i64::from(moved));
+            drag_row(app, moved, a, b, 0);
+        }
+        739 => {
+            let members = first_group(app).map_or(0, |g| app.win().tabs.group_members(g.id).len());
+            let at = vt_tab(app, 4) == recalled_tab("vt-drag");
+            check("vertical-tabs-drag-into-a-group", members == 3 && at, format!("{members} members, in place {at}"));
+            let (pinned, next) = (vt_tab(app, 0), vt_tab(app, 1));
+            drag_row(app, recalled_tab("vt-drag"), pinned, next, 0);
+        }
+        740 => {
+            let members = first_group(app).map_or(0, |g| app.win().tabs.group_members(g.id).len());
+            let at = vt_tab(app, 1) == recalled_tab("vt-drag");
+            check("vertical-tabs-drag-out-of-a-group", members == 2 && at, format!("{members} members, in place {at}"));
+            ui_js(app, VT_GRIP_KEY_JS);
+        }
+        741 => {
+            let want = f64::from(SIDE_WIDTH) + 10.0;
+            let rects = vt_rects(app, want, 1200.0, 400.0);
+            ui_eval(app, "vertical-tabs-arrow-keys-resize-the-column", VT_COLUMN_JS, move |r| {
+                check(
+                    "vertical-tabs-arrow-keys-resize-the-column",
+                    rects.is_ok() && num(&r, "now") == want && field(&r, "focus") == "side-grip",
+                    format!("{rects:?}, strip {r}"),
+                );
+            });
+            ui_js(app, VT_GRIP_DRAG_JS);
+        }
+        742 => {
+            let want = f64::from(SIDE_WIDTH) + 110.0;
+            check_layout("vertical-tabs-dragging-the-edge-resizes-the-column", vt_rects(app, want, 1200.0, 400.0));
+            send_ui(app, "side-width:0");
+            let low = vt_rects(app, f64::from(SIDE_MIN), 1200.0, 400.0);
+            send_ui(app, "side-width:65535");
+            let high = vt_rects(app, f64::from(SIDE_MAX), 1200.0, 400.0);
+            check_layout(
+                "vertical-tabs-width-stays-within-bounds",
+                low.and_then(|a| high.map(|b| format!("{a}; {b}"))),
+            );
+            ui_js(app, "document.getElementById('side-toggle').click()");
+        }
+        743 => {
+            send_ui(app, "side-width:300");
+            let kept = app.settings.value.side_width;
+            let rects = vt_rects(app, VT_FOLDED, 1200.0, 400.0);
+            ui_eval(app, "vertical-tabs-collapse-folds-to-the-icons", VT_COLUMN_JS, move |r| {
+                let good = field(&r, "folded") == "true"
+                    && field(&r, "grip") == "false"
+                    && num(&r, "names") == 0.0
+                    && field(&r, "mid") == "true"
+                    && field(&r, "titleshown") == "true"
+                    && field(&r, "label") == crate::i18n::t("strip.side-expand");
+                check(
+                    "vertical-tabs-collapse-folds-to-the-icons",
+                    good && rects.is_ok() && kept == SIDE_MAX,
+                    format!("width kept {kept}, {rects:?}, strip {r}"),
+                );
+            });
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            let json: serde_json::Value = serde_json::from_str(&file).unwrap_or_default();
+            check(
+                "vertical-tabs-width-and-collapse-are-saved",
+                json["vertical_tabs"] == true && json["side_collapsed"] == true && json["side_width"] == SIDE_MAX,
+                &file,
+            );
+            vt_save(app.win(), "vt-collapsed-light");
+            // The dark one with all of the column in view.
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            vt_dark(app, Appearance::Dark);
+        }
+        744 => {
+            vt_save(app.win(), "vt-collapsed-dark");
+            ui_js(app, "document.getElementById('side-toggle').click()");
+        }
+        745 => {
+            let rects = vt_rects(app, f64::from(SIDE_MAX), 1200.0, 800.0);
+            ui_eval(app, "vertical-tabs-expand-brings-the-column-back", VT_COLUMN_JS, move |r| {
+                let good =
+                    field(&r, "grip") == "true" && num(&r, "names") > 0.0 && num(&r, "now") == f64::from(SIDE_MAX);
+                check("vertical-tabs-expand-brings-the-column-back", good && rects.is_ok(), format!("{rects:?}, {r}"));
+            });
+            send_ui(app, &format!("side-width:{SIDE_WIDTH}"));
+        }
+        746 => {
+            vt_save(app.win(), "vt-wide-dark");
+            vt_dark(app, Appearance::Light);
+        }
+        747 => {
+            vt_save(app.win(), "vt-wide-light");
+            settings_cmd(app, SettingsCmd::VerticalTabs(false));
+        }
+        748 => {
+            let rects = vt_rects(app, 0.0, 1200.0, 800.0);
+            ui_eval(app, "vertical-tabs-switched-off-again-leaves-the-strip-as-before", VT_COLUMN_JS, move |r| {
+                let none = ["side", "folded", "titleshown", "grip", "toggle"].iter().all(|k| field(&r, k) == "false");
+                check(
+                    "vertical-tabs-switched-off-again-leaves-the-strip-as-before",
+                    none && field(&r, "orient") == "null" && rects.is_ok(),
+                    format!("{rects:?}, strip {r}"),
+                );
+            });
+            let before = usize::try_from(recall("vt-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
+            settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
+            let pinned = recalled_tab("vt-pin");
+            send_ui(app, &format!("pin:{pinned}"));
+            close_extra_tabs(app);
+            if let Err(e) = app.open_tab(&column_url("/b"), crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+            app.win().window.set_always_on_top(false);
             app.foreground = None;
         }
         _ => {}

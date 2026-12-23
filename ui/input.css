@@ -774,6 +774,11 @@
   gap: 0;
   padding: 0;
 }
+/* A scrollbar would take a third of the folded column and push the icons
+   off its middle; the wheel and the keys still scroll the list. */
+#strip[data-side][data-collapsed] #tablist {
+  scrollbar-width: none;
+}
 #strip[data-side][data-collapsed] #new-tab {
   justify-content: center;
   padding: 0;
