@@ -1207,7 +1207,8 @@ impl App {
             }
             self.present(id);
         }
-        // The notice or message line stays above whichever page is shown.
+        // The notice goes back above the page now shown; a message line too,
+        // unless the tab column keeps it under (`page_tools::raise_notice`).
         if self.win().fullscreen.notice_up() {
             page_tools::raise_notice(self);
         }

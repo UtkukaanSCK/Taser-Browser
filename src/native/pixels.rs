@@ -5,7 +5,9 @@
 //! of its child windows. Built only with the `selftest` feature. It reads
 //! only, moving neither the mouse nor the keyboard.
 //!
-//! Self-test checks: `vertical-tabs-page-is-never-covered-while-both-repaint`,
+//! Self-test checks: those of the suite vertical-tabs, which look at the
+//! window through this; the two that hold it to account are
+//! `vertical-tabs-page-is-never-covered-while-both-repaint` and
 //! `vertical-tabs-capture-would-show-the-ui-over-the-page`.
 
 use std::ffi::c_void;
