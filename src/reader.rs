@@ -216,8 +216,27 @@ fn build(app: &mut App, id: TabId) -> wry::Result<WebView> {
     }
     crate::settings::give_appearance(&view);
     #[cfg(windows)]
-    native::attach_accelerators(&view, crate::win::Origin::Tab(id), &proxy)?;
+    {
+        native::attach_accelerators(&view, crate::win::Origin::Tab(id), &proxy)?;
+        native::attach_process_failed(&view, crate::win::Origin::Reader(id), &proxy)?;
+    }
     Ok(view)
+}
+
+/// The reader view's renderer died or hung. It covers the page and can draw
+/// nothing more, so it closes and the page is shown again.
+pub fn on_failed(app: &mut App, id: TabId) {
+    // Not one that is being made meanwhile, which is another view.
+    if view(app, id).is_some() {
+        log!("tab {id}: the reader view failed and is closed");
+        // Nobody asked for this: in a window that is not in front, placing the
+        // keyboard could bring that window over the one in use.
+        let pending = app.win().focus_pending;
+        close(app, id);
+        if !app.in_front() {
+            app.win_mut().focus_pending = pending;
+        }
+    }
 }
 
 fn on_command(app: &mut App, id: TabId, cmd: ReaderCmd) {
@@ -237,10 +256,12 @@ fn on_command(app: &mut App, id: TabId, cmd: ReaderCmd) {
             }
         }
         ReaderCmd::LinkTab(n) => {
-            if let Some(url) = link(n)
-                && let Err(e) = app.open_tab(&url, Placement::After(id), false)
-            {
-                log!("tab {id}: the link's tab was not opened: {e}");
+            if let Some(url) = link(n) {
+                // The link stays in the article's container.
+                let container = app.container_of(id);
+                if let Err(e) = app.open_tab_contained(&url, Placement::After(id), false, container) {
+                    log!("tab {id}: the link's tab was not opened: {e}");
+                }
             }
         }
     }

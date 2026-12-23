@@ -9,6 +9,7 @@
 //! saved title in the strip and load on first activation (`App::create_view`).
 
 use crate::app::App;
+use crate::containers::ContainerId;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{GroupColor, GroupId, GroupName, Placement, TabId, Tabs};
 use crate::win::MAX_WINDOWS;
@@ -41,10 +42,21 @@ pub struct SavedTab {
     /// older file) or anything but `true` reads as unpinned.
     #[serde(deserialize_with = "lenient_bool", skip_serializing_if = "is_false")]
     pub pinned: bool,
+    /// The id of the container the tab is in. Written only when it is in one.
+    /// A tab whose id is no container's is not brought back (`restore_tabs`).
+    #[serde(deserialize_with = "lenient_container", skip_serializing_if = "Option::is_none")]
+    pub container: Option<u64>,
     /// The tab's group, by index in its window's `groups`. Written only for
     /// a grouped tab; anything but a whole number reads as none.
     #[serde(deserialize_with = "lenient_group", skip_serializing_if = "Option::is_none")]
     pub group: Option<usize>,
+}
+
+/// None for no container; a value that is not an id reads as 0, which is no
+/// container's: such a tab must not pass for one outside containers.
+fn lenient_container<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok((!v.is_null()).then(|| v.as_u64().unwrap_or(0)))
 }
 
 /// A tab group, named by its tabs' `SavedTab::group`.
@@ -302,6 +314,7 @@ impl Session {
                 title: t.title.clone(),
                 zoom: t.zoom,
                 pinned: t.pinned(),
+                container: t.container.map(ContainerId::get),
             });
         }
         if let Some(before) = unsaved_active {
@@ -649,11 +662,20 @@ fn restore_into(tab: &mut crate::tabs::Tab, saved: &SavedTab) {
 
 fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &[SavedGroup]) -> Option<TabId> {
     let mut active = None;
+    let mut gone = 0;
     let mut members = vec![Vec::new(); groups.len()];
     for (i, t) in tabs.iter().enumerate() {
+        // A tab of a container that is gone is left out: its address is never
+        // opened outside it.
+        let container = t.container.map(|n| ContainerId::new(n).filter(|c| app.containers.get(*c).is_some()));
+        if container == Some(None) {
+            gone += 1;
+            continue;
+        }
         let id = app.add_tab(&t.url, Placement::End);
         if let Some(tab) = app.win_mut().tabs.get_mut(id) {
             restore_into(tab, t);
+            tab.container = container.flatten().filter(|_| tab.is_web());
         }
         if t.pinned {
             app.win_mut().tabs.set_pinned(id, true);
@@ -664,6 +686,9 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &
         if let Some(of) = t.group.and_then(|g| members.get_mut(g)) {
             of.push(id);
         }
+    }
+    if gone > 0 {
+        log!("{gone} saved tabs not restored: their container is gone (history has their addresses)");
     }
     let id = active?;
     // Before the groups: a collapsed one must not hold the active tab.
@@ -686,6 +711,21 @@ mod tests {
 
     fn urls(s: &Session) -> Vec<&str> {
         s.tabs.iter().map(|t| t.url.as_str()).collect()
+    }
+
+    #[test]
+    fn a_tabs_container_is_never_read_as_no_container() {
+        let read = |c: &str| {
+            serde_json::from_str::<SavedTab>(&format!(r#"{{"url":"https://a.test/"{c}}}"#)).expect("a tab").container
+        };
+        assert_eq!(read(""), None);
+        assert_eq!(read(r#","container":null"#), None);
+        assert_eq!(read(r#","container":2"#), Some(2));
+        for odd in [r#""2""#, "-1", "1.5", "true", "[]", "{}", "1e30"] {
+            assert_eq!(read(&format!(r#","container":{odd}"#)), Some(0), "{odd}");
+        }
+        let written = serde_json::to_string(&tab("https://a.test/")).expect("plain data");
+        assert!(!written.contains("container"), "{written}");
     }
 
     #[test]

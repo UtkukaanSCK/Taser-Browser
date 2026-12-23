@@ -14,6 +14,12 @@ version's section into its GitHub release.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
   close it from the chip's menu. Groups come back with your session.
+- Containers: tabs with their own cookies, site data and sign-ins, so two
+  accounts of one site can be open side by side. Taser starts with Personal,
+  Work, Banking and Shopping; add, rename, colour and delete them under
+  "Containers" in the settings, and open a tab in one with "New tab in
+  container" (the main menu, or a right click on the new tab button). Ad
+  blockers and other extensions do not run in containers.
 - A reader view. Ctrl+Shift+U or "Reader view" in the menu shows the article
   of the page as plain text (headings, paragraphs, lists, quotes, code and
   links) in the zoom and light or dark colours you use; the same key, Esc,
@@ -84,6 +90,10 @@ version's section into its GitHub release.
   Real sign-in sites have not been tried yet (see the v0.6 manual checklist).
 - Leaving a page's full screen (Esc, a tab switch) no longer counts as a click
   on the page, which could use it to get past the pop-up blocker.
+- On an address with a trailing dot (`https://example.com./`), the site
+  information panel names that address and "Delete this site's data" deletes
+  what it stored. It used to delete the data of the address without the dot,
+  which the browser keeps apart, and leave the page's own.
 
 ## [0.5.0] - 2026-12-15
 

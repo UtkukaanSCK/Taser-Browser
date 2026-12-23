@@ -527,6 +527,37 @@
     font-weight: 500;
   }
 
+  /* A container's mark: white text on its colour (4.5:1 or better for each).
+     The name or letter in it says which container, never the colour alone. */
+  .ctn-mark {
+    background: var(--ctn, #525252);
+    color: #ffffff;
+  }
+  [data-color="blue"] {
+    --ctn: #1d4ed8;
+  }
+  [data-color="turquoise"] {
+    --ctn: #0f766e;
+  }
+  [data-color="green"] {
+    --ctn: #15803d;
+  }
+  [data-color="yellow"] {
+    --ctn: #a16207;
+  }
+  [data-color="orange"] {
+    --ctn: #c2410c;
+  }
+  [data-color="red"] {
+    --ctn: #b91c1c;
+  }
+  [data-color="pink"] {
+    --ctn: #be185d;
+  }
+  [data-color="purple"] {
+    --ctn: #7e22ce;
+  }
+
   /* Which parts of a tab show, by state and by the tab's own width (it is the
      container). Kept here as plain rules, not display utilities on the
      elements, so that the states combine in one readable place. */
@@ -750,6 +781,15 @@
 #strip[data-side] #side-title {
   display: block;
 }
+/* An open row has room for a container's name, not only its first letter:
+   cut short where the column is narrow. */
+#strip[data-side]:not([data-collapsed]) .ctn-name {
+  display: block;
+  max-width: min(4rem, 30cqw);
+}
+#strip[data-side]:not([data-collapsed]) .ctn-letter {
+  display: none;
+}
 /* The column's inner edge, dragged to set its width. `hidden` without a
    column and while it is folded. */
 #side-grip {
@@ -949,6 +989,9 @@
   }
   #side-grip:focus-visible {
     background: Highlight;
+  }
+  .ctn-mark {
+    border: 1px solid CanvasText;
   }
   .tab[data-audio] .tab-body::after {
     forced-color-adjust: none;

@@ -72,6 +72,9 @@
       icon: el.querySelector(".icon"),
       audio: el.querySelector(".audio"),
       close: el.querySelector(".close"),
+      mark: el.querySelector(".ctn-mark"),
+      markName: el.querySelector(".ctn-name"),
+      markLetter: el.querySelector(".ctn-letter"),
       iconUrl: null,
     };
     el.addEventListener("mousedown", (e) => {
@@ -107,6 +110,19 @@
     if (ok) n.icon.src = url;
     else n.icon.removeAttribute("src");
     n.el.toggleAttribute("data-icon", ok);
+  }
+
+  // The mark of a container tab: its name, or its first letter where the tab
+  // is narrow, on its colour.
+  function setContainer(n, c) {
+    n.mark.hidden = !c;
+    if (!c) return;
+    const [name, color] = c;
+    n.mark.dataset.color = color;
+    if (n.markName.textContent !== name) n.markName.textContent = name;
+    // As the name has it: the case of a text is never changed.
+    const letter = Array.from(name)[0] || "";
+    if (n.markLetter.textContent !== letter) n.markLetter.textContent = letter;
   }
 
   function chipNode(id) {
@@ -487,9 +503,12 @@
       if (n.title.textContent !== text) n.title.textContent = text;
       // The title is the accessible name; the buttons' own labels stay out of
       // it. The sound state is part of it: narrow tabs show no sound button.
-      // So are being pinned (a pinned tab shows its icon only) and the group.
+      // So is being pinned (a pinned tab shows its icon only), and the group.
+      const container = ui.containerOf(t);
+      setContainer(n, container);
+      const inContainer = container ? xbT("strip.tab-container", { name: container[0] }) : "";
       const groupNote = group ? xbT("strip.tab-in-group", { name: group.name }) : "";
-      const name = [text, pinNote(t), groupNote, soundNote(t)].filter(Boolean).join(" ");
+      const name = [text, inContainer, pinNote(t), groupNote, soundNote(t)].filter(Boolean).join(" ");
       n.el.toggleAttribute("data-pinned", !!t.pinned);
       if (group) {
         n.el.dataset.group = group.id;

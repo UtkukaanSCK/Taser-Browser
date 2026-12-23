@@ -52,7 +52,8 @@ the number, and its expanded state the rest.
   Ctrl+1 to Ctrl+9 count every tab.
 - Right click, Shift+F10 or the Menu key on the chip opens the group's menu: the
   name (saved as it is typed), the colour, "New tab in group", "Ungroup" and
-  "Close group". Closing a group of two tabs or more asks first (see "Ask before
+  "Close group". "New tab in group" opens outside any container, like Ctrl+T
+  (see "Containers"; a group may hold tabs of several). Closing a group of two tabs or more asks first (see "Ask before
   closing several tabs"). When the group holds every tab of the window, the
   window stays, with a new tab.
 - A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
@@ -80,6 +81,10 @@ buttons, and drags the window wherever it is empty.
   keyboard, dragging a tab moves it up and down (never across the pinned
   tabs' end, and into and out of groups), and a tab's or a group's menu opens
   where it was asked for, moved up as far as it must be to fit the window.
+  So does the new tab button's list of containers, beside the button.
+- A container tab's row carries the container's name on its colour; folded, its
+  first letter at the icon's corner, with the whole name in the tooltip and
+  accessible name.
 - The column is 220 px wide at first. Drag its inner edge, or focus the edge
   (Tab) and use ← and →, to set it from 160 to 400 px. In a narrow window it
   gives way to the page, down to 160 px.
@@ -116,6 +121,54 @@ tab strip, as Ctrl+Tab does with the setting off.
   down. Releasing it and pressing it again within that time counts as holding
   it, and so does doing both while a restored tab the walk reached is still
   being made: the next press then goes one tab further.
+
+## Containers
+
+A tab in a container has its own cookies, site data, cache, sign-ins and site
+permissions, apart from other containers and from tabs outside containers, so
+two accounts of one site can be open side by side. Each container is a
+WebView2 profile of its own (design and limits:
+[v0.6-design.md](v0.6-design.md#containers)).
+
+Taser starts with four: Personal, Work, Banking and Shopping. "Containers" in
+the settings (`taser://settings/containers`) renames them, gives each one of
+eight colours, adds more (12 in all at most, names of at most 32 characters)
+and deletes one, after asking. A name left empty gives a starting container its
+own name back.
+
+"New tab in container", in the main menu and in the new tab button's context
+menu (right click, Shift+F10 or the Menu key), opens a new tab in the one you
+pick (the button's list opens under it, or beside it in the tab column);
+"Manage containers" there opens the settings. A tab keeps its container
+as long as it lives. The container is named, on its colour, on the tab (by its
+first letter where the tab is narrow) and in the address bar, and a screen
+reader reads the name with the tab.
+
+- A pop-up, or a link that opens a new window, stays in the container, and so
+  does a tab moved to another window, reopened with Ctrl+Shift+T or restored
+  with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab
+  and an address from another program open outside any container.
+- A tab group may hold tabs of several containers. A tab moved to another
+  window keeps its container and leaves its group.
+- **Ad blockers and other extensions do not run in containers** (see
+  [extensions.md](extensions.md)). Tracking prevention, HTTPS-only, tracking
+  parameter removal and Global Privacy Control work there.
+- A container is not a private window: history, bookmarks, the download list
+  and the address bar's suggestions are shared. Private windows have no
+  containers.
+- "Clear browsing data", now and at quit, covers every container, and a
+  deleted one whose data is still there.
+- "Site permissions" in the settings lists the sites of tabs outside
+  containers. The site panel of a container tab acts on that container.
+- Deleting a container closes its tabs, stops its downloads and deletes its
+  cookies and site data. The settings say that the data is being deleted, then
+  that the container is deleted; when the data could not be deleted, they say
+  so and Taser tries again at its next start. With 8 deleted containers still
+  waiting for that, a container that was used cannot be deleted.
+- A saved tab whose container is gone is not restored: opening its address
+  outside the container could sign you in there with another account.
+- The page's right-click menu has no "Open link in container", and sites are
+  not put into containers on their own.
 
 ## Sleeping tabs
 
@@ -220,8 +273,8 @@ window's last tab) is not asked about.
 
 **Move to new window.** The tab's context menu moves that tab into a window of
 its own, next to the one it came from. The page is not loaded again (the same
-webview moves, so what the page holds stays), and the tab keeps its pin and
-zoom and leaves its tab group. Its keys, fullscreen and events are its new window's from then on;
+webview moves, so what the page holds stays), and the tab keeps its pin,
+zoom and container and leaves its tab group. Its keys, fullscreen and events are its new window's from then on;
 downloads show in every window of the same kind (normal or private, see "Private window"). A window's only tab is not offered the move (it would leave
 the window empty), and nor is it at 20 windows. If Windows cannot move the
 page (not seen so far), the tab is opened again at its address in the new
@@ -527,7 +580,8 @@ it.
 - **Leaving:** the same key, Esc, the mouse's back button, "Back to the page",
   the menu row, or Back (the page does not go back). Forward, Reload, an address
   typed in the address bar, and the page moving to another address by itself
-  (`pushState` too) leave it and do what they say.
+  (`pushState` too) leave it and do what they say. A reader view whose process
+  dies or stops responding closes too, and the page is shown again.
 - **Links** open in the tab (leaving the reader); Ctrl+click, Shift+click or a
   middle click opens them in a new tab behind it. Only `http` and `https` links
   are links.
@@ -557,7 +611,8 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
+| `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
@@ -619,7 +674,13 @@ anything open over the page, as `Taser
 time on this computer; nothing of the page is in the name). A second one in the
 same second is `... (2).png`: a file that is there is never written over. The
 line under the strip then says the name and the folder, or that it could not be
-saved. Quitting waits up to 2 s for a file still being written; a screenshot
+saved. While it is written the file is called `... .png.part`; it gets the
+`.png` name once it is whole on disk, so a crash or a power cut leaves no half
+picture under that name. A whole picture that cannot be given its name (another
+program holds the file) stays as the `.part` file: renaming it by hand keeps
+it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+Quitting waits up to 2 s for a file still being written (on a drive that does
+not answer, neither the picture nor a `.part` file may be left); a screenshot
 quit before the page was captured is not saved at all. It is not in the
 downloads list and not in the history, in a private window too; the file stays
 when the private window closes. It is saved straight to that folder also with
@@ -822,11 +883,12 @@ stay until they are reset. It covers that one address: you may stay signed in
 where the site keeps its sign-in on another address
 (`accounts.example.com`), and cookies set for the whole domain may remain.
 Sites that only keep cookies or other data are not listed: WebView2 has no
-list of them, and "Clear browsing data" deletes everything. A host written
-with a trailing dot (`https://example.com.`) is listed with the one without
-it, and resetting covers both. Deleting clears the dotted one only if it has
-a saved permission of its own. A list that cannot be read whole is reported
-as unreadable, not shown short.
+list of them, and "Clear browsing data" deletes everything. An address with a
+trailing dot (`https://example.com.`) shares its permissions with the one
+without it and is listed as that one, but keeps cookies and storage of its
+own: deleting here leaves those, and the site information panel on such a
+page deletes them. A list that cannot be read whole is reported as
+unreadable, not shown short.
 At most the first 200 sites by address are shown, with a line
 saying so when there are more. The rows are read from the profile each time
 the section is opened or the page is shown again; a site's address is drawn

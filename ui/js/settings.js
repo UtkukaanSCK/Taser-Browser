@@ -70,6 +70,10 @@
   const signinNote = $("s-signin-note");
   const siteList = $("s-sites");
   const siteNote = $("s-sites-note");
+  const containerList = $("s-containers");
+  const addName = $("s-cadd-name");
+  const addColor = $("s-cadd-color");
+  const addButton = $("s-cadd");
 
   const MESSAGES = {
     "folder-ok": xbT("settings.msg.folder-ok"),
@@ -82,6 +86,15 @@
     "home-reset": xbT("settings.msg.home-reset"),
     "home-bad": xbT("settings.msg.home-bad"),
     "signin-failed": xbT("settings.msg.signin-failed"),
+    "container-added": xbT("settings.msg.container-added"),
+    "container-deleted": xbT("settings.msg.container-deleted"),
+    "container-refused": xbT("settings.msg.container-refused"),
+    "container-renamed": xbT("settings.msg.container-renamed"),
+    "container-recolored": xbT("settings.msg.container-recolored"),
+    "container-name-needed": xbT("settings.msg.container-name-needed"),
+    "container-deleting": xbT("settings.msg.container-deleting"),
+    "container-delete-later": xbT("settings.msg.container-delete-later"),
+    "container-delete-full": xbT("settings.msg.container-delete-full"),
   };
   // What became of one site's permissions or data.
   const SITE_MESSAGES = {
@@ -232,6 +245,99 @@
     siteNote.textContent = note;
   }
 
+  /** One container: its colour, name and "Delete", which asks first. */
+  function containerRow(id) {
+    const row = element("li", "set-row flex-wrap gap-2");
+    row.dataset.id = String(id);
+    const mark = element("span", "ctn-mark size-3 flex-none rounded-sm");
+    mark.setAttribute("aria-hidden", "true");
+    const name = element("input", "field min-w-0 flex-1");
+    name.type = "text";
+    name.maxLength = 32;
+    name.spellcheck = false;
+    name.autocomplete = "off";
+    name.dataset.act = "name";
+    const color = addColor.cloneNode(true);
+    color.removeAttribute("id");
+    color.disabled = false;
+    color.dataset.act = "color";
+    const remove = element("button", "btn btn-secondary", xbT("common.delete"));
+    remove.type = "button";
+    remove.dataset.act = "ask";
+    const ask = element("div", "flex w-full flex-wrap items-center gap-2");
+    ask.dataset.part = "confirm";
+    ask.hidden = true;
+    const question = element("span", "mr-auto leading-snug");
+    question.id = "s-c-question-" + id;
+    question.dataset.part = "question";
+    const yes = element("button", "btn btn-danger", xbT("common.delete"));
+    const no = element("button", "btn btn-secondary", xbT("common.cancel"));
+    for (const [b, act] of [[yes, "yes"], [no, "no"]]) {
+      b.type = "button";
+      b.dataset.act = act;
+      b.setAttribute("aria-describedby", question.id);
+    }
+    ask.append(question, yes, no);
+    row.append(mark, name, color, remove, ask);
+    return row;
+  }
+
+  function drawContainer(row, c) {
+    const label = str(c.name);
+    const name = button(row, "name");
+    // What is being typed stays until it is sent.
+    if (document.activeElement !== name || name.value === name.defaultValue || name.dataset.sent) name.value = label;
+    name.defaultValue = label;
+    delete name.dataset.sent;
+    name.setAttribute("aria-label", xbT("settings.containers.name-of", { name: label }));
+    const color = button(row, "color");
+    color.value = str(c.color);
+    color.setAttribute("aria-label", xbT("settings.containers.color-of", { name: label }));
+    row.querySelector(".ctn-mark").dataset.color = str(c.color);
+    button(row, "ask").setAttribute("aria-label", xbT("settings.containers.delete", { name: label }));
+    row.querySelector('[data-part="question"]').textContent = xbT("settings.containers.confirm", { name: label });
+  }
+
+  function askingContainer(row, on) {
+    button(row, "ask").hidden = on;
+    row.querySelector('[data-part="confirm"]').hidden = !on;
+  }
+
+  /** The containers; `null` in a private window, which has none. Rows are
+   *  kept from one drawing to the next, with what is typed in them. */
+  function showContainers(data) {
+    const d = data && typeof data === "object" ? data : null;
+    $("s-c-private").hidden = d !== null;
+    $("s-c-all").hidden = d === null;
+    const list = d && Array.isArray(d.list) ? d.list.filter((c) => c && Number.isSafeInteger(c.id)) : [];
+    const before = [...containerList.children];
+    const rows = list.map((c) => {
+      const row = before.find((r) => r.dataset.id === String(c.id)) || containerRow(c.id);
+      drawContainer(row, c);
+      return row;
+    });
+    // Moving a row takes the keyboard off it, so only a changed list is put in again.
+    if (rows.length !== before.length || rows.some((r, i) => r !== before[i])) {
+      const held = containerList.contains(document.activeElement) ? document.activeElement : null;
+      const heldRow = held && held.closest("li");
+      const heldAt = before.indexOf(heldRow);
+      containerList.replaceChildren(...rows);
+      if (held) {
+        const next = rows[Math.min(heldAt, rows.length - 1)];
+        if (rows.includes(heldRow)) held.focus();
+        else if (next) button(next, "name").focus();
+        else addName.focus();
+      }
+    }
+    containerList.hidden = rows.length === 0;
+    $("s-c-empty").hidden = d === null || rows.length > 0;
+    const full = d !== null && d.full === true;
+    const adding = [addName, addColor, addButton];
+    if (full && adding.includes(document.activeElement) && rows.length) button(rows[rows.length - 1], "name").focus();
+    for (const el of adding) el.disabled = full;
+    $("s-c-full").hidden = !full;
+  }
+
   /** One site's permissions were reset, or its data deleted. */
   function site(code, origin) {
     if (Object.hasOwn(SITE_MESSAGES, code)) status.textContent = SITE_MESSAGES[code](str(origin));
@@ -250,6 +356,7 @@
     for (const r of languages) r.checked = r.value === d.language;
     showSignin(str(d.signin), str(d.signin_other));
     showSites(d.sites);
+    showContainers(d.containers);
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
     recent.checked = d.ctrl_tab_recent === true;
     vertical.checked = d.vertical_tabs === true;
@@ -270,6 +377,7 @@
     exitKinds.hidden = !exitClear.checked;
     for (const k of kinds) k.el.checked = d[k.key] !== false;
     const code = str(d.status);
+    if (code === "container-added") addName.value = "";
     // What is being typed in the folder box stays, unless the change was its own.
     if (!keep || (code.startsWith("folder") && code !== "folder-bad") || document.activeElement !== folder) folder.value = str(d.folder);
     // The home box the same way.
@@ -345,6 +453,48 @@
       e.preventDefault();
       asking(row, false);
       button(row, "ask").focus();
+    }
+  });
+  containerList.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button") : null;
+    const row = b && b.closest("li");
+    if (!row) return;
+    if (b.dataset.act === "ask") {
+      askingContainer(row, true);
+      button(row, "no").focus();
+      return;
+    }
+    askingContainer(row, false);
+    button(row, "ask").focus();
+    if (b.dataset.act === "yes") send("st-cdel:" + row.dataset.id);
+  });
+  containerList.addEventListener("change", (e) => {
+    const el = e.target instanceof Element ? e.target : null;
+    const row = el && el.closest("li");
+    if (!row) return;
+    if (el.dataset.act === "name") {
+      el.dataset.sent = "1";
+      send("st-cname:" + row.dataset.id + ":" + el.value.trim());
+    } else if (el.dataset.act === "color") send("st-ccolor:" + row.dataset.id + ":" + el.value);
+  });
+  containerList.addEventListener("keydown", (e) => {
+    const row = e.target instanceof Element ? e.target.closest("li") : null;
+    if (e.key === "Escape" && row && !row.querySelector('[data-part="confirm"]').hidden) {
+      e.preventDefault();
+      askingContainer(row, false);
+      button(row, "ask").focus();
+    }
+  });
+  const addContainer = () => {
+    const name = addName.value.trim();
+    if (name) send("st-cadd:" + addColor.value + ":" + name);
+    else addName.focus();
+  };
+  addButton.addEventListener("click", addContainer);
+  addName.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      addContainer();
     }
   });
   // Shown again (another tab or window was in front): what Windows and the
