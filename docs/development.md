@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into twenty-seven suites, runs of consecutive steps that each start right after a step
+into thirty suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -346,7 +346,8 @@ sum of the `checks`, which a unit test keeps.
 | `small-gaps` | 701-718 | from one tab of its own: the reader view's renderer ended with `Page.crash`, the reader closing and the page shown again, not reloaded, and the reader opening again; the same behind another tab, which stays; on `https://example.com./`, the site panel naming the host with its dot, a permission chosen there reaching the page, and "Delete this site's data" deleting what that address stored and not what `https://example.com` did | 11 | not measured |
 | `containers` | 719-752 | containers, on a server of the run's own: the menu's list of the starting four, a tab opened in one named on the strip and the address bar, a cookie and `localStorage` value set in one container not seen in another or in the default profile, a pop-up staying in its container, tracking prevention, parameter stripping, Global Privacy Control and HTTPS-only reaching container tabs, a new one taking the download settings, a tab moved to a new window, reopened and restored keeping its container (and its group) and a saved tab of an unknown one not restored, "Clear browsing data" covering a container with a tab open and one with none, the clear at quit covering a used container with no tab, a sleeping tab not cleared through, and the settings' section adding, renaming and deleting one (asked first, its tabs closed, its profile deleted), a delete raising no other window, and a clear asked during a delete or whose window closes still answering | 36 | not measured |
 | `recently-closed` | 753-781 | the "Recently closed" block of the history list, from one tab of its own with three more beside it: two closed and listed newest first with their titles and addresses under a heading of its own, the list opened in the same pass as a close keeping the keyboard; the arrows, Home and End through both blocks and Enter in the empty search box; a search hiding the block; a row reopening the tab it showed, into its group, after another tab was closed meanwhile; a refused open keeping the entry at its place; a row whose tab has left the list opening nothing; a row's × arming, a held Enter pressing nothing there or on a visit's row, then forgetting that tab alone, its visit staying; a private window showing no block, reopening and forgetting nothing; a settings tab reopened from its row, named, where it was; a tab of a container named on its row and coming back in that container from the row and from Ctrl+Shift+T; nothing opening, from either, for a container that is gone; deleting a container dropping its closed tabs; "Delete all history" emptying it | 30 | not measured |
-| `vertical-tabs` | 782-832 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched; then the last tab closes | 40 | not measured |
+| `vertical-tabs` | 782-831 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched | 38 | not measured |
+| `gesture-pins` | 832-836 | what a page and a UI webview may not do: picture in picture on a page whose `Permissions-Policy` forbids it says so and leaves the page without a user gesture; a script cannot take the strip or the overlay to another page of the UI; then the last tab closes | 6 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -368,7 +369,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -409,12 +410,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 832 (it closes the last tab and
-ends a full run), so it joins the last suite, `vertical-tabs`: see the
-`xb-selftest` skill for what to update. `vertical-tabs` starts from one tab
-of the window (its first step closes what the suite before left) and ends with
-two tabs in the first window, which the finale closes, so a step added to it
-must leave two tabs there.
+A new step goes in front of the finale, step 836 (it closes the last tab and
+ends a full run), so it joins the last suite, `gesture-pins`: see the
+`xb-selftest` skill for what to update. The finale closes two tabs of the
+first window, so a step added in front of it must leave two tabs there.
+`vertical-tabs` starts from one tab of the window (its first step closes what
+the suite before left) and ends with two.
 
 #### Test hosts
 
