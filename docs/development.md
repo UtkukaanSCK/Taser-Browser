@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into twenty-three suites, runs of consecutive steps that each start right after a step
+into twenty-seven suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -343,7 +343,9 @@ sum of the `checks`, which a unit test keeps.
 | `reader-view` | 632-653 | the reader view, from one tab of its own on the test hosts' article page, which hides text, holds scripts, a frame, images and `javascript:`, `data:` and `xb.ui` links, names elements like DOM properties and replaces what its own scripts read the DOM with: Ctrl+Shift+U showing the article in the page's place in a private profile, with its title, byline, blocks, language and focus; only web links being links and nothing live or hidden drawn; the page's other-channel and malformed messages doing nothing; the tab's zoom applying and not the strip's; a Ctrl+click opening a background tab; Back, the menu's row (offered, then leaving) and the reader's own button returning to the page, with the session keeping its address; a link loading in the page, asked for without its tracking parameter from the start; a page without an article saying so; `pushState` closing it; it hiding and returning with its tab and going with it; the menu row greyed on a new tab page | 23 | not measured |
 | `signin-sites` | 654-669 | "Open Taser when Windows starts" on keys of the run's own under `HKCU\Software\TaserTest`: off until switched on, the value written and removed, Windows' own `Run` key never naming the build, "turned off in Windows" and a value for another program shown; "Site permissions": the page's own re-read, still on the way, not undoing the section chosen meanwhile; two sites saved on two names of the test hosts, their rows and button names, resetting one leaving the other, "Delete this site's data" asking first, Esc backing out with the data kept, then the cookie and storage gone, and a command for a site no longer listed doing nothing; whether a `Domain=` cookie survived "Delete this site's data" recorded in the log (not judged) | 17 | not measured |
 | `tab-groups` | 670-700 | tab groups, from one tab of its own with three more beside it: a group made and another tab added from the tab menu, the chip's text (an unnamed group's colour in words, not cut short), tooltip and accessible name, the group menu's name and colour, Esc putting the keyboard back on the chip; a click collapsing the group that holds the active tab, Ctrl+PageDown passing collapsed tabs, Ctrl+2 expanding the group; a tab the page opens joining and Ctrl+T not; a closed tab reopened into its group; dragging in and out; the group saved to `session.json` and restored; a pinned tab offered no group; "Close group" asking first, Esc keeping it, confirming closing its tabs; collapsing the only group opening a new tab; "Ungroup"; "Close group" on all of the window's tabs keeping the window | 33 | not measured |
-| `recently-closed` | 701-722 | the "Recently closed" block of the history list, from one tab of its own with three more beside it: two closed and listed newest first with their titles and addresses under a heading of its own, the list opened in the same pass as a close keeping the keyboard; the arrows, Home and End through both blocks and Enter in the empty search box; a search hiding the block; a row reopening the tab it showed, into its group, after another tab was closed meanwhile; a refused open keeping the entry at its place; a row whose tab has left the list opening nothing; a row's × arming, a held Enter pressing nothing, then forgetting that tab alone, its visit staying; a private window showing no block, reopening and forgetting nothing; a settings tab reopened from its row, named, where it was; "Delete all history" emptying it; then the last tab closes | 25 | not measured |
+| `small-gaps` | 701-718 | from one tab of its own: the reader view's renderer ended with `Page.crash`, the reader closing and the page shown again, not reloaded, and the reader opening again; the same behind another tab, which stays; on `https://example.com./`, the site panel naming the host with its dot, a permission chosen there reaching the page, and "Delete this site's data" deleting what that address stored and not what `https://example.com` did | 11 | not measured |
+| `containers` | 719-752 | containers, on a server of the run's own: the menu's list of the starting four, a tab opened in one named on the strip and the address bar, a cookie and `localStorage` value set in one container not seen in another or in the default profile, a pop-up staying in its container, tracking prevention, parameter stripping, Global Privacy Control and HTTPS-only reaching container tabs, a new one taking the download settings, a tab moved to a new window, reopened and restored keeping its container (and its group) and a saved tab of an unknown one not restored, "Clear browsing data" covering a container with a tab open and one with none, the clear at quit covering a used container with no tab, a sleeping tab not cleared through, and the settings' section adding, renaming and deleting one (asked first, its tabs closed, its profile deleted), a delete raising no other window, and a clear asked during a delete or whose window closes still answering | 36 | not measured |
+| `recently-closed` | 753-782 | the "Recently closed" block of the history list, from one tab of its own with three more beside it: two closed and listed newest first with their titles and addresses under a heading of its own, the list opened in the same pass as a close keeping the keyboard; the arrows, Home and End through both blocks and Enter in the empty search box; a search hiding the block; a row reopening the tab it showed, into its group, after another tab was closed meanwhile; a refused open keeping the entry at its place; a row whose tab has left the list opening nothing; a row's × arming, a held Enter pressing nothing there or on a visit's row, then forgetting that tab alone, its visit staying; a private window showing no block, reopening and forgetting nothing; a settings tab reopened from its row, named, where it was; a tab of a container named on its row and coming back in that container from the row and from Ctrl+Shift+T; nothing opening, from either, for a container that is gone; deleting a container dropping its closed tabs; "Delete all history" emptying it; then the last tab closes | 32 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -365,7 +367,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
@@ -406,7 +408,7 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 722 (it closes the last tab and
+A new step goes in front of the finale, step 782 (it closes the last tab and
 ends a full run), so it joins the last suite, `recently-closed`: see the
 `xb-selftest` skill for what to update. `recently-closed` starts from one tab
 of the window (its first step closes what the suite before left) and ends with
@@ -954,7 +956,8 @@ language is a table, a `Language` variant and its cases in
 | `src/native/tools.rs` | settings- and menu-driven WebView2 calls: autofill, download folder, tracking prevention, Find, Print |
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export, a download's path), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
-| `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`) |
+| `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`); clearing every profile, container ones included |
+| `src/containers.rs` | containers: `containers.json`, the settings tab's commands (`ContainerCmd`), deleting one and its profile |
 | `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |

@@ -3,6 +3,7 @@
 //! here; webviews only send events in and get state pushed out.
 
 use crate::commands::{Shortcut, TopEdge, UiCommand};
+use crate::containers::ContainerId;
 use crate::i18n;
 use crate::native::{self, Proxy};
 use crate::page_tools;
@@ -40,6 +41,9 @@ pub enum UserEvent {
     /// An answer to the settings tab's site list (`site_list`); the list is
     /// the profile's.
     SiteList(crate::site_list::Done),
+    /// A deleted container's data was cleared, or could not be
+    /// (`containers::cleared`).
+    ContainerCleared(ContainerId, bool),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
     /// From a content webview. Untrusted: only updates that tab's display state.
@@ -122,7 +126,7 @@ enum Route {
 fn route(event: &UserEvent) -> Route {
     let origin = |o: &Origin| match o {
         Origin::Win(w) => Route::Win(*w),
-        Origin::Tab(t) => Route::Tab(*t),
+        Origin::Tab(t) | Origin::Reader(t) => Route::Tab(*t),
     };
     match event {
         UserEvent::Ui(win, _)
@@ -145,7 +149,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::SaveAs(_)
         | UserEvent::UpdateTimer
         | UserEvent::Update(_)
-        | UserEvent::SiteList(_) => Route::Profile,
+        | UserEvent::SiteList(_)
+        | UserEvent::ContainerCleared(_, _) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
     }
@@ -292,6 +297,11 @@ pub struct App {
     pub settings: crate::settings::State,
     /// Downloads of this session (see `downloads`).
     pub downloads: crate::downloads::Downloads,
+    pub containers: crate::containers::Containers,
+    /// Set while tabs are closed in a window other than the one the user is
+    /// in: a webview made for the tab that takes their place must not take the
+    /// keyboard, which could bring that window to the front.
+    pub views_unfocused: bool,
     /// Certificate errors, crashed tabs, external launches (see `policy`).
     pub policy: crate::policy::State,
     /// extensions.json and the content profile's extensions (see `extensions`).
@@ -425,6 +435,8 @@ impl App {
             icons: Default::default(),
             settings: Default::default(),
             downloads: Default::default(),
+            containers: Default::default(),
+            views_unfocused: false,
             policy: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
@@ -676,13 +688,13 @@ impl App {
     /// load is not a new visit to the history: the user visited it before.
     fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
         let from = self.wins.current_id();
-        let Some((url, pinned, zoom, muted)) =
-            self.win().tabs.get(tab).map(|t| (t.address().to_owned(), t.pinned(), t.zoom, t.muted))
+        let Some((url, pinned, zoom, muted, container)) =
+            self.win().tabs.get(tab).map(|t| (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container))
         else {
             return false;
         };
         self.wins.select(to);
-        let id = match self.open_tab(&url, Placement::End, true) {
+        let id = match self.open_tab_contained(&url, Placement::End, true, container) {
             Ok(id) => id,
             Err(e) => {
                 log!("tab {tab} stays in its window: no new tab in the other ({e})");
@@ -767,17 +779,29 @@ impl App {
     /// A webview of the content profile (the tabs' one; the UI has its own,
     /// `ui::UI_PROFILE`, and so has a tab of Taser's own), for profile-wide
     /// calls: the current window's active tab, else any tab of it, else any
-    /// tab of any window. Never a private window's: its webviews are in a
-    /// profile of their own, and a profile-wide call (clearing data,
+    /// tab of any window. Never a private window's or a container's: those
+    /// are in profiles of their own, and a profile-wide call (clearing data,
     /// extensions, a store install, the download folder) must not land there
-    /// (#29; `private_view`).
+    /// (#29; `private_view`, `container_views`).
     pub fn content_view(&self) -> Option<&WebView> {
-        let own = (!self.win().private)
-            .then(|| self.active_page_view().or_else(|| self.win().page_views().next().map(|(_, v)| v)))
-            .flatten();
-        own.or_else(|| {
-            self.wins.iter().filter(|(_, w)| !w.private).find_map(|(_, w)| w.page_views().next().map(|(_, v)| v))
-        })
+        let own = (!self.win().private).then(|| self.win().uncontained_view()).flatten();
+        own.or_else(|| self.wins.iter().filter(|(_, w)| !w.private).find_map(|(_, w)| w.uncontained_view()))
+    }
+
+    /// The page views of tabs in containers, in every window.
+    pub fn container_views(&self) -> impl Iterator<Item = (ContainerId, &WebView)> {
+        self.wins.iter().flat_map(|(_, w)| w.page_views().filter_map(|(t, v)| Some((w.tabs.get(*t)?.container?, v))))
+    }
+
+    /// The container of tab `id`, in whatever window it is.
+    pub fn container_of(&self, id: TabId) -> Option<ContainerId> {
+        self.wins.iter().find_map(|(_, w)| w.tabs.get(id))?.container
+    }
+
+    /// The container of the current window's active tab. Extensions are not
+    /// in a container's profile, so what acts on them is off there.
+    pub fn active_container(&self) -> Option<ContainerId> {
+        self.container_of(self.win().tabs.active()?)
     }
 
     /// A webview of the private profile, from any private window: for the
@@ -787,11 +811,19 @@ impl App {
         self.wins.iter().filter(|(_, w)| w.private).find_map(|(_, w)| w.page_views().next().map(|(_, v)| v))
     }
 
-    /// A webview of the current window's own profile, private or not: the
-    /// active tab, else any tab of the window. For what is about the window's
-    /// own pages (the site panel's permissions and cookies).
+    /// The active page's webview, in whatever profile it is; without one, a
+    /// tab of the window outside containers (the window's own profile,
+    /// private or not). For what is about the window's own pages (the site
+    /// panel's permissions and cookies). None for a container tab without a
+    /// webview: another profile's answers would not be its own.
     pub fn window_view(&self) -> Option<&WebView> {
-        self.active_page_view().or_else(|| self.win().page_views().next().map(|(_, v)| v))
+        if let Some(view) = self.active_page_view() {
+            return Some(view);
+        }
+        if self.active_container().is_some() {
+            return None;
+        }
+        self.win().uncontained_view()
     }
 
     pub fn proxy(&self) -> &Proxy {
@@ -831,7 +863,18 @@ impl App {
     /// `history`); the last session's tabs come back through `session` and
     /// do not.
     pub fn open_tab(&mut self, url: &str, placement: Placement, activate: bool) -> wry::Result<TabId> {
-        self.open_tab_in(url, placement, activate, None)
+        self.open_tab_in(url, placement, activate, None, None)
+    }
+
+    /// `open_tab` in a container; None is outside them, as `open_tab` is.
+    pub fn open_tab_contained(
+        &mut self,
+        url: &str,
+        placement: Placement,
+        activate: bool,
+        container: Option<ContainerId>,
+    ) -> wry::Result<TabId> {
+        self.open_tab_in(url, placement, activate, container, None)
     }
 
     /// `open_tab`, for a window a page asked for when it has `window`: the
@@ -841,10 +884,15 @@ impl App {
         url: &str,
         placement: Placement,
         activate: bool,
+        container: Option<ContainerId>,
         window: Option<native::NewWindowTicket>,
     ) -> wry::Result<TabId> {
         let id = self.add_tab(url, placement);
+        // A private window has no containers, and neither has a page of
+        // Taser's own.
+        let private = self.win().private;
         if let Some(t) = self.win_mut().tabs.get_mut(id) {
+            t.container = container.filter(|_| !private && t.is_web());
             t.user_nav_next = true;
             // Not a tab a page opened.
             t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::After(_));
@@ -903,6 +951,15 @@ impl App {
         let bounds = self.content_bounds();
         // A private window's tabs are in the in-memory `XbPrivate` profile.
         let private = self.win().private;
+        // A container's tabs are in its profile; one that is gone has no
+        // profile to load them in.
+        let container = self.win().tabs.get(id).and_then(|t| t.container);
+        if let Some(c) = container {
+            if self.containers.get(c).is_none() {
+                return Err(wry::Error::Io(std::io::Error::other("the tab's container is gone")));
+            }
+            self.containers.mark_used(c);
+        }
         // A new tab page is shown before its page is written in: until then
         // the webview would show WebView2's white (dark mode: a white flash),
         // so it starts on the page's own colour. White comes back once the
@@ -933,7 +990,11 @@ impl App {
             use wry::WebViewBuilderExtWindows;
             // Reusing the UI's environment skips creating a new one per tab.
             let builder = builder.with_environment(self.environment.clone());
-            if private { builder.with_profile_name(crate::private::PROFILE) } else { builder }
+            match container {
+                Some(c) => builder.with_profile_name(c.profile_name()),
+                None if private => builder.with_profile_name(crate::private::PROFILE),
+                None => builder,
+            }
         };
         #[cfg(not(windows))]
         let builder = {
@@ -961,16 +1022,20 @@ impl App {
             }
         };
         // A runtime without the options interface gives the default profile
-        // without an error: a private tab must never load there, so the view
-        // is dropped before its first navigation (#29).
-        if private && !native::is_private(&view) {
+        // without an error: a private or a container's tab must never load
+        // there, so the view is dropped before its first navigation (#29).
+        let right_profile = match container {
+            Some(c) => crate::containers::is_in(&view, c),
+            None => !private || native::is_private(&view),
+        };
+        if !right_profile {
             fresh(&mut self.win_mut().tabs, false);
             drop(view);
-            return Err(wry::Error::Io(std::io::Error::other("the private profile is not available")));
+            return Err(wry::Error::Io(std::io::Error::other("the tab's own profile is not available")));
         }
         fresh(&mut self.win_mut().tabs, true);
-        if private {
-            crate::settings::on_private_view_created(self, &view);
+        if private || container.is_some() {
+            crate::settings::on_own_profile_view_created(self, &view);
         }
         let setup = |view: &WebView| -> wry::Result<()> {
             #[cfg(windows)]
@@ -1017,6 +1082,9 @@ impl App {
             // after this, on the event loop).
             self.downloads.mark_private(u64::from(id));
         }
+        if let Some(c) = container {
+            self.downloads.mark_container(u64::from(id), c);
+        }
         self.win_mut().views.push((id, view));
         if let Some(t) = self.win_mut().tabs.get_mut(id) {
             t.blank_tint = tint.is_some();
@@ -1026,8 +1094,9 @@ impl App {
             }
         }
         // Profile-wide work that found no content webview at start. A private
-        // window's pages are in no such profile, and have no extensions.
-        if !private {
+        // window's and a container's pages are in no such profile, and have
+        // no extensions.
+        if !private && container.is_none() {
             crate::settings::on_view_created(self);
             crate::extensions::on_view_created(self);
         }
@@ -1180,7 +1249,7 @@ impl App {
         // the tab and coming back tries again.
         if let Some(id) = want
             && self.view(id).is_none()
-            && let Err(e) = self.create_view(id, true, None)
+            && let Err(e) = self.create_view(id, !self.views_unfocused, None)
         {
             log!("cannot create the webview of tab {id}: {e}");
             if let Some(t) = self.win_mut().tabs.get_mut(id) {
@@ -1203,6 +1272,8 @@ impl App {
         }
         self.win_mut().to_hide.retain(|id| Some(*id) != want);
         self.win_mut().shown = want;
+        // The extensions' button follows the tab: a container has none.
+        crate::ext_ui::sync_button(self);
     }
 
     /// Hides views that were left visible behind the active one.
@@ -1336,10 +1407,11 @@ impl App {
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
-                "xb.render({},{},{});{};{}",
+                "xb.render({},{},{},{});{};{}",
                 self.win().tabs.render_json(),
                 self.win().window.is_maximized(),
                 self.settings.value.default_zoom.percent(),
+                self.containers.strip_json(),
                 crate::policy::render_js(self),
                 crate::webstore::render_js(self)
             );
@@ -1426,6 +1498,8 @@ impl App {
                 page_tools::on_page_failed(self, id);
                 crate::policy::on_page_failed(self, id, failure);
             }
+            // The page under the reader view is not what failed.
+            (_, Origin::Reader(id)) => crate::reader::on_failed(self, id),
         }
     }
 
@@ -1460,7 +1534,9 @@ impl App {
                 #[cfg(not(feature = "selftest"))]
                 let opener_gone = false;
                 if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
-                    let _ = self.open_tab_in(&url, Placement::After(opener), !background, window);
+                    // In the opener's container: its page stays in its session.
+                    let container = self.win().tabs.get(opener).and_then(|t| t.container);
+                    let _ = self.open_tab_in(&url, Placement::After(opener), !background, container, window);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();
                     }
@@ -1474,6 +1550,7 @@ impl App {
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
             UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
+            UserEvent::ContainerCleared(id, ok) => crate::containers::cleared(self, id, ok),
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
             UserEvent::SaveAs(ev) => crate::downloads::on_save_event(self, ev),
             UserEvent::Extension(ev) => {
@@ -1910,10 +1987,15 @@ impl App {
     /// fullscreen gives way first (as Chrome shows its toolbar). The new tab,
     /// or None when it could not be made.
     pub fn new_blank_tab(&mut self) -> Option<TabId> {
+        self.new_blank_tab_in(None)
+    }
+
+    /// `new_blank_tab`, in a container.
+    pub fn new_blank_tab_in(&mut self, container: Option<ContainerId>) -> Option<TabId> {
         if self.win().fullscreen.on() {
             page_tools::leave_fullscreen(self);
         }
-        let id = self.open_tab(url::BLANK, Placement::End, true).ok()?;
+        let id = self.open_tab_contained(url::BLANK, Placement::End, true, container).ok()?;
         self.focus_address();
         Some(id)
     }

@@ -8,10 +8,11 @@
 
 use crate::app::{App, NewWindow, UI_HEIGHT};
 use crate::commands::{Mods, vk};
+use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::tab_groups::MenuGroups;
-use crate::tabs::{GroupId, Placement, Tab, TabId, Tabs};
+use crate::tabs::{GroupId, Placement, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
@@ -149,6 +150,8 @@ pub struct ClosedTab {
     pub at: usize,
     /// Its tab group, rejoined if that is still there.
     pub group: Option<GroupId>,
+    /// It comes back in the same container.
+    pub container: Option<ContainerId>,
 }
 
 /// Names one entry of the closed-tabs stack for as long as it is there, so a
@@ -164,18 +167,6 @@ pub struct Taken {
     key: ClosedKey,
     index: usize,
     tab: ClosedTab,
-}
-
-/// Tab `t`'s title when it is of the address `t` stands for, else none. A
-/// typed address is the tab's before its page is in, and until then the title
-/// is still the old page's, or the blank page's. The same after a new page is
-/// in and before it has named itself.
-fn own_title(t: &Tab) -> &str {
-    let page_is_in = t.page_url == t.address() && !t.title_stale;
-    // No page yet and none on the way: a restored tab nobody has shown, or the
-    // settings tab, which Taser titles itself.
-    let at_rest = t.page_url.is_empty() && !t.loading && t.address() == t.url;
-    if page_is_in || at_rest { &t.title } else { "" }
 }
 
 /// Recently closed tabs.
@@ -209,17 +200,18 @@ impl ClosedTabs {
         self.tabs.push_back((ClosedKey(self.last_key), tab));
     }
 
-    /// `keep` for a tab of no group.
+    /// `keep` for a tab of no group and no container.
     #[cfg(any(test, feature = "selftest"))]
     pub fn push(&mut self, url: &str, at: usize) {
-        self.keep(ClosedTab { url: url.to_string(), title: String::new(), at, group: None });
+        self.keep(ClosedTab { url: url.to_string(), title: String::new(), at, group: None, container: None });
     }
 
     /// Remembers tab `id` of `tabs`, which is about to close.
     pub fn remember(&mut self, tabs: &Tabs, id: TabId) {
         if let (Some(t), Some(i)) = (tabs.get(id), tabs.index_of(id)) {
-            let title = own_title(t).to_string();
-            self.keep(ClosedTab { url: t.address().to_string(), title, at: i, group: t.group() });
+            let url = t.address().to_owned();
+            let title = t.own_title().to_owned();
+            self.keep(ClosedTab { url, title, at: i, group: t.group(), container: t.container });
         }
     }
 
@@ -247,6 +239,12 @@ impl ClosedTabs {
     #[cfg(any(test, feature = "selftest"))]
     pub fn pop(&mut self) -> Option<ClosedTab> {
         self.tabs.pop_back().map(|(_, tab)| tab)
+    }
+
+    /// Forgets the closed tabs of a deleted container: they cannot come back
+    /// in it, and must not come back outside it.
+    pub fn forget_container(&mut self, container: ContainerId) {
+        self.tabs.retain(|(_, t)| t.container != Some(container));
     }
 
     /// Forgets every closed tab (history deleted or browsing data cleared).
@@ -441,14 +439,21 @@ pub fn on_key(app: &mut App, key: TabKey) {
     }
 }
 
-/// Brings closed tab `key` back: where it was, and into its group if that is
-/// still there. Ctrl+Shift+T and the history list's "Recently closed" rows
-/// both come here; neither calls it in a private window. False when the entry
-/// has left the stack, or the tab could not be opened (the entry then keeps
-/// its place, for the next try).
+/// Brings closed tab `key` back: where it was, in its container, and into its
+/// group if that is still there. Ctrl+Shift+T and the history list's "Recently
+/// closed" rows both come here; neither calls it in a private window. False
+/// when the entry has left the stack, its container is gone (the entry is
+/// dropped then), or the tab could not be opened (the entry then keeps its
+/// place, for the next try).
 pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
     let Some(taken) = app.closed.take(key) else { return false };
-    let (at, group) = (taken.tab.at, taken.tab.group);
+    let (at, group, container) = (taken.tab.at, taken.tab.group, taken.tab.container);
+    // Never opened outside its container, which would sign the request with
+    // another account (`session` leaves such a tab out too). Deleting a
+    // container drops its entries (`forget_container`); this backs that up.
+    if container.is_some_and(|c| app.containers.get(c).is_none()) {
+        return false;
+    }
     // (The self-test cannot make WebView2 refuse a webview, so it says here
     // that the next one is refused.)
     #[cfg(feature = "selftest")]
@@ -471,7 +476,7 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
         let opened = if refused {
             None
         } else {
-            app.open_tab(&taken.tab.url, Placement::At(at), true)
+            app.open_tab_contained(&taken.tab.url, Placement::At(at), true, container)
                 .inspect_err(|e| log!("cannot reopen a closed tab: {e}"))
                 .ok()
         };
@@ -495,6 +500,7 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tabs::Tab;
 
     const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
     const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, alt: false };
@@ -654,6 +660,23 @@ mod tests {
         assert_eq!(parts(menu_rect(size(1200.0, 90.0), 0.0, 2)), (0.0, 36.0, 232.0, 46.0), "short window");
     }
 
+    fn closed(url: &str, at: usize) -> ClosedTab {
+        ClosedTab { url: url.to_owned(), title: String::new(), at, group: None, container: None }
+    }
+
+    #[test]
+    fn closed_stack_forgets_a_deleted_container() {
+        let work = ContainerId::new(2);
+        let mut c = ClosedTabs::default();
+        c.keep(ClosedTab { container: work, ..closed("https://a.test/", 0) });
+        c.keep(closed("https://b.test/", 1));
+        c.keep(ClosedTab { container: ContainerId::new(3), ..closed("https://c.test/", 2) });
+        c.forget_container(work.unwrap());
+        assert_eq!(c.len(), 2);
+        assert_eq!(c.pop().and_then(|t| t.container), ContainerId::new(3), "it keeps its container");
+        assert_eq!(c.pop(), Some(closed("https://b.test/", 1)));
+    }
+
     #[test]
     fn closed_stack_is_lifo_capped_and_web_only() {
         let mut c = ClosedTabs::default();
@@ -663,7 +686,7 @@ mod tests {
         c.push("file:///C:/x", 0);
         assert_eq!(c.len(), 0, "only http(s) pages are remembered");
         for i in 0..MAX_CLOSED + 5 {
-            c.push(&format!("https://e.test/{i}"), i);
+            c.keep(closed(&format!("https://e.test/{i}"), i));
         }
         assert_eq!(c.len(), MAX_CLOSED);
         let last = MAX_CLOSED + 4;
@@ -681,12 +704,12 @@ mod tests {
     #[test]
     fn closed_stack_remembers_the_settings_page_by_its_address_only() {
         let mut c = ClosedTabs::default();
-        c.push(crate::url::SETTINGS_URL, 2);
-        c.push("taser://settings/privacy", 1);
-        c.push("taser://evil", 1);
-        c.push("TASER://SETTINGS", 1);
-        c.push("xb://ui/settings.html", 1);
-        c.push("http://xb.ui/settings.html", 1);
+        c.keep(closed(crate::url::SETTINGS_URL, 2));
+        c.keep(closed("taser://settings/privacy", 1));
+        c.keep(closed("taser://evil", 1));
+        c.keep(closed("TASER://SETTINGS", 1));
+        c.keep(closed("xb://ui/settings.html", 1));
+        c.keep(closed("http://xb.ui/settings.html", 1));
         assert_eq!(c.len(), 1);
         assert_eq!(popped(&mut c), Some(("taser://settings".to_string(), 2)));
     }
@@ -695,15 +718,15 @@ mod tests {
     fn closed_stack_refuses_ui_and_over_long_urls() {
         use crate::url::MAX_URL_LEN;
         let mut c = ClosedTabs::default();
-        c.push("https://xb.ui/", 0);
-        c.push("https://xb.ui/js/core.js", 0);
-        c.push("http://XB.UI./x", 0);
+        c.keep(closed("https://xb.ui/", 0));
+        c.keep(closed("https://xb.ui/js/core.js", 0));
+        c.keep(closed("http://XB.UI./x", 0));
         assert_eq!(c.len(), 0, "never the UI origin");
         let at_cap = format!("https://e.test/{}", "a".repeat(MAX_URL_LEN - 15));
         assert_eq!(at_cap.len(), MAX_URL_LEN);
-        c.push(&format!("{at_cap}a"), 1);
+        c.keep(closed(&format!("{at_cap}a"), 1));
         assert_eq!(c.len(), 0, "one byte over the cap is refused");
-        c.push(&crate::url::cap_url(&format!("{at_cap}{}", "b".repeat(50_000))), 1);
+        c.keep(closed(&crate::url::cap_url(&format!("{at_cap}{}", "b".repeat(50_000))), 1));
         assert_eq!(c.len(), 0, "a URL cut for display is refused too");
         c.push(&at_cap, 2);
         assert_eq!(popped(&mut c), Some((at_cap, 2)), "exactly at the cap, kept whole");
@@ -722,9 +745,9 @@ mod tests {
     #[test]
     fn closed_stack_forgets_a_deleted_address() {
         let mut c = ClosedTabs::default();
-        c.push("https://a.test/page#part", 0);
-        c.push("https://b.test/", 1);
-        c.push("https://a.test/page", 2);
+        c.keep(closed("https://a.test/page#part", 0));
+        c.keep(closed("https://b.test/", 1));
+        c.keep(closed("https://a.test/page", 2));
         c.forget("https://a.test/page");
         assert_eq!(c.len(), 1, "every tab at that address, fragment or not");
         assert_eq!(popped(&mut c), Some(("https://b.test/".to_string(), 1)));
@@ -801,7 +824,7 @@ mod tests {
     fn a_closed_tab_keeps_its_title_cut_as_history_titles_are() {
         let mut c = ClosedTabs::default();
         let title = format!("A\u{7}\n{}", "ş".repeat(600));
-        c.keep(ClosedTab { url: "https://a.test/".into(), title, at: 0, group: None });
+        c.keep(ClosedTab { url: "https://a.test/".into(), title, at: 0, group: None, container: None });
         let kept = c.pop().expect("kept").title;
         assert_eq!(kept.chars().count(), crate::history::MAX_TITLE);
         assert!(kept.starts_with("Aş"), "{kept}");

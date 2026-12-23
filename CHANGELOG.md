@@ -9,10 +9,16 @@ version's section into its GitHub release.
 
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
-  take it off the list.
+  take it off the list. A tab of a container says which, and comes back in it.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
   close it from the chip's menu. Groups come back with your session.
+- Containers: tabs with their own cookies, site data and sign-ins, so two
+  accounts of one site can be open side by side. Taser starts with Personal,
+  Work, Banking and Shopping; add, rename, colour and delete them under
+  "Containers" in the settings, and open a tab in one with "New tab in
+  container" (the main menu, or a right click on the new tab button). Ad
+  blockers and other extensions do not run in containers.
 - A reader view. Ctrl+Shift+U or "Reader view" in the menu shows the article
   of the page as plain text (headings, paragraphs, lists, quotes, code and
   links) in the zoom and light or dark colours you use; the same key, Esc,
@@ -85,6 +91,10 @@ version's section into its GitHub release.
   on the page, which could use it to get past the pop-up blocker.
 - A list or panel asked for in the instant after a tab was closed or switched
   no longer shuts again as soon as it opens.
+- On an address with a trailing dot (`https://example.com./`), the site
+  information panel names that address and "Delete this site's data" deletes
+  what it stored. It used to delete the data of the address without the dot,
+  which the browser keeps apart, and leave the page's own.
 
 ## [0.5.0] - 2026-12-15
 

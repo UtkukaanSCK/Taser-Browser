@@ -235,7 +235,17 @@
     const url = str(it && it.u);
     const title = str(it && it.t);
     const open = openButton(siteIcon(it), url, title);
-    const name = title || url;
+    // Its container is said in words, on the row and in the buttons' names.
+    const c = Array.isArray(it && it.c) ? it.c : null;
+    const container = c ? str(c[0]) : "";
+    const page = title || url;
+    const name = c ? xbT("history.name-in-container", { name: page, container }) : page;
+    if (c) {
+      const mark = el("span", "ctn-mark flex h-6 max-w-32 shrink-0 items-center rounded-md px-2 text-[11px] font-semibold");
+      mark.dataset.color = str(c[1]);
+      mark.append(el("span", "truncate", container));
+      open.append(mark);
+    }
     open.setAttribute("aria-label", xbT("history.reopen", { name }));
     open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
     const forget = removeButton(`ov-forget:${gen}:${i}`, name, xbT("history.row-forget", { name }), xbT("history.row-forget.tip"));
@@ -436,9 +446,9 @@
   }
 
   search.addEventListener("input", () => send("ov-filter:" + search.value));
-  // A held Enter repeats as presses. On a recently closed row, after its × has
-  // removed it, they would land on the next row and reopen that tab.
-  closedBlock.addEventListener("keydown", (e) => {
+  // A held Enter repeats as presses. On a row, after its × has removed it, they
+  // would land on the next row and open that one.
+  scroll.addEventListener("keydown", (e) => {
     if (e.repeat && e.key === "Enter") e.preventDefault();
   });
   $("h-delete-all").addEventListener("click", () => askConfirm(xbT("history.confirm-delete-all"), "ov-delete-all"));

@@ -49,7 +49,7 @@ pub enum ProfileBusy {
     OtherOptions,
 }
 
-/// Which of `clear_browsing_data`'s kinds `clear_browsing_data_of` clears.
+/// Which kinds of data `clear_browsing_data_of` clears.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClearKinds {
     /// Cookies and every kind of DOM storage.
@@ -411,25 +411,30 @@ mod imp {
         unsafe { GetForegroundWindow().0 as isize == window.hwnd() }
     }
 
-    /// Clears the profile's cookies and DOM storage (ALL_DOM_STORAGE: local
-    /// storage, IndexedDB, Web SQL, cache storage, file systems), the disk
-    /// cache and WebView2's own browsing history; `done(true)` once that
-    /// succeeded, `done(false)` if it failed or could not start. Passwords,
-    /// autofill and download history are kept.
+    /// Clears `what` of the profile: cookies and DOM storage
+    /// (ALL_DOM_STORAGE: local storage, IndexedDB, Web SQL, cache storage,
+    /// file systems), the disk cache, WebView2's own browsing history.
+    /// `done(true)` once that succeeded, or at once if nothing is chosen;
+    /// `done(false)` if it failed or could not start. Passwords, autofill and
+    /// download history are kept.
     ///
     /// Named kinds, not ALL_SITE: Microsoft may add new kinds to ALL_SITE
     /// later, and the extensions' own storage (uBOL's settings and rules)
-    /// must survive a clear. Never ALL_PROFILE or ClearBrowsingDataAll.
-    pub fn clear_browsing_data(view: &WebView, done: impl FnOnce(bool) + 'static) {
-        clear_browsing_data_of(view, ClearKinds::ALL, done);
+    /// must survive a clear.
+    pub fn clear_browsing_data_of(view: &WebView, what: ClearKinds, done: impl FnOnce(bool) + 'static) {
+        clear_kinds(view, data_kinds(what), done);
     }
 
-    /// `clear_browsing_data` for some of its kinds only (the same named
-    /// kinds, never more). Nothing chosen: `done(true)` at once.
-    pub fn clear_browsing_data_of(view: &WebView, what: ClearKinds, done: impl FnOnce(bool) + 'static) {
+    /// Clears all of a profile that is about to be deleted: ALL_PROFILE, what
+    /// "should be wiped to make it look like a new profile". Only for a
+    /// deleted container's: it has no extensions whose storage must stay.
+    pub fn clear_whole_profile(view: &WebView, done: impl FnOnce(bool) + 'static) {
+        clear_kinds(view, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, done);
+    }
+
+    fn clear_kinds(view: &WebView, kinds: COREWEBVIEW2_BROWSING_DATA_KINDS, done: impl FnOnce(bool) + 'static) {
         use std::{cell::Cell, rc::Rc};
         use windows::core::Interface;
-        let kinds = data_kinds(what);
         if kinds.0 == 0 {
             done(true);
             return;
@@ -463,7 +468,8 @@ mod imp {
     }
 
     /// WebView2's kinds for `what`: the named ones only, never ALL_SITE or
-    /// ALL_PROFILE.
+    /// ALL_PROFILE, as extensions keep their data in the profiles cleared
+    /// this way.
     fn data_kinds(what: ClearKinds) -> COREWEBVIEW2_BROWSING_DATA_KINDS {
         let mut bits = 0;
         if what.site_data {
@@ -676,7 +682,7 @@ mod imp {
     pub fn is_foreground(_: &tao::window::Window) -> bool {
         true
     }
-    pub fn clear_browsing_data(_: &WebView, done: impl FnOnce(bool) + 'static) {
+    pub fn clear_whole_profile(_: &WebView, done: impl FnOnce(bool) + 'static) {
         done(false);
     }
     pub fn clear_browsing_data_of(_: &WebView, _: ClearKinds, done: impl FnOnce(bool) + 'static) {

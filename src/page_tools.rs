@@ -293,7 +293,7 @@ impl EscHome {
     fn exits(&self, origin: Origin) -> bool {
         let win = match origin {
             Origin::Win(w) => Some(w),
-            Origin::Tab(t) => self.tabs.get(&t).copied(),
+            Origin::Tab(t) | Origin::Reader(t) => self.tabs.get(&t).copied(),
         };
         win.is_some_and(|w| self.full.contains(&w))
     }

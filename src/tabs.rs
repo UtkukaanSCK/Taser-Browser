@@ -1,5 +1,6 @@
 //! Tab list state. Rust is the only owner; the UI just renders `to_json()`.
 
+use crate::containers::ContainerId;
 use crate::history::{self, Candidate, SuggestSource};
 use crate::settings::Section;
 use crate::url::display_url;
@@ -117,7 +118,7 @@ pub struct Tab {
     /// one): where its title changes go in history.
     pub page_url: String,
     /// The page's document changed and has not named itself yet: `title` is
-    /// still the one before (see `strip::own_title`).
+    /// still the one before (see `own_title`).
     pub title_stale: bool,
     /// The address a window handed to a page was asked for, until the tab is
     /// given its first one (`set_url`). The opener chose it and can write into
@@ -146,6 +147,9 @@ pub struct Tab {
     /// The page has asked for a permission since it was loaded. Nothing says
     /// when such a question is answered, so the tab does not sleep.
     pub asked_permission: bool,
+    /// The container the tab is in (`containers`): set as the tab is made,
+    /// before its webview, and never changed.
+    pub container: Option<ContainerId>,
 }
 
 impl Tab {
@@ -185,6 +189,19 @@ impl Tab {
     /// which no page holds, so it may be shown there.
     pub fn address(&self) -> &str {
         self.pending.as_deref().unwrap_or(&self.url)
+    }
+
+    /// The title when it is of `address`, else none: what is kept with that
+    /// address (the session, "reopen closed tab"). A typed address is the
+    /// tab's before its page is in, and until then the title is still the old
+    /// page's, or the blank page's. The same after a new page is in and before
+    /// it has named itself.
+    pub fn own_title(&self) -> &str {
+        let page_is_in = self.page_url == self.address() && !self.title_stale;
+        // No page yet and none on the way: a restored tab nobody has shown, or
+        // the settings tab, which Taser titles itself.
+        let at_rest = self.page_url.is_empty() && !self.loading && self.address() == self.url;
+        if page_is_in || at_rest { &self.title } else { "" }
     }
 
     /// A blank tab, not one still waiting for its first page.
@@ -357,6 +374,7 @@ impl Tabs {
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
             rest: Rest::Awake,
             asked_permission: false,
+            container: None,
         };
         let at = match placement {
             Placement::End => self.tabs.len(),
@@ -647,6 +665,10 @@ impl Tabs {
             s.push_str(bool_str(t.pinned));
             if t.settings_section().is_some() {
                 s.push_str(",\"kind\":\"settings\"");
+            }
+            if let Some(c) = t.container {
+                s.push_str(",\"container\":");
+                s.push_str(&c.get().to_string());
             }
             if let Some(group) = t.group {
                 s.push_str(",\"group\":");
