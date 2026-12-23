@@ -26,7 +26,15 @@
       placeholder="{{history.search}}" aria-label="{{history.search}}"
       class="field ml-auto w-56">
   </header>
-  <ul id="h-list" aria-label="{{history.list}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
+  <!-- One scroll area for both lists: the recently closed tabs, then the visits. -->
+  <div id="h-scroll" class="min-h-0 flex-1 overflow-y-auto">
+    <div id="h-closed" class="border-b border-line py-1" hidden>
+      <h2 id="h-closed-title" class="px-4 py-1 text-[12px] font-semibold text-muted">{{history.closed}}</h2>
+      <ul id="h-closed-list" aria-labelledby="h-closed-title"></ul>
+    </div>
+    <h2 id="h-visits-title" class="px-4 pt-2 text-[12px] font-semibold text-muted" hidden>{{history.visits}}</h2>
+    <ul id="h-list" aria-label="{{history.list}}" class="py-1"></ul>
+  </div>
   <!-- One live region round the two lines that come and go, so a filtered
        list is told: `contents` leaves them in the panel's own layout. -->
   <div role="status" class="contents">

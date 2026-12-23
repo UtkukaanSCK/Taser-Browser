@@ -14,6 +14,7 @@ use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::history::Entry;
 use crate::native;
+use crate::strip::{ClosedKey, ClosedTab, ClosedTabs};
 use crate::tabs::TabId;
 use crate::ui;
 use crate::win::Origin;
@@ -91,6 +92,17 @@ pub enum OverlayCmd {
         i: usize,
     },
     DeleteAll,
+    /// Row `i` of the "Recently closed" block of the list drawn as `serial`
+    /// was picked.
+    Reopen {
+        serial: u32,
+        i: usize,
+    },
+    /// The × of that row: the entry goes, its visits stay.
+    Forget {
+        serial: u32,
+        i: usize,
+    },
     ClearData,
     /// Internal: ClearBrowsingData finished (true: it succeeded). Never parsed.
     DataCleared(bool),
@@ -109,6 +121,8 @@ impl OverlayCmd {
         "ov-filter",
         "ov-delete",
         "ov-delete-all",
+        "ov-reopen",
+        "ov-forget",
         "ov-clear-data",
     ];
 
@@ -144,6 +158,14 @@ impl OverlayCmd {
                 Self::Delete { serial, i }
             }
             ("ov-delete-all", None) => Self::DeleteAll,
+            ("ov-reopen", Some(a)) => {
+                let (serial, i) = row(a)?;
+                Self::Reopen { serial, i }
+            }
+            ("ov-forget", Some(a)) => {
+                let (serial, i) = row(a)?;
+                Self::Forget { serial, i }
+            }
             ("ov-clear-data", None) => Self::ClearData,
             _ => return None,
         })
@@ -240,6 +262,8 @@ pub struct Overlay {
     serial: u32,
     /// The addresses of the list drawn as `serial`.
     items: Vec<String>,
+    /// The closed tabs of the history list drawn as `serial`, a row each.
+    closed: Vec<ClosedKey>,
     /// For the suggestions: the open tab each row switches to (None: the
     /// row's address is loaded). Empty for other lists.
     switch: Vec<Option<crate::tabs::TabId>>,
@@ -371,9 +395,27 @@ struct Completion<'a> {
     c: &'a str,
 }
 
+/// Rows of the history list's "Recently closed" block.
+const CLOSED_ROWS: usize = 8;
+
+/// A row of that block.
+#[derive(Serialize)]
+struct ClosedRow {
+    /// The page's title; empty when it had none.
+    t: String,
+    /// The address as suggestions show it: no `user:password@`.
+    u: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    i: Option<String>,
+    /// The name and colour of the container it was in, as the strip has them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    c: Option<(String, &'static str)>,
+}
+
 #[derive(Serialize)]
 struct HistoryView<'a> {
     serial: u32,
+    closed: &'a [ClosedRow],
     items: &'a [Entry],
     total: usize,
     filter: &'a str,
@@ -785,14 +827,47 @@ pub fn toggle_history(app: &mut App) {
     render_history(app, false);
 }
 
+/// The closed tabs the history list shows above the visits: the newest
+/// `CLOSED_ROWS`; none in a private window (the stack is the normal
+/// windows'), and none while the search box has text in it.
+fn closed_block<'a>(
+    closed: &'a ClosedTabs,
+    private: bool,
+    filter: &str,
+) -> impl Iterator<Item = (ClosedKey, &'a ClosedTab)> {
+    let rows = if private || !filter.is_empty() { 0 } else { CLOSED_ROWS };
+    closed.newest_first().take(rows)
+}
+
+impl Overlay {
+    /// The closed tab that row `i` of the block drawn as `serial` showed.
+    fn closed_row(&self, private: bool, serial: u32, i: usize) -> Option<ClosedKey> {
+        if self.mode != Mode::History || private || serial != self.serial {
+            return None;
+        }
+        self.closed.get(i).copied()
+    }
+}
+
 fn render_history(app: &mut App, keep: bool) {
     let (items, total) = app.history.list(&app.win().overlay.filter);
     let private = app.win().private;
+    let (keys, closed): (Vec<ClosedKey>, Vec<ClosedRow>) =
+        closed_block(&app.closed, private, &app.win().overlay.filter)
+            .map(|(key, tab)| {
+                let u = crate::tabs::shown_address(&tab.url);
+                let i = site_icon(app, &u);
+                let c = tab.container.and_then(|id| app.containers.get(id));
+                let c = c.map(|c| (c.name().to_owned(), c.color.name()));
+                (key, ClosedRow { t: tab.title.clone(), u, i, c })
+            })
+            .unzip();
     let o = &mut app.win_mut().overlay;
     o.serial = o.serial.wrapping_add(1);
     o.items = items.iter().map(|e| e.u.clone()).collect();
+    o.closed = keys;
     o.switch.clear();
-    let view = HistoryView { serial: o.serial, items: &items, total, filter: &o.filter, private };
+    let view = HistoryView { serial: o.serial, closed: &closed, items: &items, total, filter: &o.filter, private };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let js = format!("xbo.history({json},{keep})");
     let bounds = panel_rect(win_size(app));
@@ -1082,6 +1157,24 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 render_history(app, true);
             }
         }
+        // The row names a tab, not a place in the stack (another window may
+        // have closed or reopened one since): the tab it showed, or nothing.
+        // A tab that left the stack or did not open: draw the list as it is.
+        OverlayCmd::Reopen { serial, i } => {
+            let private = app.win().private;
+            if let Some(key) = app.win().overlay.closed_row(private, serial, i)
+                && !crate::strip::reopen(app, key)
+            {
+                refresh(app);
+            }
+        }
+        OverlayCmd::Forget { serial, i } => {
+            let private = app.win().private;
+            if let Some(key) = app.win().overlay.closed_row(private, serial, i) {
+                app.closed.take(key);
+                render_history(app, true);
+            }
+        }
         // It clears the normal profile: not from a private window, whose page
         // has no button for it (a command that comes anyway is not obeyed).
         OverlayCmd::ClearData if app.win().private => {}
@@ -1238,6 +1331,18 @@ mod tests {
         assert_eq!(p("suggest-enter", Some(&"a".repeat(MAX_NAV_INPUT + 1))), None);
         assert_eq!(p("ov-open", Some("3:7")), Some(OverlayCmd::Open { serial: 3, i: 7 }));
         assert_eq!(p("ov-delete", Some("3:0")), Some(OverlayCmd::Delete { serial: 3, i: 0 }));
+        assert_eq!(p("ov-reopen", Some("3:7")), Some(OverlayCmd::Reopen { serial: 3, i: 7 }));
+        assert!(OverlayCmd::NAMES.contains(&"ov-reopen"));
+        for a in ["", "1", "1:", ":1", "-1:0", "1:-1", "4294967296:0", "1:99999999999999999999999", "1:2:3", "1:1.0"] {
+            assert_eq!(p("ov-reopen", Some(a)), None, "{a}");
+        }
+        assert_eq!(p("ov-reopen", None), None);
+        assert_eq!(p("ov-forget", Some("3:7")), Some(OverlayCmd::Forget { serial: 3, i: 7 }));
+        assert!(OverlayCmd::NAMES.contains(&"ov-forget"));
+        for a in ["", "1", "1:", ":1", "-1:0", "1:-1", "4294967296:0", "1:99999999999999999999999", "1:2:3", "1:1.0"] {
+            assert_eq!(p("ov-forget", Some(a)), None, "{a}");
+        }
+        assert_eq!(p("ov-forget", None), None);
         assert_eq!(p("ov-filter", None), Some(OverlayCmd::Filter(String::new())));
         assert_eq!(p("ov-filter", Some("a:b")), Some(OverlayCmd::Filter("a:b".into())));
         assert_eq!(p("ov-filter", Some(&"a".repeat(MAX_FILTER + 1))), None);
@@ -1258,6 +1363,38 @@ mod tests {
         ] {
             assert_eq!(p(n, a), None, "{n} {a:?}");
         }
+    }
+
+    #[test]
+    fn the_closed_block_is_the_newest_few_in_a_normal_window_with_an_empty_search() {
+        let mut c = ClosedTabs::default();
+        for i in 0..CLOSED_ROWS + 3 {
+            c.push(&format!("https://e.test/{i}"), i);
+        }
+        let urls = |private, filter| -> Vec<&str> {
+            closed_block(&c, private, filter).map(|(_, tab)| tab.url.as_str()).collect()
+        };
+        assert_eq!(urls(false, "").len(), CLOSED_ROWS);
+        assert_eq!(urls(false, "").first(), Some(&"https://e.test/10"), "newest first");
+        assert_eq!(urls(false, "").last(), Some(&"https://e.test/3"));
+        assert!(urls(true, "").is_empty(), "a private window");
+        assert!(urls(false, "e").is_empty(), "a search");
+        assert!(urls(false, " ").is_empty(), "any text");
+    }
+
+    /// For both `ov-reopen` and `ov-forget`.
+    #[test]
+    fn a_pick_of_a_closed_row_names_a_row_of_the_list_on_screen_in_a_normal_window() {
+        let mut c = ClosedTabs::default();
+        c.push("https://a.test/", 0);
+        let key = c.newest_first().next().expect("just pushed").0;
+        let o = Overlay { mode: Mode::History, serial: 4, closed: vec![key], ..Overlay::default() };
+        assert_eq!(o.closed_row(false, 4, 0), Some(key));
+        assert_eq!(o.closed_row(true, 4, 0), None, "a private window");
+        assert_eq!(o.closed_row(false, 3, 0), None, "an older list");
+        assert_eq!(o.closed_row(false, 4, 1), None, "no such row");
+        let o = Overlay { mode: Mode::Suggest, ..o };
+        assert_eq!(o.closed_row(false, 4, 0), None, "not the history list");
     }
 
     #[test]

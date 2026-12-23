@@ -522,9 +522,16 @@ mod imp {
             // #fragment), which NavigationStarting/Completed do not report.
             let p = proxy.clone();
             wv.add_SourceChanged(
-                &SourceChangedEventHandler::create(Box::new(move |wv, _| {
+                &SourceChangedEventHandler::create(Box::new(move |wv, args| {
                     if let Some(url) = wv.as_ref().and_then(source) {
                         let _ = p.send_event(UserEvent::Page(tab, PageEvent::Url(url)));
+                    }
+                    let mut new_doc = BOOL(0);
+                    if let Some(args) = args {
+                        args.IsNewDocument(&mut new_doc)?;
+                    }
+                    if new_doc.as_bool() {
+                        let _ = p.send_event(UserEvent::Page(tab, PageEvent::NewDocument));
                     }
                     Ok(())
                 })),

@@ -13,6 +13,11 @@
   const panel = $("history");
   const search = $("h-search");
   const list = $("h-list");
+  /** The scroll area of both lists, and the "Recently closed" block in it. */
+  const scroll = $("h-scroll");
+  const closedBlock = $("h-closed");
+  const closedList = $("h-closed-list");
+  const visitsTitle = $("h-visits-title");
   const empty = $("h-empty");
   const more = $("h-more");
   const actions = $("h-actions");
@@ -182,31 +187,32 @@
     $("h-no").focus();
   }
 
-  const openers = () => [...list.querySelectorAll("button[data-open]")];
+  /** The rows' buttons, top to bottom: the recently closed tabs, then the visits. */
+  const openers = () => [...scroll.querySelectorAll("button[data-open]")];
 
-  function historyRow(it, gen, i) {
-    const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
+  /** A row's button: the page's title over its address, after `lead`. */
+  function openButton(lead, url, title) {
     const open = el("button", "flex min-w-0 flex-1 items-center gap-3 py-1.5 pl-4 text-left focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent");
     open.type = "button";
     open.setAttribute("data-open", "");
-    const url = str(it && it.u);
-    const title = str(it && it.t);
     open.title = url;
-    open.append(el("span", "w-28 shrink-0 text-muted tabular-nums", when(it && it.ts)));
     const text = el("span", "flex min-w-0 flex-col gap-1");
     text.append(el("span", "truncate", title || url));
     if (title) text.append(el("span", "truncate text-muted text-[12px]", url));
-    open.append(text);
-    open.addEventListener("click", () => send(`ov-open:${gen}:${i}`));
-    // One click arms the delete, the second one deletes.
+    open.append(lead, text);
+    return open;
+  }
+
+  /** A row's ×, named `label` for the row called `name`: the first click arms
+      it, the second one sends `cmd`. */
+  function removeButton(cmd, name, label, tip) {
     const del = el("button", "row-btn", "×");
     del.type = "button";
-    del.title = xbT("history.row-delete.tip");
-    const name = title || url;
-    del.setAttribute("aria-label", xbT("history.row-delete", { name }));
+    del.title = tip;
+    del.setAttribute("aria-label", label);
     del.addEventListener("click", () => {
       if (del.hasAttribute("data-armed")) {
-        send(`ov-delete:${gen}:${i}`);
+        send(cmd);
       } else {
         del.setAttribute("data-armed", "");
         del.textContent = xbT("common.delete-armed");
@@ -217,8 +223,44 @@
     del.addEventListener("blur", () => {
       del.removeAttribute("data-armed");
       del.textContent = "×";
-      del.setAttribute("aria-label", xbT("history.row-delete", { name }));
+      del.setAttribute("aria-label", label);
     });
+    return del;
+  }
+
+  /** A recently closed tab: a click brings it back as Ctrl+Shift+T would,
+      its × forgets it. */
+  function closedRow(it, gen, i) {
+    const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
+    const url = str(it && it.u);
+    const title = str(it && it.t);
+    const open = openButton(siteIcon(it), url, title);
+    // Its container is said in words, on the row and in the buttons' names.
+    const c = Array.isArray(it && it.c) ? it.c : null;
+    const container = c ? str(c[0]) : "";
+    const page = title || url;
+    const name = c ? xbT("history.name-in-container", { name: page, container }) : page;
+    if (c) {
+      const mark = el("span", "ctn-mark flex h-6 max-w-32 shrink-0 items-center rounded-md px-2 text-[11px] font-semibold");
+      mark.dataset.color = str(c[1]);
+      mark.append(el("span", "truncate", container));
+      open.append(mark);
+    }
+    open.setAttribute("aria-label", xbT("history.reopen", { name }));
+    open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
+    const forget = removeButton(`ov-forget:${gen}:${i}`, name, xbT("history.row-forget", { name }), xbT("history.row-forget.tip"));
+    row.append(open, forget);
+    return row;
+  }
+
+  function historyRow(it, gen, i) {
+    const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
+    const url = str(it && it.u);
+    const title = str(it && it.t);
+    const open = openButton(el("span", "w-28 shrink-0 text-muted tabular-nums", when(it && it.ts)), url, title);
+    open.addEventListener("click", () => send(`ov-open:${gen}:${i}`));
+    const name = title || url;
+    const del = removeButton(`ov-delete:${gen}:${i}`, name, xbT("history.row-delete", { name }), xbT("history.row-delete.tip"));
     row.append(open, del);
     return row;
   }
@@ -231,6 +273,7 @@
     panel.hidden = false;
     gen = num(data && data.serial);
     const items = Array.isArray(data && data.items) ? data.items : [];
+    const closed = Array.isArray(data && data.closed) ? data.closed : [];
     const total = num(data && data.total);
     const filter = str(data && data.filter);
     // "Clear browsing data" is the normal profile's: a private window has no
@@ -241,10 +284,18 @@
       hideConfirm();
       status.textContent = "";
     }
-    // Where the focus was, in rows: a deleted row takes its button with it.
-    const had = keep ? [...list.children].indexOf(document.activeElement && document.activeElement.closest("li")) : -1;
+    // Where the focus was, in rows of which list: a deleted row takes its
+    // button with it.
+    const li = keep && document.activeElement ? document.activeElement.closest("li") : null;
+    const from = li && li.parentElement;
+    const had = from === list || from === closedList ? [...from.children].indexOf(li) : -1;
+    closedList.replaceChildren(...closed.map((it, i) => closedRow(it, gen, i)));
+    closedBlock.hidden = closed.length === 0;
     list.replaceChildren(...items.map((it, i) => historyRow(it, gen, i)));
     list.hidden = items.length === 0;
+    visitsTitle.hidden = closed.length === 0 || items.length === 0;
+    // Without visits the area is as tall as its rows, and "No history" has the rest.
+    scroll.classList.toggle("flex-1", items.length > 0);
     empty.hidden = items.length > 0;
     // The two lines are a live region: set only when they change, so a
     // redraw is not read out again.
@@ -252,11 +303,12 @@
     more.hidden = total <= items.length;
     say(more, xbT("history.more", { shown: items.length, total }));
     if (!keep) {
+      scroll.scrollTop = 0;
       search.focus();
     } else if (had >= 0 && (!document.activeElement || document.activeElement === document.body)) {
       // The focus was on a row that is gone: the one now in its place, else
       // the search. A focus that was elsewhere is left alone.
-      const rows = openers();
+      const rows = [...from.querySelectorAll("button[data-open]")];
       (rows[Math.min(had, rows.length - 1)] || search).focus();
     }
   }
@@ -382,6 +434,7 @@
     hideConfirm();
     suggestList.replaceChildren();
     list.replaceChildren();
+    closedList.replaceChildren();
     suggestList.hidden = true;
     panel.hidden = true;
     // The menu and the other pages (menu.js, ...) hide too.
@@ -393,6 +446,11 @@
   }
 
   search.addEventListener("input", () => send("ov-filter:" + search.value));
+  // A held Enter repeats as presses. On a row, after its × has removed it, they
+  // would land on the next row and open that one.
+  scroll.addEventListener("keydown", (e) => {
+    if (e.repeat && e.key === "Enter") e.preventDefault();
+  });
   $("h-delete-all").addEventListener("click", () => askConfirm(xbT("history.confirm-delete-all"), "ov-delete-all"));
   $("h-clear").addEventListener("click", () =>
     askConfirm(xbT("browsing-data.confirm"), "ov-clear-data"),
@@ -410,13 +468,15 @@
     search.focus();
   });
 
-  // The list by keys, as the bookmarks' (bookmarks.js): ↓ from the search to
-  // the first row, ↑/↓ between rows, Enter in the search opens the first.
+  // The lists by keys, as the bookmarks' (bookmarks.js): ↓ from the search to
+  // the first row, ↑/↓, Home and End through the rows of both lists, Enter in
+  // the search opens the first visit (never a closed tab).
   search.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      if (openers().length) send(`ov-open:${gen}:0`);
+      // Not a repeat: the focus lands here when the last row under an × goes.
+      if (!e.repeat && list.querySelector("button[data-open]")) send(`ov-open:${gen}:0`);
     } else if (e.key === "ArrowDown") {
       const first = openers()[0];
       if (first) {
@@ -425,17 +485,19 @@
       }
     }
   });
-  list.addEventListener("keydown", (e) => {
+  scroll.addEventListener("keydown", (e) => {
     const t = e.target;
     if (e.isComposing || !(t instanceof HTMLButtonElement) || !t.hasAttribute("data-open")) return;
     const all = openers();
     const at = all.indexOf(t);
-    if (e.key === "ArrowDown" && at + 1 < all.length) {
+    let to = null;
+    if (e.key === "ArrowDown") to = all[at + 1];
+    else if (e.key === "ArrowUp") to = at > 0 ? all[at - 1] : search;
+    else if (e.key === "Home") to = all[0];
+    else if (e.key === "End") to = all[all.length - 1];
+    if (to) {
       e.preventDefault();
-      all[at + 1].focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      (at > 0 ? all[at - 1] : search).focus();
+      to.focus();
     }
   });
 

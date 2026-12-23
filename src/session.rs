@@ -311,7 +311,7 @@ impl Session {
             s.tabs.push(SavedTab {
                 group,
                 url: t.address().to_owned(),
-                title: t.title.clone(),
+                title: t.own_title().to_owned(),
                 zoom: t.zoom,
                 pinned: t.pinned(),
                 container: t.container.map(ContainerId::get),
@@ -791,6 +791,26 @@ mod tests {
         s.sanitize();
         assert_eq!(s.tabs.len(), MAX_TABS);
         assert_eq!(s.active, MAX_TABS - 1);
+    }
+
+    #[test]
+    fn capture_keeps_a_title_only_of_its_own_address() {
+        let mut tabs = Tabs::new();
+        let id = tabs.add("https://a/", Placement::End);
+        tabs.get_mut(id).unwrap().title = "A page".to_owned();
+        let saved = |tabs: &Tabs| Session::capture(tabs).tabs[0].title.clone();
+        // A restored tab nobody has shown.
+        assert_eq!(saved(&tabs), "A page");
+        tabs.get_mut(id).unwrap().page_url = "https://a/".to_owned();
+        assert_eq!(saved(&tabs), "A page");
+        // The next page is in, its title is not.
+        tabs.get_mut(id).unwrap().title_stale = true;
+        assert_eq!(saved(&tabs), "");
+        // A typed address is the tab's before its page is in.
+        let t = tabs.get_mut(id).unwrap();
+        t.title_stale = false;
+        t.url = "https://b/".to_owned();
+        assert_eq!(saved(&tabs), "");
     }
 
     #[test]
