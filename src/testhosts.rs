@@ -37,8 +37,16 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
 /// Names served by this process over both `http` and `https`.
-const SERVED: &[&str] =
-    &["example.com", "example.org", "example.net", "duckduckgo.com", "www.google.com", "www.bing.com", "httpbin.org"];
+const SERVED: &[&str] = &[
+    "example.com",
+    "example.org",
+    "example.net",
+    "duckduckgo.com",
+    "www.google.com",
+    "www.bing.com",
+    "httpbin.org",
+    "example.com.",
+];
 
 /// Names that answer over `http` only: their `https` has a certificate the
 /// browser rejects.

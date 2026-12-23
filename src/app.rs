@@ -122,7 +122,7 @@ enum Route {
 fn route(event: &UserEvent) -> Route {
     let origin = |o: &Origin| match o {
         Origin::Win(w) => Route::Win(*w),
-        Origin::Tab(t) => Route::Tab(*t),
+        Origin::Tab(t) | Origin::Reader(t) => Route::Tab(*t),
     };
     match event {
         UserEvent::Ui(win, _)
@@ -1418,6 +1418,8 @@ impl App {
                 page_tools::on_page_failed(self, id);
                 crate::policy::on_page_failed(self, id, failure);
             }
+            // The page under the reader view is not what failed.
+            (_, Origin::Reader(id)) => crate::reader::on_failed(self, id),
         }
     }
 

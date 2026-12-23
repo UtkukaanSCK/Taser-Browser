@@ -216,8 +216,27 @@ fn build(app: &mut App, id: TabId) -> wry::Result<WebView> {
     }
     crate::settings::give_appearance(&view);
     #[cfg(windows)]
-    native::attach_accelerators(&view, crate::win::Origin::Tab(id), &proxy)?;
+    {
+        native::attach_accelerators(&view, crate::win::Origin::Tab(id), &proxy)?;
+        native::attach_process_failed(&view, crate::win::Origin::Reader(id), &proxy)?;
+    }
     Ok(view)
+}
+
+/// The reader view's renderer died or hung. It covers the page and can draw
+/// nothing more, so it closes and the page is shown again.
+pub fn on_failed(app: &mut App, id: TabId) {
+    // Not one that is being made meanwhile, which is another view.
+    if view(app, id).is_some() {
+        log!("tab {id}: the reader view failed and is closed");
+        // Nobody asked for this: in a window that is not in front, placing the
+        // keyboard could bring that window over the one in use.
+        let pending = app.win().focus_pending;
+        close(app, id);
+        if !app.in_front() {
+            app.win_mut().focus_pending = pending;
+        }
+    }
 }
 
 fn on_command(app: &mut App, id: TabId, cmd: ReaderCmd) {

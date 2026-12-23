@@ -501,7 +501,8 @@ it.
 - **Leaving:** the same key, Esc, the mouse's back button, "Back to the page",
   the menu row, or Back (the page does not go back). Forward, Reload, an address
   typed in the address bar, and the page moving to another address by itself
-  (`pushState` too) leave it and do what they say.
+  (`pushState` too) leave it and do what they say. A reader view whose process
+  dies or stops responding closes too, and the page is shown again.
 - **Links** open in the tab (leaving the reader); Ctrl+click, Shift+click or a
   middle click opens them in a new tab behind it. Only `http` and `https` links
   are links.
@@ -593,7 +594,13 @@ anything open over the page, as `Taser
 time on this computer; nothing of the page is in the name). A second one in the
 same second is `... (2).png`: a file that is there is never written over. The
 line under the strip then says the name and the folder, or that it could not be
-saved. Quitting waits up to 2 s for a file still being written; a screenshot
+saved. While it is written the file is called `... .png.part`; it gets the
+`.png` name once it is whole on disk, so a crash or a power cut leaves no half
+picture under that name. A whole picture that cannot be given its name (another
+program holds the file) stays as the `.part` file: renaming it by hand keeps
+it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+Quitting waits up to 2 s for a file still being written (on a drive that does
+not answer, neither the picture nor a `.part` file may be left); a screenshot
 quit before the page was captured is not saved at all. It is not in the
 downloads list and not in the history, in a private window too; the file stays
 when the private window closes. It is saved straight to that folder also with
@@ -796,11 +803,12 @@ stay until they are reset. It covers that one address: you may stay signed in
 where the site keeps its sign-in on another address
 (`accounts.example.com`), and cookies set for the whole domain may remain.
 Sites that only keep cookies or other data are not listed: WebView2 has no
-list of them, and "Clear browsing data" deletes everything. A host written
-with a trailing dot (`https://example.com.`) is listed with the one without
-it, and resetting covers both. Deleting clears the dotted one only if it has
-a saved permission of its own. A list that cannot be read whole is reported
-as unreadable, not shown short.
+list of them, and "Clear browsing data" deletes everything. An address with a
+trailing dot (`https://example.com.`) shares its permissions with the one
+without it and is listed as that one, but keeps cookies and storage of its
+own: deleting here leaves those, and the site information panel on such a
+page deletes them. A list that cannot be read whole is reported as
+unreadable, not shown short.
 At most the first 200 sites by address are shown, with a line
 saying so when there are more. The rows are read from the profile each time
 the section is opened or the page is shown again; a site's address is drawn
