@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1248;
+const EXPECTED_CHECKS: u32 = 1264;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 701;
+const FINAL_STEP: u32 = 717;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -100,7 +100,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
-    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 35 },
+    Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
+    Suite { name: "recently-closed", first: 701, last: 717, needs_overlay: true, checks: 18 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1035,7 +1036,23 @@ const DELAYS: &[u64] = &[
     300, // 698 check a new tab opened; right click the chip (gate: the chip is collapsed)
     300, // 699 "Ungroup" (gate: the name has the keyboard)
     300, // 700 check the tabs stayed; two tabs for the finale (gate: the chip is gone)
-    300, // 701 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 701 four tabs on pages of their own (gate: no load under way)
+    300, // 702 group two, close two; Ctrl+H (gate: the four loaded and titled)
+    300, // 703 check the block, its rows and the keys; search (gate: two rows drawn)
+    300, // 704 check the search hides the block; empty it (gate: the block is hidden)
+    300, // 705 another tab is closed meanwhile; click the older row (gate: two rows drawn)
+    300, // 706 check that tab is back; Ctrl+H again (gate: loaded, the panel closed, the page focused)
+    300, // 707 check one row; close another tab, redraw (gate: one row drawn)
+    300, // 708 the next open is refused; click the older row (gate: two rows drawn)
+    300, // 709 check the entry kept its place; reopen the newer elsewhere, click its row (gate: refused)
+    300, // 710 check nothing opened; Ctrl+Shift+N (gate: one row drawn)
+    300, // 711 Ctrl+H in the private window (gate: its strip and tab are there)
+    300, // 712 check it has no block and reopens nothing (gate: its list is drawn)
+    300, // 713 close the private window (gate: its script answered)
+    300, // 714 Ctrl+H in the first window (gate: one window)
+    300, // 715 "Delete all history" (gate: one row drawn)
+    300, // 716 check the block is gone; two tabs for the finale (gate: no history, no rows)
+    300, // 717 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3721,6 +3738,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| reader_gate(n))
                 .or_else(|| signin_sites_gate(n))
                 .or_else(|| tab_groups_gate(n))
+                .or_else(|| recently_closed_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11780,6 +11798,7 @@ fn run(app: &mut App, n: u32) {
         632..=653 => reader_step(app, n),
         654..=669 => signin_sites_step(app, n),
         670..=700 => tab_groups_step(app, n),
+        701..=716 => recently_closed_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -12168,7 +12187,7 @@ fn key_js(key: &str) -> String {
 /// confirm row is described by.
 const HISTORY_KEYS_JS: &str = "(() => { const g = (id) => document.getElementById(id), s = g('h-search'); \
   const key = (el, k, more) => { const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...more }); el.dispatchEvent(e); return e; }; \
-  const rows = () => [...document.querySelectorAll('#h-list button[data-open]')]; const at = () => rows().indexOf(document.activeElement); \
+  const rows = () => [...document.querySelectorAll('#h-scroll button[data-open]')]; const at = () => rows().indexOf(document.activeElement); \
   const o = []; s.focus(); \
   key(s, 'ArrowDown'); o.push(`down1=${at()}`); key(document.activeElement, 'ArrowDown'); o.push(`down2=${at()}`); \
   key(document.activeElement, 'ArrowUp'); o.push(`up1=${at()}`); key(document.activeElement, 'ArrowUp'); o.push(`up2=${document.activeElement.id}`); \
@@ -19156,6 +19175,325 @@ fn restore_saved_groups(app: &mut App) {
     );
 }
 
+// -------------------------------------------------------- recently closed
+
+const RC_KEEP: &str = "https://example.com/?r=keep";
+const RC_OLD: &str = "https://example.org/?r=old";
+const RC_STAY: &str = "https://example.net/?r=stay";
+const RC_NEW: &str = "https://httpbin.org/?r=new";
+/// Pages a step puts on the closed-tabs stack as another window's Ctrl+W
+/// would, without opening them.
+const RC_OTHER: &str = "https://example.com/?r=other";
+const RC_LAST: &str = "https://example.com/?r=last";
+
+/// The history list's two blocks: whether the list is up (`section`), the
+/// "Recently closed" block (`shown`, its heading `head`, what names its list
+/// `by`), its rows (`urls` from their tooltips, their accessible `names`, the
+/// `text` they show) and the visits (`visits`: their heading is shown;
+/// `visited`: their rows).
+const RC_JS: &str = "(() => { const g = (id) => document.getElementById(id); \
+    const rows = [...document.querySelectorAll('#h-closed-list button[data-open]')]; \
+    return `section=${!g('history').hidden};shown=${!g('h-closed').hidden};head=${g('h-closed-title').textContent};\
+by=${g('h-closed-list').getAttribute('aria-labelledby')};rows=${rows.length};urls=${rows.map((b) => b.title).join('|')};\
+names=${rows.map((b) => b.getAttribute('aria-label')).join('|')};\
+text=${rows.map((b) => [...b.lastElementChild.children].map((e) => e.textContent).join(' ')).join('|')};\
+visits=${!g('h-visits-title').hidden};visited=${g('h-list').children.length}`; })()";
+
+/// The keys over both blocks, with two closed rows: the index of the row with
+/// the focus (all rows, top to bottom) after ↓ from the search box (`down`),
+/// two more ↓ (`cross`, in the list `in`), ↑ (`up`), End (`end`: the last row)
+/// and Home; `top` has the focus after ↑ from the first row, and `sent` is
+/// what Enter in the search box then reports (`postMessage` stood in for, so
+/// nothing is opened).
+const RC_KEYS_JS: &str = "(() => { const s = document.getElementById('h-search'); \
+    const key = (k) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); \
+    const all = [...document.querySelectorAll('#h-scroll button[data-open]')], at = () => all.indexOf(document.activeElement); \
+    const o = []; s.focus(); key('ArrowDown'); o.push(`down=${at()}`); key('ArrowDown'); key('ArrowDown'); \
+    o.push(`cross=${at()}`, `in=${document.activeElement.closest('ul')?.id}`); key('ArrowUp'); o.push(`up=${at()}`); \
+    key('End'); o.push(`end=${at() === all.length - 1}`); key('Home'); o.push(`home=${at()}`); \
+    key('ArrowUp'); o.push(`top=${document.activeElement.id}`); \
+    const wv = window.chrome.webview, real = wv.postMessage, sent = []; \
+    try { wv.postMessage = (m) => sent.push(m); } catch (e) {} \
+    if (wv.postMessage === real) { o.push('sent=not-replaced'); } else { key('Enter'); o.push(`sent=${sent.join('~')}`); wv.postMessage = real; } \
+    return o.join(';'); })()";
+
+/// Types `text` in the history list's search box.
+fn rc_search(app: &App, text: &str) {
+    overlay_js(
+        app,
+        &format!(
+            "(() => {{ const s = document.getElementById('h-search'); s.value = '{text}'; \
+             s.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()"
+        ),
+    );
+}
+
+/// The closed-tabs stack's addresses, newest first.
+fn rc_stack(app: &App) -> Vec<&str> {
+    app.closed.newest_first().map(|(_, tab)| tab.url.as_str()).collect()
+}
+
+fn rc_history_up(app: &App) -> bool {
+    overlay_of(app, WinId::FIRST, Mode::History) && answered()
+}
+
+/// The gates of the recently-closed suite.
+fn recently_closed_gate(n: u32) -> Option<Gate> {
+    fn drawn(ok: fn(&str) -> bool) -> Gate {
+        Gate::app(rc_history_up).and(in_overlay(|| RC_JS.to_string(), ok))
+    }
+    Some(match n {
+        701 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        702 => Gate::app(|app| {
+            let pages = [
+                (RC_KEEP, "Example Domain"),
+                (RC_OLD, "Example Domain"),
+                (RC_STAY, "Example Domain"),
+                (RC_NEW, "httpbin.org"),
+            ];
+            answered()
+                && pages.iter().all(|&(url, title)| tab_at(app, url).is_some_and(|id| tab_titled(app, id, url, title)))
+        }),
+        703 | 705 | 708 => drawn(|r| field(r, "section") == "true" && field(r, "rows") == "2"),
+        704 => drawn(|r| field(r, "shown") == "false"),
+        706 => Gate::app(|app| loaded(app, RC_OLD) && overlay_closed(app) && answered())
+            .and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
+        707 | 710 | 715 => drawn(|r| field(r, "section") == "true" && field(r, "rows") == "1"),
+        709 => Gate::app(|app| !app.closed.refuse_next && rc_history_up(app)),
+        711 => Gate::app(|app| answered() && app.wins.len() == 2 && private_ready(app)),
+        712 => Gate::app(|app| answered() && private_window(app).is_some_and(|p| overlay_of(app, p, Mode::History)))
+            .and(Script { view: private_overlay_view, js: || PRIVATE_HISTORY_JS.to_string(), ok: |r| r == "true" }),
+        713 => Gate::app(|_| answered()),
+        714 => Gate::app(|app| answered() && app.wins.len() == 1),
+        716 => Gate::app(|app| app.history.pages() == 0 && rc_history_up(app))
+            .and(in_overlay(|| RC_JS.to_string(), |r| field(r, "visited") == "0" && field(r, "rows") == "0")),
+        _ => return None,
+    })
+}
+
+fn recently_closed_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        701 => {
+            app.foreground = Some(true);
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.closed.clear();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(RC_KEEP.into())));
+            for url in [RC_OLD, RC_STAY, RC_NEW] {
+                if let Err(e) = app.open_tab(url, crate::tabs::Placement::End, true) {
+                    log(&format!("INFO recently closed: {url} did not open: {e}"));
+                }
+            }
+        }
+        702 => {
+            let (Some(old), Some(stay), Some(new)) = (tab_at(app, RC_OLD), tab_at(app, RC_STAY), tab_at(app, RC_NEW))
+            else {
+                return;
+            };
+            send_ui(app, &format!("group-new:{old}"));
+            let Some(group) = first_group(app).map(|g| g.id.0) else { return };
+            send_ui(app, &format!("group-add:{stay}:{group}"));
+            app.close_tab(old, true);
+            app.close_tab(new, true);
+            press(app, u32::from(b'H'), CTRL);
+        }
+        703 => {
+            overlay_eval(app, "recently-closed-rows", RC_JS, |r| {
+                check(
+                    "recently-closed-block-is-headed-and-above-the-visits",
+                    field(&r, "shown") == "true"
+                        && field(&r, "head") == crate::i18n::t("history.closed")
+                        && field(&r, "by") == "h-closed-title"
+                        && field(&r, "visits") == "true",
+                    &r,
+                );
+                check(
+                    "recently-closed-rows-are-newest-first",
+                    field(&r, "rows") == "2" && field(&r, "urls") == format!("{RC_NEW}|{RC_OLD}"),
+                    &r,
+                );
+                let reopen = |name| crate::i18n::tf("history.reopen", &[("name", name)]);
+                check(
+                    "recently-closed-rows-are-named-reopen",
+                    field(&r, "names") == format!("{}|{}", reopen("httpbin.org"), reopen("Example Domain")),
+                    &r,
+                );
+                check(
+                    "recently-closed-rows-show-title-and-address",
+                    field(&r, "text") == format!("httpbin.org {RC_NEW}|Example Domain {RC_OLD}"),
+                    &r,
+                );
+            });
+            overlay_eval(app, "recently-closed-keys", RC_KEYS_JS, |r| {
+                check(
+                    "recently-closed-arrows-run-through-both-blocks",
+                    field(&r, "down") == "0"
+                        && field(&r, "cross") == "2"
+                        && field(&r, "in") == "h-list"
+                        && field(&r, "up") == "1"
+                        && field(&r, "end") == "true"
+                        && field(&r, "home") == "0"
+                        && field(&r, "top") == "h-search",
+                    &r,
+                );
+                let sent = field(&r, "sent");
+                check(
+                    "recently-closed-enter-in-search-still-opens-a-visit",
+                    sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0") && !rest.contains('~')),
+                    &r,
+                );
+            });
+            rc_search(app, "httpbin");
+        }
+        704 => {
+            overlay_eval(app, "recently-closed-a-search-hides-the-block", RC_JS, |r| {
+                check(
+                    "recently-closed-a-search-hides-the-block",
+                    field(&r, "shown") == "false"
+                        && field(&r, "rows") == "0"
+                        && field(&r, "visits") == "false"
+                        && field(&r, "visited") != "0",
+                    &r,
+                );
+            });
+            rc_search(app, "");
+        }
+        705 => {
+            // Another window closes a tab while the list is up: the row's
+            // place in the stack is no longer its place in the list.
+            app.closed.push(RC_OTHER, 0);
+            overlay_click(app, "#h-closed-list li:nth-child(2) button");
+        }
+        706 => {
+            check(
+                "recently-closed-click-reopens-the-tab-the-row-showed",
+                active_url(app) == RC_OLD && tab_at(app, RC_NEW).is_none() && tab_at(app, RC_OTHER).is_none(),
+                app.win().tabs.to_json(),
+            );
+            let group = |url| tab_at(app, url).and_then(|id| app.win().tabs.get(id)).and_then(|t| t.group());
+            check(
+                "recently-closed-reopens-at-its-place-in-its-group",
+                strip_urls(app) == [RC_KEEP, RC_OLD, RC_STAY]
+                    && group(RC_STAY).is_some()
+                    && group(RC_OLD) == group(RC_STAY),
+                app.win().tabs.to_json(),
+            );
+            let closed = overlay_closed(app);
+            page_eval(app, "recently-closed-click-leaves-the-page", "String(document.hasFocus())", move |r| {
+                check(
+                    "recently-closed-click-closes-the-list-and-focuses-the-page",
+                    closed && r == "true",
+                    format!("closed={closed} focus={r}"),
+                );
+            });
+            // The other window's entry goes: the list is down to the one row
+            // that was not picked.
+            app.closed.pop();
+            press(app, u32::from(b'H'), CTRL);
+        }
+        707 => {
+            let stack = format!("{:?}", rc_stack(app));
+            let only_new = rc_stack(app) == [RC_NEW];
+            overlay_eval(app, "recently-closed-reopened-tab-leaves-the-list", RC_JS, move |r| {
+                check(
+                    "recently-closed-reopened-tab-leaves-the-list",
+                    only_new && field(&r, "urls") == RC_NEW,
+                    format!("{stack}; {r}"),
+                );
+            });
+            app.closed.push(RC_LAST, 0);
+            crate::overlay::refresh(app);
+        }
+        708 => {
+            app.closed.refuse_next = true;
+            overlay_click(app, "#h-closed-list li:nth-child(2) button");
+        }
+        709 => {
+            check(
+                "recently-closed-a-failed-open-keeps-the-entry-in-place",
+                rc_stack(app) == [RC_LAST, RC_NEW]
+                    && strip_urls(app) == [RC_KEEP, RC_OLD, RC_STAY]
+                    && app.win().overlay.mode == Mode::History,
+                format!("{:?}; {}", rc_stack(app), app.win().tabs.to_json()),
+            );
+            // Another window takes the newest back; the list still shows it.
+            app.closed.pop();
+            overlay_click(app, "#h-closed-list li:first-child button");
+        }
+        710 => {
+            let kept = rc_stack(app) == [RC_NEW] && strip_urls(app) == [RC_KEEP, RC_OLD, RC_STAY];
+            let seen = format!("{:?}; {}", rc_stack(app), app.win().tabs.to_json());
+            overlay_eval(app, "recently-closed-a-row-whose-tab-left-opens-nothing", RC_JS, move |r| {
+                check(
+                    "recently-closed-a-row-whose-tab-left-opens-nothing",
+                    kept && field(&r, "urls") == RC_NEW,
+                    format!("{seen}; {r}"),
+                );
+            });
+            crate::overlay::close(app);
+            press(app, vk::N, CTRL_SHIFT);
+        }
+        711 => {
+            let Some(p) = private_window(app) else { return };
+            app.wins.select(p);
+            press(app, u32::from(b'H'), CTRL);
+            app.wins.select(WinId::FIRST);
+        }
+        712 => {
+            let Some(p) = private_window(app) else { return };
+            eval(private_overlay_view(app), "recently-closed-a-private-window-shows-no-block", RC_JS, |r| {
+                check(
+                    "recently-closed-a-private-window-shows-no-block",
+                    field(&r, "shown") == "false" && field(&r, "rows") == "0" && field(&r, "visits") == "false",
+                    &r,
+                );
+            });
+            app.wins.select(p);
+            // Its first list (serial 1) and its first row, as a page that lied
+            // would ask.
+            send_ui(app, "ov-reopen:1:0");
+            check(
+                "recently-closed-a-private-window-reopens-nothing",
+                rc_stack(app) == [RC_NEW] && tab_count(app, p) == 1 && tab_count(app, WinId::FIRST) == 3,
+                format!("{:?}; {} and {} tabs", rc_stack(app), tab_count(app, p), tab_count(app, WinId::FIRST)),
+            );
+            app.wins.select(WinId::FIRST);
+        }
+        // A step of its own: the script above runs in the view this ends.
+        713 => {
+            let Some(p) = private_window(app) else { return };
+            app.wins.select(p);
+            press(app, u32::from(b'W'), CTRL);
+            app.wins.select(WinId::FIRST);
+        }
+        714 => {
+            press(app, u32::from(b'H'), CTRL);
+        }
+        715 => overlay_js(
+            app,
+            "document.getElementById('h-delete-all').click(); document.getElementById('h-yes').click();",
+        ),
+        716 => {
+            let empty = rc_stack(app).is_empty();
+            overlay_eval(app, "recently-closed-delete-all-history-empties-it", RC_JS, move |r| {
+                check(
+                    "recently-closed-delete-all-history-empties-it",
+                    empty && field(&r, "shown") == "false" && field(&r, "rows") == "0",
+                    format!("stack empty={empty}; {r}"),
+                );
+            });
+            crate::overlay::close(app);
+            // Two tabs, as the finale needs.
+            if let Some(id) = tab_at(app, RC_OLD) {
+                app.close_tab(id, false);
+            }
+            app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -19217,7 +19555,8 @@ mod tests {
                 "close-zoom-save",
                 "pip-screenshot",
                 "reader-view",
-                "tab-groups"
+                "tab-groups",
+                "recently-closed"
             ]
         );
     }
@@ -19286,8 +19625,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("tab-groups,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(670..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("recently-closed,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(701..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

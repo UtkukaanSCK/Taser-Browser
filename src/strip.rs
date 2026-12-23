@@ -138,19 +138,45 @@ impl TabKey {
     }
 }
 
-/// A closed tab: what Ctrl+Shift+T needs to bring it back.
+/// A closed tab: what Ctrl+Shift+T and the history list need to bring it back.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ClosedTab {
     pub url: String,
+    /// The page's title, for its row in the history list. In memory only, and
+    /// cut as history titles are (`ClosedTabs::keep`).
+    pub title: String,
     /// Its strip position.
     pub at: usize,
     /// Its tab group, rejoined if that is still there.
     pub group: Option<GroupId>,
 }
 
-/// Recently closed tabs, newest last.
+/// Names one entry of the closed-tabs stack for as long as it is there, so a
+/// list drawn from the stack picks the tab it showed, whatever was closed or
+/// reopened since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClosedKey(u64);
+
+/// An entry taken off the stack (`ClosedTabs::take`), with what `put_back`
+/// needs to return it to its place.
+#[derive(Debug)]
+pub struct Taken {
+    key: ClosedKey,
+    index: usize,
+    tab: ClosedTab,
+}
+
+/// Recently closed tabs.
 #[derive(Debug, Default)]
-pub struct ClosedTabs(VecDeque<ClosedTab>);
+pub struct ClosedTabs {
+    /// Newest last.
+    tabs: VecDeque<(ClosedKey, ClosedTab)>,
+    /// The last key given out.
+    last_key: u64,
+    /// The next reopen is refused, as when WebView2 cannot make the webview.
+    #[cfg(feature = "selftest")]
+    pub refuse_next: bool,
+}
 
 impl ClosedTabs {
     /// Remembers a closed tab. Only http(s) pages and the settings page: a
@@ -158,55 +184,79 @@ impl ClosedTabs {
     /// a content tab. Never the UI's own origin, and never a URL over
     /// `MAX_URL_LEN` (refused, not cut: a cut URL would reopen some other
     /// address).
-    pub fn keep(&mut self, tab: ClosedTab) {
+    pub fn keep(&mut self, mut tab: ClosedTab) {
         let url = tab.url.as_str();
         if url != crate::url::SETTINGS_URL && (!is_tab_url(url) || crate::ui::is_ui_url(url)) {
             return;
         }
-        if self.0.len() == MAX_CLOSED {
-            self.0.pop_front();
+        tab.title = crate::history::clean_title(&tab.title);
+        if self.tabs.len() == MAX_CLOSED {
+            self.tabs.pop_front();
         }
-        self.0.push_back(tab);
+        self.last_key += 1;
+        self.tabs.push_back((ClosedKey(self.last_key), tab));
     }
 
     /// `keep` for a tab of no group.
     #[cfg(any(test, feature = "selftest"))]
     pub fn push(&mut self, url: &str, at: usize) {
-        self.keep(ClosedTab { url: url.to_string(), at, group: None });
+        self.keep(ClosedTab { url: url.to_string(), title: String::new(), at, group: None });
     }
 
     /// Remembers tab `id` of `tabs`, which is about to close.
     pub fn remember(&mut self, tabs: &Tabs, id: TabId) {
         if let (Some(t), Some(i)) = (tabs.get(id), tabs.index_of(id)) {
-            self.keep(ClosedTab { url: t.address().to_string(), at: i, group: t.group() });
+            self.keep(ClosedTab { url: t.address().to_string(), title: t.title.clone(), at: i, group: t.group() });
         }
     }
 
+    /// The entries, newest first.
+    pub fn newest_first(&self) -> impl Iterator<Item = (ClosedKey, &ClosedTab)> {
+        self.tabs.iter().rev().map(|(key, tab)| (*key, tab))
+    }
+
+    /// Takes the entry `key` names off the stack; None once it has left it.
+    pub fn take(&mut self, key: ClosedKey) -> Option<Taken> {
+        let index = self.tabs.iter().position(|(k, _)| *k == key)?;
+        let (key, tab) = self.tabs.remove(index)?;
+        Some(Taken { key, index, tab })
+    }
+
+    /// Returns an entry that did not open to the place it was taken from.
+    pub fn put_back(&mut self, taken: Taken) {
+        let Taken { key, index, tab } = taken;
+        self.tabs.insert(index.min(self.tabs.len()), (key, tab));
+        if self.tabs.len() > MAX_CLOSED {
+            self.tabs.pop_front();
+        }
+    }
+
+    #[cfg(any(test, feature = "selftest"))]
     pub fn pop(&mut self) -> Option<ClosedTab> {
-        self.0.pop_back()
+        self.tabs.pop_back().map(|(_, tab)| tab)
     }
 
     /// Forgets every closed tab (history deleted or browsing data cleared).
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.tabs.clear();
     }
 
     /// Forgets the closed tabs at `url` (compared as history stores it:
     /// without `#fragment` or credentials), as that address left history.
     pub fn forget(&mut self, url: &str) {
         let url = crate::history::normalize(url);
-        self.0.retain(|t| crate::history::normalize(&t.url) != url);
+        self.tabs.retain(|(_, t)| crate::history::normalize(&t.url) != url);
     }
 
     #[cfg(any(test, feature = "selftest"))]
     pub fn len(&self) -> usize {
-        self.0.len()
+        self.tabs.len()
     }
 
     /// The address Ctrl+Shift+T would reopen next.
     #[cfg(feature = "selftest")]
     pub fn newest(&self) -> Option<&str> {
-        self.0.back().map(|t| t.url.as_str())
+        self.tabs.back().map(|(_, t)| t.url.as_str())
     }
 }
 
@@ -368,39 +418,59 @@ pub fn on_key(app: &mut App, key: TabKey) {
         // nor draws from it (it would open a normal page in private, or show a
         // private window what the others closed).
         Some(KeyAction::Reopen) if app.win().private => {}
-        Some(KeyAction::Reopen) => reopen(app),
+        Some(KeyAction::Reopen) => {
+            let newest = app.closed.newest_first().next().map(|(key, _)| key);
+            if let Some(key) = newest {
+                reopen(app, key);
+            }
+        }
         None => {}
     }
 }
 
-/// Ctrl+Shift+T: the tab closed last comes back where it was, and into its
-/// group if that is still there.
-fn reopen(app: &mut App) {
-    let Some(closed) = app.closed.pop() else { return };
-    let ClosedTab { at, group, .. } = closed;
+/// Brings closed tab `key` back: where it was, and into its group if that is
+/// still there. Ctrl+Shift+T and the history list's "Recently closed" rows
+/// both come here; neither calls it in a private window. False when the entry
+/// has left the stack, or the tab could not be opened (the entry then keeps
+/// its place, for the next try).
+pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
+    let Some(taken) = app.closed.take(key) else { return false };
+    let (at, group) = (taken.tab.at, taken.tab.group);
+    // (The self-test cannot make WebView2 refuse a webview, so it says here
+    // that the next one is refused.)
+    #[cfg(feature = "selftest")]
+    let refused = std::mem::take(&mut app.closed.refuse_next);
+    #[cfg(not(feature = "selftest"))]
+    let refused = false;
     // The settings tab comes back where it was, unless the window has one by
     // now (a window has only one, and it stays where it is).
-    let id = if closed.url == crate::url::SETTINGS_URL {
+    let id = if taken.tab.url == crate::url::SETTINGS_URL {
         let had = app.win().tabs.settings_tab().is_some();
-        crate::settings::open_at(app, None, Placement::At(at));
-        app.win().tabs.settings_tab().filter(|_| !had)
-    } else {
-        match app.open_tab(&closed.url, Placement::At(at), true) {
-            Ok(id) => {
-                if let Some(v) = app.view(id) {
-                    let _ = v.focus();
-                }
-                Some(id)
-            }
-            // Keep it for the next try rather than losing it.
-            Err(_) => return app.closed.keep(closed),
+        if !refused {
+            crate::settings::open_at(app, None, Placement::At(at));
         }
+        let Some(tab) = app.win().tabs.settings_tab() else {
+            app.closed.put_back(taken);
+            return false;
+        };
+        (!had).then_some(tab)
+    } else {
+        let opened = if refused { None } else { app.open_tab(&taken.tab.url, Placement::At(at), true).ok() };
+        let Some(id) = opened else {
+            app.closed.put_back(taken);
+            return false;
+        };
+        if let Some(v) = app.view(id) {
+            let _ = v.focus();
+        }
+        Some(id)
     };
     if let (Some(id), Some(group)) = (id, group)
         && app.win_mut().tabs.rejoin_group(id, group, at)
     {
         app.mark_dirty();
     }
+    true
 }
 
 #[cfg(test)]
@@ -639,5 +709,88 @@ mod tests {
         c.forget("https://a.test/page");
         assert_eq!(c.len(), 1, "every tab at that address, fragment or not");
         assert_eq!(popped(&mut c), Some(("https://b.test/".to_string(), 1)));
+    }
+
+    /// The addresses of the stack, newest first.
+    fn urls(c: &ClosedTabs) -> Vec<&str> {
+        c.newest_first().map(|(_, t)| t.url.as_str()).collect()
+    }
+
+    fn key_of(c: &ClosedTabs, url: &str) -> ClosedKey {
+        c.newest_first().find(|(_, t)| t.url == url).map(|(k, _)| k).expect("the test pushed it")
+    }
+
+    fn three() -> ClosedTabs {
+        let mut c = ClosedTabs::default();
+        c.push("https://a.test/", 0);
+        c.push("https://b.test/", 1);
+        c.push("https://c.test/", 2);
+        c
+    }
+
+    #[test]
+    fn closed_stack_lists_newest_first_and_gives_the_entry_asked_for() {
+        let mut c = three();
+        assert_eq!(urls(&c), ["https://c.test/", "https://b.test/", "https://a.test/"]);
+        let b = key_of(&c, "https://b.test/");
+        let taken = c.take(b).expect("still there");
+        assert_eq!((taken.tab.url.as_str(), taken.tab.at), ("https://b.test/", 1));
+        assert_eq!(urls(&c), ["https://c.test/", "https://a.test/"]);
+        assert!(c.take(b).is_none(), "gone");
+    }
+
+    #[test]
+    fn a_closed_tab_is_named_by_its_key_not_by_its_place() {
+        let mut c = three();
+        let a = key_of(&c, "https://a.test/");
+        // Another window closes a tab, and Ctrl+Shift+T takes one back.
+        c.push("https://d.test/", 3);
+        c.pop();
+        c.pop();
+        c.push("https://e.test/", 2);
+        assert_eq!(c.take(a).map(|t| t.tab.url), Some("https://a.test/".to_string()));
+        // The same address closed again is another entry.
+        c.push("https://a.test/", 0);
+        assert!(c.take(a).is_none());
+    }
+
+    #[test]
+    fn a_closed_tab_that_did_not_open_goes_back_to_its_place() {
+        let mut c = three();
+        let b = key_of(&c, "https://b.test/");
+        let taken = c.take(b).expect("still there");
+        c.put_back(taken);
+        assert_eq!(urls(&c), ["https://c.test/", "https://b.test/", "https://a.test/"]);
+        assert_eq!(key_of(&c, "https://b.test/"), b, "the row on screen still names it");
+    }
+
+    #[test]
+    fn closed_stack_stays_capped_when_an_entry_goes_back() {
+        let mut c = ClosedTabs::default();
+        for i in 0..MAX_CLOSED {
+            c.push(&format!("https://e.test/{i}"), i);
+        }
+        let oldest = key_of(&c, "https://e.test/0");
+        let taken = c.take(oldest).expect("still there");
+        c.push("https://e.test/new", 0);
+        c.put_back(taken);
+        assert_eq!(c.len(), MAX_CLOSED);
+        assert!(c.take(oldest).is_none(), "it is the oldest, so it is the one over the cap");
+    }
+
+    #[test]
+    fn a_closed_tab_keeps_its_title_cut_as_history_titles_are() {
+        let mut c = ClosedTabs::default();
+        let title = format!("A\u{7}\n{}", "ş".repeat(600));
+        c.keep(ClosedTab { url: "https://a.test/".into(), title, at: 0, group: None });
+        let kept = c.pop().expect("kept").title;
+        assert_eq!(kept.chars().count(), crate::history::MAX_TITLE);
+        assert!(kept.starts_with("Aş"), "{kept}");
+
+        let mut tabs = Tabs::new();
+        let id = tabs.add("https://b.test/", Placement::End);
+        tabs.get_mut(id).expect("just added").title = "The page's title".into();
+        c.remember(&tabs, id);
+        assert_eq!(c.pop().expect("remembered").title, "The page's title");
     }
 }

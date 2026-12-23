@@ -430,6 +430,21 @@ rows (↑ from the first goes back to the search box); Enter in the search box
 opens the first row. After a row is deleted the focus goes to the row that took
 its place.
 
+**Recently closed.** While the search box is empty, a normal window's list
+starts with up to 8 of the tabs closed last, newest first, under the heading
+"Recently closed"; the visits follow under "History". A row has the site's icon
+when it is known, the page's title (its address when it has none) and the
+address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its
+place, its group when that is still there, the settings tab's one-per-window
+rule), takes it off the list and closes the panel. It is that tab the row
+brings back even when other tabs were closed or reopened since the list was
+drawn; when it is not on the closed list any more, nothing opens and the list
+is drawn again. A tab that does not open keeps its place in the list. ↑/↓,
+Home and End go through both blocks as one list; Enter in the empty search box
+still opens the first visit. A private window never shows the block. The
+titles are kept in memory only, cut as history titles are, and go with the
+closed tabs when history is deleted or cleared.
+
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
 (all three when the switch is turned on): "History and open tabs" (history and the new tab page's site icons,
