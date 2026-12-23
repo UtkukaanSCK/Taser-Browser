@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1366;
+const EXPECTED_CHECKS: u32 = 1369;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 836;
+const FINAL_STEP: u32 = 839;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "robust-files", first: 832, last: 836, needs_overlay: false, checks: 5 },
+    Suite { name: "robust-files", first: 832, last: 839, needs_overlay: false, checks: 8 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1177,7 +1177,10 @@ const DELAYS: &[u64] = &[
     300, // 833 check the line names the .part file (gate: the message)
     300, // 834 a second start while this one quits slowly: it must still be waiting
     300, // 835 check it handed over once this one answers again (gate: it exited)
-    900, // 836 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 836 choose a download folder: nothing changes before the disk has answered
+    300, // 837 check it is used; choose one that is not there (gate: answered)
+    300, // 838 check it is refused; back to Windows' folder (gate: answered)
+    900, // 839 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11927,7 +11930,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=835 => robust_files_step(app, n),
+        832..=838 => robust_files_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22081,6 +22084,7 @@ fn robust_files_gate(n: u32) -> Option<Gate> {
         833 => Gate::app(|app| app.win().fullscreen.notice_up())
             .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
         835 => Gate::app(|_| second_start_ended()),
+        837 | 838 => Gate::app(|app| !app.settings.asking_for_folder()),
         _ => return None,
     })
 }
@@ -22118,8 +22122,46 @@ fn robust_files_step(app: &mut App, n: u32) {
                 format!("{outcome:?}, stderr {err:?}"),
             );
         }
+        836 => {
+            let folder = dir().join("dl-late");
+            if let Err(e) = std::fs::create_dir_all(&folder) {
+                log(&format!("INFO step 836: no folder to choose: {e}"));
+            }
+            choose_folder(app, &folder);
+            // The answer is an event, so it cannot have been handled yet.
+            check(
+                "chosen-folder-is-looked-for-off-the-ui-thread",
+                app.settings.asking_for_folder() && app.settings.value.download_dir != folder.to_string_lossy(),
+                format!("saved {:?}", app.settings.value.download_dir),
+            );
+        }
+        837 => {
+            let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
+            check("chosen-folder-that-is-there-is-used", ok, seen);
+            choose_folder(app, &dir().join("dl-none"));
+        }
+        838 => {
+            let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
+            check("chosen-folder-that-is-not-there-is-refused", ok, seen);
+            settings_cmd(app, crate::settings::SettingsCmd::Folder(String::new()));
+        }
         _ => {}
     }
+}
+
+/// Asks for `folder` as the settings page does; the tab is closed again before
+/// the disk has answered.
+fn choose_folder(app: &mut App, folder: &std::path::Path) {
+    settings_cmd(app, crate::settings::SettingsCmd::Folder(folder.to_string_lossy().into_owned()));
+}
+
+/// Whether `folder` is the saved download folder and the one WebView2 has, and
+/// what was seen instead.
+fn folder_in_use(app: &App, folder: &std::path::Path) -> (bool, String) {
+    let want = folder.to_string_lossy();
+    let saved = &app.settings.value.download_dir;
+    let has = app.content_view().and_then(crate::native::download_folder).unwrap_or_default();
+    (*saved == want && has.eq_ignore_ascii_case(&want), format!("saved {saved:?}, WebView2 {has:?}"))
 }
 
 /// How long step 834 keeps the UI thread busy: longer than a second start

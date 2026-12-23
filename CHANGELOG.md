@@ -78,6 +78,10 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A download folder on a sleeping or disconnected drive no longer freezes the
+  browser while Windows looks for it, at start, when a private or container tab
+  is opened, or on "Apply" in the settings. Until the drive has answered,
+  downloads go to the Downloads folder.
 - Starting Taser again while it was still closing (a slow disk, a lot to
   clear at exit) could end in "Taser is already open" and no browser. The new
   start now sees that the old one is closing, waits up to 30 seconds for it and

@@ -666,6 +666,13 @@ refused as a network path. The Windows Startup folders (yours and all users',
 and anything below them) are refused, so a download cannot land where Windows
 runs it at sign-in.
 
+Whether the folder is there is looked up off the UI thread, so a sleeping or
+disconnected drive does not hold the browser up. A folder chosen on the settings
+page is saved, and the page says so, once the drive has answered; choosing or
+resetting again before that drops the earlier request. While the saved folder
+has not been found (at start, until the drive has answered, or because it is
+not there) downloads go to Windows' Downloads folder; the setting is kept.
+
 ## Picture in picture and screenshots
 
 **Picture in picture** (Ctrl+Shift+Y, or "Picture in picture" in the menu) puts

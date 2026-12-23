@@ -37,7 +37,7 @@
 //! which carries `SettingsCmd` and nothing else. "Clear browsing data" is
 //! `overlay::clear_data`, shared with the history list.
 
-use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd};
+use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd, UserEvent};
 use crate::autostart;
 use crate::containers::{self, ContainerCmd};
 use crate::i18n::{self, Language};
@@ -524,8 +524,8 @@ fn normalize_dir(dir: &str) -> String {
 /// with `\` only (see `normalize_dir`), and not a folder whose files Windows
 /// runs at sign-in.
 fn valid_dir(dir: &str) -> bool {
-    // No UNC or device paths: `is_dir()` on an unreachable host stalls the UI
-    // thread and sends NTLM credentials.
+    // No UNC or device paths: `is_dir()` on an unreachable host stalls the
+    // thread that looks and sends NTLM credentials.
     !dir.is_empty()
         && dir.chars().count() <= MAX_DIR
         && !dir.contains('/')
@@ -700,6 +700,14 @@ pub struct State {
     /// The download folder is still to be set: there was no tab to set it
     /// through yet (see `on_view_created`).
     folder_pending: bool,
+    /// The chosen download folder, if the last look at the disk found it.
+    folder_found: Option<String>,
+    /// The folder in use that is being looked for, until the disk answers
+    /// (`refresh_folder`).
+    folder_looking: Option<String>,
+    /// The folder a settings tab asked for and that tab, until the disk says
+    /// whether it is there (`on_folder_looked`).
+    folder_choice: Option<(String, TabId)>,
     /// The same for the tracking prevention level.
     tracking_pending: bool,
     /// What a quit that is not clean leaves to clear (`exit_clear`).
@@ -724,6 +732,35 @@ impl State {
         self.clear_tab.is_some()
     }
 
+    /// A settings tab asked for a download folder and the disk has not said
+    /// yet whether it is there.
+    #[cfg(feature = "selftest")]
+    pub fn asking_for_folder(&self) -> bool {
+        self.folder_choice.is_some()
+    }
+
+    /// Takes in what a look at `dir` found. Returns the tab that asked for
+    /// `dir`, if one is waiting, and whether the webviews are to be given the
+    /// download folder again. A folder a tab asked for becomes the setting if
+    /// it is there; any other answer counts only while `dir` is the setting.
+    fn folder_looked(&mut self, dir: String, there: bool) -> (Option<TabId>, bool) {
+        if self.folder_looking.as_ref() == Some(&dir) {
+            self.folder_looking = None;
+        }
+        let asked = self.folder_choice.take_if(|(chosen, _)| *chosen == dir).map(|(_, tab)| tab);
+        if asked.is_some() && there {
+            self.value.download_dir.clone_from(&dir);
+            self.save();
+        }
+        let mut changed = false;
+        if self.value.download_dir == dir {
+            let found = there.then_some(dir);
+            changed = self.folder_found != found;
+            self.folder_found = found;
+        }
+        (asked, changed || asked.is_some())
+    }
+
     /// Reads `settings.json` from `dir` (none: defaults, nothing saved).
     pub fn open(dir: Option<&Path>) -> Self {
         let Some(dir) = dir else { return Self::default() };
@@ -741,6 +778,9 @@ impl State {
             store: Some(store),
             system_dir: None,
             folder_pending: false,
+            folder_found: None,
+            folder_looking: None,
+            folder_choice: None,
             tracking_pending: false,
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
             language_notice: None,
@@ -881,12 +921,20 @@ fn apply_privacy(app: &mut App) {
     }
 }
 
+/// Puts the download folder to work without holding the UI thread up for the
+/// disk: what is known is set at once, and the chosen folder is looked for in
+/// the background (`on_folder_looked`).
+fn apply_folder(app: &mut App) {
+    set_folder(app);
+    refresh_folder(app);
+}
+
 /// The download folder belongs to the content tabs' profile (the UI has its
 /// own, `ui::UI_PROFILE`), so it is set through a tab; any tab will do. With
 /// none yet (the restored tab's webview could not be made), the first one
 /// made later does it (`on_view_created`).
-fn apply_folder(app: &mut App) {
-    let Some(dir) = download_dir(&mut app.settings) else { return };
+fn set_folder(app: &mut App) {
+    let Some(dir) = folder_to_use(&mut app.settings) else { return };
     for v in app.private_view().into_iter().chain(app.container_views().map(|(_, v)| v)) {
         crate::native::set_download_folder(v, &dir);
     }
@@ -899,6 +947,43 @@ fn apply_folder(app: &mut App) {
     }
 }
 
+/// Looks again for the chosen folder, unless a look for it is still waiting
+/// for the disk (so a slow drive does not collect threads).
+fn refresh_folder(app: &mut App) {
+    let Some(dir) = download_dirs(&mut app.settings).chosen else { return };
+    if app.settings.folder_looking.as_ref() != Some(&dir) && look_for_folder(app, dir.clone()) {
+        app.settings.folder_looking = Some(dir);
+    }
+}
+
+/// Looks on a thread of its own whether `dir`, which `valid_dir` passed, is a
+/// folder, and says so with `UserEvent::FolderLooked`. A sleeping or
+/// disconnected drive can hold the answer up for a long time; the thread does
+/// nothing else and ends with it. False if the thread could not be started.
+fn look_for_folder(app: &App, dir: String) -> bool {
+    let proxy = app.proxy().clone();
+    std::thread::Builder::new()
+        .name("xb-folder".into())
+        .spawn(move || {
+            let there = Path::new(&dir).is_dir();
+            let _ = proxy.send_event(UserEvent::FolderLooked { dir, there });
+        })
+        .map_err(|e| log!("cannot look for the download folder: {e}"))
+        .is_ok()
+}
+
+/// A look `look_for_folder` started has answered. The tab that asked for the
+/// folder, if one did, is told how it went.
+pub fn on_folder_looked(app: &mut App, dir: String, there: bool) {
+    let (asked, set) = app.settings.folder_looked(dir, there);
+    if set {
+        set_folder(app);
+    }
+    if let Some(tab) = asked {
+        render_all(app, tab, if there { "folder-ok" } else { "folder-bad" });
+    }
+}
+
 /// The folders downloads may go to: the chosen one, if any is, and Windows'.
 pub struct DownloadDirs {
     chosen: Option<String>,
@@ -907,8 +992,8 @@ pub struct DownloadDirs {
 
 impl DownloadDirs {
     /// The chosen folder if it is there, else Windows'. This looks at the disk,
-    /// which a sleeping drive or a disconnected mapped one can hold up: off the
-    /// UI thread where the caller can.
+    /// which a sleeping drive or a disconnected mapped one can hold up: never
+    /// on the UI thread.
     pub fn pick(self) -> Option<String> {
         self.chosen.filter(|d| Path::new(d).is_dir()).or(self.system)
     }
@@ -922,9 +1007,11 @@ fn download_dirs(s: &mut State) -> DownloadDirs {
     DownloadDirs { chosen: chosen.map(str::to_owned), system: s.system_dir.clone() }
 }
 
-/// The folder downloads go to: see `DownloadDirs::pick`.
-fn download_dir(s: &mut State) -> Option<String> {
-    download_dirs(s).pick()
+/// The folder downloads go to, as far as is known without looking at the disk:
+/// the chosen one if the last look found it, else Windows'.
+fn folder_to_use(s: &mut State) -> Option<String> {
+    let DownloadDirs { chosen, system } = download_dirs(s);
+    chosen.filter(|d| s.folder_found.as_ref() == Some(d)).or(system)
 }
 
 /// The folders downloads may go to now: a screenshot is saved there too.
@@ -939,9 +1026,10 @@ pub fn download_dir_in_effect(app: &mut App) -> DownloadDirs {
 /// same), and tracking prevention is the setting's.
 pub fn on_own_profile_view_created(app: &mut App, view: &wry::WebView) {
     crate::native::set_tracking(view, app.settings.value.tracking.level());
-    if let Some(dir) = download_dir(&mut app.settings) {
+    if let Some(dir) = folder_to_use(&mut app.settings) {
         crate::native::set_download_folder(view, &dir);
     }
+    refresh_folder(app);
 }
 
 /// A content webview was made: sets the download folder and the tracking
@@ -1463,16 +1551,21 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         }
         SettingsCmd::Folder(dir) => {
             let dir = normalize_dir(dir.trim());
+            // The latest request decides: an answer still on its way for an
+            // earlier one changes nothing.
+            app.settings.folder_choice = None;
             if dir.is_empty() {
                 app.settings.value.download_dir.clear();
                 status = "folder-reset";
-            } else if valid_dir(&dir) && Path::new(&dir).is_dir() {
-                app.settings.value.download_dir = dir;
-                status = "folder-ok";
+                set_folder(app);
+            } else if valid_dir(&dir) && look_for_folder(app, dir.clone()) {
+                // Taken, and the page told, when the disk has answered
+                // (`on_folder_looked`).
+                app.settings.folder_choice = Some((dir, tab));
+                return;
             } else {
                 status = "folder-bad";
             }
-            apply_folder(app);
         }
         SettingsCmd::Tracking(t) => {
             // The choice is kept (it is tried again at every start), but
@@ -1563,6 +1656,61 @@ mod tests {
         let mut s: Settings = serde_json::from_str(json).unwrap();
         s.sanitize();
         s
+    }
+
+    /// Settings with `chosen` as the saved download folder and `C:\sys` as
+    /// Windows' one; nothing is read from or written to the disk.
+    fn with_folder(chosen: &str) -> State {
+        let mut s = State::default();
+        s.value.download_dir = chosen.into();
+        s.system_dir = Some(r"C:\sys".into());
+        s
+    }
+
+    #[test]
+    fn a_chosen_folder_is_taken_only_when_the_disk_says_it_is_there() {
+        let mut s = with_folder("");
+        s.folder_choice = Some((r"C:\gone".into(), 7));
+        assert_eq!(s.folder_looked(r"C:\gone".into(), false), (Some(7), true));
+        assert_eq!(s.value.download_dir, "");
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
+
+        s.folder_choice = Some((r"C:\new".into(), 7));
+        // Not yet: nothing changes before the answer.
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
+        assert_eq!(s.folder_looked(r"C:\new".into(), true), (Some(7), true));
+        assert_eq!(s.value.download_dir, r"C:\new");
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\new"));
+        assert_eq!(s.folder_choice, None);
+    }
+
+    #[test]
+    fn an_answer_to_an_overtaken_folder_request_changes_nothing() {
+        let mut s = with_folder("");
+        s.folder_choice = Some((r"C:\second".into(), 7));
+        assert_eq!(s.folder_looked(r"C:\first".into(), true), (None, false));
+        assert_eq!(s.value.download_dir, "");
+        assert_eq!(s.folder_found, None);
+        assert_eq!(s.folder_choice, Some((r"C:\second".into(), 7)), "still waiting");
+        // Cleared by a later request: the late answer has nobody to tell.
+        s.folder_choice = None;
+        assert_eq!(s.folder_looked(r"C:\second".into(), true), (None, false));
+        assert_eq!(s.value.download_dir, "");
+    }
+
+    #[test]
+    fn the_saved_folder_is_used_only_while_the_last_look_found_it() {
+        let dir = r"C:\saved";
+        let mut s = with_folder(dir);
+        s.folder_looking = Some(dir.into());
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"), "not looked for yet");
+        assert_eq!(s.folder_looked(dir.into(), true), (None, true));
+        assert_eq!(s.folder_looking, None);
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
+        assert_eq!(s.folder_looked(dir.into(), true), (None, false), "nothing new to set");
+        assert_eq!(s.folder_looked(dir.into(), false), (None, true));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
+        assert_eq!(s.value.download_dir, dir, "the choice is kept for when the drive is back");
     }
 
     #[test]
