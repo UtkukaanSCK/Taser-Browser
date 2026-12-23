@@ -514,7 +514,11 @@
   askDownload.addEventListener("change", () => send("st-askdownload:" + (askDownload.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));
   for (const k of kinds) k.el.addEventListener("change", () => send(k.cmd + ":" + (k.el.checked ? "1" : "0")));
-  const applyFolder = () => send("st-folder:" + folder.value.trim());
+  // A folder is looked for before it is answered: the last answer goes now.
+  const applyFolder = () => {
+    status.textContent = "";
+    send("st-folder:" + folder.value.trim());
+  };
   $("s-folder-apply").addEventListener("click", applyFolder);
   $("s-folder-reset").addEventListener("click", () => send("st-folder:"));
   folder.addEventListener("keydown", (e) => {

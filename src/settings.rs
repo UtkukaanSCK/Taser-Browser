@@ -767,6 +767,12 @@ impl State {
         self.folder_seen.as_ref().filter(|seen| seen.there).map(|seen| seen.dir.as_str())
     }
 
+    /// What the folder box of settings tab `tab` shows: the folder it asked
+    /// for while the disk has not answered, else the saved one.
+    fn shown_folder(&self, tab: TabId) -> &str {
+        self.folder_choice.as_ref().filter(|c| c.tab == tab).map_or(&self.value.download_dir, |c| &c.dir)
+    }
+
     /// Takes in what look number `look` found at `dir`. Returns the tab that
     /// asked for `dir`, if one is waiting, and whether the webviews are to be
     /// given the download folder again. A folder a tab asked for becomes the
@@ -1141,7 +1147,7 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         engine: s.value.engine.id(),
         startup: s.value.startup.id(),
         autofill: s.value.autofill,
-        folder: &s.value.download_dir,
+        folder: s.shown_folder(tab),
         tracking: s.value.tracking.id(),
         home: &s.value.home,
         https_only: s.value.https_only,
@@ -1747,6 +1753,16 @@ mod tests {
         s.folder_choice = None;
         assert_eq!(s.folder_looked(second, r"C:\second".into(), true), (None, false));
         assert_eq!(s.value.download_dir, "");
+    }
+
+    #[test]
+    fn the_box_keeps_the_folder_asked_for_until_the_disk_answers() {
+        let mut s = with_folder(r"C:\saved");
+        let look = ask(&mut s, r"C:\asked");
+        assert_eq!(s.shown_folder(7), r"C:\asked");
+        assert_eq!(s.shown_folder(8), r"C:\saved", "another settings tab");
+        s.folder_looked(look, r"C:\asked".into(), false);
+        assert_eq!(s.shown_folder(7), r"C:\saved", "refused");
     }
 
     #[test]
