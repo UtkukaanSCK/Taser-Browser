@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1367;
+const EXPECTED_CHECKS: u32 = 1369;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 836;
+const FINAL_STEP: u32 = 838;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "gesture-pins", first: 832, last: 836, needs_overlay: true, checks: 6 },
+    Suite { name: "gesture-pins", first: 832, last: 838, needs_overlay: true, checks: 8 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1175,8 +1175,10 @@ const DELAYS: &[u64] = &[
     300, // 832 close the overlay; a page that refuses picture in picture (gate: the page's load is over)
     500, // 833 Ctrl+Shift+Y (gate: its videos have frames)
     300, // 834 check the message and the page's gesture; other UI pages (gate: the message up)
-    1500, // 835 check the strip and the overlay stayed; two tabs for the finale
-    900, // 836 close one tab; last tab close quits (gate: restored, two tabs)
+    1500, // 835 check the strip and the overlay stayed; a page that fails to load (fixed: nothing should happen)
+    300, // 836 check the error page has no gesture (gate: the page written)
+    300, // 837 message up, the view dropped, reload; two tabs for the finale (gate: no message)
+    900, // 838 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11932,7 +11934,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=835 => gesture_pins_step(app, n),
+        832..=837 => gesture_pins_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22041,12 +22043,18 @@ fn vertical_list_step(app: &mut App, n: u32) {
 }
 
 // ---- What a page and a UI webview may not do (suite `gesture-pins`) ----
+// And that a page brought back stays under the message line.
 
 /// Whether the page has a user gesture to spend. Read without lending one.
 const ACTIVATION_JS: &str = "String(navigator.userActivation.isActive)";
 
 /// Whether the UI page a script tried to leave is still the one that ran it.
 const UI_STAYED_JS: &str = "`${window.__stayed === true};${location.pathname}`";
+
+/// `ACTIVATION_JS`, and whether the document asked is a written error page (a
+/// gate that gives up runs its step anyway).
+const ERROR_ACTIVATION_JS: &str = "`${navigator.userActivation.isActive};${location.protocol};\
+${!!document.getElementById('xb-error-retry')}`";
 
 fn gesture_pins_gate(n: u32) -> Option<Gate> {
     Some(match n {
@@ -22063,6 +22071,11 @@ fn gesture_pins_gate(n: u32) -> Option<Gate> {
         834 => {
             Gate::app(|app| app.win().fullscreen.notice_up()).and(in_ui(|| MESSAGE_JS.to_string(), |r| !r.is_empty()))
         }
+        // Quiet: the gates of the other error page steps lend it a gesture.
+        836 => Gate::app(|app| active_url(app) == ERROR_URL && idle(app) && answered())
+            .and(in_page(|| ERROR_PAGE_JS.to_string(), error_page_shown))
+            .quiet(),
+        837 => Gate::app(|app| answered() && !app.win().fullscreen.notice_up()),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
@@ -22099,6 +22112,23 @@ fn gesture_pins_step(app: &mut App, n: u32) {
             overlay_eval(app, "overlay-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
                 check("overlay-cannot-load-another-page-of-the-ui", r == "true;/overlay.html", &r);
             });
+            navigate(app, ERROR_URL.to_string());
+        }
+        836 => {
+            quiet_page_eval(app, "error-page-lends-no-gesture", ERROR_ACTIVATION_JS, |r| {
+                check("error-page-lends-no-gesture", r == "false;chrome-error:;true", &r);
+            });
+        }
+        837 => {
+            let Some(id) = app.win().tabs.active() else {
+                return check("revived-page-stays-under-the-message-line", false, "no tab");
+            };
+            crate::page_tools::say(app, crate::i18n::t("pip.failed"));
+            drop_view(app, id);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Reload));
+            let shown = app.view(id).is_some_and(visible);
+            let (on_top, info) = line_on_top(app);
+            check("revived-page-stays-under-the-message-line", shown && on_top, format!("page shown {shown}; {info}"));
             if app.win().tabs.len() < 2 {
                 app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             }
