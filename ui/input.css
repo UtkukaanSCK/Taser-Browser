@@ -789,13 +789,18 @@
 }
 /* A message line takes the title's place: a line over the page would need
    the UI webview above it (page_tools::raise_notice). core.js measures the
-   two offsets from the title. The empty row under it still drags. */
+   two offsets from the title. It is filled with the accent, so a page's title
+   in the same place never passes for one of Taser's messages. The empty row
+   around it still drags. */
 #strip[data-side] ~ #fs-notice[data-bar] {
-  top: 0;
+  top: 4px;
   right: var(--title-right);
   bottom: auto;
   left: var(--title-left);
-  height: 36px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
   pointer-events: none;
 }
 #strip[data-side]:has(~ #fs-notice[data-bar]:not([hidden])) #side-title {

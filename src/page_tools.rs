@@ -610,13 +610,16 @@ pub fn raise_notice(app: &App) {
 
 /// The tab column was switched on or off: what is up over the page goes and
 /// the window is laid out again (`App::layout` puts the UI webview under the
-/// page). A full screen window keeps its notice: it shows no column, and the
-/// switch may have come from another window.
+/// page). The switch may have come from another window, so a full screen
+/// window keeps its notice (it shows no column) and an open question stays
+/// (it does not move with the column, and closing it would answer "no").
 pub fn on_side_changed(app: &mut App) {
     if !app.win().fullscreen.on() {
         hide_notice(app);
     }
-    crate::overlay::dismiss(app);
+    if !app.win().overlay.mode.asks() {
+        crate::overlay::dismiss(app);
+    }
     crate::popup::close(app, app.in_front());
     app.layout();
     app.mark_dirty();

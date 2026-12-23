@@ -2128,7 +2128,9 @@ impl App {
 
 /// The width of the tab column in a window `window_width` wide; 0 while the
 /// tabs are along the top. In a narrow window the `saved` width gives way to
-/// the page, but never below `SIDE_MIN`.
+/// the page, but never below `SIDE_MIN`. Whole pixels, rounded down: the grip
+/// works in whole pixels, and a fraction rounded up there would be sent back
+/// as a new width over the saved one.
 pub fn side_width(window_width: f64, vertical: bool, collapsed: bool, saved: u16) -> f64 {
     if !vertical {
         return 0.0;
@@ -2137,7 +2139,7 @@ pub fn side_width(window_width: f64, vertical: bool, collapsed: bool, saved: u16
         return SIDE_COLLAPSED;
     }
     let chosen = f64::from(saved.clamp(SIDE_MIN, SIDE_MAX));
-    chosen.min(window_width - SIDE_PAGE_WIDTH).max(f64::from(SIDE_MIN))
+    chosen.min(window_width - SIDE_PAGE_WIDTH).max(f64::from(SIDE_MIN)).floor()
 }
 
 fn side_of(settings: &crate::settings::Settings, window_width: f64) -> f64 {
@@ -2226,6 +2228,10 @@ mod tests {
         for window in [559.0, 200.0, 0.0] {
             assert_eq!(side(window, SIDE_MAX), 160.0, "{window}");
         }
+        // A fraction (712 physical px at 125%) rounds down, so the grip's
+        // right arrow finds no room and the saved width stays.
+        assert_eq!(side(569.6, 300), 169.0);
+        assert_eq!(side(560.8, 300), 160.0);
         // Whatever the caller saved, the range holds.
         assert_eq!((side(1200.0, 0), side(1200.0, u16::MAX)), (160.0, 400.0));
         assert_eq!(side_width(1200.0, true, true, SIDE_MAX), 48.0);

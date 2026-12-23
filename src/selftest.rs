@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1281;
+const EXPECTED_CHECKS: u32 = 1283;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 749;
@@ -101,7 +101,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
     Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
-    Suite { name: "vertical-tabs", first: 701, last: 749, needs_overlay: true, checks: 35 },
+    Suite { name: "vertical-tabs", first: 701, last: 749, needs_overlay: true, checks: 37 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -19244,6 +19244,15 @@ const VT_MARK_JS: &str = "(() => { if (document.getElementById('xb-vt-mark')) re
   d.animate([{ backgroundColor: 'rgb(0, 255, 255)' }, { backgroundColor: 'rgb(0, 200, 255)' }], \
     { duration: 240, iterations: Infinity, direction: 'alternate' }); })()";
 
+/// The message line's fill against the frame a page's title lies on there.
+const VT_MESSAGE_JS: &str = "(() => { const n = document.getElementById('fs-notice'), \
+  lum = (e) => { const [r, g, b] = getComputedStyle(e).backgroundColor.match(/[0-9.]+/g).map((v) => { \
+    const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); \
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; \
+  const a = lum(n), b = lum(document.body); \
+  return { shown: !n.hidden && n.hasAttribute('data-bar'), \
+    contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }; })()";
+
 /// Takes `VT_MARK_JS`'s layer away.
 const VT_UNMARK_JS: &str = "document.getElementById('xb-vt-mark')?.remove()";
 
@@ -19694,6 +19703,10 @@ fn vertical_step(app: &mut App, n: u32) {
             let seen =
                 vt_uncovered(app.win()).and_then(|s| if up { Ok(s) } else { Err(format!("no message up; {s}")) });
             check_layout("vertical-tabs-message-does-not-raise-the-ui", seen);
+            ui_eval(app, "vertical-tabs-message-does-not-look-like-a-title", VT_MESSAGE_JS, |r| {
+                let good = field(&r, "shown") == "true" && num(&r, "contrast") >= 3.0;
+                check("vertical-tabs-message-does-not-look-like-a-title", good, &r);
+            });
             press(app, crate::page_tools::keys::F11, NONE);
         }
         712 => {
@@ -19943,6 +19956,33 @@ fn vt_dark(app: &mut App, appearance: crate::settings::Appearance) {
     }
 }
 
+/// The column is switched on and off under an open close question, as a
+/// settings page in another window would: the question is not answered.
+fn vt_question_stays(app: &mut App) {
+    use crate::close_ask::{CloseAskCmd, Closing};
+    crate::settings::open(app, None);
+    let Some(settings) = app.win().tabs.settings_tab() else {
+        return check("vertical-tabs-switching-the-column-keeps-a-question-open", false, "no settings tab");
+    };
+    // The tab switch's late focus move would close what is opened next.
+    app.flush();
+    if let Some(group) = first_group(app).map(|g| g.id) {
+        crate::close_ask::request(app, Closing::Group(group));
+    }
+    let asked = app.win().overlay.mode;
+    for on in [true, false] {
+        app.handle(UserEvent::SettingsPage(settings, crate::settings::SettingsCmd::VerticalTabs(on)));
+    }
+    let after = app.win().overlay.mode;
+    check(
+        "vertical-tabs-switching-the-column-keeps-a-question-open",
+        asked == Mode::CloseAsk && after == Mode::CloseAsk,
+        format!("overlay {asked:?}, then {after:?}"),
+    );
+    crate::close_ask::on_command(app, CloseAskCmd::Cancel);
+    close_settings(app);
+}
+
 fn vertical_list_gate(n: u32) -> Option<Gate> {
     fn column(ok: fn(&str) -> bool) -> Script {
         in_ui(|| VT_COLUMN_JS.to_string(), ok)
@@ -20086,7 +20126,8 @@ fn vertical_list_step(app: &mut App, n: u32) {
         737 => {
             let seen = vt_menu_inside(app, Mode::GroupMenu).and_then(|(x, y, w, h)| {
                 let info = format!("menu at {x},{y} sized {w}x{h}");
-                if x < f64::from(SIDE_WIDTH) { Ok(info) } else { Err(info) }
+                let beside = x < f64::from(SIDE_WIDTH) && y >= crate::app::UI_HEIGHT;
+                if beside { Ok(info) } else { Err(info) }
             });
             vt_save(app.win(), "vt-group-menu");
             check_layout("vertical-tabs-group-menu-stays-inside-the-window", seen);
@@ -20208,6 +20249,7 @@ fn vertical_list_step(app: &mut App, n: u32) {
                     format!("{rects:?}, strip {r}"),
                 );
             });
+            vt_question_stays(app);
             let before = usize::try_from(recall("vt-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
             settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
             let pinned = recalled_tab("vt-pin");

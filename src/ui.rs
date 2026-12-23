@@ -168,6 +168,8 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
         UiCommand::Launch(_) | UiCommand::CloseAsk(_) | UiCommand::Update(_) => overlay,
         UiCommand::Store(c) => overlay == c.is_answer(),
         UiCommand::Ext(x) => overlay || x.strip_may_send(),
+        // The tab column's grip and button are in the strip.
+        UiCommand::Side(_) => !overlay,
         _ => true,
     })
 }
@@ -538,6 +540,10 @@ mod tests {
         assert!(matches!(ipc_command(ui, "ext-store", false), Some(UiCommand::Store(_))), "the strip's button");
         assert_eq!(ipc_command(ui, "ext-store", true), None, "not from the overlay");
         assert_eq!(ipc_command(ui, "ext-yes:1", true), None, "no argument");
+        for body in ["side-width:300", "side-collapse"] {
+            assert!(matches!(ipc_command(ui, body, false), Some(UiCommand::Side(_))), "{body}");
+            assert_eq!(ipc_command(ui, body, true), None, "the strip's alone: {body}");
+        }
         // The extensions page's commands: the overlay only; the button's: both.
         let id = "mmbkafeccnpmgicaldnppdljpaogpjdm";
         for body in [

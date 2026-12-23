@@ -183,6 +183,25 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// A question, placed by the window's size alone: closing it answers "no".
+    pub(crate) fn asks(self) -> bool {
+        match self {
+            Mode::Launch | Mode::CloseAsk | Mode::Store => true,
+            Mode::Hidden
+            | Mode::Suggest
+            | Mode::History
+            | Mode::Bookmarks
+            | Mode::Menu
+            | Mode::Extensions
+            | Mode::ExtActions
+            | Mode::SiteInfo
+            | Mode::TabMenu
+            | Mode::GroupMenu
+            | Mode::Update
+            | Mode::Downloads => false,
+        }
+    }
+
     /// The list takes the keyboard (a search box, arrow keys), as opposed to
     /// the suggestions, which the address bar keeps typing into. The launch
     /// question takes it too: no keystroke may reach it from elsewhere.
