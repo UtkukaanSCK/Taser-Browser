@@ -20941,8 +20941,8 @@ const VT_MESSAGE_JS: &str = "(() => { const n = document.getElementById('fs-noti
     const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); \
     return 0.2126 * r + 0.7152 * g + 0.0722 * b; }; \
   const a = lum(n), b = lum(document.body); \
-  return { shown: !n.hidden && n.hasAttribute('data-bar'), \
-    contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) }; })()";
+  return `shown=${!n.hidden && n.hasAttribute('data-bar')};\
+contrast=${(Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)}`; })()";
 
 /// Takes `VT_MARK_JS`'s layer away.
 const VT_UNMARK_JS: &str = "document.getElementById('xb-vt-mark')?.remove()";
@@ -21593,9 +21593,6 @@ const VT_GRIP_DRAG_JS: &str = "(() => { const g = document.getElementById('side-
 /// The column's width folded to the icons (`SIDE_COLLAPSED` in app.rs).
 const VT_FOLDED: f64 = 48.0;
 
-/// The container of the list's shown tab: Work, one of the starting four.
-const VT_CONTAINER: u64 = 2;
-
 /// The column's container mark: what is drawn of it, whether it lies inside
 /// its row, and the row's tooltip and accessible name.
 const VT_CTN_JS: &str = "(() => { const marks = [...document.querySelectorAll('#tablist [role=tab] .ctn-mark')]\
@@ -21614,9 +21611,14 @@ const VT_NEW_TAB_MENU_JS: &str = "document.getElementById('new-tab')\
 const VT_NEW_TAB_JS: &str = "(() => { const b = document.getElementById('new-tab').getBoundingClientRect(); \
   return `right=${b.right};top=${b.top}`; })()";
 
+/// The container of the list's shown tab: the first there is, as the suite
+/// `containers` deletes one of the starting four.
+fn vt_container(app: &App) -> Option<&crate::containers::Container> {
+    app.containers.list().first()
+}
+
 fn vt_container_name(app: &App) -> String {
-    let id = crate::containers::ContainerId::new(VT_CONTAINER);
-    id.and_then(|id| app.containers.get(id)).map(|c| c.name().to_string()).unwrap_or_default()
+    vt_container(app).map(|c| c.name().to_string()).unwrap_or_default()
 }
 
 /// `VT_CTN_JS`'s row is whole and says, not by colour alone, that its tab is
@@ -21789,10 +21791,11 @@ fn vertical_list_step(app: &mut App, n: u32) {
             close_settings(app);
             app.win().window.set_inner_size(LogicalSize::new(1200.0, 400.0));
             let paths = (0..10).map(|i| format!("/t{i}")).chain(["/long".to_string()]);
+            let in_container = vt_container(app).map(|c| c.id);
             for path in paths {
-                // The long-titled one, shown from the next step on, in the
-                // Work container.
-                let container = if path == "/long" { crate::containers::ContainerId::new(VT_CONTAINER) } else { None };
+                // The long-titled one, shown from the next step on, in a
+                // container.
+                let container = if path == "/long" { in_container } else { None };
                 let url = column_url(&path);
                 if let Err(e) = app.open_tab_contained(&url, crate::tabs::Placement::End, false, container) {
                     log(&format!("INFO no tab {path}: {e}"));
