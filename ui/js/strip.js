@@ -36,7 +36,7 @@
 
   /** Drag in progress: { el, id, from, was, at, pointer, moved, past };
       `was` is the tab's group as the drag began, `at` where the pointer was
-      then, `past` whether it is now beyond the dragged tab's own end. */
+      then, `past` whether it has since been dragged out of the tab's own end. */
   let drag = null;
   const DRAG_START = 5;
 
@@ -384,7 +384,10 @@
     if (follow(at) && focused && focused !== document.activeElement && focused.isConnected) {
       focused.focus({ preventScroll: true });
     }
-    drag.past = at > drag.el.getBoundingClientRect()[a.end];
+    // Beyond the tab's own end, and more than half its length away from the
+    // press: a small slip from a press near that edge leaves no group.
+    const box = drag.el.getBoundingClientRect();
+    drag.past = at > box[a.end] && at - drag.at > box[a.length] / 2;
     // The colour of the group it would land in. Leaving a group can take no
     // swap, so it is looked at on every move.
     const chip = chips.get(Number(dropGroup()));
@@ -421,8 +424,8 @@
   }
   // The group the dragged tab is meant to be in where it stands: right after
   // an open group's chip or between two of a group's tabs. At its own group's
-  // end it stays in until the pointer is past the tab itself, so a group at
-  // the list's end can be left too. Rust checks it against its order
+  // end it stays in until dragged out past the tab itself (drag.past), so a
+  // group at the list's end can be left too. Rust checks it against its order
   // (Tabs::dropped_into).
   function dropGroup() {
     const before = shownBefore(drag.el);

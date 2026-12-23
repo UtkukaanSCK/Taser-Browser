@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1375;
+const EXPECTED_CHECKS: u32 = 1376;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 847;
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "group-details", first: 832, last: 847, needs_overlay: false, checks: 14 },
+    Suite { name: "group-details", first: 832, last: 847, needs_overlay: false, checks: 15 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -22104,18 +22104,20 @@ fn gd_toggle(app: &mut App) {
 }
 
 /// Drags tab `id` along the strip, or down the column, to `past` pixels beyond
-/// its own far edge (negative: short of it). Before letting go, checks the
-/// colour the tab wears, the one of the group it would land in (`landing`,
-/// empty for no group).
-fn drag_end(app: &App, id: TabId, past: i32, name: &'static str, landing: &'static str) {
+/// its own far edge (negative: short of it), pressed `grab` pixels inside that
+/// edge or, with none, at its middle. Before letting go, checks the colour the
+/// tab wears, the one of the group it would land in (`landing`, empty for no
+/// group).
+fn drag_end(app: &App, id: TabId, grab: Option<i32>, past: i32, name: &'static str, landing: &'static str) {
+    let from = grab.map_or_else(|| "mid".to_string(), |px| format!("end - {px}"));
     let js = format!(
         "(() => {{ const el = document.querySelector('#tablist [data-id=\"{id}\"]'), r = el.getBoundingClientRect(); \
          const down = document.getElementById('strip').hasAttribute('data-side'); \
          const mid = down ? r.top + r.height / 2 : r.left + r.width / 2; \
-         const to = (down ? r.bottom : r.right) + ({past}); \
+         const end = down ? r.bottom : r.right; const to = end + ({past}); \
          const send = (type, at) => el.dispatchEvent(new PointerEvent(type, \
          {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, [down ? 'clientY' : 'clientX']: at }})); \
-         send('pointerdown', mid); send('pointermove', to); send('pointermove', to); \
+         send('pointerdown', {from}); send('pointermove', to); send('pointermove', to); \
          const color = el.dataset.color || ''; send('pointerup', to); return `color=${{color}}`; }})()"
     );
     ui_eval(app, name, &js, move |r| check(name, field(&r, "color") == landing, &r));
@@ -22182,7 +22184,9 @@ fn group_details_step(app: &mut App, n: u32) {
         }
         834 => {
             let name = "a-drag-short-of-the-groups-end-shows-its-colour";
-            drag_end(app, recalled_tab("gd-c"), -4, name, "grey");
+            drag_end(app, recalled_tab("gd-c"), None, -4, name, "grey");
+            let name = "a-slip-from-the-tabs-far-edge-keeps-its-colour";
+            drag_end(app, recalled_tab("gd-c"), Some(2), 4, name, "grey");
         }
         835 => {
             check(
@@ -22190,7 +22194,7 @@ fn group_details_step(app: &mut App, n: u32) {
                 group_urls(app) == [GROUP_B, GROUP_C] && strip_urls(app) == order,
                 app.win().tabs.to_json(),
             );
-            drag_end(app, recalled_tab("gd-c"), 20, "a-drag-past-the-groups-end-shows-no-colour", "");
+            drag_end(app, recalled_tab("gd-c"), None, 20, "a-drag-past-the-groups-end-shows-no-colour", "");
         }
         836 => {
             check(
@@ -22199,7 +22203,7 @@ fn group_details_step(app: &mut App, n: u32) {
                 app.win().tabs.to_json(),
             );
             let name = "a-groups-only-tab-dragged-past-its-end-shows-no-colour";
-            drag_end(app, recalled_tab("gd-b"), 4, name, "");
+            drag_end(app, recalled_tab("gd-b"), None, 4, name, "");
         }
         837 => {
             check(
@@ -22212,7 +22216,7 @@ fn group_details_step(app: &mut App, n: u32) {
         }
         838 => {
             let name = "a-column-drag-past-the-groups-end-shows-no-colour";
-            drag_end(app, recalled_tab("gd-c"), 20, name, "");
+            drag_end(app, recalled_tab("gd-c"), None, 20, name, "");
         }
         839 => {
             check(
