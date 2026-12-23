@@ -40,6 +40,7 @@
 use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd};
 use crate::autostart;
 use crate::containers::{self, ContainerCmd};
+use crate::default_browser;
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::site_list;
@@ -996,6 +997,10 @@ struct View<'a> {
     /// (`autostart::Status::id`), and the program of another copy.
     signin: &'a str,
     signin_other: &'a str,
+    /// "Make Taser the default browser", as Windows has it
+    /// (`default_browser::Status::id`), and the program of another copy.
+    default_browser: &'a str,
+    default_other: &'a str,
     sites: site_list::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
@@ -1009,6 +1014,7 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
     // Read each time the page is drawn: the registry is the truth.
     let signin = autostart::this_exe()
         .map_or(autostart::Status::Unreadable, |exe| autostart::status(&autostart::Keys::current(), &exe));
+    let default = default_browser::status();
     let view = View {
         engine: s.value.engine.id(),
         startup: s.value.startup.id(),
@@ -1040,6 +1046,8 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         private: win.private,
         signin: signin.id(),
         signin_other: signin.other(),
+        default_browser: default.id(),
+        default_other: default.other(),
         sites: s.sites.view(win.private),
         containers: (!win.private).then(|| app.containers.view()),
     };
@@ -1255,6 +1263,8 @@ pub enum SettingsCmd {
     Shown,
     /// "Open Taser when Windows starts".
     SignIn(bool),
+    /// "Make Taser the default": open Windows' Default apps page at Taser.
+    DefaultBrowser,
     /// Remove every saved permission of a listed site.
     SiteReset(String),
     /// Delete a listed site's data, after the page asked to be sure.
@@ -1292,6 +1302,7 @@ impl SettingsCmd {
         "st-clear",
         "st-shown",
         "st-signin",
+        "st-default",
         "st-sitereset",
         "st-siteclear",
         "st-cadd",
@@ -1319,6 +1330,7 @@ impl SettingsCmd {
                 "st-ready" => Some(Self::Ready),
                 "st-clear" => Some(Self::ClearData),
                 "st-shown" => Some(Self::Shown),
+                "st-default" => Some(Self::DefaultBrowser),
                 _ => None,
             };
         };
@@ -1432,6 +1444,11 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             let done =
                 autostart::this_exe().is_some_and(|exe| autostart::set(&autostart::Keys::current(), &exe, on).is_ok());
             return render_all(app, tab, if done { "" } else { "signin-failed" });
+        }
+        // (The address is fixed: the page only asks.)
+        SettingsCmd::DefaultBrowser => {
+            let done = default_browser::open_default_apps();
+            return render_all(app, tab, if done { "" } else { "default-failed" });
         }
         // The list is the normal profile's: nothing of it from a private window.
         SettingsCmd::SiteReset(_) | SettingsCmd::SiteClear(_) if app.win().private => return,
@@ -2074,6 +2091,11 @@ mod tests {
         assert_eq!(m("st-shown"), Some(SettingsCmd::Shown));
         assert_eq!(m("st-shown:"), None);
         assert_eq!(m("st-shown:sites"), None);
+        // No argument: the address Windows is asked to open is never the page's.
+        assert_eq!(m("st-default"), Some(SettingsCmd::DefaultBrowser));
+        assert_eq!(m("st-default:"), None);
+        assert_eq!(m("st-default:ms-settings:network"), None);
+        assert_eq!(m(&format!("st-default:{}", "a".repeat(100_000))), None);
         // An origin has colons of its own: all after the first is the site.
         let origin = "https://example.com:8443".to_string();
         assert_eq!(m(&format!("st-sitereset:{origin}")), Some(SettingsCmd::SiteReset(origin.clone())));

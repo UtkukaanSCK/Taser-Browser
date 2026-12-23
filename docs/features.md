@@ -890,6 +890,26 @@ no longer there. Uninstalling takes Windows' note away with the value (see
 self-test build writes to keys of its own under `HKCU\Software\TaserTest`,
 which Windows runs nothing from.
 
+**Make Taser the default browser.** Under "Startup", "Default browser".
+Windows lets only you change the default browser, so "Make Taser the default"
+opens its Settings > Apps > Default apps page at Taser
+(`ms-settings:defaultapps?registeredAppUser=Taser`), where you choose. The
+address is fixed; the settings page only asks for it to be opened. Taser
+writes nothing to the registry for this. Each time the settings are drawn, and
+when the page is shown again, it reads Setup's registration and what Windows
+opens http and https links with:
+
+- Taser opens both: the line says it is the default, and there is no button.
+- Taser is registered and does not open both: the button, and a line saying
+  Windows' settings open.
+- The registration starts another copy of Taser (an installed one, while this
+  one runs from elsewhere): the line shows its path, as a choice made in
+  Windows applies to that copy. The button stays.
+- There is no registration (a portable copy, or Setup's box for listing Taser
+  among the browsers was cleared): no button, and a line saying Setup
+  registers it.
+- The registry cannot be read: a line says so, and the button stays.
+
 **Site permissions.** The settings' "Site permissions" section
 (`taser://settings/sites`) lists the sites that have a saved permission in
 the normal profile, by address, each with what it is allowed or refused.

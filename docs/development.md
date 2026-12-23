@@ -346,7 +346,8 @@ sum of the `checks`, which a unit test keeps.
 | `small-gaps` | 701-718 | from one tab of its own: the reader view's renderer ended with `Page.crash`, the reader closing and the page shown again, not reloaded, and the reader opening again; the same behind another tab, which stays; on `https://example.com./`, the site panel naming the host with its dot, a permission chosen there reaching the page, and "Delete this site's data" deleting what that address stored and not what `https://example.com` did | 11 | not measured |
 | `containers` | 719-752 | containers, on a server of the run's own: the menu's list of the starting four, a tab opened in one named on the strip and the address bar, a cookie and `localStorage` value set in one container not seen in another or in the default profile, a pop-up staying in its container, tracking prevention, parameter stripping, Global Privacy Control and HTTPS-only reaching container tabs, a new one taking the download settings, a tab moved to a new window, reopened and restored keeping its container (and its group) and a saved tab of an unknown one not restored, "Clear browsing data" covering a container with a tab open and one with none, the clear at quit covering a used container with no tab, a sleeping tab not cleared through, and the settings' section adding, renaming and deleting one (asked first, its tabs closed, its profile deleted), a delete raising no other window, and a clear asked during a delete or whose window closes still answering | 36 | not measured |
 | `recently-closed` | 753-781 | the "Recently closed" block of the history list, from one tab of its own with three more beside it: two closed and listed newest first with their titles and addresses under a heading of its own, the list opened in the same pass as a close keeping the keyboard; the arrows, Home and End through both blocks and Enter in the empty search box; a search hiding the block; a row reopening the tab it showed, into its group, after another tab was closed meanwhile; a refused open keeping the entry at its place; a row whose tab has left the list opening nothing; a row's × arming, a held Enter pressing nothing there or on a visit's row, then forgetting that tab alone, its visit staying; a private window showing no block, reopening and forgetting nothing; a settings tab reopened from its row, named, where it was; a tab of a container named on its row and coming back in that container from the row and from Ctrl+Shift+T; nothing opening, from either, for a container that is gone; deleting a container dropping its closed tabs; "Delete all history" emptying it | 30 | not measured |
-| `vertical-tabs` | 782-832 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched; then the last tab closes | 40 | not measured |
+| `vertical-tabs` | 782-832 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched | 38 | not measured |
+| `defaults` | 832-839 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the last tab closes | 7 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -371,7 +372,7 @@ of the update steps' stand-ins, launches going to the recorder. A suite with
 `needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
-has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
+has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
 never use the overlay, and are entered without one, as the full run has none at
 that point. A step of its own, with a gate, waits until all of that is there.
 `enter` and that step run once each, whatever the clock thread sends again
@@ -409,12 +410,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 832 (it closes the last tab and
-ends a full run), so it joins the last suite, `vertical-tabs`: see the
-`xb-selftest` skill for what to update. `vertical-tabs` starts from one tab
-of the window (its first step closes what the suite before left) and ends with
-two tabs in the first window, which the finale closes, so a step added to it
-must leave two tabs there.
+A new step goes in front of the finale, step 839 (it closes the last tab and
+ends a full run), so it joins the last suite, `defaults`: see the
+`xb-selftest` skill for what to update. `defaults` starts from one tab of the
+window (its first step closes what the suite before left) and ends with two
+tabs in the first window, which the finale closes, so a step added to it must
+leave two tabs there.
 
 #### Test hosts
 
@@ -975,6 +976,7 @@ language is a table, a `Language` variant and its cases in
 | `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |
 | `src/site_list.rs` | the settings tab's "Site permissions": the sites with saved permissions (grouped, checked, capped), resetting one and deleting its data |
 | `src/autostart.rs` | "Open Taser when Windows starts": the value under the user's `Run` key and Windows' note that it is off; also built into Setup, which removes it |
+| `src/default_browser.rs` | "Make Taser the default browser": what Setup's registration and Windows' current default say (read only), and opening Default apps at Taser |
 | `src/siteicons.rs` | the new tab page's site icons: kept by site from the icons tabs got, read, written and capped on their own thread, not recorded for a private window, cleared with the history |
 | `src/extensions.rs` | `extensions.json`, install/remove/enable, start-up reconcile with WebView2's list |
 | `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |

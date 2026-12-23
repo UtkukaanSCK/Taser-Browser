@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1363;
+const EXPECTED_CHECKS: u32 = 1368;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 832;
+const FINAL_STEP: u32 = 839;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -104,7 +104,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "small-gaps", first: 701, last: 718, needs_overlay: true, checks: 11 },
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
-    Suite { name: "vertical-tabs", first: 782, last: 832, needs_overlay: true, checks: 40 },
+    Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
+    Suite { name: "defaults", first: 832, last: 839, needs_overlay: false, checks: 7 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1170,8 +1171,15 @@ const DELAYS: &[u64] = &[
     300, // 828 check it; the usual width and height (gate: expanded)
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
-    500, // 831 check the window is as before; two tabs for the finale (gate: no column)
-    900, // 832 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 831 check the window is as before; close the other tabs (gate: no column)
+    500, // 832 the settings at Startup, told Taser is registered (gate: one tab, idle)
+    300, // 833 check the row; click its button (gate: the note drawn)
+    300, // 834 check the address; tell it unregistered (gate: the address recorded)
+    300, // 835 check it; tell it another copy (gate: the note drawn)
+    300, // 836 check it; let the registry answer (gate: the note drawn)
+    300, // 837 check it (gate: the note drawn)
+    300, // 838 close the settings; two tabs for the finale (gate: answered)
+    900, // 839 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3862,6 +3870,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
                 .or_else(|| vertical_list_gate(n))
+                .or_else(|| defaults_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11926,6 +11935,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
+        832..=838 => defaults_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22020,11 +22030,133 @@ fn vertical_list_step(app: &mut App, n: u32) {
             let pinned = recalled_tab("vt-pin");
             send_ui(app, &format!("pin:{pinned}"));
             close_extra_tabs(app);
-            if let Err(e) = app.open_tab(&column_url("/b"), crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
-            }
             app.win().window.set_always_on_top(false);
             app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
+// ---- "Make Taser the default browser" (suite `defaults`) ----
+// Steps 832 to 838. Nothing here opens Windows' settings: a self-test build
+// records the address (`default_browser::OPENED`). The states this machine
+// does not have are told to the page (`SELFTEST_STATUS`); the run's own
+// registry keys hold no registration, so the real read says "unregistered".
+
+/// The default-browser row: whether its button is up (`button`), whether the
+/// button names the note (`named`), the note and the page's status line.
+const DEFAULT_ROW_JS: &str = "(() => { const b = document.getElementById('s-default'), \
+    n = document.getElementById('s-default-note'); \
+    return `button=${b.checkVisibility()};named=${b.getAttribute('aria-describedby') === n.id};\
+note=${n.textContent};status=${document.getElementById('s-status').textContent}`; })()";
+
+/// The settings pages are told `status` (`None`: what the registry says) and
+/// drawn again.
+fn tell_default_status(app: &App, status: Option<crate::default_browser::Status>) {
+    if let Ok(mut told) = crate::default_browser::SELFTEST_STATUS.lock() {
+        *told = status;
+    }
+    crate::settings::redraw(app);
+}
+
+/// What the note of another copy's registration names.
+const OTHER_COPY: &str = r"D:\Old\taser.exe";
+
+fn other_copy_note() -> String {
+    crate::i18n::tf("settings.default.elsewhere", &[("path", OTHER_COPY)])
+}
+
+fn defaults_gate(n: u32) -> Option<Gate> {
+    let row = |ok: fn(&str) -> bool| Gate::app(settings_shows).and(in_settings(|| DEFAULT_ROW_JS.to_string(), ok));
+    Some(match n {
+        // Its own start: one window, its tab's load over.
+        832 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        833 => row(|r| field(r, "note") == crate::i18n::t("settings.default.hint")),
+        834 => Gate::app(|_| answered() && crate::default_browser::OPENED.lock().is_ok_and(|o| !o.is_empty())),
+        835 | 837 => row(|r| field(r, "note") == crate::i18n::t("settings.default.unregistered")),
+        836 => row(|r| field(r, "note") == other_copy_note()),
+        838 => Gate::app(|_| answered()),
+        _ => return None,
+    })
+}
+
+fn defaults_step(app: &mut App, n: u32) {
+    use crate::default_browser::{DEFAULT_APPS, OPENED, Status};
+    use crate::settings::Section;
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            tell_default_status(app, Some(Status::Registered));
+            crate::settings::open(app, Some(Section::Startup));
+        }
+        833 => {
+            settings_eval(app, "default-browser-offers-the-button-where-registered", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-offers-the-button-where-registered",
+                    field(&r, "button") == "true"
+                        && field(&r, "named") == "true"
+                        && field(&r, "note") == crate::i18n::t("settings.default.hint"),
+                    &r,
+                );
+            });
+            if let Ok(mut opened) = OPENED.lock() {
+                opened.clear();
+            }
+            settings_click(app, "#s-default");
+        }
+        834 => {
+            let opened = OPENED.lock().map(|o| o.clone()).unwrap_or_default();
+            check(
+                "default-browser-button-asks-for-the-fixed-address-and-opens-nothing",
+                opened == [DEFAULT_APPS],
+                format!("{opened:?}"),
+            );
+            tell_default_status(app, Some(Status::Unregistered));
+        }
+        835 => {
+            settings_eval(
+                app,
+                "default-browser-has-no-button-where-windows-does-not-know-taser",
+                DEFAULT_ROW_JS,
+                |r| {
+                    check(
+                        "default-browser-has-no-button-where-windows-does-not-know-taser",
+                        field(&r, "button") == "false"
+                            && field(&r, "status").is_empty()
+                            && field(&r, "note") == crate::i18n::t("settings.default.unregistered"),
+                        &r,
+                    );
+                },
+            );
+            tell_default_status(app, Some(Status::Elsewhere(OTHER_COPY.to_string())));
+        }
+        836 => {
+            settings_eval(app, "default-browser-names-another-copys-registration", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-names-another-copys-registration",
+                    field(&r, "button") == "true" && field(&r, "note") == other_copy_note(),
+                    &r,
+                );
+            });
+            tell_default_status(app, None);
+        }
+        837 => {
+            settings_eval(app, "default-browser-finds-no-registration-in-the-runs-own-keys", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-finds-no-registration-in-the-runs-own-keys",
+                    field(&r, "button") == "false"
+                        && field(&r, "note") == crate::i18n::t("settings.default.unregistered"),
+                    &r,
+                );
+            });
+        }
+        // Two tabs for the finale (the step before had a script to answer).
+        838 => {
+            close_settings(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
     }
@@ -22164,8 +22296,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("vertical-tabs,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(782..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("defaults,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

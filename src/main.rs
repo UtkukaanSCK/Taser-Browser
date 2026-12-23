@@ -17,6 +17,7 @@ mod commands;
 mod containers;
 mod crx;
 mod cws;
+mod default_browser;
 mod downloads;
 mod error_page;
 mod exit_clear;

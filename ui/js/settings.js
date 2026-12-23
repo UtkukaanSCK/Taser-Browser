@@ -68,6 +68,8 @@
 
   const signin = $("s-signin");
   const signinNote = $("s-signin-note");
+  const makeDefault = $("s-default");
+  const defaultNote = $("s-default-note");
   const siteList = $("s-sites");
   const siteNote = $("s-sites-note");
   const containerList = $("s-containers");
@@ -86,6 +88,7 @@
     "home-reset": xbT("settings.msg.home-reset"),
     "home-bad": xbT("settings.msg.home-bad"),
     "signin-failed": xbT("settings.msg.signin-failed"),
+    "default-failed": xbT("settings.msg.default-failed"),
     "container-added": xbT("settings.msg.container-added"),
     "container-deleted": xbT("settings.msg.container-deleted"),
     "container-refused": xbT("settings.msg.container-refused"),
@@ -152,6 +155,18 @@
     else if (state === "elsewhere") note = other ? xbT("settings.signin.elsewhere", { path: other }) : xbT("settings.signin.elsewhere-unknown");
     signinNote.textContent = note;
     signinNote.hidden = !note;
+  }
+
+  /** "Make Taser the default": what Windows says now. No button where there
+   *  is nothing to choose (Taser is the default, or Windows has no entry). */
+  function showDefault(state, other) {
+    let note = xbT("settings.default.hint");
+    if (state === "default") note = xbT("settings.default.is-default");
+    else if (state === "unregistered") note = xbT("settings.default.unregistered");
+    else if (state === "unreadable") note = xbT("settings.default.unreadable");
+    else if (state === "elsewhere") note = other ? xbT("settings.default.elsewhere", { path: other }) : xbT("settings.default.elsewhere-unknown");
+    defaultNote.textContent = note;
+    makeDefault.hidden = state === "default" || state === "unregistered";
   }
 
   function element(tag, className, text) {
@@ -355,6 +370,7 @@
     for (const r of appearances) r.checked = r.value === d.appearance;
     for (const r of languages) r.checked = r.value === d.language;
     showSignin(str(d.signin), str(d.signin_other));
+    showDefault(str(d.default_browser), str(d.default_other));
     showSites(d.sites);
     showContainers(d.containers);
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
@@ -431,6 +447,7 @@
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
   signin.addEventListener("change", () => send("st-signin:" + (signin.checked ? "1" : "0")));
+  makeDefault.addEventListener("click", () => send("st-default"));
   // One listener for the rows, which are drawn again and again.
   siteList.addEventListener("click", (e) => {
     const b = e.target instanceof Element ? e.target.closest("button") : null;

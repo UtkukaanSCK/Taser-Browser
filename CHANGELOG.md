@@ -7,6 +7,9 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Make Taser the default" under "Startup" in the settings: it opens Windows'
+  Default apps settings at Taser, where you choose. Not offered for a portable
+  copy, which Windows does not know.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.

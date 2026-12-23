@@ -43,7 +43,9 @@ answers are not saved that way and the uBlock Origin Lite box was cleared,
 the last page also says that Taser's first start may still install it, and
 that it can be removed on the Extensions page. Windows lets only the user
 change the default browser, so the last page has a button that opens
-Settings > Default apps at Taser instead of changing it.
+Settings > Default apps at Taser instead of changing it. Taser's settings
+have the same button later (["Make Taser the default
+browser"](features.md#menu-downloads-and-settings)).
 
 Running a newer Setup updates Taser in place; Taser's own
 "Update to Taser x.y.z" menu row downloads it, checks it and starts it
