@@ -322,6 +322,7 @@ pub fn on_page(app: &mut App, id: TabId, event: &PageEvent) {
         PageEvent::Fullscreen(on) => *on,
         PageEvent::Title(_)
         | PageEvent::History { .. }
+        | PageEvent::NewDocument
         | PageEvent::CloseRequested
         | PageEvent::Favicon { .. }
         | PageEvent::Audio { .. }
