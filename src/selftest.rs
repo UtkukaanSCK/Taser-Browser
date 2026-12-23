@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1369;
+const EXPECTED_CHECKS: u32 = 1371;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 839;
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "robust-files", first: 832, last: 839, needs_overlay: false, checks: 8 },
+    Suite { name: "robust-files", first: 832, last: 839, needs_overlay: false, checks: 10 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1176,10 +1176,10 @@ const DELAYS: &[u64] = &[
     300, // 832 own start: one tab; a second one; a picture that cannot be renamed (gate: one window, loaded)
     300, // 833 check the line names the .part file (gate: the message)
     300, // 834 a second start while this one quits slowly: it must still be waiting
-    300, // 835 check it handed over once this one answers again (gate: it exited)
-    300, // 836 choose a download folder: nothing changes before the disk has answered
-    300, // 837 check it is used; choose one that is not there (gate: answered)
-    300, // 838 check it is refused; back to Windows' folder (gate: answered)
+    300, // 835 check it handed over once this one answers again; open the settings (gate: it exited)
+    300, // 836 choose a download folder: nothing changes before the disk has answered (gate: the page)
+    300, // 837 check it is used and said; choose one that is not there (gate: answered, on the page)
+    300, // 838 check it is refused and said; back to Windows' folder (gate: answered, on the page)
     900, // 839 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
@@ -11935,6 +11935,8 @@ fn run(app: &mut App, n: u32) {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
+            // `robust-files` leaves its settings tab open for its last check.
+            close_settings(app);
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
@@ -22084,7 +22086,12 @@ fn robust_files_gate(n: u32) -> Option<Gate> {
         833 => Gate::app(|app| app.win().fullscreen.notice_up())
             .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
         835 => Gate::app(|_| second_start_ended()),
-        837 | 838 => Gate::app(|app| !app.settings.asking_for_folder()),
+        836 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The disk has answered and the page says how it went.
+        837 => Gate::app(|app| !app.settings.asking_for_folder())
+            .and(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r == crate::i18n::t("settings.msg.folder-ok"))),
+        838 => Gate::app(|app| !app.settings.asking_for_folder())
+            .and(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r == crate::i18n::t("settings.msg.folder-bad"))),
         _ => return None,
     })
 }
@@ -22121,6 +22128,8 @@ fn robust_files_step(app: &mut App, n: u32) {
                 matches!(outcome, Some(Ok(0))),
                 format!("{outcome:?}, stderr {err:?}"),
             );
+            // For the folder steps: their answers are told to its page.
+            crate::settings::open(app, None);
         }
         836 => {
             let folder = dir().join("dl-late");
@@ -22138,21 +22147,43 @@ fn robust_files_step(app: &mut App, n: u32) {
         837 => {
             let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
             check("chosen-folder-that-is-there-is-used", ok, seen);
+            check_folder_line(
+                app,
+                "chosen-folder-that-is-there-is-said-to-be-changed",
+                crate::i18n::t("settings.msg.folder-ok"),
+            );
             choose_folder(app, &dir().join("dl-none"));
         }
         838 => {
             let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
             check("chosen-folder-that-is-not-there-is-refused", ok, seen);
-            settings_cmd(app, crate::settings::SettingsCmd::Folder(String::new()));
+            check_folder_line(
+                app,
+                "chosen-folder-that-is-not-there-is-said-to-be-refused",
+                crate::i18n::t("settings.msg.folder-bad"),
+            );
+            // Back to Windows' folder.
+            choose_folder(app, std::path::Path::new(""));
         }
         _ => {}
     }
 }
 
-/// Asks for `folder` as the settings page does; the tab is closed again before
-/// the disk has answered.
+/// Asks for `folder` as the settings page does, through the settings tab,
+/// which stays open: its page is told how it went.
 fn choose_folder(app: &mut App, folder: &std::path::Path) {
-    settings_cmd(app, crate::settings::SettingsCmd::Folder(folder.to_string_lossy().into_owned()));
+    let Some(tab) = app.win().tabs.settings_tab() else {
+        return check("settings-tab-exists", false, "no settings tab");
+    };
+    let folder = folder.to_string_lossy().into_owned();
+    app.handle(UserEvent::SettingsPage(tab, crate::settings::SettingsCmd::Folder(folder)));
+}
+
+/// Checks that the settings page's message line reads `want`.
+fn check_folder_line(app: &App, name: &'static str, want: &'static str) {
+    eval(settings_view(app), name, SETTINGS_STATUS_JS, move |r| {
+        check(name, r == want, format!("line {r:?}"));
+    });
 }
 
 /// Whether `folder` is the saved download folder and the one WebView2 has, and
