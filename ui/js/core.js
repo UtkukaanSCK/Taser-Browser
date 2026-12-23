@@ -123,6 +123,15 @@ const ui = {
   }
 
   // Address bar.
+  /** Opens what the box holds: Enter, and the edit menu's "Paste and go". */
+  function go() {
+    const text = addr.value.trim();
+    if (!text) return;
+    // The text stays while the field has focus: if Rust refuses it (xb.blocked())
+    // the user can fix it. A started navigation moves focus to the page, and
+    // the resulting blur shows the page's URL.
+    send("navigate:" + text);
+  }
   addr.addEventListener("focus", () => {
     editing = true;
     addr.select();
@@ -138,12 +147,7 @@ const ui = {
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      const text = addr.value.trim();
-      if (!text) return;
-      // The text stays while the field has focus: if Rust refuses it (xb.blocked())
-      // the user can fix it. A started navigation moves focus to the page, and
-      // the resulting blur shows the page's URL.
-      send("navigate:" + text);
+      go();
     } else if (e.key === "Escape") {
       e.preventDefault();
       editing = false;
@@ -299,6 +303,10 @@ const ui = {
       editing = true;
       addr.focus();
       addr.select();
+    },
+    /** "Paste and go" (`native/edit_menu.rs`), the text pasted into the box. */
+    go() {
+      if (document.activeElement === addr) go();
     },
     blocked() {
       addrBox.setAttribute("data-blocked", "");

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1363;
+const EXPECTED_CHECKS: u32 = 1369;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 832;
+const FINAL_STEP: u32 = 844;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -104,7 +104,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "small-gaps", first: 701, last: 718, needs_overlay: true, checks: 11 },
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
-    Suite { name: "vertical-tabs", first: 782, last: 832, needs_overlay: true, checks: 40 },
+    Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
+    Suite { name: "address-basics", first: 832, last: 844, needs_overlay: true, checks: 8 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1170,8 +1171,20 @@ const DELAYS: &[u64] = &[
     300, // 828 check it; the usual width and height (gate: expanded)
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
-    500, // 831 check the window is as before; two tabs for the finale (gate: no column)
-    900, // 832 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 831 check the window is as before (gate: no column)
+    300, // 832 one tab on a page (gate: one window, idle)
+    300, // 833 the address bar focused, the clipboard stood in for (gate: the page loaded)
+    300, // 834 its menu, Paste and go (gate: the bar focused)
+    500, // 835 check both; a blocked address next (gate: the pasted address loaded)
+    300, // 836 the menu again (gate: the bar focused)
+    300, // 837 check it was refused; text to select (gate: the refusal seen)
+    300, // 838 the menu, Select all (gate: the text there)
+    300, // 839 check it; focus a button (gate: all selected)
+    300, // 840 the button's menu (gate: the button focused)
+    300, // 841 check there is none; the history panel (gate: the menu asked for)
+    500, // 842 its search box's menu (gate: the box focused)
+    300, // 843 check it; two tabs for the finale (gate: the menu asked for)
+    900, // 844 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3862,6 +3875,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
                 .or_else(|| vertical_list_gate(n))
+                .or_else(|| address_basics_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11926,6 +11940,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
+        832..=843 => address_basics_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22020,11 +22035,179 @@ fn vertical_list_step(app: &mut App, n: u32) {
             let pinned = recalled_tab("vt-pin");
             send_ui(app, &format!("pin:{pinned}"));
             close_extra_tabs(app);
-            if let Err(e) = app.open_tab(&column_url("/b"), crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
-            }
             app.win().window.set_always_on_top(false);
             app.foreground = None;
+        }
+        _ => {}
+    }
+}
+
+/// The address "Paste and go" opens in the suite `address-basics`.
+const EDIT_PASTED: &str = "https://example.com/pasted-from-the-menu";
+
+/// The strip's focused element is the address bar.
+const ADDRESS_FOCUSED_JS: &str = "String(document.activeElement.id === 'address')";
+
+/// Shift+F10 in `v`'s page, as the engine gets it from the keyboard: the
+/// context menu of what has the focus.
+fn open_edit_menu(v: &wry::WebView) {
+    for kind in ["rawKeyDown", "keyUp"] {
+        let params = format!(
+            r#"{{"type":"{kind}","key":"F10","code":"F10","windowsVirtualKeyCode":121,"nativeVirtualKeyCode":121,"modifiers":8}}"#
+        );
+        cdp(v, "Input.dispatchKeyEvent", &params);
+    }
+}
+
+// The suite `address-basics`. Its menu steps (`native/edit_menu.rs`) never put
+// a menu on screen and never read the clipboard: `native::probe` records what
+// a menu offered, chooses an entry and stands in for the clipboard's text.
+// Each step that opens a menu comes after a gate that saw the focus it needs.
+
+fn address_basics_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        832 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        833 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
+        834 => Gate::app(|_| answered()).and(in_ui(|| ADDRESS_FOCUSED_JS.to_string(), |r| r == "true")),
+        835 => Gate::app(|app| loaded(app, EDIT_PASTED) && answered()),
+        836 => Gate::app(|_| answered()).and(in_ui(
+            || "String(document.activeElement.id === 'address' && window.xbRefused === null)".to_string(),
+            |r| r == "true",
+        )),
+        837 => Gate::app(|_| answered())
+            .and(in_ui(|| "String(typeof window.xbRefused === 'string')".to_string(), |r| r == "true")),
+        838 => Gate::app(|_| answered()).and(in_ui(
+            || ADDRESS_JS.to_string(),
+            |r| field(r, "value") == "select me" && field(r, "start") == "9" && field(r, "focus") == "true",
+        )),
+        839 => Gate::app(|_| answered())
+            .and(in_ui(|| ADDRESS_JS.to_string(), |r| field(r, "start") == "0" && field(r, "end") == "9")),
+        840 => Gate::app(|_| answered())
+            .and(in_ui(|| "String(document.activeElement.id === 'menu-btn')".to_string(), |r| r == "true")),
+        841 | 843 => Gate::app(|_| crate::native::probe::asked() && answered()),
+        842 => Gate::app(|app| overlay_shows(app, Mode::History) && answered())
+            .and(in_overlay(|| "String(document.activeElement.id === 'h-search')".to_string(), |r| r == "true")),
+        _ => return None,
+    })
+}
+
+fn address_basics_step(app: &mut App, n: u32) {
+    use crate::native::{Edit, probe};
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            send_ui(app, "navigate:https://example.org/");
+        }
+        833 => {
+            probe::set_clipboard(EDIT_PASTED);
+            probe::choose(Some(Edit::PasteAndGo));
+            probe::take_offered();
+            if let Err(e) = app.win().ui.focus() {
+                log(&format!("INFO the strip was not focused: {e}"));
+            }
+            ui_js(app, "xb.focusAddress()");
+        }
+        834 | 836 => open_edit_menu(&app.win().ui),
+        835 => {
+            let offered = probe::take_offered();
+            let want = [
+                crate::i18n::t("edit-menu.cut"),
+                crate::i18n::t("edit-menu.copy"),
+                crate::i18n::t("edit-menu.paste"),
+                crate::i18n::t("edit-menu.paste-and-go"),
+                crate::i18n::t("edit-menu.select-all"),
+            ];
+            check(
+                "the-address-bars-menu-is-tasers",
+                offered.as_ref().is_some_and(|o| o.editable && o.entries == want),
+                format!("{offered:?}"),
+            );
+            let url = active_url(app);
+            check("paste-and-go-opens-the-clipboards-address", url == EDIT_PASTED, url);
+            probe::set_clipboard("javascript:alert(1)");
+            probe::choose(Some(Edit::PasteAndGo));
+            // The refusal's red border lasts under a second: keep what the
+            // box held when it showed.
+            ui_js(
+                app,
+                "(() => { const box = document.getElementById('address-box'); window.xbRefused = null; \
+                 new MutationObserver((_, o) => { if (!box.hasAttribute('data-blocked')) return; \
+                 window.xbRefused = document.getElementById('address').value; o.disconnect(); }) \
+                 .observe(box, { attributes: true }); xb.focusAddress(); })()",
+            );
+        }
+        837 => {
+            let url = active_url(app);
+            ui_eval(app, "paste-and-go-keeps-a-blocked-address-blocked", "String(window.xbRefused)", move |r| {
+                check(
+                    "paste-and-go-keeps-a-blocked-address-blocked",
+                    url == EDIT_PASTED && r == "javascript:alert(1)",
+                    format!("on {url}, refused {r:?}"),
+                );
+            });
+            crate::overlay::close(app);
+            ui_js(
+                app,
+                "(() => { const a = document.getElementById('address'); a.focus(); \
+                 a.value = 'select me'; a.setSelectionRange(9, 9); })()",
+            );
+        }
+        838 => {
+            probe::choose(Some(Edit::SelectAll));
+            probe::take_offered();
+            open_edit_menu(&app.win().ui);
+        }
+        839 => {
+            ui_eval(app, "select-all-selects-the-whole-box", ADDRESS_JS, |r| {
+                check(
+                    "select-all-selects-the-whole-box",
+                    field(&r, "value") == "select me" && field(&r, "start") == "0" && field(&r, "end") == "9",
+                    r,
+                );
+            });
+            ui_js(app, "document.getElementById('menu-btn').focus()");
+        }
+        840 => {
+            probe::choose(None);
+            probe::take_offered();
+            open_edit_menu(&app.win().ui);
+        }
+        841 => {
+            let offered = probe::take_offered();
+            check(
+                "no-menu-outside-a-text-box",
+                offered.as_ref().is_some_and(|o| !o.editable && o.entries.is_empty()),
+                format!("{offered:?}"),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::History));
+        }
+        842 => {
+            probe::choose(None);
+            probe::take_offered();
+            if let Some(v) = app.win().overlay.view() {
+                open_edit_menu(v);
+            }
+        }
+        843 => {
+            let offered = probe::take_offered();
+            let want = [
+                crate::i18n::t("edit-menu.cut"),
+                crate::i18n::t("edit-menu.copy"),
+                crate::i18n::t("edit-menu.paste"),
+                crate::i18n::t("edit-menu.select-all"),
+            ];
+            check(
+                "the-history-searchs-menu-has-no-paste-and-go",
+                offered.as_ref().is_some_and(|o| o.editable && o.entries == want),
+                format!("{offered:?}"),
+            );
+            crate::overlay::close(app);
+            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
         }
         _ => {}
     }
@@ -22095,7 +22278,8 @@ mod tests {
                 "small-gaps",
                 "containers",
                 "recently-closed",
-                "vertical-tabs"
+                "vertical-tabs",
+                "address-basics"
             ]
         );
     }
@@ -22164,8 +22348,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("vertical-tabs,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(782..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("address-basics,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

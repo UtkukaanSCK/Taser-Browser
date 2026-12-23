@@ -122,6 +122,22 @@ tab strip, as Ctrl+Tab does with the setting off.
   it, and so does doing both while a restored tab the walk reached is still
   being made: the next press then goes one tab further.
 
+## Text boxes
+
+A right click, the Menu key or Shift+F10 in one of Taser's own text boxes
+(the address bar, the history and bookmark searches, a bookmark's or a tab
+group's name, the text boxes of the settings) opens a menu with Cut, Copy,
+Paste and Select all. The address bar's menu also has "Paste and go", which
+pastes over what the box holds and opens it as if typed and followed by
+Enter: a search, an address, or nothing for a scheme Taser blocks.
+
+It is WebView2's context menu with its entries replaced by Taser's, so it
+follows Taser's light or dark appearance and its language, and has no Edge
+entries. Cut, Copy and Paste are the engine's own editing; Taser reads the
+clipboard only when you choose an entry that pastes. Right-clicking elsewhere
+in the strip, a panel or the settings does nothing new (a debug build shows
+WebView2's menu there). Web pages keep their own menu.
+
 ## Containers
 
 A tab in a container has its own cookies, site data, cache, sign-ins and site

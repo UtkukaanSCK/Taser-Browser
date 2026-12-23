@@ -283,6 +283,8 @@ fn ui_builder<'a>(
         // them, and it reloads into the same article. Its profile is in
         // memory only, as it shows private pages too.
         let reader = matches!(surface, Surface::Reader(_));
+        // The other UI webviews get theirs once built: the edit menu of
+        // their text boxes (`edit_menu`).
         let builder = builder
             .with_browser_accelerator_keys(reader)
             .with_default_context_menus(reader || cfg!(debug_assertions))
@@ -318,6 +320,15 @@ fn browser_args() -> String {
     }
 }
 
+/// Gives a UI webview Taser's menu on its text boxes (`native::edit_menu`).
+/// Without it the webview keeps its menus off, as built.
+#[cfg(windows)]
+fn edit_menu(view: &WebView, boxes: crate::native::Boxes) {
+    if let Err(e) = crate::native::attach_edit_menu(view, boxes) {
+        log!("no edit menu: {e}");
+    }
+}
+
 /// The strip of window `win`. With no `environment` (the first window's)
 /// this creates the one every webview of the program shares; a later
 /// window's strip is made in that one.
@@ -342,7 +353,10 @@ pub fn build(
             None => builder.with_additional_browser_args(browser_args()).with_browser_extensions_enabled(true),
         }
     };
-    builder.build_as_child(window)
+    let view = builder.build_as_child(window)?;
+    #[cfg(windows)]
+    edit_menu(&view, crate::native::Boxes::AddressBar);
+    Ok(view)
 }
 
 /// The overlay webview of window `win`: the UI's settings on its own page,
@@ -364,7 +378,10 @@ pub fn build_overlay(
         use wry::WebViewBuilderExtWindows;
         builder.with_environment(environment.clone())
     };
-    builder.build_as_child(window)
+    let view = builder.build_as_child(window)?;
+    #[cfg(windows)]
+    edit_menu(&view, crate::native::Boxes::Plain);
+    Ok(view)
 }
 
 /// Where and how a new settings webview starts.
@@ -395,7 +412,10 @@ pub fn build_settings(
         use wry::WebViewBuilderExtWindows;
         builder.with_environment(environment.clone())
     };
-    builder.build_as_child(window)
+    let view = builder.build_as_child(window)?;
+    #[cfg(windows)]
+    edit_menu(&view, crate::native::Boxes::Plain);
+    Ok(view)
 }
 
 /// The webview of tab `tab`'s reader view, made hidden (`reader` puts it

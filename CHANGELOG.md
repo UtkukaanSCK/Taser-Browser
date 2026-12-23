@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- A right-click menu in Taser's own text boxes (the address bar, the history
+  and bookmark searches and names, the settings): Cut, Copy, Paste and Select
+  all, and "Paste and go" in the address bar. The Menu key and Shift+F10 open
+  it too.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.

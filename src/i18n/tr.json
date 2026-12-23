@@ -28,6 +28,12 @@
   "containers.color.pink": "Pembe",
   "containers.color.purple": "Mor",
 
+  "edit-menu.cut": "Kes",
+  "edit-menu.copy": "Kopyala",
+  "edit-menu.paste": "Yapıştır",
+  "edit-menu.paste-and-go": "Yapıştır ve git",
+  "edit-menu.select-all": "Tümünü seç",
+
   "strip.tabs": "Sekmeler",
   "strip.tabs-prev": "Önceki sekmeler",
   "strip.tabs-next": "Sonraki sekmeler",
