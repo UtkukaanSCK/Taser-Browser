@@ -37,7 +37,7 @@
 //! which carries `SettingsCmd` and nothing else. "Clear browsing data" is
 //! `overlay::clear_data`, shared with the history list.
 
-use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH};
+use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd};
 use crate::autostart;
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
@@ -1044,6 +1044,30 @@ fn render_all(app: &App, from: TabId, status: &str) {
             }
         }
     }
+}
+
+/// The tab column's resize grip and collapse button: nothing without a
+/// column. The column is the profile's, so a change is saved (off this
+/// thread, the newest only: `store`) and every window takes it.
+pub fn on_side_command(app: &mut App, cmd: SideCmd) {
+    let settings = &mut app.settings.value;
+    if !settings.vertical_tabs {
+        return;
+    }
+    match cmd {
+        SideCmd::Width(px) => {
+            let px = px.clamp(SIDE_MIN, SIDE_MAX);
+            if settings.side_collapsed || std::mem::replace(&mut settings.side_width, px) == px {
+                return;
+            }
+        }
+        SideCmd::Collapse => settings.side_collapsed = !settings.side_collapsed,
+    }
+    app.settings.save();
+    app.each_window(|app| {
+        app.layout();
+        app.mark_dirty();
+    });
 }
 
 /// "Don't ask again", ticked in the close question (`close_ask`).

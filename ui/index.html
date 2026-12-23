@@ -28,6 +28,11 @@
   </div>
 
   <div id="tabbar" class="flex h-9 min-w-0 shrink-0 items-stretch pl-2">
+    <!-- Folds the tab column to its icons and back; only there with the
+         column (xb.side). -->
+    <button id="side-toggle" type="button" hidden class="nav mr-1.5 size-7 self-center" title="{{strip.side-collapse}}" aria-label="{{strip.side-collapse}}">
+      <svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zM6 3.5v9"/></svg>
+    </button>
     <!-- A private window's mark (xb.private): an icon and a word, so it does not
          rest on colour alone. Hidden in a normal window. -->
     <div id="private-badge" hidden title="{{strip.private.tip}}" class="mr-1.5 flex h-6 shrink-0 items-center gap-1.5 self-center rounded-md bg-accent px-2 text-xs font-semibold text-on-accent">
@@ -49,6 +54,10 @@
         <svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>
       </button>
     </div>
+    <!-- The tab column's inner edge: drag it, or give it the keyboard and use
+         Left and Right, to set the column's width (xb.side). The least is
+         SIDE_MIN in app.rs. -->
+    <div id="side-grip" hidden role="separator" tabindex="0" aria-orientation="vertical" aria-label="{{strip.side-grip}}" aria-valuemin="160"></div>
     <!-- With the tab column (#strip[data-side], input.css) #tabs leaves this
          row, and the active tab's title takes its place. -->
     <span id="side-title" class="hidden min-w-0 flex-1 self-center truncate px-2 leading-normal"></span>

@@ -7,6 +7,7 @@
 //!   (settings page, whose own closed set is `settings::SettingsCmd`, not a
 //!   `UiCommand`), checked in Rust: absolute, no UNC.
 
+use crate::app::SideCmd;
 use crate::bookmarks::{BookmarkCmd, BookmarkKey};
 use crate::close_ask::CloseAskCmd;
 use crate::ext_ui::ExtCmd;
@@ -45,6 +46,8 @@ pub enum UiCommand {
     /// Reorder and mute (see `strip`).
     Strip(StripCmd),
     Group(GroupCmd),
+    /// The tab column's width and its collapse button (see `app`).
+    Side(SideCmd),
     /// Zoom reset (see `page_tools`).
     Page(PageCmd),
     /// Suggestions and the history list (see `overlay`).
@@ -106,6 +109,8 @@ impl UiCommand {
             ("move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-window", Some(a)) => {
                 Self::Strip(StripCmd::parse(name, a)?)
             }
+            ("side-width", Some(a)) => Self::Side(SideCmd::Width(a.parse().ok()?)),
+            ("side-collapse", None) => Self::Side(SideCmd::Collapse),
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
             (n, a) if GroupCmd::NAMES.contains(&n) => Self::Group(GroupCmd::parse(n, a)?),
@@ -335,6 +340,11 @@ mod tests {
         assert_eq!(UiCommand::parse("tab-menu:4:120:9"), menu(Some(9)));
         assert_eq!(UiCommand::parse("tab-close:4"), Some(UiCommand::Strip(StripCmd::Close(4))));
         assert_eq!(UiCommand::parse("zoom-reset:4"), Some(UiCommand::Page(PageCmd::ZoomReset(4))));
+        for px in [0, 220, u16::MAX] {
+            let width = Some(UiCommand::Side(SideCmd::Width(px)));
+            assert_eq!(UiCommand::parse(&format!("side-width:{px}")), width);
+        }
+        assert_eq!(UiCommand::parse("side-collapse"), Some(UiCommand::Side(SideCmd::Collapse)));
         assert_eq!(
             UiCommand::parse("suggest:12:300:exa:mple"),
             Some(UiCommand::Overlay(OverlayCmd::Suggest { x: 12, w: 300, text: "exa:mple".into() }))
@@ -487,6 +497,15 @@ mod tests {
             "tab-menu:4:65536",
             "tab-menu:4:1:2:3",
             "tab-menu:4:1:65536",
+            "side-width",
+            "side-width:",
+            "side-width:-1",
+            "side-width:65536",
+            "side-width:220.5",
+            "side-width:220:1",
+            "side-width:wide",
+            "side-collapse:",
+            "side-collapse:1",
             "tab-close",
             "tab-close:",
             "tab-close:x",

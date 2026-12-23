@@ -750,6 +750,24 @@
 #strip[data-side] #side-title {
   display: block;
 }
+/* The column's inner edge, dragged to set its width. `hidden` without a
+   column and while it is folded. */
+#side-grip {
+  position: fixed;
+  top: 76px;
+  bottom: 0;
+  left: calc(var(--side) - 6px);
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+#side-grip:hover {
+  background: var(--color-line);
+}
+#side-grip:focus-visible {
+  outline: none;
+  background: var(--color-accent);
+}
 /* Collapsed: the icons alone. */
 #strip[data-side][data-collapsed] .tab-body {
   justify-content: center;
@@ -918,6 +936,9 @@
   #strip[data-side] .tab[aria-selected="true"] .tab-body {
     border-top: 0;
     border-left: 4px solid Highlight;
+  }
+  #side-grip:focus-visible {
+    background: Highlight;
   }
   .tab[data-audio] .tab-body::after {
     forced-color-adjust: none;

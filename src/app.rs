@@ -28,6 +28,16 @@ const SIDE_COLLAPSED: f64 = 48.0;
 /// The width a narrow window keeps for the page beside the column.
 const SIDE_PAGE_WIDTH: f64 = 400.0;
 
+/// The tab column's own controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SideCmd {
+    /// `side-width:<px>`: its edge was dragged, or moved with the arrows.
+    /// Kept in `SIDE_MIN..=SIDE_MAX`.
+    Width(u16),
+    /// `side-collapse`: its button, which folds it to the icons and back.
+    Collapse,
+}
+
 /// What the program is told. Every event is for one window, or for none (the
 /// profile's own state), and `App::handle` picks the window first (`route`):
 /// - A window's strip, overlay and popup say which window in the event.
@@ -1379,13 +1389,21 @@ impl App {
         self.hide_stale();
     }
 
-    /// Tells the current window's strip its tab column (`xb.side`), when that
-    /// is not what it was last told. Before the state, which is drawn to it.
+    /// Tells the current window's strip its tab column (`xb.side`: its width,
+    /// whether it is folded, and the widest this window has room for), when
+    /// that is not what it was last told. Before the state, which is drawn to
+    /// it.
     fn send_side(&mut self) {
         let width = self.side();
-        let side = (width, width > 0.0 && self.settings.value.side_collapsed);
+        let side = if width > 0.0 {
+            let widest = side_width(self.size().width, true, false, SIDE_MAX);
+            (width, self.settings.value.side_collapsed, widest)
+        } else {
+            (0.0, false, 0.0)
+        };
+        let (width, collapsed, widest) = side;
         if self.win().side_sent != Some(side)
-            && self.win().ui.evaluate_script(&format!("xb.side({},{})", side.0, side.1)).is_ok()
+            && self.win().ui.evaluate_script(&format!("xb.side({width},{collapsed},{widest})")).is_ok()
         {
             self.win_mut().side_sent = Some(side);
         }
@@ -1644,6 +1662,7 @@ impl App {
                 }
             }
             UiCommand::Strip(cmd) => strip::on_command(self, cmd),
+            UiCommand::Side(cmd) => crate::settings::on_side_command(self, cmd),
             UiCommand::Group(cmd) => crate::tab_groups::on_command(self, cmd),
             UiCommand::Page(cmd) => page_tools::on_command(self, cmd),
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),

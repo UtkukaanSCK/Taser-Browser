@@ -47,6 +47,8 @@ const ui = {
   const noticeText = $("fs-notice-text");
   const strip = $("strip");
   const sideTitle = $("side-title");
+  const sideToggle = $("side-toggle");
+  const grip = $("side-grip");
   const root = document.documentElement;
 
   /** The user is working in the address bar (focused it, or typed into it). */
@@ -170,6 +172,49 @@ const ui = {
   maxBtn.addEventListener("click", () => send("max"));
   $("close").addEventListener("click", () => send("quit"));
 
+  // The tab column: its button folds it, and its grip sets the width, by
+  // dragging or with the arrows. Rust clamps and keeps it, and answers with
+  // xb.side; the grip's aria-value* are the last answer.
+  sideToggle.addEventListener("click", () => send("side-collapse"));
+  const gripValue = (name) => Number(grip.getAttribute("aria-value" + name));
+  const inRange = (width) => Math.round(Math.min(gripValue("max"), Math.max(gripValue("min"), width)));
+  /** The drag under way: { pointer, from, at, to, sent, frame }, or null. */
+  let sizing = null;
+  // At most one width a frame.
+  function sendSizing() {
+    sizing.frame = 0;
+    if (sizing.to === sizing.sent) return;
+    sizing.sent = sizing.to;
+    send("side-width:" + sizing.to);
+  }
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    if (sizing) cancelAnimationFrame(sizing.frame);
+    const from = gripValue("now");
+    sizing = { pointer: e.pointerId, from, at: e.clientX, to: from, sent: from, frame: 0 };
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!sizing || e.pointerId !== sizing.pointer) return;
+    sizing.to = inRange(sizing.from + e.clientX - sizing.at);
+    if (!sizing.frame) sizing.frame = requestAnimationFrame(sendSizing);
+  });
+  function endSizing(e) {
+    if (!sizing || e.pointerId !== sizing.pointer) return;
+    cancelAnimationFrame(sizing.frame);
+    sendSizing();
+    sizing = null;
+  }
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) grip.addEventListener(type, endSizing);
+  grip.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowLeft" ? -10 : e.key === "ArrowRight" ? 10 : 0;
+    if (!step || e.ctrlKey || e.altKey || e.metaKey) return;
+    e.preventDefault();
+    const want = inRange(gripValue("now") + step);
+    if (want !== gripValue("now")) send("side-width:" + want);
+  });
+
   // Middle-click autoscroll and text-selection drags have no place in the strip.
   document.addEventListener("mousedown", (e) => {
     if (e.button === 1) e.preventDefault();
@@ -178,14 +223,26 @@ const ui = {
   window.xb = Object.freeze({
     render,
     /** The tab column: its `width` in CSS px, 0 for none (the tabs along the
-     *  top). Sent before the state drawn with it, which measures the tabs. */
-    side(width, collapsed) {
+     *  top), whether it is folded to the icons, and the `widest` this window
+     *  has room for. Sent before the state drawn with it, which measures the
+     *  tabs. */
+    side(width, collapsed, widest) {
       const on = Number.isFinite(width) && width > 0;
+      const folded = on && collapsed === true;
       const turned = on !== ui.side;
       ui.side = on;
       strip.toggleAttribute("data-side", on);
-      strip.toggleAttribute("data-collapsed", on && collapsed === true);
+      strip.toggleAttribute("data-collapsed", folded);
       if (on) root.style.setProperty("--side", width + "px");
+      const label = folded ? xbT("strip.side-expand") : xbT("strip.side-collapse");
+      sideToggle.hidden = !on;
+      sideToggle.title = label;
+      sideToggle.setAttribute("aria-label", label);
+      grip.hidden = !on || folded;
+      if (on && !folded) {
+        grip.setAttribute("aria-valuenow", width);
+        grip.setAttribute("aria-valuemax", widest);
+      }
       const list = $("tablist");
       if (on) list.setAttribute("aria-orientation", "vertical");
       else list.removeAttribute("aria-orientation");
