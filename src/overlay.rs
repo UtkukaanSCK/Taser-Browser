@@ -174,6 +174,8 @@ pub enum Mode {
     SiteInfo,
     /// The context menu of a tab in the strip (see `strip`).
     TabMenu,
+    /// The menu of a tab group's chip in the strip (see `tab_groups`).
+    GroupMenu,
     /// The update page (see `update::page`).
     Update,
     /// The downloads page (see `downloads`).
@@ -197,6 +199,7 @@ impl Mode {
                 | Mode::ExtActions
                 | Mode::SiteInfo
                 | Mode::TabMenu
+                | Mode::GroupMenu
                 | Mode::Update
                 | Mode::Downloads
         )
@@ -267,6 +270,8 @@ pub struct Overlay {
     handed: bool,
     /// The tab whose context menu is up (`Mode::TabMenu`).
     pub menu_tab: Option<crate::tabs::TabId>,
+    /// The group whose menu is up (`Mode::GroupMenu`).
+    pub menu_group: Option<crate::tabs::GroupId>,
     /// The strip button that opened the page up, if one did: Esc gives the
     /// keyboard back to it (`OverlayCmd::Esc`). Dropped when the overlay closes
     /// and when a menu item hands the page over to another (⋮ > History): that
@@ -1040,6 +1045,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::Esc if app.win().overlay.mode == Mode::TabMenu => crate::strip::leave_menu(app),
+        OverlayCmd::Esc if app.win().overlay.mode == Mode::GroupMenu => crate::tab_groups::leave_menu(app),
         // While it downloads, Esc is "Cancel"; else it closes the page.
         OverlayCmd::Esc if app.win().overlay.mode == Mode::Update => crate::update::page::on_esc(app),
         OverlayCmd::Esc => {
@@ -1122,6 +1128,7 @@ pub fn refresh(app: &mut App) {
         | Mode::ExtActions
         | Mode::SiteInfo
         | Mode::TabMenu
+        | Mode::GroupMenu
         | Mode::Update
         // The downloads page is redrawn by `downloads` itself on every change.
         | Mode::Downloads => {}
@@ -1166,6 +1173,7 @@ mod tests {
             Mode::ExtActions,
             Mode::SiteInfo,
             Mode::TabMenu,
+            Mode::GroupMenu,
             Mode::Update,
             Mode::Downloads,
         ] {

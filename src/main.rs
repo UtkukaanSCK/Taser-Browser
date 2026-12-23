@@ -49,6 +49,7 @@ mod siteicons;
 mod sleep;
 mod store;
 mod strip;
+mod tab_groups;
 mod tabs;
 #[cfg(feature = "selftest")]
 mod testhosts;

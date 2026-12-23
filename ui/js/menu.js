@@ -1,8 +1,8 @@
 "use strict";
-// The main menu and a tab's context menu in the overlay webview. Rust
-// decides when one is shown and where (xbm.show, xbm.tab); this page draws
-// it, moves the highlight with the keys and reports the choice. Esc is the
-// overlay's own (overlay.js: "ov-esc").
+// The main menu, a tab's context menu and a tab group's menu in the overlay
+// webview. Rust decides when one is shown and where (xbm.show, xbm.tab,
+// xbg.show); this page draws it, moves the highlight with the keys and reports
+// the choice. Esc is the overlay's own (overlay.js: "ov-esc").
 (() => {
   const send = (msg) => window.ipc.postMessage(msg);
   const menu = document.getElementById("menu");
@@ -20,6 +20,14 @@
   const tabClose = document.getElementById("t-close");
   const tabMute = document.getElementById("t-mute");
   const tabWindow = document.getElementById("t-window");
+  const tabGroupNew = document.getElementById("t-group-new");
+  const tabGroupAdd = document.getElementById("t-group-add");
+  const tabGroupRemove = document.getElementById("t-group-remove");
+  const groupMenu = document.getElementById("group-menu");
+  const groupName = document.getElementById("g-name");
+  const groupColors = document.getElementById("g-colors");
+  const swatches = [...groupColors.querySelectorAll("button")];
+  const isId = (v) => Number.isSafeInteger(v) && v >= 0;
   const containerMenu = document.getElementById("container-menu");
   const containerList = document.getElementById("c-list");
   const containerEmpty = document.getElementById("c-empty");
@@ -91,9 +99,28 @@
     if (handled) e.preventDefault();
   });
 
-  // The tab menu: `view` is { id, pinned, muted, mutable, movable } from Rust (strip.rs). Its items
-  // name the tab Rust drew it for; Rust checks the id again.
+  // The tab menu: `view` is { id, pinned, muted, mutable, movable, groups }
+  // from Rust (strip.rs). Its items name the tab Rust drew it for; Rust checks
+  // the id again. `groups` is { new, leave, add: [{ id, name, color }] }.
   let tabId = null;
+
+  /** "Add to group" for one of the window's groups. */
+  function addItem(g) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("role", "menuitem");
+    b.className = "mi";
+    const text = document.createElement("span");
+    text.className = "min-w-0 truncate";
+    // Never empty: Rust names an unnamed group by its colour.
+    text.textContent = xbT("menu.tab-add-to", { name: g.name });
+    b.title = text.textContent;
+    b.append(text);
+    b.addEventListener("click", () => {
+      if (tabId !== null) send(`group-add:${tabId}:${g.id}`);
+    });
+    return b;
+  }
 
   function tab(view) {
     if (!view || !Number.isSafeInteger(view.id) || view.id < 0) return;
@@ -103,11 +130,17 @@
     tabMute.hidden = view.mutable !== true;
     tabWindow.hidden = view.movable !== true;
     tabClose.hidden = view.pinned === true;
+    const groups = view.groups || {};
+    tabGroupNew.hidden = groups.new !== true;
+    tabGroupRemove.hidden = groups.leave !== true;
+    const add = Array.isArray(groups.add) ? groups.add : [];
+    tabGroupAdd.replaceChildren(...add.filter((g) => g && isId(g.id)).map(addItem));
     tabMenu.hidden = false;
     tabPin.focus();
   }
 
-  const tabItems = () => [tabPin, tabMute, tabWindow, tabClose].filter((b) => !b.hidden);
+  // In the order they are shown, the group rows among them.
+  const tabItems = () => [...tabMenu.querySelectorAll("button")].filter((b) => !b.hidden);
 
   tabPin.addEventListener("click", () => {
     if (tabId !== null) send("pin:" + tabId);
@@ -120,6 +153,12 @@
   });
   tabClose.addEventListener("click", () => {
     if (tabId !== null) send("tab-close:" + tabId);
+  });
+  tabGroupNew.addEventListener("click", () => {
+    if (tabId !== null) send("group-new:" + tabId);
+  });
+  tabGroupRemove.addEventListener("click", () => {
+    if (tabId !== null) send("group-remove:" + tabId);
   });
   // The arrows, Tab, Home and End move through a small menu's items.
   const walk = (el, itemsOf) =>
@@ -171,16 +210,79 @@
 
   walk(containerMenu, containerItems);
 
+  // A tab group's menu: `view` is { id, name, color } from Rust
+  // (tab_groups.rs). Each change goes to Rust as it is made.
+  let groupId = null;
+
+  /** Marks `name`'s swatch; it is the radio group's one Tab stop. */
+  function checkColor(name) {
+    const chosen = swatches.find((b) => b.dataset.color === name) || swatches[0];
+    for (const b of swatches) {
+      b.setAttribute("aria-checked", b === chosen ? "true" : "false");
+      b.tabIndex = b === chosen ? 0 : -1;
+    }
+  }
+
+  function pickColor(b) {
+    checkColor(b.dataset.color);
+    b.focus();
+    if (groupId !== null) send(`group-color:${groupId}:${b.dataset.color}`);
+  }
+
+  function showGroup(view) {
+    if (!view || !isId(view.id)) return;
+    groupId = view.id;
+    groupName.value = typeof view.name === "string" ? view.name : "";
+    checkColor(view.color);
+    groupMenu.hidden = false;
+    groupName.focus();
+    groupName.select();
+  }
+
+  groupName.addEventListener("input", () => {
+    // Rust refuses a name with a control character (a pasted tab).
+    if (groupId !== null) send(`group-name:${groupId}:` + groupName.value.replace(/\p{Cc}/gu, " "));
+  });
+  groupName.addEventListener("keydown", (e) => {
+    // The name is already kept: Enter is done, as Esc is.
+    if (e.key === "Enter" && !e.isComposing) {
+      e.preventDefault();
+      send("ov-esc");
+    }
+  });
+  for (const b of swatches) b.addEventListener("click", () => pickColor(b));
+  // A radio group: the arrows move and choose.
+  groupColors.addEventListener("keydown", (e) => {
+    const at = swatches.indexOf(e.target);
+    if (at < 0 || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key];
+    if (by === undefined) return;
+    e.preventDefault();
+    pickColor(swatches[(at + by + swatches.length) % swatches.length]);
+  });
+  for (const [id, command] of [
+    ["g-new", "group-newtab:"],
+    ["g-ungroup", "group-ungroup:"],
+    ["g-close", "group-close:"],
+  ]) {
+    document.getElementById(id).addEventListener("click", () => {
+      if (groupId !== null) send(command + groupId);
+    });
+  }
+
   // Focus moved elsewhere (the strip, the page): the menu closes.
   window.addEventListener("blur", () => {
-    if (visible() || !tabMenu.hidden || !containerMenu.hidden) send("ov-close");
+    if (visible() || !tabMenu.hidden || !containerMenu.hidden || !groupMenu.hidden) send("ov-close");
   });
   document.addEventListener("xb-clear", () => {
     hide();
     tabMenu.hidden = true;
     containerMenu.hidden = true;
     tabId = null;
+    groupMenu.hidden = true;
+    groupId = null;
   });
 
   window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers });
+  window.xbg = Object.freeze({ show: showGroup, color: checkColor });
 })();

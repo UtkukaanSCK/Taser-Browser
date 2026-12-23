@@ -98,6 +98,66 @@
   }
 }
 
+/* A tab group's colour (tabs/groups.rs GroupColor), taken by its chip, its
+   tabs' line and its swatch from data-color. Text on a fill is --group-ink:
+   light on the dark fills of the light theme, dark on the light ones. */
+:root {
+  --group-ink: #ffffff;
+}
+[data-color="grey"] {
+  --group: #5f6368;
+}
+[data-color="blue"] {
+  --group: #1a5fd0;
+}
+[data-color="red"] {
+  --group: #b3261e;
+}
+[data-color="yellow"] {
+  --group: #8a5b00;
+}
+[data-color="green"] {
+  --group: #18682f;
+}
+[data-color="pink"] {
+  --group: #a8145a;
+}
+[data-color="purple"] {
+  --group: #7b2fbf;
+}
+[data-color="cyan"] {
+  --group: #00696e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --group-ink: #111111;
+  }
+  [data-color="grey"] {
+    --group: #bdc1c6;
+  }
+  [data-color="blue"] {
+    --group: #8ab4f8;
+  }
+  [data-color="red"] {
+    --group: #f28b82;
+  }
+  [data-color="yellow"] {
+    --group: #fdd663;
+  }
+  [data-color="green"] {
+    --group: #81c995;
+  }
+  [data-color="pink"] {
+    --group: #ff8bcb;
+  }
+  [data-color="purple"] {
+    --group: #c58af9;
+  }
+  [data-color="cyan"] {
+    --group: #78d9ec;
+  }
+}
+
 @layer base {
   html,
   body {
@@ -136,6 +196,37 @@
   /* Main menu row and its zoom buttons (overlay.html, menu.js), and the rows
      of the extensions list. The tint alone is under 1.3:1, so keyboard focus
      also draws a ring inside the row. No outline-none (see .row-btn). */
+  /* A tab group's chip in the strip, and a colour of the group menu. Both
+     take their fill from data-color (below). */
+  .chip {
+    @apply mx-0.5 flex h-6 max-w-48 shrink-0 items-center self-center rounded-md border border-transparent px-2 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
+    background: var(--group);
+    color: var(--group-ink);
+  }
+  .swatch {
+    @apply flex h-7 items-center justify-center rounded-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
+    background: var(--group);
+    color: var(--group-ink);
+    /* The colour is what is chosen: a contrast theme must not replace it. */
+    forced-color-adjust: none;
+  }
+  /* The chosen one carries a mark, not the colour alone. */
+  .swatch[aria-checked="true"]::after {
+    content: "\2713";
+  }
+  /* The line under a grouped tab. A border, so a contrast theme keeps it. */
+  .tab .gline {
+    display: none;
+    position: absolute;
+    right: 6px;
+    bottom: 0;
+    left: 6px;
+    border-bottom: 3px solid var(--group);
+    pointer-events: none;
+  }
+  .tab[data-color] .gline {
+    display: block;
+  }
   .mi {
     @apply flex h-8 w-full items-center gap-2 px-3 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
   }
@@ -695,6 +786,10 @@
   #address-box:focus-within {
     outline: 2px solid Highlight;
     outline-offset: 1px;
+  }
+  /* The swatches keep their own colours; the focus ring takes the theme's. */
+  .swatch:focus-visible {
+    outline: 2px solid Highlight;
   }
   .tab[aria-selected="true"] .tab-body {
     border-top: 2px solid Highlight;

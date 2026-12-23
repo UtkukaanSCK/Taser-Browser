@@ -7,6 +7,9 @@ version's section into its GitHub release.
 
 ### Added
 
+- Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
+  or expand it from its chip in the tab strip, and rename, recolour, ungroup or
+  close it from the chip's menu. Groups come back with your session.
 - Containers: tabs with their own cookies, site data and sign-ins, so two
   accounts of one site can be open side by side. Taser starts with Personal,
   Work, Banking and Shopping; add, rename, colour and delete them under

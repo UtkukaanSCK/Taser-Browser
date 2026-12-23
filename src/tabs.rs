@@ -6,6 +6,11 @@ use crate::settings::Section;
 use crate::url::display_url;
 use std::time::{Duration, Instant};
 
+mod groups;
+#[cfg(test)]
+pub use groups::MAX_GROUP_NAME;
+pub use groups::{GroupColor, GroupId, GroupName, TabGroup};
+
 /// Most open tabs the address bar offers to switch to.
 pub const MAX_TAB_SUGGESTIONS: usize = 3;
 /// Most tabs looked at for those (in strip order); a window with more is
@@ -131,6 +136,8 @@ pub struct Tab {
     /// user until unpinned. Only `Tabs` sets it, so pinned tabs always come
     /// first (see `set_pinned`).
     pinned: bool,
+    /// Its tab group. Only `Tabs` sets it (see `groups`).
+    group: Option<GroupId>,
     kind: TabKind,
     /// Whether the page sleeps (`sleep`).
     pub rest: Rest,
@@ -145,6 +152,10 @@ pub struct Tab {
 impl Tab {
     pub fn pinned(&self) -> bool {
         self.pinned
+    }
+
+    pub fn group(&self) -> Option<GroupId> {
+        self.group
     }
 
     /// The tab's webview was given to the page that asked for it (see
@@ -206,6 +217,8 @@ pub struct Tabs {
     recent: Vec<TabId>,
     /// Where in `recent` the walk under way is; None when there is none.
     walk: Option<usize>,
+    /// The tab groups, in the order they were made (see `groups`).
+    groups: Vec<TabGroup>,
 }
 
 /// Where a new tab goes in the strip.
@@ -340,6 +353,7 @@ impl Tabs {
             blank_tint: false,
             reading: false,
             pinned: false,
+            group: None,
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },
             rest: Rest::Awake,
             asked_permission: false,
@@ -359,8 +373,15 @@ impl Tabs {
         };
         // A new tab is never pinned: it goes after the pinned ones (a
         // pinned tab's popups, a tab reopened where a pinned one now is).
-        let at = at.max(self.pinned_count());
-        self.tabs.insert(at, tab);
+        let mut at = at.max(self.pinned_count());
+        // A tab opened from a grouped one joins the group, within it; any
+        // other one goes past a group it would have split.
+        let group = tab.opener.and_then(|o| self.get(o)?.group);
+        at = match group.and_then(|g| self.group_run(g)) {
+            Some(run) => at.clamp(run.start, run.end),
+            None => self.past_groups(at),
+        };
+        self.tabs.insert(at, Tab { group, ..tab });
         // A tab not yet shown was used longest ago.
         self.recent.push(id);
         if self.active.is_none() {
@@ -397,6 +418,7 @@ impl Tabs {
         self.commit_walk();
         self.active = Some(id);
         self.used(id);
+        self.settle_groups();
         true
     }
 
@@ -409,15 +431,19 @@ impl Tabs {
     /// One Ctrl+Tab by order of use: the next tab used less recently
     /// (`reverse`: more recently), around the ends, made active. The order
     /// stays as it is until `commit_walk`, so repeated presses go further.
-    /// None, and nothing changes, with fewer than two tabs.
+    /// Tabs of collapsed groups are passed over. None, and nothing changes,
+    /// with fewer than two tabs to step between.
     pub fn walk(&mut self, reverse: bool) -> Option<TabId> {
         let n = self.recent.len();
         if n < 2 {
             return None;
         }
         let from = self.walk.unwrap_or(0);
-        let to = if reverse { (from + n - 1) % n } else { (from + 1) % n };
-        let id = *self.recent.get(to)?;
+        let shown = |id: TabId| self.get(id).is_some_and(|t| !self.is_hidden(t));
+        let (to, id) = (1..n)
+            .map(|step| if reverse { (from + n - step) % n } else { (from + step) % n })
+            .filter_map(|to| Some((to, *self.recent.get(to)?)))
+            .find(|&(_, id)| shown(id))?;
         self.walk = Some(to);
         self.active = Some(id);
         Some(id)
@@ -438,7 +464,8 @@ impl Tabs {
     }
 
     /// Removes a tab. If it was active, the tab to its right (or else left)
-    /// becomes active. Returns false if no such tab.
+    /// becomes active, one a collapsed group does not hide if there is one.
+    /// Returns false if no such tab.
     pub fn close(&mut self, id: TabId) -> bool {
         self.take(id).is_some()
     }
@@ -452,18 +479,22 @@ impl Tabs {
         let tab = self.tabs.remove(i);
         self.recent.retain(|t| *t != id);
         if self.active == Some(id) {
-            self.active = self.tabs.get(i).or_else(|| self.tabs.last()).map(|t| t.id);
+            let shown = |t: &&Tab| !self.is_hidden(t);
+            let near = self.tabs[i..].iter().find(shown).or_else(|| self.tabs[..i].iter().rev().find(shown));
+            self.active = near.or_else(|| self.tabs.get(i)).or_else(|| self.tabs.last()).map(|t| t.id);
             if let Some(next) = self.active {
                 self.used(next);
             }
         }
+        self.settle_groups();
         Some(tab)
     }
 
     /// Puts a tab from another window's list (`take`) at the end of this one, or
     /// at the end of the pinned tabs if it is pinned, and makes it active.
-    /// It keeps its id, so the per-tab state kept by id stays valid. False,
-    /// and nothing changes, if a tab with that id is here already.
+    /// It keeps its id, so the per-tab state kept by id stays valid, and
+    /// leaves its group behind. False, and nothing changes, if a tab with that
+    /// id is here already.
     pub fn adopt(&mut self, mut tab: Tab) -> bool {
         if self.index_of(tab.id).is_some() {
             return false;
@@ -472,28 +503,38 @@ impl Tabs {
         // ready), and the tab that opened it is in the other window.
         tab.icon_dirty = true;
         tab.opener = None;
+        tab.group = None;
         let at = if tab.pinned { self.pinned_count() } else { self.tabs.len() };
         self.commit_walk();
         self.active = Some(tab.id);
         self.used(tab.id);
         self.tabs.insert(at, tab);
+        self.settle_groups();
         true
     }
 
-    /// Moves tab `id` to strip position `to` (the others close up around it).
-    /// False, and nothing changes, for an unknown tab, a position past the
-    /// end, the position it already has, or one in the other group (pinned
-    /// tabs stay among the pinned ones, the others after them). A moved tab
-    /// forgets its opener: the user placed it, so later popups no longer
-    /// line up after it.
-    pub fn move_to(&mut self, id: TabId, to: usize) -> bool {
+    /// Moves tab `id` to strip position `to` (the others close up around it)
+    /// and into `group`, what the strip drew around it there, when that holds
+    /// (see `dropped_into`). False, and nothing changes, for an unknown tab, a
+    /// position past the end or across the pinned tabs' end (they stay among
+    /// themselves), or when neither the place nor the group would change. A
+    /// moved tab forgets its opener: the user placed it, so later popups no
+    /// longer line up after it.
+    pub fn move_to(&mut self, id: TabId, to: usize, group: Option<GroupId>) -> bool {
         let Some(from) = self.index_of(id) else { return false };
-        if to >= self.tabs.len() || to == from || !self.group(from).contains(&to) {
+        if to >= self.tabs.len() || !self.group(from).contains(&to) {
             return false;
         }
-        let mut tab = self.tabs.remove(from);
-        tab.opener = None;
+        let was = self.tabs[from].group;
+        let tab = self.tabs.remove(from);
         self.tabs.insert(to, tab);
+        let now = self.dropped_into(to, group, to == from);
+        if to == from && now == was {
+            return false;
+        }
+        self.tabs[to].opener = None;
+        self.tabs[to].group = now;
+        self.settle_groups();
         true
     }
 
@@ -520,9 +561,11 @@ impl Tabs {
         }
         let mut tab = self.tabs.remove(from);
         tab.pinned = on;
+        tab.group = None;
         tab.opener = None;
         let to = self.pinned_count();
         self.tabs.insert(to, tab);
+        self.settle_groups();
         true
     }
 
@@ -551,11 +594,14 @@ impl Tabs {
         }
     }
 
-    /// The tab `step` positions away from the active one, wrapping around.
+    /// The tab `step` positions away from the active one, wrapping around,
+    /// counting only tabs no collapsed group hides.
     pub fn cycle(&self, step: isize) -> Option<TabId> {
-        let i = self.index_of(self.active?)? as isize;
-        let n = self.tabs.len() as isize;
-        Some(self.tabs[(i + step).rem_euclid(n) as usize].id)
+        let active = self.active?;
+        let shown: Vec<TabId> = self.tabs.iter().filter(|t| !self.is_hidden(t)).map(|t| t.id).collect();
+        let i = shown.iter().position(|&id| id == active)? as isize;
+        let n = shown.len() as isize;
+        shown.get((i + step).rem_euclid(n) as usize).copied()
     }
 
     /// Serializes the state the UI needs, without favicons (logs, tests).
@@ -607,6 +653,10 @@ impl Tabs {
                 s.push_str(",\"container\":");
                 s.push_str(&c.get().to_string());
             }
+            if let Some(group) = t.group {
+                s.push_str(",\"group\":");
+                s.push_str(&group.0.to_string());
+            }
             if icons && t.icon_dirty {
                 s.push_str(",\"icon\":");
                 match &t.favicon {
@@ -616,7 +666,23 @@ impl Tabs {
             }
             s.push('}');
         }
-        s.push_str("]}");
+        s.push(']');
+        for (i, g) in self.groups_in_order().enumerate() {
+            s.push_str(if i == 0 { ",\"groups\":[" } else { "," });
+            s.push_str("{\"id\":");
+            s.push_str(&g.id.0.to_string());
+            s.push_str(",\"name\":");
+            push_json_str(&mut s, &g.shown_name());
+            s.push_str(",\"color\":");
+            push_json_str(&mut s, g.color.name());
+            s.push_str(",\"collapsed\":");
+            s.push_str(bool_str(g.collapsed));
+            s.push('}');
+        }
+        if !self.groups.is_empty() {
+            s.push(']');
+        }
+        s.push('}');
         s
     }
 }
@@ -1039,17 +1105,17 @@ mod tests {
         let b = t.add("b", Placement::End);
         let c = t.add("c", Placement::After(a));
         assert_eq!(order(&t), vec![a, c, b]);
-        assert!(t.move_to(a, 2));
+        assert!(t.move_to(a, 2, None));
         assert_eq!(order(&t), vec![c, b, a], "to the end");
-        assert!(t.move_to(a, 0));
+        assert!(t.move_to(a, 0, None));
         assert_eq!(order(&t), vec![a, c, b], "back to the front");
-        assert!(t.move_to(c, 2));
+        assert!(t.move_to(c, 2, None));
         assert_eq!(order(&t), vec![a, b, c]);
         assert_eq!(t.get(c).unwrap().opener, None, "a moved tab forgets its opener");
-        assert!(!t.move_to(b, 1), "already there");
-        assert!(!t.move_to(b, 3), "past the end");
-        assert!(!t.move_to(b, usize::MAX));
-        assert!(!t.move_to(999, 0), "unknown tab");
+        assert!(!t.move_to(b, 1, None), "already there");
+        assert!(!t.move_to(b, 3, None), "past the end");
+        assert!(!t.move_to(b, usize::MAX, None));
+        assert!(!t.move_to(999, 0, None), "unknown tab");
         assert_eq!(order(&t), vec![a, b, c], "failed moves change nothing");
         assert_eq!(t.active(), Some(a), "moving never changes the active tab");
         assert_eq!((t.index_of(c), t.nth(2), t.nth(3)), (Some(2), Some(c), None));
@@ -1178,11 +1244,11 @@ mod tests {
         t.set_pinned(a, true);
         t.set_pinned(b, true);
         assert_eq!(order(&t), vec![a, b, c, d, e]);
-        assert!(!t.move_to(b, 2), "a pinned tab does not leave the pinned ones");
-        assert!(!t.move_to(c, 1), "nor does another tab join them");
-        assert!(!t.move_to(e, 0));
-        assert!(t.move_to(b, 0));
-        assert!(t.move_to(c, 4));
+        assert!(!t.move_to(b, 2, None), "a pinned tab does not leave the pinned ones");
+        assert!(!t.move_to(c, 1, None), "nor does another tab join them");
+        assert!(!t.move_to(e, 0, None));
+        assert!(t.move_to(b, 0, None));
+        assert!(t.move_to(c, 4, None));
         assert_eq!(order(&t), vec![b, a, d, e, c]);
         assert_eq!(pinned(&t), vec![b, a]);
     }

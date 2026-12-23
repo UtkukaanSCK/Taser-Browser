@@ -31,7 +31,7 @@ use crate::overlay::Mode;
 use crate::page_tools::PageKey;
 use crate::policy::{Event, LaunchCmd, Refused};
 use crate::site_info::SiteCmd;
-use crate::tabs::{Rest, TabId};
+use crate::tabs::{GroupColor, Rest, TabId};
 use crate::win::{Origin, WinId};
 use std::io::Write;
 use std::path::PathBuf;
@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1236;
+const EXPECTED_CHECKS: u32 = 1269;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 697;
+const FINAL_STEP: u32 = 729;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -100,7 +100,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
-    Suite { name: "containers", first: 670, last: 697, needs_overlay: true, checks: 23 },
+    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 33 },
+    Suite { name: "containers", first: 702, last: 729, needs_overlay: true, checks: 23 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -323,7 +324,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
@@ -1004,35 +1005,67 @@ const DELAYS: &[u64] = &[
     600, // 666 check the data is gone; reset the site (gate: the page says it was deleted)
     300, // 667 store a cookie again (gate: the row is gone)
     300, // 668 ask to delete the data of the site, no longer listed (gate: the script answered)
-    900, // 669 check the cookie stayed; two tabs for the finale (fixed: nothing should happen)
-    300, // 670 own start: one tab; a page in the default profile (gate: one tab loaded, window restored)
-    300, // 671 store a cookie and storage there; open the menu (gate: the page loaded)
-    300, // 672 click New tab in container (gate: the menu is up)
-    300, // 673 check the list; pick the first (gate: the list is drawn)
-    300, // 674 check the new tab; load a page (gate: its tab is in the container)
-    300, // 675 check nothing of the default profile; store data (gate: loaded)
-    300, // 676 a second container's tab (gate: the script answered)
-    300, // 677 check nothing of the others; store data; back to the first tab (gate: loaded)
-    300, // 678 check the default kept its own; window.open from a container tab (gate: loaded)
-    300, // 679 check the pop-up stays; strict tracking prevention (gate: the pop-up loaded)
-    300, // 680 check it reaches the container tabs; a tracked address (gate: the script answered)
-    300, // 681 check stripping and GPC; an http address (gate: loaded)
-    300, // 682 check HTTPS-only; open a second window (gate: the https page loaded)
-    600, // 683 move a container tab there and back (gate: the window is ready)
-    300, // 684 close a container tab and reopen it (gate: one window)
-    300, // 685 check it came back; save and restore the session (gate: loaded)
-    300, // 686 check the restored tab loads with its cookie; a third container (gate: loaded)
-    300, // 687 store data there (gate: loaded)
-    300, // 688 close that tab; go to the first container's (gate: the script answered)
-    300, // 689 clear browsing data (gate: loaded)
-    300, // 690 check an open tab's data went; open the third again (gate: cleared)
-    300, // 691 check its data went too; settings at Containers (gate: loaded)
-    300, // 692 add a container (gate: the section drawn)
-    300, // 693 check it; rename it (gate: five rows)
-    300, // 694 check the name; ask to delete the second (gate: renamed)
-    300, // 695 check it asks first; confirm (gate: the question is shown)
-    300, // 696 check its tabs went; two tabs for the finale (gate: off the list)
-    900, // 697 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 669 check the cookie stayed; two tabs for the next suite (fixed: nothing should happen)
+    300, // 670 own start: one tab with a page and three more beside it (gate: restored)
+    300, // 671 open a tab's menu (gate: the page loaded, four tabs in the strip)
+    300, // 672 check its group items; "Add to new group" (gate: the menu is drawn)
+    300, // 673 check the chip and the marked tab; open the next tab's menu (gate: the chip is drawn)
+    300, // 674 check "Add to group"; click it (gate: the menu offers one group)
+    300, // 675 check it joined; Shift+F10 on the chip (gate: the chip counts two)
+    300, // 676 check the group menu; type a name, arrow to a colour (gate: the name has the keyboard)
+    300, // 677 check both arrived; Enter (gate: the group has them)
+    300, // 678 check the chip; activate a grouped tab, collapse (gate: the chip has the keyboard)
+    300, // 679 check the hidden tabs; Ctrl+PgDn over them (gate: the next shown tab loaded)
+    300, // 680 check they were skipped; Ctrl+2 to a hidden one (gate: it got there)
+    300, // 681 check the group opened; window.open from its page (gate: that page loaded)
+    300, // 682 check the new tab joined; Ctrl+T (gate: its page loaded)
+    300, // 683 check it did not; close it and the child, reopen (gate: the new tab is there)
+    300, // 684 check the child is back in the group; close it (gate: its page loaded)
+    300, // 685 drag a tab into the group (gate: the strip has four tabs)
+    300, // 686 check it joined; drag it out (gate: it is a member)
+    300, // 687 check it left; collapse from outside (gate: it is no member)
+    300, // 688 check session.json; restore it (gate: collapsed)
+    300, // 689 check the restored strip; pin a tab, open its menu (gate: the restored page loaded)
+    300, // 690 check it has no group items; Esc (gate: the menu is drawn)
+    300, // 691 right click the chip (gate: the menu is closed)
+    300, // 692 check the group menu; "Close group" (gate: the name has the keyboard)
+    300, // 693 check the question; Esc (gate: the question is drawn)
+    300, // 694 check the group is kept; right click the chip (gate: the question is closed)
+    300, // 695 "Close group" again (gate: the name has the keyboard)
+    300, // 696 confirm (gate: the question is drawn)
+    300, // 697 check the tabs are gone; group all that is left and collapse it (gate: the group is gone)
+    300, // 698 check a new tab opened; right click the chip (gate: the chip is collapsed)
+    300, // 699 "Ungroup" (gate: the name has the keyboard)
+    300, // 700 check the tabs stayed; two tabs for the next suite (gate: the chip is gone)
+    900, // 701 the desktop's real focus counts again (fixed: nothing should happen)
+    300, // 702 own start: one tab; a page in the default profile (gate: one tab loaded, window restored)
+    300, // 703 store a cookie and storage there; open the menu (gate: the page loaded)
+    300, // 704 click New tab in container (gate: the menu is up)
+    300, // 705 check the list; pick the first (gate: the list is drawn)
+    300, // 706 check the new tab; load a page (gate: its tab is in the container)
+    300, // 707 check nothing of the default profile; store data (gate: loaded)
+    300, // 708 a second container's tab (gate: the script answered)
+    300, // 709 check nothing of the others; store data; back to the first tab (gate: loaded)
+    300, // 710 check the default kept its own; window.open from a container tab (gate: loaded)
+    300, // 711 check the pop-up stays; strict tracking prevention (gate: the pop-up loaded)
+    300, // 712 check it reaches the container tabs; a tracked address (gate: the script answered)
+    300, // 713 check stripping and GPC; an http address (gate: loaded)
+    300, // 714 check HTTPS-only; open a second window (gate: the https page loaded)
+    600, // 715 move a container tab there and back (gate: the window is ready)
+    300, // 716 close a container tab and reopen it (gate: one window)
+    300, // 717 check it came back; save and restore the session (gate: loaded)
+    300, // 718 check the restored tab loads with its cookie; a third container (gate: loaded)
+    300, // 719 store data there (gate: loaded)
+    300, // 720 close that tab; go to the first container's (gate: the script answered)
+    300, // 721 clear browsing data (gate: loaded)
+    300, // 722 check an open tab's data went; open the third again (gate: cleared)
+    300, // 723 check its data went too; settings at Containers (gate: loaded)
+    300, // 724 add a container (gate: the section drawn)
+    300, // 725 check it; rename it (gate: five rows)
+    300, // 726 check the name; ask to delete the second (gate: renamed)
+    300, // 727 check it asks first; confirm (gate: the question is shown)
+    300, // 728 check its tabs went; two tabs for the finale (gate: off the list)
+    900, // 729 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3717,6 +3750,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| pip_gate(n))
                 .or_else(|| reader_gate(n))
                 .or_else(|| signin_sites_gate(n))
+                .or_else(|| tab_groups_gate(n))
                 .or_else(|| containers_gate(n))
                 .or_else(|| extension_gate(n));
         }
@@ -7108,11 +7142,7 @@ fn run(app: &mut App, n: u32) {
                 // check at 162 then only proves that the list is emptied, not
                 // that a page the user closed is forgotten: the log says so.
                 log("INFO step 161: no page was closed before it, so one closed tab is planted");
-                app.closed.push(crate::strip::ClosedTab {
-                    url: "https://example.com/?closed=1".into(),
-                    at: 0,
-                    container: None,
-                });
+                app.closed.push("https://example.com/?closed=1", 0);
             }
             remember("closed-planted", i64::from(planted));
             remember("closed-before-delete", app.closed.len() as i64);
@@ -11780,7 +11810,8 @@ fn run(app: &mut App, n: u32) {
         608..=631 => pip_step(app, n),
         632..=653 => reader_step(app, n),
         654..=669 => signin_sites_step(app, n),
-        670..=696 => containers_step(app, n),
+        670..=701 => tab_groups_step(app, n),
+        702..=728 => containers_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -14891,11 +14922,7 @@ fn private_window_step(app: &mut App, n: u32) {
             // others closed is not reopened in private).
             app.wins.select(p);
             let (here_tabs, first_tabs, stack) = (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());
-            app.closed.push(crate::strip::ClosedTab {
-                url: "https://example.com/closed-in-a-normal-window".into(),
-                at: 0,
-                container: None,
-            });
+            app.closed.push("https://example.com/closed-in-a-normal-window", 0);
             press(app, vk::T, CTRL_SHIFT);
             let (here_after, first_after, stack_after) =
                 (tab_count(app, p), tab_count(app, WinId::FIRST), app.closed.len());
@@ -18583,12 +18610,582 @@ fn signin_sites_step(app: &mut App, n: u32) {
                     &r,
                 );
             });
-            // Two tabs for the finale, which closes them.
+            // A second tab for the next suite to close.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
             close_settings(app);
         }
         _ => {}
     }
+}
+
+// ------------------------------------------------------------- tab groups
+
+const GROUP_A: &str = "https://example.org/?g=a";
+const GROUP_B: &str = "https://example.org/?g=b";
+const GROUP_C: &str = "https://example.org/?g=c";
+const GROUP_D: &str = "https://example.org/?g=d";
+const GROUP_CHILD: &str = "https://example.org/?g=child";
+
+/// The strip's tabs and chips: `order` (`t<id>`, hidden ones with `-`, and
+/// `c<group>`), the first chip as drawn (`text`, `label`, `open`, `tip`, `color`,
+/// and `whole`: its name is not cut short),
+/// whether the first grouped tab's line has the chip's colour (`line`), and
+/// whether a chip has the keyboard (`chipfocus`).
+const STRIP_GROUPS_JS: &str = "(() => { const list = document.getElementById('tablist'); \
+    const c = list.querySelector('.chip'), tabs = [...list.querySelectorAll('[role=tab]')]; \
+    const marked = tabs.find((t) => t.dataset.color && !t.hidden), gl = marked && marked.querySelector('.gline'); \
+    const order = [...list.children].map((e) => e.getAttribute('role') === 'tab' \
+        ? 't' + e.dataset.id + (e.hidden ? '-' : '') : 'c' + e.dataset.group).join(','); \
+    return `tabs=${tabs.length};chips=${list.querySelectorAll('.chip').length};order=${order};\
+text=${c?.textContent ?? ''};label=${c?.getAttribute('aria-label') ?? ''};open=${c?.getAttribute('aria-expanded') ?? ''};\
+tip=${c?.title ?? ''};whole=${!!c && c.firstElementChild.scrollWidth <= c.firstElementChild.clientWidth};\
+color=${c?.dataset.color ?? ''};\
+line=${!!gl && gl.offsetWidth > 0 && getComputedStyle(gl).borderBottomColor === getComputedStyle(c).backgroundColor};\
+chipfocus=${document.activeElement === c}`; })()";
+
+/// The tab menu's group items: which are offered, the first "Add to group"
+/// row, and whether all of the menu fits its box.
+const TAB_MENU_GROUPS_JS: &str = "(() => { const q = (id) => document.getElementById(id); \
+    const add = [...q('t-group-add').children], m = q('tab-menu'); \
+    return `shown=${!m.hidden};new=${!q('t-group-new').hidden};remove=${!q('t-group-remove').hidden};\
+add=${add.length};row=${add[0]?.textContent ?? ''};text=${q('t-group-new').textContent};\
+fits=${m.scrollHeight <= m.clientHeight}`; })()";
+
+/// The group menu as drawn: `focus` is the id or colour of what has the
+/// keyboard, `stops` how many swatches Tab reaches.
+const GROUP_MENU_JS: &str = "(() => { const q = (id) => document.getElementById(id), m = q('group-menu'); \
+    const sw = [...document.querySelectorAll('#g-colors button')], on = sw.find((b) => b.ariaChecked === 'true'); \
+    return `shown=${!m.hidden};focus=${document.activeElement.id || document.activeElement.dataset.color || ''};\
+name=${q('g-name').value};color=${on?.dataset.color};stops=${sw.filter((b) => b.tabIndex === 0).length};\
+items=${[q('g-new'), q('g-ungroup'), q('g-close')].map((b) => b.textContent).join('|')};\
+fits=${m.scrollHeight <= m.clientHeight}`; })()";
+
+/// A key-down on the strip's first chip.
+fn chip_key(app: &App, key: &str, shift: bool) {
+    ui_js(
+        app,
+        &format!(
+            "document.querySelector('#tablist .chip').dispatchEvent(new KeyboardEvent('keydown', \
+             {{ key: '{key}', shiftKey: {shift}, bubbles: true, cancelable: true }}))"
+        ),
+    );
+}
+
+fn chip_right_click(app: &App) {
+    ui_js(
+        app,
+        "document.querySelector('#tablist .chip').dispatchEvent(new MouseEvent('contextmenu', \
+         { bubbles: true, cancelable: true }))",
+    );
+}
+
+/// Drags tab `id` to halfway between the middles of `left` and `right` (CSS
+/// selectors in the tab list), as the pointer events a mouse would send.
+fn drag_tab(app: &App, id: TabId, left: &str, right: &str) {
+    ui_js(
+        app,
+        &format!(
+            "(() => {{ const at = (s) => document.querySelector('#tablist ' + s).getBoundingClientRect(); \
+             const mid = (r) => r.left + r.width / 2; \
+             const el = document.querySelector('#tablist [data-id=\"{id}\"]'), from = el.getBoundingClientRect(); \
+             const x = (mid(at('{left}')) + mid(at('{right}'))) / 2; \
+             const send = (type, clientX) => el.dispatchEvent(new PointerEvent(type, \
+             {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, clientX }})); \
+             send('pointerdown', mid(from)); send('pointermove', x); send('pointermove', x); send('pointerup', x); }})()"
+        ),
+    );
+}
+
+/// The tab of the window on exactly `url`.
+fn tab_at(app: &App, url: &str) -> Option<TabId> {
+    let tabs = &app.win().tabs;
+    tabs.ids().find(|&id| tabs.get(id).is_some_and(|t| t.url == url))
+}
+
+/// The window's first group.
+fn first_group(app: &App) -> Option<&crate::tabs::TabGroup> {
+    app.win().tabs.groups_in_order().next()
+}
+
+/// How an unnamed grey group is named.
+fn unnamed_grey() -> String {
+    crate::i18n::tf("menu.group-unnamed", &[("color", crate::i18n::t("group.color.grey"))])
+}
+
+/// The addresses of the first group's tabs, in strip order.
+fn group_urls(app: &App) -> Vec<String> {
+    let tabs = &app.win().tabs;
+    let members = first_group(app).map(|g| tabs.group_members(g.id)).unwrap_or_default();
+    members.into_iter().map(|id| tab_url(app, id)).collect()
+}
+
+fn strip_urls(app: &App) -> Vec<String> {
+    app.win().tabs.ids().map(|id| tab_url(app, id)).collect()
+}
+
+fn recalled_tab(key: &'static str) -> TabId {
+    recall(key) as TabId
+}
+
+/// Tab `key` (remembered) is in the first group.
+fn grouped(app: &App, key: &'static str) -> bool {
+    let of = app.win().tabs.get(recalled_tab(key)).and_then(|t| t.group());
+    of.is_some() && of == first_group(app).map(|g| g.id)
+}
+
+fn collapsed(app: &App) -> bool {
+    first_group(app).is_some_and(|g| g.collapsed)
+}
+
+/// The gates of the tab-groups suite.
+fn tab_groups_gate(n: u32) -> Option<Gate> {
+    fn tab_menu() -> Script {
+        in_overlay(|| TAB_MENU_GROUPS_JS.to_string(), |r| field(r, "shown") == "true")
+    }
+    fn group_menu() -> Script {
+        in_overlay(|| GROUP_MENU_JS.to_string(), |r| field(r, "shown") == "true" && field(r, "focus") == "g-name")
+    }
+    fn question() -> Script {
+        in_overlay(|| CLOSE_ASK_JS.to_string(), |r| field(r, "shown") == "true" && field(r, "focus") == "ca-no")
+    }
+    fn strip(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| STRIP_GROUPS_JS.to_string(), ok)
+    }
+    let up = |mode: fn(&App) -> bool| Gate::app(mode);
+    let tab_menu_up = || up(|app| overlay_of(app, WinId::FIRST, Mode::TabMenu) && answered()).and(tab_menu());
+    let group_menu_up = || up(|app| overlay_of(app, WinId::FIRST, Mode::GroupMenu) && answered()).and(group_menu());
+    let question_up = || up(|app| overlay_of(app, WinId::FIRST, Mode::CloseAsk) && answered()).and(question());
+    Some(match n {
+        670 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        671 => {
+            Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 4).and(strip(|r| field(r, "tabs") == "4"))
+        }
+        672 => tab_menu_up(),
+        673 => Gate::app(|app| first_group(app).is_some() && answered()).and(strip(|r| field(r, "chips") == "1")),
+        674 => up(|app| overlay_of(app, WinId::FIRST, Mode::TabMenu) && answered())
+            .and(in_overlay(|| TAB_MENU_GROUPS_JS.to_string(), |r| field(r, "add") == "1")),
+        675 => {
+            Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "label").contains('2')))
+        }
+        676 => group_menu_up(),
+        677 => Gate::app(|app| {
+            first_group(app).is_some_and(|g| g.name.as_str() == "Work" && g.color == GroupColor::Blue) && answered()
+        }),
+        678 => Gate::app(|app| overlay_closed(app) && answered())
+            .and(strip(|r| field(r, "chipfocus") == "true" && field(r, "text") == "Work")),
+        679 => Gate::app(|app| collapsed(app) && loaded(app, GROUP_C) && answered())
+            .and(strip(|r| field(r, "open") == "false")),
+        680 => Gate::app(|app| app.win().tabs.active() == Some(recalled_tab("tg-c")) && answered()),
+        681 => Gate::app(|app| loaded(app, GROUP_B) && !collapsed(app) && answered())
+            .and(strip(|r| field(r, "open") == "true")),
+        682 => Gate::app(|app| app.win().tabs.len() == 5 && loaded(app, GROUP_CHILD) && answered()),
+        683 => Gate::app(|app| app.win().tabs.len() == 6 && idle(app) && answered()),
+        684 => Gate::app(|app| app.win().tabs.len() == 5 && loaded(app, GROUP_CHILD) && answered()),
+        685 => Gate::app(|_| answered()).and(strip(|r| field(r, "tabs") == "4")),
+        686 => Gate::app(|app| grouped(app, "tg-c") && answered()),
+        687 => Gate::app(|app| !grouped(app, "tg-d") && answered()),
+        688 => Gate::app(|app| collapsed(app) && answered()),
+        689 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 4 && answered())
+            .and(strip(|r| field(r, "tabs") == "4" && field(r, "chips") == "1")),
+        690 => tab_menu_up(),
+        692 | 695 | 699 => group_menu_up(),
+        693 | 696 => question_up(),
+        691 | 694 => Gate::app(|app| overlay_closed(app) && answered()),
+        697 => Gate::app(|app| first_group(app).is_none() && app.win().tabs.len() == 2 && answered())
+            .and(strip(|r| field(r, "chips") == "0")),
+        698 => Gate::app(|app| app.win().tabs.len() == 3 && idle(app) && answered())
+            .and(strip(|r| field(r, "open") == "false")),
+        700 => Gate::app(|app| first_group(app).is_none() && overlay_closed(app) && answered())
+            .and(strip(|r| field(r, "chips") == "0")),
+        _ => return None,
+    })
+}
+
+fn tab_groups_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        670 => {
+            // Taser counts as in front whoever uses the desktop: a focus loss
+            // would close the close question.
+            app.foreground = Some(true);
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GROUP_A.into())));
+            for url in [GROUP_B, GROUP_C, GROUP_D] {
+                app.add_tab(url, crate::tabs::Placement::End);
+            }
+            app.mark_dirty();
+        }
+        671 => {
+            for (key, url) in [("tg-a", GROUP_A), ("tg-b", GROUP_B), ("tg-c", GROUP_C), ("tg-d", GROUP_D)] {
+                remember(key, tab_at(app, url).map_or(-1, i64::from));
+            }
+            tab_context_menu(app, recalled_tab("tg-b"));
+        }
+        672 => {
+            overlay_eval(app, "tab-menu-offers-a-new-group", TAB_MENU_GROUPS_JS, |r| {
+                check(
+                    "tab-menu-offers-a-new-group",
+                    field(&r, "new") == "true"
+                        && field(&r, "remove") == "false"
+                        && field(&r, "add") == "0"
+                        && field(&r, "text") == crate::i18n::t("menu.tab-new-group")
+                        && field(&r, "fits") == "true",
+                    &r,
+                );
+            });
+            overlay_click(app, "#t-group-new");
+        }
+        673 => {
+            let group = first_group(app);
+            check(
+                "add-to-new-group-makes-a-group-of-one-tab",
+                group.is_some_and(|g| g.color == GroupColor::Grey && !g.collapsed && g.name.as_str().is_empty())
+                    && group_urls(app) == [GROUP_B],
+                app.win().tabs.to_json(),
+            );
+            let [a, b, c, d] = ["tg-a", "tg-b", "tg-c", "tg-d"].map(recalled_tab);
+            let order = format!("t{a},c{},t{b},t{c},t{d}", group.map_or(0, |g| g.id.0));
+            ui_eval(app, "strip-draws-the-chip-before-its-tab", STRIP_GROUPS_JS, move |r| {
+                let name = unnamed_grey();
+                check(
+                    "strip-draws-the-chip-before-its-tab",
+                    field(&r, "order") == order
+                        && field(&r, "text") == name
+                        && field(&r, "whole") == "true"
+                        && field(&r, "label") == crate::i18n::plural("strip.group-label", 1, &[("name", &name)])
+                        && field(&r, "tip") == crate::i18n::plural("strip.group-expanded", 1, &[("name", &name)])
+                        && field(&r, "open") == "true"
+                        && field(&r, "color") == "grey",
+                    &r,
+                );
+                check("a-grouped-tab-wears-the-groups-colour", field(&r, "line") == "true", &r);
+            });
+            let note = crate::i18n::tf("strip.tab-in-group", &[("name", &unnamed_grey())]);
+            ui_eval(
+                app,
+                "a-grouped-tabs-name-says-its-group",
+                &format!("document.querySelector('#tablist [data-id=\"{b}\"]').getAttribute('aria-label')"),
+                move |r| check("a-grouped-tabs-name-says-its-group", r.contains(&note), &r),
+            );
+            tab_context_menu(app, d);
+        }
+        674 => {
+            overlay_eval(app, "tab-menu-offers-the-windows-groups", TAB_MENU_GROUPS_JS, |r| {
+                check(
+                    "tab-menu-offers-the-windows-groups",
+                    field(&r, "row") == crate::i18n::tf("menu.tab-add-to", &[("name", &unnamed_grey())])
+                        && field(&r, "fits") == "true",
+                    &r,
+                );
+            });
+            overlay_click(app, "#t-group-add button");
+        }
+        675 => {
+            check(
+                "add-to-group-puts-the-tab-next-to-the-others",
+                group_urls(app) == [GROUP_B, GROUP_D] && strip_urls(app) == [GROUP_A, GROUP_B, GROUP_D, GROUP_C],
+                app.win().tabs.to_json(),
+            );
+            chip_key(app, "F10", true);
+        }
+        676 => {
+            overlay_eval(app, "shift-f10-on-a-chip-opens-its-menu", GROUP_MENU_JS, |r| {
+                let items = ["group.new-tab", "group.ungroup", "group.close"].map(crate::i18n::t).join("|");
+                check(
+                    "shift-f10-on-a-chip-opens-its-menu",
+                    field(&r, "name").is_empty()
+                        && field(&r, "color") == "grey"
+                        && field(&r, "stops") == "1"
+                        && field(&r, "items") == items
+                        && field(&r, "fits") == "true",
+                    &r,
+                );
+            });
+            overlay_js(
+                app,
+                "(() => { const i = document.getElementById('g-name'); i.value = 'Work'; \
+                 i.dispatchEvent(new Event('input', { bubbles: true })); \
+                 document.querySelector('#g-colors [data-color=grey]').dispatchEvent(new KeyboardEvent('keydown', \
+                 { key: 'ArrowRight', bubbles: true, cancelable: true })); })()",
+            );
+        }
+        677 => {
+            overlay_eval(app, "the-arrow-keys-choose-a-colour", GROUP_MENU_JS, |r| {
+                check(
+                    "the-arrow-keys-choose-a-colour",
+                    field(&r, "color") == "blue" && field(&r, "focus") == "blue" && field(&r, "stops") == "1",
+                    &r,
+                );
+            });
+            // Only closing the menu may put the keyboard back on the chip.
+            ui_js(app, "document.activeElement?.blur()");
+            overlay_js(app, &key_js("Escape"));
+        }
+        678 => {
+            ui_eval(app, "the-chip-shows-its-new-name-and-colour", STRIP_GROUPS_JS, |r| {
+                check(
+                    "the-chip-shows-its-new-name-and-colour",
+                    field(&r, "color") == "blue"
+                        && field(&r, "label") == crate::i18n::plural("strip.group-label", 2, &[("name", "Work")])
+                        && field(&r, "line") == "true",
+                    &r,
+                );
+                check("esc-puts-the-keyboard-back-on-the-chip", field(&r, "chipfocus") == "true", &r);
+            });
+            app.activate(recalled_tab("tg-b"));
+            ui_js(app, "document.querySelector('#tablist .chip').click()");
+        }
+        679 => {
+            check(
+                "collapsing-the-active-group-goes-to-the-tab-after-it",
+                app.win().tabs.active() == Some(recalled_tab("tg-c")) && only_active_visible(app),
+                app.win().tabs.to_json(),
+            );
+            let [b, d] = ["tg-b", "tg-d"].map(recalled_tab);
+            ui_eval(app, "a-collapsed-group-hides-its-tabs", STRIP_GROUPS_JS, move |r| {
+                let order = field(&r, "order");
+                check(
+                    "a-collapsed-group-hides-its-tabs",
+                    order.contains(&format!("t{b}-,t{d}-"))
+                        && field(&r, "open") == "false"
+                        && field(&r, "tip") == crate::i18n::plural("strip.group-collapsed", 2, &[("name", "Work")]),
+                    &r,
+                );
+            });
+            app.activate(recalled_tab("tg-a"));
+            press(app, vk::NEXT, CTRL);
+        }
+        680 => {
+            check(
+                "ctrl-pgdn-skips-a-collapsed-group",
+                collapsed(app) && app.win().tabs.active() == Some(recalled_tab("tg-c")),
+                app.win().tabs.to_json(),
+            );
+            press(app, u32::from(b'2'), CTRL);
+        }
+        681 => {
+            check(
+                "activating-a-hidden-tab-expands-its-group",
+                app.win().tabs.active() == Some(recalled_tab("tg-b")) && !collapsed(app),
+                app.win().tabs.to_json(),
+            );
+            page_js(app, &format!("window.open('{GROUP_CHILD}')"));
+        }
+        682 => {
+            check(
+                "a-tab-opened-from-a-grouped-page-joins-the-group",
+                group_urls(app).len() == 3 && group_urls(app).iter().any(|u| u == GROUP_CHILD),
+                app.win().tabs.to_json(),
+            );
+            remember("tg-child", app.win().tabs.active().map_or(-1, i64::from));
+            press(app, u32::from(b'T'), CTRL);
+        }
+        683 => {
+            let blank = app.win().tabs.active();
+            let tab = blank.and_then(|id| app.win().tabs.get(id));
+            check(
+                "ctrl-t-at-the-end-does-not-join-a-group",
+                tab.is_some_and(|t| t.group().is_none()) && group_urls(app).len() == 3,
+                app.win().tabs.to_json(),
+            );
+            if let Some(id) = blank {
+                app.close_tab(id, true);
+            }
+            app.close_tab(recalled_tab("tg-child"), true);
+            press(app, u32::from(b'T'), CTRL_SHIFT);
+        }
+        684 => {
+            check(
+                "reopening-a-closed-tab-returns-it-to-its-group",
+                group_urls(app).len() == 3 && group_urls(app).iter().any(|u| u == GROUP_CHILD),
+                app.win().tabs.to_json(),
+            );
+            if let Some(id) = tab_at(app, GROUP_CHILD) {
+                app.close_tab(id, false);
+            }
+        }
+        685 => {
+            let [b, c, d] = ["tg-b", "tg-c", "tg-d"].map(recalled_tab);
+            drag_tab(app, c, &format!("[data-id=\"{b}\"]"), &format!("[data-id=\"{d}\"]"));
+        }
+        686 => {
+            check(
+                "dragging-a-tab-into-a-group-joins-it",
+                group_urls(app) == [GROUP_B, GROUP_C, GROUP_D],
+                app.win().tabs.to_json(),
+            );
+            let [a, d] = ["tg-a", "tg-d"].map(recalled_tab);
+            drag_tab(app, d, &format!("[data-id=\"{a}\"]"), ".chip");
+        }
+        687 => {
+            check(
+                "dragging-a-tab-out-of-a-group-takes-it-out",
+                group_urls(app) == [GROUP_B, GROUP_C] && strip_urls(app) == [GROUP_A, GROUP_D, GROUP_B, GROUP_C],
+                app.win().tabs.to_json(),
+            );
+            app.activate(recalled_tab("tg-a"));
+            ui_js(app, "document.querySelector('#tablist .chip').click()");
+        }
+        688 => restore_saved_groups(app),
+        689 => {
+            ui_eval(app, "a-restored-group-is-drawn-collapsed", STRIP_GROUPS_JS, |r| {
+                check(
+                    "a-restored-group-is-drawn-collapsed",
+                    field(&r, "open") == "false"
+                        && field(&r, "color") == "blue"
+                        && field(&r, "text") == "Work"
+                        && field(&r, "order").matches('-').count() == 2,
+                    &r,
+                );
+            });
+            let a = tab_at(app, GROUP_A);
+            remember("tg-a", a.map_or(-1, i64::from));
+            send_ui(app, &format!("pin:{}", recalled_tab("tg-a")));
+            tab_context_menu(app, recalled_tab("tg-a"));
+        }
+        690 => {
+            overlay_eval(app, "a-pinned-tab-has-no-group-items", TAB_MENU_GROUPS_JS, |r| {
+                check(
+                    "a-pinned-tab-has-no-group-items",
+                    field(&r, "new") == "false" && field(&r, "remove") == "false" && field(&r, "add") == "0",
+                    &r,
+                );
+            });
+            // Esc hands the keyboard back to the strip, where a real right click
+            // would put it; closed any other way, the hidden menu's late `blur`
+            // closes the next one.
+            overlay_js(app, &key_js("Escape"));
+        }
+        691 => chip_right_click(app),
+        692 => {
+            overlay_eval(app, "right-click-on-a-chip-opens-its-menu", GROUP_MENU_JS, |r| {
+                check(
+                    "right-click-on-a-chip-opens-its-menu",
+                    field(&r, "name") == "Work" && field(&r, "color") == "blue",
+                    &r,
+                );
+            });
+            overlay_click(app, "#g-close");
+        }
+        693 => {
+            overlay_eval(app, "close-group-asks-before-several-tabs", CLOSE_ASK_JS, |r| {
+                check(
+                    "close-group-asks-before-several-tabs",
+                    field(&r, "title") == crate::i18n::t("close-ask.group.title")
+                        && field(&r, "body") == crate::i18n::plural("close-ask.group.body", 2, &[]),
+                    &r,
+                );
+            });
+            overlay_js(app, &key_js("Escape"));
+        }
+        694 => {
+            check("escape-keeps-the-group", group_urls(app) == [GROUP_B, GROUP_C], app.win().tabs.to_json());
+            chip_right_click(app);
+        }
+        695 => overlay_click(app, "#g-close"),
+        696 => overlay_click(app, "#ca-yes"),
+        697 => {
+            check("close-group-closes-its-tabs", strip_urls(app) == [GROUP_A, GROUP_D], app.win().tabs.to_json());
+            let (a, d) = (tab_at(app, GROUP_A), tab_at(app, GROUP_D));
+            let (Some(a), Some(d)) = (a, d) else { return };
+            send_ui(app, &format!("pin:{a}"));
+            send_ui(app, &format!("group-new:{d}"));
+            let Some(group) = first_group(app).map(|g| g.id.0) else { return };
+            send_ui(app, &format!("group-add:{a}:{group}"));
+            send_ui(app, &format!("group-toggle:{group}"));
+        }
+        698 => {
+            let active = active_tab(app);
+            check(
+                "collapsing-the-only-group-opens-a-new-tab",
+                active.is_some_and(|t| t.group().is_none() && t.url == "about:blank")
+                    && collapsed(app)
+                    && group_urls(app).len() == 2,
+                app.win().tabs.to_json(),
+            );
+            chip_right_click(app);
+        }
+        699 => overlay_click(app, "#g-ungroup"),
+        700 => {
+            check(
+                "ungroup-keeps-the-tabs",
+                app.win().tabs.len() == 3
+                    && app.win().tabs.ids().all(|id| app.win().tabs.get(id).is_some_and(|t| t.group().is_none())),
+                app.win().tabs.to_json(),
+            );
+            ui_eval(app, "ungrouped-tabs-are-all-shown", STRIP_GROUPS_JS, |r| {
+                check("ungrouped-tabs-are-all-shown", !field(&r, "order").contains('-'), &r);
+            });
+            close_a_group_of_every_tab(app);
+            // Two tabs, as the finale needs.
+            app.add_tab(GROUP_A, crate::tabs::Placement::End);
+            app.mark_dirty();
+        }
+        701 => app.foreground = None,
+        _ => {}
+    }
+}
+
+/// Puts all of the window's tabs in one group and closes it: the window stays,
+/// with a new tab.
+fn close_a_group_of_every_tab(app: &mut App) {
+    let ids: Vec<TabId> = app.win().tabs.ids().collect();
+    let Some((&first, rest)) = ids.split_first() else { return };
+    send_ui(app, &format!("group-new:{first}"));
+    let Some(group) = first_group(app).map(|g| g.id) else { return };
+    for id in rest {
+        send_ui(app, &format!("group-add:{id}:{}", group.0));
+    }
+    let members = app.win().tabs.group_members(group).len();
+    crate::tab_groups::close_group(app, group);
+    let left = active_tab(app);
+    check(
+        "closing-a-group-of-every-tab-keeps-the-window",
+        members == ids.len()
+            && members > 1
+            && app.win().tabs.len() == 1
+            && left.is_some_and(|t| !ids.contains(&t.id) && t.group().is_none() && t.url == "about:blank"),
+        app.win().tabs.to_json(),
+    );
+}
+
+/// Saves the session with its group, checks the file, and brings the tabs
+/// back from it as a start would.
+fn restore_saved_groups(app: &mut App) {
+    // The full run has "clear on exit" on, which keeps the tabs out of the file.
+    let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
+    crate::session::save(app);
+    app.settings.value.exit_clear = held_clear;
+    check("groups-are-flushed", crate::store::flush(Duration::from_secs(2)), "writer did not finish in 2 s");
+    let path = app.persist.paths().map(|(s, _)| s).unwrap_or_default();
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    check(
+        "session-file-keeps-the-group",
+        text.contains(r#""groups":[{"name":"Work","color":"blue","collapsed":true}]"#),
+        &text,
+    );
+    let Some(dir) = path.parent() else { return check("restore-brings-the-group-back", false, "no profile") };
+    let saved = crate::store::Store::<crate::session::Session>::new(dir).load().value;
+    let old: Vec<TabId> = app.win().tabs.ids().collect();
+    let restored = crate::session::restore(app, &saved).is_some();
+    // Only once the others are there: closing them all would close the window
+    // and hide the failure.
+    if restored {
+        for id in old {
+            app.close_tab(id, false);
+        }
+    }
+    let group = first_group(app);
+    check(
+        "restore-brings-the-group-back",
+        restored
+            && group.is_some_and(|g| g.name.as_str() == "Work" && g.color == GroupColor::Blue && g.collapsed)
+            && group_urls(app) == [GROUP_B, GROUP_C]
+            && strip_urls(app) == [GROUP_A, GROUP_D, GROUP_B, GROUP_C]
+            && active_url(app) == GROUP_A,
+        app.win().tabs.to_json(),
+    );
 }
 
 // ---- Containers (src/containers.rs): tabs whose cookies, storage and
@@ -18677,6 +19274,7 @@ fn ctn_restore(app: &mut App) {
         zoom: 100,
         pinned: false,
         container: Some(999_999),
+        group: None,
     });
     let old: Vec<TabId> = app.win().tabs.ids().collect();
     // Only then: with nothing restored, closing them all would end the run.
@@ -18713,34 +19311,34 @@ fn containers_gate(n: u32) -> Option<Gate> {
     }
     Some(match n {
         // Its own start: one tab with a page, the window restored.
-        670 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
-        671 => Gate::app(|app| page_is(app, "/ctn-default")),
-        672 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
-        673 => {
+        702 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        703 => Gate::app(|app| page_is(app, "/ctn-default")),
+        704 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        705 => {
             Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| CTN_MENU_JS.to_string(), |r| r == "4"))
         }
-        674 => Gate::app(|app| ctn_active(app) == Some(1) && overlay_closed(app) && idle(app) && answered()),
-        675 => Gate::app(|app| page_is(app, "/ctn-personal")),
-        677 => Gate::app(|app| page_is(app, "/ctn-work")),
-        678 => Gate::app(|app| page_is(app, "/ctn-again")),
-        679 => Gate::app(|app| app.win().tabs.len() == 4 && page_is(app, "/ctn-popup")),
+        706 => Gate::app(|app| ctn_active(app) == Some(1) && overlay_closed(app) && idle(app) && answered()),
+        707 => Gate::app(|app| page_is(app, "/ctn-personal")),
+        709 => Gate::app(|app| page_is(app, "/ctn-work")),
+        710 => Gate::app(|app| page_is(app, "/ctn-again")),
+        711 => Gate::app(|app| app.win().tabs.len() == 4 && page_is(app, "/ctn-popup")),
         // The page and the picture on it were asked for.
-        681 => Gate::app(|app| privacy_hits().iter().any(|(p, _)| p == "/gpc-img") && idle(app) && answered()),
-        682 => Gate::app(|app| loaded(app, "https://example.com/?ctn-https") && answered()),
-        683 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
-        684 => Gate::app(|app| app.wins.len() == 1 && answered()),
-        685 | 686 => Gate::app(|app| ctn_asked_again(app, "/ctn-work")),
-        687 => Gate::app(|app| page_is(app, "/ctn-bank")),
-        689 => Gate::app(|app| ctn_asked_again(app, "/ctn-personal")),
-        690 => Gate::app(|app| app.win().overlay.cleared.is_some() && answered())
+        713 => Gate::app(|app| privacy_hits().iter().any(|(p, _)| p == "/gpc-img") && idle(app) && answered()),
+        714 => Gate::app(|app| loaded(app, "https://example.com/?ctn-https") && answered()),
+        715 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        716 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        717 | 718 => Gate::app(|app| ctn_asked_again(app, "/ctn-work")),
+        719 => Gate::app(|app| page_is(app, "/ctn-bank")),
+        721 => Gate::app(|app| ctn_asked_again(app, "/ctn-personal")),
+        722 => Gate::app(|app| app.win().overlay.cleared.is_some() && answered())
             .and(in_page(|| CTN_LEFT_JS.to_string(), |r| r == "false|null")),
-        691 => Gate::app(|app| page_is(app, "/ctn-cleared")),
-        692 => Gate::app(drawn).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "4")),
-        693 => Gate::app(|_| answered()).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "5")),
-        694 => Gate::app(|app| app.containers.list().last().is_some_and(|c| c.name() == "Renamed")),
-        695 => Gate::app(|_| answered()).and(in_settings(|| CTN_ASKING_JS.to_string(), |r| r == "true")),
-        696 => Gate::app(|app| app.containers.list().len() == 4 && app.containers.pending().is_empty()),
-        676 | 680 | 688 => Gate::app(|_| answered()),
+        723 => Gate::app(|app| page_is(app, "/ctn-cleared")),
+        724 => Gate::app(drawn).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "4")),
+        725 => Gate::app(|_| answered()).and(in_settings(|| CTN_ROWS_JS.to_string(), |r| r == "5")),
+        726 => Gate::app(|app| app.containers.list().last().is_some_and(|c| c.name() == "Renamed")),
+        727 => Gate::app(|_| answered()).and(in_settings(|| CTN_ASKING_JS.to_string(), |r| r == "true")),
+        728 => Gate::app(|app| app.containers.list().len() == 4 && app.containers.pending().is_empty()),
+        708 | 712 | 720 => Gate::app(|_| answered()),
         _ => return None,
     })
 }
@@ -18753,7 +19351,7 @@ fn containers_step(app: &mut App, n: u32) {
     let go = |app: &mut App, url: String| app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
     let active = app.win().tabs.active();
     match n {
-        670 => {
+        702 => {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
@@ -18775,14 +19373,14 @@ fn containers_step(app: &mut App, n: u32) {
             remember("ctn-port", i64::from(port.unwrap_or(0)));
             go(app, ctn_url("/ctn-default"));
         }
-        671 => {
+        703 => {
             page_eval(app, "containers-default-page-stores", &ctn_store_js("default"), |r| {
                 log(&format!("INFO the default profile's page held: {r}"));
             });
             crate::menu::toggle(app);
         }
-        672 => overlay_click(app, "#m-containers"),
-        673 => {
+        704 => overlay_click(app, "#m-containers"),
+        705 => {
             let names = ["containers.personal", "containers.work", "containers.banking", "containers.shopping"]
                 .map(crate::i18n::t);
             let want = format!("{}#{}", names.join("|"), crate::i18n::t("containers.no-extensions"));
@@ -18795,7 +19393,7 @@ fn containers_step(app: &mut App, n: u32) {
             );
             overlay_click(app, "#c-list > button");
         }
-        674 => {
+        706 => {
             let profile = ctn_profile(app, active);
             check(
                 "containers-menu-opens-a-tab-in-the-container",
@@ -18804,7 +19402,7 @@ fn containers_step(app: &mut App, n: u32) {
             );
             go(app, ctn_url("/ctn-personal"));
         }
-        675 => {
+        707 => {
             let sent = ctn_sent("/ctn-personal");
             page_eval(
                 app,
@@ -18837,8 +19435,8 @@ fn containers_step(app: &mut App, n: u32) {
                 },
             );
         }
-        676 => ctn_open(app, "/ctn-work", 2),
-        677 => {
+        708 => ctn_open(app, "/ctn-work", 2),
+        709 => {
             let sent = ctn_sent("/ctn-work");
             page_eval(app, "containers-are-apart-from-each-other", &ctn_store_js("work"), move |r| {
                 check(
@@ -18855,7 +19453,7 @@ fn containers_step(app: &mut App, n: u32) {
             }
             go(app, ctn_url("/ctn-again"));
         }
-        678 => {
+        710 => {
             let sent = ctn_sent("/ctn-again");
             page_eval(app, "containers-default-profile-keeps-its-own-data", CTN_READ_JS, move |r| {
                 check(
@@ -18874,7 +19472,7 @@ fn containers_step(app: &mut App, n: u32) {
                 log(&format!("INFO window.open from the container tab: {r}"));
             });
         }
-        679 => {
+        711 => {
             let profile = ctn_profile(app, active);
             let sent = ctn_sent("/ctn-popup");
             check(
@@ -18889,7 +19487,7 @@ fn containers_step(app: &mut App, n: u32) {
                 app.activate(popup);
             }
         }
-        680 => {
+        712 => {
             let levels: Vec<Option<i32>> = app.container_views().map(|(_, v)| crate::native::tracking(v)).collect();
             check(
                 "containers-tracking-prevention-reaches-their-tabs",
@@ -18900,7 +19498,7 @@ fn containers_step(app: &mut App, n: u32) {
             PRIVACY_HITS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
             go(app, format!("http://127.0.0.1:{port}/gpc?utm_source=x&a=1&fbclid=y"));
         }
-        681 => {
+        713 => {
             let hits = privacy_hits();
             let ours: Vec<_> = hits.iter().filter(|(p, _)| p.starts_with("/gpc")).collect();
             check(
@@ -18915,7 +19513,7 @@ fn containers_step(app: &mut App, n: u32) {
             });
             go(app, "http://example.com/?ctn-https".into());
         }
-        682 => {
+        714 => {
             check(
                 "containers-https-only-holds-there",
                 active_url(app) == "https://example.com/?ctn-https" && ctn_active(app) == Some(1),
@@ -18924,7 +19522,7 @@ fn containers_step(app: &mut App, n: u32) {
             settings_cmd(app, SettingsCmd::Tracking(Tracking::Balanced));
             app.request_window(crate::app::NewWindow::default());
         }
-        683 => {
+        715 => {
             let new = newest_window(app);
             let work = recall("ctn-work") as TabId;
             let container = |app: &App| app.container_of(work).map(ContainerId::get);
@@ -18945,14 +19543,14 @@ fn containers_step(app: &mut App, n: u32) {
                 format!("moved {moved}, there {there:?}, back {back}, now {:?}", container(app)),
             );
         }
-        684 => {
+        716 => {
             let work = recall("ctn-work") as TabId;
             app.activate(work);
             ctn_note_requests("/ctn-work");
             app.close_tab(work, true);
             app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(TabKey::Reopen)));
         }
-        685 => {
+        717 => {
             let profile = ctn_profile(app, active);
             let sent = ctn_sent("/ctn-work");
             check(
@@ -18968,7 +19566,7 @@ fn containers_step(app: &mut App, n: u32) {
                 app.activate(work);
             }
         }
-        686 => {
+        718 => {
             let profile = ctn_profile(app, active);
             let sent = ctn_sent("/ctn-work");
             check(
@@ -18980,7 +19578,7 @@ fn containers_step(app: &mut App, n: u32) {
             );
             ctn_open(app, "/ctn-bank", 3);
         }
-        687 => {
+        719 => {
             // What is cleared later must have been there.
             remember("ctn-bank-held", 0);
             let js = format!("{}; {CTN_READ_JS}", ctn_store_js("bank"));
@@ -18989,7 +19587,7 @@ fn containers_step(app: &mut App, n: u32) {
                 remember("ctn-bank-held", i64::from(held));
             });
         }
-        688 => {
+        720 => {
             // The third container is left with data and no tab.
             if let Some(bank) = active {
                 app.close_tab(bank, false);
@@ -18999,11 +19597,11 @@ fn containers_step(app: &mut App, n: u32) {
                 app.activate(personal);
             }
         }
-        689 => {
+        721 => {
             app.win_mut().overlay.cleared = None;
             crate::overlay::clear_data(app);
         }
-        690 => {
+        722 => {
             let cleared = app.win().overlay.cleared;
             page_eval(app, "containers-clearing-covers-an-open-tab", CTN_LEFT_JS, move |r| {
                 check(
@@ -19014,7 +19612,7 @@ fn containers_step(app: &mut App, n: u32) {
             });
             ctn_open(app, "/ctn-cleared", 3);
         }
-        691 => {
+        723 => {
             let sent = ctn_sent("/ctn-cleared");
             let held = recall("ctn-bank-held") == 1;
             page_eval(app, "containers-clearing-covers-one-with-no-tab", CTN_READ_JS, move |r| {
@@ -19028,11 +19626,11 @@ fn containers_step(app: &mut App, n: u32) {
             });
             crate::settings::open(app, Some(Section::Containers));
         }
-        692 => settings_js(
+        724 => settings_js(
             app,
             "document.getElementById('s-cadd-name').value = 'Selftest'; document.getElementById('s-cadd').click()",
         ),
-        693 => {
+        725 => {
             let names: Vec<&str> = app.containers.list().iter().map(crate::containers::Container::name).collect();
             check(
                 "containers-settings-adds-one",
@@ -19045,12 +19643,12 @@ fn containers_step(app: &mut App, n: u32) {
                  i.value = 'Renamed'; i.dispatchEvent(new Event('change', { bubbles: true })); })()",
             );
         }
-        694 => {
+        726 => {
             let last = app.containers.list().last().map(crate::containers::Container::name);
             check("containers-settings-renames-one", last == Some("Renamed"), format!("{last:?}"));
             settings_click(app, "#s-containers li[data-id=\"2\"] [data-act=ask]");
         }
-        695 => {
+        727 => {
             let there = ContainerId::new(2).is_some_and(|c| app.containers.get(c).is_some());
             check(
                 "containers-settings-asks-before-deleting",
@@ -19059,7 +19657,7 @@ fn containers_step(app: &mut App, n: u32) {
             );
             settings_click(app, "#s-containers li[data-id=\"2\"] [data-act=yes]");
         }
-        696 => {
+        728 => {
             let gone = ContainerId::new(2).is_some_and(|c| app.containers.get(c).is_none());
             let tabs = app.wins.iter().flat_map(|(_, w)| w.tabs.ids().filter_map(|id| w.tabs.get(id)?.container));
             let of_it = tabs.filter(|c| c.get() == 2).count();
@@ -19139,6 +19737,7 @@ mod tests {
                 "close-zoom-save",
                 "pip-screenshot",
                 "reader-view",
+                "tab-groups",
                 "containers"
             ]
         );
@@ -19209,7 +19808,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("containers,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(670..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(702..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
