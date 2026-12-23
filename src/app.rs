@@ -82,8 +82,8 @@ pub enum UserEvent {
     /// Where a screenshot is, or `None` if there is none (`screenshot`).
     Screenshot(WinId, Option<crate::screenshot::Kept>),
     /// Whether the download folder `dir` is there, looked up off this thread
-    /// (`settings`).
-    FolderLooked { dir: String, there: bool },
+    /// by look number `look` (`settings`).
+    FolderLooked { look: u64, dir: String, there: bool },
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
     /// A tab's reader view: its extraction has answered, or its page said
@@ -1609,7 +1609,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
-            UserEvent::FolderLooked { dir, there } => crate::settings::on_folder_looked(self, dir, there),
+            UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
