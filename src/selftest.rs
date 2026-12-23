@@ -2686,7 +2686,7 @@ fn overlay_gate(n: u32) -> Option<Gate> {
         184 => Gate::app(|app| overlay_closed(app) && app.win().tabs.len() == 1 && idle(app)),
         // The menu is up, with the focus on its first item.
         185 => Gate::app(|app| overlay_shows(app, Mode::Menu)).and(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-tab")),
-        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "new-window")),
+        186 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "containers")),
         187 => Gate::script(in_overlay(|| MENU_ACTIVE_JS.to_string(), |r| r == "exit")),
         // The menu is closed and the page has the keys again.
         188 => Gate::app(overlay_closed).and(in_page(|| "document.hasFocus()".to_string(), |r| r == "true")),
@@ -7635,7 +7635,7 @@ fn run(app: &mut App, n: u32) {
             overlay_js(app, &key_js("ArrowDown"));
         }
         186 => {
-            overlay_active(app, "menu-arrow-down-moves-on", "new-window");
+            overlay_active(app, "menu-arrow-down-moves-on", "containers");
             overlay_js(app, &format!("{}{}", key_js("ArrowUp"), key_js("ArrowUp")));
         }
         187 => {
@@ -16558,7 +16558,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "9"
+                        && field(&r, "items") == "10"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -18661,7 +18661,10 @@ fn ctn_open(app: &mut App, path: &str, container: u64) {
 /// container that is not there, restores it in place of the open tabs and
 /// checks where each one came back.
 fn ctn_restore(app: &mut App) {
+    // In a full run clearing on exit is on, and it forgets the saved tabs.
+    let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
     crate::session::save(app);
+    app.settings.value.exit_clear = held_clear;
     if !crate::store::flush(Duration::from_secs(2)) {
         log("INFO the session was not written in 2 s");
     }
@@ -18676,9 +18679,11 @@ fn ctn_restore(app: &mut App) {
         container: Some(999_999),
     });
     let old: Vec<TabId> = app.win().tabs.ids().collect();
-    crate::session::restore(app, &saved);
-    for id in old {
-        app.close_tab(id, false);
+    // Only then: with nothing restored, closing them all would end the run.
+    if crate::session::restore(app, &saved).is_some() {
+        for id in old {
+            app.close_tab(id, false);
+        }
     }
     let got: Vec<(String, Option<u64>)> = app
         .win()
@@ -18742,7 +18747,7 @@ fn containers_gate(n: u32) -> Option<Gate> {
 
 fn containers_step(app: &mut App, n: u32) {
     use crate::containers::ContainerId;
-    use crate::settings::{Section, SettingsCmd, Tracking};
+    use crate::settings::{Section, SettingsCmd, Startup, Tracking};
     use crate::strip::TabKey;
     app.wins.select(WinId::FIRST);
     let go = |app: &mut App, url: String| app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
@@ -18752,6 +18757,17 @@ fn containers_step(app: &mut App, n: u32) {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
+            // Earlier suites leave their own choices: these are what the
+            // steps below prove inside a container.
+            for cmd in [
+                SettingsCmd::Startup(Startup::Last),
+                SettingsCmd::Tracking(Tracking::Balanced),
+                SettingsCmd::HttpsOnly(true),
+                SettingsCmd::StripParams(true),
+                SettingsCmd::Gpc(true),
+            ] {
+                settings_cmd(app, cmd);
+            }
             let port = serve_cookie_page();
             if port.is_none() {
                 log("INFO the containers server did not start");
