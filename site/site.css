@@ -63,6 +63,7 @@
 
 [data-color="grey"] { --group: light-dark(#5f6368, #bdc1c6); }
 [data-color="blue"] { --group: light-dark(#1a5fd0, #8ab4f8); }
+[data-color="orange"] { --group: light-dark(#c2410c, #ffb077); }
 [data-color="red"] { --group: light-dark(#b3261e, #f28b82); }
 [data-color="yellow"] { --group: light-dark(#8a5b00, #fdd663); }
 [data-color="green"] { --group: light-dark(#18682f, #81c995); }
@@ -470,6 +471,11 @@ nav li {
     opacity: 0;
   }
 
+  /* As wide as what is left of the tab, so that the ring is whole. */
+  .folded.in-column nav .tab a:focus-visible {
+    width: 2.5rem;
+  }
+
   .folded.in-column .group button {
     width: 2.5rem;
     padding: 0;
@@ -589,6 +595,9 @@ kbd {
 @media (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-height: 32.5rem) {
   .scene:not(.flow) {
     height: calc(100svh - var(--chrome) + var(--travel, 90svh));
+    /* A link to a scene lands on its resting picture, not on its start.
+       site.js reaches 1 at 0.9 of the travel. */
+    scroll-margin-top: calc(-0.92 * var(--rest, 1) * var(--travel, 90svh));
   }
 
   .scene:not(.flow) .stage {
@@ -897,13 +906,11 @@ kbd {
 @media (max-width: 40rem) {
   .article {
     padding: 1rem;
-    font-size: 0.9375rem;
     line-height: 1.45;
   }
 
   .aside {
     padding: 1rem 1rem 1rem 0;
-    font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
 
@@ -967,6 +974,22 @@ footer ul {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
+}
+
+/* No text under 16 px on phones and small windows. */
+@media (max-width: 63.99rem) {
+  .small,
+  .group button,
+  .toolbar,
+  kbd,
+  .colors span,
+  .mini span,
+  .site,
+  .menu,
+  .aside,
+  footer {
+    font-size: 1rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

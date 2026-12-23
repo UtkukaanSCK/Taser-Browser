@@ -45,7 +45,8 @@
     </ul>
   </nav>
   <div class="toolbar">
-    <button type="button" class="address" data-copied="{{copied}}" data-blocked="{{copy_blocked}}" data-tip="{{copy}}" hidden><svg aria-hidden="true"><use href="#i-link"/></svg><span class="address-text"></span><span class="address-note" role="status"></span></button>
+    <button type="button" class="address" data-copied="{{copied}}" data-blocked="{{copy_blocked}}" data-tip="{{copy}}" hidden><svg aria-hidden="true"><use href="#i-link"/></svg><span class="address-text"></span></button>
+    <span class="address-note" role="status"></span>
     <a class="tool" href="{{other_url}}" hreflang="{{other_lang}}" lang="{{other_lang}}" data-language>{{other_name}}</a>
     <a class="tool" href="https://github.com/UtkukaanSCK/Taser-Browser">GitHub</a>
   </div>
@@ -119,11 +120,11 @@
         <p class="small">{{containers_note}}</p>
       </div>
       <div class="demo split" role="img" aria-label="{{containers_alt}}">
-        <div class="window" data-color="purple">
+        <div class="window" data-color="blue">
           <p class="site"><span class="mark">{{personal}}</span><span>mail.example</span></p>
           <ul class="page"><li>{{mail_a1}}</li><li>{{mail_a2}}</li><li>{{mail_a3}}</li></ul>
         </div>
-        <div class="window second" data-color="cyan">
+        <div class="window second" data-color="orange">
           <p class="site"><span class="mark">{{work}}</span><span>mail.example</span></p>
           <ul class="page"><li>{{mail_b1}}</li><li>{{mail_b2}}</li><li>{{mail_b3}}</li></ul>
         </div>

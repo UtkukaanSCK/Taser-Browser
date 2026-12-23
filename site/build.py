@@ -49,6 +49,8 @@ def main():
         values.update(other_lang=page["other"], other_url=page[page["other"] + "_url"], other_name=page["other_name"])
         # A key the table lacks stops the build here with a KeyError.
         text = re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(values[m[1]]), template)
+        if "{{" in text:
+            raise SystemExit(f"template.html has a placeholder that is not a key: {text[text.index('{{'):][:40]!r}")
         folder = os.path.join(DIST, page["dir"])
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "index.html"), "w", encoding="utf-8", newline="\n") as f:

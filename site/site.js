@@ -9,6 +9,8 @@
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   // The same question as the --gutter rule in site.css.
   const columnFits = matchMedia("(min-height: 32.5rem)");
+  // The same question as the folded column's rules in site.css.
+  const columnFolds = matchMedia("(min-width: 64rem)");
   const SETTLE_MS = 90; // time constant of the deceleration
   const FOLD_MS = 300; // --duration-medium
   const FADE_MS = 200;
@@ -47,6 +49,7 @@
   const addressText = document.querySelector(".address-text");
   const addressNote = document.querySelector(".address-note");
   const foldRow = document.querySelector("[data-fold]");
+  const colors = document.querySelector(".colors");
 
   const clamp = (x) => Math.min(1, Math.max(0, x));
   const smooth = (x) => x * x * (3 - 2 * x);
@@ -59,12 +62,15 @@
 
   function measure() {
     const tab = tabs[0].el;
+    // First, because they change how tall their scenes are.
+    foldRow.hidden = !columnFits.matches || !columnFolds.matches;
+    colors.hidden = !columnFits.matches;
     const chrome = document.querySelector(".toolbar").getBoundingClientRect().bottom;
     size = {
       chrome,
       tabWidth: tab.offsetWidth,
       tabHeight: tab.offsetHeight,
-      chipHeight: 28,
+      chipHeight: parseFloat(getComputedStyle(chips[0].el).height),
       navTop: parseFloat(getComputedStyle(nav).paddingTop),
       viewport: innerHeight,
     };
@@ -72,7 +78,6 @@
       s.el.classList.remove("flow");
       s.el.classList.toggle("flow", s.stage.offsetHeight > size.viewport - chrome + 1);
     }
-    foldRow.hidden = !columnFits.matches || innerWidth < 1024;
   }
 
   // How far the reader is through a scene.
@@ -140,6 +145,7 @@
     });
     title.textContent = tabs[now].link.textContent.trim();
     addressText.textContent = location.host + location.pathname + (now ? tabs[now].link.hash : "");
+    address.setAttribute("aria-label", `${address.dataset.tip}: ${addressText.textContent}`);
     addressNote.textContent = "";
   }
 
@@ -149,17 +155,19 @@
     last = time;
     let moving = false;
 
-    for (const s of scenes) {
-      const target = reduced.matches ? Math.round(progress(s)) : progress(s);
+    // Every position is read before anything is written.
+    const targets = scenes.map(progress);
+    scenes.forEach((s, i) => {
+      const target = reduced.matches ? Math.round(targets[i]) : targets[i];
       if (s.p === null || reduced.matches) s.p = target;
       else s.p += (target - s.p) * (1 - Math.exp(-(step || 16) / SETTLE_MS));
       if (Math.abs(target - s.p) < 0.0005) s.p = target;
       else moving = true;
-      if (s.p === s.drawn) continue;
+      if (s.p === s.drawn) return;
       s.drawn = s.p;
       if (reduced.matches) s.el.style.removeProperty("--p");
       else s.el.style.setProperty("--p", s.p.toFixed(4));
-    }
+    });
 
     for (const chip of chips) {
       const left = chip.foldTo - chip.folded;
@@ -211,8 +219,6 @@
     foldButton.setAttribute("aria-pressed", String(folded));
   });
 
-  const colors = document.querySelector(".colors");
-  colors.hidden = false;
   colors.addEventListener("change", (event) => {
     for (const item of [chips[0], ...chips[0].tabs]) item.el.dataset.color = event.target.value;
   });
@@ -233,7 +239,7 @@
   });
 
   document.querySelector("[data-language]").addEventListener("click", (event) => {
-    if (active > 0) event.currentTarget.hash = tabs[active].link.hash;
+    event.currentTarget.hash = active > 0 ? tabs[active].link.hash : "";
   });
 
   addEventListener("scroll", request, { passive: true });
