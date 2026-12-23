@@ -1356,6 +1356,9 @@ impl App {
             // saves are skipped (see `store`).
             self.persist.changed();
         }
+        if self.win().ui_ready {
+            self.send_side();
+        }
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
@@ -1374,6 +1377,18 @@ impl App {
             self.focus_after_switch();
         }
         self.hide_stale();
+    }
+
+    /// Tells the current window's strip its tab column (`xb.side`), when that
+    /// is not what it was last told. Before the state, which is drawn to it.
+    fn send_side(&mut self) {
+        let width = self.side();
+        let side = (width, width > 0.0 && self.settings.value.side_collapsed);
+        if self.win().side_sent != Some(side)
+            && self.win().ui.evaluate_script(&format!("xb.side({},{})", side.0, side.1)).is_ok()
+        {
+            self.win_mut().side_sent = Some(side);
+        }
     }
 
     /// Window caption (taskbar, Alt+Tab) follows the active tab.
@@ -1550,6 +1565,8 @@ impl App {
         match cmd {
             UiCommand::Ready => {
                 self.win_mut().ui_ready = true;
+                // A strip just loaded knows nothing of the column.
+                self.win_mut().side_sent = None;
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
                 self.history.on_loaded(move || {

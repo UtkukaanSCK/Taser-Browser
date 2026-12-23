@@ -113,6 +113,9 @@ pub struct Win {
     /// What the strip's star was last told: (can bookmark this page, it is
     /// bookmarked); None after the strip loads (see `bookmarks`).
     pub star_sent: Option<(bool, bool)>,
+    /// The tab column the strip was last told of (width, collapsed); None
+    /// after the strip loads (`App::send_side`).
+    pub side_sent: Option<(f64, bool)>,
 }
 
 impl Win {
@@ -150,6 +153,7 @@ impl Win {
             to_hide: Vec::new(),
             focus_pending: false,
             star_sent: None,
+            side_sent: None,
         }
     }
 }

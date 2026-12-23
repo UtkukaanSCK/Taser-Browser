@@ -49,6 +49,9 @@
         <svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg>
       </button>
     </div>
+    <!-- With the tab column (#strip[data-side], input.css) #tabs leaves this
+         row, and the active tab's title takes its place. -->
+    <span id="side-title" class="hidden min-w-0 flex-1 self-center truncate px-2 leading-normal"></span>
 
     <div class="flex h-full shrink-0">
       <button id="min" class="win" title="{{strip.minimize}}" aria-label="{{strip.minimize}}">

@@ -13,6 +13,8 @@ const ui = {
   /** The last state pushed by Rust: { active, tabs: [...], groups: [...] }
       (`groups` only while there are some). */
   state: { active: null, tabs: [] },
+  /** True while the tabs are a column down the left (xb.side). */
+  side: false,
   /** Draws ui.state.tabs; set by strip.js. */
   renderTabs: () => {},
   /** Puts the keyboard on tab `id`; set by strip.js. */
@@ -41,6 +43,9 @@ const ui = {
   const notice = $("fs-notice");
   const noticeSite = $("fs-notice-site");
   const noticeText = $("fs-notice-text");
+  const strip = $("strip");
+  const sideTitle = $("side-title");
+  const root = document.documentElement;
 
   /** The user is working in the address bar (focused it, or typed into it). */
   let editing = false;
@@ -64,6 +69,8 @@ const ui = {
     ui.state = next;
     ui.renderTabs();
     const t = activeTab();
+    // Shown in the tabs' row while they are in the column.
+    sideTitle.textContent = t ? t.title || t.url || xbT("strip.new-tab") : "";
     back.disabled = !(t && t.back);
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
@@ -141,10 +148,11 @@ const ui = {
   });
 
   // Window chrome. Empty tab bar and toolbar space drags the window;
-  // double-click maximizes.
-  for (const el of [$("tabs"), $("tablist"), $("tabbar"), $("toolbar"), $("strip")]) {
+  // double-click maximizes. The tab column does neither.
+  const tabArea = [$("tabs"), $("tablist")];
+  for (const el of [...tabArea, sideTitle, $("tabbar"), $("toolbar"), strip]) {
     el.addEventListener("mousedown", (e) => {
-      if (e.button !== 0 || e.target !== el) return;
+      if (e.button !== 0 || e.target !== el || (ui.side && tabArea.includes(el))) return;
       e.preventDefault();
       send(e.detail === 2 ? "max" : "drag");
     });
@@ -167,6 +175,18 @@ const ui = {
 
   window.xb = Object.freeze({
     render,
+    /** The tab column: its `width` in CSS px, 0 for none (the tabs along the
+     *  top). Sent before the state drawn with it, which measures the tabs. */
+    side(width, collapsed) {
+      const on = Number.isFinite(width) && width > 0;
+      ui.side = on;
+      strip.toggleAttribute("data-side", on);
+      strip.toggleAttribute("data-collapsed", on && collapsed === true);
+      if (on) root.style.setProperty("--side", width + "px");
+      const list = $("tablist");
+      if (on) list.setAttribute("aria-orientation", "vertical");
+      else list.removeAttribute("aria-orientation");
+    },
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
       ui.focusTab(id);
@@ -226,7 +246,13 @@ const ui = {
       noticeText.textContent = on ? text : "";
       notice.hidden = !on;
       notice.toggleAttribute("data-bar", on && bar === true);
-      $("strip").inert = on && bar !== true;
+      strip.inert = on && bar !== true;
+      // With the column a message line lies where the title is (input.css).
+      if (on && bar === true && ui.side) {
+        const box = sideTitle.getBoundingClientRect();
+        root.style.setProperty("--title-left", box.left + "px");
+        root.style.setProperty("--title-right", window.innerWidth - box.right + "px");
+      }
     },
   });
 
