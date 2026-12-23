@@ -785,11 +785,6 @@ impl App {
         self.wins.iter().flat_map(|(_, w)| w.page_views().filter_map(|(t, v)| Some((w.tabs.get(*t)?.container?, v))))
     }
 
-    /// A webview of container `c`'s profile, if a tab of it has one.
-    pub fn container_view(&self, c: ContainerId) -> Option<&WebView> {
-        self.container_views().find(|(of, _)| *of == c).map(|(_, v)| v)
-    }
-
     /// The container of tab `id`, in whatever window it is.
     pub fn container_of(&self, id: TabId) -> Option<ContainerId> {
         self.wins.iter().find_map(|(_, w)| w.tabs.get(id))?.container
@@ -811,9 +806,16 @@ impl App {
     /// The active page's webview, in whatever profile it is; without one, a
     /// tab of the window outside containers (the window's own profile,
     /// private or not). For what is about the window's own pages (the site
-    /// panel's permissions and cookies).
+    /// panel's permissions and cookies). None for a container tab without a
+    /// webview: another profile's answers would not be its own.
     pub fn window_view(&self) -> Option<&WebView> {
-        self.active_page_view().or_else(|| self.win().uncontained_view())
+        if let Some(view) = self.active_page_view() {
+            return Some(view);
+        }
+        if self.active_container().is_some() {
+            return None;
+        }
+        self.win().uncontained_view()
     }
 
     pub fn proxy(&self) -> &Proxy {
@@ -1263,9 +1265,7 @@ impl App {
         self.win_mut().to_hide.retain(|id| Some(*id) != want);
         self.win_mut().shown = want;
         // The extensions' button follows the tab: a container has none.
-        if !self.containers.used().is_empty() {
-            crate::ext_ui::sync_button(self);
-        }
+        crate::ext_ui::sync_button(self);
     }
 
     /// Hides views that were left visible behind the active one.

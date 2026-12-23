@@ -110,13 +110,13 @@ fn data_origins(site: &Site) -> BTreeSet<String> {
 /// when the last holder lets go: after the last answer, or when WebView2
 /// drops a handler it never ran (its webview closed), which leaves the value
 /// it started with, a failure.
-struct Reply<T: Default> {
-    value: Cell<T>,
+pub(crate) struct Reply<T: Default> {
+    pub(crate) value: Cell<T>,
     send: Option<Box<dyn FnOnce(T)>>,
 }
 
 impl<T: Default> Reply<T> {
-    fn new(send: impl FnOnce(T) + 'static) -> Rc<Self> {
+    pub(crate) fn new(send: impl FnOnce(T) + 'static) -> Rc<Self> {
         Rc::new(Self { value: Cell::default(), send: Some(Box::new(send)) })
     }
 }

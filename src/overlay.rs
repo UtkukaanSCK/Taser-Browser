@@ -1137,7 +1137,7 @@ pub fn refresh(app: &mut App) {
 
 /// "Clear browsing data": the history file, and the profiles' cookies
 /// and DOM storage plus the disk cache, not the extensions' own storage
-/// (see `native::clear_browsing_data`).
+/// (see `native::clear_browsing_data_of`).
 pub fn clear_data(app: &mut App) {
     app.clear_history();
     app.closed.clear();

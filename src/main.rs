@@ -286,11 +286,12 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     session::track_window(&mut app);
     timing::mark("ui-webview-created");
 
+    // What could not be deleted of a deleted container. Before the clear
+    // below, which then waits for these purges and does not repeat them.
+    containers::purge_pending(&mut app);
     // What clearing at quit left undone (a crash, say), before any page
     // loads; with history cleared the last session's tabs go with it.
     let forget_tabs = exit_clear::at_start(&mut app);
-    // What could not be deleted of a deleted container.
-    containers::purge_pending(&mut app);
 
     // The last session's tabs (only the active one loads now), then the
     // address given on the command line in a new tab; else one blank tab

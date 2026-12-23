@@ -1091,9 +1091,14 @@ fn close_retry_tabs(app: &mut App, ended: &[u64]) {
 
 /// Closing tab `tab` would end a download that is on its way, or one whose
 /// path is still being asked (its operation dies with its webview): `park`
-/// keeps the webview instead.
+/// keeps the webview instead. Never for a tab of a deleted container: its
+/// downloads stop with it, and it must not take another tab's place among the
+/// kept ones.
 pub fn keeps_view(app: &App, tab: crate::tabs::TabId) -> bool {
     let tab = u64::from(tab);
+    if app.downloads.container_of(tab).is_some_and(|c| app.containers.get(c).is_none()) {
+        return false;
+    }
     app.downloads.has_live(tab, Instant::now()) || native::asks_about(tab)
 }
 

@@ -8,19 +8,24 @@
 
 use crate::app::{App, UserEvent};
 use crate::i18n;
+use crate::site_list::Reply;
 use crate::store::{self, Source, Store, Stored};
 use crate::tabs::TabId;
 use crate::win::WinId;
 use serde::{Deserialize, Deserializer, Serialize};
+use std::cell::Cell;
 use std::num::NonZeroU64;
 use std::path::Path;
+use std::rc::Rc;
 use wry::WebView;
 
 pub const MAX_CONTAINERS: usize = 12;
 /// Characters of a container's name.
 pub const MAX_NAME: usize = 32;
-/// Deleted containers whose data is still to be deleted.
-const MAX_PENDING: usize = 64;
+/// Deleted containers whose data is still to be deleted. Each can cost a
+/// hidden webview at quit (`exit_clear`), so there are few: with this many
+/// waiting, no used container is deleted.
+const MAX_PENDING: usize = 8;
 /// The largest id a page's numbers hold exactly.
 const MAX_ID: u64 = (1 << 53) - 1;
 
@@ -234,14 +239,75 @@ impl Stored for ContainerFile {
     }
 }
 
+/// What is told how a purge went.
+type Waiter = Box<dyn FnOnce(bool)>;
+
+/// The clear of one deleted container's data: its answer, and who else waits
+/// for it (a clear of browsing data goes through pending containers too).
+#[derive(Default)]
+pub struct Purge {
+    answer: Cell<Option<bool>>,
+    waiting: Cell<Vec<Waiter>>,
+}
+
+impl Purge {
+    /// Calls `then` with the answer: now if it is in, else when it comes.
+    pub fn when_answered(&self, then: impl FnOnce(bool) + 'static) {
+        if let Some(ok) = self.answer.get() {
+            return then(ok);
+        }
+        let mut waiting = self.waiting.take();
+        waiting.push(Box::new(then));
+        self.waiting.set(waiting);
+    }
+
+    fn answered(&self, ok: bool) {
+        self.answer.set(Some(ok));
+        for then in self.waiting.take() {
+            then(ok);
+        }
+    }
+}
+
+/// A deleted container whose data is being cleared.
+struct Clearing {
+    id: ContainerId,
+    /// The hidden webview of its profile that the clear goes through.
+    view: WebView,
+    purge: Rc<Purge>,
+    /// The settings tab that asked for the deletion, told how it ends.
+    asked: Option<TabId>,
+}
+
+/// What became of taking a container off the list.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Removal {
+    /// It was never used: there is nothing else to delete.
+    Gone,
+    /// It waits in `pending` until its data is deleted.
+    Waiting,
+    /// There is no such container.
+    NoSuch,
+    /// Too many already wait: nothing changed.
+    Full,
+}
+
+/// What became of a new name.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Renamed {
+    Changed,
+    Unchanged,
+    /// Only a starting container can do without a name of its own.
+    NeedsName,
+}
+
 /// The containers, and the file they are kept in.
 #[derive(Default)]
 pub struct Containers {
     store: Option<Store<ContainerFile>>,
     file: ContainerFile,
-    /// Hidden webviews of deleted containers, kept while their profile's data
-    /// is being cleared (`purge`).
-    clearing: Vec<(ContainerId, WebView)>,
+    /// The deleted containers whose profile's data is being cleared (`purge`).
+    clearing: Vec<Clearing>,
 }
 
 impl Containers {
@@ -253,12 +319,21 @@ impl Containers {
         let mut store = Store::<ContainerFile>::new(dir);
         let loaded = store.load();
         let file = match loaded.source {
-            Source::File | Source::Backup => loaded.value,
+            Source::File => loaded.value,
+            // A backup is one write behind, and that write may have been a
+            // container's first use: clearing too much is the safe mistake.
+            Source::Backup => {
+                let mut file = loaded.value;
+                file.containers.iter_mut().for_each(|c| c.used = true);
+                file
+            }
             // No list yet, or one that could not be read (then it is still
-            // there, or was set aside).
+            // there, or was set aside). A starting container's profile that is
+            // on the disk was used whatever became of the list.
             Source::Default => {
                 let path = dir.join(ContainerFile::NAME);
-                ContainerFile::starting(path.exists() || store::sibling(&path, ".corrupt").exists())
+                let lost = path.exists() || store::sibling(&path, ".corrupt").exists();
+                ContainerFile::starting(lost || starting_profile_exists(dir))
             }
         };
         Self { store: Some(store), file, clearing: Vec::new() }
@@ -305,6 +380,19 @@ impl Containers {
         self.file.delete.clone()
     }
 
+    /// What a clear of browsing data goes through besides the default
+    /// profile: the used containers and the deleted ones still waiting.
+    pub fn to_clear(&self) -> Vec<ContainerId> {
+        let mut ids = self.used();
+        ids.extend(&self.file.delete);
+        ids
+    }
+
+    /// The purge of the deleted container `id` that is under way, if one is.
+    pub fn purging(&self, id: ContainerId) -> Option<&Purge> {
+        self.clearing.iter().find(|c| c.id == id).map(|c| &*c.purge)
+    }
+
     /// Adds a container. `now` (seconds) keeps ids from being used again even
     /// if the file is lost. None: the list is full or the name is empty.
     pub fn add(&mut self, color: Color, name: &str, now: u64) -> Option<ContainerId> {
@@ -322,16 +410,19 @@ impl Containers {
     }
 
     /// Renames a container. An empty name gives a starting one its own name
-    /// back and is refused for any other. False if nothing changed.
-    pub fn rename(&mut self, id: ContainerId, name: &str) -> bool {
+    /// back and is refused for any other.
+    pub fn rename(&mut self, id: ContainerId, name: &str) -> Renamed {
         let name = clean_name(name);
-        let Some(c) = self.get_mut(id) else { return false };
-        if c.name == name || (name.is_none() && !c.is_starting()) {
-            return false;
+        let Some(c) = self.get_mut(id) else { return Renamed::Unchanged };
+        if name.is_none() && !c.is_starting() {
+            return Renamed::NeedsName;
+        }
+        if c.name == name {
+            return Renamed::Unchanged;
         }
         c.name = name;
         self.save();
-        true
+        Renamed::Changed
     }
 
     pub fn recolor(&mut self, id: ContainerId, color: Color) -> bool {
@@ -350,17 +441,20 @@ impl Containers {
     }
 
     /// Takes a container off the list. One that was used waits in `pending`
-    /// until its data is deleted. False if there is no such container.
-    pub fn remove(&mut self, id: ContainerId) -> bool {
-        let Some(i) = self.file.containers.iter().position(|c| c.id == id) else { return false };
-        let gone = self.file.containers.remove(i);
+    /// until its data is deleted; no waiting id is ever dropped for it.
+    pub fn remove(&mut self, id: ContainerId) -> Removal {
+        let Some(i) = self.file.containers.iter().position(|c| c.id == id) else { return Removal::NoSuch };
+        let used = self.file.containers[i].used;
+        if used && self.file.delete.len() >= MAX_PENDING {
+            return Removal::Full;
+        }
+        self.file.containers.remove(i);
         self.file.next = self.file.next.max(id.get().saturating_add(1));
-        if gone.used {
+        if used {
             self.file.delete.push(id);
-            self.file.delete.truncate(MAX_PENDING);
         }
         self.save();
-        true
+        if used { Removal::Waiting } else { Removal::Gone }
     }
 
     /// The deleted container's data is gone.
@@ -420,28 +514,39 @@ impl ContainerCmd {
     }
 }
 
-/// Carries out `cmd`. The answer is the status the settings page words; empty
-/// for one that needs none.
-pub fn on_command(app: &mut App, cmd: ContainerCmd) -> &'static str {
+/// Carries out what the settings tab `tab` asked. The answer is the status it
+/// words; empty for one that needs none.
+pub fn on_command(app: &mut App, tab: TabId, cmd: ContainerCmd) -> &'static str {
     let status = match cmd {
         ContainerCmd::Add(color, name) => match app.containers.add(color, &name, crate::history::now_secs()) {
             Some(_) => "container-added",
             None => "container-refused",
         },
-        ContainerCmd::Rename(id, name) => {
-            app.containers.rename(id, &name);
-            ""
-        }
-        ContainerCmd::Recolor(id, color) => {
-            app.containers.recolor(id, color);
-            ""
-        }
-        ContainerCmd::Delete(id) if delete(app, id) => "container-deleted",
-        ContainerCmd::Delete(_) => "",
+        ContainerCmd::Rename(id, name) => match app.containers.rename(id, &name) {
+            Renamed::Changed => "container-renamed",
+            Renamed::Unchanged => "",
+            Renamed::NeedsName => "container-name-needed",
+        },
+        ContainerCmd::Recolor(id, color) if app.containers.recolor(id, color) => "container-recolored",
+        ContainerCmd::Recolor(..) => "",
+        ContainerCmd::Delete(id) => delete(app, tab, id),
     };
     // Every strip draws the names and colours.
     app.mark_all_dirty();
     status
+}
+
+/// Whether `name`, a profile's name as WebView2 reports it, is a container's:
+/// only such a profile is ever deleted.
+pub fn is_container_profile(name: &str) -> bool {
+    name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("xbc-"))
+}
+
+/// Whether one of the starting containers has a profile folder under `dir`,
+/// the folder WebView2 keeps its data in.
+fn starting_profile_exists(dir: &Path) -> bool {
+    let profiles = dir.join("EBWebView");
+    (1..=4).filter_map(ContainerId::new).any(|id| profiles.join(format!("WV2Profile_{}", id.profile_name())).is_dir())
 }
 
 /// Whether the view really is in the container's profile. A runtime that
@@ -458,10 +563,15 @@ pub fn scratch_view(app: &mut App, id: ContainerId) -> Option<WebView> {
 }
 
 /// Deletes a container: its tabs are closed, it leaves the list, and its
-/// profile (cookies, site data, sign-ins) is deleted.
-pub fn delete(app: &mut App, id: ContainerId) -> bool {
-    if !app.containers.remove(id) {
-        return false;
+/// profile (cookies, site data, sign-ins) is deleted. The answer is the status
+/// for the settings tab `asked`, which hears again when a clear it started
+/// ends (`cleared`).
+pub fn delete(app: &mut App, asked: TabId, id: ContainerId) -> &'static str {
+    let removal = app.containers.remove(id);
+    match removal {
+        Removal::NoSuch => return "",
+        Removal::Full => return "container-delete-full",
+        Removal::Gone | Removal::Waiting => {}
     }
     let tabs: Vec<(WinId, TabId)> = app
         .wins
@@ -475,48 +585,65 @@ pub fn delete(app: &mut App, id: ContainerId) -> bool {
     for (win, tab) in tabs {
         if app.wins.select(win) {
             app.close_tab(tab, false);
+            // Moving the keyboard there would bring that window up over the
+            // settings page this was asked from.
+            if win != current {
+                app.win_mut().focus_pending = false;
+            }
         }
     }
     app.wins.select(current);
     crate::downloads::drop_container(app, id);
     app.closed.forget_container(id);
-    purge(app, id);
-    true
+    match removal {
+        Removal::Waiting if purge(app, id, Some(asked)) => "container-deleting",
+        Removal::Waiting => "container-delete-later",
+        Removal::Gone | Removal::NoSuch | Removal::Full => "container-deleted",
+    }
 }
 
 /// Deletes the data of a deleted container. Its profile is deleted only once
-/// its cookies and storage are cleared (`cleared`): until both are done the id
-/// stays in the file, and the next start tries again.
-fn purge(app: &mut App, id: ContainerId) {
+/// its data is cleared (`cleared`): until both are done the id stays in the
+/// file, and the next start tries again. False if the clear did not start.
+fn purge(app: &mut App, id: ContainerId, asked: Option<TabId>) -> bool {
     if !app.containers.pending().contains(&id) {
-        return;
+        return false;
     }
     let Some(view) = scratch_view(app, id) else {
         log!("a deleted container's data is still there; tried again at the next start");
-        return;
+        return false;
     };
-    let proxy = app.proxy().clone();
-    crate::native::clear_browsing_data(&view, move |ok| {
+    let purge = Rc::new(Purge::default());
+    let (waiters, proxy) = (purge.clone(), app.proxy().clone());
+    // Sent even if WebView2 lets go of the handler without calling it.
+    let reply = Reply::new(move |ok| {
+        waiters.answered(ok);
         let _ = proxy.send_event(UserEvent::ContainerCleared(id, ok));
     });
-    app.containers.clearing.push((id, view));
+    crate::native::clear_whole_profile(&view, move |ok| reply.value.set(ok));
+    app.containers.clearing.push(Clearing { id, view, purge, asked });
+    true
 }
 
 /// The answer to `purge`'s clear.
 pub fn cleared(app: &mut App, id: ContainerId, ok: bool) {
-    let Some(i) = app.containers.clearing.iter().position(|(of, _)| *of == id) else { return };
-    let (_, view) = app.containers.clearing.swap_remove(i);
-    if ok && crate::native::delete_profile(&view) {
+    let Some(i) = app.containers.clearing.iter().position(|c| c.id == id) else { return };
+    let Clearing { view, asked, .. } = app.containers.clearing.swap_remove(i);
+    let gone = ok && crate::native::delete_profile(&view);
+    if gone {
         app.containers.deleted(id);
     } else {
         log!("a deleted container's data is still there; tried again at the next start");
+    }
+    if let Some(tab) = asked {
+        crate::settings::on_container_purged(app, tab, gone);
     }
 }
 
 /// At start: what a past run could not delete.
 pub fn purge_pending(app: &mut App) {
     for id in app.containers.pending() {
-        purge(app, id);
+        purge(app, id, None);
     }
 }
 
@@ -562,7 +689,7 @@ mod tests {
         let a = c.add(Color::Red, "A", 1_000).expect("room for one");
         assert_eq!(a, id(1_000));
         c.mark_used(a);
-        assert!(c.remove(a));
+        assert_eq!(c.remove(a), Removal::Waiting);
         // Not the deleted one again, even with the clock behind.
         let b = c.add(Color::Red, "B", 10).expect("room for one");
         assert_eq!(b, id(1_001));
@@ -584,25 +711,107 @@ mod tests {
     #[test]
     fn only_a_starting_container_can_lose_its_own_name() {
         let mut c = starting();
-        assert!(c.rename(id(1), "Home"));
+        assert_eq!(c.rename(id(1), "Home"), Renamed::Changed);
         assert_eq!(c.get(id(1)).map(Container::name), Some("Home"));
-        assert!(c.rename(id(1), ""));
+        assert_eq!(c.rename(id(1), "Home"), Renamed::Unchanged);
+        assert_eq!(c.rename(id(1), ""), Renamed::Changed);
         assert_eq!(c.get(id(1)).and_then(|c| c.name.as_deref()), None);
         let mine = c.add(Color::Blue, "Mine", 9).expect("room");
-        assert!(!c.rename(mine, "   "));
+        assert_eq!(c.rename(mine, "   "), Renamed::NeedsName);
         assert_eq!(c.get(mine).map(Container::name), Some("Mine"));
-        assert!(!c.rename(id(999), "x"));
+        assert_eq!(c.rename(id(999), "x"), Renamed::Unchanged);
     }
 
     #[test]
     fn a_container_never_used_leaves_nothing_to_delete() {
         let mut c = starting();
         assert_eq!(c.used(), vec![]);
-        assert!(c.remove(id(2)));
+        assert_eq!(c.remove(id(2)), Removal::Gone);
         assert_eq!(c.pending(), vec![]);
         c.mark_used(id(3));
         assert_eq!(c.used(), vec![id(3)]);
-        assert!(!c.remove(id(2)), "already gone");
+        assert_eq!(c.remove(id(2)), Removal::NoSuch, "already gone");
+    }
+
+    #[test]
+    fn a_clear_goes_through_used_and_waiting_containers() {
+        let mut c = starting();
+        c.mark_used(id(1));
+        c.mark_used(id(3));
+        assert_eq!(c.remove(id(3)), Removal::Waiting);
+        assert_eq!(c.to_clear(), vec![id(1), id(3)], "never the unused 2 and 4");
+    }
+
+    #[test]
+    fn with_too_many_waiting_a_used_container_is_not_deleted() {
+        let mut c = starting();
+        let mut waiting = Vec::new();
+        for n in 0..MAX_PENDING {
+            let new = c.add(Color::Red, "x", 100 + n as u64).expect("room");
+            c.mark_used(new);
+            assert_eq!(c.remove(new), Removal::Waiting);
+            waiting.push(new);
+        }
+        c.mark_used(id(1));
+        assert_eq!(c.remove(id(1)), Removal::Full);
+        assert!(c.get(id(1)).is_some(), "it stays in the list");
+        assert_eq!(c.pending(), waiting, "no waiting id is lost");
+        assert_eq!(c.remove(id(2)), Removal::Gone, "one never used has nothing to wait for");
+        c.deleted(waiting[0]);
+        assert_eq!(c.remove(id(1)), Removal::Waiting);
+    }
+
+    #[test]
+    fn everyone_waiting_for_a_purge_hears_its_answer_once() {
+        let heard = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let waiter = |name: &'static str| {
+            let heard = heard.clone();
+            move |ok| heard.borrow_mut().push((name, ok))
+        };
+        let purge = Purge::default();
+        purge.when_answered(waiter("before"));
+        assert!(heard.borrow().is_empty());
+        purge.answered(true);
+        purge.when_answered(waiter("after"));
+        assert_eq!(*heard.borrow(), vec![("before", true), ("after", true)]);
+    }
+
+    #[test]
+    fn only_a_containers_profile_may_be_deleted() {
+        assert!(is_container_profile(&id(7).profile_name()));
+        assert!(is_container_profile("XBC-7"));
+        for other in ["", "xbc", "xbui", "XbUi", "XbPrivate", "xbreader", "Default", "şbc-1"] {
+            assert!(!is_container_profile(other), "{other:?}");
+        }
+    }
+
+    /// A folder of its own under the system's temporary one, emptied.
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("xb-containers-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a temporary folder");
+        dir
+    }
+
+    #[test]
+    fn a_list_read_from_the_backup_counts_every_container_as_used() {
+        let dir = temp("backup");
+        let list = r#"{"v":1,"containers":[{"id":1,"used":false},{"id":9,"used":false}]}"#;
+        std::fs::write(dir.join("containers.json.bak"), list).expect("written");
+        assert_eq!(Containers::open(Some(&dir)).used(), vec![id(1), id(9)]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn without_a_list_a_starting_profile_on_the_disk_counts_as_used() {
+        let dir = temp("no-list");
+        assert_eq!(Containers::open(Some(&dir)).used(), vec![]);
+        // Not a container Taser starts with.
+        std::fs::create_dir_all(dir.join("EBWebView").join("WV2Profile_xbc-9")).expect("made");
+        assert_eq!(Containers::open(Some(&dir)).used(), vec![]);
+        std::fs::create_dir_all(dir.join("EBWebView").join("WV2Profile_xbc-3")).expect("made");
+        assert_eq!(Containers::open(Some(&dir)).used().len(), 4);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

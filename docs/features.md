@@ -125,10 +125,15 @@ reader reads the name with the tab.
 - A container is not a private window: history, bookmarks, the download list
   and the address bar's suggestions are shared. Private windows have no
   containers.
-- "Clear browsing data", now and at quit, covers every container.
+- "Clear browsing data", now and at quit, covers every container, and a
+  deleted one whose data is still there.
 - "Site permissions" in the settings lists the sites of tabs outside
   containers. The site panel of a container tab acts on that container.
-- Deleting a container closes its tabs and deletes its cookies and site data.
+- Deleting a container closes its tabs, stops its downloads and deletes its
+  cookies and site data. The settings say that the data is being deleted, then
+  that the container is deleted; when the data could not be deleted, they say
+  so and Taser tries again at its next start. With 8 deleted containers still
+  waiting for that, a container that was used cannot be deleted.
 - A saved tab whose container is gone is not restored: opening its address
   outside the container could sign you in there with another account.
 - The page's right-click menu has no "Open link in container", and sites are
@@ -575,7 +580,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | File | Contents | Written |
 | --- | --- | --- |
 | `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
-| `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 64 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
+| `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |

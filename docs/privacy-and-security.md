@@ -185,9 +185,12 @@ What it does not do:
   what the browser tells about itself, are the same in every container.
 - History, bookmarks, site icons, the download list and the suggestions in the
   address bar are shared, and what you download lands in the same folder.
-- If `containers.json` and its `.bak` are both lost, the data of containers
-  you had added stays on disk; no tab reaches it, and "Clear browsing data"
-  does not clear it.
+- A site you chose to open over http, past the HTTPS-only page, stays allowed
+  over http in every container, and in private windows, until Taser closes.
+- If `containers.json` and its `.bak` are both lost, the four starting
+  containers come back with whatever their profiles still hold. The data of
+  containers you had added stays on disk: no tab reaches it, and "Clear
+  browsing data" does not clear it.
 
 ## Private window
 

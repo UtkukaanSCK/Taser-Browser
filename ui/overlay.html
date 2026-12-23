@@ -91,7 +91,7 @@
 <section id="menu" role="menu" aria-label="{{menu.title}}" class="h-full overflow-y-auto py-1" hidden>
   <button id="m-update" type="button" role="menuitem" data-item="update" data-stop class="mi font-semibold" hidden></button>
   <button type="button" role="menuitem" data-item="new-tab" data-stop class="mi">{{menu.new-tab}}<kbd>Ctrl+T</kbd></button>
-  <button id="m-containers" type="button" role="menuitem" data-item="containers" data-stop class="mi">{{menu.containers}}</button>
+  <button id="m-containers" type="button" role="menuitem" aria-haspopup="menu" data-item="containers" data-stop class="mi">{{menu.containers}}</button>
   <button type="button" role="menuitem" data-item="new-window" data-stop class="mi">{{menu.new-window}}<kbd>Ctrl+N</kbd></button>
   <button type="button" role="menuitem" data-item="new-private-window" data-stop class="mi">{{menu.new-private-window}}<kbd>Ctrl+Shift+N</kbd></button>
   <button id="m-pin" type="button" role="menuitem" data-item="pin-tab" data-stop class="mi">{{menu.pin}}</button>

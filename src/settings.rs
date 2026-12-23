@@ -1006,6 +1006,12 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
     Some(format!("xbs.show({json},{keep})"))
 }
 
+/// The data of a container deleted from settings tab `tab` is gone, or could
+/// not be deleted yet: that tab's page is told, if it is still open.
+pub fn on_container_purged(app: &App, tab: TabId, gone: bool) {
+    render_tab(app, tab, true, if gone { "container-deleted" } else { "container-delete-later" });
+}
+
 /// Draws the settings in tab `tab`'s page, wherever the tab is. `keep`: an
 /// update of a page that is up (it keeps what is being typed and where the
 /// keyboard is) rather than a first drawing.
@@ -1365,7 +1371,7 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         // (`containers.json`'s, not `settings.json`'s: nothing to save here.)
         SettingsCmd::Container(_) if app.win().private => return,
         SettingsCmd::Container(cmd) => {
-            let status = containers::on_command(app, cmd);
+            let status = containers::on_command(app, tab, cmd);
             return render_all(app, tab, status);
         }
         // Not from a private window, whose page has no button for it (a

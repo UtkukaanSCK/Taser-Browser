@@ -17,12 +17,16 @@
 //! not saved, so "Open the last session" starts with one blank tab.
 //!
 //! Containers hold cookies, site data and a cache of their own: a clear goes
-//! through the default profile and each container that was ever used
-//! (`clear_all_profiles`, which "Clear browsing data" uses too).
+//! through the default profile, each container that was ever used and each
+//! deleted one whose data is still there (`clear_all_profiles`, which "Clear
+//! browsing data" uses too).
 
 use crate::app::App;
+use crate::containers::ContainerId;
 use crate::settings::Settings;
+use crate::site_list::Reply;
 use crate::store::{self, Store, Stored};
+use crate::tabs::Rest;
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::path::Path;
@@ -181,6 +185,19 @@ struct Tally {
 }
 
 impl Tally {
+    /// Calls `done` when `legs` shares are in: true if all of them were.
+    fn new(legs: usize, done: impl FnOnce(bool) + 'static) -> Rc<Self> {
+        Rc::new(Self { left: Cell::new(legs), ok: Cell::new(true), done: Cell::new(Some(Box::new(done))) })
+    }
+
+    /// One profile's share. What it is set to counts when it is let go: a
+    /// failure if it never was set, as when WebView2 drops a handler it will
+    /// not call (its webview closed).
+    fn leg(self: &Rc<Self>) -> Rc<Reply<bool>> {
+        let tally = self.clone();
+        Reply::new(move |ok| tally.answer(ok))
+    }
+
     fn answer(&self, ok: bool) {
         self.ok.set(self.ok.get() && ok);
         self.left.set(self.left.get().saturating_sub(1));
@@ -192,45 +209,49 @@ impl Tally {
     }
 }
 
-/// Clears `what` in the default profile and in each container that was ever
-/// used, through an open tab of the profile or else a hidden blank page made
-/// for it (never the UI's own profile). `done` is called once, when all have
-/// answered: true if every one of them was cleared. Keep the returned views
-/// until then.
+/// An open page of the profile (`None`: the default one) that is not
+/// suspended.
+fn awake_view(app: &App, profile: Option<ContainerId>) -> Option<&wry::WebView> {
+    app.wins.iter().filter(|(_, w)| !w.private).find_map(|(_, w)| {
+        let of_it = |id| w.tabs.get(id).is_some_and(|t| t.container == profile && t.rest != Rest::Asleep);
+        w.page_views().find(|(id, _)| of_it(*id)).map(|(_, v)| v)
+    })
+}
+
+/// Clears `what` in the default profile and in each container that may hold
+/// data (`Containers::to_clear`), through an open, awake tab of the profile or
+/// else a hidden blank page made for it (never the UI's own profile). A
+/// deleted container whose purge is under way is not cleared twice: the
+/// purge's answer is taken. `done` is called once, when all have answered:
+/// true if every one of them was cleared. Keep the returned views until then.
 pub fn clear_all_profiles(
     app: &mut App,
     what: crate::native::ClearKinds,
     done: impl FnOnce(bool) + 'static,
 ) -> Vec<wry::WebView> {
-    let containers = app.containers.used();
-    let tally = Rc::new(Tally {
-        left: Cell::new(1 + containers.len()),
-        ok: Cell::new(true),
-        done: Cell::new(Some(Box::new(done))),
-    });
+    let containers = app.containers.to_clear();
+    let tally = Tally::new(1 + containers.len(), done);
     let mut scratch = Vec::new();
     for profile in std::iter::once(None).chain(containers.into_iter().map(Some)) {
-        let open = match profile {
-            Some(c) => app.container_view(c),
-            None => app.content_view(),
-        };
-        let view = match open {
+        let leg = tally.leg();
+        if let Some(purge) = profile.and_then(|c| app.containers.purging(c)) {
+            purge.when_answered(move |ok| leg.value.set(ok));
+            continue;
+        }
+        let view = match awake_view(app, profile) {
             Some(view) => view,
             None => {
                 let made = match profile {
                     Some(c) => crate::containers::scratch_view(app, c),
                     None => scratch_view(app),
                 };
-                let Some(made) = made else {
-                    tally.answer(false);
-                    continue;
-                };
+                // (The leg let go unset counts as failed.)
+                let Some(made) = made else { continue };
                 scratch.push(made);
                 &scratch[scratch.len() - 1]
             }
         };
-        let tally = tally.clone();
-        crate::native::clear_browsing_data_of(view, what, move |ok| tally.answer(ok));
+        crate::native::clear_browsing_data_of(view, what, move |ok| leg.value.set(ok));
     }
     scratch
 }
@@ -338,6 +359,7 @@ pub fn on_settings_changed(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
 
     fn on(history: bool, cookies: bool, cache: bool) -> Settings {
         Settings {
@@ -419,6 +441,39 @@ mod tests {
         assert!(store::flush(Duration::from_secs(5)));
         assert_eq!(Marker::open(Some(&dir)).found, Some(Kinds::default()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A tally of `legs`, and the answers it has given.
+    fn tally(legs: usize) -> (Rc<Tally>, Rc<RefCell<Vec<bool>>>) {
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let h = heard.clone();
+        (Tally::new(legs, move |ok| h.borrow_mut().push(ok)), heard)
+    }
+
+    #[test]
+    fn a_clear_answers_once_when_every_profile_has() {
+        let (t, heard) = tally(2);
+        let (a, b) = (t.leg(), t.leg());
+        a.value.set(true);
+        drop(a);
+        assert!(heard.borrow().is_empty());
+        b.value.set(true);
+        drop(b);
+        assert_eq!(*heard.borrow(), [true]);
+    }
+
+    #[test]
+    fn a_handler_dropped_without_an_answer_counts_as_failed() {
+        let (t, heard) = tally(2);
+        let a = t.leg();
+        a.value.set(true);
+        drop(a);
+        // The handler holds its share; its webview closed before a call.
+        let share = t.leg();
+        let handler = move |ok| share.value.set(ok);
+        assert!(heard.borrow().is_empty());
+        drop(handler);
+        assert_eq!(*heard.borrow(), [false]);
     }
 
     #[test]

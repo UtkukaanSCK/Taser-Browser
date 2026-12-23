@@ -65,10 +65,14 @@ const ui = {
     if (addr.value !== url) addr.value = url;
   }
 
-  // The address bar names the shown tab's container, beside its colour.
+  // The address bar names the shown tab's container, beside its colour, and
+  // describes what the tab is without (the chip's tooltip is out of reach of a
+  // keyboard).
   function showContainer(c) {
     containerChip.hidden = !c;
     addr.setAttribute("aria-label", c ? xbT("strip.address-in", { name: c[0] }) : xbT("strip.address"));
+    if (c) addr.setAttribute("aria-description", xbT("containers.no-extensions"));
+    else addr.removeAttribute("aria-description");
     if (!c) return;
     const [name, color] = c;
     containerChip.dataset.color = color;

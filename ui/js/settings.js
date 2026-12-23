@@ -88,6 +88,12 @@
     "container-added": xbT("settings.msg.container-added"),
     "container-deleted": xbT("settings.msg.container-deleted"),
     "container-refused": xbT("settings.msg.container-refused"),
+    "container-renamed": xbT("settings.msg.container-renamed"),
+    "container-recolored": xbT("settings.msg.container-recolored"),
+    "container-name-needed": xbT("settings.msg.container-name-needed"),
+    "container-deleting": xbT("settings.msg.container-deleting"),
+    "container-delete-later": xbT("settings.msg.container-delete-later"),
+    "container-delete-full": xbT("settings.msg.container-delete-full"),
   };
   // What became of one site's permissions or data.
   const SITE_MESSAGES = {
