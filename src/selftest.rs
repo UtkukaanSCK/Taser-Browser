@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1364;
+const EXPECTED_CHECKS: u32 = 1366;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 834;
+const FINAL_STEP: u32 = 836;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "robust-files", first: 832, last: 834, needs_overlay: false, checks: 3 },
+    Suite { name: "robust-files", first: 832, last: 836, needs_overlay: false, checks: 5 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -332,7 +332,8 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
-///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317;
+///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317 (step
+///   834 takes its own time, on the UI thread);
 /// - an action whose answer is only logged or cannot be seen: steps 96, 133
 ///   to 135, and 340 (the site's data being gone shows nowhere);
 /// - the step only acts, and what it acts on was waited for by the step
@@ -1174,7 +1175,9 @@ const DELAYS: &[u64] = &[
     500, // 831 check the window is as before (gate: no column)
     300, // 832 own start: one tab; a second one; a picture that cannot be renamed (gate: one window, loaded)
     300, // 833 check the line names the .part file (gate: the message)
-    900, // 834 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 834 a second start while this one quits slowly: it must still be waiting
+    300, // 835 check it handed over once this one answers again (gate: it exited)
+    900, // 836 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -6941,19 +6944,13 @@ fn run(app: &mut App, n: u32) {
             // with an address. It must hand over and exit, never run.
             remember("tabs-before-child", app.win().tabs.len() as i64);
             remember("windows-before-child", windows_of(std::process::id()).len() as i64);
-            let spawned = spawn_second_start("https://example.com/?second=1");
+            let spawned = spawn_second_start("https://example.com/?second=1", SECOND_START_LIMIT);
             check("second-start-spawned", spawned.is_ok(), spawned.err().unwrap_or_default());
         }
         144 => {
             // Never wait here: the event loop must stay free. A child still
-            // running fails the check; its watchdog (detached) kills it later.
-            let outcome = SECOND_START.take().map(|h| {
-                if h.is_finished() {
-                    h.join().unwrap_or_else(|_| Err("watchdog panicked".into()))
-                } else {
-                    Err("child still running".into())
-                }
-            });
+            // running fails the check.
+            let outcome = second_start_outcome();
             let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
             check(
                 "second-start-hands-over-and-exits",
@@ -11930,7 +11927,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=833 => robust_files_step(app, n),
+        832..=835 => robust_files_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -13334,13 +13331,14 @@ thread_local! {
     static SECOND_START: std::cell::Cell<Option<SecondStart>> = const { std::cell::Cell::new(None) };
 }
 
-/// Hard limit for the second start; it is killed and reaped after that.
+/// The usual hard limit for the second start; it is killed and reaped after
+/// its limit.
 const SECOND_START_LIMIT: Duration = Duration::from_secs(10);
 
 /// Starts this same executable again against the self-test profile (never
 /// the user's), as a second Taser start would be. A watchdog thread
 /// waits for it, so the event loop stays free to answer its WM_COPYDATA.
-fn spawn_second_start(url: &str) -> Result<(), String> {
+fn spawn_second_start(url: &str, limit: Duration) -> Result<(), String> {
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let err = std::fs::File::create(dir().join("child.err")).map_err(|e| e.to_string())?;
@@ -13357,7 +13355,7 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     let watchdog = std::thread::spawn(move || {
-        let end = std::time::Instant::now() + SECOND_START_LIMIT;
+        let end = std::time::Instant::now() + limit;
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => return Ok(status.code().unwrap_or(-1)),
@@ -13365,7 +13363,7 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
                 Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("still running after {SECOND_START_LIMIT:?}: killed"));
+                    return Err(format!("still running after {limit:?}: killed"));
                 }
                 Err(e) => {
                     let _ = child.kill();
@@ -13377,6 +13375,27 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
     });
     SECOND_START.set(Some(watchdog));
     Ok(())
+}
+
+/// Whether there is no second start still running.
+fn second_start_ended() -> bool {
+    let watchdog = SECOND_START.take();
+    let ended = watchdog.as_ref().is_none_or(|h| h.is_finished());
+    SECOND_START.set(watchdog);
+    ended
+}
+
+/// The exit code of the second start, taken once (None: none was spawned).
+/// Never waits: one still running is an error, and its watchdog (detached)
+/// kills it later.
+fn second_start_outcome() -> Option<Result<i32, String>> {
+    SECOND_START.take().map(|h| {
+        if h.is_finished() {
+            h.join().unwrap_or_else(|_| Err("watchdog panicked".into()))
+        } else {
+            Err("child still running".into())
+        }
+    })
 }
 
 /// In the second start (which must only hand over), notes that `what` was
@@ -22061,6 +22080,7 @@ fn robust_files_gate(n: u32) -> Option<Gate> {
         832 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
         833 => Gate::app(|app| app.win().fullscreen.notice_up())
             .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
+        835 => Gate::app(|_| second_start_ended()),
         _ => return None,
     })
 }
@@ -22088,8 +22108,40 @@ fn robust_files_step(app: &mut App, n: u32) {
                 );
             });
         }
+        834 => relaunch_during_a_slow_quit(),
+        835 => {
+            let outcome = second_start_outcome();
+            let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
+            check(
+                "relaunch-during-a-slow-quit-gets-through",
+                matches!(outcome, Some(Ok(0))),
+                format!("{outcome:?}, stderr {err:?}"),
+            );
+        }
         _ => {}
     }
+}
+
+/// How long step 834 keeps the UI thread busy: longer than a second start
+/// waits for an instance that has not said it is closing (6 s), with its own
+/// start on top.
+const SLOW_QUIT: Duration = Duration::from_secs(11);
+
+/// A second start while this instance looks like one quitting slowly: marked
+/// as quitting, and its thread too busy to answer. It must still be waiting
+/// when that is over. The thread sleeps on purpose: that is the case.
+fn relaunch_during_a_slow_quit() {
+    crate::instance::set_quitting(true);
+    // No address: nothing is opened when it gets through.
+    let spawned = spawn_second_start("", Duration::from_secs(30));
+    std::thread::sleep(SLOW_QUIT);
+    let waiting = !second_start_ended();
+    crate::instance::set_quitting(false);
+    check(
+        "relaunch-during-a-slow-quit-keeps-waiting",
+        spawned.is_ok() && waiting,
+        format!("spawned {spawned:?}, still waiting {waiting}"),
+    );
 }
 
 #[cfg(test)]

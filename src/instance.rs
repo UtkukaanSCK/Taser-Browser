@@ -52,9 +52,13 @@ static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// The app has started to exit: refuse hand-overs from now on. The sender
 /// keeps trying and, once this process is gone, starts as the first instance
-/// itself, so its address is not lost.
+/// itself, so its address is not lost. On the event-loop thread this also
+/// marks the IPC window, which a sender can read while this process is too
+/// busy quitting to answer it.
 pub fn set_quitting(on: bool) {
     QUITTING.store(on, Ordering::Relaxed);
+    #[cfg(windows)]
+    imp::mark_quitting(on);
 }
 
 /// The address in a received message: `Ok(None)` for an empty one (just come
@@ -133,8 +137,9 @@ pub enum Start {
     First(Guard),
     /// The running instance took the address; this one should exit.
     HandedOver,
-    /// Another instance holds the profile but no genuine one answered in
-    /// time (the user was told); this one should exit with an error.
+    /// Another instance holds the profile but no genuine one took the
+    /// address in time (the user was told); this one should exit with an
+    /// error.
     Unreachable,
 }
 
@@ -146,7 +151,7 @@ mod imp {
     use super::*;
     use crate::app::UserEvent;
     use crate::native::Proxy;
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, ERROR_SUCCESS, GetLastError, HANDLE, HLOCAL, HWND,
@@ -169,15 +174,22 @@ mod imp {
         PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowExW, GetWindowThreadProcessId,
-        HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, SetForegroundWindow,
-        WINDOW_EX_STYLE, WM_COPYDATA, WNDCLASSW, WS_OVERLAPPED,
+        AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, FindWindowExW, GetWindowTextW,
+        GetWindowThreadProcessId, HWND_MESSAGE, RegisterClassW, SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW,
+        SetForegroundWindow, SetWindowTextW, WINDOW_EX_STYLE, WM_COPYDATA, WNDCLASSW, WS_OVERLAPPED,
     };
     use windows::core::{HSTRING, PCWSTR, PWSTR};
 
     /// How long a second start keeps trying to reach the first instance
-    /// (which may still be starting up, or shutting down).
+    /// (which may still be starting up, or not responding).
     const HAND_OVER_TIME: Duration = Duration::from_secs(6);
+    /// The same once the first instance has shown that it is closing. Quitting
+    /// waits for the session, clearing at exit, the history, the site icons
+    /// and a screenshot, some 14 s when each takes its limit.
+    const CLOSING_TIME: Duration = Duration::from_secs(30);
+    /// The IPC window's title while its instance is quitting (empty, or its
+    /// class name, otherwise).
+    const QUITTING_TITLE: &str = "quitting";
     /// One WM_COPYDATA attempt.
     const SEND_TIMEOUT_MS: u32 = 2000;
 
@@ -608,9 +620,21 @@ mod imp {
 
     /// Becomes the first instance, or hands `arg` to the running one.
     pub fn start(dir: &std::path::Path, arg: Option<&str>) -> Start {
+        let outcome = start_within(dir, arg, HAND_OVER_TIME, CLOSING_TIME);
+        if matches!(outcome, Start::Unreachable) && !crate::timing::quit_when_ready() {
+            crate::native::fatal(crate::i18n::t("startup.unreachable"));
+        }
+        outcome
+    }
+
+    /// `start` without its dialog, with its two limits given (tests shorten
+    /// them), both counted from now.
+    fn start_within(dir: &std::path::Path, arg: Option<&str>, hand_over: Duration, closing_time: Duration) -> Start {
         let (mutex, class) = names(dir);
         let payload = payload(arg);
-        let deadline = Instant::now() + HAND_OVER_TIME;
+        let started = Instant::now();
+        // The running instance has shown that it is on its way out.
+        let mut closing = false;
         // Whether a Taser window of ours turned up, even one we may not
         // hand to (an elevated one): then the lock is in real use.
         let seen = std::cell::Cell::new(false);
@@ -654,13 +678,21 @@ mod imp {
             {
                 // Lets it come to the front: we are the foreground app.
                 let _ = unsafe { AllowSetForegroundWindow(pid) };
-                // 0 = refused (it is closing): try again, until it is gone
-                // and we start as the first instance ourselves.
-                if send(hwnd, OPEN, &payload) == Some(1) {
-                    return Start::HandedOver;
+                // Read first: the send may take its whole time-out on a
+                // thread that is busy quitting.
+                closing |= marked_quitting(hwnd);
+                match send(hwnd, OPEN, &payload) {
+                    Some(1) => return Start::HandedOver,
+                    // Refused: it is closing. Try again, until it is gone and
+                    // we start as the first instance ourselves.
+                    Some(_) => closing = true,
+                    None => {}
                 }
             }
-            if Instant::now() >= deadline {
+            // Only a new mutex, above, ever makes this the first instance
+            // beside a Taser that was seen: waiting longer changes when we give
+            // up, never what we may run beside.
+            if started.elapsed() >= if closing { closing_time } else { hand_over } {
                 // No genuine window answered. If the mutex is not one an
                 // Taser of ours made, and no Taser window of ours is
                 // around, someone holds the name to keep us out: run
@@ -672,9 +704,6 @@ mod imp {
                     );
                     return Start::First(Guard(HANDLE::default()));
                 }
-                if !crate::timing::quit_when_ready() {
-                    crate::native::fatal(crate::i18n::t("startup.unreachable"));
-                }
                 return Start::Unreachable;
             }
             drop(existing);
@@ -685,6 +714,34 @@ mod imp {
     thread_local! {
         /// Where the IPC window delivers (it lives on the event-loop thread).
         static PROXY: RefCell<Option<Proxy>> = const { RefCell::new(None) };
+        /// The IPC window, on the thread that made it.
+        static WINDOW: Cell<Option<HWND>> = const { Cell::new(None) };
+    }
+
+    /// Writes into the IPC window's title whether this instance is quitting.
+    /// Does nothing on a thread without one.
+    pub(super) fn mark_quitting(on: bool) {
+        let Some(window) = WINDOW.get() else { return };
+        let title = HSTRING::from(if on { QUITTING_TITLE } else { "" });
+        // SAFETY: a window this thread made (`WINDOW` is this thread's) and
+        // never destroys; `title` outlives the call.
+        if let Err(e) = unsafe { SetWindowTextW(window, &title) } {
+            log!("cannot mark the IPC window: {e}");
+        }
+    }
+
+    /// Whether `hwnd`, a verified Taser's IPC window, says that its instance
+    /// is quitting. For a window of another process Windows reads the title it
+    /// keeps and sends no message, so a blocked owner cannot stall this.
+    fn marked_quitting(hwnd: HWND) -> bool {
+        // Room for one unit more than the mark and its NUL, so that a longer
+        // title does not read as the mark.
+        let mut text = [0u16; QUITTING_TITLE.len() + 2];
+        // SAFETY: Windows writes at most `text.len()` units, the NUL included;
+        // for a window that is gone it returns 0.
+        let len = unsafe { GetWindowTextW(hwnd, &mut text) };
+        let read = usize::try_from(len).ok().and_then(|n| text.get(..n));
+        read.is_some_and(|read| read.iter().copied().eq(QUITTING_TITLE.encode_utf16()))
     }
 
     /// Opens the IPC window for the other instances. Call on the event-loop
@@ -703,7 +760,7 @@ mod imp {
             if RegisterClassW(&wc) == 0 {
                 return Err(windows::core::Error::from_thread());
             }
-            CreateWindowExW(
+            let window = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 &class,
                 &class,
@@ -717,6 +774,7 @@ mod imp {
                 Some(instance.into()),
                 None,
             )?;
+            WINDOW.set(Some(window));
         }
         Ok(())
     }
@@ -908,6 +966,77 @@ mod imp {
             );
             assert!(found.is_none());
             assert_eq!(verified_calls.get(), MAX_REFUSED);
+        }
+
+        /// A data folder that only names a mutex and a window class (nothing
+        /// is written there).
+        fn test_profile(tag: &str) -> std::path::PathBuf {
+            std::env::temp_dir().join(format!("taser-ipc-{tag}-{}", unsafe { GetCurrentProcessId() }))
+        }
+
+        /// The profile's mutex, held by another owner for `time`, as a Taser
+        /// that has not exited yet holds it.
+        fn held_for(dir: &std::path::Path, time: Duration) -> std::thread::JoinHandle<()> {
+            let (mutex, _) = names(dir);
+            let (taken, ready) = std::sync::mpsc::channel();
+            let holder = std::thread::spawn(move || {
+                let held = Owned(create_mutex(&mutex).unwrap().0);
+                taken.send(()).unwrap();
+                std::thread::sleep(time);
+                drop(held);
+            });
+            ready.recv().unwrap();
+            holder
+        }
+
+        // The windows of these tests are of this thread, so a send runs their
+        // procedure here: `plain_proc` answers 0, as a quitting Taser does.
+
+        #[test]
+        fn a_relaunch_outlasts_an_instance_that_is_closing() {
+            let dir = test_profile("closing");
+            windows_of_class(&names(&dir).1, 1);
+            let holder = held_for(&dir, Duration::from_millis(900));
+            let outcome = start_within(&dir, None, Duration::from_millis(100), Duration::from_secs(30));
+            assert!(matches!(outcome, Start::First(_)), "it starts once the other is gone");
+            holder.join().unwrap();
+        }
+
+        #[test]
+        fn a_relaunch_never_runs_beside_an_instance_that_stays() {
+            let dir = test_profile("stays");
+            windows_of_class(&names(&dir).1, 1);
+            let holder = held_for(&dir, Duration::from_secs(3));
+            let began = Instant::now();
+            let outcome = start_within(&dir, None, Duration::from_millis(100), Duration::from_millis(900));
+            assert!(matches!(outcome, Start::Unreachable));
+            assert!(began.elapsed() >= Duration::from_millis(900), "it waited the longer time");
+            holder.join().unwrap();
+        }
+
+        #[test]
+        fn a_relaunch_does_not_wait_longer_for_one_that_has_not_said_it_is_closing() {
+            let dir = test_profile("silent");
+            let holder = held_for(&dir, Duration::from_secs(3));
+            let outcome = start_within(&dir, None, Duration::from_millis(300), Duration::from_secs(30));
+            assert!(matches!(outcome, Start::Unreachable));
+            holder.join().unwrap();
+        }
+
+        #[test]
+        fn the_quitting_mark_is_read_only_as_written() {
+            let window = windows_of_class(&test_class("mark"), 1)[0];
+            assert!(!marked_quitting(window), "the class name is not the mark");
+            WINDOW.set(Some(window));
+            mark_quitting(true);
+            assert!(marked_quitting(window));
+            mark_quitting(false);
+            assert!(!marked_quitting(window));
+            for other in ["quit", "Quitting", "quitting!", "quitting, not"] {
+                unsafe { SetWindowTextW(window, &HSTRING::from(other)) }.unwrap();
+                assert!(!marked_quitting(window), "{other}");
+            }
+            assert!(!marked_quitting(HWND::default()), "no window");
         }
 
         #[test]

@@ -78,6 +78,10 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- Starting Taser again while it was still closing (a slow disk, a lot to
+  clear at exit) could end in "Taser is already open" and no browser. The new
+  start now sees that the old one is closing, waits up to 30 seconds for it and
+  then opens.
 - A screenshot that was written but could not be renamed (another program held
   the file) no longer just "could not be saved": the message names the `.part`
   file that holds the picture, and its folder.
