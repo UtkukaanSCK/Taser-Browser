@@ -1182,6 +1182,8 @@ pub enum SettingsCmd {
     ConfirmClose(bool),
     /// "Always ask where to save files".
     AskDownload(bool),
+    /// The tabs down the left of the window instead of along the top.
+    VerticalTabs(bool),
     /// The page has loaded and wants drawing.
     Ready,
     /// A part of the page was picked in its sidebar.
@@ -1222,6 +1224,7 @@ impl SettingsCmd {
         "st-zoom",
         "st-closeask",
         "st-askdownload",
+        "st-vertical",
         "st-ready",
         "st-section",
         "st-clear",
@@ -1276,6 +1279,7 @@ impl SettingsCmd {
             ("st-zoom", a) => Self::Zoom(DefaultZoom::from_percent(a.parse().ok()?)?),
             ("st-closeask", a) => Self::ConfirmClose(switch(a)?),
             ("st-askdownload", a) => Self::AskDownload(switch(a)?),
+            ("st-vertical", a) => Self::VerticalTabs(switch(a)?),
             ("st-section", a) => Self::Section(Section::from_id(a)?),
             ("st-signin", a) => Self::SignIn(switch(a)?),
             ("st-sitereset", a) if site_list::is_site(a) => Self::SiteReset(a.to_string()),
@@ -1460,6 +1464,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.value.ask_download = on;
             crate::native::set_ask_download(on);
         }
+        SettingsCmd::VerticalTabs(on) => {
+            // (A repeat changes nothing, so nothing open is taken down.)
+            if std::mem::replace(&mut app.settings.value.vertical_tabs, on) != on {
+                app.each_window(crate::page_tools::on_side_changed);
+            }
+        }
     }
     if exit_changed {
         crate::exit_clear::on_settings_changed(app);
@@ -1528,6 +1538,11 @@ mod tests {
         for bad in [r#"{"vertical_tabs":1,"side_collapsed":"1"}"#, r#"{"vertical_tabs":"true","side_collapsed":null}"#]
         {
             assert_eq!(column(bad), (false, 220, false), "{bad}");
+        }
+        assert_eq!(SettingsCmd::parse_message("st-vertical:1"), Some(SettingsCmd::VerticalTabs(true)));
+        assert_eq!(SettingsCmd::parse_message("st-vertical:0"), Some(SettingsCmd::VerticalTabs(false)));
+        for bad in ["st-vertical", "st-vertical:", "st-vertical:2", "st-vertical:true", "st-vertical:1:1"] {
+            assert_eq!(SettingsCmd::parse_message(bad), None, "{bad}");
         }
     }
 

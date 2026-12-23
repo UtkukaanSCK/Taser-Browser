@@ -1271,6 +1271,12 @@ impl App {
         let side = self.side();
         let full = self.win().fullscreen.on();
         let notice = self.win().fullscreen.notice_up();
+        // With the tab column the UI webview covers the window behind the
+        // page, so it goes under everything before it takes that room. Only
+        // the fullscreen notice is above the page (`page_tools::raise_notice`).
+        if side > 0.0 && !(full && notice) {
+            native::lower(&self.win().ui);
+        }
         // While fullscreen the UI webview is hidden, or shown only as the
         // notice band; else it is the strip, with a line below it while a
         // message is up, or with the tab column the whole window.

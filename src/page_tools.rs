@@ -597,11 +597,27 @@ fn say_waiting(app: &mut App) {
 }
 
 /// The UI webview, as the notice or the message line, above the page, and
-/// what is open over the page still above it.
+/// what is open over the page still above it. With the tab column the UI
+/// webview covers the whole window unless it is the fullscreen notice band,
+/// so only the band is raised: a message line stays under the page.
 pub fn raise_notice(app: &App) {
-    native::raise(&app.win().ui);
+    if app.side() == 0.0 || app.win().fullscreen.on() {
+        native::raise(&app.win().ui);
+    }
     crate::overlay::raise(app);
     crate::popup::raise(app);
+}
+
+/// The tab column was switched on or off: what is up over the page goes and
+/// the window is laid out again (`App::layout` puts the UI webview under the
+/// page).
+pub fn on_side_changed(app: &mut App) {
+    hide_notice(app);
+    crate::overlay::dismiss(app);
+    crate::popup::close(app, app.in_front());
+    app.layout();
+    app.mark_dirty();
+    say_waiting(app);
 }
 
 /// Puts the notice whose text the UI webview just got on screen, and starts

@@ -280,7 +280,17 @@ mod imp {
     /// Puts the webview's host window above its siblings, so it can be shown
     /// before the previous tab is hidden (hiding is the slow part).
     pub fn raise(view: &WebView) {
-        use windows::Win32::UI::WindowsAndMessaging::{HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
+        restack(view, windows::Win32::UI::WindowsAndMessaging::HWND_TOP);
+    }
+
+    /// Puts the webview's host window under its siblings: the UI webview when
+    /// it covers the whole window (the tab column).
+    pub fn lower(view: &WebView) {
+        restack(view, windows::Win32::UI::WindowsAndMessaging::HWND_BOTTOM);
+    }
+
+    fn restack(view: &WebView, place: windows::Win32::Foundation::HWND) {
+        use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos};
         // SAFETY: UI thread, owned interfaces, out parameters (module docs).
         // SetWindowPos only takes a window handle: one that is no longer a
         // window makes it fail, nothing more.
@@ -288,7 +298,7 @@ mod imp {
             // The controller is parented to wry's per-webview host window.
             let mut host = windows::Win32::Foundation::HWND::default();
             if view.controller().ParentWindow(&mut host).is_ok() && !host.is_invalid() {
-                let _ = SetWindowPos(host, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                let _ = SetWindowPos(host, Some(place), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             }
         }
     }
@@ -653,6 +663,7 @@ mod imp {
         let _ = view.evaluate_script("window.stop()");
     }
     pub fn raise(_: &WebView) {}
+    pub fn lower(_: &WebView) {}
     pub fn reparent(_: &WebView, _: &tao::window::Window) -> wry::Result<()> {
         Ok(())
     }
