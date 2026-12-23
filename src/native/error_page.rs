@@ -17,11 +17,12 @@ use wry::WebView;
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use crate::native::DevTools;
     use std::cell::Cell;
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
-    use windows::core::{BOOL, HSTRING, PWSTR};
+    use windows::core::{BOOL, PWSTR};
     use wry::WebViewExtWindows;
 
     /// A tab without it still never shows WebView2's page, only an empty one.
@@ -33,7 +34,7 @@ mod imp {
         // that showed nothing leaves the page as it was).
         let error_shown = Rc::new(Cell::new(false));
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
-        // (module docs); the script's HSTRING outlives ExecuteScript.
+        // (module docs).
         unsafe {
             let shown = error_shown.clone();
             wv.add_NavigationStarting(
@@ -81,9 +82,15 @@ mod imp {
                         None => crate::error_page::script(status.0, &url),
                     };
                     if let Some(js) = js {
-                        // Scripts run in the order given: one sent for a later
-                        // error document replaces this one's page.
-                        wv.ExecuteScript(&HSTRING::from(js), None)?;
+                        // Without a user gesture (`ExecuteScript` lends one):
+                        // a page that commits before the script runs must not
+                        // get one. Scripts run in the order given: one sent
+                        // for a later error document replaces this one's page.
+                        DevTools::from(wv).run_without_gesture(&js, move |ran| {
+                            if ran.is_none() {
+                                log!("tab {tab}: the error page was not written");
+                            }
+                        });
                     }
                     Ok(())
                 })),
