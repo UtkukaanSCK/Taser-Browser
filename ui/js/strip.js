@@ -6,7 +6,8 @@
 // and dragging; along the top also the arrows); a tab can be dragged to a new
 // place (pinned tabs among themselves), into a group or out of one. Right
 // click, Shift+F10 or the Menu key ask Rust for the menu of a tab or a chip.
-// A collapsed group's tabs are hidden. Loaded after core.js.
+// A collapsed group's tabs are hidden, and its chip says when one of them
+// plays sound. Loaded after core.js.
 (() => {
   const { $, send } = ui;
 
@@ -134,7 +135,9 @@
     el.dataset.group = id;
     const name = document.createElement("span");
     name.className = "truncate";
-    el.append(name);
+    // The tab's two speaker icons; input.css shows one, by data-audio and
+    // data-muted.
+    el.append(name, tpl.querySelector(".sound").cloneNode(true), tpl.querySelector(".silent").cloneNode(true));
     el.addEventListener("click", () => send("group-toggle:" + id));
     el.addEventListener("keydown", (e) => chipKey(e, el, id));
     el.addEventListener("contextmenu", (e) => {
@@ -146,18 +149,26 @@
     return node;
   }
 
-  /** The chip of group `g`, which has `count` tabs. */
-  function drawChip(g, count) {
+  /** The chip of group `g`, which has `count` tabs. `playing` is what they
+      play ("on", "muted" or undefined), told while the group hides them. */
+  function drawChip(g, count, playing) {
     const c = chips.get(g.id) || chipNode(g.id);
     // Never empty: Rust names an unnamed group by its colour.
     const name = g.name;
     if (c.name.textContent !== name) c.name.textContent = name;
     // The tooltip says whether it is collapsed; the accessible name leaves
     // that to aria-expanded, so it is not said twice.
-    c.el.title = g.collapsed
+    const sound = g.collapsed ? playing : undefined;
+    let note = "";
+    if (sound === "on") note = " " + xbT("strip.group-playing");
+    else if (sound === "muted") note = " " + xbT("strip.group-playing-muted");
+    const tip = g.collapsed
       ? xbT.plural("strip.group-collapsed", count, { name })
       : xbT.plural("strip.group-expanded", count, { name });
-    c.el.setAttribute("aria-label", xbT.plural("strip.group-label", count, { name }));
+    c.el.title = tip + note;
+    c.el.setAttribute("aria-label", xbT.plural("strip.group-label", count, { name }) + note);
+    c.el.toggleAttribute("data-audio", !!sound);
+    c.el.toggleAttribute("data-muted", sound === "muted");
     c.el.setAttribute("aria-expanded", g.collapsed ? "false" : "true");
     c.el.dataset.color = g.color;
     return c.el;
@@ -475,7 +486,13 @@
     const seen = new Set(state.tabs.map((t) => t.id));
     const groups = new Map((state.groups || []).map((g) => [g.id, g]));
     const counts = new Map();
-    for (const t of state.tabs) counts.set(t.group, (counts.get(t.group) || 0) + 1);
+    // "on" while a tab of the group plays aloud, "muted" while all of its
+    // playing tabs are muted.
+    const playing = new Map();
+    for (const t of state.tabs) {
+      counts.set(t.group, (counts.get(t.group) || 0) + 1);
+      if (t.audio && playing.get(t.group) !== "on") playing.set(t.group, t.muted ? "muted" : "on");
+    }
     // Closed tabs go first: a stale node left in place would make the ordering
     // below move every tab after it, and a moved element loses keyboard focus.
     for (const [id, n] of nodes) {
@@ -504,7 +521,7 @@
     let last;
     for (const t of state.tabs) {
       const group = groups.get(t.group);
-      if (group && t.group !== last) place(drawChip(group, counts.get(t.group)));
+      if (group && t.group !== last) place(drawChip(group, counts.get(t.group), playing.get(t.group)));
       last = t.group;
       const n = nodes.get(t.id) || tabNode(t.id);
       const text = label(t);

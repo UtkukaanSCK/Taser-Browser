@@ -48,6 +48,9 @@ the number, and its expanded state the rest.
   outside it (the next one, else the previous one), or opens a new tab when
   there is none. Whatever makes a hidden tab active (tab search, Ctrl+1 to
   Ctrl+9, an extension, a page's window) expands its group.
+- While a collapsed group hides a tab that plays sound, its chip shows a
+  speaker, crossed out when every such tab is muted, and its tooltip and
+  accessible name say so. A muted tab that plays nothing gives no mark.
 - Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+PageUp/PageDown skip collapsed tabs;
   Ctrl+1 to Ctrl+9 count every tab.
 - Right click, Shift+F10 or the Menu key on the chip opens the group's menu: the
