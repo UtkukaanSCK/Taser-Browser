@@ -2176,6 +2176,10 @@ impl App {
             let _ = v.set_bounds(rect);
             native::raise(v);
             let _ = v.set_visible(true);
+            // The page went over the notice, which names who holds the screen.
+            if self.win().fullscreen.notice_up() {
+                page_tools::raise_notice(self);
+            }
             let _ = v.focus();
         }
         self.win_mut().dirty = true;
