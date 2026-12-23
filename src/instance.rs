@@ -491,8 +491,9 @@ mod imp {
         Genuine,
         /// Opened, but someone else made it (see `squatted`).
         Squatted,
-        /// It exists, but may not be opened: a higher-integrity Taser's,
-        /// or a squatter's whose DACL shuts us out.
+        /// It could not be opened: a higher-integrity Taser's, a squatter's
+        /// whose DACL shuts us out, a name that is not a mutex, or any other
+        /// failure.
         Denied,
     }
 
@@ -558,10 +559,10 @@ mod imp {
     }
 
     /// The state of the profile's mutex as this round found it (None: it
-    /// may not be opened), and why it is not ours, if it is not.
+    /// could not be opened), and why it is not ours, if it is not.
     fn mutex_state(existing: Option<&Owned>) -> (MutexState, String) {
         match existing {
-            None => (MutexState::Denied, "it may not be opened".to_owned()),
+            None => (MutexState::Denied, "it cannot be opened".to_owned()),
             Some(existing) => match squatted(existing.0) {
                 Some(why) => (MutexState::Squatted, why),
                 None => (MutexState::Genuine, String::new()),
@@ -643,14 +644,13 @@ mod imp {
         loop {
             // Not ours: held only for this round, as keeping it open would
             // keep the name alive after the first instance exits. None: it
-            // exists but may not be opened (a higher Taser's, or a
-            // squatter's); the windows decide which, at the deadline.
+            // cannot be had (a higher Taser's, a squatter's, a name taken by
+            // another kind of object, or any other failure); the windows
+            // decide, up to the deadline.
             let existing = match create_mutex(&mutex) {
                 Ok((handle, false)) => return Start::First(Guard(handle)),
                 Ok((handle, true)) => Some(Owned(handle)),
-                Err(e) if e.code() == ERROR_ACCESS_DENIED.to_hresult() => None,
-                // Any other failure: run unguarded rather than not at all.
-                Err(_) => return Start::First(Guard(HANDLE::default())),
+                Err(_) => None,
             };
             let (state, why) = mutex_state(existing.as_ref());
             let check = |hwnd: HWND, pid: u32| {
@@ -689,9 +689,10 @@ mod imp {
                     None => {}
                 }
             }
-            // Only a new mutex, above, ever makes this the first instance
-            // beside a Taser that was seen: waiting longer changes when we give
-            // up, never what we may run beside.
+            // A start that has seen a Taser runs only by making the mutex
+            // itself, above (that Taser has exited, or runs without it): at the
+            // deadline it gives up. So waiting longer changes when that is,
+            // never what it may run beside.
             if started.elapsed() >= if closing { closing_time } else { hand_over } {
                 // No genuine window answered. If the mutex is not one an
                 // Taser of ours made, and no Taser window of ours is
@@ -860,7 +861,8 @@ mod imp {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use windows::Win32::System::Threading::GetCurrentProcessId;
+        use windows::Win32::Foundation::ERROR_INVALID_HANDLE;
+        use windows::Win32::System::Threading::{CreateEventW, GetCurrentProcessId};
 
         #[test]
         fn own_process_is_trusted_others_are_not() {
@@ -1021,6 +1023,36 @@ mod imp {
             let outcome = start_within(&dir, None, Duration::from_millis(300), Duration::from_secs(30));
             assert!(matches!(outcome, Start::Unreachable));
             holder.join().unwrap();
+        }
+
+        /// The profile's mutex name taken by an object of another kind, which
+        /// makes `CreateMutexW` fail with an invalid handle.
+        fn name_held_by_an_event(dir: &std::path::Path) -> Owned {
+            let (mutex, _) = names(dir);
+            // SAFETY: no attributes; `mutex` outlives the call.
+            let event = Owned(unsafe { CreateEventW(None, false, false, &mutex) }.unwrap());
+            let opened = create_mutex(&mutex).map(|(h, existed)| (Owned(h), existed));
+            assert_eq!(opened.err().map(|e| e.code()), Some(ERROR_INVALID_HANDLE.to_hresult()));
+            event
+        }
+
+        #[test]
+        fn a_name_that_is_no_mutex_does_not_hide_a_running_taser() {
+            let dir = test_profile("event-beside");
+            windows_of_class(&names(&dir).1, 1);
+            let _held = name_held_by_an_event(&dir);
+            let outcome = start_within(&dir, None, Duration::from_millis(100), Duration::from_millis(300));
+            assert!(matches!(outcome, Start::Unreachable), "never a second one");
+        }
+
+        #[test]
+        fn a_name_that_is_no_mutex_does_not_keep_taser_out() {
+            let dir = test_profile("event-alone");
+            let _held = name_held_by_an_event(&dir);
+            let began = Instant::now();
+            let outcome = start_within(&dir, None, Duration::from_millis(300), Duration::from_secs(30));
+            assert!(matches!(outcome, Start::First(_)));
+            assert!(began.elapsed() >= Duration::from_millis(300), "after looking for a running one");
         }
 
         #[test]

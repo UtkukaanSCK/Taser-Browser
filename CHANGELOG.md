@@ -86,6 +86,9 @@ version's section into its GitHub release.
   clear at exit) could end in "Taser is already open" and no browser. The new
   start now sees that the old one is closing, waits up to 30 seconds for it and
   then opens.
+- Starting Taser while another program held the name of its "already running"
+  lock with something else could open a second Taser on the same profile. It
+  now looks for the running one first and hands over to it.
 - A screenshot that was written but could not be renamed (another program held
   the file) no longer just "could not be saved": the message names the `.part`
   file that holds the picture, and its folder.

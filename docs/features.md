@@ -392,8 +392,9 @@ then exits. It hands over only to a window whose process is the same
 instance lock is open to the current user only, and not at all to that user's
 lower-integrity processes. If the lock exists but was not made by Taser
 (another owner, or an integrity label below Medium) or cannot be opened at
-all, and no Taser window turns up, Taser starts anyway rather than not
-at all. A normal (Medium) lock is always taken as genuine, so an elevated
+all (access denied, or its name taken by something that is not a lock), and no
+Taser window turns up within the wait below, Taser starts anyway, without the
+lock, rather than not at all. A normal (Medium) lock is always taken as genuine, so an elevated
 start never runs beside a normal one; and a lock that cannot be opened while
 a Taser window exists (an elevated one, met by a normal start) ends in
 the "already running" message, never in a second copy. A window whose process
@@ -405,8 +406,14 @@ message. A Taser that is quitting refuses hand-overs, and marks its hidden
 window so that this can be seen while it is too busy to answer; once a start
 has seen either, it keeps trying for up to 30 seconds. It starts as the running
 Taser as soon as the lock is gone, with its address, and until then shows
-nothing. The wait never lets two processes use one profile: only a lock that no
-one else holds makes a start the running Taser.
+nothing. A start that has seen a Taser window becomes the running Taser only by
+taking the lock itself: when the wait ends it shows the message, never a second
+copy.
+
+Known limit, left as it is: a Taser running without the lock is found only
+through its window. Once whatever held the name lets go, the next start takes
+the lock and runs beside it. While the name is still held, a start made as such
+a Taser quits can end in the message; the one after it starts.
 
 Taser is not meant to run elevated (as administrator): the `.tmp`/`.bak`
 writes above rely on `%LOCALAPPDATA%` being writable by the current user only.
