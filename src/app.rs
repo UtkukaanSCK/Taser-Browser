@@ -2176,9 +2176,14 @@ impl App {
             let _ = v.set_bounds(rect);
             native::raise(v);
             let _ = v.set_visible(true);
-            // The page went over the notice, which names who holds the screen.
+            // The page went over what hangs over it, as in `reader::present`:
+            // the notice (which names who holds the screen), the overlay and
+            // an extension's popup.
             if self.win().fullscreen.notice_up() {
                 page_tools::raise_notice(self);
+            } else {
+                crate::overlay::raise(self);
+                crate::popup::raise(self);
             }
             let _ = v.focus();
         }
