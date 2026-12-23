@@ -8,7 +8,8 @@ in [extensions.md](extensions.md).
 
 The shortcuts table is in the [README](../README.md#keyboard-shortcuts).
 
-In the tab strip, with a tab focused: ←/→/Home/End move focus over tabs and
+In the tab strip, with a tab focused: ←/→/Home/End (↑/↓/Home/End in the tab
+column) move focus over tabs and
 group chips, Enter or Space selects the tab, Delete closes it, Shift+F10 or the
 Menu key opens its context menu (on a chip: Enter or Space collapses or expands
 the group, Shift+F10 or the Menu key opens the group's menu).
@@ -66,6 +67,35 @@ the number, and its expanded state the rest.
   tabs only: of a larger group closed at once, the first ones are not among
   them.
 
+**The tab column.** "Show tabs in a column on the left", under "Tabs" in the
+settings, off by default, moves the tabs of every window from the strip into a
+column beside the page. The toolbar stays at the top; the top row then holds
+the button that folds the column, the active tab's title and the window
+buttons, and drags the window wherever it is empty.
+
+- Each tab is a row (32 px) with its icon, name and close button; pinned tabs
+  come first, with a line below them, and keep their names. A group's chip is a
+  row of its own and its tabs have the colour down their left edge. A list too
+  long for the window scrolls.
+- What the strip does, the column does along the other axis: ↑/↓ move the
+  keyboard, dragging a tab moves it up and down (never across the pinned
+  tabs' end, and into and out of groups), and a tab's or a group's menu opens
+  where it was asked for, moved up as far as it must be to fit the window.
+  So does the new tab button's list of containers, beside the button.
+- A container tab's row carries the container's name on its colour; folded, its
+  first letter at the icon's corner, with the whole name in the tooltip and
+  accessible name.
+- The column is 220 px wide at first. Drag its inner edge, or focus the edge
+  (Tab) and use ← and →, to set it from 160 to 400 px. In a narrow window it
+  gives way to the page, down to 160 px.
+- The button at the top left folds the column to the tabs' icons (48 px); the
+  names, the close and sound buttons and the edge go, Delete and middle-click
+  still close, and a tab's name is its tooltip and accessible name.
+- Full screen hides the column with the rest.
+
+The width and whether it is folded are kept in `settings.json` and are the same
+in every window.
+
 **Where a click on a tab lands.** A tab is as tall as the tab bar (36 px); its
 visible pill is inset 4 px from the top, but the strip above the pill belongs
 to the tab, so a click at the very top edge of a maximized window selects the
@@ -108,7 +138,8 @@ own name back.
 
 "New tab in container", in the main menu and in the new tab button's context
 menu (right click, Shift+F10 or the Menu key), opens a new tab in the one you
-pick; "Manage containers" there opens the settings. A tab keeps its container
+pick (the button's list opens under it, or beside it in the tab column);
+"Manage containers" there opens the settings. A tab keeps its container
 as long as it lives. The container is named, on its colour, on the tab (by its
 first letter where the tab is narrow) and in the address bar, and a screen
 reader reads the name with the tab.
@@ -606,7 +637,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |

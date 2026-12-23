@@ -1013,8 +1013,8 @@ fn write_entries(entries: &[ZipEntry<'_>], root: &Path, replace: &(usize, Vec<u8
     Ok(files)
 }
 
-/// CRC-32 (IEEE), as zip uses it.
-fn crc32(data: &[u8]) -> u32 {
+/// CRC-32 (IEEE), as zip uses it (and PNG, for the self-test's pictures).
+pub(crate) fn crc32(data: &[u8]) -> u32 {
     const TABLE: [u32; 256] = {
         let mut t = [0u32; 256];
         let mut i = 0;

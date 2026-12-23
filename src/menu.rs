@@ -12,6 +12,7 @@ use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::page_tools::{self, PageKey};
+use crate::strip::MenuAt;
 use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
@@ -102,8 +103,9 @@ pub enum MenuCmd {
     /// Ctrl+P typed in the strip, which WebView2 would answer in the strip).
     Pick(Item),
     /// The new tab button's context menu: the container list, with its left
-    /// edge at the button's (CSS px of the strip).
-    Containers(u16),
+    /// edge at `x` (CSS px of the strip): the button's along the top, or
+    /// beside it in the tab column, at its height (`y`).
+    Containers(MenuAt),
     /// A new tab in this container.
     NewTabIn(ContainerId),
 }
@@ -115,8 +117,8 @@ impl MenuCmd {
         match (name, arg) {
             ("menu-toggle", None) => Some(Self::Toggle),
             ("menu-pick", Some(a)) => Item::from_name(a).map(Self::Pick),
-            ("menu-containers", Some(a)) if a.bytes().all(|b| b.is_ascii_digit()) => {
-                a.parse().ok().map(Self::Containers)
+            ("menu-containers", Some(a)) if a.bytes().all(|b| b.is_ascii_digit() || b == b':') => {
+                MenuAt::parse(a).map(Self::Containers)
             }
             ("menu-container", Some(a)) => ContainerId::parse(a).map(Self::NewTabIn),
             _ => None,
@@ -131,9 +133,9 @@ pub fn on_command(app: &mut App, cmd: MenuCmd) {
         MenuCmd::Pick(item) => pick(app, item),
         // A private window has no containers.
         MenuCmd::Containers(_) | MenuCmd::NewTabIn(_) if app.win().private => {}
-        MenuCmd::Containers(x) => {
+        MenuCmd::Containers(at) => {
             overlay::hand_over_from_strip(app, Some(overlay::Opener::NewTab));
-            show_containers(app, Some(f64::from(x)));
+            show_containers(app, Some(at));
         }
         MenuCmd::NewTabIn(id) => {
             if app.containers.get(id).is_some() {
@@ -144,27 +146,40 @@ pub fn on_command(app: &mut App, cmd: MenuCmd) {
     }
 }
 
-/// Shows the containers to open a new tab in, under the strip: at `x`, or
-/// where the main menu is.
-fn show_containers(app: &mut App, x: Option<f64>) {
+/// Shows the containers to open a new tab in: where the new tab button asked
+/// (`at`), or where the main menu is. Without a tab column `at.y` is not used.
+fn show_containers(app: &mut App, at: Option<MenuAt>) {
     if app.win().fullscreen.on() {
         page_tools::leave_fullscreen(app);
     }
     let rows = app.containers.list().len();
-    let bounds = containers_rect(overlay::win_size(app), x, rows);
+    let x = at.map(|at| f64::from(at.x));
+    let y = at.and_then(|at| at.y).filter(|_| app.side() > 0.0).map(f64::from);
+    let bounds = containers_rect(overlay::win_size(app), x, y, rows);
     let js = format!("xbm.containers({})", app.containers.strip_json());
     overlay::show(app, Mode::Menu, js, bounds);
 }
 
-fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, rows: usize) -> Rect {
+/// The container list's place: at `x`, or at the right; under the strip, or
+/// at `y` (the tab column), moved up as far as it takes to fit.
+fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f64>, rows: usize) -> Rect {
     let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
-    let y = UI_HEIGHT + 2.0;
     let right = (size.width - w - EDGE).max(0.0);
     let x = x.map_or(right, |x| x.min(right));
     // The rows (a line saying there are none, where there are none) and
     // "Manage containers".
     let full = (rows.max(1) + 1) as f64 * ROW_H + NOTE_H + LIST_PAD;
-    overlay::rect(x, y, w, full.min((size.height - y - EDGE).max(1.0)))
+    let (y, h) = match y {
+        Some(y) => {
+            let h = full.min((size.height - 2.0 * EDGE).max(1.0));
+            (y.min(size.height - h - EDGE).max(0.0), h)
+        }
+        None => {
+            let y = UI_HEIGHT + 2.0;
+            (y, full.min((size.height - y - EDGE).max(1.0)))
+        }
+    };
+    overlay::rect(x, y, w, h)
 }
 
 /// Where the list goes: at the right, under the strip, inside the window;
@@ -387,19 +402,29 @@ mod tests {
         let id = ContainerId::new(7).expect("not zero");
         assert_eq!(MenuCmd::parse("menu-container", Some("7")), Some(MenuCmd::NewTabIn(id)));
         assert_eq!(MenuCmd::parse("menu-containers", None), None);
-        assert_eq!(MenuCmd::parse("menu-containers", Some("120")), Some(MenuCmd::Containers(120)));
+        let list = |x, y| Some(MenuCmd::Containers(MenuAt { x, y }));
+        assert_eq!(MenuCmd::parse("menu-containers", Some("120")), list(120, None));
+        assert_eq!(MenuCmd::parse("menu-containers", Some("214:640")), list(214, Some(640)));
+        assert_eq!(MenuCmd::parse("menu-containers", Some("0:65535")), list(0, Some(u16::MAX)));
         for bad in [None, Some(""), Some("0"), Some("-1"), Some("7:1"), Some("Work"), Some("99999999999999999999")] {
             assert_eq!(MenuCmd::parse("menu-container", bad), None, "{bad:?}");
         }
-        for bad in [Some(""), Some("-1"), Some("1.5"), Some("x"), Some("99999")] {
-            assert_eq!(MenuCmd::parse("menu-containers", bad), None, "{bad:?}");
+        let bad = ["", "-1", "+1", "1.5", "x", "99999", "1:", ":1", "1:2:3", "1::2", "1:-2", "1:+2", "1:65536"];
+        for bad in bad {
+            assert_eq!(MenuCmd::parse("menu-containers", Some(bad)), None, "{bad:?}");
         }
         // The list stays in the window, wherever it was asked for.
         let size = LogicalSize::new(480.0, 240.0);
-        for x in [None, Some(0.0), Some(470.0), Some(f64::from(u16::MAX))] {
-            let (left, top, width, height) = parts(containers_rect(size, x, 12));
-            assert!(left >= 0.0 && left + width <= 480.0 && top + height <= 240.0, "{x:?}");
+        for at in [None, Some(0.0), Some(470.0), Some(f64::from(u16::MAX))] {
+            for y in [None, Some(0.0), Some(200.0), Some(f64::from(u16::MAX))] {
+                let (left, top, width, height) = parts(containers_rect(size, at, y, 12));
+                assert!(left >= 0.0 && left + width <= 480.0, "{at:?} {y:?}");
+                assert!(top >= 0.0 && top + height <= 240.0, "{at:?} {y:?}");
+            }
         }
+        // In the column it opens at the button's height while there is room.
+        let tall = LogicalSize::new(1200.0, 800.0);
+        assert_eq!(parts(containers_rect(tall, Some(214.0), Some(300.0), 4)).1, 300.0);
     }
 
     #[test]

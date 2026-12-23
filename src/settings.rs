@@ -37,7 +37,7 @@
 //! which carries `SettingsCmd` and nothing else. "Clear browsing data" is
 //! `overlay::clear_data`, shared with the history list.
 
-use crate::app::App;
+use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd};
 use crate::autostart;
 use crate::containers::{self, ContainerCmd};
 use crate::i18n::{self, Language};
@@ -416,6 +416,15 @@ pub struct Settings {
     /// The zoom of a page that has none of its own (`page_tools`).
     #[serde(deserialize_with = "lenient_default")]
     pub default_zoom: DefaultZoom,
+    /// The tabs in a column down the left of the window (`app::side_width`).
+    #[serde(deserialize_with = "lenient_off")]
+    pub vertical_tabs: bool,
+    /// That column's width as it was last chosen, in logical px.
+    #[serde(deserialize_with = "lenient_side_width")]
+    pub side_width: u16,
+    /// The column folded to its icons.
+    #[serde(deserialize_with = "lenient_off")]
+    pub side_collapsed: bool,
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -435,6 +444,13 @@ fn lenient_on<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> 
 /// Anything but a boolean reads as off (for a switch that defaults off).
 pub(crate) fn lenient_off<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_bool().unwrap_or(false))
+}
+
+/// Anything but a whole number reads as the default width; one too big for
+/// the field reads as the biggest (`sanitize` clamps the range).
+fn lenient_side_width<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let width = serde_json::Value::deserialize(d)?.as_u64();
+    Ok(width.map_or(SIDE_WIDTH, |w| u16::try_from(w).unwrap_or(u16::MAX)))
 }
 
 impl Default for Settings {
@@ -462,6 +478,9 @@ impl Default for Settings {
             default_zoom: DefaultZoom::default(),
             confirm_close: true,
             ask_download: false,
+            vertical_tabs: false,
+            side_width: SIDE_WIDTH,
+            side_collapsed: false,
         }
     }
 }
@@ -594,6 +613,7 @@ impl Stored for Settings {
         if !valid_home(&self.home) {
             self.home.clear();
         }
+        self.side_width = self.side_width.clamp(SIDE_MIN, SIDE_MAX);
     }
 }
 
@@ -956,6 +976,7 @@ struct View<'a> {
     updates: bool,
     sleep_tabs: &'a str,
     ctrl_tab_recent: bool,
+    vertical_tabs: bool,
     /// The running version, shown under "Updates".
     version: &'a str,
     /// WebView2's own folder, shown when `folder` is empty.
@@ -1007,6 +1028,7 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
         ctrl_tab_recent: s.value.ctrl_tab_recent,
+        vertical_tabs: s.value.vertical_tabs,
         version: env!("CARGO_PKG_VERSION"),
         default_folder: s.system_dir.as_deref().unwrap_or(""),
         section: section.id(),
@@ -1058,6 +1080,30 @@ fn render_all(app: &App, from: TabId, status: &str) {
             }
         }
     }
+}
+
+/// The tab column's resize grip and collapse button: nothing without a
+/// column. The column is the profile's, so a change is saved (off this
+/// thread, the newest only: `store`) and every window takes it.
+pub fn on_side_command(app: &mut App, cmd: SideCmd) {
+    let settings = &mut app.settings.value;
+    if !settings.vertical_tabs {
+        return;
+    }
+    match cmd {
+        SideCmd::Width(px) => {
+            let px = px.clamp(SIDE_MIN, SIDE_MAX);
+            if settings.side_collapsed || std::mem::replace(&mut settings.side_width, px) == px {
+                return;
+            }
+        }
+        SideCmd::Collapse => settings.side_collapsed = !settings.side_collapsed,
+    }
+    app.settings.save();
+    app.each_window(|app| {
+        app.layout();
+        app.mark_dirty();
+    });
 }
 
 /// "Don't ask again", ticked in the close question (`close_ask`).
@@ -1196,6 +1242,8 @@ pub enum SettingsCmd {
     ConfirmClose(bool),
     /// "Always ask where to save files".
     AskDownload(bool),
+    /// The tabs down the left of the window instead of along the top.
+    VerticalTabs(bool),
     /// The page has loaded and wants drawing.
     Ready,
     /// A part of the page was picked in its sidebar.
@@ -1238,6 +1286,7 @@ impl SettingsCmd {
         "st-zoom",
         "st-closeask",
         "st-askdownload",
+        "st-vertical",
         "st-ready",
         "st-section",
         "st-clear",
@@ -1296,6 +1345,7 @@ impl SettingsCmd {
             ("st-zoom", a) => Self::Zoom(DefaultZoom::from_percent(a.parse().ok()?)?),
             ("st-closeask", a) => Self::ConfirmClose(switch(a)?),
             ("st-askdownload", a) => Self::AskDownload(switch(a)?),
+            ("st-vertical", a) => Self::VerticalTabs(switch(a)?),
             ("st-section", a) => Self::Section(Section::from_id(a)?),
             ("st-signin", a) => Self::SignIn(switch(a)?),
             ("st-sitereset", a) if site_list::is_site(a) => Self::SiteReset(a.to_string()),
@@ -1487,6 +1537,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.value.ask_download = on;
             crate::native::set_ask_download(on);
         }
+        SettingsCmd::VerticalTabs(on) => {
+            // (A repeat changes nothing, so nothing open is taken down.)
+            if std::mem::replace(&mut app.settings.value.vertical_tabs, on) != on {
+                app.each_window(crate::page_tools::on_side_changed);
+            }
+        }
     }
     if exit_changed {
         crate::exit_clear::on_settings_changed(app);
@@ -1532,6 +1588,33 @@ mod tests {
         assert_eq!(Sleep::Hours2.after(), Some(Duration::from_secs(7200)));
         assert_eq!(SettingsCmd::parse_message("st-recenttabs:1"), Some(SettingsCmd::CtrlTabRecent(true)));
         for bad in ["st-sleep", "st-sleep:", "st-sleep:30", "st-recenttabs:2", "st-recenttabs"] {
+            assert_eq!(SettingsCmd::parse_message(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_tab_column_settings_read_back_clamped_or_at_their_defaults() {
+        let column = |json: &str| {
+            let s = read(json);
+            (s.vertical_tabs, s.side_width, s.side_collapsed)
+        };
+        assert_eq!(column("{}"), (false, 220, false));
+        assert_eq!(column(r#"{"vertical_tabs":true,"side_width":300,"side_collapsed":true}"#), (true, 300, true));
+        for (saved, used) in [("0", 160), ("159", 160), ("160", 160), ("400", 400), ("401", 400)] {
+            assert_eq!(column(&format!(r#"{{"side_width":{saved}}}"#)).1, used, "{saved}");
+        }
+        // Past the field's own range: still a number, so the widest.
+        assert_eq!(column(r#"{"side_width":70000}"#).1, 400);
+        for bad in ["-1", "220.5", r#""300""#, "true", "null", "[300]", "{}"] {
+            assert_eq!(column(&format!(r#"{{"side_width":{bad}}}"#)).1, 220, "{bad}");
+        }
+        for bad in [r#"{"vertical_tabs":1,"side_collapsed":"1"}"#, r#"{"vertical_tabs":"true","side_collapsed":null}"#]
+        {
+            assert_eq!(column(bad), (false, 220, false), "{bad}");
+        }
+        assert_eq!(SettingsCmd::parse_message("st-vertical:1"), Some(SettingsCmd::VerticalTabs(true)));
+        assert_eq!(SettingsCmd::parse_message("st-vertical:0"), Some(SettingsCmd::VerticalTabs(false)));
+        for bad in ["st-vertical", "st-vertical:", "st-vertical:2", "st-vertical:true", "st-vertical:1:1"] {
             assert_eq!(SettingsCmd::parse_message(bad), None, "{bad}");
         }
     }
