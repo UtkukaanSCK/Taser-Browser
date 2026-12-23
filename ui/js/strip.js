@@ -388,11 +388,8 @@
     // press: a small slip from a press near that edge leaves no group.
     const box = drag.el.getBoundingClientRect();
     drag.past = at > box[a.end] && at - drag.at > box[a.length] / 2;
-    // The colour of the group it would land in. Leaving a group can take no
-    // swap, so it is looked at on every move.
-    const chip = chips.get(Number(dropGroup()));
-    if (chip) drag.el.dataset.color = chip.el.dataset.color;
-    else delete drag.el.dataset.color;
+    // Leaving a group can take no swap, so this is done on every move.
+    paintDragged();
     // Near an edge, scroll toward it.
     const r = tabsEl.getBoundingClientRect();
     if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
@@ -438,6 +435,12 @@
     if (after && isTab(after) && after.dataset.group === group) return group;
     if (group === drag.was) return drag.past ? null : group;
     return chip ? group : null;
+  }
+  // The dragged tab wears the colour of the group it would land in.
+  function paintDragged() {
+    const chip = chips.get(Number(dropGroup()));
+    if (chip) drag.el.dataset.color = chip.el.dataset.color;
+    else delete drag.el.dataset.color;
   }
   // Ends the drag. `drop`: the user let go, so the new place goes to Rust;
   // otherwise it is cancelled. Either way the DOM keeps the dragged order
@@ -566,6 +569,8 @@
       }
       place(n.el);
     }
+    // The loop painted the dragged tab by the state, not by where it is held.
+    if (drag?.moved) paintDragged();
     // The keyboard stays where it was: a moved element loses it, and a tab
     // that was just collapsed away hands it to its group's chip.
     if (focused && focused.isConnected) {
