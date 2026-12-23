@@ -116,6 +116,8 @@
   "history.closed": "Recently closed",
   "history.visits": "History",
   "history.reopen": "Reopen {name}",
+  "history.row-forget.tip": "Remove from recently closed",
+  "history.row-forget": "Remove {name} from recently closed",
   "history.empty": "No history",
   "history.empty-filtered": "No matching entries",
   "history.more": "Showing the newest {shown} of {total} entries. Narrow the search.",

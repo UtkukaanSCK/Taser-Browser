@@ -98,6 +98,11 @@ pub enum OverlayCmd {
         serial: u32,
         i: usize,
     },
+    /// The × of that row: the entry goes, its visits stay.
+    Forget {
+        serial: u32,
+        i: usize,
+    },
     ClearData,
     /// Internal: ClearBrowsingData finished (true: it succeeded). Never parsed.
     DataCleared(bool),
@@ -117,6 +122,7 @@ impl OverlayCmd {
         "ov-delete",
         "ov-delete-all",
         "ov-reopen",
+        "ov-forget",
         "ov-clear-data",
     ];
 
@@ -155,6 +161,10 @@ impl OverlayCmd {
             ("ov-reopen", Some(a)) => {
                 let (serial, i) = row(a)?;
                 Self::Reopen { serial, i }
+            }
+            ("ov-forget", Some(a)) => {
+                let (serial, i) = row(a)?;
+                Self::Forget { serial, i }
             }
             ("ov-clear-data", None) => Self::ClearData,
             _ => return None,
@@ -1150,6 +1160,13 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 refresh(app);
             }
         }
+        OverlayCmd::Forget { serial, i } => {
+            let private = app.win().private;
+            if let Some(key) = app.win().overlay.closed_row(private, serial, i) {
+                app.closed.take(key);
+                render_history(app, true);
+            }
+        }
         // It clears the normal profile: not from a private window, whose page
         // has no button for it (a command that comes anyway is not obeyed).
         OverlayCmd::ClearData if app.win().private => {}
@@ -1318,6 +1335,12 @@ mod tests {
             assert_eq!(p("ov-reopen", Some(a)), None, "{a}");
         }
         assert_eq!(p("ov-reopen", None), None);
+        assert_eq!(p("ov-forget", Some("3:7")), Some(OverlayCmd::Forget { serial: 3, i: 7 }));
+        assert!(OverlayCmd::NAMES.contains(&"ov-forget"));
+        for a in ["", "1", "1:", ":1", "-1:0", "1:-1", "4294967296:0", "1:99999999999999999999999", "1:2:3", "1:1.0"] {
+            assert_eq!(p("ov-forget", Some(a)), None, "{a}");
+        }
+        assert_eq!(p("ov-forget", None), None);
         assert_eq!(p("ov-filter", None), Some(OverlayCmd::Filter(String::new())));
         assert_eq!(p("ov-filter", Some("a:b")), Some(OverlayCmd::Filter("a:b".into())));
         assert_eq!(p("ov-filter", Some(&"a".repeat(MAX_FILTER + 1))), None);
@@ -1357,8 +1380,9 @@ mod tests {
         assert!(urls(false, " ").is_empty(), "any text");
     }
 
+    /// For both `ov-reopen` and `ov-forget`.
     #[test]
-    fn a_reopen_pick_names_a_row_of_the_list_on_screen_in_a_normal_window() {
+    fn a_pick_of_a_closed_row_names_a_row_of_the_list_on_screen_in_a_normal_window() {
         let mut c = ClosedTabs::default();
         c.push("https://a.test/", 0);
         let key = c.newest_first().next().expect("just pushed").0;

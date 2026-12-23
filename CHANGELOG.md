@@ -8,7 +8,8 @@ version's section into its GitHub release.
 ### Added
 
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
-  closed, by title and address; click one to bring back that tab.
+  closed, by title and address; click one to bring back that tab, or its × to
+  take it off the list.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
   close it from the chip's menu. Groups come back with your session.

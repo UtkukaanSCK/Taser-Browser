@@ -11,7 +11,7 @@ use crate::commands::{Mods, vk};
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::tab_groups::MenuGroups;
-use crate::tabs::{GroupId, Placement, TabId, Tabs};
+use crate::tabs::{GroupId, Placement, Tab, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
@@ -166,6 +166,17 @@ pub struct Taken {
     tab: ClosedTab,
 }
 
+/// Tab `t`'s title when it is of the address `t` stands for, else none. A
+/// typed address is the tab's before its page is in, and until then the title
+/// is still the old page's, or the blank page's.
+fn own_title(t: &Tab) -> &str {
+    let page_is_in = t.page_url == t.address();
+    // No page yet and none on the way: a restored tab nobody has shown, or the
+    // settings tab, which Taser titles itself.
+    let at_rest = t.page_url.is_empty() && !t.loading && t.address() == t.url;
+    if page_is_in || at_rest { &t.title } else { "" }
+}
+
 /// Recently closed tabs.
 #[derive(Debug, Default)]
 pub struct ClosedTabs {
@@ -206,7 +217,8 @@ impl ClosedTabs {
     /// Remembers tab `id` of `tabs`, which is about to close.
     pub fn remember(&mut self, tabs: &Tabs, id: TabId) {
         if let (Some(t), Some(i)) = (tabs.get(id), tabs.index_of(id)) {
-            self.keep(ClosedTab { url: t.address().to_string(), title: t.title.clone(), at: i, group: t.group() });
+            let title = own_title(t).to_string();
+            self.keep(ClosedTab { url: t.address().to_string(), title, at: i, group: t.group() });
         }
     }
 
@@ -455,7 +467,13 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
         };
         (!had).then_some(tab)
     } else {
-        let opened = if refused { None } else { app.open_tab(&taken.tab.url, Placement::At(at), true).ok() };
+        let opened = if refused {
+            None
+        } else {
+            app.open_tab(&taken.tab.url, Placement::At(at), true)
+                .inspect_err(|e| log!("cannot reopen a closed tab: {e}"))
+                .ok()
+        };
         let Some(id) = opened else {
             app.closed.put_back(taken);
             return false;
@@ -792,5 +810,45 @@ mod tests {
         tabs.get_mut(id).expect("just added").title = "The page's title".into();
         c.remember(&tabs, id);
         assert_eq!(c.pop().expect("remembered").title, "The page's title");
+    }
+
+    #[test]
+    fn a_closed_tab_keeps_a_title_only_of_its_own_address() {
+        /// The title kept for a tab titled "A page" that shows
+        /// https://a.test/, once `change` is done to it.
+        fn kept(change: fn(&mut Tab)) -> String {
+            let mut tabs = Tabs::new();
+            let id = tabs.add("https://a.test/", Placement::End);
+            let tab = tabs.get_mut(id).expect("just added");
+            tab.title = "A page".into();
+            tab.page_url = tab.url.clone();
+            change(tab);
+            let mut closed = ClosedTabs::default();
+            closed.remember(&tabs, id);
+            closed.pop().expect("remembered").title
+        }
+        assert_eq!(kept(|_| {}), "A page", "the page is in");
+        // Typed, and the page shown is still the old one.
+        assert_eq!(kept(|t| t.set_url("https://b.test/".into())), "");
+        // A restored tab nobody has shown, and the settings tab.
+        assert_eq!(kept(|t| t.page_url.clear()), "A page");
+        // Typed before the tab had a page: the title is the blank page's.
+        assert_eq!(
+            kept(|t| {
+                t.page_url.clear();
+                t.loading = true;
+            }),
+            ""
+        );
+        // A window a page handed over, its address not loaded yet: what is in
+        // the tab is a blank page, titled by whoever opened it.
+        assert_eq!(
+            kept(|t| {
+                t.page_url.clear();
+                t.hand_over(false);
+                t.title = "A page".into();
+            }),
+            ""
+        );
     }
 }

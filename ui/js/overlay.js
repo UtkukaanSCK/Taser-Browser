@@ -203,33 +203,16 @@
     return open;
   }
 
-  /** A recently closed tab: a click brings it back as Ctrl+Shift+T would. */
-  function closedRow(it, gen, i) {
-    const row = el("li", "flex items-center pr-3 hover:bg-hover");
-    const url = str(it && it.u);
-    const title = str(it && it.t);
-    const open = openButton(siteIcon(it), url, title);
-    open.setAttribute("aria-label", xbT("history.reopen", { name: title || url }));
-    open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
-    row.append(open);
-    return row;
-  }
-
-  function historyRow(it, gen, i) {
-    const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
-    const url = str(it && it.u);
-    const title = str(it && it.t);
-    const open = openButton(el("span", "w-28 shrink-0 text-muted tabular-nums", when(it && it.ts)), url, title);
-    open.addEventListener("click", () => send(`ov-open:${gen}:${i}`));
-    // One click arms the delete, the second one deletes.
+  /** A row's ×, named `label` for the row called `name`: the first click arms
+      it, the second one sends `cmd`. */
+  function removeButton(cmd, name, label, tip) {
     const del = el("button", "row-btn", "×");
     del.type = "button";
-    del.title = xbT("history.row-delete.tip");
-    const name = title || url;
-    del.setAttribute("aria-label", xbT("history.row-delete", { name }));
+    del.title = tip;
+    del.setAttribute("aria-label", label);
     del.addEventListener("click", () => {
       if (del.hasAttribute("data-armed")) {
-        send(`ov-delete:${gen}:${i}`);
+        send(cmd);
       } else {
         del.setAttribute("data-armed", "");
         del.textContent = xbT("common.delete-armed");
@@ -240,8 +223,34 @@
     del.addEventListener("blur", () => {
       del.removeAttribute("data-armed");
       del.textContent = "×";
-      del.setAttribute("aria-label", xbT("history.row-delete", { name }));
+      del.setAttribute("aria-label", label);
     });
+    return del;
+  }
+
+  /** A recently closed tab: a click brings it back as Ctrl+Shift+T would,
+      its × forgets it. */
+  function closedRow(it, gen, i) {
+    const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
+    const url = str(it && it.u);
+    const title = str(it && it.t);
+    const open = openButton(siteIcon(it), url, title);
+    const name = title || url;
+    open.setAttribute("aria-label", xbT("history.reopen", { name }));
+    open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
+    const forget = removeButton(`ov-forget:${gen}:${i}`, name, xbT("history.row-forget", { name }), xbT("history.row-forget.tip"));
+    row.append(open, forget);
+    return row;
+  }
+
+  function historyRow(it, gen, i) {
+    const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
+    const url = str(it && it.u);
+    const title = str(it && it.t);
+    const open = openButton(el("span", "w-28 shrink-0 text-muted tabular-nums", when(it && it.ts)), url, title);
+    open.addEventListener("click", () => send(`ov-open:${gen}:${i}`));
+    const name = title || url;
+    const del = removeButton(`ov-delete:${gen}:${i}`, name, xbT("history.row-delete", { name }), xbT("history.row-delete.tip"));
     row.append(open, del);
     return row;
   }
@@ -284,6 +293,7 @@
     more.hidden = total <= items.length;
     say(more, xbT("history.more", { shown: items.length, total }));
     if (!keep) {
+      scroll.scrollTop = 0;
       search.focus();
     } else if (had >= 0 && (!document.activeElement || document.activeElement === document.body)) {
       // The focus was on a row that is gone: the one now in its place, else
