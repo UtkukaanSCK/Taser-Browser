@@ -19818,8 +19818,10 @@ fn containers_step(app: &mut App, n: u32) {
                 was.is_some() && asleep == awake + 1,
                 format!("{awake} hidden views with it awake, {asleep} asleep"),
             );
-            // The shown container tab without its page.
+            // The shown container tab without its page. The window has a page
+            // outside containers, which would be borrowed.
             let had = app.window_view().is_some();
+            let other = app.win().uncontained_view().is_some();
             let at = active.and_then(|id| app.win().views.iter().position(|(v, _)| *v == id));
             let entry = at.map(|i| app.win_mut().views.remove(i));
             let without = app.window_view().is_some();
@@ -19828,8 +19830,8 @@ fn containers_step(app: &mut App, n: u32) {
             }
             check(
                 "containers-a-tab-without-a-page-borrows-no-other-profile",
-                ctn_active(app) == Some(3) && had && at.is_some() && !without,
-                format!("a view before {had}, without the page's {without}"),
+                ctn_active(app) == Some(3) && had && other && at.is_some() && !without,
+                format!("a view before {had}, one outside containers {other}, without the page's {without}"),
             );
             crate::settings::open(app, Some(Section::Containers));
         }

@@ -187,10 +187,12 @@ What it does not do:
   address bar are shared, and what you download lands in the same folder.
 - A site you chose to open over http, past the HTTPS-only page, stays allowed
   over http in every container, and in private windows, until Taser closes.
-- If `containers.json` and its `.bak` are both lost, the four starting
-  containers come back with whatever their profiles still hold. The data of
-  containers you had added stays on disk: no tab reaches it, and "Clear
-  browsing data" does not clear it.
+- If `containers.json` is lost or damaged, Taser reads its `.bak`, the list
+  as it was before the last run that changed it: containers you added since
+  are not in it. If the `.bak` is lost too, only the four starting containers
+  come back, with whatever their profiles still hold. Either way the data of a
+  container that is no longer in the list stays on disk: no tab reaches it,
+  and "Clear browsing data" does not clear it.
 
 ## Private window
 

@@ -318,24 +318,27 @@ impl Containers {
         };
         let mut store = Store::<ContainerFile>::new(dir);
         let loaded = store.load();
-        let file = match loaded.source {
+        let mut file = match loaded.source {
             Source::File => loaded.value,
-            // A backup is one write behind, and that write may have been a
-            // container's first use: clearing too much is the safe mistake.
+            // A backup can be a whole run old, and a container's first use may
+            // be missing from it: clearing too much is the safe mistake.
             Source::Backup => {
                 let mut file = loaded.value;
                 file.containers.iter_mut().for_each(|c| c.used = true);
                 file
             }
             // No list yet, or one that could not be read (then it is still
-            // there, or was set aside). A starting container's profile that is
-            // on the disk was used whatever became of the list.
+            // there, or was set aside).
             Source::Default => {
                 let path = dir.join(ContainerFile::NAME);
-                let lost = path.exists() || store::sibling(&path, ".corrupt").exists();
-                ContainerFile::starting(lost || starting_profile_exists(dir))
+                ContainerFile::starting(path.exists() || store::sibling(&path, ".corrupt").exists())
             }
         };
+        // A profile on the disk was used whatever the list says: the save that
+        // recorded its first use may have failed.
+        for c in &mut file.containers {
+            c.used |= has_profile_folder(dir, c.id);
+        }
         Self { store: Some(store), file, clearing: Vec::new() }
     }
 
@@ -542,11 +545,11 @@ pub fn is_container_profile(name: &str) -> bool {
     name.get(..4).is_some_and(|start| start.eq_ignore_ascii_case("xbc-"))
 }
 
-/// Whether one of the starting containers has a profile folder under `dir`,
-/// the folder WebView2 keeps its data in.
-fn starting_profile_exists(dir: &Path) -> bool {
-    let profiles = dir.join("EBWebView");
-    (1..=4).filter_map(ContainerId::new).any(|id| profiles.join(format!("WV2Profile_{}", id.profile_name())).is_dir())
+/// Whether the container's profile has a folder under `dir`, the folder
+/// WebView2 keeps its data in. A link in the folder's place is not followed.
+fn has_profile_folder(dir: &Path, id: ContainerId) -> bool {
+    let folder = dir.join("EBWebView").join(format!("WV2Profile_{}", id.profile_name()));
+    folder.symlink_metadata().is_ok_and(|m| m.is_dir())
 }
 
 /// Whether the view really is in the container's profile. A runtime that
@@ -584,14 +587,17 @@ pub fn delete(app: &mut App, asked: TabId, id: ContainerId) -> &'static str {
     let current = app.win_id();
     for (win, tab) in tabs {
         if app.wins.select(win) {
+            // Moving the keyboard to another window, now or when a webview is
+            // made for its next tab, would bring it up over the settings page
+            // this was asked from.
+            app.views_unfocused = win != current;
             app.close_tab(tab, false);
-            // Moving the keyboard there would bring that window up over the
-            // settings page this was asked from.
             if win != current {
                 app.win_mut().focus_pending = false;
             }
         }
     }
+    app.views_unfocused = false;
     app.wins.select(current);
     crate::downloads::drop_container(app, id);
     app.closed.forget_container(id);
@@ -810,7 +816,20 @@ mod tests {
         std::fs::create_dir_all(dir.join("EBWebView").join("WV2Profile_xbc-9")).expect("made");
         assert_eq!(Containers::open(Some(&dir)).used(), vec![]);
         std::fs::create_dir_all(dir.join("EBWebView").join("WV2Profile_xbc-3")).expect("made");
-        assert_eq!(Containers::open(Some(&dir)).used().len(), 4);
+        assert_eq!(Containers::open(Some(&dir)).used(), vec![id(3)]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_profile_on_the_disk_is_cleared_though_the_list_says_never_used() {
+        let dir = temp("listed-folder");
+        let list = r#"{"v":1,"containers":[{"id":3,"used":false},{"id":9,"used":false},{"id":10,"used":false}]}"#;
+        std::fs::write(dir.join("containers.json"), list).expect("written");
+        let profiles = dir.join("EBWebView");
+        std::fs::create_dir_all(profiles.join("WV2Profile_xbc-9")).expect("made");
+        // Not a folder, so not a profile.
+        std::fs::write(profiles.join("WV2Profile_xbc-10"), "").expect("written");
+        assert_eq!(Containers::open(Some(&dir)).to_clear(), vec![id(9)]);
         let _ = std::fs::remove_dir_all(dir);
     }
 

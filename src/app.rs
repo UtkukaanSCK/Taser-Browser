@@ -295,6 +295,10 @@ pub struct App {
     /// Downloads of this session (see `downloads`).
     pub downloads: crate::downloads::Downloads,
     pub containers: crate::containers::Containers,
+    /// Set while tabs are closed in a window other than the one the user is
+    /// in: a webview made for the tab that takes their place must not take the
+    /// keyboard, which could bring that window to the front.
+    pub views_unfocused: bool,
     /// Certificate errors, crashed tabs, external launches (see `policy`).
     pub policy: crate::policy::State,
     /// extensions.json and the content profile's extensions (see `extensions`).
@@ -429,6 +433,7 @@ impl App {
             settings: Default::default(),
             downloads: Default::default(),
             containers: Default::default(),
+            views_unfocused: false,
             policy: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
@@ -1241,7 +1246,7 @@ impl App {
         // the tab and coming back tries again.
         if let Some(id) = want
             && self.view(id).is_none()
-            && let Err(e) = self.create_view(id, true, None)
+            && let Err(e) = self.create_view(id, !self.views_unfocused, None)
         {
             log!("cannot create the webview of tab {id}: {e}");
             if let Some(t) = self.win_mut().tabs.get_mut(id) {
