@@ -56,6 +56,8 @@ impl std::fmt::Display for WinId {
 pub enum Origin {
     Win(WinId),
     Tab(TabId),
+    /// A tab's reader view (`reader`): its failures are not the page's.
+    Reader(TabId),
 }
 
 /// Everything that belongs to one window: its strip, its tabs and their

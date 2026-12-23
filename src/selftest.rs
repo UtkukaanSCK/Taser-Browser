@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1248;
+const EXPECTED_CHECKS: u32 = 1259;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 701;
+const FINAL_STEP: u32 = 719;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -100,7 +100,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "pip-screenshot", first: 608, last: 631, needs_overlay: true, checks: 15 },
     Suite { name: "reader-view", first: 632, last: 653, needs_overlay: true, checks: 23 },
     Suite { name: "signin-sites", first: 654, last: 669, needs_overlay: false, checks: 17 },
-    Suite { name: "tab-groups", first: 670, last: 701, needs_overlay: true, checks: 35 },
+    Suite { name: "tab-groups", first: 670, last: 700, needs_overlay: true, checks: 33 },
+    Suite { name: "small-gaps", first: 701, last: 719, needs_overlay: true, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1035,7 +1036,25 @@ const DELAYS: &[u64] = &[
     300, // 698 check a new tab opened; right click the chip (gate: the chip is collapsed)
     300, // 699 "Ungroup" (gate: the name has the keyboard)
     300, // 700 check the tabs stayed; two tabs for the finale (gate: the chip is gone)
-    300, // 701 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 701 own start: one tab on the article (gate: the tab's load is over)
+    300, // 702 open the reader view (gate: the article loaded)
+    500, // 703 mark the page, crash the reader view's renderer (gate: the reader is drawn)
+    600, // 704 check the page is back and was not reloaded; open the reader (gate: the reader is gone)
+    300, // 705 check it opened again; a new tab (gate: the reader is drawn)
+    300, // 706 crash the reader view behind the new tab (gate: two tabs, the new one loaded)
+    600, // 707 check the new tab stayed; close it (gate: the first tab has no reader view)
+    500, // 708 check the page is back; load example.com (gate: one tab)
+    300, // 709 store something there (gate: it loaded)
+    300, // 710 load the host with a trailing dot (gate: the script answered)
+    300, // 711 check it has storage of its own (gate: it loaded)
+    300, // 712 open the site panel (gate: the script answered)
+    300, // 713 check it names the dotted host; block notifications (gate: the panel is drawn)
+    600, // 714 check the page is refused them; delete its data (gate: the panel says saved)
+    500, // 715 check the deletion; notifications back to ask (gate: the panel says deleted)
+    300, // 716 close the panel; load the dotted host again (gate: the panel says saved)
+    500, // 717 check its data is gone; load example.com (gate: it loaded)
+    500, // 718 check its data stayed; a tab for the finale (gate: it loaded)
+    300, // 719 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3721,6 +3740,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| reader_gate(n))
                 .or_else(|| signin_sites_gate(n))
                 .or_else(|| tab_groups_gate(n))
+                .or_else(|| small_gaps_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11780,6 +11800,7 @@ fn run(app: &mut App, n: u32) {
         632..=653 => reader_step(app, n),
         654..=669 => signin_sites_step(app, n),
         670..=700 => tab_groups_step(app, n),
+        701..=718 => small_gaps_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -11795,6 +11816,212 @@ fn run(app: &mut App, n: u32) {
         449..=475 => download_list_step(app, n),
         476..=495 => private_window_step(app, n),
         496..=500 => newtab_icons_step(app, n),
+        _ => {}
+    }
+}
+
+// ---- A failing reader view, a host with a trailing dot (suite `small-gaps`) ----
+// Steps 701 to 708: `Page.crash` ends the renderer of the view it is sent to.
+// The reader view is in a profile of its own (`XbReader`), so no page or strip
+// goes with it. Steps 708 to 718: the site panel on `https://example.com./`.
+
+const GAPS_PLAIN_URL: &str = "https://example.com/?gaps";
+const GAPS_PLAIN_AGAIN_URL: &str = "https://example.com/?gaps-again";
+const GAPS_DOTTED_URL: &str = "https://example.com./?gaps";
+const GAPS_DOTTED_AGAIN_URL: &str = "https://example.com./?gaps-again";
+
+/// Stores `value` under `xbgaps`, and says what was there before.
+fn gaps_store_js(value: &str) -> String {
+    format!(
+        "(() => {{ const before = localStorage.getItem('xbgaps'); localStorage.setItem('xbgaps', '{value}'); \
+         document.cookie = 'xbgaps={value}; max-age=3600; path=/'; \
+         return `before=${{before}};ck=${{document.cookie.includes('xbgaps={value}')}}`; }})()"
+    )
+}
+
+/// What the page has stored under `xbgaps`.
+const GAPS_READ_JS: &str = "`ls=${localStorage.getItem('xbgaps')};ck=${document.cookie.includes('xbgaps=')}`";
+
+/// The panel's site as it is named: its text and the origin in its tooltip.
+const SITE_NAMED_JS: &str = "(() => { const h = document.getElementById('si-host'); \
+    return `host=${h.textContent};origin=${h.title}`; })()";
+
+/// Deletes the site's data with the panel's button and its question.
+const GAPS_CLEAR_JS: &str = "document.getElementById('si-clear').click(); document.getElementById('si-yes').click();";
+
+/// Sets the panel's choice of notifications to `state`.
+fn gaps_notifications_js(state: i32) -> String {
+    format!("document.querySelector('#si-perms input[name=\"si-k-4\"][value=\"{state}\"]').click()")
+}
+
+/// The panel is up and `ok` of what it shows (`SITE_JS`).
+fn gaps_panel(ok: fn(&str) -> bool) -> Gate {
+    Gate::app(|app| overlay_shows(app, Mode::SiteInfo) && answered()).and(in_overlay(|| SITE_JS.to_string(), ok))
+}
+
+/// The gates of the small-gaps suite.
+fn small_gaps_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // Its own start: one window, its tab's load over.
+        701 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        702 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && answered()),
+        // Ctrl+Shift+U (step 702) brought the reader up.
+        703 => reader_drawn(),
+        // The failed view (step 703) is gone.
+        704 => Gate::app(|app| reader_gone(app) && answered()),
+        705 => reader_drawn(),
+        // The new tab (step 705) is up.
+        706 => Gate::app(|app| app.win().tabs.len() == 2 && idle(app) && answered()),
+        // The first tab's view (step 706) is gone.
+        707 => Gate::app(|app| app.win().tabs.nth(0).is_some_and(|id| !crate::reader::is_open(app, id)) && answered()),
+        // Closing the new tab (step 707) showed the first.
+        708 => Gate::app(|app| app.win().tabs.len() == 1 && answered()),
+        709 => Gate::app(|app| loaded(app, GAPS_PLAIN_URL) && answered()),
+        710 => Gate::app(|app| answered() && idle(app)),
+        711 => Gate::app(|app| loaded(app, GAPS_DOTTED_URL) && answered()),
+        712 => Gate::app(|app| answered() && idle(app)),
+        713 => gaps_panel(|r| field(r, "hidden") == "false"),
+        714 => gaps_panel(|r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED)),
+        715 => gaps_panel(|r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_CLEARED)),
+        716 => gaps_panel(|r| field(r, "status") == crate::i18n::t(crate::site_info::SAID_SAVED)),
+        717 => Gate::app(|app| loaded(app, GAPS_DOTTED_AGAIN_URL) && answered()),
+        718 => Gate::app(|app| loaded(app, GAPS_PLAIN_AGAIN_URL) && answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn small_gaps_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let active = app.win().tabs.active();
+    let crashed = |app: &App, id: Option<TabId>| id.is_some_and(|id| app.policy.is_crashed(id));
+    match n {
+        701 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(READER_ARTICLE_URL.into())));
+        }
+        702 => {
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        703 => {
+            page_eval(app, "mark-the-page-under-the-reader", "window.__kept = 'yes'", |_| {});
+            if let Some(v) = reader_view(app) {
+                cdp(v, "Page.crash", "{}");
+            }
+        }
+        704 => {
+            check(
+                "a-failed-reader-view-gives-way-to-its-page",
+                page_is_back(app)
+                    && active_url(app) == READER_ARTICLE_URL
+                    && !crashed(app, active)
+                    && app.win().tabs.len() == 1
+                    && !app.quit,
+                tab_summary(app),
+            );
+            page_eval(app, "the-page-under-a-failed-reader-view-was-not-reloaded", "window.__kept || ''", |r| {
+                check("the-page-under-a-failed-reader-view-was-not-reloaded", r == "yes", &r);
+            });
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        705 => {
+            check(
+                "the-reader-view-opens-again-after-it-failed",
+                reader_view(app).is_some_and(visible) && page_view(app).is_some_and(|page| !visible(page)),
+                tab_summary(app),
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        706 => {
+            let behind = app.win().tabs.nth(0).and_then(|id| crate::reader::view(app, id));
+            remember("small-gaps-behind", i64::from(behind.is_some()));
+            if let Some(v) = behind {
+                cdp(v, "Page.crash", "{}");
+            }
+        }
+        707 => {
+            let new = app.win().tabs.nth(1);
+            check(
+                "a-reader-view-failing-behind-another-tab-leaves-that-tab",
+                recall("small-gaps-behind") == 1
+                    && active == new
+                    && page_view(app).is_some_and(visible)
+                    && !crashed(app, app.win().tabs.nth(0)),
+                tab_summary(app),
+            );
+            if let Some(id) = new {
+                app.close_tab(id, false);
+            }
+        }
+        708 => {
+            check(
+                "the-tab-behind-shows-its-page-again",
+                page_is_back(app) && active_url(app) == READER_ARTICLE_URL,
+                tab_summary(app),
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GAPS_PLAIN_URL.into())));
+        }
+        709 => page_eval(app, "store-on-the-host-without-a-dot", &gaps_store_js("plain"), |_| {}),
+        710 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GAPS_DOTTED_URL.into()))),
+        711 => page_eval(app, "a-host-with-a-trailing-dot-has-storage-of-its-own", &gaps_store_js("dot"), |r| {
+            check(
+                "a-host-with-a-trailing-dot-has-storage-of-its-own",
+                field(&r, "before") == "null" && field(&r, "ck") == "true",
+                &r,
+            );
+        }),
+        712 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Site(SiteCmd::Open(120)))),
+        713 => {
+            overlay_eval(app, "the-site-panel-names-a-host-with-its-dot", SITE_NAMED_JS, |r| {
+                check(
+                    "the-site-panel-names-a-host-with-its-dot",
+                    field(&r, "host") == "example.com." && field(&r, "origin") == "https://example.com.",
+                    &r,
+                );
+            });
+            overlay_js(app, &gaps_notifications_js(crate::site_info::BLOCK));
+        }
+        714 => {
+            page_eval(app, "the-site-panel-sets-a-dotted-pages-permission", "Notification.permission", |r| {
+                check("the-site-panel-sets-a-dotted-pages-permission", r == "denied", &r);
+            });
+            overlay_js(app, GAPS_CLEAR_JS);
+        }
+        715 => {
+            check(
+                "the-site-panel-says-a-dotted-hosts-data-is-deleted",
+                app.win().site.cleared == Some(true),
+                format!("{:?}", app.win().site.cleared),
+            );
+            overlay_js(app, &gaps_notifications_js(crate::site_info::DEFAULT));
+        }
+        716 => {
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Site(SiteCmd::Open(120))));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GAPS_DOTTED_AGAIN_URL.into())));
+        }
+        717 => {
+            page_eval(app, "the-site-panel-deletes-what-a-dotted-host-stored", GAPS_READ_JS, |r| {
+                check(
+                    "the-site-panel-deletes-what-a-dotted-host-stored",
+                    field(&r, "ls") == "null" && field(&r, "ck") == "false",
+                    &r,
+                );
+            });
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GAPS_PLAIN_AGAIN_URL.into())));
+        }
+        718 => {
+            page_eval(app, "the-host-without-the-dot-keeps-its-data", GAPS_READ_JS, |r| {
+                check(
+                    "the-host-without-the-dot-keeps-its-data",
+                    field(&r, "ls") == "plain" && field(&r, "ck") == "true",
+                    &r,
+                );
+            });
+            // The finale closes two tabs.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
         _ => {}
     }
 }
@@ -14742,7 +14969,7 @@ fn private_window_step(app: &mut App, n: u32) {
             );
         }
         477 => {
-            let want = crate::settings::download_dir_in_effect(app);
+            let want = crate::settings::download_dir_in_effect(app).pick();
             let w = p.and_then(|id| app.wins.get(id));
             check(
                 "private-ctrl-shift-n-makes-a-private-window",
@@ -19217,7 +19444,8 @@ mod tests {
                 "close-zoom-save",
                 "pip-screenshot",
                 "reader-view",
-                "tab-groups"
+                "tab-groups",
+                "small-gaps"
             ]
         );
     }
@@ -19286,8 +19514,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("tab-groups,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(670..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("small-gaps,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(701..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
