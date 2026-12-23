@@ -78,6 +78,7 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- The tails of g, p and y were cut off in menus, lists and tab groups.
 - A pop-up a page opens with `window.open` or a link is now the window the page
   asked for. It used to be an unrelated tab: `window.open` returned `null`
   (pages said the pop-up was blocked) and the new page had no `window.opener`.
