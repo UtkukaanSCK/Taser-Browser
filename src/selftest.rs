@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1378;
+const EXPECTED_CHECKS: u32 = 1384;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 849;
+const FINAL_STEP: u32 = 855;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "group-details", first: 832, last: 849, needs_overlay: false, checks: 17 },
+    Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
+    Suite { name: "group-details", first: 838, last: 855, needs_overlay: false, checks: 17 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -328,7 +329,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701, 835;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
@@ -1149,7 +1150,7 @@ const DELAYS: &[u64] = &[
     300, // 806 mark its UI (gate: the page loaded)
     500, // 807 check it; close it, F11 in the first window (gate: marker drawn)
     500, // 808 switch the column off from the second window, close it (gate: full screen, notice up)
-    500, // 809 check the window is as before; two tabs for the finale (gate: one window)
+    500, // 809 check the window is as before (gate: one window)
     500, // 810 light; the settings page at Tabs (gate: one window, idle)
     300, // 811 click the column's switch there (gate: the page has its data)
     500, // 812 check it; a low window full of tabs (gate: the column drawn)
@@ -1172,24 +1173,30 @@ const DELAYS: &[u64] = &[
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
     500, // 831 check the window is as before (gate: no column)
-    500, // 832 group-details: three tabs (gate: idle)
-    300, // 833 group the last two (gate: loaded, the strip drawn)
-    300, // 834 drag the last tab short of its end (gate: grouped)
-    300, // 835 check it stayed; drag it past its end (gate: evals answered)
-    300, // 836 check it left; drag the only member past its end (gate: it left)
-    300, // 837 check the group is gone; a group again, column on (gate: no chip)
-    500, // 838 drag past the end down the column (gate: the column drawn)
-    500, // 839 check it left; column off (gate: ungrouped)
-    300, // 840 group the last two again (gate: no column, no chip)
-    300, // 841 collapse the group; one hidden tab plays (gate: the chip)
-    300, // 842 check the speaker; aloud and a muted one (gate: one plays)
-    300, // 843 check the speaker; the other way round (gate: both play)
-    300, // 844 check the speaker; both muted (gate: swapped)
-    300, // 845 check the crossed speaker; expand (gate: both muted)
-    300, // 846 check no mark; collapse (gate: expanded, no mark)
-    300, // 847 both stop (gate: the mark back)
-    300, // 848 check the mark gone; ungroup, close one tab (gate: no mark)
-    900, // 849 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 832 close the overlay; a page that refuses picture in picture (gate: the page's load is over)
+    500, // 833 Ctrl+Shift+Y (gate: its videos have frames)
+    300, // 834 check the message and the page's gesture; other UI pages (gate: the message up)
+    1500, // 835 check the strip and the overlay stayed; a page that fails to load (fixed: nothing should happen)
+    300, // 836 check the error page has no gesture (gate: the page written)
+    300, // 837 message up, the view dropped, reload; two tabs for the finale (gate: no message)
+    500, // 838 group-details: three tabs (gate: idle)
+    300, // 839 group the last two (gate: loaded, the strip drawn)
+    300, // 840 drag the last tab short of its end (gate: grouped)
+    300, // 841 check it stayed; drag it past its end (gate: evals answered)
+    300, // 842 check it left; drag the only member past its end (gate: it left)
+    300, // 843 check the group is gone; a group again, column on (gate: no chip)
+    500, // 844 drag past the end down the column (gate: the column drawn)
+    500, // 845 check it left; column off (gate: ungrouped)
+    300, // 846 group the last two again (gate: no column, no chip)
+    300, // 847 collapse the group; one hidden tab plays (gate: the chip)
+    300, // 848 check the speaker; aloud and a muted one (gate: one plays)
+    300, // 849 check the speaker; the other way round (gate: both play)
+    300, // 850 check the speaker; both muted (gate: swapped)
+    300, // 851 check the crossed speaker; expand (gate: both muted)
+    300, // 852 check no mark; collapse (gate: expanded, no mark)
+    300, // 853 both stop (gate: the mark back)
+    300, // 854 check the mark gone; ungroup, close one tab (gate: no mark)
+    900, // 855 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3880,6 +3887,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
                 .or_else(|| vertical_list_gate(n))
+                .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
                 .or_else(|| extension_gate(n));
         }
@@ -11945,7 +11953,8 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=848 => group_details_step(app, n),
+        832..=837 => gesture_pins_step(app, n),
+        838..=854 => group_details_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17977,8 +17986,9 @@ inert=${document.getElementById('strip').inert}`; })()";
 /// The first screenshot's path and bytes, for the step after the second.
 static FIRST_SHOT: std::sync::Mutex<Option<(PathBuf, Vec<u8>)>> = std::sync::Mutex::new(None);
 
-/// Video pages: two videos, one that asks not to be taken, and one in a frame
-/// the page's own documents do not include. Returns the port.
+/// Video pages: two videos (at `/refused` under a policy that forbids picture
+/// in picture), one that asks not to be taken, and one in a frame the page's
+/// own documents do not include. Returns the port.
 fn serve_video_pages() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -17988,7 +17998,9 @@ fn serve_video_pages() -> Option<u16> {
         let mut buf = [0u8; 2048];
         let n = stream.read(&mut buf).unwrap_or(0);
         let request = String::from_utf8_lossy(&buf[..n]);
-        let body = match request.split(' ').nth(1) {
+        let path = request.split(' ').nth(1);
+        let policy = if path == Some("/refused") { "Permissions-Policy: picture-in-picture=()\r\n" } else { "" };
+        let body = match path {
             Some("/off") => format!("<video id=a disablepictureinpicture></video>{VIDEO_PAGE_SCRIPT}"),
             Some("/framed") => "<iframe sandbox width=400 height=300 srcdoc=\"<video></video>\"></iframe>".to_string(),
             _ => format!(
@@ -17999,7 +18011,7 @@ fn serve_video_pages() -> Option<u16> {
         let body = format!("<!doctype html><title>Video</title>{body}");
         let _ = write!(
             stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{policy}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
     });
@@ -22047,6 +22059,101 @@ fn vertical_list_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- What a page and a UI webview may not do (suite `gesture-pins`) ----
+// And that a page brought back stays under the message line.
+
+/// Whether the page has a user gesture to spend. Read without lending one.
+const ACTIVATION_JS: &str = "String(navigator.userActivation.isActive)";
+
+/// Whether the UI page a script tried to leave is still the one that ran it.
+const UI_STAYED_JS: &str = "`${window.__stayed === true};${location.pathname}`";
+
+/// `ACTIVATION_JS`, and whether the document asked is a written error page (a
+/// gate that gives up runs its step anyway).
+const ERROR_ACTIVATION_JS: &str = "`${navigator.userActivation.isActive};${location.protocol};\
+${!!document.getElementById('xb-error-retry')}`";
+
+fn gesture_pins_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        832 => Gate::app(|app| idle(app) && !app.win().fullscreen.notice_up() && answered()),
+        833 => Gate::app(|app| {
+            loaded(app, "http://127.0.0.1:")
+                && active_url(app).ends_with("/refused")
+                && !app.win().fullscreen.notice_up()
+        })
+        .and(in_page(|| format!("String({VIDEOS_READY_JS})"), |r| r == "true"))
+        .quiet(),
+        // Any message: a wrong one must fail its check now, not after a
+        // gesture that was lent has run out.
+        834 => {
+            Gate::app(|app| app.win().fullscreen.notice_up()).and(in_ui(|| MESSAGE_JS.to_string(), |r| !r.is_empty()))
+        }
+        // Quiet: the gates of the other error page steps lend it a gesture.
+        836 => Gate::app(|app| active_url(app) == ERROR_URL && idle(app) && answered())
+            .and(in_page(|| ERROR_PAGE_JS.to_string(), error_page_shown))
+            .quiet(),
+        837 => Gate::app(|app| answered() && !app.win().fullscreen.notice_up()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn gesture_pins_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            let port = serve_video_pages().unwrap_or(0);
+            navigate(app, format!("http://127.0.0.1:{port}/refused"));
+        }
+        833 => {
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        834 => {
+            ui_eval(app, "pip-says-the-site-does-not-allow-it", MESSAGE_JS, |r| {
+                check("pip-says-the-site-does-not-allow-it", r == crate::i18n::t("pip.disabled"), &r);
+            });
+            quiet_page_eval(app, "pip-lends-no-gesture-where-the-site-forbids-it", ACTIVATION_JS, |r| {
+                check("pip-lends-no-gesture-where-the-site-forbids-it", r == "false", &r);
+            });
+            ui_js(app, "window.__stayed = true; location.href = 'overlay.html';");
+            if let Some(v) = overlay_view(app) {
+                let _ = v.evaluate_script("window.__stayed = true; location.href = 'index.html';");
+            }
+        }
+        835 => {
+            ui_eval(app, "strip-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
+                check("strip-cannot-load-another-page-of-the-ui", r == "true;/index.html", &r);
+            });
+            overlay_eval(app, "overlay-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
+                check("overlay-cannot-load-another-page-of-the-ui", r == "true;/overlay.html", &r);
+            });
+            navigate(app, ERROR_URL.to_string());
+        }
+        836 => {
+            quiet_page_eval(app, "error-page-lends-no-gesture", ERROR_ACTIVATION_JS, |r| {
+                check("error-page-lends-no-gesture", r == "false;chrome-error:;true", &r);
+            });
+        }
+        837 => {
+            let Some(id) = app.win().tabs.active() else {
+                return check("revived-page-stays-under-the-message-line", false, "no tab");
+            };
+            crate::page_tools::say(app, crate::i18n::t("pip.failed"));
+            drop_view(app, id);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Reload));
+            let shown = app.view(id).is_some_and(visible);
+            let (on_top, info) = line_on_top(app);
+            check("revived-page-stays-under-the-message-line", shown && on_top, format!("page shown {shown}; {info}"));
+            if app.win().tabs.len() < 2 {
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            }
+        }
+        _ => {}
+    }
+}
+
 // ---- Leaving a group at its end, a collapsed group's sound (suite `group-details`) ----
 
 /// The first chip's sound mark: whether it has one, which speaker shows, and
@@ -22144,14 +22251,14 @@ fn group_details_gate(n: u32) -> Option<Gate> {
         in_ui(|| CHIP_SOUND_JS.to_string(), ok)
     }
     Some(match n {
-        832 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        833 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 3 && answered())
+        838 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        839 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 3 && answered())
             .and(strip(|r| field(r, "tabs") == "3")),
-        834 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
-        835 => Gate::app(|_| answered()),
-        836 => Gate::app(|app| group_urls(app).len() == 1 && answered()),
-        837 => Gate::app(|app| first_group(app).is_none() && answered()).and(strip(|r| field(r, "chips") == "0")),
-        838 => Gate::app(|app| app.side() > 0.0 && first_group(app).is_some() && answered()).and(in_ui(
+        840 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
+        841 => Gate::app(|_| answered()),
+        842 => Gate::app(|app| group_urls(app).len() == 1 && answered()),
+        843 => Gate::app(|app| first_group(app).is_none() && answered()).and(strip(|r| field(r, "chips") == "0")),
+        844 => Gate::app(|app| app.side() > 0.0 && first_group(app).is_some() && answered()).and(in_ui(
             || {
                 "`ready=${document.getElementById('strip').hasAttribute('data-side') \
                  && !!document.querySelector('#tablist .chip')}`"
@@ -22159,16 +22266,16 @@ fn group_details_gate(n: u32) -> Option<Gate> {
             },
             |r| field(r, "ready") == "true",
         )),
-        839 => Gate::app(|app| first_group(app).is_none() && answered()),
-        840 => Gate::app(|app| app.side() == 0.0 && answered()).and(strip(|r| field(r, "chips") == "0")),
-        841 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
-        842 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "hidden") == "off,on")),
-        843 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "on,muted")),
-        844 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,on")),
-        845 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,muted")),
-        846 => Gate::app(|app| !collapsed(app) && answered()).and(chip(|r| field(r, "audio") == "false")),
-        847 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "silent") == "true")),
-        848 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "off,off")),
+        845 => Gate::app(|app| first_group(app).is_none() && answered()),
+        846 => Gate::app(|app| app.side() == 0.0 && answered()).and(strip(|r| field(r, "chips") == "0")),
+        847 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
+        848 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "hidden") == "off,on")),
+        849 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "on,muted")),
+        850 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,on")),
+        851 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,muted")),
+        852 => Gate::app(|app| !collapsed(app) && answered()).and(chip(|r| field(r, "audio") == "false")),
+        853 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "silent") == "true")),
+        854 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "off,off")),
         _ => return None,
     })
 }
@@ -22178,7 +22285,7 @@ fn group_details_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     let order = [GROUP_A, GROUP_B, GROUP_C];
     match n {
-        832 => {
+        838 => {
             crate::overlay::close(app);
             close_extra_tabs(app);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GROUP_A.into())));
@@ -22187,19 +22294,19 @@ fn group_details_step(app: &mut App, n: u32) {
             }
             app.mark_dirty();
         }
-        833 => {
+        839 => {
             let [b, c] = [GROUP_B, GROUP_C].map(|url| tab_at(app, url).map_or(-1, i64::from));
             remember("gd-b", b);
             remember("gd-c", c);
             gd_group(app);
         }
-        834 => {
+        840 => {
             let name = "a-drag-short-of-the-groups-end-shows-its-colour";
             drag_end(app, recalled_tab("gd-c"), None, -4, name, "grey");
             let name = "a-slip-from-the-tabs-far-edge-keeps-its-colour";
             drag_end(app, recalled_tab("gd-c"), Some(2), 4, name, "grey");
         }
-        835 => {
+        841 => {
             check(
                 "a-drag-short-of-the-groups-end-keeps-the-tab-in",
                 group_urls(app) == [GROUP_B, GROUP_C] && strip_urls(app) == order,
@@ -22207,7 +22314,7 @@ fn group_details_step(app: &mut App, n: u32) {
             );
             drag_end(app, recalled_tab("gd-c"), None, 20, "a-drag-past-the-groups-end-shows-no-colour", "");
         }
-        836 => {
+        842 => {
             check(
                 "a-drag-past-the-groups-end-takes-the-tab-out",
                 group_urls(app) == [GROUP_B] && strip_urls(app) == order,
@@ -22216,7 +22323,7 @@ fn group_details_step(app: &mut App, n: u32) {
             let name = "a-groups-only-tab-dragged-past-its-end-shows-no-colour";
             drag_end(app, recalled_tab("gd-b"), None, 4, name, "");
         }
-        837 => {
+        843 => {
             check(
                 "a-groups-only-tab-dragged-past-its-end-ends-the-group",
                 first_group(app).is_none() && strip_urls(app) == order,
@@ -22225,11 +22332,11 @@ fn group_details_step(app: &mut App, n: u32) {
             send_ui(app, &format!("group-new:{}", recalled_tab("gd-c")));
             settings_cmd(app, SettingsCmd::VerticalTabs(true));
         }
-        838 => {
+        844 => {
             let name = "a-column-drag-past-the-groups-end-shows-no-colour";
             drag_end(app, recalled_tab("gd-c"), None, 20, name, "");
         }
-        839 => {
+        845 => {
             check(
                 "a-column-drag-past-the-groups-end-takes-the-tab-out",
                 first_group(app).is_none() && strip_urls(app) == order,
@@ -22237,41 +22344,41 @@ fn group_details_step(app: &mut App, n: u32) {
             );
             settings_cmd(app, SettingsCmd::VerticalTabs(false));
         }
-        840 => gd_group(app),
-        841 => {
+        846 => gd_group(app),
+        847 => {
             gd_toggle(app);
             gd_sound(app, "gd-c", true, false);
         }
-        842 => {
+        848 => {
             let name = "a-collapsed-groups-chip-says-a-hidden-tab-plays";
             check_chip_sound(app, name, ChipMark::Sound, true);
             gd_sound(app, "gd-b", true, false);
             gd_sound(app, "gd-c", true, true);
         }
-        843 => {
+        849 => {
             let name = "a-hidden-tab-aloud-before-a-muted-one-shows-the-speaker";
             check_chip_sound(app, name, ChipMark::Sound, true);
             gd_sound(app, "gd-b", true, true);
             gd_sound(app, "gd-c", true, false);
         }
-        844 => {
+        850 => {
             let name = "a-hidden-tab-aloud-after-a-muted-one-shows-the-speaker";
             check_chip_sound(app, name, ChipMark::Sound, true);
             gd_sound(app, "gd-c", true, true);
         }
-        845 => {
+        851 => {
             check_chip_sound(app, "muted-hidden-tabs-show-the-crossed-speaker", ChipMark::Silent, true);
             gd_toggle(app);
         }
-        846 => {
+        852 => {
             check_chip_sound(app, "an-expanded-group-leaves-the-sound-to-its-tabs", ChipMark::None, false);
             gd_toggle(app);
         }
-        847 => {
+        853 => {
             gd_sound(app, "gd-b", false, true);
             gd_sound(app, "gd-c", false, true);
         }
-        848 => {
+        854 => {
             check_chip_sound(app, "the-chips-mark-goes-when-the-sound-stops", ChipMark::None, true);
             send_ui(app, &format!("group-remove:{}", recalled_tab("gd-c")));
             // The finale closes two.
@@ -22346,7 +22453,8 @@ mod tests {
                 "small-gaps",
                 "containers",
                 "recently-closed",
-                "vertical-tabs"
+                "vertical-tabs",
+                "gesture-pins"
             ]
         );
     }
@@ -22416,7 +22524,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("group-details,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(838..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

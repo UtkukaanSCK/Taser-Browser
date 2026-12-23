@@ -671,9 +671,10 @@ one with the most of itself on screen; videos in frames of the page's own
 origin (the same scheme, host and port) and in open shadow trees count. When
 nothing can be done, a line under the strip (in fullscreen, the notice band)
 says why for 3.5 s: there is no video; the only video may be in a frame from
-another address; the video asks not to be taken (`disablePictureInPicture`,
-which Taser respects); it has loaded nothing yet (start it, then try again); or
-WebView2 refused. While the full-screen notice (which site holds the screen) is
+another address; the video asks not to be taken (`disablePictureInPicture`) or
+its page does not allow it (`Permissions-Policy`), both of which Taser
+respects; it has loaded nothing yet (start it, then try again); or WebView2
+refused. While the full-screen notice (which site holds the screen) is
 up, such a message, a screenshot's too, waits for it to go.
 
 - A video in a frame of another origin cannot be reached from the page: a
@@ -687,7 +688,8 @@ up, such a message, a screenshot's too, waits for it to go.
   close button.
 - The script runs through the DevTools protocol in a script world of its own,
   so a page that replaces `requestPictureInPicture` does not change what it
-  does. The page is given a user gesture only when there is a video to take.
+  does. The page is given a user gesture only when a first look finds a video
+  to take; a page that changes right after that look can keep it.
 - Taser takes Ctrl+Shift+Y and Ctrl+Shift+S before the page sees them, so a
   site's own shortcut on either key does not work.
 
