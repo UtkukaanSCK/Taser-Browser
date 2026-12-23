@@ -394,6 +394,22 @@ nav li {
   white-space: nowrap;
 }
 
+/* Under the toolbar, where it does not push the address off a small screen. */
+@media (max-width: 63.99rem) {
+  .address-note {
+    position: absolute;
+    top: 100%;
+    right: 0.5rem;
+  }
+
+  .address-note:not(:empty) {
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-inner);
+    background: var(--toolbar);
+  }
+}
+
 .tool {
   display: flex;
   align-items: center;
@@ -979,6 +995,7 @@ footer ul {
 /* No text under 16 px on phones and small windows. */
 @media (max-width: 63.99rem) {
   .small,
+  .strip-title,
   .group button,
   .toolbar,
   kbd,

@@ -155,7 +155,7 @@
     last = time;
     let moving = false;
 
-    // Every position is read before anything is written.
+    // Every scene's position is read before any of them is drawn.
     const targets = scenes.map(progress);
     scenes.forEach((s, i) => {
       const target = reduced.matches ? Math.round(targets[i]) : targets[i];
