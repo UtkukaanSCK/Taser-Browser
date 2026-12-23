@@ -596,13 +596,16 @@ same second is `... (2).png`: a file that is there is never written over. The
 line under the strip then says the name and the folder, or that it could not be
 saved. While it is written the file is called `... .png.part`; it gets the
 `.png` name once it is whole on disk, so a crash or a power cut leaves no half
-picture under that name (a `.part` file left behind can be deleted). Quitting
-waits up to 2 s for a file still being written; a screenshot quit before the
-page was captured is not saved at all. It is not in the downloads list and not
-in the history, in a private window too; the file stays when the private window
-closes. It is saved straight to that folder also with "Always ask where to save
-files" on: that setting is for downloads. Taser's own settings page cannot be
-captured.
+picture under that name. A whole picture that cannot be given its name (another
+program holds the file) stays as the `.part` file: renaming it by hand keeps
+it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+Quitting waits up to 2 s for a file still being written (on a drive that does
+not answer, neither the picture nor a `.part` file may be left); a screenshot
+quit before the page was captured is not saved at all. It is not in the
+downloads list and not in the history, in a private window too; the file stays
+when the private window closes. It is saved straight to that folder also with
+"Always ask where to save files" on: that setting is for downloads. Taser's own
+settings page cannot be captured.
 
 ## Menu, downloads and settings
 

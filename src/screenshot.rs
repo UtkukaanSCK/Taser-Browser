@@ -7,9 +7,11 @@
 //! of the date and time alone, so nothing of the page is in it.
 //!
 //! It is written as `<name>.png.part` and renamed when it is whole on disk, so
-//! a crash or a power cut leaves no half picture under a picture's name.
-//! Quitting waits up to 2 s for a write under way (`flush_now`); one that
-//! takes longer is cut off and leaves the `.part` file.
+//! a crash or a power cut leaves no half picture under a picture's name. A
+//! whole one that cannot be renamed stays as the `.part` file. Quitting waits
+//! up to 2 s for a write under way (`flush_now`); one that takes longer is cut
+//! off, which can leave the `.part` file, or nothing at all when the drive had
+//! not answered yet.
 
 use crate::app::{App, UserEvent};
 use crate::i18n;
@@ -25,9 +27,11 @@ use std::time::{Duration, Instant};
 /// Names tried for one second's screenshots before giving up.
 const NAME_TRIES: u32 = 100;
 
-/// Attempts at giving a written file its name (a virus scanner or indexer may
-/// hold a new file open for a moment).
-const MOVE_TRIES: u32 = 3;
+/// Attempts at giving a written file its name, and the pause between them:
+/// about a second in all, as a virus scanner or indexer may hold a new file
+/// open. Quitting waits 2 s for the thread that does this.
+const MOVE_TRIES: u32 = 11;
+const MOVE_PAUSE: Duration = Duration::from_millis(100);
 
 /// One end for each thread writing a screenshot: it closes when the thread is
 /// done.
@@ -104,8 +108,9 @@ fn stem(t: LocalTime) -> String {
 }
 
 /// Writes `png` as `<stem>.png` in `folder`, or `<stem> (2).png` and so on. A
-/// file that is there is never opened or replaced, the picture has its name
-/// only once it is whole on disk, and a failure leaves nothing behind.
+/// file that is there is never opened or replaced, and the picture has its name
+/// only once it is whole on disk. If it cannot be written whole nothing is left
+/// behind; if it cannot be given a name it stays as the `.part` file.
 fn save(folder: &Path, stem: &str, png: &[u8]) -> io::Result<PathBuf> {
     save_with(folder, stem, |file| file.write_all(png))
 }
@@ -115,11 +120,15 @@ fn save_with(folder: &Path, stem: &str, write: impl FnOnce(&mut File) -> io::Res
     let (part, mut file) = new_part(folder, stem)?;
     let written = write(&mut file).and_then(|()| file.sync_all());
     drop(file);
-    let saved = written.and_then(|()| give_name(&part, folder, stem));
-    if saved.is_err() {
-        let _ = std::fs::remove_file(&part);
+    if let Err(e) = written {
+        // Half a picture is of no use.
+        if let Err(left) = std::fs::remove_file(&part) {
+            log!("cannot delete the unfinished screenshot: {left}");
+        }
+        return Err(e);
     }
-    saved
+    // This is the only whole copy of what was on screen: it is never deleted.
+    give_name(&part, folder, stem).inspect_err(|_| log!("the screenshot is left as a .part file"))
 }
 
 fn file_name(stem: &str, n: u32) -> String {
@@ -155,7 +164,7 @@ fn give_name(part: &Path, folder: &Path, stem: &str) -> io::Result<PathBuf> {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => n += 1,
             Err(_) if tries < MOVE_TRIES => {
                 tries += 1;
-                std::thread::sleep(Duration::from_millis(50));
+                std::thread::sleep(MOVE_PAUSE);
             }
             Err(e) => return Err(e),
         }
@@ -247,7 +256,8 @@ mod tests {
         }
         assert_eq!(save(&dir, "shot", b"more").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
         assert!(save(&dir.join("not there"), "shot", b"x").is_err());
-        assert_eq!(parts(&dir), Vec::<String>::new(), "nothing left of the refused ones");
+        assert_eq!(parts(&dir), ["shot.png.part"], "the picture that got no name is kept");
+        assert_eq!(std::fs::read(dir.join("shot.png.part")).unwrap(), b"more");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -281,6 +291,53 @@ mod tests {
         });
         assert_eq!(failed.unwrap_err().to_string(), "the disk is full");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `part`, open so that it can be read but not renamed, as another
+    /// program may hold a new file.
+    #[cfg(windows)]
+    fn hold(part: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE.
+        OpenOptions::new().read(true).share_mode(1 | 2).open(part).unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_picture_held_for_a_moment_gets_its_name() {
+        let dir = crate::store::tests::temp_dir("screenshot-held");
+        let mut holder = None;
+        let saved = save_with(&dir, "shot", |file| {
+            file.write_all(b"whole")?;
+            let held = hold(&dir.join("shot.png.part"));
+            holder = Some(std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(held);
+            }));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(saved).unwrap(), b"whole");
+        assert_eq!(parts(&dir), Vec::<String>::new());
+        holder.unwrap().join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_whole_picture_that_cannot_be_renamed_is_kept() {
+        let dir = crate::store::tests::temp_dir("screenshot-kept");
+        let mut held = None;
+        let saved = save_with(&dir, "shot", |file| {
+            file.write_all(b"whole")?;
+            held = Some(hold(&dir.join("shot.png.part")));
+            Ok(())
+        });
+        assert!(saved.is_err());
+        assert!(!dir.join("shot.png").exists());
+        assert_eq!(std::fs::read(dir.join("shot.png.part")).unwrap(), b"whole");
+        drop(held);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

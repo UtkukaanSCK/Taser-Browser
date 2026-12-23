@@ -11907,22 +11907,27 @@ fn small_gaps_step(app: &mut App, n: u32) {
         }
         703 => {
             page_eval(app, "mark-the-page-under-the-reader", "window.__kept = 'yes'", |_| {});
-            if let Some(v) = reader_view(app) {
+            let view = reader_view(app);
+            remember("small-gaps-reader", i64::from(view.is_some()));
+            if let Some(v) = view {
                 cdp(v, "Page.crash", "{}");
             }
         }
         704 => {
+            // Without a view to fail, the page is there for another reason.
+            let was_up = recall("small-gaps-reader") == 1;
             check(
                 "a-failed-reader-view-gives-way-to-its-page",
-                page_is_back(app)
+                was_up
+                    && page_is_back(app)
                     && active_url(app) == READER_ARTICLE_URL
                     && !crashed(app, active)
                     && app.win().tabs.len() == 1
                     && !app.quit,
                 tab_summary(app),
             );
-            page_eval(app, "the-page-under-a-failed-reader-view-was-not-reloaded", "window.__kept || ''", |r| {
-                check("the-page-under-a-failed-reader-view-was-not-reloaded", r == "yes", &r);
+            page_eval(app, "the-page-under-a-failed-reader-view-was-not-reloaded", "window.__kept || ''", move |r| {
+                check("the-page-under-a-failed-reader-view-was-not-reloaded", was_up && r == "yes", &r);
             });
             press(app, vk::U, CTRL_SHIFT);
         }
@@ -11987,6 +11992,8 @@ fn small_gaps_step(app: &mut App, n: u32) {
             page_eval(app, "the-site-panel-sets-a-dotted-pages-permission", "Notification.permission", |r| {
                 check("the-site-panel-sets-a-dotted-pages-permission", r == "denied", &r);
             });
+            // An earlier suite's answer must not pass for this one.
+            app.win_mut().site.cleared = None;
             overlay_js(app, GAPS_CLEAR_JS);
         }
         715 => {
