@@ -37,7 +37,7 @@
 //! which carries `SettingsCmd` and nothing else. "Clear browsing data" is
 //! `overlay::clear_data`, shared with the history list.
 
-use crate::app::App;
+use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH};
 use crate::autostart;
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
@@ -411,6 +411,15 @@ pub struct Settings {
     /// The zoom of a page that has none of its own (`page_tools`).
     #[serde(deserialize_with = "lenient_default")]
     pub default_zoom: DefaultZoom,
+    /// The tabs in a column down the left of the window (`app::side_width`).
+    #[serde(deserialize_with = "lenient_off")]
+    pub vertical_tabs: bool,
+    /// That column's width as it was last chosen, in logical px.
+    #[serde(deserialize_with = "lenient_side_width")]
+    pub side_width: u16,
+    /// The column folded to its icons.
+    #[serde(deserialize_with = "lenient_off")]
+    pub side_collapsed: bool,
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -430,6 +439,13 @@ fn lenient_on<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> 
 /// Anything but a boolean reads as off (for a switch that defaults off).
 pub(crate) fn lenient_off<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_bool().unwrap_or(false))
+}
+
+/// Anything but a whole number reads as the default width; one too big for
+/// the field reads as the biggest (`sanitize` clamps the range).
+fn lenient_side_width<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let width = serde_json::Value::deserialize(d)?.as_u64();
+    Ok(width.map_or(SIDE_WIDTH, |w| u16::try_from(w).unwrap_or(u16::MAX)))
 }
 
 impl Default for Settings {
@@ -457,6 +473,9 @@ impl Default for Settings {
             default_zoom: DefaultZoom::default(),
             confirm_close: true,
             ask_download: false,
+            vertical_tabs: false,
+            side_width: SIDE_WIDTH,
+            side_collapsed: false,
         }
     }
 }
@@ -589,6 +608,7 @@ impl Stored for Settings {
         if !valid_home(&self.home) {
             self.home.clear();
         }
+        self.side_width = self.side_width.clamp(SIDE_MIN, SIDE_MAX);
     }
 }
 
@@ -1486,6 +1506,28 @@ mod tests {
         assert_eq!(SettingsCmd::parse_message("st-recenttabs:1"), Some(SettingsCmd::CtrlTabRecent(true)));
         for bad in ["st-sleep", "st-sleep:", "st-sleep:30", "st-recenttabs:2", "st-recenttabs"] {
             assert_eq!(SettingsCmd::parse_message(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_tab_column_settings_read_back_clamped_or_at_their_defaults() {
+        let column = |json: &str| {
+            let s = read(json);
+            (s.vertical_tabs, s.side_width, s.side_collapsed)
+        };
+        assert_eq!(column("{}"), (false, 220, false));
+        assert_eq!(column(r#"{"vertical_tabs":true,"side_width":300,"side_collapsed":true}"#), (true, 300, true));
+        for (saved, used) in [("0", 160), ("159", 160), ("160", 160), ("400", 400), ("401", 400)] {
+            assert_eq!(column(&format!(r#"{{"side_width":{saved}}}"#)).1, used, "{saved}");
+        }
+        // Past the field's own range: still a number, so the widest.
+        assert_eq!(column(r#"{"side_width":70000}"#).1, 400);
+        for bad in ["-1", "220.5", r#""300""#, "true", "null", "[300]", "{}"] {
+            assert_eq!(column(&format!(r#"{{"side_width":{bad}}}"#)).1, 220, "{bad}");
+        }
+        for bad in [r#"{"vertical_tabs":1,"side_collapsed":"1"}"#, r#"{"vertical_tabs":"true","side_collapsed":null}"#]
+        {
+            assert_eq!(column(bad), (false, 220, false), "{bad}");
         }
     }
 
