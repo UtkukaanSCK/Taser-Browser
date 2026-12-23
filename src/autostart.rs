@@ -367,6 +367,10 @@ mod tests {
 
     const EXE: &str = r"C:\Program Files\Taser\taser.exe";
 
+    /// The tests with keys of their own take turns: each removes the parent
+    /// key when it is empty, which another could be writing under just then.
+    static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_command_quotes_the_path_and_reads_back() {
         let command = command_for(EXE).unwrap();
@@ -397,6 +401,7 @@ mod tests {
     /// Real registry calls, in keys of this test's own that are removed.
     #[test]
     fn the_switch_round_trips_and_uninstall_takes_it_away() {
+        let _turn = REGISTRY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let keys = Keys::under(&format!(r"Software\TaserTest\unit-{}", std::process::id()));
         delete_test_keys(&keys).unwrap();
         let exe = this_exe().unwrap();
@@ -428,6 +433,7 @@ mod tests {
 
     #[test]
     fn off_and_uninstall_leave_a_value_that_is_not_this_copy() {
+        let _turn = REGISTRY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let keys = Keys::under(&format!(r"Software\TaserTest\unit-other-{}", std::process::id()));
         delete_test_keys(&keys).unwrap();
         let exe = this_exe().unwrap();
@@ -457,6 +463,7 @@ mod tests {
 
     #[test]
     fn a_note_that_is_not_understood_does_not_turn_the_entry_off() {
+        let _turn = REGISTRY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let keys = Keys::under(&format!(r"Software\TaserTest\unit-note-{}", std::process::id()));
         delete_test_keys(&keys).unwrap();
         let exe = this_exe().unwrap();
