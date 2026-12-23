@@ -58,7 +58,8 @@ the number, and its expanded state the rest.
   window stays, with a new tab.
 - A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
   + do not. A tab dragged to just after an open group's chip, or between two of
-  its tabs, is in the group; dragged away, it leaves.
+  its tabs, is in the group; dragged away, it leaves. A group's last tab leaves
+  it when dragged past the group's end, also at the end of the strip or column.
   Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
   joining or leaving it. Pinning a tab, or moving it to another window, takes it
   out of its group.

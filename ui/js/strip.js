@@ -33,8 +33,9 @@
   const COLUMN = { offset: "offsetTop", size: "offsetHeight", extent: "scrollHeight", view: "clientHeight", scroll: "scrollTop", pointer: "clientY", start: "top", end: "bottom", length: "height", feet: 0 };
   const axis = () => (ui.side ? COLUMN : ROW);
 
-  /** Drag in progress: { el, id, from, was, at, pointer, moved }; `was` is
-      the tab's group as the drag began, `at` where the pointer was then. */
+  /** Drag in progress: { el, id, from, was, at, pointer, moved, past };
+      `was` is the tab's group as the drag began, `at` where the pointer was
+      then, `past` whether it is now beyond the dragged tab's own end. */
   let drag = null;
   const DRAG_START = 5;
 
@@ -355,7 +356,7 @@
     // A drag whose release never arrived is stale: this press replaces it.
     if (drag) stopDrag(false);
     const was = el.dataset.group || null;
-    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at: e[axis().pointer], pointer: e.pointerId, moved: false };
+    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at: e[axis().pointer], pointer: e.pointerId, moved: false, past: false };
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
@@ -368,14 +369,16 @@
       tabsEl.setPointerCapture(e.pointerId);
     }
     const focused = document.activeElement;
-    if (follow(at)) {
-      // A moved element loses keyboard focus; give it back.
-      if (focused && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
-      // The colour of the group it would land in.
-      const chip = chips.get(Number(dropGroup()));
-      if (chip) drag.el.dataset.color = chip.el.dataset.color;
-      else delete drag.el.dataset.color;
+    // A moved element loses keyboard focus; give it back.
+    if (follow(at) && focused && focused !== document.activeElement && focused.isConnected) {
+      focused.focus({ preventScroll: true });
     }
+    drag.past = at > drag.el.getBoundingClientRect()[a.end];
+    // The colour of the group it would land in. Leaving a group can take no
+    // swap, so it is looked at on every move.
+    const chip = chips.get(Number(dropGroup()));
+    if (chip) drag.el.dataset.color = chip.el.dataset.color;
+    else delete drag.el.dataset.color;
     // Near an edge, scroll toward it.
     const r = tabsEl.getBoundingClientRect();
     if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
@@ -406,16 +409,21 @@
     return moved;
   }
   // The group the dragged tab is meant to be in where it stands: right after
-  // an open group's chip, between two of a group's tabs, or still beside its
-  // own group. Rust checks it against its order (Tabs::dropped_into).
+  // an open group's chip or between two of a group's tabs. At its own group's
+  // end it stays in until the pointer is past the tab itself, so a group at
+  // the list's end can be left too. Rust checks it against its order
+  // (Tabs::dropped_into).
   function dropGroup() {
     const before = shownBefore(drag.el);
     if (!before) return null;
-    if (!isTab(before)) return before.getAttribute("aria-expanded") === "true" ? before.dataset.group : null;
+    const chip = !isTab(before);
+    if (chip && before.getAttribute("aria-expanded") !== "true") return null;
     const group = before.dataset.group;
+    if (!group) return null;
     const after = shownAfter(drag.el);
-    const within = after && isTab(after) && after.dataset.group === group;
-    return group && (group === drag.was || within) ? group : null;
+    if (after && isTab(after) && after.dataset.group === group) return group;
+    if (group === drag.was) return drag.past ? null : group;
+    return chip ? group : null;
   }
   // Ends the drag. `drop`: the user let go, so the new place goes to Rust;
   // otherwise it is cancelled. Either way the DOM keeps the dragged order
