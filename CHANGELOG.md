@@ -7,6 +7,9 @@ version's section into its GitHub release.
 
 ### Added
 
+- Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
+  or expand it from its chip in the tab strip, and rename, recolour, ungroup or
+  close it from the chip's menu. Groups come back with your session.
 - A reader view. Ctrl+Shift+U or "Reader view" in the menu shows the article
   of the page as plain text (headings, paragraphs, lists, quotes, code and
   links) in the zoom and light or dark colours you use; the same key, Esc,

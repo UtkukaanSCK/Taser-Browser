@@ -1560,7 +1560,9 @@ impl App {
                     self.focus_address();
                 }
             }
-            UiCommand::NewTab => self.new_blank_tab(),
+            UiCommand::NewTab => {
+                self.new_blank_tab();
+            }
             UiCommand::CloseTab(id) => self.close_tab(id, true),
             UiCommand::Activate(id) => self.activate(id),
             UiCommand::Navigate(text) => self.navigate(&text),
@@ -1599,6 +1601,7 @@ impl App {
                 }
             }
             UiCommand::Strip(cmd) => strip::on_command(self, cmd),
+            UiCommand::Group(cmd) => crate::tab_groups::on_command(self, cmd),
             UiCommand::Page(cmd) => page_tools::on_command(self, cmd),
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
             UiCommand::Bookmark(cmd) => crate::bookmarks::on_command(self, cmd),
@@ -1615,7 +1618,9 @@ impl App {
 
     pub(crate) fn on_shortcut(&mut self, sc: Shortcut) {
         match sc {
-            Shortcut::NewTab => self.new_blank_tab(),
+            Shortcut::NewTab => {
+                self.new_blank_tab();
+            }
             Shortcut::NewWindow => self.new_window(),
             Shortcut::PrivateWindow => self.new_private_window(),
             // The quit path saves every window (`session::save_at_exit`).
@@ -1887,14 +1892,15 @@ impl App {
     }
 
     /// Ctrl+T, the strip's "+": a blank tab with the address bar focused, so
-    /// fullscreen gives way first (as Chrome shows its toolbar).
-    fn new_blank_tab(&mut self) {
+    /// fullscreen gives way first (as Chrome shows its toolbar). The new tab,
+    /// or None when it could not be made.
+    pub fn new_blank_tab(&mut self) -> Option<TabId> {
         if self.win().fullscreen.on() {
             page_tools::leave_fullscreen(self);
         }
-        if self.open_tab(url::BLANK, Placement::End, true).is_ok() {
-            self.focus_address();
-        }
+        let id = self.open_tab(url::BLANK, Placement::End, true).ok()?;
+        self.focus_address();
+        Some(id)
     }
 
     /// Ctrl+N, the menu's "New window": a window with one new tab, made after

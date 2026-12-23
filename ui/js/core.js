@@ -10,12 +10,15 @@
 const ui = {
   $: (id) => document.getElementById(id),
   send: (msg) => window.ipc.postMessage(msg),
-  /** The last state pushed by Rust: { active, tabs: [...] }. */
+  /** The last state pushed by Rust: { active, tabs: [...], groups: [...] }
+      (`groups` only while there are some). */
   state: { active: null, tabs: [] },
   /** Draws ui.state.tabs; set by strip.js. */
   renderTabs: () => {},
   /** Puts the keyboard on tab `id`; set by strip.js. */
   focusTab: () => {},
+  /** Puts the keyboard on tab group `id`'s chip; set by strip.js. */
+  focusGroup: () => {},
 };
 
 (() => {
@@ -167,6 +170,10 @@ const ui = {
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
       ui.focusTab(id);
+    },
+    /** A tab group's menu closed with Esc: the keyboard goes back to its chip. */
+    focusGroup(id) {
+      ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
      *  keyboard goes back to that button. `which` is one of three names Rust

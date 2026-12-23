@@ -16,6 +16,7 @@ use crate::page_tools::{PageCmd, PageKey};
 use crate::policy::LaunchCmd;
 use crate::site_info::SiteCmd;
 use crate::strip::{StripCmd, TabKey};
+use crate::tab_groups::GroupCmd;
 use crate::tabs::TabId;
 
 /// Longest address bar input accepted over IPC.
@@ -43,6 +44,7 @@ pub enum UiCommand {
     FocusContent,
     /// Reorder and mute (see `strip`).
     Strip(StripCmd),
+    Group(GroupCmd),
     /// Zoom reset (see `page_tools`).
     Page(PageCmd),
     /// Suggestions and the history list (see `overlay`).
@@ -106,6 +108,7 @@ impl UiCommand {
             }
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
+            (n, a) if GroupCmd::NAMES.contains(&n) => Self::Group(GroupCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
             ("launch-open" | "launch-cancel" | "launch-press", None) => Self::Launch(LaunchCmd::parse(name)?),
@@ -323,7 +326,7 @@ mod tests {
         assert_eq!(UiCommand::parse("resize:nw"), Some(UiCommand::ResizeTop(TopEdge::Left)));
         assert_eq!(UiCommand::parse("quit"), Some(UiCommand::CloseWindow));
         assert_eq!(UiCommand::parse("home"), Some(UiCommand::Home));
-        assert_eq!(UiCommand::parse("move:4:2"), Some(UiCommand::Strip(StripCmd::Move { id: 4, to: 2 })));
+        assert_eq!(UiCommand::parse("move:4:2"), Some(UiCommand::Strip(StripCmd::Move { id: 4, to: 2, group: None })));
         assert_eq!(UiCommand::parse("mute:4"), Some(UiCommand::Strip(StripCmd::ToggleMute(4))));
         assert_eq!(UiCommand::parse("pin:4"), Some(UiCommand::Strip(StripCmd::TogglePin(4))));
         assert_eq!(UiCommand::parse("tab-menu:4:120"), Some(UiCommand::Strip(StripCmd::Menu { id: 4, x: 120 })));

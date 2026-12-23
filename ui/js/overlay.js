@@ -354,6 +354,10 @@
       title = xbT("close-ask.update.title");
       body = xbT.plural("close-ask.quit.body", tabs);
       yes = xbT("common.update");
+    } else if (data && data.kind === "group") {
+      title = xbT("close-ask.group.title");
+      body = xbT.plural("close-ask.group.body", tabs);
+      yes = xbT("common.close");
     } else {
       title = xbT("close-ask.window.title");
       body = xbT.plural("close-ask.window.body", tabs);
@@ -474,7 +478,7 @@
   // Tab inside a panel wraps instead of leaving it: leaving by Tab would
   // blur the window, which closes the page. Only the step that would leave is
   // taken over; everywhere else Tab goes where the browser sends it.
-  const TRAPPED = ["history", "bm-edit", "bm-list", "extensions", "site", "downloads", "close-ask"].map($);
+  const TRAPPED = ["history", "bm-edit", "bm-list", "extensions", "site", "downloads", "close-ask", "group-menu"].map($);
   const TAB_STOPS = "a[href], button, input, select, textarea, [tabindex]";
   const stops = (panel) =>
     [...panel.querySelectorAll(TAB_STOPS)].filter((e) => {
