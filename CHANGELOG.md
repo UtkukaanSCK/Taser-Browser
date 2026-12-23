@@ -86,6 +86,10 @@ version's section into its GitHub release.
   Real sign-in sites have not been tried yet (see the v0.6 manual checklist).
 - Leaving a page's full screen (Esc, a tab switch) no longer counts as a click
   on the page, which could use it to get past the pop-up blocker.
+- On an address with a trailing dot (`https://example.com./`), the site
+  information panel names that address and "Delete this site's data" deletes
+  what it stored. It used to delete the data of the address without the dot,
+  which the browser keeps apart, and leave the page's own.
 
 ## [0.5.0] - 2026-12-15
 

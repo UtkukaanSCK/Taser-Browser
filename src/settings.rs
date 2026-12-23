@@ -879,18 +879,37 @@ fn apply_folder(app: &mut App) {
     }
 }
 
-/// The folder downloads go to: the chosen one if it is there, else Windows'.
-fn download_dir(s: &mut State) -> Option<String> {
+/// The folders downloads may go to: the chosen one, if any is, and Windows'.
+pub struct DownloadDirs {
+    chosen: Option<String>,
+    system: Option<String>,
+}
+
+impl DownloadDirs {
+    /// The chosen folder if it is there, else Windows'. This looks at the disk,
+    /// which a sleeping drive or a disconnected mapped one can hold up: off the
+    /// UI thread where the caller can.
+    pub fn pick(self) -> Option<String> {
+        self.chosen.filter(|d| Path::new(d).is_dir()).or(self.system)
+    }
+}
+
+fn download_dirs(s: &mut State) -> DownloadDirs {
     if s.system_dir.is_none() {
         s.system_dir = os_downloads();
     }
-    let chosen = Some(s.value.download_dir.as_str()).filter(|d| valid_dir(d) && Path::new(d).is_dir());
-    chosen.or(s.system_dir.as_deref()).map(str::to_owned)
+    let chosen = Some(s.value.download_dir.as_str()).filter(|d| valid_dir(d));
+    DownloadDirs { chosen: chosen.map(str::to_owned), system: s.system_dir.clone() }
 }
 
-/// The folder downloads go to now: a screenshot is saved there too.
-pub fn download_dir_in_effect(app: &mut App) -> Option<String> {
-    download_dir(&mut app.settings)
+/// The folder downloads go to: see `DownloadDirs::pick`.
+fn download_dir(s: &mut State) -> Option<String> {
+    download_dirs(s).pick()
+}
+
+/// The folders downloads may go to now: a screenshot is saved there too.
+pub fn download_dir_in_effect(app: &mut App) -> DownloadDirs {
+    download_dirs(&mut app.settings)
 }
 
 /// A webview was made in a profile of its own (`XbPrivate`, or a
@@ -1586,6 +1605,22 @@ mod tests {
         let mut s = Settings { download_dir: "//server/share".into(), ..Settings::default() };
         s.sanitize();
         assert_eq!(s.download_dir, "", "UNC stays refused");
+    }
+
+    #[test]
+    fn downloads_fall_back_when_the_chosen_folder_is_not_there() {
+        let dir = crate::store::tests::temp_dir("download-dirs");
+        let there = dir.to_string_lossy().into_owned();
+        let gone = dir.join("gone").to_string_lossy().into_owned();
+        let system = Some("Windows' own".to_string());
+        let pick = |chosen: Option<&str>, system: &Option<String>| {
+            DownloadDirs { chosen: chosen.map(str::to_owned), system: system.clone() }.pick()
+        };
+        assert_eq!(pick(Some(&there), &system), Some(there.clone()));
+        assert_eq!(pick(Some(&gone), &system), system);
+        assert_eq!(pick(None, &system), system);
+        assert_eq!(pick(Some(&gone), &None), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

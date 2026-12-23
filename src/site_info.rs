@@ -6,8 +6,11 @@
 //!
 //! A permission chosen in a page's own prompt is kept in the profile, and
 //! until now nothing in Taser could take one back; this is where it is
-//! taken back. The panel is about one origin (`https://host[:port]`), the
-//! one WebView2 keeps permissions under; only http(s) pages have one.
+//! taken back. The panel is about the page's origin (`https://host[:port]`);
+//! only http(s) pages have one. A host written with a trailing dot is an
+//! origin of its own for cookies and storage, which the panel names and
+//! deletes, but WebView2 keeps its permissions with those of the host without
+//! the dot (`page_origin_of`, `origin_of`).
 //!
 //! The overlay page only draws what Rust sends (`xbSite.show`) and sends the
 //! user's choices back (`si-*`), each acted on only while the panel is up.
@@ -133,8 +136,12 @@ impl SiteCmd {
 /// The panel's state, kept between its opening and its next one.
 #[derive(Default)]
 pub struct SiteInfo {
-    /// The site (`https://host[:port]`) the panel is open, or opening, for.
+    /// The origin whose permissions the panel lists and sets (`origin_of`),
+    /// open or opening.
     origin: String,
+    /// The page's own origin (`page_origin_of`): the one it names and whose
+    /// data it deletes.
+    page: String,
     /// Left edge of the mark it hangs under.
     anchor: f64,
     /// Bumped on every opening; an answer for an earlier one is dropped.
@@ -157,9 +164,20 @@ impl SiteInfo {
 }
 
 /// The origin WebView2 keeps an http(s) page's permissions under:
-/// `scheme://host`, with the port only when it is not the scheme's default.
-/// `None` for any other address.
+/// `scheme://host`, with the port only when it is not the scheme's default,
+/// and without the host's trailing dot. `None` for any other address.
 pub fn origin_of(url: &str) -> Option<String> {
+    origin_with(url, |host| host.trim_end_matches('.'))
+}
+
+/// The origin of an http(s) page as the browser keeps its cookies and storage:
+/// `origin_of`, but with the host's trailing dot when the address has one.
+pub fn page_origin_of(url: &str) -> Option<String> {
+    origin_with(url, |host| host)
+}
+
+/// The origin of `url` with its host passed through `keep`.
+fn origin_with(url: &str, keep: fn(&str) -> &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
     let default_port = match scheme.as_str() {
@@ -176,10 +194,10 @@ pub fn origin_of(url: &str) -> Option<String> {
             None => (host_port, None),
         },
     };
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    if host.is_empty() {
+    if host.trim_end_matches('.').is_empty() {
         return None;
     }
+    let host = keep(host).to_ascii_lowercase();
     match port.filter(|p| !p.is_empty() && *p != default_port) {
         Some(p) if p.bytes().all(|b| b.is_ascii_digit()) => Some(format!("{scheme}://{host}:{p}")),
         Some(_) => None,
@@ -250,10 +268,21 @@ fn panel_rect(size: tao::dpi::LogicalSize<f64>, left: f64, rows: usize) -> wry::
     overlay::rect(x, y, w, h)
 }
 
-/// The active tab's site, if it has one.
+/// The host of an origin, as the origin spells it (`url::host_of` drops a
+/// trailing dot).
+fn host_shown(origin: &str) -> &str {
+    let rest = origin.split_once("://").map_or(origin, |(_, rest)| rest);
+    match rest.rsplit_once(':') {
+        // Not a colon inside an IPv6 literal.
+        Some((host, port)) if !port.ends_with(']') => host,
+        _ => rest,
+    }
+}
+
+/// The active tab's page origin, if it has one.
 fn active_origin(app: &App) -> Option<String> {
     let id = app.win().tabs.active()?;
-    origin_of(&app.win().tabs.get(id)?.url)
+    page_origin_of(&app.win().tabs.get(id)?.url)
 }
 
 /// What the indicator shows for the active tab, as one sentence.
@@ -278,10 +307,12 @@ fn open(app: &mut App, left: f64) {
         app.focus_after_switch();
         return;
     }
-    let Some(origin) = active_origin(app) else { return };
+    let Some(page) = active_origin(app) else { return };
+    let Some(origin) = origin_of(&page) else { return };
     let s = &mut app.win_mut().site;
     s.serial = s.serial.wrapping_add(1);
     s.origin = origin;
+    s.page = page;
     s.anchor = left;
     s.opening = true;
     s.perms.clear();
@@ -300,10 +331,9 @@ fn open(app: &mut App, left: f64) {
 
 /// Draws the panel; `keep`: an update of the panel already up.
 fn render(app: &mut App, keep: bool) {
-    let host = crate::url::host_of(&app.win().site.origin).unwrap_or_default();
     let view = View {
-        host: &host,
-        origin: &app.win().site.origin,
+        host: host_shown(&app.win().site.page),
+        origin: &app.win().site.page,
         conn: connection(app),
         rows: rows(&app.win().site.perms),
         status: app.win().site.status,
@@ -334,7 +364,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
                 return;
             }
             // Opened for a page that is no longer the one shown: not now.
-            if s.opening && active_origin(app).as_deref() != Some(s.origin.as_str()) {
+            if s.opening && active_origin(app).as_deref() != Some(s.page.as_str()) {
                 app.win_mut().site.opening = false;
                 return;
             }
@@ -389,7 +419,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
             if app.win().overlay.mode != Mode::SiteInfo {
                 return;
             }
-            let (serial, origin) = (app.win().site.serial, app.win().site.origin.clone());
+            let (serial, page) = (app.win().site.serial, app.win().site.page.clone());
             app.win_mut().site.status = i18n::t(SAID_CLEARING);
             render(app, true);
             let proxy = app.proxy().clone();
@@ -398,7 +428,7 @@ pub fn on_command(app: &mut App, cmd: SiteCmd) {
                 let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Site(SiteCmd::Cleared { serial, ok })));
             };
             match app.window_view() {
-                Some(v) => native::clear_site_data(v, &origin, done),
+                Some(v) => native::clear_site_data(v, &page, done),
                 None => done(false),
             }
         }
@@ -441,6 +471,31 @@ mod tests {
             "https://example.com:12a/",
         ] {
             assert_eq!(origin_of(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_trailing_dot_is_the_pages_but_not_its_permissions() {
+        for (url, page, permissions) in [
+            ("https://Example.com./a", "https://example.com.", "https://example.com"),
+            ("http://u@example.com.:8080/", "http://example.com.:8080", "http://example.com:8080"),
+            ("https://example.com.:443", "https://example.com.", "https://example.com"),
+            ("https://example.com/", "https://example.com", "https://example.com"),
+        ] {
+            assert_eq!(page_origin_of(url).as_deref(), Some(page), "{url}");
+            assert_eq!(origin_of(url).as_deref(), Some(permissions), "{url}");
+            // What is opened from a page's origin gives the same permissions.
+            assert_eq!(origin_of(page).as_deref(), Some(permissions), "{url}");
+        }
+        assert_eq!(page_origin_of("https://./"), None);
+        for (origin, host) in [
+            ("https://example.com.", "example.com."),
+            ("http://example.com.:8080", "example.com."),
+            ("http://127.0.0.1:8080", "127.0.0.1"),
+            ("https://[::1]", "[::1]"),
+            ("https://[::1]:8443", "[::1]"),
+        ] {
+            assert_eq!(host_shown(origin), host, "{origin}");
         }
     }
 

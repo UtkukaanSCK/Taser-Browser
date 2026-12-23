@@ -317,7 +317,11 @@ itself, open a window or start a download, and a web page cannot load it.
 
 A click on the indicator (or Enter on it) opens the site information panel
 under it, for the page's site (`scheme://host[:port]`; http and https pages
-only). It names the site and its connection and lists its permissions: Location, Camera, Microphone, Notifications, Clipboard and Autoplay always, any
+only). A host written with a trailing dot (`https://example.com.`) is a
+site of its own for cookies and storage, so the panel names it with the dot
+and deletes its data, not that of the address without it; the two share their
+permissions (WebView2 keeps them together).
+It names the site and its connection and lists its permissions: Location, Camera, Microphone, Notifications, Clipboard and Autoplay always, any
 other kind only once the site has one set. Each has "Ask" (for autoplay "Default"), "Allow" or "Block". A choice is kept in the profile at
 once; some take effect when the page is loaded again. "Delete this site's data" asks first, then deletes that one site's cookies and storage (local and
 session storage, IndexedDB, cache storage, service workers), leaving every
