@@ -18,6 +18,26 @@ use std::collections::VecDeque;
 /// How many closed tabs Ctrl+Shift+T can bring back.
 pub const MAX_CLOSED: usize = 25;
 
+/// Where the UI asked for a tab's or a group's menu, in its CSS pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MenuAt {
+    pub x: u16,
+    /// Sent only by the tab column, and ignored without one: the row's menus
+    /// open just under it.
+    pub y: Option<u16>,
+}
+
+impl MenuAt {
+    /// `<x>` or `<x>:<y>`, and nothing after.
+    pub fn parse(arg: &str) -> Option<Self> {
+        let (x, y) = match arg.split_once(':') {
+            Some((x, y)) => (x, Some(y.parse().ok()?)),
+            None => (arg, None),
+        };
+        Some(Self { x: x.parse().ok()?, y })
+    }
+}
+
 /// UI commands of the strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StripCmd {
@@ -28,9 +48,9 @@ pub enum StripCmd {
     ToggleMute(TabId),
     /// `pin:<id>`: pins tab `id`, or unpins it (its context menu).
     TogglePin(TabId),
-    /// `tab-menu:<id>:<x>`: right click, Shift+F10 or the Menu key on tab
-    /// `id`; the menu opens at strip position `x` (CSS px).
-    Menu { id: TabId, x: u16 },
+    /// `tab-menu:<id>:<x>[:<y>]`: right click, Shift+F10 or the Menu key on
+    /// tab `id`; the menu opens at `at`.
+    Menu { id: TabId, at: MenuAt },
     /// `tab-close:<id>`: "Sekmeyi kapat" in the tab's context menu.
     Close(TabId),
     /// `tab-window:<id>`: "Move to new window" in the tab's context menu.
@@ -55,8 +75,8 @@ impl StripCmd {
             "mute" => Some(Self::ToggleMute(arg.parse().ok()?)),
             "pin" => Some(Self::TogglePin(arg.parse().ok()?)),
             "tab-menu" => {
-                let (id, x) = arg.split_once(':')?;
-                Some(Self::Menu { id: id.parse().ok()?, x: x.parse().ok()? })
+                let (id, at) = arg.split_once(':')?;
+                Some(Self::Menu { id: id.parse().ok()?, at: MenuAt::parse(at)? })
             }
             "tab-close" => Some(Self::Close(arg.parse().ok()?)),
             "tab-window" => Some(Self::MoveToWindow(arg.parse().ok()?)),
@@ -217,16 +237,34 @@ const MENU_W: f64 = 232.0;
 const MENU_ROW_H: f64 = 32.0;
 const MENU_PAD: f64 = 10.0;
 const MENU_EDGE: f64 = 8.0;
-/// The tab row's height: the menu opens just under it, over the toolbar.
+/// The tab row's height: its menus open just under it, over the toolbar.
 const TAB_ROW_H: f64 = 36.0;
 
-/// The tab context menu at strip position `x`, kept inside the window.
-pub(crate) fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> wry::Rect {
+/// A menu of `rows` rows at `x`, kept inside the window. With `y` (the tab
+/// column) it opens there, moved up as far as it takes to fit; without, it
+/// opens under the tab row.
+fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, y: Option<f64>, rows: usize) -> wry::Rect {
     let w = MENU_W.min((size.width - 2.0 * MENU_EDGE).max(1.0));
     let x = x.min(size.width - w - MENU_EDGE).max(0.0);
-    let y = TAB_ROW_H.min(UI_HEIGHT);
-    let h = (rows as f64 * MENU_ROW_H + MENU_PAD).min((size.height - y - MENU_EDGE).max(1.0));
+    let full = rows as f64 * MENU_ROW_H + MENU_PAD;
+    let (y, h) = match y {
+        Some(y) => {
+            let h = full.min((size.height - 2.0 * MENU_EDGE).max(1.0));
+            (y.min(size.height - h - MENU_EDGE).max(0.0), h)
+        }
+        None => {
+            let y = TAB_ROW_H.min(UI_HEIGHT);
+            (y, full.min((size.height - y - MENU_EDGE).max(1.0)))
+        }
+    };
     overlay::rect(x, y, w, h)
+}
+
+/// The current window's rectangle for a tab's or a group's menu of `rows`
+/// rows asked for at `at`. Without a tab column the UI's `y` is not used.
+pub(crate) fn menu_bounds(app: &App, at: MenuAt, rows: usize) -> wry::Rect {
+    let y = at.y.filter(|_| app.side() > 0.0).map(f64::from);
+    menu_rect(overlay::win_size(app), f64::from(at.x), y, rows)
 }
 
 /// What the tab context menu draws (`xbm.tab`): whether the tab is pinned or
@@ -250,7 +288,7 @@ struct MenuView {
 /// window's only tab), and close (not for a pinned tab, which is unpinned
 /// first). Asked again while up, it is drawn
 /// again, so a right click and the key that follows it cannot toggle it shut.
-fn open_menu(app: &mut App, id: TabId, x: u16) {
+fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
     let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
     let mutable = app.page_view(id).is_some();
     // (A private tab is not moved out: the new window would be a normal one, and
@@ -263,7 +301,7 @@ fn open_menu(app: &mut App, id: TabId, x: u16) {
     }
     let groups = MenuGroups::of(&app.win().tabs, id);
     let rows = 1 + usize::from(mutable) + usize::from(movable) + usize::from(!pinned) + groups.rows();
-    let bounds = menu_rect(overlay::win_size(app), f64::from(x), rows);
+    let bounds = menu_bounds(app, at, rows);
     let view = MenuView { id, pinned, muted, mutable, movable, groups };
     let json = serde_json::to_string(&view).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_tab = Some(id);
@@ -322,7 +360,7 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             }
             leave_menu(app);
         }
-        StripCmd::Menu { id, x } => open_menu(app, id, x),
+        StripCmd::Menu { id, at } => open_menu(app, id, at),
         StripCmd::Close(id) => {
             if app.win().overlay.mode != Mode::TabMenu {
                 return;
@@ -423,8 +461,10 @@ mod tests {
         assert_eq!(StripCmd::parse("move", "3:1:9"), Some(StripCmd::Move { id: 3, to: 1, group: Some(GroupId(9)) }));
         assert_eq!(StripCmd::parse("mute", "12"), Some(StripCmd::ToggleMute(12)));
         assert_eq!(StripCmd::parse("pin", "12"), Some(StripCmd::TogglePin(12)));
-        assert_eq!(StripCmd::parse("tab-menu", "12:0"), Some(StripCmd::Menu { id: 12, x: 0 }));
-        assert_eq!(StripCmd::parse("tab-menu", "12:65535"), Some(StripCmd::Menu { id: 12, x: 65535 }));
+        let menu = |x, y| Some(StripCmd::Menu { id: 12, at: MenuAt { x, y } });
+        assert_eq!(StripCmd::parse("tab-menu", "12:0"), menu(0, None));
+        assert_eq!(StripCmd::parse("tab-menu", "12:65535"), menu(65535, None));
+        assert_eq!(StripCmd::parse("tab-menu", "12:7:65535"), menu(7, Some(65535)));
         assert_eq!(StripCmd::parse("tab-close", "12"), Some(StripCmd::Close(12)));
         assert_eq!(StripCmd::parse("tab-window", "12"), Some(StripCmd::MoveToWindow(12)));
         for (name, arg) in [
@@ -455,7 +495,12 @@ mod tests {
             ("tab-menu", ":1"),
             ("tab-menu", "1:-5"),
             ("tab-menu", "1:65536"),
-            ("tab-menu", "1:2:3"),
+            ("tab-menu", "1:2:3:4"),
+            ("tab-menu", "1:2:"),
+            ("tab-menu", "1::3"),
+            ("tab-menu", "1:2:-3"),
+            ("tab-menu", "1:2:65536"),
+            ("tab-menu", "1:2:y"),
             ("tab-menu", "1:2.5"),
             ("tab-window", ""),
             ("tab-window", "-1"),
@@ -550,19 +595,20 @@ mod tests {
             (p.x, p.y, s.width, s.height)
         };
         let size = |w, h| tao::dpi::LogicalSize::new(w, h);
-        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 2)), (100.0, 36.0, 232.0, 74.0));
-        assert_eq!(parts(menu_rect(size(1200.0, 800.0), 100.0, 1)), (100.0, 36.0, 232.0, 42.0));
-        assert_eq!(
-            parts(menu_rect(size(1200.0, 800.0), 1190.0, 2)),
-            (960.0, 36.0, 232.0, 74.0),
-            "pulled in from the right edge"
-        );
-        assert_eq!(
-            parts(menu_rect(size(200.0, 800.0), 50.0, 2)),
-            (8.0, 36.0, 184.0, 74.0),
-            "narrow window: 8px each side"
-        );
-        assert_eq!(parts(menu_rect(size(1200.0, 90.0), 0.0, 2)), (0.0, 36.0, 232.0, 46.0), "short window");
+        let row = |w, h, x, rows| parts(menu_rect(size(w, h), x, None, rows));
+        assert_eq!(row(1200.0, 800.0, 100.0, 2), (100.0, 36.0, 232.0, 74.0));
+        assert_eq!(row(1200.0, 800.0, 100.0, 1), (100.0, 36.0, 232.0, 42.0));
+        assert_eq!(row(1200.0, 800.0, 1190.0, 2), (960.0, 36.0, 232.0, 74.0), "pulled in from the right edge");
+        assert_eq!(row(200.0, 800.0, 50.0, 2), (8.0, 36.0, 184.0, 74.0), "narrow window: 8px each side");
+        assert_eq!(row(1200.0, 90.0, 0.0, 2), (0.0, 36.0, 232.0, 46.0), "short window");
+
+        // The column's menus open where they were asked for.
+        let at = |h, x, y, rows| parts(menu_rect(size(1200.0, h), x, Some(y), rows));
+        assert_eq!(at(800.0, 60.0, 300.0, 2), (60.0, 300.0, 232.0, 74.0));
+        assert_eq!(at(800.0, 60.0, 780.0, 2), (60.0, 718.0, 232.0, 74.0), "moved up near the bottom");
+        assert_eq!(at(800.0, 60.0, 65535.0, 6), (60.0, 590.0, 232.0, 202.0), "a y past the window");
+        assert_eq!(at(150.0, 0.0, 100.0, 6), (0.0, 8.0, 232.0, 134.0), "taller than the window");
+        assert_eq!(at(10.0, 0.0, 100.0, 1), (0.0, 1.0, 232.0, 1.0), "no room at all");
     }
 
     #[test]

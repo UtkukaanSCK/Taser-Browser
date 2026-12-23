@@ -5,6 +5,7 @@
 use crate::app::App;
 use crate::close_ask::{self, Closing};
 use crate::overlay::{self, Mode};
+use crate::strip::MenuAt;
 use crate::tabs::{GroupColor, GroupId, GroupName, TabGroup, TabId, Tabs};
 
 /// The group menu's height, in rows of the tab menu (overlay.html): the name,
@@ -23,9 +24,9 @@ pub enum GroupCmd {
     Remove(TabId),
     /// `group-toggle:<group>`: its chip: collapse or expand.
     Toggle(GroupId),
-    /// `group-menu:<group>:<x>`: right click, Shift+F10 or the Menu key on its
-    /// chip; the menu opens at strip position `x` (CSS px).
-    Menu { group: GroupId, x: u16 },
+    /// `group-menu:<group>:<x>[:<y>]`: right click, Shift+F10 or the Menu key
+    /// on its chip; the menu opens at `at`.
+    Menu { group: GroupId, at: MenuAt },
     /// `group-name:<group>:<text>`: the menu's name field, as it is typed.
     Rename { group: GroupId, name: GroupName },
     /// `group-color:<group>:<colour>`.
@@ -66,8 +67,8 @@ impl GroupCmd {
             "group-remove" => tab().map(Self::Remove),
             "group-toggle" => group(arg).map(Self::Toggle),
             "group-menu" => {
-                let (g, x) = pair()?;
-                Some(Self::Menu { group: group(g)?, x: x.parse().ok()? })
+                let (g, at) = pair()?;
+                Some(Self::Menu { group: group(g)?, at: MenuAt::parse(at)? })
             }
             "group-name" => {
                 let (g, text) = pair()?;
@@ -139,7 +140,7 @@ pub fn on_command(app: &mut App, cmd: GroupCmd) {
         GroupCmd::Add { id, group } => regroup(app, |tabs| tabs.add_to_group(id, group)),
         GroupCmd::Remove(id) => regroup(app, |tabs| tabs.remove_from_group(id)),
         GroupCmd::Toggle(group) => toggle(app, group),
-        GroupCmd::Menu { group, x } => open_menu(app, group, x),
+        GroupCmd::Menu { group, at } => open_menu(app, group, at),
         GroupCmd::Rename { group, name } => {
             if app.win().overlay.mode == Mode::GroupMenu && app.win_mut().tabs.set_group_name(group, name) {
                 app.mark_dirty();
@@ -240,16 +241,16 @@ pub fn close_group(app: &mut App, group: GroupId) {
     }
 }
 
-/// The group menu at strip position `x`: name, colour, new tab, ungroup and
-/// close. Asked again while up, it is drawn again.
-fn open_menu(app: &mut App, group: GroupId, x: u16) {
+/// The group menu at `at`: name, colour, new tab, ungroup and close. Asked
+/// again while up, it is drawn again.
+fn open_menu(app: &mut App, group: GroupId, at: MenuAt) {
     let Some(view) = app.win().tabs.tab_group(group).map(GroupView::from) else { return };
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app, None);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let bounds = crate::strip::menu_rect(overlay::win_size(app), f64::from(x), MENU_ROWS);
+    let bounds = crate::strip::menu_bounds(app, at, MENU_ROWS);
     let json = serde_json::to_string(&view).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_group = Some(group);
     overlay::show(app, Mode::GroupMenu, format!("xbg.show({json})"), bounds);
@@ -295,7 +296,12 @@ mod tests {
         assert_eq!(p("group-add:4:9"), g(GroupCmd::Add { id: 4, group: GroupId(9) }));
         assert_eq!(p("group-remove:4"), g(GroupCmd::Remove(4)));
         assert_eq!(p("group-toggle:9"), g(GroupCmd::Toggle(GroupId(9))));
-        assert_eq!(p("group-menu:9:120"), g(GroupCmd::Menu { group: GroupId(9), x: 120 }));
+        let menu = |y| g(GroupCmd::Menu { group: GroupId(9), at: MenuAt { x: 120, y } });
+        assert_eq!(p("group-menu:9:120"), menu(None));
+        assert_eq!(p("group-menu:9:120:640"), menu(Some(640)));
+        for bad in ["group-menu:9:120:", "group-menu:9::640", "group-menu:9:1:2:3", "group-menu:9:1:65536"] {
+            assert_eq!(p(bad), None, "{bad}");
+        }
         let name = GroupName::new("a:b").expect("short");
         assert_eq!(p("group-name:9:a:b"), g(GroupCmd::Rename { group: GroupId(9), name }));
         assert_eq!(p("group-name:9:"), g(GroupCmd::Rename { group: GroupId(9), name: GroupName::default() }));

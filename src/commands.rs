@@ -309,6 +309,7 @@ impl Shortcut {
 mod tests {
     use super::*;
     use crate::settings::SettingsCmd;
+    use crate::strip::MenuAt;
 
     #[test]
     fn parses_known_commands() {
@@ -329,7 +330,9 @@ mod tests {
         assert_eq!(UiCommand::parse("move:4:2"), Some(UiCommand::Strip(StripCmd::Move { id: 4, to: 2, group: None })));
         assert_eq!(UiCommand::parse("mute:4"), Some(UiCommand::Strip(StripCmd::ToggleMute(4))));
         assert_eq!(UiCommand::parse("pin:4"), Some(UiCommand::Strip(StripCmd::TogglePin(4))));
-        assert_eq!(UiCommand::parse("tab-menu:4:120"), Some(UiCommand::Strip(StripCmd::Menu { id: 4, x: 120 })));
+        let menu = |y| Some(UiCommand::Strip(StripCmd::Menu { id: 4, at: MenuAt { x: 120, y } }));
+        assert_eq!(UiCommand::parse("tab-menu:4:120"), menu(None));
+        assert_eq!(UiCommand::parse("tab-menu:4:120:9"), menu(Some(9)));
         assert_eq!(UiCommand::parse("tab-close:4"), Some(UiCommand::Strip(StripCmd::Close(4))));
         assert_eq!(UiCommand::parse("zoom-reset:4"), Some(UiCommand::Page(PageCmd::ZoomReset(4))));
         assert_eq!(
@@ -482,7 +485,8 @@ mod tests {
             "tab-menu:4:",
             "tab-menu:4:-1",
             "tab-menu:4:65536",
-            "tab-menu:4:1:2",
+            "tab-menu:4:1:2:3",
+            "tab-menu:4:1:65536",
             "tab-close",
             "tab-close:",
             "tab-close:x",

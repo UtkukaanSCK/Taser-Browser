@@ -82,12 +82,12 @@
       // A pinned tab is unpinned before it can be closed (Rust refuses too).
       if (e.button === 1 && !pinned(el)) send("close:" + id);
     });
-    // Right click: the tab's menu at the pointer (or at the tab's left edge
-    // when the event has no pointer inside the tab). Shift+F10 and the Menu
-    // key are handled in tabKey.
+    // Right click: the tab's menu at the pointer (or by the tab when the
+    // event has no pointer inside it). Shift+F10 and the Menu key are
+    // handled in tabKey.
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openMenu(id, menuX(e, el));
+      openMenu(id, ...menuAt(e, el));
     });
     node.close.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -122,7 +122,7 @@
     el.addEventListener("keydown", (e) => chipKey(e, el, id));
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openGroupMenu(id, menuX(e, el));
+      openGroupMenu(id, ...menuAt(e, el));
     });
     const node = { el, name };
     chips.set(id, node);
@@ -155,20 +155,27 @@
   // Tab keyboard model: roving tabindex (the selected tab is the tab stop),
   // arrows/Home/End move focus over tabs and chips, Enter/Space activate,
   // Delete closes.
-  function openMenu(id, x) {
-    send(`tab-menu:${id}:${Math.max(0, Math.round(x))}`);
+  function openMenu(id, x, y) {
+    send(`tab-menu:${id}:${menuPlace(x, y)}`);
   }
 
-  function openGroupMenu(id, x) {
-    send(`group-menu:${id}:${Math.max(0, Math.round(x))}`);
+  function openGroupMenu(id, x, y) {
+    send(`group-menu:${id}:${menuPlace(x, y)}`);
   }
 
-  // Where a right click's menu opens: at the pointer, or at the element's left
-  // edge when the event has no pointer inside it.
-  function menuX(e, el) {
+  // A menu along the top always opens under the tab row, so only the column
+  // says how far down the window its menu goes.
+  function menuPlace(x, y) {
+    const px = (v) => Math.max(0, Math.round(v));
+    return ui.side ? `${px(x)}:${px(y)}` : String(px(x));
+  }
+
+  // Where a right click's menu opens: at the pointer, or under the element's
+  // left end when the event has no pointer inside it.
+  function menuAt(e, el) {
     const r = el.getBoundingClientRect();
     const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    return inside ? e.clientX : r.left;
+    return inside ? [e.clientX, e.clientY] : [r.left, r.bottom];
   }
 
   const ownKey = (e, el) => e.target === el && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey;
@@ -200,16 +207,18 @@
     return true;
   }
 
-  /** Shift+F10 or the Menu key: opens the menu at `el`'s left edge. */
+  /** Shift+F10 or the Menu key: opens the menu under `el`'s left end. */
   function menuKey(e, el, open) {
     if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return false;
     e.preventDefault();
-    if (!e.repeat) open(el.getBoundingClientRect().left);
+    if (e.repeat) return true;
+    const r = el.getBoundingClientRect();
+    open(r.left, r.bottom);
     return true;
   }
 
   function tabKey(e, el, id) {
-    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x) => openMenu(id, x))) return;
+    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x, y) => openMenu(id, x, y))) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (!e.repeat) send("activate:" + id);
@@ -231,7 +240,7 @@
 
   // A chip is a button: Enter and Space click it. A held key clicks once.
   function chipKey(e, el, id) {
-    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x) => openGroupMenu(id, x))) return;
+    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x, y) => openGroupMenu(id, x, y))) return;
     if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
   }
 

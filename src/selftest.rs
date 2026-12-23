@@ -14975,7 +14975,10 @@ fn private_window_step(app: &mut App, n: u32) {
             // The tab menu of a private tab.
             if let Some(t) = opened {
                 app.wins.select(p);
-                crate::strip::on_command(app, crate::strip::StripCmd::Menu { id: t, x: 100 });
+                crate::strip::on_command(
+                    app,
+                    crate::strip::StripCmd::Menu { id: t, at: crate::strip::MenuAt { x: 100, y: None } },
+                );
             }
         }
         484 => {
