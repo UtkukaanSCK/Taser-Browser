@@ -681,6 +681,195 @@
   }
 }
 
+/* The tab column (Settings > Tabs): core.js puts data-side on #strip and the
+   column's width in --side. The UI webview then covers the window, with the
+   page over all of it but the top band and this column. Unlayered, so these
+   win over the utilities in index.html and the tab rules above; nothing here
+   applies without data-side. */
+#strip[data-side] #tabs {
+  position: fixed;
+  /* Under the two rows (76px, UI_HEIGHT in app.rs). */
+  top: 76px;
+  bottom: 0;
+  left: 0;
+  width: var(--side);
+  height: auto;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 4px 0 8px;
+  border-right: 1px solid var(--color-line);
+}
+/* Room for the resize handle beside the list's scrollbar. */
+#strip[data-side]:not([data-collapsed]) #tabs {
+  padding-right: 6px;
+}
+#strip[data-side] .arrow {
+  display: none;
+}
+#strip[data-side] #tablist {
+  height: auto;
+  min-height: 0;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-edge) transparent;
+}
+/* A tab is a row: no feet, no reach into the toolbar. */
+#strip[data-side] .tab {
+  flex: none;
+  width: auto;
+  min-width: 0;
+  height: 32px;
+}
+#strip[data-side] .tab::before,
+#strip[data-side] .tab::after {
+  content: none;
+}
+#strip[data-side] .tab-body {
+  inset: 2px 6px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 4px 0 8px;
+  border-radius: 8px;
+}
+/* The selected tab's grey bar is at its left edge here. */
+#strip[data-side] .tab[aria-selected="true"] .tab-body {
+  box-shadow: inset 2px 0 0 var(--color-edge);
+}
+/* Rows touch: the close button's hit area stays inside its own. */
+#strip[data-side] .tab .close::before {
+  inset: -4px -4px -4px -2px;
+}
+/* A grouped tab's line runs down its left edge. */
+#strip[data-side] .tab .gline {
+  top: 4px;
+  right: auto;
+  bottom: 4px;
+  left: 1px;
+  border-bottom: 0;
+  border-left: 3px solid var(--group);
+}
+#strip[data-side] .chip {
+  position: relative;
+  flex: none;
+  align-self: stretch;
+  max-width: none;
+  margin: 4px 6px 0;
+}
+/* A line between the pinned tabs and what follows them. */
+#strip[data-side] [data-pinned] + :not([data-pinned]) {
+  margin-top: 9px;
+}
+#strip[data-side] [data-pinned] + :not([data-pinned])::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: 8px;
+  left: 8px;
+  border-top: 1px solid var(--color-line);
+}
+#strip[data-side] #new-tab {
+  justify-content: flex-start;
+  width: auto;
+  height: 32px;
+  margin: 2px 6px 0;
+  padding-left: 8px;
+}
+#strip[data-side] #side-title {
+  display: block;
+}
+/* An open row has room for a container's name, not only its first letter:
+   cut short where the column is narrow. */
+#strip[data-side]:not([data-collapsed]) .ctn-name {
+  display: block;
+  max-width: min(4rem, 30cqw);
+}
+#strip[data-side]:not([data-collapsed]) .ctn-letter {
+  display: none;
+}
+/* The column's inner edge, dragged to set its width. `hidden` without a
+   column and while it is folded. */
+#side-grip {
+  position: fixed;
+  top: 76px;
+  bottom: 0;
+  left: calc(var(--side) - 6px);
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+#side-grip:hover {
+  background: var(--color-line);
+}
+#side-grip:focus-visible {
+  outline: none;
+  background: var(--color-accent);
+}
+/* Collapsed: the icons alone. */
+#strip[data-side][data-collapsed] .tab-body {
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+}
+/* A scrollbar would take a third of the folded column and push the icons
+   off its middle; the wheel and the keys still scroll the list. */
+#strip[data-side][data-collapsed] #tablist {
+  scrollbar-width: none;
+}
+#strip[data-side][data-collapsed] #new-tab {
+  justify-content: center;
+  padding: 0;
+}
+#strip[data-side][data-collapsed] .chip {
+  justify-content: center;
+  padding-inline: 2px;
+}
+/* A message line takes the title's place: a line over the page would need
+   the UI webview above it (page_tools::raise_notice). core.js measures the
+   two offsets from the title. It is filled with the accent, so a page's title
+   in the same place never passes for one of Taser's messages. The empty row
+   around it still drags. */
+#strip[data-side] ~ #fs-notice[data-bar] {
+  top: 4px;
+  right: var(--title-right);
+  bottom: auto;
+  left: var(--title-left);
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  pointer-events: none;
+}
+#strip[data-side]:has(~ #fs-notice[data-bar]:not([hidden])) #side-title {
+  visibility: hidden;
+}
+/* What the narrow-tab and pinned-tab rules above mark !important has to be
+   answered in their layer. */
+@layer components {
+  #strip[data-side] .tab[data-pinned] {
+    width: auto !important;
+    min-width: 0 !important;
+  }
+  /* A pinned row has its name, and its sound button while it has sound. */
+  #strip[data-side]:not([data-collapsed]) .tab[data-pinned] .title {
+    display: block !important;
+  }
+  #strip[data-side]:not([data-collapsed]) .tab[data-pinned]:is([data-audio], [data-muted]) .audio {
+    display: flex !important;
+  }
+  #strip[data-side][data-collapsed] .tab .title,
+  #strip[data-side][data-collapsed] .tab .close,
+  #strip[data-side][data-collapsed] .tab .audio {
+    display: none !important;
+  }
+  #strip[data-side][data-collapsed] .tab .fav {
+    display: flex !important;
+  }
+}
+
 /* The reader view (reader.html): text that is read, so it selects and has
    the text pointer, unlike the rest of the browser's pages. reader.js builds
    the elements under .article. */
@@ -793,6 +982,13 @@
   }
   .tab[aria-selected="true"] .tab-body {
     border-top: 2px solid Highlight;
+  }
+  #strip[data-side] .tab[aria-selected="true"] .tab-body {
+    border-top: 0;
+    border-left: 4px solid Highlight;
+  }
+  #side-grip:focus-visible {
+    background: Highlight;
   }
   .ctn-mark {
     border: 1px solid CanvasText;

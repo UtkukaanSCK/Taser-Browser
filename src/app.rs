@@ -20,6 +20,24 @@ use wry::{Rect, WebContext, WebView, WebViewBuilder};
 /// Height of the UI webview (tab bar + toolbar) in logical pixels. Must match
 /// `#strip` (h-[76px]: a 36px tab bar over a 40px toolbar) in ui/index.html.
 pub const UI_HEIGHT: f64 = 76.0;
+/// The tab column's widths (logical px): as it starts, the range a chosen
+/// one is kept in, and folded to its icons.
+pub const SIDE_WIDTH: u16 = 220;
+pub const SIDE_MIN: u16 = 160;
+pub const SIDE_MAX: u16 = 400;
+const SIDE_COLLAPSED: f64 = 48.0;
+/// The width a narrow window keeps for the page beside the column.
+const SIDE_PAGE_WIDTH: f64 = 400.0;
+
+/// The tab column's own controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SideCmd {
+    /// `side-width:<px>`: its edge was dragged, or moved with the arrows.
+    /// Kept in `SIDE_MIN..=SIDE_MAX`.
+    Width(u16),
+    /// `side-collapse`: its button, which folds it to the icons and back.
+    Collapse,
+}
 
 /// What the program is told. Every event is for one window, or for none (the
 /// profile's own state), and `App::handle` picks the window first (`route`):
@@ -364,9 +382,10 @@ pub fn blank_background(theme: Theme) -> (u8, u8, u8, u8) {
 const PAGE_BACKGROUND: (u8, u8, u8, u8) = (0xff, 0xff, 0xff, 0xff);
 
 impl App {
-    pub fn new(window: Window, proxy: Proxy) -> wry::Result<Self> {
+    pub fn new(window: Window, proxy: Proxy, settings: crate::settings::State) -> wry::Result<Self> {
         let mut context = WebContext::new(crate::store::data_dir());
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        let side = side_of(&settings.value, size.width);
         // The first strip makes the environment every other webview shares.
         let build = |context: &mut WebContext| {
             ui::build(
@@ -376,7 +395,7 @@ impl App {
                 None,
                 &proxy,
                 WinId::FIRST,
-                ui_rect(size),
+                ui_rect(size, side),
                 background(window.theme()),
             )
         };
@@ -433,7 +452,7 @@ impl App {
             history: Default::default(),
             bookmarks: Default::default(),
             icons: Default::default(),
-            settings: Default::default(),
+            settings,
             downloads: Default::default(),
             containers: Default::default(),
             views_unfocused: false,
@@ -538,6 +557,7 @@ impl App {
     ) -> wry::Result<WinId> {
         let id = self.wins.next_id();
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+        let side = side_of(&self.settings.value, size.width);
         let ui = ui::build(
             &window,
             &mut self.context,
@@ -545,7 +565,7 @@ impl App {
             Some(&self.environment),
             &self.proxy,
             id,
-            ui_rect(size),
+            ui_rect(size, side),
             background(window.theme()),
         )?;
         crate::settings::give_appearance(&ui);
@@ -830,9 +850,15 @@ impl App {
         &self.proxy
     }
 
-    /// Where the page goes: below the strip, or the whole window in fullscreen.
+    /// The width of the current window's tab column; 0 without one.
+    pub fn side(&self) -> f64 {
+        side_of(&self.settings.value, self.size().width)
+    }
+
+    /// Where the page goes: below the strip and beside the tab column, or the
+    /// whole window in fullscreen.
     pub fn content_bounds(&self) -> Rect {
-        if self.win().fullscreen.on() { full_rect(self.size()) } else { content_rect(self.size()) }
+        if self.win().fullscreen.on() { full_rect(self.size()) } else { content_rect(self.size(), self.side()) }
     }
 
     /// Puts a new tab, with an id from the one counter, in the current window's
@@ -1263,7 +1289,8 @@ impl App {
             }
             self.present(id);
         }
-        // The notice or message line stays above whichever page is shown.
+        // The notice goes back above the page now shown; a message line too,
+        // unless the tab column keeps it under (`page_tools::raise_notice`).
         if self.win().fullscreen.notice_up() {
             page_tools::raise_notice(self);
         }
@@ -1326,13 +1353,22 @@ impl App {
 
     pub fn layout(&self) {
         let size = self.size();
+        let side = self.side();
+        let full = self.win().fullscreen.on();
+        let notice = self.win().fullscreen.notice_up();
+        // With the tab column the UI webview covers the window behind the
+        // page, so it goes under everything before it takes that room. Only
+        // the fullscreen notice is above the page (`page_tools::raise_notice`).
+        if side > 0.0 && !(full && notice) {
+            native::lower(&self.win().ui);
+        }
         // While fullscreen the UI webview is hidden, or shown only as the
         // notice band; else it is the strip, with a line below it while a
-        // message is up.
-        let ui = match (self.win().fullscreen.on(), self.win().fullscreen.notice_up()) {
+        // message is up, or with the tab column the whole window.
+        let ui = match (full, notice) {
             (true, true) => notice_rect(size),
-            (false, true) => message_rect(size),
-            (_, false) => ui_rect(size),
+            (false, true) if side == 0.0 => message_rect(size),
+            _ => ui_rect(size, side),
         };
         let _ = self.win().ui.set_bounds(ui);
         if let Some(v) = self.active_view() {
@@ -1404,6 +1440,9 @@ impl App {
             // saves are skipped (see `store`).
             self.persist.changed();
         }
+        if self.win().ui_ready {
+            self.send_side();
+        }
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
@@ -1428,6 +1467,26 @@ impl App {
             self.focus_after_switch();
         }
         self.hide_stale();
+    }
+
+    /// Tells the current window's strip its tab column (`xb.side`: its width,
+    /// whether it is folded, and the widest this window has room for), when
+    /// that is not what it was last told. Before the state, which is drawn to
+    /// it.
+    fn send_side(&mut self) {
+        let width = self.side();
+        let side = if width > 0.0 {
+            let widest = side_width(self.size().width, true, false, SIDE_MAX);
+            (width, self.settings.value.side_collapsed, widest)
+        } else {
+            (0.0, false, 0.0)
+        };
+        let (width, collapsed, widest) = side;
+        if self.win().side_sent != Some(side)
+            && self.win().ui.evaluate_script(&format!("xb.side({width},{collapsed},{widest})")).is_ok()
+        {
+            self.win_mut().side_sent = Some(side);
+        }
     }
 
     /// Window caption (taskbar, Alt+Tab) follows the active tab.
@@ -1609,6 +1668,8 @@ impl App {
         match cmd {
             UiCommand::Ready => {
                 self.win_mut().ui_ready = true;
+                // A strip just loaded knows nothing of the column.
+                self.win_mut().side_sent = None;
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
                 self.history.on_loaded(move || {
@@ -1686,6 +1747,7 @@ impl App {
                 }
             }
             UiCommand::Strip(cmd) => strip::on_command(self, cmd),
+            UiCommand::Side(cmd) => crate::settings::on_side_command(self, cmd),
             UiCommand::Group(cmd) => crate::tab_groups::on_command(self, cmd),
             UiCommand::Page(cmd) => page_tools::on_command(self, cmd),
             UiCommand::Overlay(cmd) => crate::overlay::on_command(self, cmd),
@@ -2161,17 +2223,43 @@ impl App {
     }
 }
 
-pub fn ui_rect(size: LogicalSize<f64>) -> Rect {
+/// The width of the tab column in a window `window_width` wide; 0 while the
+/// tabs are along the top. In a narrow window the `saved` width gives way to
+/// the page, but never below `SIDE_MIN`. Whole pixels, rounded down: the grip
+/// works in whole pixels, and a fraction rounded up there would be sent back
+/// as a new width over the saved one.
+pub fn side_width(window_width: f64, vertical: bool, collapsed: bool, saved: u16) -> f64 {
+    if !vertical {
+        return 0.0;
+    }
+    if collapsed {
+        return SIDE_COLLAPSED;
+    }
+    let chosen = f64::from(saved.clamp(SIDE_MIN, SIDE_MAX));
+    chosen.min(window_width - SIDE_PAGE_WIDTH).max(f64::from(SIDE_MIN)).floor()
+}
+
+fn side_of(settings: &crate::settings::Settings, window_width: f64) -> f64 {
+    side_width(window_width, settings.vertical_tabs, settings.side_collapsed, settings.side_width)
+}
+
+/// The UI webview: the strip along the top, or, with a tab column (`side`),
+/// the whole window, the page lying over it.
+pub fn ui_rect(size: LogicalSize<f64>, side: f64) -> Rect {
+    if side > 0.0 {
+        return full_rect(size);
+    }
     Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
         size: LogicalSize::new(size.width, UI_HEIGHT.min(size.height)).into(),
     }
 }
 
-pub fn content_rect(size: LogicalSize<f64>) -> Rect {
+/// The page: below the strip, right of the tab column.
+pub fn content_rect(size: LogicalSize<f64>, side: f64) -> Rect {
     Rect {
-        position: LogicalPosition::new(0.0, UI_HEIGHT).into(),
-        size: LogicalSize::new(size.width, (size.height - UI_HEIGHT).max(0.0)).into(),
+        position: LogicalPosition::new(side, UI_HEIGHT).into(),
+        size: LogicalSize::new((size.width - side).max(0.0), (size.height - UI_HEIGHT).max(0.0)).into(),
     }
 }
 
@@ -2223,6 +2311,49 @@ mod tests {
         let dark = js.find("@media (prefers-color-scheme: dark)").expect("the page has a dark scheme");
         assert!(js[..dark].contains(&page(blank_background(Theme::Light))), "light: {js}");
         assert!(js[dark..].contains(&page(blank_background(Theme::Dark))), "dark: {js}");
+    }
+
+    #[test]
+    fn the_tab_column_gives_way_to_the_page_in_a_narrow_window() {
+        let side = |window, saved| side_width(window, true, false, saved);
+        assert_eq!(side(1200.0, SIDE_WIDTH), 220.0);
+        assert_eq!(side(1200.0, SIDE_MAX), 400.0);
+        // The narrowest window: the page keeps 400, the column takes the rest.
+        assert_eq!(side(570.0, SIDE_WIDTH), 170.0);
+        assert_eq!(side(700.0, SIDE_MAX), 300.0);
+        // Smaller still: the column does not go under its narrowest.
+        for window in [559.0, 200.0, 0.0] {
+            assert_eq!(side(window, SIDE_MAX), 160.0, "{window}");
+        }
+        // A fraction (712 physical px at 125%) rounds down, so the grip's
+        // right arrow finds no room and the saved width stays.
+        assert_eq!(side(569.6, 300), 169.0);
+        assert_eq!(side(560.8, 300), 160.0);
+        // Whatever the caller saved, the range holds.
+        assert_eq!((side(1200.0, 0), side(1200.0, u16::MAX)), (160.0, 400.0));
+        assert_eq!(side_width(1200.0, true, true, SIDE_MAX), 48.0);
+        assert_eq!(side_width(200.0, true, true, SIDE_WIDTH), 48.0);
+        for collapsed in [false, true] {
+            assert_eq!(side_width(1200.0, false, collapsed, SIDE_WIDTH), 0.0);
+        }
+    }
+
+    #[test]
+    fn the_page_lies_beside_the_tab_column_and_the_ui_covers_the_window() {
+        let parts = |r: Rect| {
+            let (p, s) = (r.position.to_logical::<f64>(1.0), r.size.to_logical::<f64>(1.0));
+            (p.x, p.y, s.width, s.height)
+        };
+        let size = LogicalSize::new(1280.0, 800.0);
+        // No column: the strip and the page under it.
+        assert_eq!(parts(ui_rect(size, 0.0)), (0.0, 0.0, 1280.0, 76.0));
+        assert_eq!(parts(content_rect(size, 0.0)), (0.0, 76.0, 1280.0, 724.0));
+        assert_eq!(parts(ui_rect(size, 220.0)), (0.0, 0.0, 1280.0, 800.0));
+        assert_eq!(parts(content_rect(size, 220.0)), (220.0, 76.0, 1060.0, 724.0));
+        // A window smaller than the column and the strip leaves no page, not
+        // a negative one.
+        let parts = parts(content_rect(LogicalSize::new(100.0, 50.0), 160.0));
+        assert_eq!((parts.2, parts.3), (0.0, 0.0));
     }
 
     #[test]

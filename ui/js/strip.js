@@ -1,10 +1,12 @@
 "use strict";
 // The tab list: one element per tab, and a chip before each tab group's
-// tabs, kept in state order, with a roving tabindex keyboard model. Tabs that
-// do not fit scroll sideways (wheel, arrows, dragging); a tab can be dragged
-// to a new place (pinned tabs among themselves), into a group or out of one.
-// Right click, Shift+F10 or the Menu key ask Rust for the menu of a tab or a
-// chip. A collapsed group's tabs are hidden. Loaded after core.js.
+// tabs, kept in state order, with a roving tabindex keyboard model. It runs
+// along the top or, with the tab column (ui.side), down the left; "before"
+// and "after" below are along that axis. Tabs that do not fit scroll (wheel
+// and dragging; along the top also the arrows); a tab can be dragged to a new
+// place (pinned tabs among themselves), into a group or out of one. Right
+// click, Shift+F10 or the Menu key ask Rust for the menu of a tab or a chip.
+// A collapsed group's tabs are hidden. Loaded after core.js.
 (() => {
   const { $, send } = ui;
 
@@ -25,8 +27,14 @@
   // else is dropped, so the <img> can never load from the network.
   const ICON = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
-  /** Drag in progress: { el, id, from, was, x0, pointer, moved }; `was` is
-      the tab's group as the drag began. */
+  // The names along the axis the list runs on. `feet`: the room the active
+  // tab's feet take at each side (the column's rows have none).
+  const ROW = { offset: "offsetLeft", size: "offsetWidth", extent: "scrollWidth", view: "clientWidth", scroll: "scrollLeft", pointer: "clientX", start: "left", end: "right", length: "width", feet: 6 };
+  const COLUMN = { offset: "offsetTop", size: "offsetHeight", extent: "scrollHeight", view: "clientHeight", scroll: "scrollTop", pointer: "clientY", start: "top", end: "bottom", length: "height", feet: 0 };
+  const axis = () => (ui.side ? COLUMN : ROW);
+
+  /** Drag in progress: { el, id, from, was, at, pointer, moved }; `was` is
+      the tab's group as the drag began, `at` where the pointer was then. */
   let drag = null;
   const DRAG_START = 5;
 
@@ -77,12 +85,12 @@
       // A pinned tab is unpinned before it can be closed (Rust refuses too).
       if (e.button === 1 && !pinned(el)) send("close:" + id);
     });
-    // Right click: the tab's menu at the pointer (or at the tab's left edge
-    // when the event has no pointer inside the tab). Shift+F10 and the Menu
-    // key are handled in tabKey.
+    // Right click: the tab's menu at the pointer (or by the tab when the
+    // event has no pointer inside it). Shift+F10 and the Menu key are
+    // handled in tabKey.
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openMenu(id, menuX(e, el));
+      openMenu(id, ...menuAt(e, el));
     });
     node.close.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -130,7 +138,7 @@
     el.addEventListener("keydown", (e) => chipKey(e, el, id));
     el.addEventListener("contextmenu", (e) => {
       e.preventDefault();
-      openGroupMenu(id, menuX(e, el));
+      openGroupMenu(id, ...menuAt(e, el));
     });
     const node = { el, name };
     chips.set(id, node);
@@ -163,34 +171,42 @@
   // Tab keyboard model: roving tabindex (the selected tab is the tab stop),
   // arrows/Home/End move focus over tabs and chips, Enter/Space activate,
   // Delete closes.
-  function openMenu(id, x) {
-    send(`tab-menu:${id}:${Math.max(0, Math.round(x))}`);
+  function openMenu(id, x, y) {
+    send(`tab-menu:${id}:${menuPlace(x, y)}`);
   }
 
-  function openGroupMenu(id, x) {
-    send(`group-menu:${id}:${Math.max(0, Math.round(x))}`);
+  function openGroupMenu(id, x, y) {
+    send(`group-menu:${id}:${menuPlace(x, y)}`);
   }
 
-  // Where a right click's menu opens: at the pointer, or at the element's left
-  // edge when the event has no pointer inside it.
-  function menuX(e, el) {
+  // A menu along the top always opens under the tab row, so only the column
+  // says how far down the window its menu goes.
+  function menuPlace(x, y) {
+    const px = (v) => Math.max(0, Math.round(v));
+    return ui.side ? `${px(x)}:${px(y)}` : String(px(x));
+  }
+
+  // Where a right click's menu opens: at the pointer, or under the element's
+  // left end when the event has no pointer inside it.
+  function menuAt(e, el) {
     const r = el.getBoundingClientRect();
     const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    return inside ? e.clientX : r.left;
+    return inside ? [e.clientX, e.clientY] : [r.left, r.bottom];
   }
 
   const ownKey = (e, el) => e.target === el && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey;
 
-  /** Arrows, Home and End move along the strip. False for any other key. */
+  /** Arrows (left and right, in the column up and down), Home and End move
+      along the list. False for any other key. */
   function moveFocus(e, el) {
     const all = items();
     const i = all.indexOf(el);
     let to;
     switch (e.key) {
-      case "ArrowRight":
+      case ui.side ? "ArrowDown" : "ArrowRight":
         to = all[(i + 1) % all.length];
         break;
-      case "ArrowLeft":
+      case ui.side ? "ArrowUp" : "ArrowLeft":
         to = all[(i - 1 + all.length) % all.length];
         break;
       case "Home":
@@ -207,16 +223,18 @@
     return true;
   }
 
-  /** Shift+F10 or the Menu key: opens the menu at `el`'s left edge. */
+  /** Shift+F10 or the Menu key: opens the menu under `el`'s left end. */
   function menuKey(e, el, open) {
     if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return false;
     e.preventDefault();
-    if (!e.repeat) open(el.getBoundingClientRect().left);
+    if (e.repeat) return true;
+    const r = el.getBoundingClientRect();
+    open(r.left, r.bottom);
     return true;
   }
 
   function tabKey(e, el, id) {
-    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x) => openMenu(id, x))) return;
+    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x, y) => openMenu(id, x, y))) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (!e.repeat) send("activate:" + id);
@@ -238,7 +256,7 @@
 
   // A chip is a button: Enter and Space click it. A held key clicks once.
   function chipKey(e, el, id) {
-    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x) => openGroupMenu(id, x))) return;
+    if (!ownKey(e, el) || moveFocus(e, el) || menuKey(e, el, (x, y) => openGroupMenu(id, x, y))) return;
     if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault();
   }
 
@@ -258,16 +276,22 @@
   // Scrolls the list just enough to show `el` whole, with the active tab's
   // feet (6px each side) in view too.
   function reveal(el) {
-    const l = Math.max(0, el.offsetLeft - 6);
-    const r = Math.min(tabsEl.scrollWidth, el.offsetLeft + el.offsetWidth + 6);
-    if (l < tabsEl.scrollLeft) tabsEl.scrollLeft = l;
-    else if (r > tabsEl.scrollLeft + tabsEl.clientWidth) tabsEl.scrollLeft = r - tabsEl.clientWidth;
+    const a = axis();
+    const from = Math.max(0, el[a.offset] - a.feet);
+    const to = Math.min(tabsEl[a.extent], el[a.offset] + el[a.size] + a.feet);
+    if (from < tabsEl[a.scroll]) tabsEl[a.scroll] = from;
+    else if (to > tabsEl[a.scroll] + tabsEl[a.view]) tabsEl[a.scroll] = to - tabsEl[a.view];
   }
 
   // Overflow mode: the arrows show while the tabs (at their minimum width) do
   // not fit. Leaving it is measured as if the arrows were gone, so showing them
   // can never be what makes the tabs fit again (no flip-flopping).
+  // The column has no arrows: it scrolls.
   function fit() {
+    if (ui.side) {
+      zone.removeAttribute("data-overflow");
+      return;
+    }
     const on = zone.hasAttribute("data-overflow");
     const spare = on ? left.offsetWidth + right.offsetWidth : 0;
     const over = tabsEl.scrollWidth > tabsEl.clientWidth + spare + 1;
@@ -294,7 +318,8 @@
   right.addEventListener("click", () => page(1));
   tabsEl.addEventListener("scroll", arrows, { passive: true });
   // A vertical wheel scrolls the tabs sideways (horizontal wheels and
-  // touchpads already do).
+  // touchpads already do). The column never has data-overflow, so its wheel
+  // scrolls as any list's does.
   tabsEl.addEventListener(
     "wheel",
     (e) => {
@@ -306,11 +331,18 @@
     },
     { passive: false },
   );
-  new ResizeObserver(() => {
+  function refit() {
     fit();
     const sel = tabsEl.querySelector('[aria-selected="true"]');
     if (sel) reveal(sel);
-  }).observe(tabsEl);
+  }
+  new ResizeObserver(refit).observe(tabsEl);
+  // The list went from one axis to the other: a drag under way has no
+  // meaning any more.
+  ui.turned = () => {
+    if (drag) stopDrag(false);
+    refit();
+  };
 
   // Dragging a tab: past a few pixels it follows the pointer and the other
   // tabs make room (the element itself is moved in the DOM); on release the
@@ -323,18 +355,20 @@
     // A drag whose release never arrived is stale: this press replaces it.
     if (drag) stopDrag(false);
     const was = el.dataset.group || null;
-    drag = { el, id: el.dataset.id, from: tabIndex(el), was, x0: e.clientX, pointer: e.pointerId, moved: false };
+    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at: e[axis().pointer], pointer: e.pointerId, moved: false };
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
+    const a = axis();
+    const at = e[a.pointer];
     if (!drag.moved) {
-      if (Math.abs(e.clientX - drag.x0) < DRAG_START) return;
+      if (Math.abs(at - drag.at) < DRAG_START) return;
       drag.moved = true;
       drag.el.setAttribute("data-dragging", "");
       tabsEl.setPointerCapture(e.pointerId);
     }
     const focused = document.activeElement;
-    if (follow(e.clientX)) {
+    if (follow(at)) {
       // A moved element loses keyboard focus; give it back.
       if (focused && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
       // The colour of the group it would land in.
@@ -344,26 +378,27 @@
     }
     // Near an edge, scroll toward it.
     const r = tabsEl.getBoundingClientRect();
-    if (e.clientX < r.left + 16) tabsEl.scrollLeft -= 8;
-    else if (e.clientX > r.right - 16) tabsEl.scrollLeft += 8;
+    if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
+    else if (at > r[a.end] - 16) tabsEl[a.scroll] += 8;
   });
   // Swaps the dragged tab with a neighbour once the pointer passes its middle:
   // the tab or chip shown at that side, measured each time, since chips and
-  // tabs differ in width. A collapsed group goes by its chip, its hidden tabs
+  // tabs differ in size. A collapsed group goes by its chip, its hidden tabs
   // with it, and no tab crosses the pinned tabs' end. True if it moved.
-  function follow(x) {
+  function follow(pointer) {
     const el = drag.el;
+    const a = axis();
     const middle = (of) => {
       const b = of.getBoundingClientRect();
-      return b.left + b.width / 2;
+      return b[a.start] + b[a.length] / 2;
     };
     const stays = (of) => !of || pinned(of) !== pinned(el);
     let moved = false;
-    for (let at = shownBefore(el); !stays(at) && x < middle(at); at = shownBefore(el)) {
+    for (let at = shownBefore(el); !stays(at) && pointer < middle(at); at = shownBefore(el)) {
       tabsEl.insertBefore(el, at);
       moved = true;
     }
-    for (let at = shownAfter(el); !stays(at) && x > middle(at); at = shownAfter(el)) {
+    for (let at = shownAfter(el); !stays(at) && pointer > middle(at); at = shownAfter(el)) {
       // After it and what it hides.
       tabsEl.insertBefore(el, shownAfter(at));
       moved = true;

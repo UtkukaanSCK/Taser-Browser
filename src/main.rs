@@ -272,14 +272,13 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     let (window, placement) = make_window(&event_loop, settings.value.appearance.window_theme(), saved_window, false)?;
     timing::mark("window-shown");
 
-    let mut app = App::new(window, event_loop.create_proxy())?;
+    let mut app = App::new(window, event_loop.create_proxy(), settings)?;
     app.win_mut().placement = placement;
     app.persist = persist;
     // Nothing read yet: that waits until the UI is up (see `history`).
     app.history = history::History::new(dir);
     app.bookmarks = bookmarks::Bookmarks::new(dir);
     app.icons = siteicons::SiteIcons::new(dir);
-    app.settings = settings;
     app.containers = containers::Containers::open(dir);
     app.extensions = extensions::Extensions::open(dir);
     app.update = update::State::open(dir);

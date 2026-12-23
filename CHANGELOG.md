@@ -10,6 +10,10 @@ version's section into its GitHub release.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.
+- Tabs in a column on the left instead of along the top: a switch under
+  "Tabs" in the settings, off until you turn it on. Drag the column's edge
+  (or use the left and right arrows on it) to set its width, and fold it to
+  the tabs' icons with the button at the top left.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
   close it from the chip's menu. Groups come back with your session.
