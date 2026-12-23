@@ -117,6 +117,9 @@ pub struct Tab {
     /// The address the page last committed (`url` may already show a typed
     /// one): where its title changes go in history.
     pub page_url: String,
+    /// The page's document changed and has not named itself yet: `title` is
+    /// still the one before (see `own_title`).
+    pub title_stale: bool,
     /// The address a window handed to a page was asked for, until the tab is
     /// given its first one (`set_url`). The opener chose it and can write into
     /// the blank page still there, so the address bar must not name it: `url`
@@ -186,6 +189,19 @@ impl Tab {
     /// which no page holds, so it may be shown there.
     pub fn address(&self) -> &str {
         self.pending.as_deref().unwrap_or(&self.url)
+    }
+
+    /// The title when it is of `address`, else none: what is kept with that
+    /// address (the session, "reopen closed tab"). A typed address is the
+    /// tab's before its page is in, and until then the title is still the old
+    /// page's, or the blank page's. The same after a new page is in and before
+    /// it has named itself.
+    pub fn own_title(&self) -> &str {
+        let page_is_in = self.page_url == self.address() && !self.title_stale;
+        // No page yet and none on the way: a restored tab nobody has shown, or
+        // the settings tab, which Taser titles itself.
+        let at_rest = self.page_url.is_empty() && !self.loading && self.address() == self.url;
+        if page_is_in || at_rest { &self.title } else { "" }
     }
 
     /// A blank tab, not one still waiting for its first page.
@@ -350,6 +366,7 @@ impl Tabs {
             page_url: String::new(),
             pending: None,
             new_tab_page: false,
+            title_stale: false,
             blank_tint: false,
             reading: false,
             pinned: false,

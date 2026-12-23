@@ -178,6 +178,9 @@ fn route(event: &UserEvent) -> Route {
 pub enum PageEvent {
     Title(String),
     Url(String),
+    /// Another document is in the tab (not a `pushState` or a `#fragment`).
+    /// It may name itself much later, so until then the title is the old one.
+    NewDocument,
     Loading(bool),
     History {
         back: bool,
@@ -1455,7 +1458,12 @@ impl App {
                 self.win_mut().tabs.icons_sent();
             }
         }
-        if std::mem::take(&mut self.win_mut().focus_pending) {
+        // A list or panel that is up now was opened after the switch that asked
+        // for this (the switch closed what was up before), by a command handled
+        // in the same pass of the loop: it keeps the keyboard, as moving it now
+        // would close it. Closing it places the keyboard again.
+        let pending = std::mem::take(&mut self.win_mut().focus_pending);
+        if pending && !self.win().overlay.mode.owns_keyboard() {
             self.focus_after_switch();
         }
         self.hide_stale();
@@ -1995,8 +2003,10 @@ impl App {
                 tab.audible = playing;
                 tab.muted = muted;
             }
+            PageEvent::NewDocument => tab.title_stale = true,
             PageEvent::Title(t) => {
                 tab.title = t.chars().take(512).collect();
+                tab.title_stale = false;
                 // Not `tab.url`: a typed address shows there before it
                 // commits, while the old page may still retitle itself.
                 if !private {
@@ -2010,7 +2020,12 @@ impl App {
                 tab.set_url(crate::url::cap_url(&u));
                 tab.page_url.clone_from(&tab.url);
             }
-            PageEvent::Loading(l) => tab.loading = l,
+            PageEvent::Loading(l) => {
+                tab.loading = l;
+                // A page that is in has named itself, and one with the old
+                // page's title may not report it again.
+                tab.title_stale &= l;
+            }
             PageEvent::History { back, forward } => {
                 tab.can_back = back;
                 tab.can_forward = forward;

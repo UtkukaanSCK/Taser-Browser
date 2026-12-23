@@ -7,6 +7,9 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
+  closed, by title and address; click one to bring back that tab, or its × to
+  take it off the list. A tab of a container says which, and comes back in it.
 - Tabs in a column on the left instead of along the top: a switch under
   "Tabs" in the settings, off until you turn it on. Drag the column's edge
   (or use the left and right arrows on it) to set its width, and fold it to
@@ -90,6 +93,8 @@ version's section into its GitHub release.
   Real sign-in sites have not been tried yet (see the v0.6 manual checklist).
 - Leaving a page's full screen (Esc, a tab switch) no longer counts as a click
   on the page, which could use it to get past the pop-up blocker.
+- A list or panel asked for in the instant after a tab was closed or switched
+  no longer shuts again as soon as it opens.
 - On an address with a trailing dot (`https://example.com./`), the site
   information panel names that address and "Delete this site's data" deletes
   what it stored. It used to delete the data of the address without the dot,

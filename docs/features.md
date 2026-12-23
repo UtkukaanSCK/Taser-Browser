@@ -145,8 +145,8 @@ first letter where the tab is narrow) and in the address bar, and a screen
 reader reads the name with the tab.
 
 - A pop-up, or a link that opens a new window, stays in the container, and so
-  does a tab moved to another window, reopened with Ctrl+Shift+T or restored
-  with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab
+  does a tab moved to another window, reopened with Ctrl+Shift+T or from
+  "Recently closed", or restored with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab
   and an address from another program open outside any container.
 - A tab group may hold tabs of several containers. A tab moved to another
   window keeps its container and leaves its group.
@@ -506,8 +506,28 @@ Saved passwords, autofill and the download list are kept. Both also forget
 the recently closed tabs (Ctrl+Shift+T), and both ask for confirmation first.
 In the list, ↓ from the search box goes to the first row and ↑/↓ move between
 rows (↑ from the first goes back to the search box); Enter in the search box
-opens the first row. After a row is deleted the focus goes to the row that took
+opens the first visit. After a row is deleted the focus goes to the row that took
 its place.
+
+**Recently closed.** While the search box is empty, a normal window's list
+starts with up to 8 of the tabs closed last, newest first, under the heading
+"Recently closed"; the visits follow under "History". A row has the site's icon
+when it is known, the page's title (its address when it has none, or when the
+tab was closed before the page at that address had given its title, the one
+the tab had then being the old page's) and the address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its
+place, its group when that is still there, the settings tab's one-per-window
+rule), takes it off the list and closes the panel. It is that tab the row
+brings back even when other tabs were closed or reopened since the list was
+drawn; when it is not on the closed list any more, nothing opens and the list
+is drawn again. A tab that does not open keeps its place in the list. A tab
+of a container comes back in that container, and its row says the
+container's name; deleting a container takes its tabs off the list. A row's
+× then "Delete?" takes that one tab off the list and leaves history as it is.
+A held Enter does not go on to press the rows that move up.
+↑/↓, Home and End go through both blocks as one list; Enter in the empty search
+box still opens the first visit. A private window never shows the block. The
+titles are kept in memory only, cut as history titles are, and go with the
+closed tabs when history is deleted or cleared.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
