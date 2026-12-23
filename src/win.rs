@@ -125,6 +125,17 @@ impl Win {
         self.views.iter().filter(|(id, _)| self.tabs.get(*id).is_some_and(Tab::is_web))
     }
 
+    /// A page view of the window's own profile, not a container's: the
+    /// active tab's, else any.
+    pub fn uncontained_view(&self) -> Option<&WebView> {
+        let outside = |id: TabId| self.tabs.get(id).is_some_and(|t| t.container.is_none());
+        let active = self.tabs.active();
+        self.page_views()
+            .find(|(id, _)| Some(*id) == active && outside(*id))
+            .or_else(|| self.page_views().find(|(id, _)| outside(*id)))
+            .map(|(_, v)| v)
+    }
+
     /// A window with its strip and no tabs yet.
     pub fn new(window: Window, ui: WebView) -> Self {
         Self {
