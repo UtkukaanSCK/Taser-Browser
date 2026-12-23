@@ -8,8 +8,10 @@ in [extensions.md](extensions.md).
 
 The shortcuts table is in the [README](../README.md#keyboard-shortcuts).
 
-In the tab strip, with a tab focused: ←/→/Home/End move focus, Enter or Space
-selects it, Delete closes it, Shift+F10 or the Menu key opens its context menu.
+In the tab strip, with a tab focused: ←/→/Home/End move focus over tabs and
+group chips, Enter or Space selects the tab, Delete closes it, Shift+F10 or the
+Menu key opens its context menu (on a chip: Enter or Space collapses or expands
+the group, Shift+F10 or the Menu key opens the group's menu).
 In the address bar's suggestion list: ↑/↓
 choose, Enter opens, Esc takes back a completion shown in the box and then
 closes the list and restores what was typed. In the menu:
@@ -26,8 +28,42 @@ for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
 and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
-first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it inside its
-group, pinned or not, and new tabs open after the pinned ones.
+first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it on its side of
+the pinned tabs, and new tabs open after the pinned ones.
+
+**Tab groups.** A tab's context menu has "Add to new group", one "Add to group:
+…" item for each other group of the window, and "Remove from group"; a pinned
+tab is never in a group. A group has a name (at most 64 characters, may be
+empty), one of eight colours and is expanded or collapsed, and its tabs are
+always next to each other. Bidirectional control characters are dropped from a
+name, and one that would show nothing counts as empty. The strip draws a chip
+before the tabs with the name (without one, "Unnamed group (Blue)", its colour
+in words) and marks the tabs with the colour. The chip's tooltip gives the
+number of tabs and whether the group is collapsed; its accessible name gives
+the number, and its expanded state the rest.
+
+- A click, Enter or Space on the chip collapses or expands the group.
+  Collapsing the group that holds the active tab goes to the nearest shown tab
+  outside it (the next one, else the previous one), or opens a new tab when
+  there is none. Whatever makes a hidden tab active (tab search, Ctrl+1 to
+  Ctrl+9, an extension, a page's window) expands its group.
+- Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+PageUp/PageDown skip collapsed tabs;
+  Ctrl+1 to Ctrl+9 count every tab.
+- Right click, Shift+F10 or the Menu key on the chip opens the group's menu: the
+  name (saved as it is typed), the colour, "New tab in group", "Ungroup" and
+  "Close group". Closing a group of two tabs or more asks first (see "Ask before
+  closing several tabs"). When the group holds every tab of the window, the
+  window stays, with a new tab.
+- A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
+  + do not. A tab dragged to just after an open group's chip, or between two of
+  its tabs, is in the group; dragged away, it leaves.
+  Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
+  joining or leaving it. Pinning a tab, or moving it to another window, takes it
+  out of its group.
+- Closing a group's last tab removes the group. Ctrl+Shift+T puts a closed tab
+  back into its group when that is still there. It reaches the last 25 closed
+  tabs only: of a larger group closed at once, the first ones are not among
+  them.
 
 **Where a click on a tab lands.** A tab is as tall as the tab bar (36 px); its
 visible pill is inset 4 px from the top, but the strip above the pill belongs
@@ -120,7 +156,7 @@ the tab's URL, not from the page) and the way out. Known trade-offs:
 
 ## Session, window and single instance
 
-The open tabs (order, active tab, titles, zoom, pinned) and the window's size,
+The open tabs (order, active tab, titles, zoom, pinned, tab groups) and the window's size,
 position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
 not kept either. Only the active tab loads at start; the others show their
@@ -148,7 +184,8 @@ every other tab too. So quitting with the defaults (the last session opens
 again) and no private window asks nothing. It covers the window's close button,
 Alt+F4, the taskbar's "Close window" (a window that is minimized or behind
 others is brought forward to show the question), the menu's "Exit",
-Ctrl+Shift+Q and "Update". The question is in the window concerned: "Cancel" has the focus, Esc cancels, and "Don't ask
+Ctrl+Shift+Q and "Update". "Close group" in a tab group's menu asks the same
+way for a group of two tabs or more. The question is in the window concerned: "Cancel" has the focus, Esc cancels, and "Don't ask
 again" turns the setting off when the window is then closed (not when you
 cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for
@@ -158,7 +195,7 @@ window's last tab) is not asked about.
 **Move to new window.** The tab's context menu moves that tab into a window of
 its own, next to the one it came from. The page is not loaded again (the same
 webview moves, so what the page holds stays), and the tab keeps its pin and
-zoom. Its keys, fullscreen and events are its new window's from then on;
+zoom and leaves its tab group. Its keys, fullscreen and events are its new window's from then on;
 downloads show in every window of the same kind (normal or private, see "Private window"). A window's only tab is not offered the move (it would leave
 the window empty), and nor is it at 20 windows. If Windows cannot move the
 page (not seen so far), the tab is opened again at its address in the new
@@ -494,7 +531,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`) | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
