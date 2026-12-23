@@ -83,9 +83,11 @@ mod imp {
                     };
                     if let Some(js) = js {
                         // Without a user gesture (`ExecuteScript` lends one):
-                        // a page that commits before the script runs must not
-                        // get one. Scripts run in the order given: one sent
-                        // for a later error document replaces this one's page.
+                        // a page that commits before the script runs gets
+                        // none, and the script's first line stops it there
+                        // (`crate::error_page`). Scripts run in the order
+                        // given: one sent for a later error document replaces
+                        // this one's page.
                         DevTools::from(wv).run_without_gesture(&js, move |ran| {
                             if ran.is_none() {
                                 log!("tab {tab}: the error page was not written");

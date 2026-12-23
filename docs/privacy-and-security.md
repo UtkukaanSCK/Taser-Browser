@@ -367,8 +367,10 @@ explanation, the failed address as plain text and a "Try again" button.
 The address bar keeps the failed address, the error page never shows the
 lock, and Back and Forward step over it like any page. The page is written
 only into WebView2's error document (`chrome-error://`), which no site can
-load or script, only as text, and by a script run without a user gesture. A
-bad certificate has no "proceed anyway".
+load or script, and only as text. The script runs without a user gesture and
+stops unless `location.protocol`, which a page cannot replace, says it is in
+that document, so a page that committed first gets neither. A bad certificate
+has no "proceed anyway".
 
 Known limits, left as they are:
 
