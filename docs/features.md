@@ -413,7 +413,9 @@ copy.
 Known limit, left as it is: a Taser running without the lock is found only
 through its window. Once whatever held the name lets go, the next start takes
 the lock and runs beside it. While the name is still held, a start made as such
-a Taser quits can end in the message; the one after it starts.
+a Taser quits can end in the message; the one after it starts. Two starts
+made at nearly the same moment while the name is held can also both find no
+window and both run without the lock.
 
 Taser is not meant to run elevated (as administrator): the `.tmp`/`.bak`
 writes above rely on `%LOCALAPPDATA%` being writable by the current user only.
