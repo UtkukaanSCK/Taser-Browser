@@ -349,7 +349,8 @@ sum of the `checks`, which a unit test keeps.
 | `vertical-tabs` | 782-831 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched | 38 | not measured |
 | `gesture-pins` | 832-837 | what a page and a UI webview may not do: picture in picture on a page whose `Permissions-Policy` forbids it says so and leaves the page without a user gesture; a script cannot take the strip or the overlay to another page of the UI; the error page is written without a user gesture; a page brought back after its webview was lost stays under the message line | 6 | not measured |
 | `group-details` | 838-854 | from one tab of its own with two more beside it, the last two in a group at the end of the strip: a drag that stops short of the group's end keeping the tab in it, as does a small slip from a press at its far edge, one past the end taking it out without moving it, the same for the group's only tab, which ends the group, and both again down the tab column; a collapsed group's chip showing the speaker while a hidden tab of it plays (the pages' reports are made up), also with a muted one before or after it, crossed while all that play are muted, in its accessible name and tooltip too, and neither while the group is open or once the sound stops | 15 | not measured |
-| `robust-files` | 855-862 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which; then the last tab closes | 10 | not measured |
+| `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which; then the last tab closes | 8 | not measured |
+| `defaults` | 862-877 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the user's own search engine, added, refused over plain http, chosen, asked for by `@c` (nothing is loaded), searched with from the new tab page's box (the tab's address, on the test host example.com) and removed; then the last tab closes | 13 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -374,7 +375,7 @@ of the update steps' stand-ins, launches going to the recorder. A suite with
 `needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
-has loaded they are lost. The other six (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`)
+has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
 never use the overlay, and are entered without one, as the full run has none at
 that point. A step of its own, with a gate, waits until all of that is there.
 `enter` and that step run once each, whatever the clock thread sends again
@@ -412,12 +413,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 862 (it closes the last tab and
-ends a full run), so it joins the last suite, `robust-files`: see the
-`xb-selftest` skill for what to update. `robust-files` starts from one tab of
-the window (its first step closes what the suite before left and opens a
-second one); the finale closes both, so a step added to it must leave two tabs
-there.
+A new step goes in front of the finale, step 877 (it closes the last tab and
+ends a full run), so it joins the last suite, `defaults`: see the
+`xb-selftest` skill for what to update. `defaults` starts from one tab of the
+window (its first step closes what the suite before left) and ends with two
+tabs in the first window, which the finale closes, so a step added to it must
+leave two tabs there.
 
 #### Test hosts
 
@@ -935,6 +936,7 @@ language is a table, a `Language` variant and its cases in
 | `src/tabs/groups.rs` | tab groups in the tab model: membership, collapsing and moves; keeps a group's tabs next to each other |
 | `src/tab_groups.rs` | tab group commands from the tab menu and the strip's chips, the group menu and closing a group |
 | `src/url.rs` | address bar input → URL or search; scheme blocking |
+| `src/search.rs` | what the address bar searches with: the chosen engine, the user's own (its checks) and the `@` keywords |
 | `src/url_clean.rs` | tracking-parameter removal and the https form of an http address (pure) |
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
 | `src/private.rs` | the private window (#29): what one flag, `Win::private`, changes and where, the profile name, the strip's mark |
@@ -978,6 +980,7 @@ language is a table, a `Language` variant and its cases in
 | `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |
 | `src/site_list.rs` | the settings tab's "Site permissions": the sites with saved permissions (grouped, checked, capped), resetting one and deleting its data |
 | `src/autostart.rs` | "Open Taser when Windows starts": the value under the user's `Run` key and Windows' note that it is off; also built into Setup, which removes it |
+| `src/default_browser.rs` | "Make Taser the default browser": what Setup's registration and Windows' current default say (read only), and opening Default apps at Taser |
 | `src/siteicons.rs` | the new tab page's site icons: kept by site from the icons tabs got, read, written and capped on their own thread, not recorded for a private window, cleared with the history |
 | `src/extensions.rs` | `extensions.json`, install/remove/enable, start-up reconcile with WebView2's list |
 | `src/native/extensions.rs` | WebView2's extension calls (add, list, enable, remove) on the content profile |

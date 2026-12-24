@@ -7,6 +7,14 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Make Taser the default" under "Startup" in the settings: it opens Windows'
+  Default apps settings at Taser, where you choose. Not offered for a portable
+  copy, which Windows does not know.
+- Search keywords in the address bar: `@g`, `@b` or `@d`, a space and your
+  words search Google, Bing or DuckDuckGo just once.
+- A search engine of your own: a name and an `https` address with `%s` where
+  the words go, set under "Search" in the settings. It can be the default, and
+  `@c` searches with it.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.

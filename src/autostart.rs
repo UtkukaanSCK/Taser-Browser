@@ -96,7 +96,7 @@ enum Found {
 
 /// The program a command line starts: the quoted part, or all of it (Taser
 /// writes no arguments).
-fn program_of(command: &str) -> &str {
+pub fn program_of(command: &str) -> &str {
     let command = command.trim();
     match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next().unwrap_or(rest),
@@ -106,7 +106,7 @@ fn program_of(command: &str) -> &str {
 
 /// Whether two paths name one file, compared as Windows does: case aside.
 /// (A short 8.3 name reads as another file.)
-fn same_path(a: &str, b: &str) -> bool {
+pub fn same_path(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
