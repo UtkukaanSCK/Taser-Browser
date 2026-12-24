@@ -678,8 +678,11 @@ runs it at sign-in.
 Whether the folder is there is looked up off the UI thread, so a sleeping or
 disconnected drive does not hold the browser up. A folder chosen on the settings
 page is saved, and the page says so, once the drive has answered; until then
-the box keeps what was asked for and no earlier message stays up. Choosing or
-resetting again before that drops the earlier request. While the saved folder
+the box keeps what was asked for and no earlier message stays up, and text
+typed in it since is left there. Choosing or resetting again before that drops
+the earlier request. The drive is asked about one request at a time: a folder
+chosen meanwhile is looked at when that look ends, only the last one chosen.
+While the saved folder
 has not been found (at start, until the drive has answered, or because it is
 not there) downloads go to Windows' Downloads folder; the setting is kept.
 

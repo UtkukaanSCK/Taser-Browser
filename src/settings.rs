@@ -716,6 +716,9 @@ pub struct State {
     /// The folder a settings tab asked for, until the disk says whether it is
     /// there (`on_folder_looked`).
     folder_choice: Option<Choice>,
+    /// The number of the look under way for such a request. One at a time, so
+    /// that pressing "Apply" again on a drive that hangs collects no threads.
+    folder_asking: Option<u64>,
     /// The same for the tracking prevention level.
     tracking_pending: bool,
     /// What a quit that is not clean leaves to clear (`exit_clear`).
@@ -741,9 +744,9 @@ struct Looked {
 }
 
 /// The folder settings tab `tab` asked for, and the number of the look that
-/// was started for it.
+/// was started for it: none while it waits for an earlier request's look.
 struct Choice {
-    look: u64,
+    look: Option<u64>,
     dir: String,
     tab: TabId,
 }
@@ -768,6 +771,23 @@ impl State {
         self.folder_looks
     }
 
+    /// The folder of the request that still needs its look: none while the
+    /// look for an earlier request is under way.
+    fn next_request(&self) -> Option<&str> {
+        if self.folder_asking.is_some() {
+            return None;
+        }
+        self.folder_choice.as_ref().filter(|c| c.look.is_none()).map(|c| c.dir.as_str())
+    }
+
+    /// Look number `look` was started for the waiting request.
+    fn request_looked_for(&mut self, look: u64) {
+        self.folder_asking = Some(look);
+        if let Some(choice) = &mut self.folder_choice {
+            choice.look = Some(look);
+        }
+    }
+
     /// The chosen download folder, if the newest answer about it found it.
     fn found_folder(&self) -> Option<&str> {
         self.folder_seen.as_ref().filter(|seen| seen.there).map(|seen| seen.dir.as_str())
@@ -786,17 +806,21 @@ impl State {
     /// setting.
     ///
     /// Answers come in any order, as a drive can hold one up for long: one
-    /// older than what was already taken about `dir` is dropped. A request is
-    /// answered by its own look, or by a later one at the same folder that got
-    /// there first, never by an earlier one.
+    /// older than what was already taken about `dir` is dropped. A request
+    /// whose look is under way is answered by it, or by a later one at the same
+    /// folder that got there first; never by an earlier one.
     fn folder_looked(&mut self, look: u64, dir: String, there: bool) -> (Option<TabId>, bool) {
         if self.folder_looking.as_ref() == Some(&dir) {
             self.folder_looking = None;
         }
+        if self.folder_asking == Some(look) {
+            self.folder_asking = None;
+        }
         if self.folder_seen.as_ref().is_some_and(|seen| seen.dir == dir && seen.look > look) {
             return (None, false);
         }
-        let asked = self.folder_choice.take_if(|c| c.dir == dir && c.look <= look).map(|c| c.tab);
+        let answered = |c: &mut Choice| c.dir == dir && c.look.is_some_and(|own| own <= look);
+        let asked = self.folder_choice.take_if(answered).map(|c| c.tab);
         if asked.is_some() && there {
             self.value.download_dir.clone_from(&dir);
             self.save();
@@ -830,6 +854,7 @@ impl State {
             folder_seen: None,
             folder_looking: None,
             folder_choice: None,
+            folder_asking: None,
             tracking_pending: false,
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
             language_notice: None,
@@ -1034,6 +1059,25 @@ pub fn on_folder_looked(app: &mut App, look: u64, dir: String, there: bool) {
     if let Some(tab) = asked {
         render_all(app, tab, if there { "folder-ok" } else { "folder-bad" });
     }
+    // The look that ended may have kept a later request waiting.
+    if let Some(tab) = app.settings.folder_choice.as_ref().map(|c| c.tab)
+        && !look_for_request(app)
+    {
+        render_all(app, tab, "folder-bad");
+    }
+}
+
+/// Starts the look the waiting request needs, unless an earlier request's is
+/// still under way. False: no thread could be started, and the request is
+/// dropped.
+fn look_for_request(app: &mut App) -> bool {
+    let Some(dir) = app.settings.next_request().map(str::to_owned) else { return true };
+    let Some(look) = look_for_folder(app, dir) else {
+        app.settings.folder_choice = None;
+        return false;
+    };
+    app.settings.request_looked_for(look);
+    true
 }
 
 /// The folders downloads may go to: the chosen one, if any is, and Windows'.
@@ -1610,13 +1654,14 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
                 app.settings.value.download_dir.clear();
                 status = "folder-reset";
                 set_folder(app);
-            } else if valid_dir(&dir)
-                && let Some(look) = look_for_folder(app, dir.clone())
-            {
+            } else if valid_dir(&dir) {
                 // Taken, and the page told, when the disk has answered
                 // (`on_folder_looked`).
-                app.settings.folder_choice = Some(Choice { look, dir, tab });
-                return;
+                app.settings.folder_choice = Some(Choice { look: None, dir, tab });
+                if look_for_request(app) {
+                    return;
+                }
+                status = "folder-bad";
             } else {
                 status = "folder-bad";
             }
@@ -1722,22 +1767,29 @@ mod tests {
     }
 
     /// Tab 7 asks for `dir`, as `SettingsCmd::Folder` does. Returns the number
-    /// of the look started for it.
-    fn ask(s: &mut State, dir: &str) -> u64 {
+    /// of the look started for it, if one is.
+    fn ask(s: &mut State, dir: &str) -> Option<u64> {
+        s.folder_choice = Some(Choice { look: None, dir: dir.into(), tab: 7 });
+        start_waiting(s)
+    }
+
+    /// What `look_for_request` does when the thread starts.
+    fn start_waiting(s: &mut State) -> Option<u64> {
+        s.next_request()?;
         let look = s.next_look();
-        s.folder_choice = Some(Choice { look, dir: dir.into(), tab: 7 });
-        look
+        s.request_looked_for(look);
+        Some(look)
     }
 
     #[test]
     fn a_chosen_folder_is_taken_only_when_the_disk_says_it_is_there() {
         let mut s = with_folder("");
-        let look = ask(&mut s, r"C:\gone");
+        let look = ask(&mut s, r"C:\gone").unwrap();
         assert_eq!(s.folder_looked(look, r"C:\gone".into(), false), (Some(7), true));
         assert_eq!(s.value.download_dir, "");
         assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
 
-        let look = ask(&mut s, r"C:\new");
+        let look = ask(&mut s, r"C:\new").unwrap();
         // Not yet: nothing changes before the answer.
         assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
         assert_eq!(s.folder_looked(look, r"C:\new".into(), true), (Some(7), true));
@@ -1749,12 +1801,13 @@ mod tests {
     #[test]
     fn an_answer_to_an_overtaken_folder_request_changes_nothing() {
         let mut s = with_folder("");
-        let first = ask(&mut s, r"C:\first");
-        let second = ask(&mut s, r"C:\second");
+        let first = ask(&mut s, r"C:\first").unwrap();
+        assert_eq!(ask(&mut s, r"C:\second"), None);
         assert_eq!(s.folder_looked(first, r"C:\first".into(), true), (None, false));
         assert_eq!(s.value.download_dir, "");
         assert_eq!(s.found_folder(), None);
         assert!(s.folder_choice.is_some(), "still waiting");
+        let second = start_waiting(&mut s).unwrap();
         // Cleared by a later request: the late answer has nobody to tell.
         s.folder_choice = None;
         assert_eq!(s.folder_looked(second, r"C:\second".into(), true), (None, false));
@@ -1764,7 +1817,7 @@ mod tests {
     #[test]
     fn the_box_keeps_the_folder_asked_for_until_the_disk_answers() {
         let mut s = with_folder(r"C:\saved");
-        let look = ask(&mut s, r"C:\asked");
+        let look = ask(&mut s, r"C:\asked").unwrap();
         assert_eq!(s.shown_folder(7), r"C:\asked");
         assert_eq!(s.shown_folder(8), r"C:\saved", "another settings tab");
         s.folder_looked(look, r"C:\asked".into(), false);
@@ -1778,19 +1831,9 @@ mod tests {
         let dir = r"Z:\saved";
         let mut s = with_folder(dir);
         let start = s.next_look();
-        let apply = ask(&mut s, dir);
+        let apply = ask(&mut s, dir).unwrap();
         assert_eq!(s.folder_looked(apply, dir.into(), true), (Some(7), true));
         assert_eq!(s.folder_looked(start, dir.into(), false), (None, false));
-        assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
-
-        // "Apply" twice on a folder that was not the setting.
-        let dir = r"Z:\new";
-        let mut s = with_folder("");
-        let first = ask(&mut s, dir);
-        let second = ask(&mut s, dir);
-        assert_eq!(s.folder_looked(second, dir.into(), true), (Some(7), true));
-        assert_eq!(s.folder_looked(first, dir.into(), false), (None, false));
-        assert_eq!(s.value.download_dir, dir);
         assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
     }
 
@@ -1799,7 +1842,7 @@ mod tests {
         let dir = r"Z:\saved";
         let mut s = with_folder(dir);
         let start = s.next_look();
-        let apply = ask(&mut s, dir);
+        let apply = ask(&mut s, dir).unwrap();
         assert_eq!(s.folder_looked(start, dir.into(), false), (None, false));
         assert!(s.folder_choice.is_some(), "still waiting");
         assert_eq!(s.folder_looked(apply, dir.into(), true), (Some(7), true));
@@ -1807,9 +1850,10 @@ mod tests {
 
         let dir = r"Z:\new";
         let mut s = with_folder("");
-        let first = ask(&mut s, dir);
-        let second = ask(&mut s, dir);
+        let first = ask(&mut s, dir).unwrap();
+        assert_eq!(ask(&mut s, dir), None);
         assert_eq!(s.folder_looked(first, dir.into(), false), (None, false));
+        let second = start_waiting(&mut s).unwrap();
         assert_eq!(s.folder_looked(second, dir.into(), true), (Some(7), true));
         assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
     }
@@ -1820,7 +1864,7 @@ mod tests {
         // while a request waits, here for another folder.
         let (saved, slow) = (r"C:\saved", r"Z:\slow");
         let mut s = with_folder(saved);
-        let asked = ask(&mut s, slow);
+        let asked = ask(&mut s, slow).unwrap();
         let again = s.next_look();
         assert_eq!(s.folder_looked(again, saved.into(), true), (None, true));
         assert_eq!(s.folder_looked(asked, slow.into(), true), (Some(7), true));
@@ -1828,11 +1872,33 @@ mod tests {
 
         // And here for the saved folder itself: the later look answers it.
         let mut s = with_folder(saved);
-        let asked = ask(&mut s, saved);
+        let asked = ask(&mut s, saved).unwrap();
         let again = s.next_look();
         assert_eq!(s.folder_looked(again, saved.into(), true), (Some(7), true));
         assert_eq!(s.folder_looked(asked, saved.into(), false), (None, false));
         assert_eq!(folder_to_use(&mut s).as_deref(), Some(saved));
+    }
+
+    #[test]
+    fn one_look_for_a_request_is_under_way_and_only_the_latest_request_waits() {
+        let mut s = with_folder("");
+        let first = ask(&mut s, r"Z:\first").unwrap();
+        assert_eq!(ask(&mut s, r"Z:\second"), None);
+        assert_eq!(ask(&mut s, r"Z:\third"), None);
+        assert_eq!(s.shown_folder(7), r"Z:\third");
+        assert_eq!(s.next_request(), None, "the first look has not ended");
+        assert_eq!(s.folder_looked(first, r"Z:\first".into(), true), (None, false));
+        assert_eq!(s.next_request(), Some(r"Z:\third"));
+        let third = start_waiting(&mut s).unwrap();
+        assert_eq!(s.folder_looked(third, r"Z:\third".into(), true), (Some(7), true));
+        assert_eq!(s.next_request(), None, "nothing waits");
+
+        // "Reset" drops the request, not the look under way.
+        let hung = ask(&mut s, r"Z:\hung").unwrap();
+        s.folder_choice = None;
+        assert_eq!(ask(&mut s, r"C:\next"), None);
+        assert_eq!(s.folder_looked(hung, r"Z:\hung".into(), false), (None, false));
+        assert_eq!(s.next_request(), Some(r"C:\next"));
     }
 
     #[test]
