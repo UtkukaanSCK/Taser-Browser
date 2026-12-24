@@ -8,7 +8,7 @@ use crate::i18n;
 use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::strip::{self, ClosedTabs};
-use crate::tabs::{Placement, TabId, TabIds};
+use crate::tabs::{Placement, Rest, TabId, TabIds};
 use crate::ui;
 use crate::url::{self, Resolved};
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
@@ -350,13 +350,16 @@ pub struct NewWindow {
     /// A window of the last session: its tabs and its place. None for a new
     /// window with one new tab, beside the window focused last.
     pub saved: Option<crate::session::SavedWindow>,
+    /// A closed window to bring back (`strip::reopen`), instead of `saved`.
+    /// It goes back to the recently closed list if the window cannot be made.
+    pub closed: Option<crate::strip::Taken>,
     /// A tab to move into the window, from the window that has it (the tab's
     /// context menu's "Move to new window"; `App::move_tab`). Then the window
     /// has that tab alone, and no new one.
     pub tab: Option<TabId>,
     /// A private window (#29): in-memory profile, nothing saved or recorded
-    /// (see `private`). It never has `saved` or `tab`: its tabs are not kept,
-    /// and a tab does not move into one.
+    /// (see `private`). It never has `saved`, `closed` or `tab`: its tabs are
+    /// not kept, and a tab does not move into one.
     pub private: bool,
     /// An address for the window's first tab, instead of the start page: an
     /// address another program handed over when no normal window was left
@@ -588,11 +591,11 @@ impl App {
         Ok(id)
     }
 
-    /// Closes window `id` and only it; the last window closing quits. Its
-    /// tabs go onto the closed-tabs stack (Ctrl+Shift+T reopens them in the
-    /// window it is pressed in), and it is not part of the next session
-    /// save. The window being worked on stays so, unless it is the one closed:
-    /// then it is the window focused last.
+    /// Closes window `id` and only it; the last window closing quits. A
+    /// normal one goes onto the recently closed list as one entry
+    /// (Ctrl+Shift+T brings the window back), and it is not part of the next
+    /// session save. The window being worked on stays so, unless it is the one
+    /// closed: then it is the window focused last.
     pub fn close_window(&mut self, id: WinId) {
         if self.wins.len() <= 1 {
             // The last window ends the program; its tabs stay saved.
@@ -611,12 +614,13 @@ impl App {
         crate::popup::close(self, false);
         let tabs: Vec<TabId> = self.win().tabs.ids().collect();
         let private = self.win().private;
+        // A private window is not remembered: Ctrl+Shift+T would bring it
+        // back as a normal one.
+        if !private {
+            let placement = self.win().placement;
+            self.closed.remember_window(&self.wins.current().tabs, placement);
+        }
         for &tab in &tabs {
-            // A private tab is not remembered: Ctrl+Shift+T would bring it
-            // back into a normal window.
-            if !private {
-                self.closed.remember(&self.wins.current().tabs, tab);
-            }
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);
@@ -647,19 +651,42 @@ impl App {
     /// tab keeps its id, so its events, downloads, prompts and fullscreen
     /// follow it (they are found by that id, `window_of_tab`). Pinned stays
     /// pinned. False, and nothing changes, for a tab that is not anywhere, a
-    /// window that is not there, or a tab that is its window's only one (the
-    /// window would be left with nothing). The order is the design note's
-    /// ("Moving tabs between windows"). If Windows refuses to reparent the
-    /// webview, the tab is reopened at its address in `to` instead
-    /// (`reopen_in`), which loses its page state.
+    /// window that is not there, or a tab that is its window's only one (a
+    /// window made for it would only take the old one's place; see
+    /// `send_tab`). The order is the design note's ("Moving tabs between
+    /// windows"). If Windows refuses to reparent the webview, the tab is
+    /// reopened at its address in `to` instead (`reopen_in`), which loses its
+    /// page state.
     pub fn move_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let only = self.window_of_tab(tab).and_then(|from| self.wins.get(from)).is_none_or(|w| w.tabs.len() <= 1);
+        !only && self.transfer_tab(tab, to)
+    }
+
+    /// The tab menu's "Move to window": as `move_tab`, into a window that was
+    /// there already, so a window's only tab may go too, and the window it
+    /// leaves empty is closed.
+    pub fn send_tab(&mut self, tab: TabId, to: WinId) -> bool {
         let Some(from) = self.window_of_tab(tab) else { return false };
-        if from == to || self.wins.get(to).is_none() || self.wins.get(from).is_none_or(|w| w.tabs.len() <= 1) {
+        if !self.transfer_tab(tab, to) {
             return false;
         }
+        if self.wins.get(from).is_some_and(|w| w.tabs.is_empty()) {
+            self.close_window(from);
+        }
+        true
+    }
+
+    /// The move itself. A window that had no other tab is left empty.
+    fn transfer_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let Some(from) = self.window_of_tab(tab) else { return false };
+        if from == to {
+            return false;
+        }
+        let (Some(source), Some(target)) = (self.wins.get(from), self.wins.get(to)) else { return false };
         // Never between a private and a normal window: the page's profile,
-        // cookies and downloads would cross over (#29).
-        if self.wins.get(from).map(|w| w.private) != self.wins.get(to).map(|w| w.private) {
+        // cookies and downloads would cross over (#29). Nor a second settings
+        // tab into a window.
+        if source.private != target.private || !source.tabs.get(tab).is_some_and(|t| target.tabs.takes(t)) {
             return false;
         }
         // 1. What hangs from the tab in its window ends first.
@@ -709,14 +736,16 @@ impl App {
     /// so a tab that cannot be made leaves the old one where it was. The page
     /// starts again, so what was in it (scroll position, typed text, Back and
     /// Forward, playing media) is lost, and the tab has a new id. Its first
-    /// load is not a new visit to the history: the user visited it before.
+    /// load is not a new visit to the history: the user visited it before. A
+    /// tab whose address is too long to keep whole stays where it is.
     fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
         let from = self.wins.current_id();
-        let Some((url, pinned, zoom, muted, container)) =
-            self.win().tabs.get(tab).map(|t| (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container))
-        else {
+        let Some(t) = self.win().tabs.get(tab) else { return false };
+        if !t.address_is_whole() {
+            log!("tab {tab} stays in its window: its address is too long to load again");
             return false;
-        };
+        }
+        let (url, pinned, zoom, muted, container) = (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container);
         self.wins.select(to);
         let id = match self.open_tab_contained(&url, Placement::End, true, container) {
             Ok(id) => id,
@@ -732,6 +761,18 @@ impl App {
         if pinned {
             self.win_mut().tabs.set_pinned(id, true);
         }
+        self.zoom_and_mute(id, zoom, muted);
+        // Only now does the old tab go.
+        self.wins.select(from);
+        self.close_tab(tab, false);
+        self.wins.select(to);
+        self.persist.changed();
+        true
+    }
+
+    /// Gives tab `id`, just made for the page another tab shows, that tab's
+    /// zoom and mute.
+    pub(crate) fn zoom_and_mute(&mut self, id: TabId, zoom: u16, muted: bool) {
         if self.win().tabs.get(id).is_some_and(|t| t.zoom != zoom) {
             page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
@@ -741,12 +782,6 @@ impl App {
         {
             t.muted = true;
         }
-        // Only now does the old tab go.
-        self.wins.select(from);
-        self.close_tab(tab, false);
-        self.wins.select(to);
-        self.persist.changed();
-        true
     }
 
     fn size(&self) -> LogicalSize<f64> {
@@ -1192,7 +1227,8 @@ impl App {
 
     /// Closes tab `id`. `remember`: whether Ctrl+Shift+T may bring it back,
     /// true for the user's own closes (button, Ctrl+W, middle click), false
-    /// when the page closed itself (window.close()). The user's own closes
+    /// when the page closed itself (window.close()) and when the caller has
+    /// remembered it already (`strip::close_beside`). The user's own closes
     /// leave a pinned tab alone: it has to be unpinned first.
     pub fn close_tab(&mut self, id: TabId, remember: bool) {
         if remember && self.win().tabs.get(id).is_some_and(|t| t.pinned()) {
@@ -2183,8 +2219,22 @@ impl App {
     /// Reloads the active tab; one without a webview gets one (loading its
     /// address), as its webview could not be made before.
     fn reload_active(&mut self) {
-        let Some(id) = self.win().tabs.active() else { return };
+        if let Some(id) = self.win().tabs.active() {
+            self.reload_tab(id);
+        }
+    }
+
+    /// Loads tab `id`'s page again, or makes the webview it lacks (which takes
+    /// the keyboard: for a tab that is not shown, ask only when it has one).
+    pub(crate) fn reload_tab(&mut self, id: TabId) {
         crate::reader::close(self, id);
+        // A sleeping page is woken first.
+        let win = self.win_mut();
+        if let Some(tab) = win.tabs.get_mut(id).filter(|t| t.rest == Rest::Asleep)
+            && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+        {
+            crate::sleep::wake(tab, view);
+        }
         match self.view(id) {
             Some(v) => {
                 let _ = v.reload();

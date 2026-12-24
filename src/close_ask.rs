@@ -1,6 +1,7 @@
 //! The question before tabs are lost (the setting "Ask before closing several
-//! tabs"): a window closed while others stay, a tab group closed, or the
-//! program quit by the user or to install an update. It is asked only when at least two tabs would not
+//! tabs"): a window closed while others stay, a tab group closed, other tabs
+//! or those to the right closed from a tab's menu, or the program quit by the
+//! user or to install an update. It is asked only when at least two tabs would not
 //! come back by themselves at the next start: every tab of a window closed
 //! among others, every private tab, and every other tab too when the next
 //! start does not open the last session.
@@ -17,7 +18,7 @@
 use crate::app::App;
 use crate::overlay::{self, Mode};
 use crate::settings::Startup;
-use crate::tabs::GroupId;
+use crate::tabs::{GroupId, TabId};
 use crate::win::Win;
 use std::time::{Duration, Instant};
 
@@ -26,7 +27,7 @@ use std::time::{Duration, Instant};
 const DRAW_TIME: Duration = Duration::from_secs(3);
 
 /// What is about to close.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Closing {
     /// The current window.
     Window,
@@ -36,6 +37,10 @@ pub enum Closing {
     Update,
     /// A tab group of the current window ("Close group").
     Group(GroupId),
+    /// The tabs `ids` of the current window, beside tab `anchor` ("Close other
+    /// tabs", "Close tabs to the right"): those the question counted, so a tab
+    /// opened while it is up stays open.
+    Tabs { anchor: TabId, ids: Vec<TabId> },
 }
 
 /// Messages of the question's page.
@@ -63,7 +68,7 @@ impl CloseAskCmd {
 }
 
 /// The question up in a window (`Win::close_ask`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Ask {
     closing: Closing,
     /// When it was asked for, and the page has not said it drew it since.
@@ -95,7 +100,7 @@ fn at_stake(closing: impl IntoIterator<Item = Open>, ends: bool, restores: bool)
         .fold(AtStake::default(), |a, w| AtStake { tabs: a.tabs + w.tabs, private: a.private || w.private })
 }
 
-fn lost_by(app: &App, closing: Closing) -> AtStake {
+fn lost_by(app: &App, closing: &Closing) -> AtStake {
     let s = &app.settings.value;
     let restores = s.startup == Startup::Last && !crate::exit_clear::forgets_tabs(s);
     let open = |w: &Win| Open { tabs: w.tabs.ids().count(), private: w.private };
@@ -103,9 +108,10 @@ fn lost_by(app: &App, closing: Closing) -> AtStake {
         // Closed tabs do not come back by themselves, whatever the setting.
         Closing::Group(group) => {
             let w = app.win();
-            let tabs = w.tabs.group_members(group).len();
+            let tabs = w.tabs.group_members(*group).len();
             at_stake([Open { tabs, private: w.private }], false, restores)
         }
+        Closing::Tabs { ids, .. } => at_stake([Open { tabs: ids.len(), private: app.win().private }], false, restores),
         Closing::Window if app.wins.len() > 1 => at_stake([open(app.win())], false, restores),
         // The last window's closing ends the program, as quitting does.
         Closing::Window | Closing::Quit | Closing::Update => {
@@ -116,23 +122,19 @@ fn lost_by(app: &App, closing: Closing) -> AtStake {
 
 /// Closes `closing`, asking first if tabs would be lost.
 pub fn request(app: &mut App, closing: Closing) {
-    let lost = lost_by(app, closing);
+    let lost = lost_by(app, &closing);
     if !app.settings.value.confirm_close || lost.tabs < 2 {
         return proceed(app, closing);
     }
     let now = Instant::now();
-    let since = match app.win().close_ask {
-        // Asked again for the same: a page that never drew the question must
-        // not keep the window open.
-        Some(ask) if ask.closing == closing && !ask.shown => {
-            if now.duration_since(ask.since) >= DRAW_TIME {
-                overlay::close(app);
-                return proceed(app, closing);
-            }
-            ask.since
-        }
-        _ => now,
-    };
+    // Asked again for the same: a page that never drew the question must not
+    // keep the window open.
+    let undrawn = app.win().close_ask.as_ref().filter(|a| a.closing == closing && !a.shown).map(|a| a.since);
+    if undrawn.is_some_and(|since| now.duration_since(since) >= DRAW_TIME) {
+        overlay::close(app);
+        return proceed(app, closing);
+    }
+    let since = undrawn.unwrap_or(now);
     // A window that is minimized or behind others can be closed too (the
     // taskbar's "Close window"): it comes forward, or nobody sees the question.
     if app.win().window.is_minimized() {
@@ -146,11 +148,12 @@ pub fn request(app: &mut App, closing: Closing) {
         Closing::Quit => "quit",
         Closing::Update => "update",
         Closing::Group(_) => "group",
+        Closing::Tabs { .. } => "tabs",
     };
     let view = serde_json::json!({ "kind": kind, "tabs": lost.tabs, "private": lost.private });
     // Whatever is up makes way (and is answered "no" if it asks something).
     overlay::hand_over(app);
-    app.win_mut().close_ask = Some(Ask { closing, since, shown: false });
+    app.win_mut().close_ask = Some(Ask { closing: closing.clone(), since, shown: false });
     overlay::show_close_ask(app, format!("xbo.closeAsk({view})"));
     if app.win().overlay.mode != Mode::CloseAsk {
         // No overlay, no question.
@@ -165,6 +168,7 @@ fn proceed(app: &mut App, closing: Closing) {
         Closing::Quit => app.quit = true,
         Closing::Update => crate::update::page::start_held(app),
         Closing::Group(group) => crate::tab_groups::close_group(app, group),
+        Closing::Tabs { anchor, ids } => crate::strip::close_beside(app, anchor, &ids),
     }
 }
 
@@ -172,7 +176,7 @@ fn proceed(app: &mut App, closing: Closing) {
 /// no other webview).
 pub fn on_command(app: &mut App, cmd: CloseAskCmd) {
     // An answer to a question that is not shown is no answer.
-    let Some(ask) = app.win().close_ask.filter(|_| app.win().overlay.mode == Mode::CloseAsk) else { return };
+    let Some(ask) = app.win().close_ask.clone().filter(|_| app.win().overlay.mode == Mode::CloseAsk) else { return };
     match cmd {
         CloseAskCmd::Shown => app.win_mut().close_ask = Some(Ask { shown: true, ..ask }),
         CloseAskCmd::Cancel => {

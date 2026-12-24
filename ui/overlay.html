@@ -147,17 +147,23 @@
 </section>
 
 <!-- A tab's context menu (menu.js, src/strip.rs). Sized in strip.rs: 232px
-     wide, 32px rows; a pinned tab has no close item (it is unpinned first) and
-     no group items, and a window's only tab has no move item. The window's
-     other tab groups are a row each, built by menu.js. -->
+     wide, 32px rows; an item that would do nothing is hidden: a pinned tab has
+     no close item (it is unpinned first) and no group items, a window's only
+     tab no move and no "close other tabs". The window's other tab groups are a
+     row each, built by menu.js. -->
 <section id="tab-menu" role="menu" aria-label="{{menu.tab}}" class="h-full overflow-y-auto py-1" hidden>
   <button id="t-pin" type="button" role="menuitem" class="mi">{{menu.pin}}</button>
   <button id="t-mute" type="button" role="menuitem" class="mi">{{strip.tab-mute}}</button>
+  <button id="t-reload" type="button" role="menuitem" class="mi">{{strip.reload}}</button>
+  <button id="t-duplicate" type="button" role="menuitem" class="mi">{{menu.tab-duplicate}}</button>
   <button id="t-group-new" type="button" role="menuitem" class="mi">{{menu.tab-new-group}}</button>
   <div id="t-group-add" role="none"></div>
   <button id="t-group-remove" type="button" role="menuitem" class="mi">{{menu.tab-remove-group}}</button>
   <button id="t-window" type="button" role="menuitem" class="mi">{{menu.tab-move-window}}</button>
+  <div id="t-window-add" role="none"></div>
   <button id="t-close" type="button" role="menuitem" class="mi">{{menu.tab-close}}<kbd>Ctrl+W</kbd></button>
+  <button id="t-close-others" type="button" role="menuitem" class="mi">{{menu.tab-close-others}}</button>
+  <button id="t-close-right" type="button" role="menuitem" class="mi">{{menu.tab-close-right}}</button>
 </section>
 
 <!-- A tab group's menu (menu.js, src/tab_groups.rs): its name, its colour and

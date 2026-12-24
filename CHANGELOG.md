@@ -7,6 +7,17 @@ version's section into its GitHub release.
 
 ### Added
 
+- More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other
+  tabs" and "Close tabs to the right". Pinned tabs stay open. Tabs closed
+  together are one entry in "Recently closed", so one Ctrl+Shift+T brings them
+  all back.
+- "Move to window" on a tab's right-click menu moves the tab to another open
+  window, private tabs between private windows only, without loading its page
+  again. A window left with no tabs is closed.
+- A window you close is one entry in "Recently closed": Ctrl+Shift+T or a click
+  brings the whole window back, with its tabs, their order, pins, groups and
+  containers, until you quit Taser. Private windows are never kept. The list
+  holds at most 2,000 tabs in all, the oldest entries making room.
 - "Make Taser the default" under "Startup" in the settings: it opens Windows'
   Default apps settings at Taser, where you choose. Not offered for a portable
   copy, which Windows does not know.
