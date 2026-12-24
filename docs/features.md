@@ -971,8 +971,11 @@ another tab is on top by the time it is drawn. Limits:
   meanwhile, the message is in the window you asked in, or if that one has
   closed, in the tab's.
 - Closing the tab, leaving the reader view while the reader is being captured
-  (moving the tab to another window leaves it too), or a page that crashes or
-  stops responding ends the capture: the message says it could not be saved.
+  (moving the tab to another window leaves it too), or a page that crashes ends
+  the capture: the message says it could not be saved.
+- A tab you leave stays drawn under the one on top until its picture is ready.
+  Turning on or widening the tab column meanwhile leaves that page over part
+  of the column, for 20 seconds at most.
 
 ## Menu, downloads and settings
 
