@@ -6,7 +6,8 @@
 // and dragging; along the top also the arrows); a tab can be dragged to a new
 // place (pinned tabs among themselves), into a group or out of one. Right
 // click, Shift+F10 or the Menu key ask Rust for the menu of a tab or a chip.
-// A collapsed group's tabs are hidden. Loaded after core.js.
+// A collapsed group's tabs are hidden, and its chip says when one of them
+// plays sound. Loaded after core.js.
 (() => {
   const { $, send } = ui;
 
@@ -33,8 +34,9 @@
   const COLUMN = { offset: "offsetTop", size: "offsetHeight", extent: "scrollHeight", view: "clientHeight", scroll: "scrollTop", pointer: "clientY", start: "top", end: "bottom", length: "height", feet: 0 };
   const axis = () => (ui.side ? COLUMN : ROW);
 
-  /** Drag in progress: { el, id, from, was, at, pointer, moved }; `was` is
-      the tab's group as the drag began, `at` where the pointer was then. */
+  /** Drag in progress: { el, id, from, was, at, pointer, moved, past };
+      `was` is the tab's group as the drag began, `at` where the pointer was
+      then, `past` whether it has since been dragged out of the tab's own end. */
   let drag = null;
   const DRAG_START = 5;
 
@@ -133,7 +135,9 @@
     el.dataset.group = id;
     const name = document.createElement("span");
     name.className = "truncate";
-    el.append(name);
+    // The tab's two speaker icons; input.css shows one, by data-audio and
+    // data-muted.
+    el.append(name, tpl.querySelector(".sound").cloneNode(true), tpl.querySelector(".silent").cloneNode(true));
     el.addEventListener("click", () => send("group-toggle:" + id));
     el.addEventListener("keydown", (e) => chipKey(e, el, id));
     el.addEventListener("contextmenu", (e) => {
@@ -145,18 +149,26 @@
     return node;
   }
 
-  /** The chip of group `g`, which has `count` tabs. */
-  function drawChip(g, count) {
+  /** The chip of group `g`, which has `count` tabs. `playing` is what they
+      play ("on", "muted" or undefined), told while the group hides them. */
+  function drawChip(g, count, playing) {
     const c = chips.get(g.id) || chipNode(g.id);
     // Never empty: Rust names an unnamed group by its colour.
     const name = g.name;
     if (c.name.textContent !== name) c.name.textContent = name;
     // The tooltip says whether it is collapsed; the accessible name leaves
     // that to aria-expanded, so it is not said twice.
-    c.el.title = g.collapsed
+    const sound = g.collapsed ? playing : undefined;
+    let note = "";
+    if (sound === "on") note = " " + xbT("strip.group-playing");
+    else if (sound === "muted") note = " " + xbT("strip.group-playing-muted");
+    const tip = g.collapsed
       ? xbT.plural("strip.group-collapsed", count, { name })
       : xbT.plural("strip.group-expanded", count, { name });
-    c.el.setAttribute("aria-label", xbT.plural("strip.group-label", count, { name }));
+    c.el.title = tip + note;
+    c.el.setAttribute("aria-label", xbT.plural("strip.group-label", count, { name }) + note);
+    c.el.toggleAttribute("data-audio", !!sound);
+    c.el.toggleAttribute("data-muted", sound === "muted");
     c.el.setAttribute("aria-expanded", g.collapsed ? "false" : "true");
     c.el.dataset.color = g.color;
     return c.el;
@@ -355,7 +367,7 @@
     // A drag whose release never arrived is stale: this press replaces it.
     if (drag) stopDrag(false);
     const was = el.dataset.group || null;
-    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at: e[axis().pointer], pointer: e.pointerId, moved: false };
+    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at: e[axis().pointer], pointer: e.pointerId, moved: false, past: false };
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
@@ -368,14 +380,16 @@
       tabsEl.setPointerCapture(e.pointerId);
     }
     const focused = document.activeElement;
-    if (follow(at)) {
-      // A moved element loses keyboard focus; give it back.
-      if (focused && focused !== document.activeElement && focused.isConnected) focused.focus({ preventScroll: true });
-      // The colour of the group it would land in.
-      const chip = chips.get(Number(dropGroup()));
-      if (chip) drag.el.dataset.color = chip.el.dataset.color;
-      else delete drag.el.dataset.color;
+    // A moved element loses keyboard focus; give it back.
+    if (follow(at) && focused && focused !== document.activeElement && focused.isConnected) {
+      focused.focus({ preventScroll: true });
     }
+    // Beyond the tab's own end, and more than half its length away from the
+    // press: a small slip from a press near that edge leaves no group.
+    const box = drag.el.getBoundingClientRect();
+    drag.past = at > box[a.end] && at - drag.at > box[a.length] / 2;
+    // Leaving a group can take no swap, so this is done on every move.
+    paintDragged();
     // Near an edge, scroll toward it.
     const r = tabsEl.getBoundingClientRect();
     if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
@@ -406,16 +420,27 @@
     return moved;
   }
   // The group the dragged tab is meant to be in where it stands: right after
-  // an open group's chip, between two of a group's tabs, or still beside its
-  // own group. Rust checks it against its order (Tabs::dropped_into).
+  // an open group's chip or between two of a group's tabs. At its own group's
+  // end it stays in until dragged out past the tab itself (drag.past), so a
+  // group at the list's end can be left too. Rust checks it against its order
+  // (Tabs::dropped_into).
   function dropGroup() {
     const before = shownBefore(drag.el);
     if (!before) return null;
-    if (!isTab(before)) return before.getAttribute("aria-expanded") === "true" ? before.dataset.group : null;
+    const chip = !isTab(before);
+    if (chip && before.getAttribute("aria-expanded") !== "true") return null;
     const group = before.dataset.group;
+    if (!group) return null;
     const after = shownAfter(drag.el);
-    const within = after && isTab(after) && after.dataset.group === group;
-    return group && (group === drag.was || within) ? group : null;
+    if (after && isTab(after) && after.dataset.group === group) return group;
+    if (group === drag.was) return drag.past ? null : group;
+    return chip ? group : null;
+  }
+  // The dragged tab wears the colour of the group it would land in.
+  function paintDragged() {
+    const chip = chips.get(Number(dropGroup()));
+    if (chip) drag.el.dataset.color = chip.el.dataset.color;
+    else delete drag.el.dataset.color;
   }
   // Ends the drag. `drop`: the user let go, so the new place goes to Rust;
   // otherwise it is cancelled. Either way the DOM keeps the dragged order
@@ -467,7 +492,13 @@
     const seen = new Set(state.tabs.map((t) => t.id));
     const groups = new Map((state.groups || []).map((g) => [g.id, g]));
     const counts = new Map();
-    for (const t of state.tabs) counts.set(t.group, (counts.get(t.group) || 0) + 1);
+    // "on" while a tab of the group plays aloud, "muted" while all of its
+    // playing tabs are muted.
+    const playing = new Map();
+    for (const t of state.tabs) {
+      counts.set(t.group, (counts.get(t.group) || 0) + 1);
+      if (t.audio && playing.get(t.group) !== "on") playing.set(t.group, t.muted ? "muted" : "on");
+    }
     // Closed tabs go first: a stale node left in place would make the ordering
     // below move every tab after it, and a moved element loses keyboard focus.
     for (const [id, n] of nodes) {
@@ -496,7 +527,7 @@
     let last;
     for (const t of state.tabs) {
       const group = groups.get(t.group);
-      if (group && t.group !== last) place(drawChip(group, counts.get(t.group)));
+      if (group && t.group !== last) place(drawChip(group, counts.get(t.group), playing.get(t.group)));
       last = t.group;
       const n = nodes.get(t.id) || tabNode(t.id);
       const text = label(t);
@@ -538,6 +569,8 @@
       }
       place(n.el);
     }
+    // The loop painted the dragged tab by the state, not by where it is held.
+    if (drag?.moved) paintDragged();
     // The keyboard stays where it was: a moved element loses it, and a tab
     // that was just collapsed away hands it to its group's chip.
     if (focused && focused.isConnected) {

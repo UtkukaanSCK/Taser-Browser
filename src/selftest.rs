@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1369;
+const EXPECTED_CHECKS: u32 = 1384;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 838;
+const FINAL_STEP: u32 = 855;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "gesture-pins", first: 832, last: 838, needs_overlay: true, checks: 8 },
+    Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
+    Suite { name: "group-details", first: 838, last: 855, needs_overlay: false, checks: 17 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1149,7 +1150,7 @@ const DELAYS: &[u64] = &[
     300, // 806 mark its UI (gate: the page loaded)
     500, // 807 check it; close it, F11 in the first window (gate: marker drawn)
     500, // 808 switch the column off from the second window, close it (gate: full screen, notice up)
-    500, // 809 check the window is as before; two tabs for the finale (gate: one window)
+    500, // 809 check the window is as before (gate: one window)
     500, // 810 light; the settings page at Tabs (gate: one window, idle)
     300, // 811 click the column's switch there (gate: the page has its data)
     500, // 812 check it; a low window full of tabs (gate: the column drawn)
@@ -1171,14 +1172,31 @@ const DELAYS: &[u64] = &[
     300, // 828 check it; the usual width and height (gate: expanded)
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
-    500, // 831 check the window is as before; two tabs for the finale (gate: no column)
+    500, // 831 check the window is as before (gate: no column)
     300, // 832 close the overlay; a page that refuses picture in picture (gate: the page's load is over)
     500, // 833 Ctrl+Shift+Y (gate: its videos have frames)
     300, // 834 check the message and the page's gesture; other UI pages (gate: the message up)
     1500, // 835 check the strip and the overlay stayed; a page that fails to load (fixed: nothing should happen)
     300, // 836 check the error page has no gesture (gate: the page written)
     300, // 837 message up, the view dropped, reload; two tabs for the finale (gate: no message)
-    900, // 838 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 838 group-details: three tabs (gate: idle)
+    300, // 839 group the last two (gate: loaded, the strip drawn)
+    300, // 840 drag the last tab short of its end (gate: grouped)
+    300, // 841 check it stayed; drag it past its end (gate: evals answered)
+    300, // 842 check it left; drag the only member past its end (gate: it left)
+    300, // 843 check the group is gone; a group again, column on (gate: no chip)
+    500, // 844 drag past the end down the column (gate: the column drawn)
+    500, // 845 check it left; column off (gate: ungrouped)
+    300, // 846 group the last two again (gate: no column, no chip)
+    300, // 847 collapse the group; one hidden tab plays (gate: the chip)
+    300, // 848 check the speaker; aloud and a muted one (gate: one plays)
+    300, // 849 check the speaker; the other way round (gate: both play)
+    300, // 850 check the speaker; both muted (gate: swapped)
+    300, // 851 check the crossed speaker; expand (gate: both muted)
+    300, // 852 check no mark; collapse (gate: expanded, no mark)
+    300, // 853 both stop (gate: the mark back)
+    300, // 854 check the mark gone; ungroup, close one tab (gate: no mark)
+    900, // 855 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3870,6 +3888,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| vertical_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
+                .or_else(|| group_details_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11935,6 +11954,7 @@ fn run(app: &mut App, n: u32) {
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
         832..=837 => gesture_pins_step(app, n),
+        838..=854 => group_details_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22032,9 +22052,6 @@ fn vertical_list_step(app: &mut App, n: u32) {
             let pinned = recalled_tab("vt-pin");
             send_ui(app, &format!("pin:{pinned}"));
             close_extra_tabs(app);
-            if let Err(e) = app.open_tab(&column_url("/b"), crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
-            }
             app.win().window.set_always_on_top(false);
             app.foreground = None;
         }
@@ -22132,6 +22149,240 @@ fn gesture_pins_step(app: &mut App, n: u32) {
             if app.win().tabs.len() < 2 {
                 app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
             }
+        }
+        _ => {}
+    }
+}
+
+// ---- Leaving a group at its end, a collapsed group's sound (suite `group-details`) ----
+
+/// The first chip's sound mark: whether it has one, which speaker shows, and
+/// what its accessible name and tooltip say; and what each hidden tab plays.
+const CHIP_SOUND_JS: &str = "(() => { const c = document.querySelector('#tablist .chip'); \
+    const on = (s) => !!c && c.querySelector(s).getBoundingClientRect().width > 0; \
+    const hidden = [...document.querySelectorAll('#tablist [role=tab][hidden]')].map((t) => \
+    !t.hasAttribute('data-audio') ? 'off' : t.hasAttribute('data-muted') ? 'muted' : 'on'); \
+    return `hidden=${hidden};audio=${!!c && c.hasAttribute('data-audio')};sound=${on('.sound')};silent=${on('.silent')};\
+label=${c?.getAttribute('aria-label') ?? ''};tip=${c?.title ?? ''}`; })()";
+
+/// The speaker a group's chip shows.
+#[derive(Clone, Copy)]
+enum ChipMark {
+    None,
+    Sound,
+    Silent,
+}
+
+/// Checks the chip of the unnamed group of two tabs: the speaker that shows,
+/// and what its accessible name and tooltip say.
+fn check_chip_sound(app: &App, name: &'static str, mark: ChipMark, collapsed: bool) {
+    ui_eval(app, name, CHIP_SOUND_JS, move |r| {
+        let group = unnamed_grey();
+        let (sound, silent, note) = match mark {
+            ChipMark::None => (false, false, String::new()),
+            ChipMark::Sound => (true, false, format!(" {}", crate::i18n::t("strip.group-playing"))),
+            ChipMark::Silent => (false, true, format!(" {}", crate::i18n::t("strip.group-playing-muted"))),
+        };
+        let label = crate::i18n::plural("strip.group-label", 2, &[("name", &group)]);
+        let tip = if collapsed {
+            crate::i18n::plural("strip.group-collapsed", 2, &[("name", &group)])
+        } else {
+            crate::i18n::plural("strip.group-expanded", 2, &[("name", &group)])
+        };
+        check(
+            name,
+            field(&r, "audio") == (sound || silent).to_string()
+                && field(&r, "sound") == sound.to_string()
+                && field(&r, "silent") == silent.to_string()
+                && field(&r, "label") == format!("{label}{note}")
+                && field(&r, "tip") == format!("{tip}{note}"),
+            &r,
+        );
+    });
+}
+
+/// What the page of the suite's tab `tab` would report of its sound.
+fn gd_sound(app: &mut App, tab: &'static str, playing: bool, muted: bool) {
+    let audio = crate::app::PageEvent::Audio { playing, muted };
+    app.handle(UserEvent::Page(recalled_tab(tab), audio));
+}
+
+/// Puts the two tabs after the first one in a new group.
+fn gd_group(app: &mut App) {
+    send_ui(app, &format!("group-new:{}", recalled_tab("gd-b")));
+    if let Some(group) = first_group(app).map(|g| g.id.0) {
+        send_ui(app, &format!("group-add:{}:{group}", recalled_tab("gd-c")));
+    }
+}
+
+/// Collapses or expands the first group, as its chip does.
+fn gd_toggle(app: &mut App) {
+    if let Some(group) = first_group(app).map(|g| g.id.0) {
+        send_ui(app, &format!("group-toggle:{group}"));
+    }
+}
+
+/// Drags tab `id` along the strip, or down the column, to `past` pixels beyond
+/// its own far edge (negative: short of it), pressed `grab` pixels inside that
+/// edge or, with none, at its middle. Before letting go, checks the colour the
+/// tab wears, the one of the group it would land in (`landing`, empty for no
+/// group).
+fn drag_end(app: &App, id: TabId, grab: Option<i32>, past: i32, name: &'static str, landing: &'static str) {
+    let from = grab.map_or_else(|| "mid".to_string(), |px| format!("end - {px}"));
+    let js = format!(
+        "(() => {{ const el = document.querySelector('#tablist [data-id=\"{id}\"]'), r = el.getBoundingClientRect(); \
+         const down = document.getElementById('strip').hasAttribute('data-side'); \
+         const mid = down ? r.top + r.height / 2 : r.left + r.width / 2; \
+         const end = down ? r.bottom : r.right; const to = end + ({past}); \
+         const send = (type, at) => el.dispatchEvent(new PointerEvent(type, \
+         {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, [down ? 'clientY' : 'clientX']: at }})); \
+         send('pointerdown', {from}); send('pointermove', to); send('pointermove', to); \
+         const color = el.dataset.color || ''; send('pointerup', to); return `color=${{color}}`; }})()"
+    );
+    ui_eval(app, name, &js, move |r| check(name, field(&r, "color") == landing, &r));
+}
+
+/// The gates of the group-details suite.
+fn group_details_gate(n: u32) -> Option<Gate> {
+    fn strip(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| STRIP_GROUPS_JS.to_string(), ok)
+    }
+    fn chip(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| CHIP_SOUND_JS.to_string(), ok)
+    }
+    Some(match n {
+        838 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        839 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 3 && answered())
+            .and(strip(|r| field(r, "tabs") == "3")),
+        840 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
+        841 => Gate::app(|_| answered()),
+        842 => Gate::app(|app| group_urls(app).len() == 1 && answered()),
+        843 => Gate::app(|app| first_group(app).is_none() && answered()).and(strip(|r| field(r, "chips") == "0")),
+        844 => Gate::app(|app| app.side() > 0.0 && first_group(app).is_some() && answered()).and(in_ui(
+            || {
+                "`ready=${document.getElementById('strip').hasAttribute('data-side') \
+                 && !!document.querySelector('#tablist .chip')}`"
+                    .to_string()
+            },
+            |r| field(r, "ready") == "true",
+        )),
+        845 => Gate::app(|app| first_group(app).is_none() && answered()),
+        846 => Gate::app(|app| app.side() == 0.0 && answered()).and(strip(|r| field(r, "chips") == "0")),
+        847 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
+        848 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "hidden") == "off,on")),
+        849 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "on,muted")),
+        850 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,on")),
+        851 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,muted")),
+        852 => Gate::app(|app| !collapsed(app) && answered()).and(chip(|r| field(r, "audio") == "false")),
+        853 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "silent") == "true")),
+        854 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "off,off")),
+        _ => return None,
+    })
+}
+
+fn group_details_step(app: &mut App, n: u32) {
+    use crate::settings::SettingsCmd;
+    app.wins.select(WinId::FIRST);
+    let order = [GROUP_A, GROUP_B, GROUP_C];
+    match n {
+        838 => {
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GROUP_A.into())));
+            for url in [GROUP_B, GROUP_C] {
+                app.add_tab(url, crate::tabs::Placement::End);
+            }
+            app.mark_dirty();
+        }
+        839 => {
+            let [b, c] = [GROUP_B, GROUP_C].map(|url| tab_at(app, url).map_or(-1, i64::from));
+            remember("gd-b", b);
+            remember("gd-c", c);
+            gd_group(app);
+        }
+        840 => {
+            let name = "a-drag-short-of-the-groups-end-shows-its-colour";
+            drag_end(app, recalled_tab("gd-c"), None, -4, name, "grey");
+            let name = "a-slip-from-the-tabs-far-edge-keeps-its-colour";
+            drag_end(app, recalled_tab("gd-c"), Some(2), 4, name, "grey");
+        }
+        841 => {
+            check(
+                "a-drag-short-of-the-groups-end-keeps-the-tab-in",
+                group_urls(app) == [GROUP_B, GROUP_C] && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            drag_end(app, recalled_tab("gd-c"), None, 20, "a-drag-past-the-groups-end-shows-no-colour", "");
+        }
+        842 => {
+            check(
+                "a-drag-past-the-groups-end-takes-the-tab-out",
+                group_urls(app) == [GROUP_B] && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            let name = "a-groups-only-tab-dragged-past-its-end-shows-no-colour";
+            drag_end(app, recalled_tab("gd-b"), None, 4, name, "");
+        }
+        843 => {
+            check(
+                "a-groups-only-tab-dragged-past-its-end-ends-the-group",
+                first_group(app).is_none() && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            send_ui(app, &format!("group-new:{}", recalled_tab("gd-c")));
+            settings_cmd(app, SettingsCmd::VerticalTabs(true));
+        }
+        844 => {
+            let name = "a-column-drag-past-the-groups-end-shows-no-colour";
+            drag_end(app, recalled_tab("gd-c"), None, 20, name, "");
+        }
+        845 => {
+            check(
+                "a-column-drag-past-the-groups-end-takes-the-tab-out",
+                first_group(app).is_none() && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            settings_cmd(app, SettingsCmd::VerticalTabs(false));
+        }
+        846 => gd_group(app),
+        847 => {
+            gd_toggle(app);
+            gd_sound(app, "gd-c", true, false);
+        }
+        848 => {
+            let name = "a-collapsed-groups-chip-says-a-hidden-tab-plays";
+            check_chip_sound(app, name, ChipMark::Sound, true);
+            gd_sound(app, "gd-b", true, false);
+            gd_sound(app, "gd-c", true, true);
+        }
+        849 => {
+            let name = "a-hidden-tab-aloud-before-a-muted-one-shows-the-speaker";
+            check_chip_sound(app, name, ChipMark::Sound, true);
+            gd_sound(app, "gd-b", true, true);
+            gd_sound(app, "gd-c", true, false);
+        }
+        850 => {
+            let name = "a-hidden-tab-aloud-after-a-muted-one-shows-the-speaker";
+            check_chip_sound(app, name, ChipMark::Sound, true);
+            gd_sound(app, "gd-c", true, true);
+        }
+        851 => {
+            check_chip_sound(app, "muted-hidden-tabs-show-the-crossed-speaker", ChipMark::Silent, true);
+            gd_toggle(app);
+        }
+        852 => {
+            check_chip_sound(app, "an-expanded-group-leaves-the-sound-to-its-tabs", ChipMark::None, false);
+            gd_toggle(app);
+        }
+        853 => {
+            gd_sound(app, "gd-b", false, true);
+            gd_sound(app, "gd-c", false, true);
+        }
+        854 => {
+            check_chip_sound(app, "the-chips-mark-goes-when-the-sound-stops", ChipMark::None, true);
+            send_ui(app, &format!("group-remove:{}", recalled_tab("gd-c")));
+            // The finale closes two.
+            app.close_tab(recalled_tab("gd-b"), true);
         }
         _ => {}
     }
@@ -22272,8 +22523,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("gesture-pins,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("group-details,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(838..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
