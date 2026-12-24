@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1384;
+const EXPECTED_CHECKS: u32 = 1392;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 855;
+const FINAL_STEP: u32 = 862;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -106,7 +106,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
-    Suite { name: "group-details", first: 838, last: 855, needs_overlay: false, checks: 17 },
+    Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
+    Suite { name: "robust-files", first: 855, last: 862, needs_overlay: false, checks: 10 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -333,7 +334,8 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
-///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317;
+///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317 (step
+///   857 takes its own time, on the UI thread);
 /// - an action whose answer is only logged or cannot be seen: steps 96, 133
 ///   to 135, and 340 (the site's data being gone shows nowhere);
 /// - the step only acts, and what it acts on was waited for by the step
@@ -1196,7 +1198,14 @@ const DELAYS: &[u64] = &[
     300, // 852 check no mark; collapse (gate: expanded, no mark)
     300, // 853 both stop (gate: the mark back)
     300, // 854 check the mark gone; ungroup, close one tab (gate: no mark)
-    900, // 855 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 855 own start: one tab; a second one; a picture that cannot be renamed (gate: one window, loaded)
+    300, // 856 check the line names the .part file (gate: the message)
+    300, // 857 a second start while this one quits slowly: it must still be waiting
+    300, // 858 check it handed over once this one answers again; open the settings (gate: it exited)
+    300, // 859 choose a download folder: nothing changes before the disk has answered (gate: the page)
+    300, // 860 check it is used and said; choose one that is not there (gate: answered, on the page)
+    300, // 861 check it is refused and said; back to Windows' folder (gate: answered, on the page)
+    900, // 862 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3886,6 +3895,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| containers_gate(n))
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
+                .or_else(|| robust_files_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -6964,19 +6974,13 @@ fn run(app: &mut App, n: u32) {
             // with an address. It must hand over and exit, never run.
             remember("tabs-before-child", app.win().tabs.len() as i64);
             remember("windows-before-child", windows_of(std::process::id()).len() as i64);
-            let spawned = spawn_second_start("https://example.com/?second=1");
+            let spawned = spawn_second_start("https://example.com/?second=1", SECOND_START_LIMIT);
             check("second-start-spawned", spawned.is_ok(), spawned.err().unwrap_or_default());
         }
         144 => {
             // Never wait here: the event loop must stay free. A child still
-            // running fails the check; its watchdog (detached) kills it later.
-            let outcome = SECOND_START.take().map(|h| {
-                if h.is_finished() {
-                    h.join().unwrap_or_else(|_| Err("watchdog panicked".into()))
-                } else {
-                    Err("child still running".into())
-                }
-            });
+            // running fails the check.
+            let outcome = second_start_outcome();
             let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
             check(
                 "second-start-hands-over-and-exits",
@@ -11955,10 +11959,13 @@ fn run(app: &mut App, n: u32) {
         810..=831 => vertical_list_step(app, n),
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
+        855..=861 => robust_files_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
+            // `robust-files` leaves its settings tab open for its last check.
+            close_settings(app);
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
@@ -13358,13 +13365,14 @@ thread_local! {
     static SECOND_START: std::cell::Cell<Option<SecondStart>> = const { std::cell::Cell::new(None) };
 }
 
-/// Hard limit for the second start; it is killed and reaped after that.
+/// The usual hard limit for the second start; it is killed and reaped after
+/// its limit.
 const SECOND_START_LIMIT: Duration = Duration::from_secs(10);
 
 /// Starts this same executable again against the self-test profile (never
 /// the user's), as a second Taser start would be. A watchdog thread
 /// waits for it, so the event loop stays free to answer its WM_COPYDATA.
-fn spawn_second_start(url: &str) -> Result<(), String> {
+fn spawn_second_start(url: &str, limit: Duration) -> Result<(), String> {
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let err = std::fs::File::create(dir().join("child.err")).map_err(|e| e.to_string())?;
@@ -13381,7 +13389,7 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     let watchdog = std::thread::spawn(move || {
-        let end = std::time::Instant::now() + SECOND_START_LIMIT;
+        let end = std::time::Instant::now() + limit;
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => return Ok(status.code().unwrap_or(-1)),
@@ -13389,7 +13397,7 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
                 Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("still running after {SECOND_START_LIMIT:?}: killed"));
+                    return Err(format!("still running after {limit:?}: killed"));
                 }
                 Err(e) => {
                     let _ = child.kill();
@@ -13401,6 +13409,27 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
     });
     SECOND_START.set(Some(watchdog));
     Ok(())
+}
+
+/// Whether there is no second start still running.
+fn second_start_ended() -> bool {
+    let watchdog = SECOND_START.take();
+    let ended = watchdog.as_ref().is_none_or(|h| h.is_finished());
+    SECOND_START.set(watchdog);
+    ended
+}
+
+/// The exit code of the second start, taken once (None: none was spawned).
+/// Never waits: one still running is an error, and its watchdog (detached)
+/// kills it later.
+fn second_start_outcome() -> Option<Result<i32, String>> {
+    SECOND_START.take().map(|h| {
+        if h.is_finished() {
+            h.join().unwrap_or_else(|_| Err("watchdog panicked".into()))
+        } else {
+            Err("child still running".into())
+        }
+    })
 }
 
 /// In the second start (which must only hand over), notes that `what` was
@@ -22388,6 +22417,169 @@ fn group_details_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- What stays usable when something fails (suite `robust-files`) ----
+
+/// The folder of the picture that is not renamed. `&amp;` in its name shows a
+/// line that was read as markup.
+fn kept_dir() -> PathBuf {
+    dir().join("kept &amp; shots")
+}
+
+/// Saves a picture where every name is taken, so it keeps its `.part` name,
+/// and says so as after a screenshot.
+fn screenshot_left_as_part(app: &mut App) {
+    let folder = kept_dir();
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut taken = std::iter::once("kept.png".to_string()).chain((2..=100).map(|n| format!("kept ({n}).png")));
+    let saved = std::fs::create_dir_all(&folder)
+        .and_then(|()| taken.try_for_each(|name| std::fs::write(folder.join(name), b"taken")))
+        .and_then(|()| crate::screenshot::save(&folder, "kept", b"a picture"));
+    match saved {
+        Ok(kept) => crate::screenshot::on_saved(app, Some(kept)),
+        Err(e) => log(&format!("INFO step 855: the picture was not written: {e}")),
+    }
+}
+
+fn robust_files_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // Its own start: one window with a loaded page.
+        855 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        856 => Gate::app(|app| app.win().fullscreen.notice_up())
+            .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
+        858 => Gate::app(|_| second_start_ended()),
+        859 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The disk has answered and the page says how it went.
+        860 => Gate::app(|app| !app.settings.asking_for_folder())
+            .and(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r == crate::i18n::t("settings.msg.folder-ok"))),
+        861 => Gate::app(|app| !app.settings.asking_for_folder())
+            .and(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r == crate::i18n::t("settings.msg.folder-bad"))),
+        _ => return None,
+    })
+}
+
+fn robust_files_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        855 => {
+            // From one tab, whatever the suite before left, and a second one
+            // for the finale: no step of this suite closes a tab.
+            close_extra_tabs(app);
+            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+            screenshot_left_as_part(app);
+        }
+        856 => {
+            let folder = kept_dir();
+            let whole = std::fs::read(folder.join("kept.png.part")).is_ok_and(|bytes| bytes == b"a picture");
+            let folder = folder.to_string_lossy();
+            let want = crate::i18n::tf("screenshot.kept", &[("name", "kept.png.part"), ("folder", &folder)]);
+            ui_eval(app, "screenshot-that-cannot-be-renamed-says-where-it-is", MESSAGE_JS, move |r| {
+                check(
+                    "screenshot-that-cannot-be-renamed-says-where-it-is",
+                    whole && r == want,
+                    format!("on disk {whole}, line {r:?}"),
+                );
+            });
+        }
+        857 => relaunch_during_a_slow_quit(),
+        858 => {
+            let outcome = second_start_outcome();
+            let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
+            check(
+                "relaunch-during-a-slow-quit-gets-through",
+                matches!(outcome, Some(Ok(0))),
+                format!("{outcome:?}, stderr {err:?}"),
+            );
+            // For the folder steps: their answers are told to its page.
+            crate::settings::open(app, None);
+        }
+        859 => {
+            let folder = dir().join("dl-late");
+            if let Err(e) = std::fs::create_dir_all(&folder) {
+                log(&format!("INFO step 859: no folder to choose: {e}"));
+            }
+            choose_folder(app, &folder);
+            // The answer is an event, so it cannot have been handled yet.
+            check(
+                "chosen-folder-is-looked-for-off-the-ui-thread",
+                app.settings.asking_for_folder() && app.settings.value.download_dir != folder.to_string_lossy(),
+                format!("saved {:?}", app.settings.value.download_dir),
+            );
+        }
+        860 => {
+            let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
+            check("chosen-folder-that-is-there-is-used", ok, seen);
+            check_folder_line(
+                app,
+                "chosen-folder-that-is-there-is-said-to-be-changed",
+                crate::i18n::t("settings.msg.folder-ok"),
+            );
+            choose_folder(app, &dir().join("dl-none"));
+        }
+        861 => {
+            let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
+            check("chosen-folder-that-is-not-there-is-refused", ok, seen);
+            check_folder_line(
+                app,
+                "chosen-folder-that-is-not-there-is-said-to-be-refused",
+                crate::i18n::t("settings.msg.folder-bad"),
+            );
+            // Back to Windows' folder.
+            choose_folder(app, std::path::Path::new(""));
+        }
+        _ => {}
+    }
+}
+
+/// Asks for `folder` as the settings page does, through the settings tab,
+/// which stays open: its page is told how it went.
+fn choose_folder(app: &mut App, folder: &std::path::Path) {
+    let Some(tab) = app.win().tabs.settings_tab() else {
+        return check("settings-tab-exists", false, "no settings tab");
+    };
+    let folder = folder.to_string_lossy().into_owned();
+    app.handle(UserEvent::SettingsPage(tab, crate::settings::SettingsCmd::Folder(folder)));
+}
+
+/// Checks that the settings page's message line reads `want`.
+fn check_folder_line(app: &App, name: &'static str, want: &'static str) {
+    eval(settings_view(app), name, SETTINGS_STATUS_JS, move |r| {
+        check(name, r == want, format!("line {r:?}"));
+    });
+}
+
+/// Whether `folder` is the saved download folder and the one WebView2 has, and
+/// what was seen instead.
+fn folder_in_use(app: &App, folder: &std::path::Path) -> (bool, String) {
+    let want = folder.to_string_lossy();
+    let saved = &app.settings.value.download_dir;
+    let has = app.content_view().and_then(crate::native::download_folder).unwrap_or_default();
+    (*saved == want && has.eq_ignore_ascii_case(&want), format!("saved {saved:?}, WebView2 {has:?}"))
+}
+
+/// How long step 857 keeps the UI thread busy: longer than a second start
+/// waits for an instance that has not said it is closing (6 s), with its own
+/// start on top.
+const SLOW_QUIT: Duration = Duration::from_secs(11);
+
+/// A second start while this instance looks like one quitting slowly: marked
+/// as quitting, and its thread too busy to answer. It must still be waiting
+/// when that is over. The thread sleeps on purpose: that is the case.
+fn relaunch_during_a_slow_quit() {
+    crate::instance::set_quitting(true);
+    // No address: nothing is opened when it gets through.
+    let spawned = spawn_second_start("", Duration::from_secs(30));
+    std::thread::sleep(SLOW_QUIT);
+    let waiting = !second_start_ended();
+    crate::instance::set_quitting(false);
+    check(
+        "relaunch-during-a-slow-quit-keeps-waiting",
+        spawned.is_ok() && waiting,
+        format!("spawned {spawned:?}, still waiting {waiting}"),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -22523,8 +22715,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("group-details,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(838..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("robust-files,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(855..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

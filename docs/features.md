@@ -396,13 +396,30 @@ then exits. It hands over only to a window whose process is the same
 instance lock is open to the current user only, and not at all to that user's
 lower-integrity processes. If the lock exists but was not made by Taser
 (another owner, or an integrity label below Medium) or cannot be opened at
-all, and no Taser window turns up, Taser starts anyway rather than not
-at all. A normal (Medium) lock is always taken as genuine, so an elevated
+all (access denied, or its name taken by something that is not a lock), and no
+Taser window turns up within the wait below, Taser starts anyway, without the
+lock, rather than not at all. A normal (Medium) lock is always taken as genuine, so an elevated
 start never runs beside a normal one; and a lock that cannot be opened while
 a Taser window exists (an elevated one, met by a normal start) ends in
 the "already running" message, never in a second copy. A window whose process
 Taser cannot inspect counts only when Windows refuses to deliver messages
 to it, which proves it runs at a higher integrity level.
+
+A start that cannot hand over keeps trying for 6 seconds, then shows that
+message. A Taser that is quitting refuses hand-overs, and marks its hidden
+window so that this can be seen while it is too busy to answer; once a start
+has seen either, it keeps trying for up to 30 seconds. It starts as the running
+Taser as soon as the lock is gone, with its address, and until then shows
+nothing. A start that has seen a Taser window becomes the running Taser only by
+taking the lock itself: when the wait ends it shows the message, never a second
+copy.
+
+Known limit, left as it is: a Taser running without the lock is found only
+through its window. Once whatever held the name lets go, the next start takes
+the lock and runs beside it. While the name is still held, a start made as such
+a Taser quits can end in the message; the one after it starts. Two starts
+made at nearly the same moment while the name is held can also both find no
+window and both run without the lock.
 
 Taser is not meant to run elevated (as administrator): the `.tmp`/`.bak`
 writes above rely on `%LOCALAPPDATA%` being writable by the current user only.
@@ -662,6 +679,17 @@ refused as a network path. The Windows Startup folders (yours and all users',
 and anything below them) are refused, so a download cannot land where Windows
 runs it at sign-in.
 
+Whether the folder is there is looked up off the UI thread, so a sleeping or
+disconnected drive does not hold the browser up. A folder chosen on the settings
+page is saved, and the page says so, once the drive has answered; until then
+the box keeps what was asked for and no earlier message stays up, and text
+typed in it since is left there. Choosing or resetting again before that drops
+the earlier request. The drive is asked about one request at a time: a folder
+chosen meanwhile is looked at when that look ends, only the last one chosen.
+While the saved folder
+has not been found (at start, until the drive has answered, or because it is
+not there) downloads go to Windows' Downloads folder; the setting is kept.
+
 ## Picture in picture and screenshots
 
 **Picture in picture** (Ctrl+Shift+Y, or "Picture in picture" in the menu) puts
@@ -703,8 +731,10 @@ line under the strip then says the name and the folder, or that it could not be
 saved. While it is written the file is called `... .png.part`; it gets the
 `.png` name once it is whole on disk, so a crash or a power cut leaves no half
 picture under that name. A whole picture that cannot be given its name (another
-program holds the file) stays as the `.part` file: renaming it by hand keeps
-it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+program holds the file) stays as the `.part` file, and the line says that it was
+not renamed and names that file and its folder: renaming it by hand makes it a
+picture. A `.part` file left by a crash, a power cut or a quit may be half a
+picture.
 Quitting waits up to 2 s for a file still being written (on a drive that does
 not answer, neither the picture nor a `.part` file may be left); a screenshot
 quit before the page was captured is not saved at all. It is not in the

@@ -79,8 +79,11 @@ pub enum UserEvent {
     NoticeTimeout(WinId, u32),
     /// What became of a press of the picture-in-picture shortcut (`pip`).
     Pip(WinId, crate::pip::Outcome),
-    /// A screenshot's file, or `None` if there is none (`screenshot`).
-    Screenshot(WinId, Option<std::path::PathBuf>),
+    /// Where a screenshot is, or `None` if there is none (`screenshot`).
+    Screenshot(WinId, Option<crate::screenshot::Kept>),
+    /// Whether the download folder `dir` is there, looked up off this thread
+    /// by look number `look` (`settings`).
+    FolderLooked { look: u64, dir: String, there: bool },
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
     /// A tab's reader view: its extraction has answered, or its page said
@@ -168,7 +171,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::UpdateTimer
         | UserEvent::Update(_)
         | UserEvent::SiteList(_)
-        | UserEvent::ContainerCleared(_, _) => Route::Profile,
+        | UserEvent::ContainerCleared(_, _)
+        | UserEvent::FolderLooked { .. } => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
     }
@@ -1605,6 +1609,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
+            UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
