@@ -578,11 +578,12 @@ folders and 512 characters of names (128 each), and at most 1,000 folders
 are listed on their own.
 
 **Files.** `bookmarks.json` is unchanged: a bookmark names its folder path,
-as imports have written it since 0.4.0. The folders are also listed in
-`bookmark-folders.json`, so an empty one is kept. Versions 0.4.0 and 0.5.0
-keep each bookmark's path and leave the second file alone, so going back to
-one loses nothing; they show one flat list. Versions before 0.4.0 drop the
-paths when they next save.
+as imports have written it since 0.4.0. A folder that was made in the list,
+or that lost its last bookmark, is also listed in `bookmark-folders.json`,
+so an empty one is kept. Versions 0.4.0 and 0.5.0 keep each bookmark's path
+and leave the second file alone, so going back to one loses nothing; they
+show one flat list. Versions before 0.4.0 drop the paths when they next
+save.
 
 **Not there.** Taser has no bookmarks bar, so there are no folder buttons in
 the window. No drag and drop, and no way to move a folder into another one.
