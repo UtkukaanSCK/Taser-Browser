@@ -175,9 +175,14 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+1 … Ctrl+8 (also numpad) | go to tab 1–8 |
 | Ctrl+9 | go to the last tab |
 | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn | move the active tab left / right |
-| Ctrl+L | focus the address bar |
+| Ctrl+L / Alt+D / F6 | focus the address bar |
+| Ctrl+K / Ctrl+E | search: the address bar with "? ", and what you type after it is searched for, even if it looks like an address |
+| Alt+Enter (in the address bar) | open the address or search in a new tab |
+| Ctrl+click or middle click (on a suggestion or a visited page in the history list) | open it in a new tab behind this one |
 | Alt+← / Alt+→ (and the Back/Forward keys) | back / forward |
-| F5 / Ctrl+R / Ctrl+F5 | reload |
+| F5 / Ctrl+R | reload |
+| Ctrl+F5 / Ctrl+Shift+R | reload without the cache |
+| Ctrl+Shift+Delete | the privacy settings, where browsing data is cleared |
 | Ctrl+F | find in page (WebView2's find bar; also in the menu) |
 | Ctrl+P | print preview (WebView2's; also in the menu) |
 | Ctrl+Shift+U | reader view: the page's article as plain text, and back (also in the menu) |
