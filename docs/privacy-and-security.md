@@ -221,7 +221,7 @@ What it does not do:
   are not in it. If the `.bak` is lost too, only the four starting containers
   come back, with whatever their profiles still hold. Either way the data of a
   container that is no longer in the list stays on disk: no tab reaches it,
-  and "Clear browsing data" does not clear it.
+  and neither "Clear browsing data" nor "Delete all saved passwords" clears it.
 
 ## Private window
 
@@ -263,7 +263,7 @@ What it does and does not do, so the name is not taken for more:
 | The profile's folder `EBWebView\WV2Profile_xbprivate\` | created: databases with no data rows and preferences, about 0.9 MB. It stays after the window closes. |
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
 | Screenshots | the picture you take is in the download folder, under a name of the date and time; no list and no history has it |
-| Bookmarks | a bookmark you add is kept in `bookmarks.json`: adding one is your choice |
+| Bookmarks | a bookmark you add is kept in `bookmarks.json`, a folder you make in `bookmark-folders.json`: adding one is your choice |
 | `taser.log` | as everywhere: addresses written as `<url>`, titles never |
 | Crash dumps (`EBWebView\Crashpad\`) | browser-wide: a dump of a crashed renderer may hold page content. Not tested. |
 | GPU and shader caches (`GPUPersistentCache`, `ShaderCache`) | browser-wide: whether a private page's WebGL shaders are kept there was not tested |

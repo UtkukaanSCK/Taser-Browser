@@ -17,12 +17,14 @@ mod commands;
 mod containers;
 mod crx;
 mod cws;
+mod default_browser;
 mod downloads;
 mod error_page;
 mod exit_clear;
 mod ext_ui;
 mod extensions;
 mod firstrun;
+mod full_page;
 mod history;
 mod i18n;
 mod instance;
@@ -39,6 +41,7 @@ mod privacy;
 mod private;
 mod reader;
 mod screenshot;
+mod search;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;
@@ -197,24 +200,32 @@ fn make_window(
 fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: NewWindow) {
     // A private window has no saved tabs and takes no tab from another window:
     // nothing of it is kept, and a page does not change profile.
-    if new.private && (new.saved.is_some() || new.tab.is_some()) {
+    if new.private && (new.saved.is_some() || new.closed.is_some() || new.tab.is_some()) {
         return log!("a private window was asked for with tabs: refused");
     }
+    let saved = new.saved.as_ref().or_else(|| new.closed.as_ref().and_then(strip::Taken::window));
     // Beside the window a moved tab comes from, else the one focused last.
     let home = new.tab.and_then(|tab| app.window_of_tab(tab)).unwrap_or_else(|| app.wins.focused());
     let beside = app.wins.get(home).map(|w| w.placement).unwrap_or_default();
-    let state = match &new.saved {
+    let state = match saved {
         Some(saved) if saved.window.is_set() => saved.window,
         _ => session::cascade(beside, &monitors(target)),
     };
     let theme = app.settings.value.appearance.window_theme();
-    let (window, placement) = match make_window(target, theme, state, new.private) {
-        Ok(made) => made,
-        Err(e) => return log!("cannot make a window: {e}"),
-    };
-    let id = match app.add_window(window, placement, new.private) {
+    let made = make_window(target, theme, state, new.private)
+        .map_err(|e| format!("cannot make a window: {e}"))
+        .and_then(|(window, placement)| {
+            app.add_window(window, placement, new.private).map_err(|e| format!("cannot make a window's strip: {e}"))
+        });
+    let id = match made {
         Ok(id) => id,
-        Err(e) => return log!("cannot make a window's strip: {e}"),
+        Err(e) => {
+            // A closed window keeps its place in the list, for the next try.
+            if let Some(taken) = new.closed {
+                app.closed.put_back(taken);
+            }
+            return log!("{e}");
+        }
     };
     if let Some(tab) = new.tab {
         // The window has the moved tab alone; one that cannot move (it is gone,
@@ -227,7 +238,7 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
         }
         return;
     }
-    let restored = new.saved.as_ref().and_then(|saved| session::restore_window(app, saved));
+    let restored = saved.and_then(|saved| session::restore_window(app, saved));
     if restored.is_none() {
         // A private window opens on its new tab page, which says what is kept.
         let start = match (&new.url, new.private) {

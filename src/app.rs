@@ -8,7 +8,7 @@ use crate::i18n;
 use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::strip::{self, ClosedTabs};
-use crate::tabs::{Placement, TabId, TabIds};
+use crate::tabs::{Placement, Rest, TabId, TabIds};
 use crate::ui;
 use crate::url::{self, Resolved};
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
@@ -83,7 +83,10 @@ pub enum UserEvent {
     /// What became of a press of the picture-in-picture shortcut (`pip`).
     Pip(WinId, crate::pip::Outcome),
     /// Where a screenshot is, or `None` if there is none (`screenshot`).
-    Screenshot(WinId, Option<crate::screenshot::Kept>),
+    Screenshot(WinId, Option<crate::screenshot::Saved>),
+    /// A full-page screenshot's picture has come, or its time is up
+    /// (`full_page`, which finds the tab's window itself).
+    FullPage(crate::full_page::Event),
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
     FolderLooked { look: u64, dir: String, there: bool },
@@ -176,7 +179,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::SiteList(_)
         | UserEvent::ContainerCleared(_, _)
         | UserEvent::PasswordsDeleted(_)
-        | UserEvent::FolderLooked { .. } => Route::Profile,
+        | UserEvent::FolderLooked { .. }
+        | UserEvent::FullPage(_) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
     }
@@ -330,6 +334,8 @@ pub struct App {
     pub views_unfocused: bool,
     /// Certificate errors, crashed tabs, external launches (see `policy`).
     pub policy: crate::policy::State,
+    /// Full-page screenshots under way (`full_page`).
+    pub full_pages: crate::full_page::Captures,
     /// extensions.json and the content profile's extensions (see `extensions`).
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
@@ -354,13 +360,16 @@ pub struct NewWindow {
     /// A window of the last session: its tabs and its place. None for a new
     /// window with one new tab, beside the window focused last.
     pub saved: Option<crate::session::SavedWindow>,
+    /// A closed window to bring back (`strip::reopen`), instead of `saved`.
+    /// It goes back to the recently closed list if the window cannot be made.
+    pub closed: Option<crate::strip::Taken>,
     /// A tab to move into the window, from the window that has it (the tab's
     /// context menu's "Move to new window"; `App::move_tab`). Then the window
     /// has that tab alone, and no new one.
     pub tab: Option<TabId>,
     /// A private window (#29): in-memory profile, nothing saved or recorded
-    /// (see `private`). It never has `saved` or `tab`: its tabs are not kept,
-    /// and a tab does not move into one.
+    /// (see `private`). It never has `saved`, `closed` or `tab`: its tabs are
+    /// not kept, and a tab does not move into one.
     pub private: bool,
     /// An address for the window's first tab, instead of the start page: an
     /// address another program handed over when no normal window was left
@@ -465,6 +474,7 @@ impl App {
             containers: Default::default(),
             views_unfocused: false,
             policy: Default::default(),
+            full_pages: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
             ext_ui: Default::default(),
@@ -592,11 +602,11 @@ impl App {
         Ok(id)
     }
 
-    /// Closes window `id` and only it; the last window closing quits. Its
-    /// tabs go onto the closed-tabs stack (Ctrl+Shift+T reopens them in the
-    /// window it is pressed in), and it is not part of the next session
-    /// save. The window being worked on stays so, unless it is the one closed:
-    /// then it is the window focused last.
+    /// Closes window `id` and only it; the last window closing quits. A
+    /// normal one goes onto the recently closed list as one entry
+    /// (Ctrl+Shift+T brings the window back), and it is not part of the next
+    /// session save. The window being worked on stays so, unless it is the one
+    /// closed: then it is the window focused last.
     pub fn close_window(&mut self, id: WinId) {
         if self.wins.len() <= 1 {
             // The last window ends the program; its tabs stay saved.
@@ -615,12 +625,14 @@ impl App {
         crate::popup::close(self, false);
         let tabs: Vec<TabId> = self.win().tabs.ids().collect();
         let private = self.win().private;
+        // A private window is not remembered: Ctrl+Shift+T would bring it
+        // back as a normal one.
+        if !private {
+            let placement = self.win().placement;
+            self.closed.remember_window(&self.wins.current().tabs, placement);
+        }
         for &tab in &tabs {
-            // A private tab is not remembered: Ctrl+Shift+T would bring it
-            // back into a normal window.
-            if !private {
-                self.closed.remember(&self.wins.current().tabs, tab);
-            }
+            crate::full_page::forget_view(self, tab, None);
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);
@@ -651,19 +663,42 @@ impl App {
     /// tab keeps its id, so its events, downloads, prompts and fullscreen
     /// follow it (they are found by that id, `window_of_tab`). Pinned stays
     /// pinned. False, and nothing changes, for a tab that is not anywhere, a
-    /// window that is not there, or a tab that is its window's only one (the
-    /// window would be left with nothing). The order is the design note's
-    /// ("Moving tabs between windows"). If Windows refuses to reparent the
-    /// webview, the tab is reopened at its address in `to` instead
-    /// (`reopen_in`), which loses its page state.
+    /// window that is not there, or a tab that is its window's only one (a
+    /// window made for it would only take the old one's place; see
+    /// `send_tab`). The order is the design note's ("Moving tabs between
+    /// windows"). If Windows refuses to reparent the webview, the tab is
+    /// reopened at its address in `to` instead (`reopen_in`), which loses its
+    /// page state.
     pub fn move_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let only = self.window_of_tab(tab).and_then(|from| self.wins.get(from)).is_none_or(|w| w.tabs.len() <= 1);
+        !only && self.transfer_tab(tab, to)
+    }
+
+    /// The tab menu's "Move to window": as `move_tab`, into a window that was
+    /// there already, so a window's only tab may go too, and the window it
+    /// leaves empty is closed.
+    pub fn send_tab(&mut self, tab: TabId, to: WinId) -> bool {
         let Some(from) = self.window_of_tab(tab) else { return false };
-        if from == to || self.wins.get(to).is_none() || self.wins.get(from).is_none_or(|w| w.tabs.len() <= 1) {
+        if !self.transfer_tab(tab, to) {
             return false;
         }
+        if self.wins.get(from).is_some_and(|w| w.tabs.is_empty()) {
+            self.close_window(from);
+        }
+        true
+    }
+
+    /// The move itself. A window that had no other tab is left empty.
+    fn transfer_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let Some(from) = self.window_of_tab(tab) else { return false };
+        if from == to {
+            return false;
+        }
+        let (Some(source), Some(target)) = (self.wins.get(from), self.wins.get(to)) else { return false };
         // Never between a private and a normal window: the page's profile,
-        // cookies and downloads would cross over (#29).
-        if self.wins.get(from).map(|w| w.private) != self.wins.get(to).map(|w| w.private) {
+        // cookies and downloads would cross over (#29). Nor a second settings
+        // tab into a window.
+        if source.private != target.private || !source.tabs.get(tab).is_some_and(|t| target.tabs.takes(t)) {
             return false;
         }
         // 1. What hangs from the tab in its window ends first.
@@ -713,14 +748,16 @@ impl App {
     /// so a tab that cannot be made leaves the old one where it was. The page
     /// starts again, so what was in it (scroll position, typed text, Back and
     /// Forward, playing media) is lost, and the tab has a new id. Its first
-    /// load is not a new visit to the history: the user visited it before.
+    /// load is not a new visit to the history: the user visited it before. A
+    /// tab whose address is too long to keep whole stays where it is.
     fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
         let from = self.wins.current_id();
-        let Some((url, pinned, zoom, muted, container)) =
-            self.win().tabs.get(tab).map(|t| (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container))
-        else {
+        let Some(t) = self.win().tabs.get(tab) else { return false };
+        if !t.address_is_whole() {
+            log!("tab {tab} stays in its window: its address is too long to load again");
             return false;
-        };
+        }
+        let (url, pinned, zoom, muted, container) = (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container);
         self.wins.select(to);
         let id = match self.open_tab_contained(&url, Placement::End, true, container) {
             Ok(id) => id,
@@ -736,6 +773,18 @@ impl App {
         if pinned {
             self.win_mut().tabs.set_pinned(id, true);
         }
+        self.zoom_and_mute(id, zoom, muted);
+        // Only now does the old tab go.
+        self.wins.select(from);
+        self.close_tab(tab, false);
+        self.wins.select(to);
+        self.persist.changed();
+        true
+    }
+
+    /// Gives tab `id`, just made for the page another tab shows, that tab's
+    /// zoom and mute.
+    pub(crate) fn zoom_and_mute(&mut self, id: TabId, zoom: u16, muted: bool) {
         if self.win().tabs.get(id).is_some_and(|t| t.zoom != zoom) {
             page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
@@ -745,12 +794,6 @@ impl App {
         {
             t.muted = true;
         }
-        // Only now does the old tab go.
-        self.wins.select(from);
-        self.close_tab(tab, false);
-        self.wins.select(to);
-        self.persist.changed();
-        true
     }
 
     fn size(&self) -> LogicalSize<f64> {
@@ -1197,7 +1240,8 @@ impl App {
 
     /// Closes tab `id`. `remember`: whether Ctrl+Shift+T may bring it back,
     /// true for the user's own closes (button, Ctrl+W, middle click), false
-    /// when the page closed itself (window.close()). The user's own closes
+    /// when the page closed itself (window.close()) and when the caller has
+    /// remembered it already (`strip::close_beside`). The user's own closes
     /// leave a pinned tab alone: it has to be unpinned first.
     pub fn close_tab(&mut self, id: TabId, remember: bool) {
         if remember && self.win().tabs.get(id).is_some_and(|t| t.pinned()) {
@@ -1219,6 +1263,7 @@ impl App {
         if !self.win_mut().tabs.close(id) {
             return;
         }
+        crate::full_page::forget_view(self, id, None);
         crate::privacy::forget(id);
         native::forget_gpc(id);
         page_tools::forget_tab(id);
@@ -1312,10 +1357,14 @@ impl App {
         crate::ext_ui::sync_button(self);
     }
 
-    /// Hides views that were left visible behind the active one.
+    /// Hides views that were left visible behind the active one. One whose
+    /// full-page screenshot is being drawn waits: the engine draws no hidden
+    /// view.
     pub fn hide_stale(&mut self) {
         for id in std::mem::take(&mut self.win_mut().to_hide) {
-            if Some(id) != self.win().shown
+            if self.full_pages.is_drawing(id) {
+                self.win_mut().to_hide.push(id);
+            } else if Some(id) != self.win().shown
                 && let Some(v) = self.shown_view(id)
             {
                 let _ = v.set_visible(false);
@@ -1476,6 +1525,7 @@ impl App {
             self.focus_after_switch();
         }
         self.hide_stale();
+        crate::full_page::restore_owed(self);
     }
 
     /// Tells the current window's strip its tab column (`xb.side`: its width,
@@ -1564,6 +1614,10 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
+                // One that only hangs may still answer: that has a time limit.
+                if failure == Failure::RendererExited {
+                    crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
+                }
                 crate::policy::on_page_failed(self, id, failure);
             }
             // The page under the reader view is not what failed.
@@ -1614,6 +1668,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
+            UserEvent::FullPage(event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
@@ -1723,6 +1778,7 @@ impl App {
             UiCommand::CloseTab(id) => self.close_tab(id, true),
             UiCommand::Activate(id) => self.activate(id),
             UiCommand::Navigate(text) => self.navigate(&text),
+            UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true, self.active_container()),
             UiCommand::Back => self.go_back(),
             UiCommand::Forward => self.go_forward(),
             UiCommand::Reload => self.reload_active(),
@@ -1795,7 +1851,20 @@ impl App {
                 }
                 self.focus_address();
             }
+            Shortcut::FocusSearch => {
+                if self.win().fullscreen.on() {
+                    page_tools::leave_fullscreen(self);
+                }
+                // Rows for the text that goes away do not stay up.
+                if self.win().overlay.mode == crate::overlay::Mode::Suggest {
+                    crate::overlay::close(self);
+                }
+                let _ = self.win().ui.focus();
+                let _ = self.win().ui.evaluate_script("xb.focusSearch()");
+            }
             Shortcut::Reload => self.reload_active(),
+            Shortcut::HardReload => self.reload_active_past_cache(),
+            Shortcut::ClearData => crate::settings::open(self, Some(crate::settings::Section::Privacy)),
             Shortcut::NextTab => self.cycle_tab(1),
             Shortcut::PrevTab => self.cycle_tab(-1),
             Shortcut::CtrlTab { reverse } => self.ctrl_tab(reverse),
@@ -2090,14 +2159,7 @@ impl App {
 
     pub fn navigate(&mut self, text: &str) {
         crate::overlay::close(self);
-        // An extension's page opens only while it is enabled, and is never
-        // searched for (see `ext_ui`).
-        let resolved = match crate::ext_ui::typed_url(text) {
-            Some(Some(u)) => Resolved::Url(u),
-            Some(None) => Resolved::Blocked,
-            None => url::resolve_input(text),
-        };
-        match resolved {
+        match resolve_typed(text) {
             Resolved::Empty => {}
             Resolved::Blocked => {
                 let _ = self.win().ui.evaluate_script("xb.blocked()");
@@ -2146,6 +2208,29 @@ impl App {
         }
     }
 
+    /// `navigate` into a new tab at the end of the strip, in `container`
+    /// (`open_tab_contained`): `text` is read, and refused, the same. With
+    /// `front` the tab is shown; else it loads behind the active one.
+    pub fn navigate_new_tab(&mut self, text: &str, front: bool, container: Option<ContainerId>) {
+        crate::overlay::close(self);
+        match resolve_typed(text) {
+            Resolved::Empty => {}
+            Resolved::Blocked => {
+                let _ = self.win().ui.evaluate_script("xb.blocked()");
+            }
+            // Taser's settings are a tab of their own, and are shown.
+            Resolved::Settings(section) => crate::settings::open(self, section),
+            Resolved::Url(u) => match self.open_tab_contained(&u, Placement::End, front, container) {
+                Ok(_) if front => self.focus_after_switch(),
+                Ok(_) => {}
+                Err(e) => {
+                    log!("no new tab: {e}");
+                    let _ = self.win().ui.evaluate_script("xb.blocked()");
+                }
+            },
+        }
+    }
+
     /// The strip's home button: the home address in the active tab; with
     /// none set, the new tab page there, the address bar focused (as Ctrl+T).
     fn go_home(&mut self) {
@@ -2159,12 +2244,42 @@ impl App {
     /// Reloads the active tab; one without a webview gets one (loading its
     /// address), as its webview could not be made before.
     fn reload_active(&mut self) {
-        let Some(id) = self.win().tabs.active() else { return };
+        if let Some(id) = self.win().tabs.active() {
+            self.reload_tab(id);
+        }
+    }
+
+    /// Loads tab `id`'s page again, or makes the webview it lacks (which takes
+    /// the keyboard: for a tab that is not shown, ask only when it has one).
+    pub(crate) fn reload_tab(&mut self, id: TabId) {
         crate::reader::close(self, id);
+        // A sleeping page is woken first.
+        let win = self.win_mut();
+        if let Some(tab) = win.tabs.get_mut(id).filter(|t| t.rest == Rest::Asleep)
+            && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+        {
+            crate::sleep::wake(tab, view);
+        }
         match self.view(id) {
             Some(v) => {
                 let _ = v.reload();
             }
+            None => self.revive(id),
+        }
+    }
+
+    /// `reload_active`, asking the network again for what the cache holds. A
+    /// page that came from a form is sent again, without a question, by this
+    /// as by `reload_active`: WebView2 asks one for neither.
+    fn reload_active_past_cache(&mut self) {
+        let Some(id) = self.win().tabs.active() else { return };
+        crate::reader::close(self, id);
+        match self.view(id) {
+            Some(v) => native::devtools(v).call("Page.reload", r#"{"ignoreCache":true}"#, |reply| {
+                if reply.is_none() {
+                    log!("the page was not reloaded past the cache");
+                }
+            }),
             None => self.revive(id),
         }
     }
@@ -2310,6 +2425,17 @@ pub fn notice_rect(size: LogicalSize<f64>) -> Rect {
     Rect {
         position: LogicalPosition::new(((size.width - w) / 2.0).max(0.0), top.min((size.height - h).max(0.0))).into(),
         size: LogicalSize::new(w, h.min(size.height)).into(),
+    }
+}
+
+/// What the address bar reads `text` as.
+fn resolve_typed(text: &str) -> Resolved {
+    // An extension's page opens only while it is enabled, and is never
+    // searched for (see `ext_ui`).
+    match crate::ext_ui::typed_url(text) {
+        Some(Some(u)) => Resolved::Url(u),
+        Some(None) => Resolved::Blocked,
+        None => url::resolve_address_bar(text, &crate::search::current()),
     }
 }
 

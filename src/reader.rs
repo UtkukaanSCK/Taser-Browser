@@ -298,6 +298,7 @@ pub fn forget(app: &mut App, id: TabId) -> bool {
     let Some(i) = app.win().readers.iter().position(|(t, _)| *t == id) else { return false };
     let (_, reader) = app.win_mut().readers.remove(i);
     let Reader::Shown { view, .. } = reader else { return false };
+    crate::full_page::forget_view(app, id, Some(crate::full_page::Target::Reader));
     let _ = view.set_visible(false);
     if let Some(t) = app.win_mut().tabs.get_mut(id) {
         t.reading = false;

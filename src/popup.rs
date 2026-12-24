@@ -228,7 +228,11 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     let generation = app.win().popup.generation;
     // Not one event may be missed, nor may a page load before the doors
     // are shut: the page loads last.
+    // The switches are the profile's, and may have changed with no page of it
+    // open to take the change (`settings::apply_page_offers`).
+    let (autofill, passwords) = app.settings.value.page_offers(false);
     let ready = native::harden_content(&view).is_ok()
+        && native::apply_content_settings(&view, autofill, passwords).is_ok()
         && native::attach_popup_policy(&view).is_ok()
         && native::attach_popup_events(&view, app.win_id(), generation, app.proxy()).is_ok()
         && view.load_url(&url).is_ok();

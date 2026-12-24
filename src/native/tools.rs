@@ -38,14 +38,15 @@ mod imp {
     /// Autofill of addresses and the like, and offering to save passwords, as
     /// asked (`settings::Settings::page_offers`). Both are the view's whole
     /// profile's. Passwords already saved are filled in even with saving off.
+    /// One that fails does not keep the other from being set.
     pub fn apply_content_settings(view: &WebView, autofill: bool, passwords: bool) -> windows::core::Result<()> {
         // SAFETY: UI thread, owned interfaces (module docs); plain booleans.
         unsafe {
             let s = view.webview().Settings()?.cast::<ICoreWebView2Settings4>()?;
-            s.SetIsGeneralAutofillEnabled(autofill)?;
-            s.SetIsPasswordAutosaveEnabled(passwords)?;
+            let saving = s.SetIsPasswordAutosaveEnabled(passwords);
+            let filling = s.SetIsGeneralAutofillEnabled(autofill);
+            saving.and(filling)
         }
-        Ok(())
     }
 
     /// (general autofill, password autosave) as the webview has them.

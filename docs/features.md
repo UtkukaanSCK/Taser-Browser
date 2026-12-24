@@ -19,18 +19,49 @@ closes the list and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
 Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
-always types its character.
+always types its character. Alt+D is Alt without Ctrl, for the same reason.
+
+A shortcut of Taser's is taken before the page sees it, so a web app that uses
+the same keys does not get them: for Ctrl+K (the command or link palette of
+many sites) and Ctrl+E this means the app's own action is not reachable from
+the keyboard.
+
+**Searching from the keyboard.** Ctrl+K and Ctrl+E put "? " in the address bar.
+Text after a "?" at the start of the address bar, typed or left there by these
+keys, is searched for with the chosen engine even if it looks like an address;
+"?" alone does nothing, and a keyword (`? @g rust`) still picks its engine. The suggestions are matched on the words after it.
+
+**Reload without the cache.** Ctrl+F5 and Ctrl+Shift+R ask the network again
+for the page and what it loads.
+
+Ctrl+Shift+Delete opens the settings at "Privacy", which holds "Clear browsing
+data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
-which has no page to mute), "Move to new window"
-(not for a window's only tab, nor at 20 windows) and "Close tab"; the main menu's "Pin tab" does the same
+which has no page to mute), "Reload", "Duplicate tab", the tab group items,
+"Move to new window" (not for a window's only tab, nor at 20 windows), one
+"Move to window: …" per other window, "Close
+tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
 for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
 and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
 first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it on its side of
 the pinned tabs, and new tabs open after the pinned ones.
+
+**Reload, duplicate and closing several.** "Reload" loads that tab's page
+again, shown or not; it is offered for a web page that is there, so not for the
+settings tab, a blank new tab or a restored tab nobody has shown yet (which
+loads when it is shown). "Duplicate tab" (web tabs only: a window has one
+settings tab; nor for an address over 8 KB, which Taser keeps only cut and never
+loads again) opens the same address right after the tab and shows it, with its
+container, pin, group, zoom and mute; the page is loaded anew, so its history,
+scroll position and typed text stay with the original. A duplicate in a private
+window is private. "Close other tabs" and "Close tabs to the right" (in the tab
+column, the tabs below) leave pinned tabs open and take the tabs hidden in a
+collapsed group with the rest; each is offered only when it would close
+something. One run closes at most 500 tabs, and any beyond that stay open.
 
 **Tab groups.** A tab's context menu has "Add to new group", one "Add to group:
 …" item for each other group of the window, and "Remove from group"; a pinned
@@ -126,6 +157,24 @@ tab strip, as Ctrl+Tab does with the setting off.
   it, and so does doing both while a restored tab the walk reached is still
   being made: the next press then goes one tab further.
 
+## Text boxes
+
+A right click, the Menu key or Shift+F10 in one of Taser's own text boxes
+(the address bar, the history and bookmark searches, a bookmark's or a tab
+group's name, the text boxes of the settings) opens a menu with Cut, Copy,
+Paste and Select all. The address bar's menu also has "Paste and go", which
+pastes over what the box holds and opens it as if typed and followed by
+Enter: a search, an address, or nothing for a scheme Taser blocks. With no
+text on the clipboard it leaves the address as it is and opens nothing, as does
+any paste over the whole address that brings no text.
+
+It is WebView2's context menu with its entries replaced by Taser's, so it
+follows Taser's light or dark appearance and its language, and has no Edge
+entries. Cut, Copy and Paste are the engine's own editing; Taser reads the
+clipboard only when you choose an entry that pastes. Right-clicking elsewhere
+in the strip, a panel or the settings does nothing new (a debug build shows
+WebView2's menu there). Web pages keep their own menu.
+
 ## Containers
 
 A tab in a container has its own cookies, site data, cache, sign-ins and site
@@ -150,8 +199,11 @@ reader reads the name with the tab.
 
 - A pop-up, or a link that opens a new window, stays in the container, and so
   does a tab moved to another window, reopened with Ctrl+Shift+T or from
-  "Recently closed", or restored with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab
-  and an address from another program open outside any container.
+  "Recently closed", or restored with the session. So do Alt+Enter in the
+  address bar and a "Switch to tab" row opened in a new tab ("Into a new tab"
+  below). Ctrl+T, "New tab in group", a bookmark, a history row or an ordinary
+  suggestion clicked into a new tab and an address from another program open
+  outside any container.
 - A tab group may hold tabs of several containers. A tab moved to another
   window keeps its container and leaves its group.
 - **Ad blockers and other extensions do not run in containers** (see
@@ -254,10 +306,10 @@ bar, find bar, fullscreen and menu; what is Taser's as a whole is shown in
 every window: the update dot, the downloads button, the extensions' buttons,
 and a change in the settings (appearance, language) reaches all of them. A
 tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
-closes only that window; the tabs it had can be reopened with Ctrl+Shift+T
-from another window. Closing the last tab of a window closes the window, and
-closing the last window quits, as before. More than 20 windows are not
-opened.
+closes only that window; a normal one can be brought back from another normal
+window with Ctrl+Shift+T or "Recently closed" (see "A closed window" below).
+Closing the last tab of a window closes the window, and closing the last window
+quits, as before. More than 20 windows are not opened.
 
 **Ask before closing several tabs** (a setting under "Tabs", on by
 default). Closing a window or quitting asks first when at least two tabs would
@@ -273,7 +325,9 @@ again" turns the setting off when the window is then closed (not when you
 cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for
 3 seconds, closing again closes without it. What Taser closes by itself (a
-window's last tab) is not asked about.
+window's last tab) is not asked about. "Close other tabs" and "Close tabs to
+the right" ask too, for two tabs or more, and close the tabs the question
+counted: one opened while it is up stays.
 
 **Move to new window.** The tab's context menu moves that tab into a window of
 its own, next to the one it came from. The page is not loaded again (the same
@@ -284,6 +338,17 @@ the window empty), and nor is it at 20 windows. If Windows cannot move the
 page (not seen so far), the tab is opened again at its address in the new
 window instead (the old one closes only once that worked), with its pin, zoom
 and mute; that starts the page over and loses what it held.
+
+**Move to window.** The same menu has one "Move to window: …" row for each
+other window of the same kind, named by the tab that window shows (its title,
+else its address). The tab moves as above: the page is not loaded again, it
+goes to the end of that window's tabs (after the pinned ones, when it is pinned
+itself), is shown, and that window comes to the front. Here a window's only tab
+may move too, and the window it leaves empty is closed. The settings tab is not
+offered a window that has one already. Nothing is added to
+"Recently closed" for it. As with Ctrl+W on a window's last tab, a download
+that window still ran for a tab closed earlier is dropped with it. A tab of a
+normal window is never offered a private one, nor the other way round.
 
 **Windows a page opens.** A page's `window.open` or a link with
 `target="_blank"` opens a tab right after the page's own tab (Ctrl+click and
@@ -331,9 +396,9 @@ bookmarks you add are kept."). What differs from a normal window:
   (the address bar still suggests from the normal history and the bookmarks;
   in a private window, History shows the normal windows' history; private pages
   are never in it),
-  a private tab closed is not on the Ctrl+Shift+T list (the key does nothing in a
-  private window: that list is the normal windows'), and the window is not
-  in `session.json` or `window.json`. With only private windows left (the last
+  a private tab or window closed is not on the Ctrl+Shift+T list (the key does
+  nothing in a private window: that list is the normal windows'), and the window
+  is not in `session.json` or `window.json`. With only private windows left (the last
   normal one was closed), the next start brings back what was saved before.
 - A link, Ctrl+click or pop-up from a private tab opens as a private tab in the
   same window. An address another program hands to Taser opens in the normal
@@ -342,8 +407,10 @@ bookmarks you add are kept."). What differs from a normal window:
   "Extensions" row in the menu, no Web Store install. Pages rely on WebView2's
   tracking prevention, set from the same setting.
 - A tab does not move between a private and a normal window, either way, and a
-  private tab's menu has no "Move to new window".
-- Autofill and password saving are off, whatever the settings say. Tracking prevention, appearance, the
+  private tab's menu has no "Move to new window". It does have "Move to window:
+  …" for the other private windows.
+- Autofill and password saving are off, whatever the settings say. Tracking
+  prevention, appearance, the
   download folder, HTTPS-only, tracking parameters and Global Privacy Control are
   the settings', as everywhere.
 - Bookmarks you add are kept (`bookmarks.json`), and a bookmark's star works as
@@ -368,12 +435,12 @@ written, with the rect of the window you used last, for older versions. Going
 back to a version that has no windows keeps only one window: it opens the
 window you used last, and its next save forgets the others.
 
-Known limit: a window you close is not kept. Closing windows one by one leaves
-only the last one in `session.json`, so the next start opens that window
-alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves every open
-window and quits the way closing the last window does (clearing at quit and
-so on). Tabs of a closed window can still be reopened with Ctrl+Shift+T while
-Taser runs.
+Known limit: a window you close is not part of the next start. Closing windows
+one by one leaves only the last one in `session.json`, so the next start opens
+that window alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves
+every open window and quits the way closing the last window does (clearing at
+quit and so on). While Taser runs, a closed window can still be brought back
+(see "A closed window" below).
 
 Saved when the app closes and about 1.5 s after any change (in the
 background), so after a crash the last saved state comes back. A window whose
@@ -446,6 +513,19 @@ takes focus from the address bar, and closes when focus or the window moves,
 the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
 
+**Into a new tab.** Ctrl+click or a middle click on a suggestion or on a visited
+page in the history list loads it in a new tab behind the one shown (Ctrl+Enter
+does it for a focused one, and in the history search for the first), and closes
+the list; Shift makes no difference, as on a bookmark. The "Recently closed"
+rows have no such gesture: they bring their tab back. A "Switch to tab" row
+asked for in a new tab loads its address there. Alt+Enter in the address bar
+opens what the box holds, address or search, in a new tab in front, with the
+list open or not. A tab made from a "Switch to tab" row is in that row's tab's
+container, if it has one; else one made with Alt+Enter stays in the container
+of the tab shown, and one made with a click is outside any container. A private
+window has no containers. A blocked address is refused as in the active tab,
+and no tab is made.
+
 **Completion.** As Chrome's address bar does, the box completes what is
 typed: with `yo` typed and youtube.com in the history it shows `youtube.com`
 with `utube.com` selected. Enter opens `youtube.com` (the box's text, completion
@@ -483,14 +563,46 @@ as its tiles find them; a private window only reads them), else a page glyph
 Rust checks before it is sent and the page checks again (anything else, or an
 image that does not decode, leaves the glyph); the overlay's content policy is
 unchanged. The last row, with a magnifier, searches for the typed text:
-"<text> – DuckDuckGo search" (or Google, or Bing: the engine in the settings;
-the text is cut to 200 characters for display, the search is for all of it up
-to 2 KiB). ↑/↓ onto it put the typed text back in the box, Enter or a click
+"<text> – DuckDuckGo search" (or Google, Bing or the name of your own engine:
+the engine in the settings, or the one a keyword picks, then for the words
+after it; the text is cut to 200 characters for display, the search is for all
+of it up to 2 KiB). ↑/↓ onto it put the typed text back in the box, Enter or a click
 opens the engine's search, and a screen reader hears "Search for <text>" with
 its place. It is always the last row, so the list is open for any text the
 address bar accepts (not for `javascript:` and the like), even when nothing in
 history matches. Nothing is sent to the engine while typing: Taser fetches no
 search suggestions.
+
+**Search keywords.** A keyword, a space and words search one engine for those
+words, this once; the engine in the settings does not change.
+
+| Keyword | Searches |
+| --- | --- |
+| `@g`, `@google` | Google |
+| `@b`, `@bing` | Bing |
+| `@d`, `@ddg`, `@duckduckgo` | DuckDuckGo |
+| `@c`, `@custom` | your own engine, when you have added one |
+
+They start with `@` because single letters and short words begin ordinary
+searches: "b vitamini", "d vitamini" or "g noktası" must not be taken for a
+command. Letter case does not matter. A keyword alone, a word that only starts
+like one (`@gmail`), or `@c` with no engine of your own is ordinary text. What
+follows a keyword is always searched for, even when it looks like an address.
+The new tab page's own search box does not read keywords.
+
+**Your own search engine** (Settings, "Search"): a name of up to 32 characters
+and an address of up to 2,048 with `%s` where the words go, for example
+`https://example.com/search?q=%s`. The address must be `https` with a real
+host, carry no name or password, and hold `%s` once, in the path or the query,
+with no `%` right before it. The host is written in ASCII: a name with other
+letters goes in its `xn--` form, since a browser reads fullwidth and other
+look-alike letters as plain ones. Spaces, `\`, control, direction and
+zero-width characters are refused, in the name too, and the name must show
+something. Once
+saved it is listed with the other engines, can be the default, and answers to
+`@c`. The words are percent-encoded. "Delete" removes it; if it was the
+default, DuckDuckGo takes its place. An address in `settings.json` that fails
+these checks reads as no engine.
 
 Every search (these suggestions and the history and bookmarks lists)
 ignores case and treats "I", "İ", "ı" and "i" as one letter: "istanbul"
@@ -531,8 +643,18 @@ opens the first visit. After a row is deleted the focus goes to the row that too
 its place.
 
 **Recently closed.** While the search box is empty, a normal window's list
-starts with up to 8 of the tabs closed last, newest first, under the heading
-"Recently closed"; the visits follow under "History". A row has the site's icon
+starts with up to 8 of the entries closed last, newest first, under the heading
+"Recently closed"; the visits follow under "History". The list holds 25 entries.
+An entry is one closed tab, the tabs closed together by "Close other tabs" or
+"Close tabs to the right", or a closed window (below). The last two are one
+entry however many tabs they hold (at most 500), so none of them pushes another
+out. All entries together hold at most 2,000 tabs: past that the oldest entries
+go, never the newest. The row of tabs closed together shows the first one and
+how many there are. Reopening it puts them all back in their places, in a group
+that is still there, without loading a page before its tab is shown, and leaves
+the shown tab in front; a group they were all of is not made again. Deleting a
+container takes its tabs out of such an entry, and × takes the whole entry off
+the list. A row has the site's icon
 when it is known, the page's title (its address when it has none, or when the
 tab was closed before the page at that address had given its title, the one
 the tab had then being the old page's) and the address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its
@@ -549,6 +671,20 @@ A held Enter does not go on to press the rows that move up.
 box still opens the first visit. A private window never shows the block. The
 titles are kept in memory only, cut as history titles are, and go with the
 closed tabs when history is deleted or cleared.
+
+**A closed window** (its close button, Alt+F4, the taskbar's "Close window") is
+one entry of that list, kept in memory only. Its row is named after the tab the
+window showed and says how many tabs it had. The row, or Ctrl+Shift+T, makes a
+new window with those tabs in their order, with their pins, zoom, tab groups
+(name, colour, collapsed or not) and containers, the same tab shown, in the
+window's old place and size. As after a restart, a page loads when its tab is
+first shown, and Back and Forward, what was typed in a page and mute are not
+brought back. The entry holds web pages and the settings tab; a window with
+neither is not listed. A window closed because its last tab was closed or moved
+away is not listed (a closed tab is, on its own), nor is the last window, whose
+closing quits, and a private window never is. Deleting an address from history,
+or a container, takes its tabs out of the entry, which goes with its last one.
+While 20 windows are open the entry stays on the list and nothing opens.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it
@@ -573,6 +709,62 @@ with), as there is no last session to open; the window's place is still kept.
 "Open a blank tab" and "Open the home page" are unchanged, and so is every start with
 history left unticked.
 
+## Bookmark folders
+
+The bookmark list (Ctrl+Shift+O) is a tree: at each level the folders by
+name, then the bookmarks, newest first. A folder starts closed; a click,
+Enter, or the right and left arrow keys open and close it, and it stays as
+it was left until Taser closes. Its row shows how many bookmarks it holds,
+those of its subfolders included. While the search box has text the list is
+one flat list of matches, each naming its folder.
+
+- **Make.** "New folder" at the foot of the list makes one at the top; "+" on
+  a folder's row makes one inside it.
+- **Rename.** The pencil on the row. What is in the folder goes with it.
+- **Delete.** "×" on the row. An empty folder asks for a second press, as a
+  bookmark does. Any other asks first and says how many bookmarks go with it
+  (subfolders included), with the focus on Cancel. There is no undo.
+- **Choose.** The bookmark editor (Ctrl+D, the star) lists the folders once
+  there is one. A new bookmark starts at the top; the choice is saved with
+  the title (Done or Enter) and dropped if the editor loses focus. Moving a
+  bookmark is done here.
+
+A folder stays when its last bookmark leaves it. Names are unique within
+their folder. A path holds at most 16 folders and 512 characters of names
+(128 each), and at most 1,000 folders are listed on their own.
+
+**Names.** Control characters, and invisible ones that reorder or hide text
+(the set the downloads list removes from file names, zero-width joiners
+included), are left out of a name that is typed or imported. A name already
+in `bookmarks.json` that has them is kept as it is, so the folder stays
+apart from the one that looks the same; giving it another name cleans it,
+and a new name may not look the same as one already there. A question about a folder shows the name without them, set apart from the
+text around it.
+
+**Long lists.** The tree draws at most 400 folder rows and 600 bookmark
+rows, and at most 200 bookmarks at the top or in one folder. When there is
+more, the folders that are open share the rows, so one large folder does not
+push out the others or the top-level bookmarks, a folder just made, renamed
+or closed has a row, and the foot of the list
+says how many rows are shown. Search finds bookmarks, not folders: a folder
+row past the limit cannot be reached until there are fewer folders.
+
+**Files.** `bookmarks.json` is unchanged: a bookmark names its folder path,
+as imports have written it since 0.4.0. A folder that was made in the list,
+or that lost its last bookmark, is also listed in `bookmark-folders.json`,
+so an empty one is kept. Versions 0.4.0 and 0.5.0 keep each bookmark's path
+and leave the second file alone, so going back to one loses nothing; they
+show one flat list. Versions before 0.4.0 drop the paths when they next
+save. Removing or moving a bookmark out of a folder lists that folder even
+when it still holds other bookmarks, and each one listed counts toward the
+1,000.
+
+**Not there.** Taser has no bookmarks bar, so there are no folder buttons in
+the window. No drag and drop, and no way to move a folder into another one.
+The editor offers the first 200 folders (and always the bookmark's own). If
+the chosen folder cannot take the bookmark (the 4 MiB of `bookmarks.json`),
+the editor says there is no room and stays open.
+
 ## Bookmark import and export
 
 The bookmark list (Ctrl+Shift+O) has "Import…" and "Export…" at its
@@ -581,9 +773,9 @@ of its own, so no path or file content ever reaches the UI page: only a short
 result code and counts come back, shown under the list ("3 bookmarks added, 1 skipped.").
 
 - **Export** writes every bookmark in the Netscape bookmark HTML format that
-  Chrome, Edge and Firefox import, each in the folder it was imported from
-  (bookmarks added in Taser at the top). A folder's links and subfolders
-  keep their order; a folder is written once, where its first link is.
+  Chrome, Edge and Firefox import, each in its folder. A folder's links and
+  subfolders keep their order; a folder is written once, where its first
+  link is, and one with no link after the links.
   Titles, folder names and addresses are HTML-escaped; the file is written
   atomically (tmp → rename).
 - **Import** reads such a file (Chrome, Edge and Firefox exports included) as
@@ -594,13 +786,13 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   repeats within the file and links past the 10,000-bookmark limit are
   skipped and counted. Bytes that are not UTF-8 are read as `�`.
 - **Folders.** Each imported bookmark keeps the path of folders it was in,
-  so a file imported and exported again keeps its folder tree. The
-  bookmark list itself stays one list, without folders. A path holds at
+  so a file imported and exported again keeps its folder tree
+  ("Bookmark folders" above). A path holds at
   most 16 folders and 512 characters of names (each name cut to 128); a
   folder that does not fit is left out of the path, so its own links go
   into the folder above it. Folders of the same name in the same folder become one.
-  Empty folders, folder dates, the bookmarks bar's mark and separators are
-  not kept; a link that is in two folders is kept once, in the first. The
+  An import does not keep empty folders, folder dates, the bookmarks bar's
+  mark or separators; a link that is in two folders is kept once, in the first. The
   paths count toward the 4 MiB of `bookmarks.json`, so a file of long
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
@@ -657,8 +849,9 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
-| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
+| `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
@@ -743,6 +936,45 @@ when the private window closes. It is saved straight to that folder also with
 "Always ask where to save files" on: that setting is for downloads. Taser's own
 settings page cannot be captured.
 
+**Full-page screenshot** ("Full-page screenshot" in the menu; no shortcut)
+saves all of the active page, from its top to its end, not only the part on
+screen; with the reader view up, all of the reader. Names, folder, `.part` file
+and message are those of the screenshot above. The engine draws it through the
+DevTools protocol (`captureBeyondViewport`): the page is not scrolled and no
+script is put in it. It is the picture of the tab it was asked on, also when
+another tab is on top by the time it is drawn. Limits:
+
+- At most 16384 pixels wide or high and 48 million pixels in all, counted in
+  the picture's own pixels, so less of a page fits at a higher display scaling
+  or page zoom. A larger page is cut at the bottom or the right, and the
+  message says that only part was saved. A picture over 64 MiB is not saved.
+- The picture has what the page has when it is drawn: images or blocks that a
+  page loads only as you scroll may be missing. Scroll through the page first.
+- A bar fixed to the window is in the picture once, where it is on screen: on a
+  page scrolled part way down, that is part way down the picture.
+- A page that scrolls inside a box of its own (many web apps) gives only what
+  is on screen.
+- Opening the reader view hides the page: a picture of it that is still being
+  drawn is given up after 20 seconds, and the message says so.
+- The page can tell: it sees its window change size while it is drawn, and
+  once more after, when it gets its scrollbar back.
+- If the tab goes to another document while it is drawn, nothing is saved and
+  the message says it could not be saved. A change of address within the
+  document (`pushState`) is not seen.
+- One at a time in a tab: asking again meanwhile only says that one is still
+  being taken.
+- A page that does not answer within 20 s is given up: the message says the
+  screenshot could not be saved, and nothing is saved even if the answer comes
+  later. Until it comes, or the tab is closed, the tab takes no other one.
+- The picture follows its tab. A tab that is not on screen when it is ready
+  (another tab on top, a minimized window, the reader view over the page) has
+  its scrollbar back when it is next shown. For a tab moved to another window
+  meanwhile, the message is in the window you asked in, or if that one has
+  closed, in the tab's.
+- Closing the tab, leaving the reader view while the reader is being captured
+  (moving the tab to another window leaves it too), or a page that crashes or
+  stops responding ends the capture: the message says it could not be saved.
+
 ## Menu, downloads and settings
 
 The interface is shown in English or Turkish. The text is kept in one table per
@@ -765,7 +997,7 @@ The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, pin or unpin the active tab, the reader view (see "Reader view"
 below), find, zoom (−, +, reset),
-print, picture in picture, screenshot, history, bookmarks, downloads, settings, "Extensions" (see
+print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information
@@ -926,6 +1158,26 @@ no longer there. Uninstalling takes Windows' note away with the value (see
 self-test build writes to keys of its own under `HKCU\Software\TaserTest`,
 which Windows runs nothing from.
 
+**Make Taser the default browser.** Under "Startup", "Default browser".
+Windows lets only you change the default browser, so "Make Taser the default"
+opens its Settings > Apps > Default apps page at Taser
+(`ms-settings:defaultapps?registeredAppUser=Taser`), where you choose. The
+address is fixed; the settings page only asks for it to be opened. Taser
+writes nothing to the registry for this. Each time the settings are drawn, and
+when the page is shown again, it reads Setup's registration and what Windows
+opens http and https links with:
+
+- Taser opens both: the line says it is the default, and there is no button.
+- Taser is registered and does not open both: the button, and a line saying
+  Windows' settings open.
+- The registration starts another copy of Taser (an installed one, while this
+  one runs from elsewhere): the line shows its path, as a choice made in
+  Windows applies to that copy. The button stays.
+- There is no registration (a portable copy, or Setup's box for listing Taser
+  among the browsers was cleared): no button, and a line saying Setup
+  registers it.
+- The registry cannot be read: a line says so, and the button stays.
+
 **Site permissions.** The settings' "Site permissions" section
 (`taser://settings/sites`) lists the sites that have a saved permission in
 the normal profile, by address, each with what it is allowed or refused.
@@ -966,7 +1218,7 @@ shows Taser's new tab page, one centred column a little above the middle
 of the window: the "Taser" wordmark (the product's name, not translated),
 a pill-shaped search box (46 px tall, a magnifier at its start, a soft
 shadow; it searches with the chosen engine, or goes to what looks like an
-address), below it the eight most visited sites (one shortcut per site)
+address; it does not read the address bar's search keywords), below it the eight most visited sites (one shortcut per site)
 and the first eight bookmarks, in rows of round shortcuts, five to a row,
 each in a 112 px cell with its label on one line (cut with an ellipsis). The
 sites have no visible heading, the bookmarks a small one; both lists keep
