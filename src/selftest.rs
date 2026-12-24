@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1363;
+const EXPECTED_CHECKS: u32 = 1369;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 832;
+const FINAL_STEP: u32 = 838;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -104,7 +104,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "small-gaps", first: 701, last: 718, needs_overlay: true, checks: 11 },
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
-    Suite { name: "vertical-tabs", first: 782, last: 832, needs_overlay: true, checks: 40 },
+    Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
+    Suite { name: "gesture-pins", first: 832, last: 838, needs_overlay: true, checks: 8 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -327,7 +328,7 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701, 835;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
@@ -1171,7 +1172,13 @@ const DELAYS: &[u64] = &[
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
     500, // 831 check the window is as before; two tabs for the finale (gate: no column)
-    900, // 832 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 832 close the overlay; a page that refuses picture in picture (gate: the page's load is over)
+    500, // 833 Ctrl+Shift+Y (gate: its videos have frames)
+    300, // 834 check the message and the page's gesture; other UI pages (gate: the message up)
+    1500, // 835 check the strip and the overlay stayed; a page that fails to load (fixed: nothing should happen)
+    300, // 836 check the error page has no gesture (gate: the page written)
+    300, // 837 message up, the view dropped, reload; two tabs for the finale (gate: no message)
+    900, // 838 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3862,6 +3869,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
                 .or_else(|| vertical_list_gate(n))
+                .or_else(|| gesture_pins_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11926,6 +11934,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
+        832..=837 => gesture_pins_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17957,8 +17966,9 @@ inert=${document.getElementById('strip').inert}`; })()";
 /// The first screenshot's path and bytes, for the step after the second.
 static FIRST_SHOT: std::sync::Mutex<Option<(PathBuf, Vec<u8>)>> = std::sync::Mutex::new(None);
 
-/// Video pages: two videos, one that asks not to be taken, and one in a frame
-/// the page's own documents do not include. Returns the port.
+/// Video pages: two videos (at `/refused` under a policy that forbids picture
+/// in picture), one that asks not to be taken, and one in a frame the page's
+/// own documents do not include. Returns the port.
 fn serve_video_pages() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -17968,7 +17978,9 @@ fn serve_video_pages() -> Option<u16> {
         let mut buf = [0u8; 2048];
         let n = stream.read(&mut buf).unwrap_or(0);
         let request = String::from_utf8_lossy(&buf[..n]);
-        let body = match request.split(' ').nth(1) {
+        let path = request.split(' ').nth(1);
+        let policy = if path == Some("/refused") { "Permissions-Policy: picture-in-picture=()\r\n" } else { "" };
+        let body = match path {
             Some("/off") => format!("<video id=a disablepictureinpicture></video>{VIDEO_PAGE_SCRIPT}"),
             Some("/framed") => "<iframe sandbox width=400 height=300 srcdoc=\"<video></video>\"></iframe>".to_string(),
             _ => format!(
@@ -17979,7 +17991,7 @@ fn serve_video_pages() -> Option<u16> {
         let body = format!("<!doctype html><title>Video</title>{body}");
         let _ = write!(
             stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{policy}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
     });
@@ -22030,6 +22042,101 @@ fn vertical_list_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- What a page and a UI webview may not do (suite `gesture-pins`) ----
+// And that a page brought back stays under the message line.
+
+/// Whether the page has a user gesture to spend. Read without lending one.
+const ACTIVATION_JS: &str = "String(navigator.userActivation.isActive)";
+
+/// Whether the UI page a script tried to leave is still the one that ran it.
+const UI_STAYED_JS: &str = "`${window.__stayed === true};${location.pathname}`";
+
+/// `ACTIVATION_JS`, and whether the document asked is a written error page (a
+/// gate that gives up runs its step anyway).
+const ERROR_ACTIVATION_JS: &str = "`${navigator.userActivation.isActive};${location.protocol};\
+${!!document.getElementById('xb-error-retry')}`";
+
+fn gesture_pins_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        832 => Gate::app(|app| idle(app) && !app.win().fullscreen.notice_up() && answered()),
+        833 => Gate::app(|app| {
+            loaded(app, "http://127.0.0.1:")
+                && active_url(app).ends_with("/refused")
+                && !app.win().fullscreen.notice_up()
+        })
+        .and(in_page(|| format!("String({VIDEOS_READY_JS})"), |r| r == "true"))
+        .quiet(),
+        // Any message: a wrong one must fail its check now, not after a
+        // gesture that was lent has run out.
+        834 => {
+            Gate::app(|app| app.win().fullscreen.notice_up()).and(in_ui(|| MESSAGE_JS.to_string(), |r| !r.is_empty()))
+        }
+        // Quiet: the gates of the other error page steps lend it a gesture.
+        836 => Gate::app(|app| active_url(app) == ERROR_URL && idle(app) && answered())
+            .and(in_page(|| ERROR_PAGE_JS.to_string(), error_page_shown))
+            .quiet(),
+        837 => Gate::app(|app| answered() && !app.win().fullscreen.notice_up()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn gesture_pins_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            let port = serve_video_pages().unwrap_or(0);
+            navigate(app, format!("http://127.0.0.1:{port}/refused"));
+        }
+        833 => {
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        834 => {
+            ui_eval(app, "pip-says-the-site-does-not-allow-it", MESSAGE_JS, |r| {
+                check("pip-says-the-site-does-not-allow-it", r == crate::i18n::t("pip.disabled"), &r);
+            });
+            quiet_page_eval(app, "pip-lends-no-gesture-where-the-site-forbids-it", ACTIVATION_JS, |r| {
+                check("pip-lends-no-gesture-where-the-site-forbids-it", r == "false", &r);
+            });
+            ui_js(app, "window.__stayed = true; location.href = 'overlay.html';");
+            if let Some(v) = overlay_view(app) {
+                let _ = v.evaluate_script("window.__stayed = true; location.href = 'index.html';");
+            }
+        }
+        835 => {
+            ui_eval(app, "strip-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
+                check("strip-cannot-load-another-page-of-the-ui", r == "true;/index.html", &r);
+            });
+            overlay_eval(app, "overlay-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
+                check("overlay-cannot-load-another-page-of-the-ui", r == "true;/overlay.html", &r);
+            });
+            navigate(app, ERROR_URL.to_string());
+        }
+        836 => {
+            quiet_page_eval(app, "error-page-lends-no-gesture", ERROR_ACTIVATION_JS, |r| {
+                check("error-page-lends-no-gesture", r == "false;chrome-error:;true", &r);
+            });
+        }
+        837 => {
+            let Some(id) = app.win().tabs.active() else {
+                return check("revived-page-stays-under-the-message-line", false, "no tab");
+            };
+            crate::page_tools::say(app, crate::i18n::t("pip.failed"));
+            drop_view(app, id);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Reload));
+            let shown = app.view(id).is_some_and(visible);
+            let (on_top, info) = line_on_top(app);
+            check("revived-page-stays-under-the-message-line", shown && on_top, format!("page shown {shown}; {info}"));
+            if app.win().tabs.len() < 2 {
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -22095,7 +22202,8 @@ mod tests {
                 "small-gaps",
                 "containers",
                 "recently-closed",
-                "vertical-tabs"
+                "vertical-tabs",
+                "gesture-pins"
             ]
         );
     }
@@ -22164,8 +22272,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("vertical-tabs,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(782..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("gesture-pins,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
