@@ -16,7 +16,10 @@ version's section into its GitHub release.
   the tabs' icons with the button at the top left.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
-  close it from the chip's menu. Groups come back with your session.
+  close it from the chip's menu. Drag a tab into a group or out of it; a
+  group's last tab leaves when dragged past the group's end. A collapsed
+  group's chip shows a speaker while one of its tabs plays sound. Groups come
+  back with your session.
 - Containers: tabs with their own cookies, site data and sign-ins, so two
   accounts of one site can be open side by side. Taser starts with Personal,
   Work, Banking and Shopping; add, rename, colour and delete them under
@@ -92,6 +95,7 @@ version's section into its GitHub release.
 - A screenshot that was written but could not be renamed (another program held
   the file) no longer just "could not be saved": the message names the `.part`
   file that holds the picture, and its folder.
+- The tails of g, p and y were cut off in menus, lists and tab groups.
 - A pop-up a page opens with `window.open` or a link is now the window the page
   asked for. It used to be an unrelated tab: `window.open` returned `null`
   (pages said the pop-up was blocked) and the new page had no `window.opener`.

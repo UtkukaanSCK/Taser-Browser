@@ -84,6 +84,8 @@
   "strip.group-collapsed.other": "{name}, tab group, {n} tabs, collapsed",
   "strip.group-label.one": "{name}, tab group, {n} tab",
   "strip.group-label.other": "{name}, tab group, {n} tabs",
+  "strip.group-playing": "(a tab in it is playing audio)",
+  "strip.group-playing-muted": "(a tab in it is playing audio, muted)",
   "strip.tab-in-group": "(in group {name})",
   "strip.tab-container": "({name} container)",
   "strip.container.tip": "{name} container: cookies and sign-ins are kept apart. Ad blockers and other extensions do not run here.",
