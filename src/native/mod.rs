@@ -70,6 +70,8 @@ mod content;
 mod devtools;
 mod dialog;
 mod download;
+#[cfg(windows)]
+mod edit_menu;
 mod error_page;
 mod extensions;
 mod favicon;
@@ -90,6 +92,8 @@ pub use content::*;
 pub use devtools::*;
 pub use dialog::*;
 pub use download::*;
+#[cfg(windows)]
+pub use edit_menu::*;
 pub use error_page::*;
 pub use extensions::*;
 pub use favicon::*;

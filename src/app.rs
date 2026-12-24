@@ -1753,6 +1753,7 @@ impl App {
             UiCommand::CloseTab(id) => self.close_tab(id, true),
             UiCommand::Activate(id) => self.activate(id),
             UiCommand::Navigate(text) => self.navigate(&text),
+            UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true, self.active_container()),
             UiCommand::Back => self.go_back(),
             UiCommand::Forward => self.go_forward(),
             UiCommand::Reload => self.reload_active(),
@@ -1825,7 +1826,20 @@ impl App {
                 }
                 self.focus_address();
             }
+            Shortcut::FocusSearch => {
+                if self.win().fullscreen.on() {
+                    page_tools::leave_fullscreen(self);
+                }
+                // Rows for the text that goes away do not stay up.
+                if self.win().overlay.mode == crate::overlay::Mode::Suggest {
+                    crate::overlay::close(self);
+                }
+                let _ = self.win().ui.focus();
+                let _ = self.win().ui.evaluate_script("xb.focusSearch()");
+            }
             Shortcut::Reload => self.reload_active(),
+            Shortcut::HardReload => self.reload_active_past_cache(),
+            Shortcut::ClearData => crate::settings::open(self, Some(crate::settings::Section::Privacy)),
             Shortcut::NextTab => self.cycle_tab(1),
             Shortcut::PrevTab => self.cycle_tab(-1),
             Shortcut::CtrlTab { reverse } => self.ctrl_tab(reverse),
@@ -2120,14 +2134,7 @@ impl App {
 
     pub fn navigate(&mut self, text: &str) {
         crate::overlay::close(self);
-        // An extension's page opens only while it is enabled, and is never
-        // searched for (see `ext_ui`).
-        let resolved = match crate::ext_ui::typed_url(text) {
-            Some(Some(u)) => Resolved::Url(u),
-            Some(None) => Resolved::Blocked,
-            None => url::resolve_input(text),
-        };
-        match resolved {
+        match resolve_typed(text) {
             Resolved::Empty => {}
             Resolved::Blocked => {
                 let _ = self.win().ui.evaluate_script("xb.blocked()");
@@ -2176,6 +2183,29 @@ impl App {
         }
     }
 
+    /// `navigate` into a new tab at the end of the strip, in `container`
+    /// (`open_tab_contained`): `text` is read, and refused, the same. With
+    /// `front` the tab is shown; else it loads behind the active one.
+    pub fn navigate_new_tab(&mut self, text: &str, front: bool, container: Option<ContainerId>) {
+        crate::overlay::close(self);
+        match resolve_typed(text) {
+            Resolved::Empty => {}
+            Resolved::Blocked => {
+                let _ = self.win().ui.evaluate_script("xb.blocked()");
+            }
+            // Taser's settings are a tab of their own, and are shown.
+            Resolved::Settings(section) => crate::settings::open(self, section),
+            Resolved::Url(u) => match self.open_tab_contained(&u, Placement::End, front, container) {
+                Ok(_) if front => self.focus_after_switch(),
+                Ok(_) => {}
+                Err(e) => {
+                    log!("no new tab: {e}");
+                    let _ = self.win().ui.evaluate_script("xb.blocked()");
+                }
+            },
+        }
+    }
+
     /// The strip's home button: the home address in the active tab; with
     /// none set, the new tab page there, the address bar focused (as Ctrl+T).
     fn go_home(&mut self) {
@@ -2209,6 +2239,22 @@ impl App {
             Some(v) => {
                 let _ = v.reload();
             }
+            None => self.revive(id),
+        }
+    }
+
+    /// `reload_active`, asking the network again for what the cache holds. A
+    /// page that came from a form is sent again, without a question, by this
+    /// as by `reload_active`: WebView2 asks one for neither.
+    fn reload_active_past_cache(&mut self) {
+        let Some(id) = self.win().tabs.active() else { return };
+        crate::reader::close(self, id);
+        match self.view(id) {
+            Some(v) => native::devtools(v).call("Page.reload", r#"{"ignoreCache":true}"#, |reply| {
+                if reply.is_none() {
+                    log!("the page was not reloaded past the cache");
+                }
+            }),
             None => self.revive(id),
         }
     }
@@ -2354,6 +2400,17 @@ pub fn notice_rect(size: LogicalSize<f64>) -> Rect {
     Rect {
         position: LogicalPosition::new(((size.width - w) / 2.0).max(0.0), top.min((size.height - h).max(0.0))).into(),
         size: LogicalSize::new(w, h.min(size.height)).into(),
+    }
+}
+
+/// What the address bar reads `text` as.
+fn resolve_typed(text: &str) -> Resolved {
+    // An extension's page opens only while it is enabled, and is never
+    // searched for (see `ext_ui`).
+    match crate::ext_ui::typed_url(text) {
+        Some(Some(u)) => Resolved::Url(u),
+        Some(None) => Resolved::Blocked,
+        None => url::resolve_address_bar(text, &crate::search::current()),
     }
 }
 

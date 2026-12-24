@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1413;
+const EXPECTED_CHECKS: u32 = 1456;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 893;
+const FINAL_STEP: u32 = 980;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -108,7 +108,10 @@ const SUITES: &[Suite] = &[
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
     Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
     Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
-    Suite { name: "tab-actions", first: 862, last: 893, needs_overlay: true, checks: 23 },
+    Suite { name: "defaults", first: 862, last: 876, needs_overlay: false, checks: 11 },
+    Suite { name: "bookmark-folders", first: 877, last: 900, needs_overlay: true, checks: 13 },
+    Suite { name: "address-basics", first: 901, last: 948, needs_overlay: true, checks: 19 },
+    Suite { name: "tab-actions", first: 949, last: 980, needs_overlay: true, checks: 23 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -225,6 +228,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "exit-clear.json",
         "update.json",
         "containers.json",
+        "bookmark-folders.json",
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
@@ -1206,38 +1210,125 @@ const DELAYS: &[u64] = &[
     300, // 859 choose a download folder: nothing changes before the disk has answered (gate: the page)
     300, // 860 check it is used and said; choose one that is not there (gate: answered, on the page)
     300, // 861 check it is refused and said; back to Windows' folder (gate: answered, on the page)
-    300, // 862 own start: one tab on A, then B, C and D (gate: one window, loaded, no folder ask)
-    900, // 863 pin A, show B (gate: four tabs, loaded)
-    500, // 864 B's menu (gate: loaded B)
-    600, // 865 check what it offers; duplicate (gate: the menu)
-    900, // 866 check the copy; mark its page (gate: five tabs, loaded)
-    400, // 867 the copy's menu (gate: the script answered)
-    600, // 868 reload from it (gate: the menu)
-    900, // 869 check the page is new; B's menu (gate: loaded, the mark gone)
-    600, // 870 close other tabs (gate: the menu)
-    600, // 871 check the question; yes (gate: the question)
-    900, // 872 check one entry; Ctrl+Shift+T (gate: two tabs, no overlay)
-    900, // 873 check they are back; group C and D, collapsed (gate: five tabs, no overlay)
-    500, // 874 B's menu (gate: collapsed)
-    600, // 875 close tabs to the right (gate: the menu)
-    600, // 876 check the question counts the hidden ones; yes (gate: the question)
-    600, // 877 check they are gone; B's menu (gate: two tabs, no overlay)
-    600, // 878 check nothing to close is offered; Escape (gate: the menu)
-    400, // 879 unpin A: two plain tabs for the finale (gate: no overlay)
-    400, // 880 a second window (gate: no overlay)
-    900, // 881 mark B's page; B's menu (gate: two windows, the new one ready)
-    600, // 882 check the row for the other window; a forged number (gate: the menu)
-    500, // 883 check nothing moved; B's menu again (gate: no overlay)
-    600, // 884 move B to the other window (gate: the menu)
-    900, // 885 check it arrived unreloaded; leave it alone there, its menu (gate: two tabs there)
-    600, // 886 check the only tab may move; move it back (gate: the menu there)
-    900, // 887 check the emptied window closed; a second window (gate: one window)
-    900, // 888 a pin, a group, a container there; close it; Ctrl+Shift+T (gate: two windows, ready)
-    900, // 889 check it is back whole; close it; the history list (gate: its three tabs)
-    600, // 890 check the window's row; click it (gate: the history list)
-    900, // 891 check it is back; close it; a private window (gate: its three tabs)
-    900, // 892 close the private one, a page in it: nothing kept (gate: the private window)
-    900, // 893 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 862 the settings at Startup, told Taser is registered (gate: one tab, idle)
+    300, // 863 check the row; click its button (gate: the note drawn)
+    300, // 864 check the address; tell it unregistered (gate: the address recorded)
+    300, // 865 check it; tell it another copy (gate: the note drawn)
+    300, // 866 check it; let the registry answer (gate: the note drawn)
+    300, // 867 check it (gate: the note drawn)
+    300, // 868 the settings at Search (gate: answered)
+    300, // 869 no added engine; save a plain http one (gate: the section drawn)
+    300, // 870 check it was refused; save an https one (gate: the refusal said)
+    300, // 871 check it; pick it (gate: the saving said)
+    300, // 872 check what the address bar does; a new tab (gate: it is in use)
+    300, // 873 type into its box and submit (gate: the box has the engine's address)
+    300, // 874 check where it went; back to the settings, remove it (gate: the tab left the blank page)
+    300, // 875 check it is gone (gate: the removal said)
+    300, // 876 close the settings: two tabs for the finale (gate: answered)
+    500, // 877 bookmark folders: one tab of its own (gate: idle)
+    300, // 878 bookmark the page; open the list (gate: the page loaded)
+    300, // 879 click New folder (gate: the list drawn)
+    300, // 880 check it asks; type a name, Enter (gate: the question up)
+    500, // 881 check the folder is listed and saved; Escape (gate: it is drawn)
+    300, // 882 Ctrl+D on the bookmarked page (gate: the list gone)
+    500, // 883 check the choices; pick the folder, Enter (gate: the editor drawn)
+    500, // 884 check the bookmark moved; open the list (gate: it moved)
+    500, // 885 the right arrow on the folder's row (gate: the list drawn)
+    300, // 886 check it opened; click rename (gate: opened)
+    300, // 887 type the new name (gate: the question up)
+    500, // 888 check the rename; click delete (gate: renamed)
+    300, // 889 check it asks with the count; Escape (gate: the question up)
+    500, // 890 check nothing went; click delete again (gate: no question)
+    300, // 891 confirm (gate: the question up)
+    500, // 892 check folder and bookmark are gone; click New folder (gate: gone)
+    300, // 893 OK with no name (gate: the question up)
+    300, // 894 search while the name is refused (gate: the error up)
+    500, // 895 check the search keeps the focus; name it, OK (gate: nothing found)
+    500, // 896 check the folder shows, the search cleared; click its + (gate: made)
+    300, // 897 type a name, Enter (gate: the question up)
+    500, // 898 check it is inside; delete it, two presses (gate: made)
+    500, // 899 check it went without a question; delete the outer one (gate: gone)
+    500, // 900 two tabs for the finale (gate: gone)
+    300, // 901 one tab on a page (gate: one window, idle)
+    300, // 902 the address bar focused, the clipboard stood in for (gate: the page loaded)
+    300, // 903 its menu, Paste and go (gate: the bar focused)
+    500, // 904 check both; a blocked address next (gate: the pasted address loaded)
+    300, // 905 the menu again (gate: the bar focused)
+    300, // 906 check it was refused; text to select (gate: the refusal seen)
+    300, // 907 the menu, Select all (gate: the text there)
+    300, // 908 check it; focus a button (gate: all selected)
+    300, // 909 the button's menu (gate: the button focused)
+    300, // 910 check there is none; the history panel (gate: the menu asked for)
+    500, // 911 its search box's menu (gate: the box focused)
+    300, // 912 check it; close the panel (gate: the menu asked for)
+    300, // 913 a page to open again later (gate: one tab, idle)
+    500, // 914 back to the usual page (gate: the page loaded)
+    300, // 915 the history panel (gate: the usual page loaded)
+    500, // 916 Ctrl+click its row (gate: the row drawn, the box focused)
+    500, // 917 check the background tab (gate: it loaded)
+    300, // 918 type to have the page suggested (gate: one tab, idle)
+    500, // 919 middle click the suggestion (gate: it is first in the list)
+    500, // 920 check the background tab (gate: it loaded)
+    300, // 921 an address in the bar (gate: one tab, idle)
+    300, // 922 Alt+Enter (gate: the address there)
+    500, // 923 check the new tab (gate: it loaded)
+    300, // 924 type, suggestions up (gate: one tab, idle)
+    500, // 925 Alt+Enter (gate: the list open)
+    500, // 926 check the new tab (gate: it loaded)
+    300, // 927 a blocked address in the bar (gate: one tab, idle)
+    300, // 928 Alt+Enter (gate: the address there)
+    300, // 929 check it was refused (gate: the refusal seen)
+    300, // 930 a page that tells what it was asked (gate: one tab, idle)
+    300, // 931 Ctrl+F5 (gate: the page loaded)
+    500, // 932 check it asked past the cache; a page that sends a form (gate: reloaded)
+    500, // 933 F5 (gate: the form's answer loaded)
+    500, // 934 Ctrl+F5 (gate: sent again)
+    500, // 935 check how often the form was sent; Ctrl+K (gate: sent a third time)
+    300, // 936 check the address bar; Ctrl+Shift+Delete (gate: the "?" there)
+    500, // 937 check the privacy settings (gate: they are drawn)
+    300, // 938 one tab again (gate: the answer is in)
+    500, // 939 a tab in a container (gate: one tab, its page loaded)
+    300, // 940 an address in the bar (gate: the container's page loaded)
+    300, // 941 Alt+Enter (gate: the address there)
+    500, // 942 check the new tab's container; back to the first tab (gate: it loaded)
+    300, // 943 type, suggestions up (gate: the first tab shown)
+    500, // 944 Ctrl+click the "switch to tab" row (gate: it is drawn)
+    500, // 945 check the new tab's container; one tab again (gate: it loaded)
+    300, // 946 another address in the bar, the real paste next (gate: one tab, idle)
+    300, // 947 menu (gate: the bar focused)
+    800, // 948 check the real paste and an empty one; two tabs (gate: it pasted)
+    300, // 949 own start: one tab on A, then B, C and D (gate: one window, loaded, no folder ask)
+    900, // 950 pin A, show B (gate: four tabs, loaded)
+    500, // 951 B's menu (gate: loaded B)
+    600, // 952 check what it offers; duplicate (gate: the menu)
+    900, // 953 check the copy; mark its page (gate: five tabs, loaded)
+    400, // 954 the copy's menu (gate: the script answered)
+    600, // 955 reload from it (gate: the menu)
+    900, // 956 check the page is new; B's menu (gate: loaded, the mark gone)
+    600, // 957 close other tabs (gate: the menu)
+    600, // 958 check the question; yes (gate: the question)
+    900, // 959 check one entry; Ctrl+Shift+T (gate: two tabs, no overlay)
+    900, // 960 check they are back; group C and D, collapsed (gate: five tabs, no overlay)
+    500, // 961 B's menu (gate: collapsed)
+    600, // 962 close tabs to the right (gate: the menu)
+    600, // 963 check the question counts the hidden ones; yes (gate: the question)
+    600, // 964 check they are gone; B's menu (gate: two tabs, no overlay)
+    600, // 965 check nothing to close is offered; Escape (gate: the menu)
+    400, // 966 unpin A: two plain tabs for the finale (gate: no overlay)
+    400, // 967 a second window (gate: no overlay)
+    900, // 968 mark B's page; B's menu (gate: two windows, the new one ready)
+    600, // 969 check the row for the other window; a forged number (gate: the menu)
+    500, // 970 check nothing moved; B's menu again (gate: no overlay)
+    600, // 971 move B to the other window (gate: the menu)
+    900, // 972 check it arrived unreloaded; leave it alone there, its menu (gate: two tabs there)
+    600, // 973 check the only tab may move; move it back (gate: the menu there)
+    900, // 974 check the emptied window closed; a second window (gate: one window)
+    900, // 975 a pin, a group, a container there; close it; Ctrl+Shift+T (gate: two windows, ready)
+    900, // 976 check it is back whole; close it; the history list (gate: its three tabs)
+    600, // 977 check the window's row; click it (gate: the history list)
+    900, // 978 check it is back; close it; a private window (gate: its three tabs)
+    900, // 979 close the private one, a page in it: nothing kept (gate: the private window)
+    900, // 980 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3932,6 +4023,9 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
+                .or_else(|| defaults_gate(n))
+                .or_else(|| bookmark_folders_gate(n))
+                .or_else(|| address_basics_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -8012,7 +8106,7 @@ fn run(app: &mut App, n: u32) {
             let s = &app.settings.value;
             check(
                 "settings-engine-changes",
-                s.engine == Engine::Google && crate::settings::engine() == Engine::Google,
+                s.engine == Engine::Google && crate::search::current().engine == Engine::Google,
                 format!("{:?}", s.engine),
             );
             let url = crate::url::search_url("a b");
@@ -11993,11 +12087,16 @@ fn run(app: &mut App, n: u32) {
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
         855..=861 => robust_files_step(app, n),
-        862..=892 => tab_actions_step(app, n),
+        862..=876 => defaults_step(app, n),
+        877..=900 => bookmark_folders_step(app, n),
+        901..=948 => address_basics_step(app, n),
+        949..=979 => tab_actions_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
+            // A suite may leave the settings tab open for its last check.
+            close_settings(app);
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
@@ -12623,7 +12722,7 @@ fn history_keyboard_checks(app: &App) {
         let sent = field(&r, "sent");
         check(
             "history-enter-in-search-opens-the-first-row",
-            sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0") && !rest.contains('|')),
+            sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0:s") && !rest.contains('|')),
             &r,
         );
         check(
@@ -16519,10 +16618,11 @@ const HTTP_ONLY_SITE: &str = "http://www.msftconnecttest.com/";
 /// The name the search row gives the engine in the settings.
 fn engine_name() -> &'static str {
     use crate::settings::Engine;
-    match crate::settings::engine() {
+    match crate::search::current().engine {
         Engine::DuckDuckGo => "DuckDuckGo",
         Engine::Google => "Google",
         Engine::Bing => "Bing",
+        Engine::Custom => "custom",
     }
 }
 
@@ -17085,7 +17185,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
             check(
                 "settings-change-in-the-tab-takes-effect",
                 app.settings.value.engine == Engine::Bing
-                    && crate::settings::engine() == Engine::Bing
+                    && crate::search::current().engine == Engine::Bing
                     && url.starts_with("https://www.bing.com/search?q=a"),
                 format!("{:?}; {url}", app.settings.value.engine),
             );
@@ -20675,7 +20775,7 @@ fn recently_closed_step(app: &mut App, n: u32) {
                 let sent = field(&r, "sent");
                 check(
                     "recently-closed-enter-in-search-still-opens-a-visit",
-                    sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0") && !rest.contains('~')),
+                    sent.strip_prefix("ov-open:").is_some_and(|rest| rest.ends_with(":0:s") && !rest.contains('~')),
                     &r,
                 );
             });
@@ -22608,6 +22708,1147 @@ fn relaunch_during_a_slow_quit() {
     );
 }
 
+// ---- The default browser and the user's search engine (suite `defaults`) ----
+// Steps 862 to 876. Nothing here opens Windows' settings: a self-test build
+// records the address (`default_browser::OPENED`). The states this machine
+// does not have are told to the page (`SELFTEST_STATUS`); the run's own
+// registry keys hold no registration, so the real read says "unregistered".
+// The search engine steps ask what an address would be. Only the new tab
+// page's box is submitted: to example.com, a host of the run's own, and the
+// check reads the tab's address, not what answered.
+
+/// The default-browser row: whether its button is up (`button`), whether the
+/// button names the note (`named`), the note and the page's status line.
+const DEFAULT_ROW_JS: &str = "(() => { const b = document.getElementById('s-default'), \
+    n = document.getElementById('s-default-note'); \
+    return `button=${b.checkVisibility()};named=${b.getAttribute('aria-describedby') === n.id};\
+note=${n.textContent};status=${document.getElementById('s-status').textContent}`; })()";
+
+/// The settings pages are told `status` (`None`: what the registry says) and
+/// drawn again.
+fn tell_default_status(app: &App, status: Option<crate::default_browser::Status>) {
+    if let Ok(mut told) = crate::default_browser::SELFTEST_STATUS.lock() {
+        *told = status;
+    }
+    crate::settings::redraw(app);
+}
+
+/// What the note of another copy's registration names.
+const OTHER_COPY: &str = r"D:\Old\taser.exe";
+
+fn other_copy_note() -> String {
+    crate::i18n::tf("settings.default.elsewhere", &[("path", OTHER_COPY)])
+}
+
+/// The user's own engine on the Search section: whether "Apply" is up
+/// (`save`), its radio (`row`, `picked`, `label`), "Delete" (`remove`), the
+/// address box (`url`) and the page's status line.
+const OWN_ENGINE_JS: &str = "(() => { const r = document.getElementById('s-engine-custom-row'); \
+    const shown = (id) => document.getElementById(id).checkVisibility(); \
+    return `save=${shown('s-custom-save')};row=${r.checkVisibility()};\
+picked=${r.querySelector('input').checked};label=${r.textContent};remove=${shown('s-custom-remove')};\
+url=${document.getElementById('s-custom-url').value};\
+status=${document.getElementById('s-status').textContent}`; })()";
+
+const OWN_ENGINE_HTTP: &str = "http://example.com/search?q=%s";
+const OWN_ENGINE: &str = "https://example.com/search?q=%s";
+
+/// The address the new tab page's box searches with.
+const NEWTAB_BOX_JS: &str = "`${document.getElementById('xb-search')?.dataset.search}`";
+
+/// Types an engine into the settings page's two boxes and presses "Apply".
+fn save_own_engine(app: &App, url: &str) {
+    settings_js(
+        app,
+        &format!(
+            "document.getElementById('s-custom-name').value = 'Example'; \
+             document.getElementById('s-custom-url').value = '{url}'; \
+             document.getElementById('s-custom-save').click();"
+        ),
+    );
+}
+
+fn defaults_gate(n: u32) -> Option<Gate> {
+    let row = |ok: fn(&str) -> bool| Gate::app(settings_shows).and(in_settings(|| DEFAULT_ROW_JS.to_string(), ok));
+    let own = |ok: fn(&str) -> bool| Gate::app(settings_shows).and(in_settings(|| OWN_ENGINE_JS.to_string(), ok));
+    Some(match n {
+        // Its own start: one window, its tab's load over.
+        862 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        863 => row(|r| field(r, "note") == crate::i18n::t("settings.default.hint")),
+        864 => Gate::app(|_| answered() && crate::default_browser::OPENED.lock().is_ok_and(|o| !o.is_empty())),
+        865 | 867 => row(|r| field(r, "note") == crate::i18n::t("settings.default.unregistered")),
+        866 => row(|r| field(r, "note") == other_copy_note()),
+        868 | 876 => Gate::app(|_| answered()),
+        869 => own(|r| field(r, "save") == "true"),
+        870 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-url-bad")),
+        871 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-ok")),
+        872 => Gate::app(|_| answered() && crate::search::current().engine == crate::settings::Engine::Custom),
+        873 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
+            .and(in_page(|| NEWTAB_BOX_JS.to_string(), |r| r == OWN_ENGINE)),
+        874 => Gate::app(|app| active_url(app) != crate::url::BLANK && answered()),
+        875 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-removed")),
+        _ => return None,
+    })
+}
+
+fn defaults_step(app: &mut App, n: u32) {
+    use crate::default_browser::{DEFAULT_APPS, OPENED, Status};
+    use crate::settings::{Engine, Section};
+    app.wins.select(WinId::FIRST);
+    match n {
+        862 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            tell_default_status(app, Some(Status::Registered));
+            crate::settings::open(app, Some(Section::Startup));
+        }
+        863 => {
+            settings_eval(app, "default-browser-offers-the-button-where-registered", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-offers-the-button-where-registered",
+                    field(&r, "button") == "true"
+                        && field(&r, "named") == "true"
+                        && field(&r, "note") == crate::i18n::t("settings.default.hint"),
+                    &r,
+                );
+            });
+            if let Ok(mut opened) = OPENED.lock() {
+                opened.clear();
+            }
+            settings_click(app, "#s-default");
+        }
+        864 => {
+            let opened = OPENED.lock().map(|o| o.clone()).unwrap_or_default();
+            check(
+                "default-browser-button-asks-for-the-fixed-address-and-opens-nothing",
+                opened == [DEFAULT_APPS],
+                format!("{opened:?}"),
+            );
+            tell_default_status(app, Some(Status::Unregistered));
+        }
+        865 => {
+            settings_eval(
+                app,
+                "default-browser-has-no-button-where-windows-does-not-know-taser",
+                DEFAULT_ROW_JS,
+                |r| {
+                    check(
+                        "default-browser-has-no-button-where-windows-does-not-know-taser",
+                        field(&r, "button") == "false"
+                            && field(&r, "status").is_empty()
+                            && field(&r, "note") == crate::i18n::t("settings.default.unregistered"),
+                        &r,
+                    );
+                },
+            );
+            tell_default_status(app, Some(Status::Elsewhere(OTHER_COPY.to_string())));
+        }
+        866 => {
+            settings_eval(app, "default-browser-names-another-copys-registration", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-names-another-copys-registration",
+                    field(&r, "button") == "true" && field(&r, "note") == other_copy_note(),
+                    &r,
+                );
+            });
+            tell_default_status(app, None);
+        }
+        867 => {
+            settings_eval(app, "default-browser-finds-no-registration-in-the-runs-own-keys", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-finds-no-registration-in-the-runs-own-keys",
+                    field(&r, "button") == "false"
+                        && field(&r, "note") == crate::i18n::t("settings.default.unregistered"),
+                    &r,
+                );
+            });
+        }
+        868 => crate::settings::open(app, Some(Section::Search)),
+        869 => {
+            settings_eval(app, "settings-has-no-added-search-engine-at-first", OWN_ENGINE_JS, |r| {
+                check(
+                    "settings-has-no-added-search-engine-at-first",
+                    field(&r, "row") == "false" && field(&r, "remove") == "false" && field(&r, "url").is_empty(),
+                    &r,
+                );
+            });
+            save_own_engine(app, OWN_ENGINE_HTTP);
+        }
+        870 => {
+            let stored = app.settings.value.custom_engine.is_some();
+            settings_eval(app, "settings-refuses-a-plain-http-search-engine", OWN_ENGINE_JS, move |r| {
+                check(
+                    "settings-refuses-a-plain-http-search-engine",
+                    !stored && field(&r, "row") == "false" && field(&r, "url") == OWN_ENGINE_HTTP,
+                    &r,
+                );
+            });
+            save_own_engine(app, OWN_ENGINE);
+        }
+        871 => {
+            let stored = app.settings.value.custom_engine.as_ref().is_some_and(|c| c.url() == OWN_ENGINE);
+            settings_eval(app, "settings-adds-the-users-search-engine", OWN_ENGINE_JS, move |r| {
+                check(
+                    "settings-adds-the-users-search-engine",
+                    stored
+                        && field(&r, "row") == "true"
+                        && field(&r, "picked") == "false"
+                        && field(&r, "label") == "Example"
+                        && field(&r, "remove") == "true",
+                    &r,
+                );
+            });
+            settings_click(app, "#s-engine-custom-row input");
+        }
+        872 => {
+            use crate::url::Resolved;
+            let typed = ["a b", "@c a b", "@g a"].map(crate::url::resolve_input);
+            let own = Resolved::Url("https://example.com/search?q=a%20b".to_string());
+            let google = Engine::Google.search_url().map(|base| Resolved::Url(format!("{base}a")));
+            check(
+                "the-added-search-engine-serves-the-address-bar-and-its-keyword",
+                typed[0] == own && typed[1] == own && google.as_ref() == Some(&typed[2]),
+                format!("{typed:?}"),
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        873 => page_js(
+            app,
+            "document.getElementById('xb-q').value = 'a b'; document.getElementById('xb-search').requestSubmit();",
+        ),
+        874 => {
+            check(
+                "the-new-tab-box-searches-with-the-added-engine",
+                active_url(app) == "https://example.com/search?q=a%20b",
+                active_url(app),
+            );
+            crate::settings::open(app, None);
+            settings_click(app, "#s-custom-remove");
+        }
+        875 => {
+            let s = &app.settings.value;
+            let back = s.custom_engine.is_none()
+                && s.engine == Engine::DuckDuckGo
+                && crate::search::current().engine == Engine::DuckDuckGo;
+            settings_eval(app, "removing-the-added-search-engine-goes-back-to-duckduckgo", OWN_ENGINE_JS, move |r| {
+                check(
+                    "removing-the-added-search-engine-goes-back-to-duckduckgo",
+                    back && field(&r, "row") == "false"
+                        && field(&r, "remove") == "false"
+                        && field(&r, "url").is_empty(),
+                    &r,
+                );
+            });
+        }
+        // The first tab and the searched one are left for the finale (the step
+        // before had a script to answer).
+        876 => close_settings(app),
+        _ => {}
+    }
+}
+
+// ---- Bookmark folders (suite `bookmark-folders`) ----
+// Steps 877 to 900, from a tab of their own: a folder is made in the list,
+// chosen for a bookmark in the editor, opened with the keyboard, renamed and
+// deleted; then a refused name during a search, a folder made inside one and
+// empty folders deleted. The names sort before those of the folders an import
+// left.
+
+const BF_PAGE: &str = "https://example.com/?folders";
+const BF_NAME: &str = "0 Suite";
+const BF_RENAMED: &str = "0 Renamed";
+
+/// The list: its question and its first two rows.
+const BF_LIST_JS: &str = "(() => { const g = (id) => document.getElementById(id), a = document.activeElement; \
+  const o = [...document.querySelectorAll('#bm-rows li')].map((li) => li.querySelector('button')); \
+  const text = (i, sel) => o[i]?.querySelector(sel)?.textContent ?? ''; \
+  return [`shown=${!g('bm-list').hidden}`, `el=${a.id}`, `ask=${!g('bm-ask').hidden}`, `asks=${g('bm-ask-text').textContent}`, \
+  `error=${g('bm-ask-error').textContent}`, `searched=${g('bm-search').value}`, \
+  `empty=${g('bm-empty').hidden ? '' : g('bm-empty').textContent}`, `second=${text(1, '.font-medium')}`, \
+  `typed=${g('bm-folder-name').value}`, `folder=${text(0, '.font-medium')}`, `count=${text(0, '.ml-auto')}`, \
+  `open=${o[0]?.getAttribute('aria-expanded') ?? ''}`, `onfolder=${!!o[0] && a === o[0]}`, `link=${o[1]?.title ?? ''}`, \
+  `inside=${text(1, '.sr-only')}`].join(';'); })()";
+
+/// The editor's folder choices and which one is chosen.
+const BF_EDITOR_JS: &str = "(() => { const l = [...document.querySelectorAll('#bm-folder-rows label')]; \
+  return [`shown=${!document.getElementById('bm-edit').hidden}`, `names=${l.map((x) => x.querySelector('span').textContent).join('|')}`, \
+  `chosen=${l.findIndex((x) => x.querySelector('input').checked)}`].join(';'); })()";
+
+/// Chooses `BF_NAME` in the editor, then Enter on it.
+const BF_PICK_JS: &str = "(() => { const r = [...document.querySelectorAll('#bm-folder-rows label')] \
+  .find((l) => l.querySelector('span').textContent === '0 Suite').querySelector('input'); r.click(); \
+  r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()";
+
+fn bf_has(app: &App, name: &str) -> bool {
+    app.bookmarks.has_folder(&[name.to_string()])
+}
+
+/// The folder of the suite's bookmark, joined; `None` once it is gone.
+fn bf_folder(app: &App) -> Option<String> {
+    app.bookmarks.items().iter().find(|b| b.url == BF_PAGE).map(|b| b.folder.join("/"))
+}
+
+/// Both files, once written: the folders listed, and the folder of the
+/// suite's bookmark.
+fn bf_files(app: &App) -> String {
+    let flushed = crate::store::flush(Duration::from_secs(5));
+    let listed = app
+        .bookmarks
+        .path()
+        .and_then(|p| std::fs::read_to_string(p.with_file_name("bookmark-folders.json")).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .map(|v| v["folders"].to_string());
+    let item = bm_file(app)
+        .and_then(|v| v["items"].as_array()?.iter().find(|i| i["url"] == BF_PAGE).map(|i| i["folder"].to_string()));
+    format!("flushed={flushed};listed={};item={}", listed.unwrap_or_default(), item.unwrap_or_default())
+}
+
+/// Sends `key` to the element `element` (a JS expression) of the overlay.
+fn bf_key(app: &App, element: &str, key: &str) {
+    overlay_js(
+        app,
+        &format!(
+            "{element}.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}))"
+        ),
+    );
+}
+
+/// Types `name` into the list's question.
+fn bf_type(app: &App, name: &str) {
+    overlay_js(app, &format!("document.getElementById('bm-folder-name').value = '{name}'"));
+}
+
+/// Clicks button `n` of the folder's row: 1 "+", 2 rename, 3 delete.
+fn bf_row_button(app: &App, n: usize) {
+    overlay_js(app, &format!("document.querySelector('#bm-rows li').querySelectorAll('button')[{n}].click()"));
+}
+
+/// Presses the delete button of row `row`, an empty folder's, twice.
+fn bf_delete_empty(app: &App, row: usize) {
+    overlay_js(
+        app,
+        &format!(
+            "(() => {{ const b = document.querySelectorAll('#bm-rows li')[{row}].querySelectorAll('button')[3]; \
+             b.click(); b.click(); }})()"
+        ),
+    );
+}
+
+fn bookmark_folders_gate(n: u32) -> Option<Gate> {
+    fn list(ok: fn(&str) -> bool) -> Gate {
+        Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered())
+            .and(in_overlay(|| BF_LIST_JS.to_string(), ok))
+    }
+    Some(match n {
+        877 => Gate::app(|app| overlay_closed(app) && idle(app) && answered()),
+        878 => Gate::app(|app| app.win().tabs.len() == 1 && loaded(app, BF_PAGE) && answered()),
+        879 => list(|r| field(r, "shown") == "true" && field(r, "el") == "bm-search"),
+        880 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-folder-name"),
+        881 => list(|r| field(r, "ask") == "false" && field(r, "folder") == BF_NAME),
+        882 => Gate::app(|app| overlay_closed(app) && answered()),
+        883 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered()).and(in_overlay(
+            || BF_EDITOR_JS.to_string(),
+            |r| field(r, "shown") == "true" && field(r, "names").contains(BF_NAME),
+        )),
+        884 => Gate::app(|app| overlay_closed(app) && bf_folder(app).as_deref() == Some(BF_NAME) && answered()),
+        885 => list(|r| field(r, "count") == "1 bookmark" && field(r, "el") == "bm-search"),
+        886 => list(|r| field(r, "open") == "true"),
+        887 => list(|r| field(r, "ask") == "true" && field(r, "typed") == BF_NAME),
+        888 => list(|r| field(r, "ask") == "false" && field(r, "folder") == BF_RENAMED),
+        889 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-ask-cancel"),
+        890 => list(|r| field(r, "ask") == "false"),
+        891 => list(|r| field(r, "ask") == "true"),
+        892 => list(|r| field(r, "ask") == "false" && field(r, "folder") != BF_RENAMED),
+        893 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-folder-name"),
+        894 => list(|r| !field(r, "error").is_empty()),
+        895 => list(|r| field(r, "empty") == "No matching bookmarks"),
+        896 => list(|r| field(r, "ask") == "false" && field(r, "folder") == BF_NAME),
+        897 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-folder-name"),
+        898 => list(|r| field(r, "ask") == "false" && field(r, "second") == "Inner"),
+        899 => list(|r| field(r, "second") != "Inner"),
+        900 => Gate::app(|app| !bf_has(app, BF_NAME) && answered()),
+        _ => return None,
+    })
+}
+
+fn bookmark_folders_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        877 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(BF_PAGE.into())));
+        }
+        878 => {
+            app.bookmarks.add(BF_PAGE, "Suite page");
+            remember("bf-items", app.bookmarks.items().len() as i64);
+            press(app, BM_O, CTRL_SHIFT);
+        }
+        879 => overlay_click(app, "#bm-folder-new"),
+        880 => {
+            overlay_eval(app, "bm-folders-new-asks-for-a-name", BF_LIST_JS, |r| {
+                let good = field(&r, "el") == "bm-folder-name" && field(&r, "asks") == "Name of the new folder";
+                check("bm-folders-new-asks-for-a-name", good && field(&r, "typed").is_empty(), &r);
+            });
+            bf_type(app, BF_NAME);
+            bf_key(app, "document.getElementById('bm-folder-name')", "Enter");
+        }
+        881 => {
+            let files = bf_files(app);
+            overlay_eval(app, "bm-folders-new-folder-is-listed", BF_LIST_JS, move |r| {
+                let row = field(&r, "folder") == BF_NAME
+                    && field(&r, "count") == "0 bookmarks"
+                    && field(&r, "open") == "false"
+                    && field(&r, "onfolder") == "true";
+                check(
+                    "bm-folders-new-folder-is-listed",
+                    row && field(&files, "listed") == r#"[["0 Suite"]]"#,
+                    format!("{r}; {files}"),
+                );
+            });
+            bf_key(app, "document", "Escape");
+        }
+        882 => {
+            press(app, BM_D, CTRL);
+        }
+        883 => {
+            overlay_eval(app, "bm-folders-editor-offers-the-folder", BF_EDITOR_JS, |r| {
+                let good = field(&r, "names").starts_with("No folder|0 Suite") && field(&r, "chosen") == "0";
+                check("bm-folders-editor-offers-the-folder", good, &r);
+            });
+            overlay_js(app, BF_PICK_JS);
+        }
+        884 => {
+            let files = bf_files(app);
+            check(
+                "bm-folders-editor-moves-the-bookmark",
+                bf_folder(app).as_deref() == Some(BF_NAME) && field(&files, "item") == r#"["0 Suite"]"#,
+                format!("{:?}; {files}", bf_folder(app)),
+            );
+            press(app, BM_O, CTRL_SHIFT);
+        }
+        885 => {
+            overlay_js(app, "document.querySelector('#bm-rows li button').focus()");
+            bf_key(app, "document.activeElement", "ArrowRight");
+        }
+        886 => {
+            overlay_eval(app, "bm-folders-arrow-opens-and-shows-the-bookmark", BF_LIST_JS, |r| {
+                let good = field(&r, "link") == BF_PAGE
+                    && field(&r, "inside") == "in 0 Suite"
+                    && field(&r, "onfolder") == "true";
+                check("bm-folders-arrow-opens-and-shows-the-bookmark", good, &r);
+            });
+            bf_row_button(app, 2);
+        }
+        887 => {
+            bf_type(app, BF_RENAMED);
+            overlay_click(app, "#bm-ask-ok");
+        }
+        888 => {
+            let files = bf_files(app);
+            let moved = !bf_has(app, BF_NAME) && bf_folder(app).as_deref() == Some(BF_RENAMED);
+            overlay_eval(app, "bm-folders-rename-takes-its-bookmarks-along", BF_LIST_JS, move |r| {
+                let good = moved && field(&r, "open") == "true" && field(&r, "link") == BF_PAGE;
+                check(
+                    "bm-folders-rename-takes-its-bookmarks-along",
+                    good && field(&files, "item") == r#"["0 Renamed"]"#,
+                    format!("moved {moved}; {r}; {files}"),
+                );
+            });
+            bf_row_button(app, 3);
+        }
+        889 => {
+            let kept = bf_folder(app).is_some();
+            overlay_eval(app, "bm-folders-delete-asks-with-the-count", BF_LIST_JS, move |r| {
+                let asks = field(&r, "asks")
+                    == "Delete “\u{2068}0 Renamed\u{2069}” and everything in it? This deletes 1 bookmark.";
+                check(
+                    "bm-folders-delete-asks-with-the-count",
+                    kept && asks && field(&r, "el") == "bm-ask-cancel",
+                    format!("kept {kept}; {r}"),
+                );
+            });
+            bf_key(app, "document.activeElement", "Escape");
+        }
+        890 => {
+            check(
+                "bm-folders-escape-keeps-the-folder",
+                overlay_shows(app, Mode::Bookmarks) && bf_folder(app).as_deref() == Some(BF_RENAMED),
+                format!("mode {:?}, {:?}", app.win().overlay.mode, bf_folder(app)),
+            );
+            bf_row_button(app, 3);
+        }
+        891 => overlay_click(app, "#bm-ask-ok"),
+        892 => {
+            let files = bf_files(app);
+            let left = app.bookmarks.items().len() as i64;
+            check(
+                "bm-folders-delete-takes-its-bookmarks",
+                !bf_has(app, BF_RENAMED)
+                    && bf_folder(app).is_none()
+                    && left == recall("bf-items") - 1
+                    && field(&files, "flushed") == "true"
+                    && field(&files, "listed") == "[]",
+                format!("{left} of {} left; {files}", recall("bf-items")),
+            );
+            overlay_click(app, "#bm-folder-new");
+        }
+        893 => overlay_click(app, "#bm-ask-ok"),
+        894 => overlay_js(
+            app,
+            "(() => { const s = document.getElementById('bm-search'); s.focus(); s.value = 'zzz-none'; \
+             s.dispatchEvent(new Event('input', { bubbles: true })); })()",
+        ),
+        895 => {
+            overlay_eval(app, "bm-folders-refused-name-leaves-the-search-alone", BF_LIST_JS, |r| {
+                let good = field(&r, "el") == "bm-search"
+                    && field(&r, "ask") == "true"
+                    && field(&r, "error") == "Enter a name.";
+                check("bm-folders-refused-name-leaves-the-search-alone", good, &r);
+            });
+            bf_type(app, BF_NAME);
+            overlay_click(app, "#bm-ask-ok");
+        }
+        896 => {
+            overlay_eval(app, "bm-folders-new-folder-ends-the-search", BF_LIST_JS, |r| {
+                let good = field(&r, "searched").is_empty() && field(&r, "onfolder") == "true";
+                check("bm-folders-new-folder-ends-the-search", good, &r);
+            });
+            bf_row_button(app, 1);
+        }
+        897 => {
+            bf_type(app, "Inner");
+            bf_key(app, "document.getElementById('bm-folder-name')", "Enter");
+        }
+        898 => {
+            let files = bf_files(app);
+            overlay_eval(app, "bm-folders-plus-makes-a-folder-inside", BF_LIST_JS, move |r| {
+                let good = field(&r, "open") == "true"
+                    && field(&files, "flushed") == "true"
+                    && field(&files, "listed") == r#"[["0 Suite"],["0 Suite","Inner"]]"#;
+                check("bm-folders-plus-makes-a-folder-inside", good, format!("{r}; {files}"));
+            });
+            bf_delete_empty(app, 1);
+        }
+        899 => {
+            let files = bf_files(app);
+            let kept = bf_has(app, BF_NAME);
+            overlay_eval(app, "bm-folders-empty-folder-goes-without-a-question", BF_LIST_JS, move |r| {
+                let good = kept
+                    && field(&r, "ask") == "false"
+                    && field(&r, "onfolder") == "true"
+                    && field(&files, "flushed") == "true"
+                    && field(&files, "listed") == r#"[["0 Suite"]]"#;
+                check("bm-folders-empty-folder-goes-without-a-question", good, format!("kept {kept}; {r}; {files}"));
+            });
+            bf_delete_empty(app, 0);
+        }
+        900 => {
+            crate::overlay::close(app);
+            // The finale needs two tabs.
+            if let Err(e) = app.open_tab(BF_PAGE, crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- The address bar's menu and keys (suite `address-basics`) ----
+
+/// The address "Paste and go" opens in the suite `address-basics`.
+const EDIT_PASTED: &str = "https://example.com/pasted-from-the-menu";
+
+/// The strip's focused element is the address bar.
+const ADDRESS_FOCUSED_JS: &str = "String(document.activeElement.id === 'address')";
+
+/// `key` pressed in `v`'s page with CDP `modifiers` (1 = Alt, 8 = Shift), as
+/// the engine gets it from the keyboard.
+fn cdp_press(v: &wry::WebView, key: &str, vk: u32, modifiers: u32) {
+    for kind in ["rawKeyDown", "keyUp"] {
+        let params = format!(
+            r#"{{"type":"{kind}","key":"{key}","code":"{key}","windowsVirtualKeyCode":{vk},"nativeVirtualKeyCode":{vk},"modifiers":{modifiers}}}"#
+        );
+        cdp(v, "Input.dispatchKeyEvent", &params);
+    }
+}
+
+/// Shift+F10: the context menu of what has the focus.
+fn open_edit_menu(v: &wry::WebView) {
+    cdp_press(v, "F10", 121, 8);
+}
+
+/// Alt+Enter in the strip, where the address bar has the focus.
+fn alt_enter(app: &App) {
+    cdp_press(&app.win().ui, "Enter", 13, 1);
+}
+
+/// The addresses the suite `address-basics` opens in new tabs, and the parts
+/// of two of them it types to have them suggested.
+const NEW_TAB_PAGE: &str = "https://example.org/?in-a-new-tab";
+const NEW_TAB_TYPED: &str = "https://example.org/?in-a-new";
+const ALT_ENTER_PAGE: &str = "https://example.org/?alt-enter";
+const ALT_ENTER_TYPED: &str = "https://example.org/?alt-ent";
+
+/// What `address-basics` opens in a container, and the part of it it types.
+const CONTAINER_PAGE: &str = "https://example.org/?in-a-container";
+const CONTAINER_TYPED: &str = "https://example.org/?in-a-cont";
+
+fn first_container(app: &App) -> Option<crate::containers::ContainerId> {
+    app.containers.list().first().map(|c| c.id)
+}
+
+/// The third of three tabs shows `url`, in the first container, and tab
+/// `shown` is the active one.
+fn check_third_tab_contained(app: &App, name: &'static str, url: &str, shown: usize) {
+    let ids = tab_order(app);
+    let container = first_container(app);
+    let third = ids.get(2).copied();
+    check(
+        name,
+        ids.len() == 3
+            && container.is_some()
+            && third.is_some_and(|id| tab_loaded(app, id, url) && app.container_of(id) == container)
+            && app.win().tabs.active() == ids.get(shown).copied(),
+        format!("third in {:?} of {container:?}; {}", third.and_then(|id| app.container_of(id)), tab_summary(app)),
+    );
+}
+
+/// What the bar holds for the real "Paste and go", and would be opened if
+/// that went anywhere.
+const NOT_PASTED: &str = "https://example.org/?not-pasted";
+
+/// After the real "Paste and go": how many pastes reached the page, what the
+/// bar held then and holds now, and whether all of it is selected.
+const PASTED_NOTHING_JS: &str = "(() => { const a = document.getElementById('address'); \
+    return `pastes=${window.xbPastes?.length};held=${window.xbPastes?.[0]};value=${a.value};\
+whole=${a.selectionStart === 0 && a.selectionEnd === a.value.length}`; })()";
+
+/// Pastes made by the script, so not the clipboard's: whether each would go
+/// on (`dispatchEvent` says false for one refused).
+const EMPTY_PASTE_JS: &str = "(() => { const a = document.getElementById('address'); a.focus(); \
+    a.value = 'kept'; a.select(); \
+    const paste = (text) => { const data = new DataTransfer(); data.setData('text/plain', text); \
+    return a.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true })); }; \
+    const none = paste(''); const blank = paste('  '); const some = paste('x'); a.setSelectionRange(2, 2); \
+    return `none=${none};blank=${blank};some=${some};within=${paste(' ')}`; })()";
+
+/// How many times `serve_form_page` has been sent its form.
+static FORMS: AtomicU32 = AtomicU32::new(0);
+
+/// The form of `serve_form_page` was sent `times` and its answer is shown.
+fn form_sent(app: &App, times: u32) -> bool {
+    FORMS.load(Ordering::SeqCst) == times && active_title(app) == "posted" && idle(app)
+}
+
+/// A request to one of the self-test's own pages, head and body, lowercased.
+fn read_request(s: &mut std::net::TcpStream) -> String {
+    use std::io::Read as _;
+    const MAX: usize = 64 * 1024;
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 2048];
+    loop {
+        let text = String::from_utf8_lossy(&buf).to_ascii_lowercase();
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let length = head.lines().find_map(|l| l.strip_prefix("content-length:"));
+            if body.len() >= length.and_then(|n| n.trim().parse().ok()).unwrap_or(0usize) {
+                return text;
+            }
+        }
+        match s.read(&mut chunk) {
+            Ok(n) if n > 0 && buf.len() < MAX => buf.extend_from_slice(&chunk[..n]),
+            _ => return text,
+        }
+    }
+}
+
+/// A loopback page that sends a form as soon as it is loaded; the answer is
+/// titled "posted", and `FORMS` counts the sends. Returns its port.
+fn serve_form_page() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    FORMS.store(0, Ordering::SeqCst);
+    serve_each(listener, |mut s| {
+        let text = read_request(&mut s);
+        let (status, body) = if text.starts_with("post /posted ") {
+            FORMS.fetch_add(1, Ordering::SeqCst);
+            ("200 OK", "<!doctype html><title>posted</title><body>posted</body>")
+        } else if text.starts_with("get / ") {
+            (
+                "200 OK",
+                "<!doctype html><title>form</title><form method=post action=/posted><input name=a value=1></form>\
+                 <script>document.forms[0].submit()</script>",
+            )
+        } else {
+            ("404 Not Found", "")
+        };
+        let _ = write!(
+            s,
+            "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Some(port)
+}
+
+/// `url` opened in a second tab, loaded, with the first one still on
+/// https://example.org/ and `shown` the active one of the two.
+fn second_tab_is(app: &App, url: &str, shown: usize) -> bool {
+    let ids = tab_order(app);
+    ids.len() == 2
+        && tab_loaded(app, ids[1], url)
+        && app.win().tabs.active() == ids.get(shown).copied()
+        && app.win().tabs.get(ids[0]).is_some_and(|t| t.url == "https://example.org/")
+}
+
+/// Puts `text` in the address bar, focused, without an edit event: no
+/// suggestions are asked for.
+fn set_address(app: &App, text: &str) {
+    let _ = app.win().ui.focus();
+    let mut lit = String::new();
+    crate::tabs::push_json_str(&mut lit, text);
+    ui_js(app, &format!("(() => {{ const a = document.getElementById('address'); a.focus(); a.value = {lit}; }})()"));
+}
+
+/// Keeps in `window.xbRefused` what the address bar held when it next showed
+/// a refusal: the red border lasts under a second.
+const WATCH_REFUSAL_JS: &str = "(() => { const box = document.getElementById('address-box'); window.xbRefused = null; \
+    new MutationObserver((_, o) => { if (!box.hasAttribute('data-blocked')) return; \
+    window.xbRefused = document.getElementById('address').value; o.disconnect(); }) \
+    .observe(box, { attributes: true }); })()";
+
+/// A loopback page whose title is the request's `Cache-Control`, or "none":
+/// what a load asked of the network. Returns its port.
+fn serve_cache_page() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        let text = read_request(&mut s);
+        // Only the page: not the icon, nor a connection nothing is sent on.
+        if !text.starts_with("get / ") {
+            let _ = write!(s, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        let asked = text.lines().find_map(|l| l.strip_prefix("cache-control:")).map_or("none", str::trim);
+        let asked: String = asked.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '=')).collect();
+        let body = format!("<!doctype html><title>cc={asked}</title><body>cache</body>");
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: max-age=600\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Some(port)
+}
+
+// The menu steps (`native/edit_menu.rs`) never put
+// a menu on screen and never read the clipboard: `native::probe` records what
+// a menu offered, chooses an entry and stands in for the clipboard's text.
+// Each step that opens a menu comes after a gate that saw the focus it needs.
+
+fn address_basics_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        901 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        902 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
+        903 => Gate::app(|_| answered()).and(in_ui(|| ADDRESS_FOCUSED_JS.to_string(), |r| r == "true")),
+        904 => Gate::app(|app| loaded(app, EDIT_PASTED) && answered()),
+        905 => Gate::app(|_| answered()).and(in_ui(
+            || "String(document.activeElement.id === 'address' && window.xbRefused === null)".to_string(),
+            |r| r == "true",
+        )),
+        906 => Gate::app(|_| answered())
+            .and(in_ui(|| "String(typeof window.xbRefused === 'string')".to_string(), |r| r == "true")),
+        907 => Gate::app(|_| answered()).and(in_ui(
+            || ADDRESS_JS.to_string(),
+            |r| field(r, "value") == "select me" && field(r, "start") == "9" && field(r, "focus") == "true",
+        )),
+        908 => Gate::app(|_| answered())
+            .and(in_ui(|| ADDRESS_JS.to_string(), |r| field(r, "start") == "0" && field(r, "end") == "9")),
+        909 => Gate::app(|_| answered())
+            .and(in_ui(|| "String(document.activeElement.id === 'menu-btn')".to_string(), |r| r == "true")),
+        910 | 912 => Gate::app(|_| crate::native::probe::asked() && answered()),
+        911 => Gate::app(|app| overlay_shows(app, Mode::History) && answered())
+            .and(in_overlay(|| "String(document.activeElement.id === 'h-search')".to_string(), |r| r == "true")),
+        913 | 918 | 921 | 924 | 927 => {
+            Gate::app(|app| app.win().tabs.len() == 1 && overlay_closed(app) && idle(app) && answered())
+        }
+        914 => Gate::app(|app| loaded(app, NEW_TAB_PAGE) && answered()),
+        915 => Gate::app(|app| active_url(app) == "https://example.org/" && idle(app) && answered()),
+        916 => Gate::app(|app| overlay_shows(app, Mode::History) && answered()).and(in_overlay(
+            || {
+                format!(
+                    "String(document.activeElement.id === 'h-search' && \
+                     [...document.querySelectorAll('button[data-open]')].some((b) => b.title === '{NEW_TAB_PAGE}'))"
+                )
+            },
+            |r| r == "true",
+        )),
+        917 | 920 => Gate::app(|app| second_tab_is(app, NEW_TAB_PAGE, 0) && overlay_closed(app) && answered()),
+        919 => suggest_list_gate(|r| suggest_rows(r).first() == Some(&(false, NEW_TAB_PAGE))),
+        922 => Gate::app(|_| answered()).and(in_ui(
+            || ADDRESS_JS.to_string(),
+            |r| field(r, "value") == ALT_ENTER_PAGE && field(r, "focus") == "true",
+        )),
+        923 => Gate::app(|app| second_tab_is(app, ALT_ENTER_PAGE, 1) && answered()),
+        925 => Gate::app(|app| overlay_shows(app, Mode::Suggest) && answered()).and(in_ui(
+            || "String(document.getElementById('address').getAttribute('aria-expanded'))".to_string(),
+            |r| r == "true",
+        )),
+        926 => Gate::app(|app| second_tab_is(app, ALT_ENTER_TYPED, 1) && overlay_closed(app) && answered()),
+        928 => Gate::app(|_| answered()).and(in_ui(
+            || {
+                "String(document.activeElement.id === 'address' && window.xbRefused === null && \
+                 document.getElementById('address').value === 'javascript:alert(1)')"
+                    .to_string()
+            },
+            |r| r == "true",
+        )),
+        929 => Gate::app(|_| answered())
+            .and(in_ui(|| "String(typeof window.xbRefused === 'string')".to_string(), |r| r == "true")),
+        930 => Gate::app(|app| app.win().tabs.len() == 1 && idle(app) && answered()),
+        931 => Gate::app(|app| active_title(app).starts_with("cc=") && idle(app) && answered()),
+        932 => Gate::app(|app| active_title(app) == "cc=no-cache" && idle(app) && answered()),
+        933 => Gate::app(|app| form_sent(app, 1) && answered()),
+        934 => Gate::app(|app| form_sent(app, 2) && answered()),
+        935 => Gate::app(|app| form_sent(app, 3) && answered()),
+        936 => Gate::app(|_| answered())
+            .and(in_ui(|| ADDRESS_JS.to_string(), |r| field(r, "value") == "? " && field(r, "focus") == "true")),
+        937 => Gate::app(|app| settings_shows(app) && answered())
+            .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| field(r, "current") == "privacy")),
+        938 => Gate::app(|_| answered()),
+        939 => Gate::app(|app| app.win().tabs.len() == 1 && loaded(app, "https://example.org/") && answered()),
+        940 => Gate::app(|app| app.win().tabs.len() == 2 && loaded(app, CONTAINER_PAGE) && answered()),
+        941 => Gate::app(|_| answered()).and(in_ui(
+            || ADDRESS_JS.to_string(),
+            |r| field(r, "value") == ALT_ENTER_PAGE && field(r, "focus") == "true",
+        )),
+        942 => Gate::app(|app| app.win().tabs.len() == 3 && loaded(app, ALT_ENTER_PAGE) && answered()),
+        943 => Gate::app(|app| {
+            app.win().tabs.len() == 2 && app.win().tabs.active() == tab_order(app).first().copied() && answered()
+        }),
+        944 => suggest_list_gate(|r| suggest_rows(r).contains(&(true, CONTAINER_PAGE))),
+        945 => Gate::app(|app| {
+            let third = tab_order(app).get(2).copied();
+            third.is_some_and(|id| tab_loaded(app, id, CONTAINER_PAGE)) && overlay_closed(app) && answered()
+        }),
+        946 => Gate::app(|app| app.win().tabs.len() == 1 && overlay_closed(app) && idle(app) && answered()),
+        947 => Gate::app(|_| answered()).and(in_ui(|| ADDRESS_FOCUSED_JS.to_string(), |r| r == "true")),
+        948 => Gate::app(|_| crate::native::probe::asked() && answered())
+            .and(in_ui(|| "String(window.xbPastes?.length === 1)".to_string(), |r| r == "true")),
+        _ => return None,
+    })
+}
+
+fn address_basics_step(app: &mut App, n: u32) {
+    use crate::native::{Edit, probe};
+    app.wins.select(WinId::FIRST);
+    match n {
+        901 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            send_ui(app, "navigate:https://example.org/");
+        }
+        902 => {
+            probe::set_clipboard(EDIT_PASTED);
+            probe::choose(Some(Edit::PasteAndGo));
+            probe::take_offered();
+            if let Err(e) = app.win().ui.focus() {
+                log(&format!("INFO the strip was not focused: {e}"));
+            }
+            ui_js(app, "xb.focusAddress()");
+        }
+        903 | 905 => open_edit_menu(&app.win().ui),
+        904 => {
+            let offered = probe::take_offered();
+            let want = [
+                crate::i18n::t("edit-menu.cut"),
+                crate::i18n::t("edit-menu.copy"),
+                crate::i18n::t("edit-menu.paste"),
+                crate::i18n::t("edit-menu.paste-and-go"),
+                crate::i18n::t("edit-menu.select-all"),
+            ];
+            check(
+                "the-address-bars-menu-is-tasers",
+                offered.as_ref().is_some_and(|o| o.editable && o.entries == want),
+                format!("{offered:?}"),
+            );
+            let url = active_url(app);
+            check("paste-and-go-opens-the-clipboards-address", url == EDIT_PASTED, url);
+            probe::set_clipboard("javascript:alert(1)");
+            probe::choose(Some(Edit::PasteAndGo));
+            ui_js(app, WATCH_REFUSAL_JS);
+            ui_js(app, "xb.focusAddress()");
+        }
+        906 => {
+            let url = active_url(app);
+            ui_eval(app, "paste-and-go-keeps-a-blocked-address-blocked", "String(window.xbRefused)", move |r| {
+                check(
+                    "paste-and-go-keeps-a-blocked-address-blocked",
+                    url == EDIT_PASTED && r == "javascript:alert(1)",
+                    format!("on {url}, refused {r:?}"),
+                );
+            });
+            crate::overlay::close(app);
+            ui_js(
+                app,
+                "(() => { const a = document.getElementById('address'); a.focus(); \
+                 a.value = 'select me'; a.setSelectionRange(9, 9); })()",
+            );
+        }
+        907 => {
+            probe::choose(Some(Edit::SelectAll));
+            probe::take_offered();
+            open_edit_menu(&app.win().ui);
+        }
+        908 => {
+            ui_eval(app, "select-all-selects-the-whole-box", ADDRESS_JS, |r| {
+                check(
+                    "select-all-selects-the-whole-box",
+                    field(&r, "value") == "select me" && field(&r, "start") == "0" && field(&r, "end") == "9",
+                    r,
+                );
+            });
+            ui_js(app, "document.getElementById('menu-btn').focus()");
+        }
+        909 => {
+            probe::choose(None);
+            probe::take_offered();
+            open_edit_menu(&app.win().ui);
+        }
+        910 => {
+            let offered = probe::take_offered();
+            check(
+                "no-menu-outside-a-text-box",
+                offered.as_ref().is_some_and(|o| !o.editable && o.entries.is_empty()),
+                format!("{offered:?}"),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::History));
+        }
+        911 => {
+            probe::choose(None);
+            probe::take_offered();
+            if let Some(v) = app.win().overlay.view() {
+                open_edit_menu(v);
+            }
+        }
+        912 => {
+            let offered = probe::take_offered();
+            let want = [
+                crate::i18n::t("edit-menu.cut"),
+                crate::i18n::t("edit-menu.copy"),
+                crate::i18n::t("edit-menu.paste"),
+                crate::i18n::t("edit-menu.select-all"),
+            ];
+            check(
+                "the-history-searchs-menu-has-no-paste-and-go",
+                offered.as_ref().is_some_and(|o| o.editable && o.entries == want),
+                format!("{offered:?}"),
+            );
+            crate::overlay::close(app);
+        }
+        // A new tab from a history row, a suggestion and Alt+Enter.
+        913 => send_ui(app, &format!("navigate:{NEW_TAB_PAGE}")),
+        914 => send_ui(app, "navigate:https://example.org/"),
+        915 => app.handle(UserEvent::Shortcut(here(app), Shortcut::History)),
+        916 => {
+            if let Some(v) = app.win().overlay.view() {
+                let _ = v.evaluate_script(&format!(
+                    "[...document.querySelectorAll('button[data-open]')].find((b) => b.title === '{NEW_TAB_PAGE}')\
+                     .dispatchEvent(new MouseEvent('click', {{ ctrlKey: true, bubbles: true }}))"
+                ));
+            }
+        }
+        917 => {
+            check(
+                "ctrl-click-on-a-history-row-opens-a-background-tab",
+                second_tab_is(app, NEW_TAB_PAGE, 0) && overlay_closed(app),
+                tab_summary(app),
+            );
+            close_extra_tabs(app);
+        }
+        918 => suggest_type(app, NEW_TAB_TYPED),
+        919 => {
+            if let Some(v) = app.win().overlay.view() {
+                let _ = v.evaluate_script(
+                    "document.querySelector('#suggest li:not([data-search])')\
+                     .dispatchEvent(new MouseEvent('mousedown', { button: 1, bubbles: true, cancelable: true }))",
+                );
+            }
+        }
+        920 => {
+            check(
+                "middle-click-on-a-suggestion-opens-a-background-tab",
+                second_tab_is(app, NEW_TAB_PAGE, 0) && overlay_closed(app),
+                tab_summary(app),
+            );
+            close_extra_tabs(app);
+        }
+        921 => set_address(app, ALT_ENTER_PAGE),
+        922 | 925 | 928 => alt_enter(app),
+        923 => {
+            check(
+                "alt-enter-opens-the-typed-address-in-a-new-tab",
+                second_tab_is(app, ALT_ENTER_PAGE, 1),
+                tab_summary(app),
+            );
+            close_extra_tabs(app);
+        }
+        924 => suggest_type(app, ALT_ENTER_TYPED),
+        926 => {
+            check(
+                "alt-enter-with-suggestions-up-opens-a-new-tab",
+                second_tab_is(app, ALT_ENTER_TYPED, 1) && overlay_closed(app),
+                tab_summary(app),
+            );
+            close_extra_tabs(app);
+        }
+        927 => {
+            set_address(app, "javascript:alert(1)");
+            ui_js(app, WATCH_REFUSAL_JS);
+        }
+        929 => {
+            let tabs = tab_summary(app);
+            let one = app.win().tabs.len() == 1;
+            ui_eval(app, "alt-enter-keeps-a-blocked-address-blocked", "String(window.xbRefused)", move |r| {
+                check(
+                    "alt-enter-keeps-a-blocked-address-blocked",
+                    one && r == "javascript:alert(1)",
+                    format!("tabs {tabs}, refused {r:?}"),
+                );
+            });
+        }
+        // The new keys. What a key maps to is `commands`' own test; here the
+        // shortcut is handed to the app as the accelerator would.
+        930 => {
+            let port = serve_cache_page();
+            if port.is_none() {
+                log("INFO the cache server did not start");
+            }
+            send_ui(app, &format!("navigate:http://127.0.0.1:{}/", port.unwrap_or(0)));
+        }
+        931 => {
+            press(app, vk::F5, CTRL);
+        }
+        932 => {
+            let title = active_title(app);
+            check("ctrl-f5-reloads-past-the-cache", title == "cc=no-cache", title);
+            let port = serve_form_page();
+            if port.is_none() {
+                log("INFO the form server did not start");
+            }
+            send_ui(app, &format!("navigate:http://127.0.0.1:{}/", port.unwrap_or(0)));
+        }
+        // F5 sends a form's page again without a question; Ctrl+F5 does no
+        // more than that.
+        933 => {
+            press(app, vk::F5, Mods::default());
+        }
+        934 => {
+            press(app, vk::F5, CTRL);
+        }
+        935 => {
+            let sent = FORMS.load(Ordering::SeqCst);
+            check("ctrl-f5-sends-a-posted-form-as-often-as-f5", sent == 3, format!("sent {sent} times"));
+            press(app, vk::K, CTRL);
+        }
+        // `hasFocus`: the keyboard is in the strip, not only its own idea of
+        // the focused element. It holds as long as the test's window is the
+        // active one.
+        936 => {
+            let js = format!("`${{{ADDRESS_JS}}};page=${{document.hasFocus()}}`");
+            ui_eval(app, "ctrl-k-focuses-the-address-bar-for-a-search", &js, |r| {
+                check(
+                    "ctrl-k-focuses-the-address-bar-for-a-search",
+                    field(&r, "value") == "? "
+                        && field(&r, "start") == "2"
+                        && field(&r, "focus") == "true"
+                        && field(&r, "page") == "true",
+                    r,
+                );
+            });
+            press(app, vk::DELETE, CTRL_SHIFT);
+        }
+        937 => {
+            eval(settings_view(app), "ctrl-shift-delete-opens-the-privacy-settings", SETTINGS_SECTION_JS, |r| {
+                check("ctrl-shift-delete-opens-the-privacy-settings", field(&r, "current") == "privacy", r);
+            });
+        }
+        938 => {
+            close_extra_tabs(app);
+            send_ui(app, "navigate:https://example.org/");
+        }
+        939 => {
+            let container = first_container(app);
+            if let Err(e) = app.open_tab_contained(CONTAINER_PAGE, crate::tabs::Placement::End, true, container) {
+                log(&format!("INFO {CONTAINER_PAGE} did not open: {e}"));
+            }
+        }
+        940 => set_address(app, ALT_ENTER_PAGE),
+        941 => alt_enter(app),
+        942 => {
+            check_third_tab_contained(app, "alt-enter-from-a-container-tab-stays-in-its-container", ALT_ENTER_PAGE, 2);
+            let ids = tab_order(app);
+            if let [first, _, third] = ids[..] {
+                app.close_tab(third, true);
+                app.activate(first);
+            }
+        }
+        943 => suggest_type(app, CONTAINER_TYPED),
+        944 => {
+            if let Some(v) = app.win().overlay.view() {
+                let _ = v.evaluate_script(
+                    "[...document.querySelectorAll('#suggest li:not([data-search])')]\
+                     .find((li) => [...li.children].some((c) => c.textContent === 'Switch to tab'))\
+                     ?.dispatchEvent(new MouseEvent('mousedown', { button: 0, ctrlKey: true, bubbles: true, cancelable: true }))",
+                );
+            }
+        }
+        // From a tab outside containers: the row's tab says where.
+        945 => {
+            check_third_tab_contained(app, "ctrl-click-on-a-switch-row-opens-in-its-tabs-container", CONTAINER_PAGE, 0);
+            close_extra_tabs(app);
+        }
+        // The one step whose "paste" is the engine's own: the page takes the
+        // paste for itself, so it brings nothing, as an empty clipboard would.
+        946 => {
+            set_address(app, NOT_PASTED);
+            probe::real_paste_next();
+            probe::choose(Some(Edit::PasteAndGo));
+            probe::take_offered();
+        }
+        947 => open_edit_menu(&app.win().ui),
+        948 => {
+            let url = active_url(app);
+            let tabs = app.win().tabs.len();
+            ui_eval(app, "paste-and-go-that-pastes-nothing-keeps-the-bar", PASTED_NOTHING_JS, move |r| {
+                check(
+                    "paste-and-go-that-pastes-nothing-keeps-the-bar",
+                    field(&r, "pastes") == "1"
+                        && field(&r, "held") == NOT_PASTED
+                        && field(&r, "value") == NOT_PASTED
+                        && field(&r, "whole") == "true"
+                        && url == "https://example.org/"
+                        && tabs == 1,
+                    format!("{r}; on {url}, {tabs} tabs"),
+                );
+            });
+            ui_eval(app, "a-paste-with-no-text-does-not-empty-the-bar", EMPTY_PASTE_JS, |r| {
+                check(
+                    "a-paste-with-no-text-does-not-empty-the-bar",
+                    r == "none=false;blank=false;some=true;within=true",
+                    r,
+                );
+            });
+            // The second tab of the two the finale closes.
+            send_ui(app, "new");
+        }
+        _ => {}
+    }
+}
+
 // ---- The tab menu's Reload, Duplicate, closing of many and "Move to window",
 // and a closed window coming back (suite `tab-actions`) ----
 
@@ -22647,46 +23888,46 @@ fn tab_actions_gate(n: u32) -> Option<Gate> {
     }
     Some(match n {
         // Its own start: one window with a loaded page, the folder steps over.
-        862 => Gate::app(|app| {
+        949 => Gate::app(|app| {
             app.wins.len() == 1
                 && !app.win().window.is_maximized()
                 && !app.settings.asking_for_folder()
                 && idle(app)
                 && answered()
         }),
-        863 => Gate::app(|app| app.win().tabs.len() == 4 && loaded(app, ACTION_A) && answered()),
-        864 => Gate::app(|app| loaded(app, ACTION_B) && answered()),
-        865 | 868 | 870 | 875 | 878 => menu_up(),
-        866 => Gate::app(|app| app.win().tabs.len() == 5 && overlay_closed(app) && loaded(app, ACTION_B)),
-        867 => Gate::app(|_| answered()),
-        869 => Gate::app(|app| overlay_closed(app) && loaded(app, ACTION_B) && answered())
+        950 => Gate::app(|app| app.win().tabs.len() == 4 && loaded(app, ACTION_A) && answered()),
+        951 => Gate::app(|app| loaded(app, ACTION_B) && answered()),
+        952 | 955 | 957 | 962 | 965 => menu_up(),
+        953 => Gate::app(|app| app.win().tabs.len() == 5 && overlay_closed(app) && loaded(app, ACTION_B)),
+        954 => Gate::app(|_| answered()),
+        956 => Gate::app(|app| overlay_closed(app) && loaded(app, ACTION_B) && answered())
             .and(in_page(|| ACTION_MARK_JS.to_string(), |r| r == "undefined")),
-        871 | 876 => question_up(),
-        872 | 877 => Gate::app(|app| app.win().tabs.len() == 2 && overlay_closed(app) && answered()),
-        873 => Gate::app(|app| app.win().tabs.len() == 5 && overlay_closed(app) && answered()),
-        874 => Gate::app(|app| collapsed(app) && answered()),
-        879 | 880 | 883 => Gate::app(|app| overlay_closed(app) && answered()),
-        881 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
-        882 | 884 => menu_up(),
-        885 => Gate::app(|app| {
+        958 | 963 => question_up(),
+        959 | 964 => Gate::app(|app| app.win().tabs.len() == 2 && overlay_closed(app) && answered()),
+        960 => Gate::app(|app| app.win().tabs.len() == 5 && overlay_closed(app) && answered()),
+        961 => Gate::app(|app| collapsed(app) && answered()),
+        966 | 967 | 970 => Gate::app(|app| overlay_closed(app) && answered()),
+        968 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        969 | 971 => menu_up(),
+        972 => Gate::app(|app| {
             let other = newest_window(app);
             app.wins.len() == 2
                 && tab_count(app, other) == 2
                 && active_tab_of(app, other) == Some(recalled_tab("act-b"))
                 && answered()
         }),
-        886 => Gate::app(|app| {
+        973 => Gate::app(|app| {
             let other = newest_window(app);
             app.wins.len() == 2 && tab_count(app, other) == 1 && overlay_of(app, other, Mode::TabMenu) && answered()
         }),
-        887 => Gate::app(|app| app.wins.len() == 1 && overlay_closed(app) && answered()),
-        888 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
-        889 | 891 => Gate::app(|app| {
+        974 => Gate::app(|app| app.wins.len() == 1 && overlay_closed(app) && answered()),
+        975 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        976 | 978 => Gate::app(|app| {
             let back = newest_window(app);
             app.wins.len() == 2 && window_ready(app, back) && tab_count(app, back) == 3 && answered()
         }),
-        890 => Gate::app(|app| overlay_of(app, WinId::FIRST, Mode::History) && answered()),
-        892 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
+        977 => Gate::app(|app| overlay_of(app, WinId::FIRST, Mode::History) && answered()),
+        979 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
         _ => return None,
     })
 }
@@ -22715,7 +23956,7 @@ fn closed_window_is_back(app: &App) -> bool {
 fn tab_actions_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     match n {
-        862 => {
+        949 => {
             // Taser counts as in front whoever uses the desktop, and asks
             // before closing many, whatever an earlier suite left.
             app.foreground = Some(true);
@@ -22730,7 +23971,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             }
             app.mark_dirty();
         }
-        863 => {
+        950 => {
             let (Some(a), Some(b)) = (tab_at(app, ACTION_A), tab_at(app, ACTION_B)) else {
                 return check("tab-actions-tabs-exist", false, app.win().tabs.to_json());
             };
@@ -22739,8 +23980,8 @@ fn tab_actions_step(app: &mut App, n: u32) {
             send_ui(app, &format!("pin:{a}"));
             app.activate(b);
         }
-        864 | 874 => tab_context_menu(app, recalled_tab("act-b")),
-        865 => {
+        951 | 961 => tab_context_menu(app, recalled_tab("act-b")),
+        952 => {
             let want = ["strip.reload", "menu.tab-duplicate", "menu.tab-close-others", "menu.tab-close-right"]
                 .map(crate::i18n::t)
                 .join("|");
@@ -22753,7 +23994,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#t-duplicate");
         }
-        866 => {
+        953 => {
             let shown = app.win().tabs.ids().nth(2);
             check(
                 "duplicate-sits-after-its-original-and-is-shown",
@@ -22764,20 +24005,20 @@ fn tab_actions_step(app: &mut App, n: u32) {
             );
             page_js(app, "window.xbAct = 1");
         }
-        867 => {
+        954 => {
             if let Some(copy) = app.win().tabs.active() {
                 tab_context_menu(app, copy);
             }
         }
-        868 => overlay_click(app, "#t-reload"),
-        869 => {
+        955 => overlay_click(app, "#t-reload"),
+        956 => {
             page_eval(app, "reload-from-the-tab-menu-loads-the-page-again", ACTION_MARK_JS, |r| {
                 check("reload-from-the-tab-menu-loads-the-page-again", r == "undefined", &r);
             });
             tab_context_menu(app, recalled_tab("act-b"));
         }
-        870 => overlay_click(app, "#t-close-others"),
-        871 => {
+        957 => overlay_click(app, "#t-close-others"),
+        958 => {
             let untouched = app.win().tabs.len() == 5 && app.closed.len() == 0;
             overlay_eval(app, "close-other-tabs-asks-first", CLOSE_ASK_JS, move |r| {
                 check(
@@ -22790,7 +24031,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#ca-yes");
         }
-        872 => {
+        959 => {
             check(
                 "close-other-tabs-spares-the-pinned-one",
                 strip_urls(app) == [ACTION_A, ACTION_B] && app.win().tabs.active() == Some(recalled_tab("act-b")),
@@ -22799,7 +24040,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             check("tabs-closed-together-are-one-entry", app.closed.len() == 1, app.closed.len());
             app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(crate::strip::TabKey::Reopen)));
         }
-        873 => {
+        960 => {
             check(
                 "one-reopen-brings-them-all-back-in-order",
                 strip_urls(app) == [ACTION_A, ACTION_B, ACTION_B, ACTION_C, ACTION_D]
@@ -22813,8 +24054,8 @@ fn tab_actions_step(app: &mut App, n: u32) {
             send_ui(app, &format!("group-add:{d}:{group}"));
             send_ui(app, &format!("group-toggle:{group}"));
         }
-        875 => overlay_click(app, "#t-close-right"),
-        876 => {
+        962 => overlay_click(app, "#t-close-right"),
+        963 => {
             overlay_eval(app, "close-to-the-right-counts-hidden-group-tabs", CLOSE_ASK_JS, |r| {
                 check(
                     "close-to-the-right-counts-hidden-group-tabs",
@@ -22824,7 +24065,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#ca-yes");
         }
-        877 => {
+        964 => {
             check(
                 "close-to-the-right-closes-them",
                 strip_urls(app) == [ACTION_A, ACTION_B] && first_group(app).is_none(),
@@ -22832,20 +24073,20 @@ fn tab_actions_step(app: &mut App, n: u32) {
             );
             tab_context_menu(app, recalled_tab("act-b"));
         }
-        878 => {
+        965 => {
             // The only unpinned tab: nothing on either side to close.
             overlay_eval(app, "entries-with-nothing-to-close-are-absent", TAB_ACTIONS_MENU_JS, |r| {
                 check("entries-with-nothing-to-close-are-absent", field(&r, "offered") == "1100", &r);
             });
             overlay_js(app, &key_js("Escape"));
         }
-        879 => send_ui(app, &format!("pin:{}", recalled_tab("act-a"))),
-        880 => app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow)),
-        881 => {
+        966 => send_ui(app, &format!("pin:{}", recalled_tab("act-a"))),
+        967 => app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow)),
+        968 => {
             page_js(app, "window.xbAct = 2");
             tab_context_menu(app, recalled_tab("act-b"));
         }
-        882 => {
+        969 => {
             let want = other_window_row();
             overlay_eval(app, "the-tab-menu-lists-the-other-window", TAB_ACTIONS_WINDOWS_JS, move |r| {
                 check(
@@ -22856,7 +24097,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             });
             send_ui(app, &format!("tab-to-window:{}:4000000", recalled_tab("act-b")));
         }
-        883 => {
+        970 => {
             check(
                 "a-window-number-of-no-window-moves-nothing",
                 app.wins.len() == 2 && tab_count(app, WinId::FIRST) == 2,
@@ -22864,11 +24105,11 @@ fn tab_actions_step(app: &mut App, n: u32) {
             );
             tab_context_menu(app, recalled_tab("act-b"));
         }
-        884 => {
+        971 => {
             app.brought_forward = None;
             overlay_click(app, "#t-window-add button");
         }
-        885 => {
+        972 => {
             let other = newest_window(app);
             check(
                 "move-to-window-takes-the-tab-there-and-shows-it",
@@ -22886,7 +24127,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             }
             tab_context_menu(app, recalled_tab("act-b"));
         }
-        886 => {
+        973 => {
             app.wins.select(newest_window(app));
             // No window of its own to offer it, but the other one still.
             overlay_eval(app, "a-windows-only-tab-may-move-to-another-window", TAB_ACTIONS_WINDOWS_JS, |r| {
@@ -22895,7 +24136,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#t-window-add button");
         }
-        887 => {
+        974 => {
             check(
                 "moving-a-windows-last-tab-closes-it",
                 app.wins.len() == 1
@@ -22907,7 +24148,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             app.closed.clear();
             app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
         }
-        888 => {
+        975 => {
             let second = newest_window(app);
             app.wins.select(second);
             app.handle(UserEvent::Ui(second, UiCommand::Navigate(ACTION_C.into())));
@@ -22932,7 +24173,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             );
             app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(crate::strip::TabKey::Reopen)));
         }
-        889 => {
+        976 => {
             let back = newest_window(app);
             check(
                 "one-reopen-brings-the-window-back-as-it-was",
@@ -22943,7 +24184,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             app.wins.select(WinId::FIRST);
             press(app, vk::H, CTRL);
         }
-        890 => {
+        977 => {
             let want = crate::i18n::plural("history.closed-window", 3, &[]);
             overlay_eval(
                 app,
@@ -22955,7 +24196,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             );
             overlay_click(app, "#h-closed-list [data-open]");
         }
-        891 => {
+        978 => {
             let back = newest_window(app);
             check(
                 "the-history-row-brings-the-window-back",
@@ -22966,7 +24207,7 @@ fn tab_actions_step(app: &mut App, n: u32) {
             app.wins.select(WinId::FIRST);
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
         }
-        892 => {
+        979 => {
             app.closed.clear();
             let Some(private) = private_window(app) else { return };
             app.wins.select(private);
@@ -23050,6 +24291,8 @@ mod tests {
                 "recently-closed",
                 "vertical-tabs",
                 "gesture-pins",
+                "bookmark-folders",
+                "address-basics",
                 "tab-actions"
             ]
         );
@@ -23120,7 +24363,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("tab-actions,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(862..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(949..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

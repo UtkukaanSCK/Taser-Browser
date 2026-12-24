@@ -17,6 +17,7 @@ mod commands;
 mod containers;
 mod crx;
 mod cws;
+mod default_browser;
 mod downloads;
 mod error_page;
 mod exit_clear;
@@ -39,6 +40,7 @@ mod privacy;
 mod private;
 mod reader;
 mod screenshot;
+mod search;
 #[cfg(feature = "selftest")]
 mod selftest;
 mod session;
