@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1392;
+const EXPECTED_CHECKS: u32 = 1399;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 862;
+const FINAL_STEP: u32 = 872;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -107,7 +107,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
     Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
-    Suite { name: "robust-files", first: 855, last: 862, needs_overlay: false, checks: 10 },
+    Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
+    Suite { name: "full-page", first: 862, last: 872, needs_overlay: true, checks: 9 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1198,14 +1199,24 @@ const DELAYS: &[u64] = &[
     300, // 852 check no mark; collapse (gate: expanded, no mark)
     300, // 853 both stop (gate: the mark back)
     300, // 854 check the mark gone; ungroup, close one tab (gate: no mark)
-    300, // 855 own start: one tab; a second one; a picture that cannot be renamed (gate: one window, loaded)
+    300, // 855 own start: one tab; a picture that cannot be renamed (gate: one window, loaded)
     300, // 856 check the line names the .part file (gate: the message)
     300, // 857 a second start while this one quits slowly: it must still be waiting
     300, // 858 check it handed over once this one answers again; open the settings (gate: it exited)
     300, // 859 choose a download folder: nothing changes before the disk has answered (gate: the page)
     300, // 860 check it is used and said; choose one that is not there (gate: answered, on the page)
     300, // 861 check it is refused and said; back to Windows' folder (gate: answered, on the page)
-    900, // 862 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 862 own start: one tab on a tall page; a folder for the pictures (gate: the folder answered)
+    300, // 863 scroll the page down, open the menu (gate: loaded)
+    300, // 864 the menu's full-page screenshot (gate: menu open, scrolled)
+    300, // 865 check the file; ask twice, then go to another tab (gate: saved and said)
+    300, // 866 check it is of the tab asked; open the settings (gate: saved and said)
+    300, // 867 ask for a picture of them (gate: settings shown)
+    300, // 868 check it is refused; a low window, a page with an article (gate: the line)
+    300, // 869 Ctrl+Shift+U (gate: loaded, laid out)
+    300, // 870 read the reader's height, take its picture (gate: reader drawn)
+    300, // 871 check the file; window and folder back, a second tab (gate: saved and said)
+    900, // 872 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3896,6 +3907,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
                 .or_else(|| robust_files_gate(n))
+                .or_else(|| full_page_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -11960,12 +11972,11 @@ fn run(app: &mut App, n: u32) {
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
         855..=861 => robust_files_step(app, n),
+        862..=871 => full_page_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
-            // `robust-files` leaves its settings tab open for its last check.
-            close_settings(app);
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
@@ -22461,12 +22472,8 @@ fn robust_files_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     match n {
         855 => {
-            // From one tab, whatever the suite before left, and a second one
-            // for the finale: no step of this suite closes a tab.
+            // From one tab, whatever the suite before left.
             close_extra_tabs(app);
-            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
-            }
             screenshot_left_as_part(app);
         }
         856 => {
@@ -22558,6 +22565,267 @@ fn folder_in_use(app: &App, folder: &std::path::Path) -> (bool, String) {
     (*saved == want && has.eq_ignore_ascii_case(&want), format!("saved {saved:?}, WebView2 {has:?}"))
 }
 
+// ---- The picture of a whole page (suite `full-page`) -------------------
+
+/// A page 1800 CSS pixels higher than it is wide, with a red band at its top
+/// and a green one at its end. The square in it makes its height follow its
+/// width, which drawing changes (the scrollbar goes): a picture that had the
+/// height measured before would lose the green band.
+const TALL_PAGE: &str = "<!doctype html><title>Tall</title><body style=\"margin:0;background:#fff\">\
+  <div style=\"height:40px;background:#f00\"></div><div style=\"aspect-ratio:1\"></div>\
+  <div style=\"height:1720px\"></div><div style=\"height:40px;background:#0f0\"></div>";
+
+fn serve_tall_page() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.read(&mut [0u8; 2048]);
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{TALL_PAGE}",
+            TALL_PAGE.len()
+        );
+    });
+    Some(port)
+}
+
+/// Width and height of a PNG, from its header.
+fn png_size(png: &[u8]) -> Option<(u32, u32)> {
+    let be = |at: usize| Some(u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?));
+    Some((be(16)?, be(20)?))
+}
+
+/// Red, green and blue of the pixel at (`x`, `y`) of a PNG as the engine
+/// writes one: 8 bits, RGB or RGBA, not interlaced.
+fn png_pixel(png: &[u8], x: usize, y: usize) -> Option<[u8; 3]> {
+    let (width, height) = png_size(png)?;
+    let (width, height) = (width as usize, height as usize);
+    let bpp = match png.get(24..29)? {
+        [8, 2, 0, 0, 0] => 3,
+        [8, 6, 0, 0, 0] => 4,
+        _ => return None,
+    };
+    if x >= width || y >= height {
+        return None;
+    }
+    // The chunks, after the signature: length, kind, data, CRC.
+    let mut data = Vec::new();
+    let mut at = 8usize;
+    while let Some(len) = png.get(at..at.checked_add(4)?) {
+        let len = u32::from_be_bytes(len.try_into().ok()?) as usize;
+        let end = at.checked_add(8)?.checked_add(len)?;
+        if png.get(at + 4..at + 8)? == b"IDAT" {
+            data.extend_from_slice(png.get(at + 8..end)?);
+        }
+        at = end.checked_add(4)?;
+    }
+    let stride = width.checked_mul(bpp)?;
+    let size = stride.checked_add(1)?.checked_mul(height)?;
+    let rows = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&data, size).ok()?;
+    if rows.len() != size {
+        return None;
+    }
+    let (mut above, mut row) = (vec![0u8; stride], vec![0u8; stride]);
+    for line in rows.chunks_exact(stride + 1).take(y + 1) {
+        let (&filter, bytes) = line.split_first()?;
+        for (i, byte) in bytes.iter().enumerate() {
+            let left = i.checked_sub(bpp).map_or(0, |j| row[j]);
+            let up = above[i];
+            let corner = i.checked_sub(bpp).map_or(0, |j| above[j]);
+            let predicted = match filter {
+                0 => 0,
+                1 => left,
+                2 => up,
+                3 => left.midpoint(up),
+                4 => {
+                    // Paeth: the neighbour closest to left + up - corner.
+                    let guess = i16::from(left) + i16::from(up) - i16::from(corner);
+                    let far = |n: u8| (guess - i16::from(n)).abs();
+                    if far(left) <= far(up) && far(left) <= far(corner) {
+                        left
+                    } else if far(up) <= far(corner) {
+                        up
+                    } else {
+                        corner
+                    }
+                }
+                _ => return None,
+            };
+            row[i] = byte.wrapping_add(predicted);
+        }
+        std::mem::swap(&mut above, &mut row);
+    }
+    above.get(x * bpp..x * bpp + 3)?.try_into().ok()
+}
+
+/// The suite's one new picture: its path and bytes, removed once read so the
+/// next one is alone in the folder. None unless there is exactly one file and
+/// it is a whole PNG.
+fn take_only_shot() -> Option<(PathBuf, Vec<u8>)> {
+    let found = shots();
+    let [path] = found.as_slice() else { return None };
+    let png = whole_png(path)?;
+    let _ = std::fs::remove_file(path);
+    Some((path.clone(), png))
+}
+
+fn full_page_gate(n: u32) -> Option<Gate> {
+    /// The one picture is saved and the window says so.
+    fn saved() -> Gate {
+        Gate::app(|app| app.win().fullscreen.notice_up())
+            .and(in_ui(|| MESSAGE_JS.to_string(), |r| matches!(shots().as_slice(), [p] if r == saved_text(p))))
+    }
+    Some(match n {
+        // Its own start: one window, its load over, no folder still asked for.
+        862 => Gate::app(|app| {
+            app.wins.len() == 1
+                && !app.win().window.is_maximized()
+                && idle(app)
+                && answered()
+                && !app.settings.asking_for_folder()
+        }),
+        863 => Gate::app(|app| loaded(app, "http://127.0.0.1:") && answered()),
+        864 => Gate::app(|app| overlay_shows(app, Mode::Menu))
+            .and(in_page(|| "String(scrollY)".to_string(), |r| r == "500")),
+        865 | 866 | 871 => saved(),
+        867 => Gate::app(|app| settings_shows(app) && answered()),
+        868 => Gate::app(|app| app.win().fullscreen.notice_up())
+            .and(in_ui(|| MESSAGE_JS.to_string(), |r| r == crate::i18n::t("screenshot.not-a-page"))),
+        869 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && laid_out_now(app) && answered()),
+        870 => reader_drawn(),
+        _ => return None,
+    })
+}
+
+fn full_page_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        862 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            let _ = std::fs::remove_dir_all(shot_dir());
+            let _ = std::fs::create_dir_all(shot_dir());
+            app.settings.value.download_dir = shot_dir().to_string_lossy().into_owned();
+            let port = serve_tall_page().unwrap_or(0);
+            navigate(app, format!("http://127.0.0.1:{port}/"));
+        }
+        863 => {
+            // Down from the top: the picture must begin at the top all the same.
+            page_js(app, "scrollTo(0, 500)");
+            press(app, vk::F, ALT);
+        }
+        864 => overlay_click(app, "[data-item=full-page-screenshot]"),
+        865 => {
+            let scale = app.win().window.scale_factor();
+            let wide = app.active_view().and_then(|v| v.bounds().ok()).map(|b| b.size.to_physical::<u32>(scale).width);
+            // As high as the view is wide (the square), and 1800 more.
+            let rest = (1800.0 * f64::from(tab_zoom(app)) / 100.0 * scale).round() as u32;
+            let high = wide.map(|wide| wide + rest);
+            let shot = take_only_shot();
+            let size = shot.as_ref().and_then(|(_, png)| png_size(png));
+            let ends = shot.as_ref().and_then(|(_, png)| {
+                let height = png_size(png)?.1 as usize;
+                Some((png_pixel(png, 10, 10)?, png_pixel(png, 10, height.checked_sub(10)?)?))
+            });
+            check(
+                "full-page-screenshot-saves-all-of-the-page",
+                size.zip(wide)
+                    .zip(high)
+                    .is_some_and(|(((w, h), wide), high)| w.abs_diff(wide) <= 2 && h.abs_diff(high) <= 4)
+                    && ends.is_some_and(|([tr, tg, tb], [br, bg, bb])| {
+                        tr > 200 && tg < 60 && tb < 60 && br < 60 && bg > 200 && bb < 60
+                    }),
+                format!("{size:?}, page {wide:?} x {high:?}; top and end {ends:?}"),
+            );
+            // The gate compared the text: it has the file's name and folder.
+            check(
+                "full-page-screenshot-message-says-the-name-and-folder",
+                app.win().fullscreen.notice_up(),
+                "no message",
+            );
+            page_eval(
+                app,
+                "full-page-screenshot-leaves-the-page-scrolled-with-its-scrollbar",
+                "`${scrollY},${innerWidth > document.documentElement.clientWidth}`",
+                |r| check("full-page-screenshot-leaves-the-page-scrolled-with-its-scrollbar", r == "500,true", &r),
+            );
+            crate::full_page::take(app);
+            crate::full_page::take(app);
+            let waiting = app.full_pages.len();
+            ui_eval(app, "full-page-screenshot-asked-twice-is-taken-once", MESSAGE_JS, move |r| {
+                check(
+                    "full-page-screenshot-asked-twice-is-taken-once",
+                    waiting == 1 && r == crate::i18n::t("screenshot.busy"),
+                    format!("{waiting} waiting, line {r:?}"),
+                );
+            });
+            // Another page is on top before the picture is ready.
+            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, true) {
+                log(&format!("INFO step 865: no second tab: {e}"));
+            }
+        }
+        866 => {
+            let shot = take_only_shot();
+            let end =
+                shot.as_ref().and_then(|(_, png)| png_pixel(png, 10, (png_size(png)?.1 as usize).checked_sub(10)?));
+            check(
+                "full-page-screenshot-is-of-the-tab-it-was-asked-of",
+                app.win().tabs.len() == 2 && end.is_some_and(|[r, g, b]| r < 60 && g > 200 && b < 60),
+                format!("end {end:?}; {}", tab_summary(app)),
+            );
+            navigate(app, "taser://settings".into());
+        }
+        867 => crate::full_page::take(app),
+        868 => {
+            check(
+                "full-page-screenshot-of-a-page-of-tasers-own-is-refused",
+                settings_shows(app) && app.full_pages.is_empty() && shots().is_empty(),
+                format!("{:?}", shots()),
+            );
+            close_extra_tabs(app);
+            // Low enough for the article to be longer than the view.
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 400.0));
+            navigate(app, READER_ARTICLE_URL.into());
+        }
+        869 => {
+            press(app, vk::U, CTRL_SHIFT);
+        }
+        870 => {
+            remember("full-reader-high", -1);
+            eval(
+                reader_view(app),
+                "full-page-reader-height",
+                "`${Math.round(document.documentElement.scrollHeight * devicePixelRatio)}`",
+                |r| remember("full-reader-high", r.parse().unwrap_or(-1)),
+            );
+            crate::full_page::take(app);
+        }
+        871 => {
+            let view = reader_view(app)
+                .and_then(|v| v.bounds().ok())
+                .map(|b| b.size.to_physical::<u32>(app.win().window.scale_factor()).height);
+            let high = u32::try_from(recall("full-reader-high")).ok();
+            let size = take_only_shot().and_then(|(_, png)| png_size(&png));
+            check(
+                "full-page-screenshot-of-the-reader-view-is-of-all-of-it",
+                size.zip(high).zip(view).is_some_and(|(((_, h), high), view)| high > view && h.abs_diff(high) <= 4),
+                format!("{size:?}; reader {high:?} high in a view of {view:?}"),
+            );
+            app.settings.value.download_dir = String::new();
+            press(app, vk::U, CTRL_SHIFT);
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+            // For the finale.
+            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+        }
+        _ => {}
+    }
+}
+
 /// How long step 857 keeps the UI thread busy: longer than a second start
 /// waits for an instance that has not said it is closing (6 s), with its own
 /// start on top.
@@ -22590,6 +22858,31 @@ mod tests {
 
     fn steps(plan: &Plan) -> Vec<u32> {
         plan.items.iter().map(|(n, _)| *n).collect()
+    }
+
+    #[test]
+    fn a_png_is_read_by_pixel_whatever_its_filters() {
+        // Five rows of two RGB pixels, one per filter, each pixel the same.
+        let rows: [u8; 35] = [
+            0, 10, 20, 30, 10, 20, 30, // as it is
+            1, 10, 20, 30, 0, 0, 0, // the left
+            2, 0, 0, 0, 0, 0, 0, // the one above
+            3, 5, 10, 15, 0, 0, 0, // the mean of both
+            4, 0, 0, 0, 0, 0, 0, // Paeth
+        ];
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x02\0\0\0\x05\x08\x02\0\0\0CRC.".to_vec();
+        let data = miniz_oxide::deflate::compress_to_vec_zlib(&rows, 6);
+        png.extend((data.len() as u32).to_be_bytes());
+        png.extend(b"IDAT");
+        png.extend(data);
+        png.extend(b"CRC.\0\0\0\0IENDCRC.");
+        assert_eq!(png_size(&png), Some((2, 5)));
+        for y in 0..5 {
+            for x in 0..2 {
+                assert_eq!(png_pixel(&png, x, y), Some([10, 20, 30]), "{x},{y}");
+            }
+        }
+        assert_eq!((png_pixel(&png, 2, 0), png_pixel(&png, 0, 5), png_pixel(&png[..40], 0, 0)), (None, None, None));
     }
 
     #[test]
@@ -22646,7 +22939,8 @@ mod tests {
                 "containers",
                 "recently-closed",
                 "vertical-tabs",
-                "gesture-pins"
+                "gesture-pins",
+                "full-page"
             ]
         );
     }
@@ -22715,8 +23009,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("robust-files,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(855..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("full-page,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(862..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
