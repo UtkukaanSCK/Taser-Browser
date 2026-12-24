@@ -28,6 +28,12 @@
   "containers.color.pink": "Pink",
   "containers.color.purple": "Purple",
 
+  "edit-menu.cut": "Cut",
+  "edit-menu.copy": "Copy",
+  "edit-menu.paste": "Paste",
+  "edit-menu.paste-and-go": "Paste and go",
+  "edit-menu.select-all": "Select all",
+
   "strip.tabs": "Tabs",
   "strip.tabs-prev": "Previous tabs",
   "strip.tabs-next": "Next tabs",

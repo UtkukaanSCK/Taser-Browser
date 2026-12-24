@@ -21,6 +21,28 @@ pub enum Resolved {
 /// Schemes the address bar refuses to navigate to.
 const BLOCKED_SCHEMES: &[&str] = &["javascript", "file", "vbscript"];
 
+/// The words of "?words", which asks for a search whatever the words look
+/// like (Ctrl+K and Ctrl+E leave the "?" in the address bar); `None` for
+/// text without the mark.
+pub fn after_search_mark(raw: &str) -> Option<&str> {
+    let blank = |c: char| c <= ' ';
+    raw.trim_matches(blank).strip_prefix('?').map(|words| words.trim_matches(blank))
+}
+
+/// `resolve_with` for the address bar, which also takes "?words". A keyword
+/// after the mark still picks its engine.
+pub fn resolve_address_bar(raw: &str, search: &crate::search::Search) -> Resolved {
+    match after_search_mark(raw) {
+        Some("") => Resolved::Empty,
+        Some(words) => {
+            let words = cleaned(words);
+            let (engine, words) = search.keyword(&words).unwrap_or((search.engine, &words));
+            Resolved::Url(search.url_on(engine, words))
+        }
+        None => resolve_with(raw, search),
+    }
+}
+
 /// Typed text as it is read. Like the WHATWG URL parser: tabs and newlines
 /// are dropped anywhere, C0 controls and spaces at both ends. Otherwise
 /// "java\tscript:" would slip through.
@@ -371,6 +393,26 @@ pub fn display_url(url: &str) -> std::borrow::Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_mark_asks_the_address_bar_for_a_search() {
+        let search = crate::search::Search { engine: crate::settings::Engine::Bing, custom: None };
+        let go = |raw: &str| resolve_address_bar(raw, &search);
+        for (typed, words) in
+            [("?cats", "cats"), ("? example.com ", "example.com"), (" ?javascript:alert(1)", "javascript:alert(1)")]
+        {
+            assert_eq!(go(typed), Resolved::Url(search.url(words)), "{typed:?}");
+        }
+        // A keyword still picks its engine, and what follows it is words.
+        assert_eq!(go("? @g example.com"), url("https://www.google.com/search?q=example.com"));
+        for empty in ["?", " ? ", "?\t"] {
+            assert_eq!(go(empty), Resolved::Empty, "{empty:?}");
+        }
+        for plain in ["", "cats", "example.com", "example.com/?q=1", "javascript:alert(1)", "what?"] {
+            assert_eq!(after_search_mark(plain), None, "{plain:?}");
+            assert_eq!(go(plain), resolve_with(plain, &search), "{plain:?}");
+        }
+    }
 
     #[test]
     fn free_text_goes_to_the_chosen_engine_encoded() {

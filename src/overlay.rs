@@ -12,6 +12,7 @@
 use crate::app::{App, UI_HEIGHT, UserEvent};
 use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
+use crate::containers::ContainerId;
 use crate::history::Entry;
 use crate::native;
 use crate::search::{CustomEngine, Search};
@@ -75,14 +76,18 @@ pub enum OverlayCmd {
     /// the input shows (the typed text and the completion after it, if one is
     /// shown); a row chosen with ↑/↓ wins over it.
     Enter(String),
+    /// `Enter` with Alt: what it opens goes into a new tab.
+    EnterTab(String),
     /// Esc, an emptied input or the input's blur.
     SuggestClose,
     /// The overlay page has loaded.
     Ready,
-    /// Row `i` of the list drawn as `serial` was picked.
+    /// Row `i` of the list drawn as `serial` was picked; `tab`: into a new
+    /// tab behind the active one (Ctrl+click, middle click).
     Open {
         serial: u32,
         i: usize,
+        tab: bool,
     },
     /// The history list lost focus.
     Close,
@@ -115,6 +120,7 @@ impl OverlayCmd {
         "suggest",
         "suggest-key",
         "suggest-enter",
+        "suggest-enter-tab",
         "suggest-close",
         "ov-ready",
         "ov-open",
@@ -145,11 +151,18 @@ impl OverlayCmd {
             ("suggest-key", Some("up")) => Self::Key(Key::Up),
             ("suggest-key", Some("down")) => Self::Key(Key::Down),
             ("suggest-enter", Some(a)) if a.len() <= MAX_NAV_INPUT => Self::Enter(a.to_string()),
+            ("suggest-enter-tab", Some(a)) if a.len() <= MAX_NAV_INPUT => Self::EnterTab(a.to_string()),
             ("suggest-close", None) => Self::SuggestClose,
             ("ov-ready", None) => Self::Ready,
             ("ov-open", Some(a)) => {
-                let (serial, i) = row(a)?;
-                Self::Open { serial, i }
+                let (rest, how) = a.rsplit_once(':')?;
+                let (serial, i) = row(rest)?;
+                let tab = match how {
+                    "t" => true,
+                    "s" => false,
+                    _ => return None,
+                };
+                Self::Open { serial, i, tab }
             }
             ("ov-close", None) => Self::Close,
             ("ov-esc", None) => Self::Esc,
@@ -287,7 +300,7 @@ pub struct Overlay {
     closed: Vec<ClosedKey>,
     /// For the suggestions: the open tab each row switches to (None: the
     /// row's address is loaded). Empty for other lists.
-    switch: Vec<Option<crate::tabs::TabId>>,
+    switch: Vec<Option<SwitchRow>>,
     /// Suggestion row chosen with ↑/↓.
     sel: Option<usize>,
     /// The last suggestion row searches for the typed text (its address is
@@ -904,12 +917,20 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     if app.win().fullscreen.on() || app.win().overlay.mode.owns_keyboard() {
         return;
     }
+    // "?words" asks for a search: the rows are matched on the words, and the
+    // mark alone has none.
+    let words = crate::url::after_search_mark(&text);
+    if words == Some("") {
+        close(app);
+        return;
+    }
+    let words = words.unwrap_or(&text);
     // First: it loads the bookmarks the tab rows' stars are read from.
-    let others = crate::bookmarks::suggest(app, &text);
+    let others = crate::bookmarks::suggest(app, words);
     let tabs: Vec<(TabId, Marked)> = app
         .win()
         .tabs
-        .matching(&text, crate::tabs::MAX_TAB_SUGGESTIONS)
+        .matching(words, crate::tabs::MAX_TAB_SUGGESTIONS)
         .into_iter()
         .map(|m| {
             let raw = app.win().tabs.get(m.id).map_or(m.url.as_str(), |t| t.url.as_str());
@@ -918,6 +939,8 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
         })
         .collect();
     let (found, switch) = with_open_tabs(tabs, others, crate::history::SUGGESTIONS);
+    let switch =
+        switch.into_iter().map(|tab| tab.map(|tab| SwitchRow { tab, container: app.container_of(tab) })).collect();
     let engines = crate::search::current();
     let search = search_row(&engines, &text);
     // What the address box may complete the typed text with, from the best
@@ -979,9 +1002,9 @@ fn search_row(search: &Search, text: &str) -> Option<TypedSearch> {
     if text.len() > MAX_SEARCH_TEXT {
         return None;
     }
-    match crate::url::resolve_with(text, search) {
+    match crate::url::resolve_address_bar(text, search) {
         crate::url::Resolved::Url(_) => {
-            let text = crate::url::cleaned(text);
+            let text = crate::url::cleaned(crate::url::after_search_mark(text).unwrap_or(text));
             let (engine, words) = search.keyword(&text).unwrap_or((search.engine, &text));
             Some(TypedSearch { engine, words: words.to_string(), url: search.url_on(engine, words) })
         }
@@ -1029,24 +1052,72 @@ fn with_open_tabs(tabs: Vec<(TabId, Marked)>, others: Vec<Marked>, limit: usize)
     (rows, switch)
 }
 
+/// The open tab a "switch to tab" row stands for, and its container when the
+/// list was drawn: known also when the tab has closed since.
+#[derive(Debug, Clone, Copy)]
+struct SwitchRow {
+    tab: TabId,
+    container: Option<ContainerId>,
+}
+
+/// Where a picked or entered address opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenIn {
+    /// The active tab; a "switch to tab" row brings its own tab instead.
+    Here,
+    /// A new tab behind the active one (Ctrl+click, middle click).
+    Behind,
+    /// A new tab in front (Alt+Enter).
+    Front,
+}
+
+/// Closes the list and opens `url` there. `of` is set for a "switch to tab"
+/// row.
+fn open_at(app: &mut App, url: &str, place: OpenIn, of: Option<SwitchRow>) {
+    // A new tab is in the container of the tab whose row was picked; else
+    // Alt+Enter stays in the active tab's, and a row clicked into the
+    // background is outside containers.
+    let container = match of {
+        Some(row) => row.container,
+        None => match place {
+            OpenIn::Front => app.active_container(),
+            OpenIn::Here | OpenIn::Behind => None,
+        },
+    };
+    close(app);
+    match place {
+        OpenIn::Here => app.navigate(url),
+        OpenIn::Front => app.navigate_new_tab(url, true, container),
+        OpenIn::Behind => {
+            app.navigate_new_tab(url, false, container);
+            // The click was in the list, which is hidden now: the page shown
+            // gets the keyboard (a blank one: the address bar).
+            app.focus_after_switch();
+        }
+    }
+}
+
 /// Row `i` of the suggestions was picked: its tab comes to the front, or
-/// its address loads (also when that tab has closed since).
-fn pick_suggestion(app: &mut App, i: usize, url: String) {
-    let tab = app.win().overlay.switch.get(i).copied().flatten().filter(|id| app.win().tabs.get(*id).is_some());
+/// its address opens (also when that tab has closed since, or when a new
+/// tab was asked for).
+fn pick_suggestion(app: &mut App, i: usize, url: String, place: OpenIn) {
+    let row = app.win().overlay.switch.get(i).copied().flatten();
     let o = &mut app.win_mut().overlay;
     o.query.clear();
     o.completion = None;
-    close(app);
-    match tab {
-        Some(id) => app.activate(id),
-        None => app.navigate(&url),
+    match row {
+        Some(row) if place == OpenIn::Here && app.win().tabs.get(row.tab).is_some() => {
+            close(app);
+            app.activate(row.tab);
+        }
+        _ => open_at(app, &url, place, row),
     }
 }
 
 /// Enter in the address input while the UI had the suggestions open. `shown`
 /// is what the input holds (the typed text and its completion), so Enter opens
 /// what the user sees.
-fn on_enter(app: &mut App, shown: String) {
+fn on_enter(app: &mut App, shown: String, place: OpenIn) {
     let o = &mut app.win_mut().overlay;
     // Karar: Enter goes through here, so a ↓ just before it is never lost. The
     // chosen row counts only while the box holds a text Rust put there (the
@@ -1057,7 +1128,7 @@ fn on_enter(app: &mut App, shown: String) {
     if let Some((i, url)) = chosen
         && (shown.is_empty() || o.put.holds(&shown))
     {
-        return pick_suggestion(app, i, url);
+        return pick_suggestion(app, i, url, place);
     }
     let query = std::mem::take(&mut o.query);
     // A completion opens the address it came from, not the text read again
@@ -1067,13 +1138,10 @@ fn on_enter(app: &mut App, shown: String) {
         _ if shown.trim().is_empty() => query,
         _ => shown,
     };
-    if o.mode == Mode::Suggest {
-        close(app);
-        app.navigate(&target);
-    } else if !target.is_empty() {
-        // The UI forwarded Enter just before learning the list closed: it
-        // kept the key from navigating, so do it here.
-        app.navigate(&target);
+    // With the list closed, the UI forwarded Enter just before learning of
+    // it: it kept the key from navigating, so do it here.
+    if o.mode == Mode::Suggest || !target.is_empty() {
+        open_at(app, &target, place, None);
     }
 }
 
@@ -1098,7 +1166,7 @@ fn on_key(app: &mut App, key: Key) {
     let text = serde_json::to_string(shown).unwrap_or_else(|_| "null".into());
     // A row that switches tabs is announced as such (the list never takes
     // focus, so a screen reader hears only the address box): its tab's title.
-    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|id| win.tabs.get(id));
+    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|row| win.tabs.get(row.tab));
     let tab = tab.map(|t| if t.title.trim().is_empty() { shown.clone() } else { t.title.clone() });
     let tab = serde_json::to_string(&tab).unwrap_or_else(|_| "null".into());
     let sel = o.sel.map_or(-1, |i| i as i64);
@@ -1113,7 +1181,8 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
     match cmd {
         OverlayCmd::Suggest { x, w, text } => suggest(app, x, w, text),
         OverlayCmd::Key(key) => on_key(app, key),
-        OverlayCmd::Enter(shown) => on_enter(app, shown),
+        OverlayCmd::Enter(shown) => on_enter(app, shown, OpenIn::Here),
+        OverlayCmd::EnterTab(shown) => on_enter(app, shown, OpenIn::Front),
         OverlayCmd::SuggestClose => {
             if app.win().overlay.mode == Mode::Suggest {
                 close(app);
@@ -1127,17 +1196,17 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 presented(app);
             }
         }
-        OverlayCmd::Open { serial, i } => {
+        OverlayCmd::Open { serial, i, tab } => {
+            let place = if tab { OpenIn::Behind } else { OpenIn::Here };
             let o = &mut app.win_mut().overlay;
             if serial == o.serial
                 && let Some(url) = o.items.get(i).cloned()
             {
                 if o.mode == Mode::Suggest {
-                    pick_suggestion(app, i, url);
+                    pick_suggestion(app, i, url, place);
                 } else {
                     o.query.clear();
-                    close(app);
-                    app.navigate(&url);
+                    open_at(app, &url, place, None);
                 }
             }
         }
@@ -1370,7 +1439,18 @@ mod tests {
         assert_eq!(p("suggest-enter", Some("")), Some(OverlayCmd::Enter(String::new())));
         assert_eq!(p("suggest-enter", Some("a:b c")), Some(OverlayCmd::Enter("a:b c".into())));
         assert_eq!(p("suggest-enter", Some(&"a".repeat(MAX_NAV_INPUT + 1))), None);
-        assert_eq!(p("ov-open", Some("3:7")), Some(OverlayCmd::Open { serial: 3, i: 7 }));
+        assert_eq!(p("suggest-enter-tab", Some("a:b c")), Some(OverlayCmd::EnterTab("a:b c".into())));
+        assert_eq!(p("suggest-enter-tab", Some("")), Some(OverlayCmd::EnterTab(String::new())));
+        assert_eq!(p("suggest-enter-tab", Some(&"a".repeat(MAX_NAV_INPUT + 1))), None);
+        assert_eq!(p("suggest-enter-tab", None), None);
+        assert!(OverlayCmd::NAMES.contains(&"suggest-enter-tab"));
+        assert_eq!(p("ov-open", Some("3:7:s")), Some(OverlayCmd::Open { serial: 3, i: 7, tab: false }));
+        assert_eq!(p("ov-open", Some("3:7:t")), Some(OverlayCmd::Open { serial: 3, i: 7, tab: true }));
+        for a in ["", "t", "3:t", "3:7", "3:7:", "3:7:T", "3:7:x", "3:7:t:t", "3:7:9:t", ":7:t", "3::t", "3:-1:t"] {
+            assert_eq!(p("ov-open", Some(a)), None, "{a}");
+        }
+        assert_eq!(p("ov-open", Some(&format!("3:{}:t", "9".repeat(4096)))), None);
+        assert_eq!(p("ov-open", None), None);
         assert_eq!(p("ov-delete", Some("3:0")), Some(OverlayCmd::Delete { serial: 3, i: 0 }));
         assert_eq!(p("ov-reopen", Some("3:7")), Some(OverlayCmd::Reopen { serial: 3, i: 7 }));
         assert!(OverlayCmd::NAMES.contains(&"ov-reopen"));
@@ -1506,7 +1586,8 @@ mod tests {
         assert_eq!(row("exa mple"), found(Engine::Google, "exa mple"));
         assert_eq!(row("  exa mple  "), row("exa mple"));
         assert_eq!(row("example.com"), found(Engine::Google, "example.com"));
-        for refused in ["", "   ", "javascript:alert(1)", "file:///c:/x", "C:\\Users"] {
+        assert_eq!(row("? exa mple"), row("exa mple"));
+        for refused in ["", "   ", "?", "javascript:alert(1)", "file:///c:/x", "C:\\Users"] {
             assert_eq!(row(refused), None, "{refused:?}");
         }
         assert!(row(&"a".repeat(MAX_SEARCH_TEXT)).is_some());
@@ -1521,6 +1602,8 @@ mod tests {
             ("@g rust", Engine::Google, "rust"),
             (" @b  two words ", Engine::Bing, "two words"),
             ("@c rust", Engine::Custom, "rust"),
+            ("? @g rust", Engine::Google, "rust"),
+            ("? example.com", Engine::DuckDuckGo, "example.com"),
             // Not keyword searches: all of it goes to the chosen engine.
             ("b vitamini", Engine::DuckDuckGo, "b vitamini"),
             ("@g", Engine::DuckDuckGo, "@g"),
@@ -1529,7 +1612,7 @@ mod tests {
         ] {
             let row = search_row(&search, text).unwrap();
             assert_eq!((row.engine, row.words.as_str()), (engine, words), "{text:?}");
-            assert_eq!(crate::url::resolve_with(text, &search), crate::url::Resolved::Url(row.url), "{text:?}");
+            assert_eq!(crate::url::resolve_address_bar(text, &search), crate::url::Resolved::Url(row.url), "{text:?}");
         }
     }
 

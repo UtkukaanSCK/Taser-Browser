@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into thirty-four suites, runs of consecutive steps that each start right after a step
+into thirty-five suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877) closes any it finds. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877) and `address-basics`' (901) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -349,9 +349,10 @@ sum of the `checks`, which a unit test keeps.
 | `vertical-tabs` | 782-831 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched | 38 | not measured |
 | `gesture-pins` | 832-837 | what a page and a UI webview may not do: picture in picture on a page whose `Permissions-Policy` forbids it says so and leaves the page without a user gesture; a script cannot take the strip or the overlay to another page of the UI; the error page is written without a user gesture; a page brought back after its webview was lost stays under the message line | 6 | not measured |
 | `group-details` | 838-854 | from one tab of its own with two more beside it, the last two in a group at the end of the strip: a drag that stops short of the group's end keeping the tab in it, as does a small slip from a press at its far edge, one past the end taking it out without moving it, the same for the group's only tab, which ends the group, and both again down the tab column; a collapsed group's chip showing the speaker while a hidden tab of it plays (the pages' reports are made up), also with a muted one before or after it, crossed while all that play are muted, in its accessible name and tooltip too, and neither while the group is open or once the sound stops | 15 | not measured |
-| `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which; then the last tab closes | 8 | not measured |
-| `defaults` | 862-876 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the user's own search engine, added, refused over plain http, chosen, asked for by `@c` (nothing is loaded), searched with from the new tab page's box (the tab's address, on the test host example.com) and removed; then the last tab closes | 11 | not measured |
-| `bookmark-folders` | 877-901 | bookmark folders, from one tab of its own: a folder made in the list, offered by the editor and chosen for a bookmark, opened with the right arrow, renamed with its bookmark, asked about before deleting with the count and kept on Escape, then deleted with its bookmark; a refused name leaves a search alone and the folder then made ends it; a folder made with a row's "+", empty folders deleted without a question, the files read back; then the last tab closes | 15 | not measured |
+| `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which | 8 | not measured |
+| `defaults` | 862-876 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the user's own search engine, added, refused over plain http, chosen, asked for by `@c` (nothing is loaded), searched with from the new tab page's box (the tab's address, on the test host example.com) and removed | 11 | not measured |
+| `bookmark-folders` | 877-900 | bookmark folders, from one tab of its own: a folder made in the list, offered by the editor and chosen for a bookmark, opened with the right arrow, renamed with its bookmark, asked about before deleting with the count and kept on Escape, then deleted with its bookmark; a refused name leaves a search alone and the folder then made ends it; a folder made with a row's "+", empty folders deleted without a question, the files read back | 13 | not measured |
+| `address-basics` | 901-949 | the menu of Taser's text boxes, never shown on screen and with a stand-in for the clipboard: Shift+F10 in the address bar offering Taser's five entries, "Paste and go" opening the address and refusing a `javascript:` one, "Select all", no menu on a button, and no "Paste and go" in the history search; then Ctrl+click on a history row and a middle click on a suggestion each opening a tab behind, Alt+Enter opening a new tab with the suggestions down and up and refusing a `javascript:` address; Ctrl+F5 reloading past the cache (a loopback page tells what it was asked) and sending a posted form no more often than F5, Ctrl+K leaving "? " in the address bar and Ctrl+Shift+Delete showing the privacy settings; Alt+Enter from a container tab and Ctrl+click on a "Switch to tab" row staying in the container; the engine's own "paste" (the page takes it for itself, so the clipboard is not read) leaving "Paste and go" with the address bar as it was, and a paste with no text refused; then the last tab closes | 21 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -373,7 +374,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
@@ -414,9 +415,9 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 901 (it closes the last tab and
-ends a full run), so it joins the last suite, `bookmark-folders`: see the
-`xb-selftest` skill for what to update. `bookmark-folders` starts from one tab
+A new step goes in front of the finale, step 949 (it closes the last tab and
+ends a full run), so it joins the last suite, `address-basics`: see the
+`xb-selftest` skill for what to update. `address-basics` starts from one tab
 of the window (its first step closes what the suite before left) and ends with
 two tabs in the first window, which the finale closes, so a step added to it
 must leave two tabs there.
@@ -951,6 +952,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, the windows a page opens (held until the tab's webview is handed to the page, `NewWindowTicket`), close |
 | `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
 | `src/native/devtools.rs` | one call of the DevTools protocol on a webview, its answer capped |
+| `src/native/edit_menu.rs` | the right-click menu of Taser's own text boxes (Cut, Copy, Paste, Paste and go, Select all) in place of WebView2's |
 | `src/native/capture.rs` | a PNG of what a webview shows (`CapturePreview`), read with a size cap, and the local time |
 | `src/native/pixels.rs` | self-test build only: what a window really shows (`PrintWindow`, screen pixels) and the order and hit test of its child windows |
 | `src/native/audio.rs` | per-tab "playing sound" state and muting |

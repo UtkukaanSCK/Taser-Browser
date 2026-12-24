@@ -19,7 +19,23 @@ closes the list and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
 Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
-always types its character.
+always types its character. Alt+D is Alt without Ctrl, for the same reason.
+
+A shortcut of Taser's is taken before the page sees it, so a web app that uses
+the same keys does not get them: for Ctrl+K (the command or link palette of
+many sites) and Ctrl+E this means the app's own action is not reachable from
+the keyboard.
+
+**Searching from the keyboard.** Ctrl+K and Ctrl+E put "? " in the address bar.
+Text after a "?" at the start of the address bar, typed or left there by these
+keys, is searched for with the chosen engine even if it looks like an address;
+"?" alone does nothing, and a keyword (`? @g rust`) still picks its engine. The suggestions are matched on the words after it.
+
+**Reload without the cache.** Ctrl+F5 and Ctrl+Shift+R ask the network again
+for the page and what it loads.
+
+Ctrl+Shift+Delete opens the settings at "Privacy", which holds "Clear browsing
+data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
@@ -126,6 +142,24 @@ tab strip, as Ctrl+Tab does with the setting off.
   it, and so does doing both while a restored tab the walk reached is still
   being made: the next press then goes one tab further.
 
+## Text boxes
+
+A right click, the Menu key or Shift+F10 in one of Taser's own text boxes
+(the address bar, the history and bookmark searches, a bookmark's or a tab
+group's name, the text boxes of the settings) opens a menu with Cut, Copy,
+Paste and Select all. The address bar's menu also has "Paste and go", which
+pastes over what the box holds and opens it as if typed and followed by
+Enter: a search, an address, or nothing for a scheme Taser blocks. With no
+text on the clipboard it leaves the address as it is and opens nothing, as does
+any paste over the whole address that brings no text.
+
+It is WebView2's context menu with its entries replaced by Taser's, so it
+follows Taser's light or dark appearance and its language, and has no Edge
+entries. Cut, Copy and Paste are the engine's own editing; Taser reads the
+clipboard only when you choose an entry that pastes. Right-clicking elsewhere
+in the strip, a panel or the settings does nothing new (a debug build shows
+WebView2's menu there). Web pages keep their own menu.
+
 ## Containers
 
 A tab in a container has its own cookies, site data, cache, sign-ins and site
@@ -150,8 +184,11 @@ reader reads the name with the tab.
 
 - A pop-up, or a link that opens a new window, stays in the container, and so
   does a tab moved to another window, reopened with Ctrl+Shift+T or from
-  "Recently closed", or restored with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab
-  and an address from another program open outside any container.
+  "Recently closed", or restored with the session. So do Alt+Enter in the
+  address bar and a "Switch to tab" row opened in a new tab ("Into a new tab"
+  below). Ctrl+T, "New tab in group", a bookmark, a history row or an ordinary
+  suggestion clicked into a new tab and an address from another program open
+  outside any container.
 - A tab group may hold tabs of several containers. A tab moved to another
   window keeps its container and leaves its group.
 - **Ad blockers and other extensions do not run in containers** (see
@@ -445,6 +482,19 @@ completion, below). The list never
 takes focus from the address bar, and closes when focus or the window moves,
 the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
+
+**Into a new tab.** Ctrl+click or a middle click on a suggestion or on a visited
+page in the history list loads it in a new tab behind the one shown (Ctrl+Enter
+does it for a focused one, and in the history search for the first), and closes
+the list; Shift makes no difference, as on a bookmark. The "Recently closed"
+rows have no such gesture: they bring their tab back. A "Switch to tab" row
+asked for in a new tab loads its address there. Alt+Enter in the address bar
+opens what the box holds, address or search, in a new tab in front, with the
+list open or not. A tab made from a "Switch to tab" row is in that row's tab's
+container, if it has one; else one made with Alt+Enter stays in the container
+of the tab shown, and one made with a click is outside any container. A private
+window has no containers. A blocked address is refused as in the active tab,
+and no tab is made.
 
 **Completion.** As Chrome's address bar does, the box completes what is
 typed: with `yo` typed and youtube.com in the history it shows `youtube.com`
