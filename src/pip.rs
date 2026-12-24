@@ -5,8 +5,11 @@
 //! (`native::devtools`), where the page cannot replace what it calls. It is
 //! run without a user gesture first, to leave, or to see whether there is a
 //! video to take; only then with one, which `requestPictureInPicture` needs,
-//! so a page where nothing can be done is not handed one. The answer comes
-//! from the page's renderer: it is read into `Outcome` and nothing else.
+//! so a page where the first run finds nothing to do is not handed one. A page
+//! that changes between the two runs (sets `disablePictureInPicture`, removes
+//! the video or resets its source) is still handed one and can keep it. The
+//! answer comes from the page's renderer: it is read into `Outcome` and
+//! nothing else.
 //!
 //! A video in a frame of another origin is out of reach (the script is not let
 //! into its document), and so is leaving a picture-in-picture window that such
@@ -22,7 +25,9 @@ use serde_json::{Value, json};
 /// same-origin frames and open shadow trees. With a video in picture in picture
 /// it leaves; else it takes the playing one over a paused one, and of those
 /// the one with most of itself on screen. A video that asks not to be taken
-/// (`disablePictureInPicture`) is left alone. Only frames large enough to
+/// (`disablePictureInPicture`), or whose document is not allowed it
+/// (`Permissions-Policy`), is left alone: a run with a gesture would be refused
+/// before using it, and the page would keep it. Only frames large enough to
 /// hold a player count as the reason for finding none.
 const SCRIPT: &str = r"(enter) => {
   const roots = [document];
@@ -57,7 +62,7 @@ const SCRIPT: &str = r"(enter) => {
   for (const video of videos) {
     if (video.readyState === 0) { waiting = true; continue; }
     if (!video.videoWidth) continue;
-    if (video.disablePictureInPicture) { disabled = true; continue; }
+    if (video.disablePictureInPicture || !video.ownerDocument.pictureInPictureEnabled) { disabled = true; continue; }
     const box = video.getBoundingClientRect();
     const view = video.ownerDocument.defaultView;
     const width = view ? Math.min(box.right, view.innerWidth) - Math.max(box.left, 0) : 0;
@@ -83,7 +88,7 @@ pub enum Outcome {
     NoVideo,
     /// No video in the page's own origin, but a frame of another one is there.
     Framed,
-    /// The video asks not to be taken.
+    /// The video asks not to be taken, or its document is not allowed it.
     Disabled,
     /// The video has loaded nothing yet.
     NotReady,

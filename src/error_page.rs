@@ -11,8 +11,10 @@
 //! is that of the language in use (`i18n`).
 //!
 //! No site can script or fill this page: the script only writes into an
-//! error document (it checks the document's own address first, which no
-//! site can have), and the failed address is put in as text, never markup.
+//! error document. It runs in the page's main world and first checks
+//! `location.protocol`, which a page cannot replace (it can replace
+//! `document.URL` and the string methods) and no site can have; and the
+//! failed address is put in as text, never markup.
 
 use crate::i18n;
 
@@ -167,7 +169,7 @@ fn page(title: &str, text: &str, url: &str, open: Option<(&str, &str)>) -> Strin
         )
     });
     format!(
-        "(() => {{ if (!document.URL.startsWith('chrome-error:')) return 'skip'; \
+        "(() => {{ if (location.protocol !== 'chrome-error:') return 'skip'; \
          const make = (tag, props) => Object.assign(document.createElement(tag), props); \
          const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); \
          document.adoptedStyleSheets = [sheet]; \
@@ -290,10 +292,7 @@ mod tests {
     fn script_writes_only_into_an_error_document_and_only_text() {
         let url = "https://evil.example/</script><img src=x onerror=alert(1)>\"';`${x}`\u{2028}";
         let js = script(status::HOST_NAME_NOT_RESOLVED, url).unwrap();
-        assert!(
-            js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"),
-            "guard first"
-        );
+        assert!(js.starts_with("(() => { if (location.protocol !== 'chrome-error:') return 'skip';"), "guard first");
         assert!(
             !js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"),
             "text only"
@@ -311,10 +310,7 @@ mod tests {
     #[test]
     fn the_https_only_page_offers_http_through_the_sentinel_only() {
         let js = https_only_script("http://evil.example/<b>'\"", "https://xb-http.invalid/");
-        assert!(
-            js.starts_with("(() => { if (!document.URL.startsWith('chrome-error:')) return 'skip';"),
-            "guard first"
-        );
+        assert!(js.starts_with("(() => { if (location.protocol !== 'chrome-error:') return 'skip';"), "guard first");
         assert!(
             !js.contains("innerHTML") && !js.contains("insertAdjacentHTML") && !js.contains("document.write"),
             "text only"
