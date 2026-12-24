@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1374;
+const EXPECTED_CHECKS: u32 = 1403;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 847;
+const FINAL_STEP: u32 = 877;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,10 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "defaults", first: 832, last: 847, needs_overlay: false, checks: 13 },
+    Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
+    Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
+    Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
+    Suite { name: "defaults", first: 862, last: 877, needs_overlay: false, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -328,11 +331,12 @@ fn check(name: &str, ok: bool, detail: impl std::fmt::Display) {
 /// above that are fixed waits, kept where nothing can be observed:
 ///
 /// - nothing should happen (a refusal leaves no trace; the wait is the proof):
-///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701;
+///   steps 42, 65, 224, 228, 268, 277, 281, 293, 299, 313, 333, 344, 669, 701, 835;
 /// - focus moves that WebView2 makes on its own after a tab or page change:
 ///   steps 154, 275, 401;
 /// - a time that is the point of the step (a notice's timeout, the answer
-///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317;
+///   delay of a question, a debounce): steps 98, 124, 126 to 130, 317 (step
+///   857 takes its own time, on the UI thread);
 /// - an action whose answer is only logged or cannot be seen: steps 96, 133
 ///   to 135, and 340 (the site's data being gone shows nowhere);
 /// - the step only acts, and what it acts on was waited for by the step
@@ -1149,7 +1153,7 @@ const DELAYS: &[u64] = &[
     300, // 806 mark its UI (gate: the page loaded)
     500, // 807 check it; close it, F11 in the first window (gate: marker drawn)
     500, // 808 switch the column off from the second window, close it (gate: full screen, notice up)
-    500, // 809 check the window is as before; two tabs for the finale (gate: one window)
+    500, // 809 check the window is as before (gate: one window)
     500, // 810 light; the settings page at Tabs (gate: one window, idle)
     300, // 811 click the column's switch there (gate: the page has its data)
     500, // 812 check it; a low window full of tabs (gate: the column drawn)
@@ -1171,23 +1175,53 @@ const DELAYS: &[u64] = &[
     300, // 828 check it; the usual width and height (gate: expanded)
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
-    500, // 831 check the window is as before; close the other tabs (gate: no column)
-    500, // 832 the settings at Startup, told Taser is registered (gate: one tab, idle)
-    300, // 833 check the row; click its button (gate: the note drawn)
-    300, // 834 check the address; tell it unregistered (gate: the address recorded)
-    300, // 835 check it; tell it another copy (gate: the note drawn)
-    300, // 836 check it; let the registry answer (gate: the note drawn)
-    300, // 837 check it (gate: the note drawn)
-    300, // 838 the settings at Search (gate: answered)
-    300, // 839 no added engine; save a plain http one (gate: the section drawn)
-    300, // 840 check it was refused; save an https one (gate: the refusal said)
-    300, // 841 check it; pick it (gate: the saving said)
-    300, // 842 check what the address bar does; a new tab (gate: it is in use)
-    300, // 843 type into its box and submit (gate: the box has the engine's address)
-    300, // 844 check where it went; back to the settings, remove it (gate: the tab left the blank page)
-    300, // 845 check it is gone (gate: the removal said)
-    300, // 846 close the settings: two tabs for the finale (gate: answered)
-    900, // 847 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 831 check the window is as before (gate: no column)
+    300, // 832 close the overlay; a page that refuses picture in picture (gate: the page's load is over)
+    500, // 833 Ctrl+Shift+Y (gate: its videos have frames)
+    300, // 834 check the message and the page's gesture; other UI pages (gate: the message up)
+    1500, // 835 check the strip and the overlay stayed; a page that fails to load (fixed: nothing should happen)
+    300, // 836 check the error page has no gesture (gate: the page written)
+    300, // 837 message up, the view dropped, reload; two tabs for the finale (gate: no message)
+    500, // 838 group-details: three tabs (gate: idle)
+    300, // 839 group the last two (gate: loaded, the strip drawn)
+    300, // 840 drag the last tab short of its end (gate: grouped)
+    300, // 841 check it stayed; drag it past its end (gate: evals answered)
+    300, // 842 check it left; drag the only member past its end (gate: it left)
+    300, // 843 check the group is gone; a group again, column on (gate: no chip)
+    500, // 844 drag past the end down the column (gate: the column drawn)
+    500, // 845 check it left; column off (gate: ungrouped)
+    300, // 846 group the last two again (gate: no column, no chip)
+    300, // 847 collapse the group; one hidden tab plays (gate: the chip)
+    300, // 848 check the speaker; aloud and a muted one (gate: one plays)
+    300, // 849 check the speaker; the other way round (gate: both play)
+    300, // 850 check the speaker; both muted (gate: swapped)
+    300, // 851 check the crossed speaker; expand (gate: both muted)
+    300, // 852 check no mark; collapse (gate: expanded, no mark)
+    300, // 853 both stop (gate: the mark back)
+    300, // 854 check the mark gone; ungroup, close one tab (gate: no mark)
+    300, // 855 own start: one tab; a second one; a picture that cannot be renamed (gate: one window, loaded)
+    300, // 856 check the line names the .part file (gate: the message)
+    300, // 857 a second start while this one quits slowly: it must still be waiting
+    300, // 858 check it handed over once this one answers again; open the settings (gate: it exited)
+    300, // 859 choose a download folder: nothing changes before the disk has answered (gate: the page)
+    300, // 860 check it is used and said; choose one that is not there (gate: answered, on the page)
+    300, // 861 check it is refused and said; back to Windows' folder (gate: answered, on the page)
+    500, // 862 the settings at Startup, told Taser is registered (gate: one tab, idle)
+    300, // 863 check the row; click its button (gate: the note drawn)
+    300, // 864 check the address; tell it unregistered (gate: the address recorded)
+    300, // 865 check it; tell it another copy (gate: the note drawn)
+    300, // 866 check it; let the registry answer (gate: the note drawn)
+    300, // 867 check it (gate: the note drawn)
+    300, // 868 the settings at Search (gate: answered)
+    300, // 869 no added engine; save a plain http one (gate: the section drawn)
+    300, // 870 check it was refused; save an https one (gate: the refusal said)
+    300, // 871 check it; pick it (gate: the saving said)
+    300, // 872 check what the address bar does; a new tab (gate: it is in use)
+    300, // 873 type into its box and submit (gate: the box has the engine's address)
+    300, // 874 check where it went; back to the settings, remove it (gate: the tab left the blank page)
+    300, // 875 check it is gone (gate: the removal said)
+    300, // 876 close the settings: two tabs for the finale (gate: answered)
+    900, // 877 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3877,7 +3911,10 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| containers_gate(n))
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
+                .or_else(|| robust_files_gate(n))
                 .or_else(|| vertical_list_gate(n))
+                .or_else(|| gesture_pins_gate(n))
+                .or_else(|| group_details_gate(n))
                 .or_else(|| defaults_gate(n))
                 .or_else(|| extension_gate(n));
         }
@@ -6954,19 +6991,13 @@ fn run(app: &mut App, n: u32) {
             // with an address. It must hand over and exit, never run.
             remember("tabs-before-child", app.win().tabs.len() as i64);
             remember("windows-before-child", windows_of(std::process::id()).len() as i64);
-            let spawned = spawn_second_start("https://example.com/?second=1");
+            let spawned = spawn_second_start("https://example.com/?second=1", SECOND_START_LIMIT);
             check("second-start-spawned", spawned.is_ok(), spawned.err().unwrap_or_default());
         }
         144 => {
             // Never wait here: the event loop must stay free. A child still
-            // running fails the check; its watchdog (detached) kills it later.
-            let outcome = SECOND_START.take().map(|h| {
-                if h.is_finished() {
-                    h.join().unwrap_or_else(|_| Err("watchdog panicked".into()))
-                } else {
-                    Err("child still running".into())
-                }
-            });
+            // running fails the check.
+            let outcome = second_start_outcome();
             let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
             check(
                 "second-start-hands-over-and-exits",
@@ -11943,11 +11974,16 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=846 => defaults_step(app, n),
+        832..=837 => gesture_pins_step(app, n),
+        838..=854 => group_details_step(app, n),
+        855..=861 => robust_files_step(app, n),
+        862..=876 => defaults_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
+            // A suite may leave the settings tab open for its last check.
+            close_settings(app);
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
             check("only-the-first-tab-is-left", app.win().tabs.len() == 1 && !app.quit, app.win().tabs.len());
@@ -13347,13 +13383,14 @@ thread_local! {
     static SECOND_START: std::cell::Cell<Option<SecondStart>> = const { std::cell::Cell::new(None) };
 }
 
-/// Hard limit for the second start; it is killed and reaped after that.
+/// The usual hard limit for the second start; it is killed and reaped after
+/// its limit.
 const SECOND_START_LIMIT: Duration = Duration::from_secs(10);
 
 /// Starts this same executable again against the self-test profile (never
 /// the user's), as a second Taser start would be. A watchdog thread
 /// waits for it, so the event loop stays free to answer its WM_COPYDATA.
-fn spawn_second_start(url: &str) -> Result<(), String> {
+fn spawn_second_start(url: &str, limit: Duration) -> Result<(), String> {
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let err = std::fs::File::create(dir().join("child.err")).map_err(|e| e.to_string())?;
@@ -13370,7 +13407,7 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
         .spawn()
         .map_err(|e| e.to_string())?;
     let watchdog = std::thread::spawn(move || {
-        let end = std::time::Instant::now() + SECOND_START_LIMIT;
+        let end = std::time::Instant::now() + limit;
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => return Ok(status.code().unwrap_or(-1)),
@@ -13378,7 +13415,7 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
                 Ok(None) => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!("still running after {SECOND_START_LIMIT:?}: killed"));
+                    return Err(format!("still running after {limit:?}: killed"));
                 }
                 Err(e) => {
                     let _ = child.kill();
@@ -13390,6 +13427,27 @@ fn spawn_second_start(url: &str) -> Result<(), String> {
     });
     SECOND_START.set(Some(watchdog));
     Ok(())
+}
+
+/// Whether there is no second start still running.
+fn second_start_ended() -> bool {
+    let watchdog = SECOND_START.take();
+    let ended = watchdog.as_ref().is_none_or(|h| h.is_finished());
+    SECOND_START.set(watchdog);
+    ended
+}
+
+/// The exit code of the second start, taken once (None: none was spawned).
+/// Never waits: one still running is an error, and its watchdog (detached)
+/// kills it later.
+fn second_start_outcome() -> Option<Result<i32, String>> {
+    SECOND_START.take().map(|h| {
+        if h.is_finished() {
+            h.join().unwrap_or_else(|_| Err("watchdog panicked".into()))
+        } else {
+            Err("child still running".into())
+        }
+    })
 }
 
 /// In the second start (which must only hand over), notes that `what` was
@@ -17976,8 +18034,9 @@ inert=${document.getElementById('strip').inert}`; })()";
 /// The first screenshot's path and bytes, for the step after the second.
 static FIRST_SHOT: std::sync::Mutex<Option<(PathBuf, Vec<u8>)>> = std::sync::Mutex::new(None);
 
-/// Video pages: two videos, one that asks not to be taken, and one in a frame
-/// the page's own documents do not include. Returns the port.
+/// Video pages: two videos (at `/refused` under a policy that forbids picture
+/// in picture), one that asks not to be taken, and one in a frame the page's
+/// own documents do not include. Returns the port.
 fn serve_video_pages() -> Option<u16> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
     let port = listener.local_addr().ok()?.port();
@@ -17987,7 +18046,9 @@ fn serve_video_pages() -> Option<u16> {
         let mut buf = [0u8; 2048];
         let n = stream.read(&mut buf).unwrap_or(0);
         let request = String::from_utf8_lossy(&buf[..n]);
-        let body = match request.split(' ').nth(1) {
+        let path = request.split(' ').nth(1);
+        let policy = if path == Some("/refused") { "Permissions-Policy: picture-in-picture=()\r\n" } else { "" };
+        let body = match path {
             Some("/off") => format!("<video id=a disablepictureinpicture></video>{VIDEO_PAGE_SCRIPT}"),
             Some("/framed") => "<iframe sandbox width=400 height=300 srcdoc=\"<video></video>\"></iframe>".to_string(),
             _ => format!(
@@ -17998,7 +18059,7 @@ fn serve_video_pages() -> Option<u16> {
         let body = format!("<!doctype html><title>Video</title>{body}");
         let _ = write!(
             stream,
-            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n{policy}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
     });
@@ -22046,8 +22107,500 @@ fn vertical_list_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- What a page and a UI webview may not do (suite `gesture-pins`) ----
+// And that a page brought back stays under the message line.
+
+/// Whether the page has a user gesture to spend. Read without lending one.
+const ACTIVATION_JS: &str = "String(navigator.userActivation.isActive)";
+
+/// Whether the UI page a script tried to leave is still the one that ran it.
+const UI_STAYED_JS: &str = "`${window.__stayed === true};${location.pathname}`";
+
+/// `ACTIVATION_JS`, and whether the document asked is a written error page (a
+/// gate that gives up runs its step anyway).
+const ERROR_ACTIVATION_JS: &str = "`${navigator.userActivation.isActive};${location.protocol};\
+${!!document.getElementById('xb-error-retry')}`";
+
+fn gesture_pins_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        832 => Gate::app(|app| idle(app) && !app.win().fullscreen.notice_up() && answered()),
+        833 => Gate::app(|app| {
+            loaded(app, "http://127.0.0.1:")
+                && active_url(app).ends_with("/refused")
+                && !app.win().fullscreen.notice_up()
+        })
+        .and(in_page(|| format!("String({VIDEOS_READY_JS})"), |r| r == "true"))
+        .quiet(),
+        // Any message: a wrong one must fail its check now, not after a
+        // gesture that was lent has run out.
+        834 => {
+            Gate::app(|app| app.win().fullscreen.notice_up()).and(in_ui(|| MESSAGE_JS.to_string(), |r| !r.is_empty()))
+        }
+        // Quiet: the gates of the other error page steps lend it a gesture.
+        836 => Gate::app(|app| active_url(app) == ERROR_URL && idle(app) && answered())
+            .and(in_page(|| ERROR_PAGE_JS.to_string(), error_page_shown))
+            .quiet(),
+        837 => Gate::app(|app| answered() && !app.win().fullscreen.notice_up()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn gesture_pins_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            let port = serve_video_pages().unwrap_or(0);
+            navigate(app, format!("http://127.0.0.1:{port}/refused"));
+        }
+        833 => {
+            press(app, vk::Y, CTRL_SHIFT);
+        }
+        834 => {
+            ui_eval(app, "pip-says-the-site-does-not-allow-it", MESSAGE_JS, |r| {
+                check("pip-says-the-site-does-not-allow-it", r == crate::i18n::t("pip.disabled"), &r);
+            });
+            quiet_page_eval(app, "pip-lends-no-gesture-where-the-site-forbids-it", ACTIVATION_JS, |r| {
+                check("pip-lends-no-gesture-where-the-site-forbids-it", r == "false", &r);
+            });
+            ui_js(app, "window.__stayed = true; location.href = 'overlay.html';");
+            if let Some(v) = overlay_view(app) {
+                let _ = v.evaluate_script("window.__stayed = true; location.href = 'index.html';");
+            }
+        }
+        835 => {
+            ui_eval(app, "strip-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
+                check("strip-cannot-load-another-page-of-the-ui", r == "true;/index.html", &r);
+            });
+            overlay_eval(app, "overlay-cannot-load-another-page-of-the-ui", UI_STAYED_JS, |r| {
+                check("overlay-cannot-load-another-page-of-the-ui", r == "true;/overlay.html", &r);
+            });
+            navigate(app, ERROR_URL.to_string());
+        }
+        836 => {
+            quiet_page_eval(app, "error-page-lends-no-gesture", ERROR_ACTIVATION_JS, |r| {
+                check("error-page-lends-no-gesture", r == "false;chrome-error:;true", &r);
+            });
+        }
+        837 => {
+            let Some(id) = app.win().tabs.active() else {
+                return check("revived-page-stays-under-the-message-line", false, "no tab");
+            };
+            crate::page_tools::say(app, crate::i18n::t("pip.failed"));
+            drop_view(app, id);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Reload));
+            let shown = app.view(id).is_some_and(visible);
+            let (on_top, info) = line_on_top(app);
+            check("revived-page-stays-under-the-message-line", shown && on_top, format!("page shown {shown}; {info}"));
+            if app.win().tabs.len() < 2 {
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::NewTab));
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- Leaving a group at its end, a collapsed group's sound (suite `group-details`) ----
+
+/// The first chip's sound mark: whether it has one, which speaker shows, and
+/// what its accessible name and tooltip say; and what each hidden tab plays.
+const CHIP_SOUND_JS: &str = "(() => { const c = document.querySelector('#tablist .chip'); \
+    const on = (s) => !!c && c.querySelector(s).getBoundingClientRect().width > 0; \
+    const hidden = [...document.querySelectorAll('#tablist [role=tab][hidden]')].map((t) => \
+    !t.hasAttribute('data-audio') ? 'off' : t.hasAttribute('data-muted') ? 'muted' : 'on'); \
+    return `hidden=${hidden};audio=${!!c && c.hasAttribute('data-audio')};sound=${on('.sound')};silent=${on('.silent')};\
+label=${c?.getAttribute('aria-label') ?? ''};tip=${c?.title ?? ''}`; })()";
+
+/// The speaker a group's chip shows.
+#[derive(Clone, Copy)]
+enum ChipMark {
+    None,
+    Sound,
+    Silent,
+}
+
+/// Checks the chip of the unnamed group of two tabs: the speaker that shows,
+/// and what its accessible name and tooltip say.
+fn check_chip_sound(app: &App, name: &'static str, mark: ChipMark, collapsed: bool) {
+    ui_eval(app, name, CHIP_SOUND_JS, move |r| {
+        let group = unnamed_grey();
+        let (sound, silent, note) = match mark {
+            ChipMark::None => (false, false, String::new()),
+            ChipMark::Sound => (true, false, format!(" {}", crate::i18n::t("strip.group-playing"))),
+            ChipMark::Silent => (false, true, format!(" {}", crate::i18n::t("strip.group-playing-muted"))),
+        };
+        let label = crate::i18n::plural("strip.group-label", 2, &[("name", &group)]);
+        let tip = if collapsed {
+            crate::i18n::plural("strip.group-collapsed", 2, &[("name", &group)])
+        } else {
+            crate::i18n::plural("strip.group-expanded", 2, &[("name", &group)])
+        };
+        check(
+            name,
+            field(&r, "audio") == (sound || silent).to_string()
+                && field(&r, "sound") == sound.to_string()
+                && field(&r, "silent") == silent.to_string()
+                && field(&r, "label") == format!("{label}{note}")
+                && field(&r, "tip") == format!("{tip}{note}"),
+            &r,
+        );
+    });
+}
+
+/// What the page of the suite's tab `tab` would report of its sound.
+fn gd_sound(app: &mut App, tab: &'static str, playing: bool, muted: bool) {
+    let audio = crate::app::PageEvent::Audio { playing, muted };
+    app.handle(UserEvent::Page(recalled_tab(tab), audio));
+}
+
+/// Puts the two tabs after the first one in a new group.
+fn gd_group(app: &mut App) {
+    send_ui(app, &format!("group-new:{}", recalled_tab("gd-b")));
+    if let Some(group) = first_group(app).map(|g| g.id.0) {
+        send_ui(app, &format!("group-add:{}:{group}", recalled_tab("gd-c")));
+    }
+}
+
+/// Collapses or expands the first group, as its chip does.
+fn gd_toggle(app: &mut App) {
+    if let Some(group) = first_group(app).map(|g| g.id.0) {
+        send_ui(app, &format!("group-toggle:{group}"));
+    }
+}
+
+/// Drags tab `id` along the strip, or down the column, to `past` pixels beyond
+/// its own far edge (negative: short of it), pressed `grab` pixels inside that
+/// edge or, with none, at its middle. Before letting go, checks the colour the
+/// tab wears, the one of the group it would land in (`landing`, empty for no
+/// group).
+fn drag_end(app: &App, id: TabId, grab: Option<i32>, past: i32, name: &'static str, landing: &'static str) {
+    let from = grab.map_or_else(|| "mid".to_string(), |px| format!("end - {px}"));
+    let js = format!(
+        "(() => {{ const el = document.querySelector('#tablist [data-id=\"{id}\"]'), r = el.getBoundingClientRect(); \
+         const down = document.getElementById('strip').hasAttribute('data-side'); \
+         const mid = down ? r.top + r.height / 2 : r.left + r.width / 2; \
+         const end = down ? r.bottom : r.right; const to = end + ({past}); \
+         const send = (type, at) => el.dispatchEvent(new PointerEvent(type, \
+         {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, [down ? 'clientY' : 'clientX']: at }})); \
+         send('pointerdown', {from}); send('pointermove', to); send('pointermove', to); \
+         const color = el.dataset.color || ''; send('pointerup', to); return `color=${{color}}`; }})()"
+    );
+    ui_eval(app, name, &js, move |r| check(name, field(&r, "color") == landing, &r));
+}
+
+/// The gates of the group-details suite.
+fn group_details_gate(n: u32) -> Option<Gate> {
+    fn strip(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| STRIP_GROUPS_JS.to_string(), ok)
+    }
+    fn chip(ok: fn(&str) -> bool) -> Script {
+        in_ui(|| CHIP_SOUND_JS.to_string(), ok)
+    }
+    Some(match n {
+        838 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        839 => Gate::app(|app| loaded(app, GROUP_A) && app.win().tabs.len() == 3 && answered())
+            .and(strip(|r| field(r, "tabs") == "3")),
+        840 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
+        841 => Gate::app(|_| answered()),
+        842 => Gate::app(|app| group_urls(app).len() == 1 && answered()),
+        843 => Gate::app(|app| first_group(app).is_none() && answered()).and(strip(|r| field(r, "chips") == "0")),
+        844 => Gate::app(|app| app.side() > 0.0 && first_group(app).is_some() && answered()).and(in_ui(
+            || {
+                "`ready=${document.getElementById('strip').hasAttribute('data-side') \
+                 && !!document.querySelector('#tablist .chip')}`"
+                    .to_string()
+            },
+            |r| field(r, "ready") == "true",
+        )),
+        845 => Gate::app(|app| first_group(app).is_none() && answered()),
+        846 => Gate::app(|app| app.side() == 0.0 && answered()).and(strip(|r| field(r, "chips") == "0")),
+        847 => Gate::app(|app| group_urls(app).len() == 2 && answered()).and(strip(|r| field(r, "chips") == "1")),
+        848 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "hidden") == "off,on")),
+        849 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "on,muted")),
+        850 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,on")),
+        851 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "muted,muted")),
+        852 => Gate::app(|app| !collapsed(app) && answered()).and(chip(|r| field(r, "audio") == "false")),
+        853 => Gate::app(|app| collapsed(app) && answered()).and(chip(|r| field(r, "silent") == "true")),
+        854 => Gate::app(|_| answered()).and(chip(|r| field(r, "hidden") == "off,off")),
+        _ => return None,
+    })
+}
+
+fn group_details_step(app: &mut App, n: u32) {
+    use crate::settings::SettingsCmd;
+    app.wins.select(WinId::FIRST);
+    let order = [GROUP_A, GROUP_B, GROUP_C];
+    match n {
+        838 => {
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(GROUP_A.into())));
+            for url in [GROUP_B, GROUP_C] {
+                app.add_tab(url, crate::tabs::Placement::End);
+            }
+            app.mark_dirty();
+        }
+        839 => {
+            let [b, c] = [GROUP_B, GROUP_C].map(|url| tab_at(app, url).map_or(-1, i64::from));
+            remember("gd-b", b);
+            remember("gd-c", c);
+            gd_group(app);
+        }
+        840 => {
+            let name = "a-drag-short-of-the-groups-end-shows-its-colour";
+            drag_end(app, recalled_tab("gd-c"), None, -4, name, "grey");
+            let name = "a-slip-from-the-tabs-far-edge-keeps-its-colour";
+            drag_end(app, recalled_tab("gd-c"), Some(2), 4, name, "grey");
+        }
+        841 => {
+            check(
+                "a-drag-short-of-the-groups-end-keeps-the-tab-in",
+                group_urls(app) == [GROUP_B, GROUP_C] && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            drag_end(app, recalled_tab("gd-c"), None, 20, "a-drag-past-the-groups-end-shows-no-colour", "");
+        }
+        842 => {
+            check(
+                "a-drag-past-the-groups-end-takes-the-tab-out",
+                group_urls(app) == [GROUP_B] && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            let name = "a-groups-only-tab-dragged-past-its-end-shows-no-colour";
+            drag_end(app, recalled_tab("gd-b"), None, 4, name, "");
+        }
+        843 => {
+            check(
+                "a-groups-only-tab-dragged-past-its-end-ends-the-group",
+                first_group(app).is_none() && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            send_ui(app, &format!("group-new:{}", recalled_tab("gd-c")));
+            settings_cmd(app, SettingsCmd::VerticalTabs(true));
+        }
+        844 => {
+            let name = "a-column-drag-past-the-groups-end-shows-no-colour";
+            drag_end(app, recalled_tab("gd-c"), None, 20, name, "");
+        }
+        845 => {
+            check(
+                "a-column-drag-past-the-groups-end-takes-the-tab-out",
+                first_group(app).is_none() && strip_urls(app) == order,
+                app.win().tabs.to_json(),
+            );
+            settings_cmd(app, SettingsCmd::VerticalTabs(false));
+        }
+        846 => gd_group(app),
+        847 => {
+            gd_toggle(app);
+            gd_sound(app, "gd-c", true, false);
+        }
+        848 => {
+            let name = "a-collapsed-groups-chip-says-a-hidden-tab-plays";
+            check_chip_sound(app, name, ChipMark::Sound, true);
+            gd_sound(app, "gd-b", true, false);
+            gd_sound(app, "gd-c", true, true);
+        }
+        849 => {
+            let name = "a-hidden-tab-aloud-before-a-muted-one-shows-the-speaker";
+            check_chip_sound(app, name, ChipMark::Sound, true);
+            gd_sound(app, "gd-b", true, true);
+            gd_sound(app, "gd-c", true, false);
+        }
+        850 => {
+            let name = "a-hidden-tab-aloud-after-a-muted-one-shows-the-speaker";
+            check_chip_sound(app, name, ChipMark::Sound, true);
+            gd_sound(app, "gd-c", true, true);
+        }
+        851 => {
+            check_chip_sound(app, "muted-hidden-tabs-show-the-crossed-speaker", ChipMark::Silent, true);
+            gd_toggle(app);
+        }
+        852 => {
+            check_chip_sound(app, "an-expanded-group-leaves-the-sound-to-its-tabs", ChipMark::None, false);
+            gd_toggle(app);
+        }
+        853 => {
+            gd_sound(app, "gd-b", false, true);
+            gd_sound(app, "gd-c", false, true);
+        }
+        854 => {
+            check_chip_sound(app, "the-chips-mark-goes-when-the-sound-stops", ChipMark::None, true);
+            send_ui(app, &format!("group-remove:{}", recalled_tab("gd-c")));
+            // The finale closes two.
+            app.close_tab(recalled_tab("gd-b"), true);
+        }
+        _ => {}
+    }
+}
+
+// ---- What stays usable when something fails (suite `robust-files`) ----
+
+/// The folder of the picture that is not renamed. `&amp;` in its name shows a
+/// line that was read as markup.
+fn kept_dir() -> PathBuf {
+    dir().join("kept &amp; shots")
+}
+
+/// Saves a picture where every name is taken, so it keeps its `.part` name,
+/// and says so as after a screenshot.
+fn screenshot_left_as_part(app: &mut App) {
+    let folder = kept_dir();
+    let _ = std::fs::remove_dir_all(&folder);
+    let mut taken = std::iter::once("kept.png".to_string()).chain((2..=100).map(|n| format!("kept ({n}).png")));
+    let saved = std::fs::create_dir_all(&folder)
+        .and_then(|()| taken.try_for_each(|name| std::fs::write(folder.join(name), b"taken")))
+        .and_then(|()| crate::screenshot::save(&folder, "kept", b"a picture"));
+    match saved {
+        Ok(kept) => crate::screenshot::on_saved(app, Some(kept)),
+        Err(e) => log(&format!("INFO step 855: the picture was not written: {e}")),
+    }
+}
+
+fn robust_files_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // Its own start: one window with a loaded page.
+        855 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        856 => Gate::app(|app| app.win().fullscreen.notice_up())
+            .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
+        858 => Gate::app(|_| second_start_ended()),
+        859 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        // The disk has answered and the page says how it went.
+        860 => Gate::app(|app| !app.settings.asking_for_folder())
+            .and(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r == crate::i18n::t("settings.msg.folder-ok"))),
+        861 => Gate::app(|app| !app.settings.asking_for_folder())
+            .and(in_settings(|| SETTINGS_STATUS_JS.to_string(), |r| r == crate::i18n::t("settings.msg.folder-bad"))),
+        _ => return None,
+    })
+}
+
+fn robust_files_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        855 => {
+            // From one tab, whatever the suite before left, and a second one
+            // for the finale: no step of this suite closes a tab.
+            close_extra_tabs(app);
+            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+            screenshot_left_as_part(app);
+        }
+        856 => {
+            let folder = kept_dir();
+            let whole = std::fs::read(folder.join("kept.png.part")).is_ok_and(|bytes| bytes == b"a picture");
+            let folder = folder.to_string_lossy();
+            let want = crate::i18n::tf("screenshot.kept", &[("name", "kept.png.part"), ("folder", &folder)]);
+            ui_eval(app, "screenshot-that-cannot-be-renamed-says-where-it-is", MESSAGE_JS, move |r| {
+                check(
+                    "screenshot-that-cannot-be-renamed-says-where-it-is",
+                    whole && r == want,
+                    format!("on disk {whole}, line {r:?}"),
+                );
+            });
+        }
+        857 => relaunch_during_a_slow_quit(),
+        858 => {
+            let outcome = second_start_outcome();
+            let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
+            check(
+                "relaunch-during-a-slow-quit-gets-through",
+                matches!(outcome, Some(Ok(0))),
+                format!("{outcome:?}, stderr {err:?}"),
+            );
+            // For the folder steps: their answers are told to its page.
+            crate::settings::open(app, None);
+        }
+        859 => {
+            let folder = dir().join("dl-late");
+            if let Err(e) = std::fs::create_dir_all(&folder) {
+                log(&format!("INFO step 859: no folder to choose: {e}"));
+            }
+            choose_folder(app, &folder);
+            // The answer is an event, so it cannot have been handled yet.
+            check(
+                "chosen-folder-is-looked-for-off-the-ui-thread",
+                app.settings.asking_for_folder() && app.settings.value.download_dir != folder.to_string_lossy(),
+                format!("saved {:?}", app.settings.value.download_dir),
+            );
+        }
+        860 => {
+            let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
+            check("chosen-folder-that-is-there-is-used", ok, seen);
+            check_folder_line(
+                app,
+                "chosen-folder-that-is-there-is-said-to-be-changed",
+                crate::i18n::t("settings.msg.folder-ok"),
+            );
+            choose_folder(app, &dir().join("dl-none"));
+        }
+        861 => {
+            let (ok, seen) = folder_in_use(app, &dir().join("dl-late"));
+            check("chosen-folder-that-is-not-there-is-refused", ok, seen);
+            check_folder_line(
+                app,
+                "chosen-folder-that-is-not-there-is-said-to-be-refused",
+                crate::i18n::t("settings.msg.folder-bad"),
+            );
+            // Back to Windows' folder.
+            choose_folder(app, std::path::Path::new(""));
+        }
+        _ => {}
+    }
+}
+
+/// Asks for `folder` as the settings page does, through the settings tab,
+/// which stays open: its page is told how it went.
+fn choose_folder(app: &mut App, folder: &std::path::Path) {
+    let Some(tab) = app.win().tabs.settings_tab() else {
+        return check("settings-tab-exists", false, "no settings tab");
+    };
+    let folder = folder.to_string_lossy().into_owned();
+    app.handle(UserEvent::SettingsPage(tab, crate::settings::SettingsCmd::Folder(folder)));
+}
+
+/// Checks that the settings page's message line reads `want`.
+fn check_folder_line(app: &App, name: &'static str, want: &'static str) {
+    eval(settings_view(app), name, SETTINGS_STATUS_JS, move |r| {
+        check(name, r == want, format!("line {r:?}"));
+    });
+}
+
+/// Whether `folder` is the saved download folder and the one WebView2 has, and
+/// what was seen instead.
+fn folder_in_use(app: &App, folder: &std::path::Path) -> (bool, String) {
+    let want = folder.to_string_lossy();
+    let saved = &app.settings.value.download_dir;
+    let has = app.content_view().and_then(crate::native::download_folder).unwrap_or_default();
+    (*saved == want && has.eq_ignore_ascii_case(&want), format!("saved {saved:?}, WebView2 {has:?}"))
+}
+
+/// How long step 857 keeps the UI thread busy: longer than a second start
+/// waits for an instance that has not said it is closing (6 s), with its own
+/// start on top.
+const SLOW_QUIT: Duration = Duration::from_secs(11);
+
+/// A second start while this instance looks like one quitting slowly: marked
+/// as quitting, and its thread too busy to answer. It must still be waiting
+/// when that is over. The thread sleeps on purpose: that is the case.
+fn relaunch_during_a_slow_quit() {
+    crate::instance::set_quitting(true);
+    // No address: nothing is opened when it gets through.
+    let spawned = spawn_second_start("", Duration::from_secs(30));
+    std::thread::sleep(SLOW_QUIT);
+    let waiting = !second_start_ended();
+    crate::instance::set_quitting(false);
+    check(
+        "relaunch-during-a-slow-quit-keeps-waiting",
+        spawned.is_ok() && waiting,
+        format!("spawned {spawned:?}, still waiting {waiting}"),
+    );
+}
+
 // ---- The default browser and the user's search engine (suite `defaults`) ----
-// Steps 832 to 846. Nothing here opens Windows' settings: a self-test build
+// Steps 862 to 876. Nothing here opens Windows' settings: a self-test build
 // records the address (`default_browser::OPENED`). The states this machine
 // does not have are told to the page (`SELFTEST_STATUS`); the run's own
 // registry keys hold no registration, so the real read says "unregistered".
@@ -22111,20 +22664,20 @@ fn defaults_gate(n: u32) -> Option<Gate> {
     let own = |ok: fn(&str) -> bool| Gate::app(settings_shows).and(in_settings(|| OWN_ENGINE_JS.to_string(), ok));
     Some(match n {
         // Its own start: one window, its tab's load over.
-        832 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        833 => row(|r| field(r, "note") == crate::i18n::t("settings.default.hint")),
-        834 => Gate::app(|_| answered() && crate::default_browser::OPENED.lock().is_ok_and(|o| !o.is_empty())),
-        835 | 837 => row(|r| field(r, "note") == crate::i18n::t("settings.default.unregistered")),
-        836 => row(|r| field(r, "note") == other_copy_note()),
-        838 | 846 => Gate::app(|_| answered()),
-        839 => own(|r| field(r, "save") == "true"),
-        840 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-url-bad")),
-        841 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-ok")),
-        842 => Gate::app(|_| answered() && crate::search::current().engine == crate::settings::Engine::Custom),
-        843 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
+        862 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        863 => row(|r| field(r, "note") == crate::i18n::t("settings.default.hint")),
+        864 => Gate::app(|_| answered() && crate::default_browser::OPENED.lock().is_ok_and(|o| !o.is_empty())),
+        865 | 867 => row(|r| field(r, "note") == crate::i18n::t("settings.default.unregistered")),
+        866 => row(|r| field(r, "note") == other_copy_note()),
+        868 | 876 => Gate::app(|_| answered()),
+        869 => own(|r| field(r, "save") == "true"),
+        870 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-url-bad")),
+        871 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-ok")),
+        872 => Gate::app(|_| answered() && crate::search::current().engine == crate::settings::Engine::Custom),
+        873 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
             .and(in_page(|| NEWTAB_BOX_JS.to_string(), |r| r == OWN_ENGINE)),
-        844 => Gate::app(|app| active_url(app) != crate::url::BLANK && answered()),
-        845 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-removed")),
+        874 => Gate::app(|app| active_url(app) != crate::url::BLANK && answered()),
+        875 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-removed")),
         _ => return None,
     })
 }
@@ -22134,14 +22687,14 @@ fn defaults_step(app: &mut App, n: u32) {
     use crate::settings::{Engine, Section};
     app.wins.select(WinId::FIRST);
     match n {
-        832 => {
+        862 => {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
             tell_default_status(app, Some(Status::Registered));
             crate::settings::open(app, Some(Section::Startup));
         }
-        833 => {
+        863 => {
             settings_eval(app, "default-browser-offers-the-button-where-registered", DEFAULT_ROW_JS, |r| {
                 check(
                     "default-browser-offers-the-button-where-registered",
@@ -22156,7 +22709,7 @@ fn defaults_step(app: &mut App, n: u32) {
             }
             settings_click(app, "#s-default");
         }
-        834 => {
+        864 => {
             let opened = OPENED.lock().map(|o| o.clone()).unwrap_or_default();
             check(
                 "default-browser-button-asks-for-the-fixed-address-and-opens-nothing",
@@ -22165,7 +22718,7 @@ fn defaults_step(app: &mut App, n: u32) {
             );
             tell_default_status(app, Some(Status::Unregistered));
         }
-        835 => {
+        865 => {
             settings_eval(
                 app,
                 "default-browser-has-no-button-where-windows-does-not-know-taser",
@@ -22182,7 +22735,7 @@ fn defaults_step(app: &mut App, n: u32) {
             );
             tell_default_status(app, Some(Status::Elsewhere(OTHER_COPY.to_string())));
         }
-        836 => {
+        866 => {
             settings_eval(app, "default-browser-names-another-copys-registration", DEFAULT_ROW_JS, |r| {
                 check(
                     "default-browser-names-another-copys-registration",
@@ -22192,7 +22745,7 @@ fn defaults_step(app: &mut App, n: u32) {
             });
             tell_default_status(app, None);
         }
-        837 => {
+        867 => {
             settings_eval(app, "default-browser-finds-no-registration-in-the-runs-own-keys", DEFAULT_ROW_JS, |r| {
                 check(
                     "default-browser-finds-no-registration-in-the-runs-own-keys",
@@ -22202,8 +22755,8 @@ fn defaults_step(app: &mut App, n: u32) {
                 );
             });
         }
-        838 => crate::settings::open(app, Some(Section::Search)),
-        839 => {
+        868 => crate::settings::open(app, Some(Section::Search)),
+        869 => {
             settings_eval(app, "settings-has-no-added-search-engine-at-first", OWN_ENGINE_JS, |r| {
                 check(
                     "settings-has-no-added-search-engine-at-first",
@@ -22213,7 +22766,7 @@ fn defaults_step(app: &mut App, n: u32) {
             });
             save_own_engine(app, OWN_ENGINE_HTTP);
         }
-        840 => {
+        870 => {
             let stored = app.settings.value.custom_engine.is_some();
             settings_eval(app, "settings-refuses-a-plain-http-search-engine", OWN_ENGINE_JS, move |r| {
                 check(
@@ -22224,7 +22777,7 @@ fn defaults_step(app: &mut App, n: u32) {
             });
             save_own_engine(app, OWN_ENGINE);
         }
-        841 => {
+        871 => {
             let stored = app.settings.value.custom_engine.as_ref().is_some_and(|c| c.url() == OWN_ENGINE);
             settings_eval(app, "settings-adds-the-users-search-engine", OWN_ENGINE_JS, move |r| {
                 check(
@@ -22239,7 +22792,7 @@ fn defaults_step(app: &mut App, n: u32) {
             });
             settings_click(app, "#s-engine-custom-row input");
         }
-        842 => {
+        872 => {
             use crate::url::Resolved;
             let typed = ["a b", "@c a b", "@g a"].map(crate::url::resolve_input);
             let own = Resolved::Url("https://example.com/search?q=a%20b".to_string());
@@ -22251,11 +22804,11 @@ fn defaults_step(app: &mut App, n: u32) {
             );
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
-        843 => page_js(
+        873 => page_js(
             app,
             "document.getElementById('xb-q').value = 'a b'; document.getElementById('xb-search').requestSubmit();",
         ),
-        844 => {
+        874 => {
             check(
                 "the-new-tab-box-searches-with-the-added-engine",
                 active_url(app) == "https://example.com/search?q=a%20b",
@@ -22264,7 +22817,7 @@ fn defaults_step(app: &mut App, n: u32) {
             crate::settings::open(app, None);
             settings_click(app, "#s-custom-remove");
         }
-        845 => {
+        875 => {
             let s = &app.settings.value;
             let back = s.custom_engine.is_none()
                 && s.engine == Engine::DuckDuckGo
@@ -22281,7 +22834,7 @@ fn defaults_step(app: &mut App, n: u32) {
         }
         // The first tab and the searched one are left for the finale (the step
         // before had a script to answer).
-        846 => close_settings(app),
+        876 => close_settings(app),
         _ => {}
     }
 }
@@ -22351,7 +22904,8 @@ mod tests {
                 "small-gaps",
                 "containers",
                 "recently-closed",
-                "vertical-tabs"
+                "vertical-tabs",
+                "gesture-pins"
             ]
         );
     }
@@ -22421,7 +22975,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("defaults,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(862..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

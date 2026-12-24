@@ -118,8 +118,8 @@ mod imp {
         }
     }
 
-    /// Makes `dir` (an existing folder, checked by the caller) the profile's
-    /// download folder.
+    /// Makes `dir` (a folder the caller has seen on the disk, or Windows' own)
+    /// the profile's download folder.
     pub fn set_download_folder(view: &WebView, dir: &str) -> bool {
         // SAFETY: UI thread, owned interfaces (module docs); the HSTRING
         // outlives the call.

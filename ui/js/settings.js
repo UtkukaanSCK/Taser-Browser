@@ -119,6 +119,9 @@
 
   const str = (v) => (typeof v === "string" ? v : "");
   let section = "";
+  // The folder box's text as "Apply" sent it (or as Rust has drawn it since),
+  // until the answer: a box that reads otherwise has been typed in.
+  let asked = null;
 
   function hideConfirm() {
     confirmRow.hidden = true;
@@ -423,7 +426,13 @@
     showCustom(str(d.custom_name), str(d.custom_url), code, keep);
     if (code === "container-added") addName.value = "";
     // What is being typed in the folder box stays, unless the change was its own.
-    if (!keep || (code.startsWith("folder") && code !== "folder-bad") || document.activeElement !== folder) folder.value = str(d.folder);
+    // Nor does a late answer replace what was typed since "Apply".
+    const retyped = keep && asked !== null && folder.value !== asked;
+    if (!retyped && (!keep || (code.startsWith("folder") && code !== "folder-bad") || document.activeElement !== folder)) {
+      folder.value = str(d.folder);
+      if (asked !== null) asked = folder.value;
+    }
+    if (code.startsWith("folder")) asked = null;
     // The home box the same way.
     if (!keep || (code.startsWith("home") && code !== "home-bad") || document.activeElement !== home) home.value = str(d.home);
     const def = str(d.default_folder);
@@ -575,9 +584,17 @@
   askDownload.addEventListener("change", () => send("st-askdownload:" + (askDownload.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));
   for (const k of kinds) k.el.addEventListener("change", () => send(k.cmd + ":" + (k.el.checked ? "1" : "0")));
-  const applyFolder = () => send("st-folder:" + folder.value.trim());
+  // A folder is looked for before it is answered: the last answer goes now.
+  const applyFolder = () => {
+    status.textContent = "";
+    asked = folder.value;
+    send("st-folder:" + folder.value.trim());
+  };
   $("s-folder-apply").addEventListener("click", applyFolder);
-  $("s-folder-reset").addEventListener("click", () => send("st-folder:"));
+  $("s-folder-reset").addEventListener("click", () => {
+    asked = null;
+    send("st-folder:");
+  });
   folder.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();

@@ -48,6 +48,9 @@ the number, and its expanded state the rest.
   outside it (the next one, else the previous one), or opens a new tab when
   there is none. Whatever makes a hidden tab active (tab search, Ctrl+1 to
   Ctrl+9, an extension, a page's window) expands its group.
+- While a collapsed group hides a tab that plays sound, its chip shows a
+  speaker, crossed out when every such tab is muted, and its tooltip and
+  accessible name say so. A muted tab that plays nothing gives no mark.
 - Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+PageUp/PageDown skip collapsed tabs;
   Ctrl+1 to Ctrl+9 count every tab.
 - Right click, Shift+F10 or the Menu key on the chip opens the group's menu: the
@@ -58,7 +61,8 @@ the number, and its expanded state the rest.
   window stays, with a new tab.
 - A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
   + do not. A tab dragged to just after an open group's chip, or between two of
-  its tabs, is in the group; dragged away, it leaves.
+  its tabs, is in the group; dragged away, it leaves. A group's last tab leaves
+  it when dragged past the group's end, also at the end of the strip or column.
   Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
   joining or leaving it. Pinning a tab, or moving it to another window, takes it
   out of its group.
@@ -392,13 +396,30 @@ then exits. It hands over only to a window whose process is the same
 instance lock is open to the current user only, and not at all to that user's
 lower-integrity processes. If the lock exists but was not made by Taser
 (another owner, or an integrity label below Medium) or cannot be opened at
-all, and no Taser window turns up, Taser starts anyway rather than not
-at all. A normal (Medium) lock is always taken as genuine, so an elevated
+all (access denied, or its name taken by something that is not a lock), and no
+Taser window turns up within the wait below, Taser starts anyway, without the
+lock, rather than not at all. A normal (Medium) lock is always taken as genuine, so an elevated
 start never runs beside a normal one; and a lock that cannot be opened while
 a Taser window exists (an elevated one, met by a normal start) ends in
 the "already running" message, never in a second copy. A window whose process
 Taser cannot inspect counts only when Windows refuses to deliver messages
 to it, which proves it runs at a higher integrity level.
+
+A start that cannot hand over keeps trying for 6 seconds, then shows that
+message. A Taser that is quitting refuses hand-overs, and marks its hidden
+window so that this can be seen while it is too busy to answer; once a start
+has seen either, it keeps trying for up to 30 seconds. It starts as the running
+Taser as soon as the lock is gone, with its address, and until then shows
+nothing. A start that has seen a Taser window becomes the running Taser only by
+taking the lock itself: when the wait ends it shows the message, never a second
+copy.
+
+Known limit, left as it is: a Taser running without the lock is found only
+through its window. Once whatever held the name lets go, the next start takes
+the lock and runs beside it. While the name is still held, a start made as such
+a Taser quits can end in the message; the one after it starts. Two starts
+made at nearly the same moment while the name is held can also both find no
+window and both run without the lock.
 
 Taser is not meant to run elevated (as administrator): the `.tmp`/`.bak`
 writes above rely on `%LOCALAPPDATA%` being writable by the current user only.
@@ -690,6 +711,17 @@ refused as a network path. The Windows Startup folders (yours and all users',
 and anything below them) are refused, so a download cannot land where Windows
 runs it at sign-in.
 
+Whether the folder is there is looked up off the UI thread, so a sleeping or
+disconnected drive does not hold the browser up. A folder chosen on the settings
+page is saved, and the page says so, once the drive has answered; until then
+the box keeps what was asked for and no earlier message stays up, and text
+typed in it since is left there. Choosing or resetting again before that drops
+the earlier request. The drive is asked about one request at a time: a folder
+chosen meanwhile is looked at when that look ends, only the last one chosen.
+While the saved folder
+has not been found (at start, until the drive has answered, or because it is
+not there) downloads go to Windows' Downloads folder; the setting is kept.
+
 ## Picture in picture and screenshots
 
 **Picture in picture** (Ctrl+Shift+Y, or "Picture in picture" in the menu) puts
@@ -699,9 +731,10 @@ one with the most of itself on screen; videos in frames of the page's own
 origin (the same scheme, host and port) and in open shadow trees count. When
 nothing can be done, a line under the strip (in fullscreen, the notice band)
 says why for 3.5 s: there is no video; the only video may be in a frame from
-another address; the video asks not to be taken (`disablePictureInPicture`,
-which Taser respects); it has loaded nothing yet (start it, then try again); or
-WebView2 refused. While the full-screen notice (which site holds the screen) is
+another address; the video asks not to be taken (`disablePictureInPicture`) or
+its page does not allow it (`Permissions-Policy`), both of which Taser
+respects; it has loaded nothing yet (start it, then try again); or WebView2
+refused. While the full-screen notice (which site holds the screen) is
 up, such a message, a screenshot's too, waits for it to go.
 
 - A video in a frame of another origin cannot be reached from the page: a
@@ -715,7 +748,8 @@ up, such a message, a screenshot's too, waits for it to go.
   close button.
 - The script runs through the DevTools protocol in a script world of its own,
   so a page that replaces `requestPictureInPicture` does not change what it
-  does. The page is given a user gesture only when there is a video to take.
+  does. The page is given a user gesture only when a first look finds a video
+  to take; a page that changes right after that look can keep it.
 - Taser takes Ctrl+Shift+Y and Ctrl+Shift+S before the page sees them, so a
   site's own shortcut on either key does not work.
 
@@ -729,8 +763,10 @@ line under the strip then says the name and the folder, or that it could not be
 saved. While it is written the file is called `... .png.part`; it gets the
 `.png` name once it is whole on disk, so a crash or a power cut leaves no half
 picture under that name. A whole picture that cannot be given its name (another
-program holds the file) stays as the `.part` file: renaming it by hand keeps
-it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+program holds the file) stays as the `.part` file, and the line says that it was
+not renamed and names that file and its folder: renaming it by hand makes it a
+picture. A `.part` file left by a crash, a power cut or a quit may be half a
+picture.
 Quitting waits up to 2 s for a file still being written (on a drive that does
 not answer, neither the picture nor a `.part` file may be left); a screenshot
 quit before the page was captured is not saved at all. It is not in the

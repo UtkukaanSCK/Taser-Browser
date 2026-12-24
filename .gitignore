@@ -14,3 +14,5 @@ __pycache__/
 /.idea/
 Thumbs.db
 desktop.ini
+# The website, built by site/build.py.
+/site/dist/

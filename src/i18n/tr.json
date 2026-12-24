@@ -84,6 +84,8 @@
   "strip.group-collapsed.other": "{name}, sekme grubu, {n} sekme, daraltılmış",
   "strip.group-label.one": "{name}, sekme grubu, {n} sekme",
   "strip.group-label.other": "{name}, sekme grubu, {n} sekme",
+  "strip.group-playing": "(gruptaki bir sekme ses çalıyor)",
+  "strip.group-playing-muted": "(gruptaki bir sekme ses çalıyor, sessize alınmış)",
   "strip.tab-in-group": "({name} grubunda)",
   "strip.tab-container": "({name} kapsayıcısı)",
   "strip.container.tip": "{name} kapsayıcısı: çerezler ve oturumlar ayrı tutulur. Reklam engelleyici ve diğer uzantılar burada çalışmaz.",
@@ -260,6 +262,7 @@
 
   "screenshot.saved": "{name} şu klasöre kaydedildi: {folder}",
   "screenshot.failed": "Ekran görüntüsü kaydedilemedi",
+  "screenshot.kept": "Ekran görüntüsü yeniden adlandırılamadı, {name} adıyla duruyor: {folder}",
   "screenshot.not-a-page": "Yalnızca web sayfasının ekran görüntüsü alınabilir",
 
   "settings.title": "Ayarlar",
