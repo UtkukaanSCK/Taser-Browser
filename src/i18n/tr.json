@@ -367,7 +367,7 @@
   "settings.msg.custom-ok": "Arama motoru kaydedildi.",
   "settings.msg.custom-removed": "Arama motoru silindi.",
   "settings.msg.custom-name-bad": "Motora en çok 32 karakterlik bir ad verin.",
-  "settings.msg.custom-url-bad": "Bu adres kullanılamıyor. https:// ile başlamalı ve site adından sonra bir kez %s içermeli.",
+  "settings.msg.custom-url-bad": "Bu adres kullanılamıyor. https:// ile başlamalı, ornek.com gibi tam bir site adı içermeli (Türkçe harf varsa xn-- biçiminde), kullanıcı adı ve parola taşımamalı, site adından sonra da bir kez %s bulunmalı.",
   "settings.signin.title": "Windows açılışı",
   "settings.signin": "Windows başlayınca Taser'ı aç",
   "settings.signin.blocked": "Windows'ta kapatılmış, bu yüzden Taser açılmıyor. Görev Yöneticisi'nde, Başlangıç uygulamaları altından açın.",

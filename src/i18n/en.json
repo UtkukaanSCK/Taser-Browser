@@ -367,7 +367,7 @@
   "settings.msg.custom-ok": "Search engine saved.",
   "settings.msg.custom-removed": "Search engine removed.",
   "settings.msg.custom-name-bad": "Give the engine a name of up to 32 characters.",
-  "settings.msg.custom-url-bad": "That address cannot be used. It must start with https:// and contain %s once, after the site name.",
+  "settings.msg.custom-url-bad": "That address cannot be used. It needs https://, a full host name such as example.com (write special letters in the xn-- form), no user name or password, and one %s after the host name.",
   "settings.signin.title": "Windows startup",
   "settings.signin": "Open Taser when Windows starts",
   "settings.signin.blocked": "Turned off in Windows, so Taser does not start. Turn it on in Task Manager, under Startup apps.",

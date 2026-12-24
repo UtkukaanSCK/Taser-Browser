@@ -492,8 +492,12 @@ The new tab page's own search box does not read keywords.
 **Your own search engine** (Settings, "Search"): a name of up to 32 characters
 and an address of up to 2,048 with `%s` where the words go, for example
 `https://example.com/search?q=%s`. The address must be `https` with a real
-host, carry no name or password, and hold `%s` once, in the path or the query;
-spaces, `\` and control or invisible direction characters are refused. Once
+host, carry no name or password, and hold `%s` once, in the path or the query,
+with no `%` right before it. The host is written in ASCII: a name with other
+letters goes in its `xn--` form, since a browser reads fullwidth and other
+look-alike letters as plain ones. Spaces, `\`, control, direction and
+zero-width characters are refused, in the name too, and the name must show
+something. Once
 saved it is listed with the other engines, can be the default, and answers to
 `@c`. The words are percent-encoded. "Delete" removes it; if it was the
 default, DuckDuckGo takes its place. An address in `settings.json` that fails

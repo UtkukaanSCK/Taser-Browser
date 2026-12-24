@@ -67,7 +67,11 @@ impl TryFrom<Unchecked> for CustomEngine {
 impl CustomEngine {
     pub fn new(name: &str, url: &str) -> Result<Self, Invalid> {
         let (name, url) = (name.trim(), url.trim());
-        if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(unprintable) {
+        if name.chars().count() > MAX_NAME
+            || name.chars().any(unprintable)
+            // (An empty name too.)
+            || name.chars().all(crate::tabs::is_unseen)
+        {
             return Err(Invalid::Name);
         }
         if !valid_template(url) {
@@ -102,11 +106,16 @@ impl CustomEngine {
 /// A character no name or address holds: it cannot be seen, or it changes
 /// the order the others are shown in.
 fn unprintable(c: char) -> bool {
-    c.is_control() || crate::extensions::is_bidi_control(c)
+    c.is_control()
+        || crate::extensions::is_bidi_control(c)
+        || matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
 }
 
 /// An https address of a real host, without a name or password in it, with
-/// one `%s` after the host and before any `#`.
+/// one `%s` after the host and before any `#`. The host is ASCII (an
+/// international name in its `xn--` form): a browser reads fullwidth and
+/// other look-alike letters as plain ones, so they could name a host that the
+/// checks here did not see.
 fn valid_template(url: &str) -> bool {
     // (A browser reads `\` as `/`, which would move where the host ends.)
     if url.chars().count() > MAX_TEMPLATE || url.chars().any(|c| unprintable(c) || c.is_whitespace() || c == '\\') {
@@ -118,10 +127,19 @@ fn valid_template(url: &str) -> bool {
     let Some((before_place, after_place)) = after_host.split_once(PLACE) else { return false };
     scheme.eq_ignore_ascii_case("https")
         // Neither `user@host` nor a `%` in the host passes.
+        && authority.is_ascii()
         && crate::url::is_host(authority)
         && !before_place.contains('#')
+        // `%%s` would leave a stray `%` in front of the words.
+        && !before_place.ends_with('%')
         && !after_place.contains(PLACE)
         && !crate::ui::is_ui_url(url)
+}
+
+/// `word` is `keyword` (lower case ASCII) in any letter case. Caps Lock on a
+/// Turkish layout types `İ` for `i`.
+fn is_keyword(word: &str, keyword: &str) -> bool {
+    word.chars().map(|c| if c == 'İ' { 'i' } else { c.to_ascii_lowercase() }).eq(keyword.chars())
 }
 
 /// The engines the address bar may search with.
@@ -135,11 +153,11 @@ pub struct Search {
 
 impl Search {
     /// The engine and words of a keyword search: a keyword in any letter
-    /// case, white space, and at least one more word. `None` for any other
+    /// case (Turkish `İ` included), white space, and at least one more word. `None` for any other
     /// text, a keyword alone and `@c` with no engine added included.
     pub fn keyword<'a>(&self, input: &'a str) -> Option<(Engine, &'a str)> {
         let (word, words) = input.split_once(char::is_whitespace)?;
-        let &(_, engine) = KEYWORDS.iter().find(|(keyword, _)| word.eq_ignore_ascii_case(keyword))?;
+        let &(_, engine) = KEYWORDS.iter().find(|(keyword, _)| is_keyword(word, keyword))?;
         let words = words.trim();
         let added = engine != Engine::Custom || self.custom.is_some();
         (added && !words.is_empty()).then_some((engine, words))
@@ -206,6 +224,9 @@ mod tests {
             ("@G rust", Engine::Google),
             ("@b rust", Engine::Bing),
             ("@Bing rust", Engine::Bing),
+            ("@BING rust", Engine::Bing),
+            // Caps Lock on a Turkish layout.
+            ("@BİNG rust", Engine::Bing),
             ("@d rust", Engine::DuckDuckGo),
             ("@ddg rust", Engine::DuckDuckGo),
             ("@duckduckgo rust", Engine::DuckDuckGo),
@@ -234,6 +255,7 @@ mod tests {
             "x @g rust",
             "@grust",
             "@ g rust",
+            "@bıng rust",
             "",
             // No engine added.
             "@c rust",
@@ -289,7 +311,8 @@ mod tests {
             "https://localhost:8080/search?q=%s",
             "https://127.0.0.1/?q=%s",
             "https://[2001:db8::1]/?q=%s",
-            "https://türkçe.com/ara?q=%s",
+            "https://xn--trke-1oa0e.com/ara?q=%s",
+            "https://example.com/türkçe?q=%s",
             "  https://example.com/?q=%s  ",
         ] {
             assert!(CustomEngine::new("x", url).is_ok(), "{url}");
@@ -331,6 +354,12 @@ mod tests {
             "https://word/?q=%s",
             "https://xb.ui/?q=%s",
             "https://XB.UI/settings.html?q=%s",
+            // Hosts a browser would read as other than they are written.
+            "https://ｘｂ.ui/?q=%s",
+            "https://xb。ui/?q=%s",
+            "https://türkçe.com/ara?q=%s",
+            "https://example.com/?q=%%s",
+            "https://example.com/%%s",
             "https://example.com/?q=%s two",
             "https://example.com/?q=%s\u{0}",
             "https://exam\tple.com/?q=%s",
@@ -345,7 +374,24 @@ mod tests {
     fn names_are_short_and_printable() {
         let url = "https://a.test/%s";
         assert!(CustomEngine::new(&"ş".repeat(MAX_NAME), url).is_ok());
-        for name in ["", "   ", "a\nb", "a\u{0}", "a\u{202E}b", &"a".repeat(MAX_NAME + 1), &"a".repeat(100_000)] {
+        for name in [
+            "",
+            "   ",
+            "a\nb",
+            "a\u{0}",
+            "a\u{202E}b",
+            "a\u{061C}b",
+            "a\u{200B}b",
+            "a\u{200C}b",
+            "a\u{200D}b",
+            "a\u{2060}b",
+            "a\u{FEFF}b",
+            // Nothing to see.
+            "\u{AD}",
+            "\u{3164} \u{2800}",
+            &"a".repeat(MAX_NAME + 1),
+            &"a".repeat(100_000),
+        ] {
             assert_eq!(CustomEngine::new(name, url), Err(Invalid::Name), "{name:?}");
         }
     }
