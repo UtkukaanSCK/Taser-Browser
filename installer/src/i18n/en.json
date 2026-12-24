@@ -23,6 +23,7 @@
   "engine.title": "Which search engine should Taser use?",
   "engine.legend": "Search engine",
   "engine.hint": "Used for what you type in the address bar that is not a web address.",
+  "engine.custom": "Your own search engine is chosen now. Pick one here to change that.",
 
   "look.title": "How should Taser start and look?",
   "startup.legend": "On startup",

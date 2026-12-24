@@ -1,5 +1,6 @@
 //! DevTools protocol calls made by the host (`pip`, `page_tools`, `popup`,
-//! `error_page`). The protocol reaches what `ExecuteScript` cannot: a script world of Taser's
+//! `error_page`, `edit_menu`). The protocol reaches what `ExecuteScript`
+//! cannot: a script world of Taser's
 //! own, where the page's scripts cannot replace what is called, and a script
 //! run with or without a user gesture, as asked (`ExecuteScript` always has
 //! one). Elsewhere (no WebView2) every call fails.
@@ -76,6 +77,11 @@ mod imp {
     }
 
     impl DevTools {
+        /// The protocol of the webview a WebView2 handler was given.
+        pub(in crate::native) fn of(webview: ICoreWebView2) -> Self {
+            DevTools(webview)
+        }
+
         /// Calls `method` with `params` (JSON). `done` gets the reply's JSON,
         /// or `None` if the call failed or the reply is too long. It is
         /// called at most once, on the UI thread (never, if WebView2 drops
