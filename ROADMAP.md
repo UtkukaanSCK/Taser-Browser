@@ -147,6 +147,7 @@ The unticked tasks below did not make 0.5.0 and stay open for a later release.
 
 **Candidate work:**
 - [x] Keep bookmark folders on import and export.
+- [x] Show bookmark folders: make, rename, delete and choose them.
 - [x] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
 - [x] Build multiple windows in four stages, the first after PRs #78 (Turkish) and #76 (downloads) merge: see `docs/v0.5-design.md`. The fourth stage is the private window.
 - [x] Build the private window (#29), after multiple windows (#36): Ctrl+Shift+N and the menu open a window whose tabs are in memory only; see `docs/v0.5-design.md`, "Status" of the private window.
