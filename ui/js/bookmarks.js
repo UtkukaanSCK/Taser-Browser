@@ -90,7 +90,43 @@
     /** The list's generation (Rust ignores picks naming another one). */
     let gen = 0;
 
+    const folderSet = $("bm-folders");
+    const folderRows = $("bm-folder-rows");
+    const ask = $("bm-ask");
+    const askText = $("bm-ask-text");
+    const askName = $("bm-folder-name");
+    const askOk = $("bm-ask-ok");
+    const askCancel = $("bm-ask-cancel");
+    const askError = $("bm-ask-error");
+    /** The open question's kind ("new", "rename", "delete"). */
+    let asking = "";
+
     const save = () => send("bm-save:" + title.value);
+
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    /** A folder's name; an imported one may have none. */
+    const folderName = (n) => str(n) || xbT("bookmarks.folder.unnamed");
+    /** The folders above a row or choice, as one line. */
+    const where = (p) => arr(p).map(folderName).join(" / ");
+    /** 16px a folder level, from `base`. */
+    const indent = (node, depth, base) => {
+      node.style.paddingLeft = `${base + Math.min(depth, 16) * 16}px`;
+    };
+
+    /** A choice of the editor's folder list: a radio button and its name. */
+    function choice(it, i, serial, picked) {
+      const label = el("label", "flex h-7 cursor-pointer items-center gap-2 rounded-md pr-2 hover:bg-hover");
+      const radio = el("input", "shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-accent");
+      radio.type = "radio";
+      radio.name = "bm-folder";
+      radio.checked = i === picked;
+      radio.addEventListener("change", () => send(`bm-folder-pick:${serial}:${i}`));
+      const above = arr(it && it.p);
+      indent(label, above.length, 4);
+      label.append(radio, el("span", "truncate", it ? folderName(it.n) : xbT("bookmarks.folder.top")));
+      if (above.length) label.append(el("span", "sr-only", xbT("bookmarks.folder.in", { path: where(above) })));
+      return label;
+    }
 
     function editor(data) {
       hide();
@@ -102,6 +138,13 @@
       p.textContent = url;
       p.title = url;
       title.value = str(data && data.title);
+      const folders = arr(data && data.folders);
+      const serial = num(data && data.serial);
+      const picked = num(data && data.picked);
+      folderSet.hidden = folders.length === 0;
+      folderRows.replaceChildren(...(folders.length ? [null, ...folders].map((it, i) => choice(it, i, serial, picked)) : []));
+      const chosen = folderRows.querySelector("input:checked");
+      if (chosen) chosen.scrollIntoView({ block: "nearest" });
       if (data && data.remove === true) {
         remove.focus();
       } else {
@@ -112,40 +155,26 @@
 
     done.addEventListener("click", save);
     remove.addEventListener("click", () => send("bm-remove"));
-    title.addEventListener("keydown", (e) => {
+    const saveOnEnter = (e) => {
       if (e.key !== "Enter" || e.isComposing) return;
       e.preventDefault();
       save();
-    });
+    };
+    title.addEventListener("keydown", saveOnEnter);
+    folderRows.addEventListener("keydown", saveOnEnter);
 
     const open = (i, tab) => send(`bm-open:${gen}:${i}:${tab ? "t" : "s"}`);
     const openers = () => [...rows.querySelectorAll("button[data-open]")];
 
-    function row(it, i) {
-      const li = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
-      const url = str(it && it.u);
-      const name = str(it && it.t);
-      const btn = el("button", "flex min-w-0 flex-1 flex-col gap-1 py-1.5 pl-4 text-left focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent");
-      btn.type = "button";
-      btn.setAttribute("data-open", "");
-      btn.title = url;
-      btn.append(el("span", "truncate", name || url));
-      if (name) btn.append(el("span", "truncate text-muted text-[12px]", url));
-      btn.addEventListener("click", (e) => open(i, e.ctrlKey));
-      // Middle click: a new tab.
-      btn.addEventListener("auxclick", (e) => {
-        if (e.button !== 1) return;
-        e.preventDefault();
-        open(i, true);
-      });
-      // One click arms the delete, the second one deletes (as in the history).
+    /** A row's delete button: with `arm`, one click arms it and the second
+        deletes (as in the history); else Rust asks first. */
+    function deleteButton(i, aria, label, tip, arm) {
       const del = el("button", "row-btn", "×");
       del.type = "button";
-      del.title = xbT("bookmarks.row-delete.tip");
-      const label = name || url;
-      del.setAttribute("aria-label", xbT("bookmarks.row-delete", { name: label }));
+      del.title = tip;
+      del.setAttribute("aria-label", aria);
       del.addEventListener("click", () => {
-        if (del.hasAttribute("data-armed")) {
+        if (!arm || del.hasAttribute("data-armed")) {
           send(`bm-delete:${gen}:${i}`);
         } else {
           del.setAttribute("data-armed", "");
@@ -157,9 +186,73 @@
       del.addEventListener("blur", () => {
         del.removeAttribute("data-armed");
         del.textContent = "×";
-        del.setAttribute("aria-label", xbT("bookmarks.row-delete", { name: label }));
+        del.setAttribute("aria-label", aria);
       });
-      li.append(btn, del);
+      return del;
+    }
+
+    const ROW = "group flex items-center gap-1 pr-3 hover:bg-hover";
+    const OPENER = "flex min-w-0 flex-1 py-1.5 pl-4 text-left focus-visible:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent";
+
+    /** A folder's row. Open or closed shows in the triangle's shape. */
+    function folderRow(it, i) {
+      const li = el("li", ROW);
+      const name = folderName(it.f);
+      const above = arr(it.p);
+      const btn = el("button", OPENER + " items-center gap-2");
+      btn.type = "button";
+      btn.setAttribute("data-open", "");
+      btn.setAttribute("aria-expanded", String(it.o === true));
+      indent(btn, above.length, 16);
+      const twisty = el("span", "w-3 shrink-0 text-muted", it.o === true ? "▾" : "▸");
+      twisty.setAttribute("aria-hidden", "true");
+      btn.append(twisty, el("span", "truncate font-medium", name), el("span", "ml-auto shrink-0 text-muted text-[12px]", marks(num(it.n))));
+      if (above.length) btn.append(el("span", "sr-only", xbT("bookmarks.folder.in", { path: where(above) })));
+      btn.addEventListener("click", () => open(i, false));
+      const tool = (glyph, text, command) => {
+        const b = el("button", "row-btn hover:text-ink", glyph);
+        b.type = "button";
+        b.title = text;
+        b.setAttribute("aria-label", text);
+        b.addEventListener("click", () => send(`${command}:${gen}:${i}`));
+        return b;
+      };
+      li.append(
+        btn,
+        tool("+", xbT("bookmarks.folder.new-in", { name }), "bm-folder-new"),
+        tool("✎", xbT("bookmarks.folder.rename", { name }), "bm-folder-rename"),
+        deleteButton(i, xbT("bookmarks.folder.delete", { name }), name, xbT("bookmarks.folder.delete", { name }), it.e === true),
+      );
+      return li;
+    }
+
+    function row(it, i, searching) {
+      if (it && typeof it.f === "string") return folderRow(it, i);
+      const li = el("li", ROW);
+      const url = str(it && it.u);
+      const name = str(it && it.t);
+      const btn = el("button", OPENER + " flex-col gap-1");
+      btn.type = "button";
+      btn.setAttribute("data-open", "");
+      btn.title = url;
+      btn.append(el("span", "truncate", name || url));
+      if (name) btn.append(el("span", "truncate text-muted text-[12px]", url));
+      // In the tree the indent shows the folder; a search result says it.
+      const above = arr(it && it.p);
+      if (above.length) {
+        const path = xbT("bookmarks.folder.in", { path: where(above) });
+        btn.append(el("span", searching ? "truncate text-muted text-[12px]" : "sr-only", path));
+        if (!searching) indent(btn, above.length, 16);
+      }
+      btn.addEventListener("click", (e) => open(i, e.ctrlKey));
+      // Middle click: a new tab.
+      btn.addEventListener("auxclick", (e) => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        open(i, true);
+      });
+      const label = name || url;
+      li.append(btn, deleteButton(i, xbT("bookmarks.row-delete", { name: label }), label, xbT("bookmarks.row-delete.tip"), true));
       return li;
     }
 
@@ -184,6 +277,50 @@
       if (node.textContent !== text) node.textContent = text;
     }
 
+    /** Why a folder was not made or renamed (FolderError in folders.rs). */
+    const ERRORS = {
+      empty: () => xbT("bookmarks.folder.error.empty"),
+      taken: () => xbT("bookmarks.folder.error.taken"),
+      deep: () => xbT("bookmarks.folder.error.deep"),
+      full: () => xbT("bookmarks.folder.error.full"),
+    };
+
+    /** Draws the question above the list (none: hides it). */
+    function question(a) {
+      ask.hidden = !a;
+      asking = a ? str(a.kind) : "";
+      if (!a) return;
+      const del = asking === "delete";
+      const name = folderName(a.name);
+      say(
+        askText,
+        del
+          ? xbT("bookmarks.folder.delete-ask", { name, count: marks(num(a.n)) })
+          : asking === "rename"
+            ? xbT("bookmarks.folder.rename-name", { name })
+            : a.top === true
+              ? xbT("bookmarks.folder.new-name")
+              : xbT("bookmarks.folder.new-in-name", { name }),
+      );
+      askName.hidden = del;
+      if (a.fresh === true) askName.value = asking === "rename" ? str(a.name) : "";
+      askOk.textContent = del ? xbT("common.delete") : asking === "rename" ? xbT("bookmarks.folder.rename-ok") : xbT("bookmarks.folder.create");
+      askOk.classList.toggle("btn-danger", del);
+      askOk.classList.toggle("btn-primary", !del);
+      const error = str(a.error);
+      say(askError, Object.hasOwn(ERRORS, error) ? ERRORS[error]() : "");
+      // Delete starts on Cancel: a held or second Enter deletes nothing.
+      if (a.fresh === true) {
+        if (del) askCancel.focus();
+        else {
+          askName.focus();
+          askName.select();
+        }
+      } else if (error) {
+        askName.focus();
+      }
+    }
+
     /** The list; `keep`: an update of the open list (keep search, focus). */
     function list(data, keep) {
       hide();
@@ -194,19 +331,42 @@
       const total = num(data && data.total);
       const filter = str(data && data.filter);
       if (!keep) search.value = filter;
-      rows.replaceChildren(...items.map(row));
+      const searching = filter.trim() !== "";
+      rows.replaceChildren(...items.map((it, i) => row(it, i, searching)));
       rows.hidden = items.length === 0;
       empty.hidden = items.length > 0;
       // The two lines are a live region: set only when they change, so a
       // redraw is not read out again.
       say(empty, filter ? xbT("bookmarks.empty-filtered") : xbT("bookmarks.empty"));
       more.hidden = total <= items.length;
-      say(more, xbT("bookmarks.more", { shown: items.length, total }));
+      const shown = items.length;
+      say(more, data && data.tree === true ? xbT("bookmarks.more-rows", { shown, total }) : xbT("bookmarks.more", { shown, total }));
       say(note, noteText(data && data.note));
+      const closed = asking !== "" && !(data && data.ask);
+      question(data && data.ask);
+      if (data && data.ask && data.ask.fresh === true) return;
+      const at = data && Number.isSafeInteger(data.focus) ? openers()[data.focus] : null;
       const a = document.activeElement;
-      if (!keep || !a || a === document.body) search.focus();
+      if (at) at.focus();
+      else if (!keep || closed || !a || a === document.body) search.focus();
     }
 
+    const answer = () => send(asking === "delete" ? `bm-folder-delete:${gen}` : `bm-folder-name:${gen}:${askName.value}`);
+    askOk.addEventListener("click", answer);
+    askCancel.addEventListener("click", () => send("bm-folder-cancel"));
+    ask.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Escape") {
+        // Only the question closes, not the list.
+        e.preventDefault();
+        e.stopPropagation();
+        send("bm-folder-cancel");
+      } else if (e.key === "Enter" && e.target === askName) {
+        e.preventDefault();
+        answer();
+      }
+    });
+    $("bm-folder-new").addEventListener("click", () => send("bm-folder-new"));
     $("bm-import").addEventListener("click", () => send("bm-import"));
     $("bm-export").addEventListener("click", () => send("bm-export"));
     search.addEventListener("input", () => send("bm-filter:" + search.value));
@@ -214,7 +374,9 @@
       if (e.isComposing) return;
       if (e.key === "Enter") {
         e.preventDefault();
-        if (openers().length) open(0, e.ctrlKey);
+        // The first bookmark: a folder's row has aria-expanded.
+        const at = openers().findIndex((b) => !b.hasAttribute("aria-expanded"));
+        if (at >= 0) open(at, e.ctrlKey);
       } else if (e.key === "ArrowDown") {
         const first = openers()[0];
         if (first) {
@@ -228,7 +390,12 @@
       if (e.isComposing || !(t instanceof HTMLButtonElement) || !t.hasAttribute("data-open")) return;
       const all = openers();
       const at = all.indexOf(t);
-      if (e.key === "ArrowDown" && at + 1 < all.length) {
+      // → opens a closed folder, ← closes an open one.
+      const expanded = t.getAttribute("aria-expanded");
+      if ((e.key === "ArrowRight" && expanded === "false") || (e.key === "ArrowLeft" && expanded === "true")) {
+        e.preventDefault();
+        open(at, false);
+      } else if (e.key === "ArrowDown" && at + 1 < all.length) {
         e.preventDefault();
         all[at + 1].focus();
       } else if (e.key === "ArrowUp") {
