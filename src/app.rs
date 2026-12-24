@@ -80,7 +80,10 @@ pub enum UserEvent {
     /// What became of a press of the picture-in-picture shortcut (`pip`).
     Pip(WinId, crate::pip::Outcome),
     /// Where a screenshot is, or `None` if there is none (`screenshot`).
-    Screenshot(WinId, Option<crate::screenshot::Kept>),
+    Screenshot(WinId, Option<crate::screenshot::Saved>),
+    /// A full-page screenshot's picture has come, or its time is up
+    /// (`full_page`).
+    FullPage(WinId, crate::full_page::Event),
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
     FolderLooked { look: u64, dir: String, there: bool },
@@ -153,7 +156,8 @@ fn route(event: &UserEvent) -> Route {
         UserEvent::Ui(win, _)
         | UserEvent::NoticeTimeout(win, _)
         | UserEvent::Pip(win, _)
-        | UserEvent::Screenshot(win, _) => Route::Win(*win),
+        | UserEvent::Screenshot(win, _)
+        | UserEvent::FullPage(win, _) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
@@ -326,6 +330,8 @@ pub struct App {
     pub views_unfocused: bool,
     /// Certificate errors, crashed tabs, external launches (see `policy`).
     pub policy: crate::policy::State,
+    /// Full-page screenshots under way (`full_page`).
+    pub full_pages: Vec<crate::full_page::Pending>,
     /// extensions.json and the content profile's extensions (see `extensions`).
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
@@ -461,6 +467,7 @@ impl App {
             containers: Default::default(),
             views_unfocused: false,
             policy: Default::default(),
+            full_pages: Vec::new(),
             extensions: Default::default(),
             webstore: Default::default(),
             ext_ui: Default::default(),
@@ -1609,6 +1616,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
+            UserEvent::FullPage(_, event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.

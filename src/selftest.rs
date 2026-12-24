@@ -22435,7 +22435,7 @@ fn screenshot_left_as_part(app: &mut App) {
         .and_then(|()| taken.try_for_each(|name| std::fs::write(folder.join(name), b"taken")))
         .and_then(|()| crate::screenshot::save(&folder, "kept", b"a picture"));
     match saved {
-        Ok(kept) => crate::screenshot::on_saved(app, Some(kept)),
+        Ok(kept) => crate::screenshot::on_saved(app, Some(crate::screenshot::Saved { kept, cut: false })),
         Err(e) => log(&format!("INFO step 855: the picture was not written: {e}")),
     }
 }

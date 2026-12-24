@@ -232,6 +232,7 @@
   "menu.print": "Print",
   "menu.pip": "Picture in picture",
   "menu.screenshot": "Screenshot",
+  "menu.screenshot-full": "Full-page screenshot",
   "menu.history": "History",
   "menu.bookmarks": "Bookmarks",
   "menu.downloads": "Downloads",
@@ -263,6 +264,9 @@
   "screenshot.failed": "The screenshot could not be saved",
   "screenshot.kept": "Screenshot not renamed, kept as {name} in {folder}",
   "screenshot.not-a-page": "Only a web page can be captured",
+  "screenshot.saved-part": "Only part saved, the page is too large: {name} in {folder}",
+  "screenshot.kept-part": "Only part saved, the page is too large. Not renamed, kept as {name} in {folder}",
+  "screenshot.busy": "A full-page screenshot is still being taken",
 
   "settings.title": "Settings",
   "settings.engine": "Search engine",
