@@ -1712,7 +1712,7 @@ impl App {
             UiCommand::CloseTab(id) => self.close_tab(id, true),
             UiCommand::Activate(id) => self.activate(id),
             UiCommand::Navigate(text) => self.navigate(&text),
-            UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true),
+            UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true, self.active_container()),
             UiCommand::Back => self.go_back(),
             UiCommand::Forward => self.go_forward(),
             UiCommand::Reload => self.reload_active(),
@@ -2142,10 +2142,10 @@ impl App {
         }
     }
 
-    /// `navigate` into a new tab at the end of the strip, outside containers:
-    /// `text` is read, and refused, the same. With `front` the tab is shown;
-    /// else it loads behind the active one.
-    pub fn navigate_new_tab(&mut self, text: &str, front: bool) {
+    /// `navigate` into a new tab at the end of the strip, in `container`
+    /// (`open_tab_contained`): `text` is read, and refused, the same. With
+    /// `front` the tab is shown; else it loads behind the active one.
+    pub fn navigate_new_tab(&mut self, text: &str, front: bool, container: Option<ContainerId>) {
         crate::overlay::close(self);
         match resolve_typed(text) {
             Resolved::Empty => {}
@@ -2154,7 +2154,7 @@ impl App {
             }
             // Taser's settings are a tab of their own, and are shown.
             Resolved::Settings(section) => crate::settings::open(self, section),
-            Resolved::Url(u) => match self.open_tab(&u, Placement::End, front) {
+            Resolved::Url(u) => match self.open_tab_contained(&u, Placement::End, front, container) {
                 Ok(_) if front => self.focus_after_switch(),
                 Ok(_) => {}
                 Err(e) => log!("no new tab: {e}"),
@@ -2185,7 +2185,9 @@ impl App {
         }
     }
 
-    /// `reload_active`, asking the network again for what the cache holds.
+    /// `reload_active`, asking the network again for what the cache holds. A
+    /// page that came from a form is sent again, without a question, by this
+    /// as by `reload_active`: WebView2 asks one for neither.
     fn reload_active_past_cache(&mut self) {
         let Some(id) = self.win().tabs.active() else { return };
         crate::reader::close(self, id);

@@ -147,6 +147,13 @@ const ui = {
     editing = false;
     syncAddress(true);
   });
+  /** The whole text is selected (or there is none): what a paste replaces. */
+  const allSelected = () => addr.selectionStart === 0 && addr.selectionEnd === addr.value.length;
+  // A paste over the whole address that brings no text (a picture or nothing
+  // on the clipboard) does not happen: it would only empty the bar.
+  addr.addEventListener("paste", (e) => {
+    if (allSelected() && !e.clipboardData.getData("text/plain").trim()) e.preventDefault();
+  });
   addr.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     if (e.key === "Enter") {
@@ -316,9 +323,10 @@ const ui = {
       addr.focus();
       addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
     },
-    /** "Paste and go" (`native/edit_menu.rs`), the text pasted into the box. */
+    /** "Paste and go" (`native/edit_menu.rs`), after its paste. With the text
+     *  still all selected nothing was pasted: nothing to open. */
     go() {
-      if (document.activeElement === addr) go();
+      if (document.activeElement === addr && !allSelected()) go();
     },
     blocked() {
       addrBox.setAttribute("data-blocked", "");

@@ -1041,14 +1041,25 @@ enum OpenIn {
     Front,
 }
 
-/// Closes the list and opens `url` there.
-fn open_at(app: &mut App, url: &str, place: OpenIn) {
+/// Closes the list and opens `url` there. `of` is the tab a "switch to tab"
+/// row stands for.
+fn open_at(app: &mut App, url: &str, place: OpenIn, of: Option<TabId>) {
+    // A new tab is in the container of the tab whose row was picked; else
+    // Alt+Enter stays in the active tab's, and a row clicked into the
+    // background is outside containers.
+    let container = match of {
+        Some(id) => app.container_of(id),
+        None => match place {
+            OpenIn::Front => app.active_container(),
+            OpenIn::Here | OpenIn::Behind => None,
+        },
+    };
     close(app);
     match place {
         OpenIn::Here => app.navigate(url),
-        OpenIn::Front => app.navigate_new_tab(url, true),
+        OpenIn::Front => app.navigate_new_tab(url, true, container),
         OpenIn::Behind => {
-            app.navigate_new_tab(url, false);
+            app.navigate_new_tab(url, false, container);
             // The click was in the list, which is hidden now: the page shown
             // gets the keyboard (a blank one: the address bar).
             app.focus_after_switch();
@@ -1069,7 +1080,7 @@ fn pick_suggestion(app: &mut App, i: usize, url: String, place: OpenIn) {
             close(app);
             app.activate(id);
         }
-        _ => open_at(app, &url, place),
+        _ => open_at(app, &url, place, tab),
     }
 }
 
@@ -1100,7 +1111,7 @@ fn on_enter(app: &mut App, shown: String, place: OpenIn) {
     // With the list closed, the UI forwarded Enter just before learning of
     // it: it kept the key from navigating, so do it here.
     if o.mode == Mode::Suggest || !target.is_empty() {
-        open_at(app, &target, place);
+        open_at(app, &target, place, None);
     }
 }
 
@@ -1165,7 +1176,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                     pick_suggestion(app, i, url, place);
                 } else {
                     o.query.clear();
-                    open_at(app, &url, place);
+                    open_at(app, &url, place, None);
                 }
             }
         }

@@ -4,6 +4,7 @@
 use crate::app::UserEvent;
 use crate::commands::{ReaderCmd, UiCommand};
 use crate::native::Proxy;
+use crate::overlay::OverlayCmd;
 use crate::settings::SettingsCmd;
 use crate::tabs::TabId;
 use crate::win::WinId;
@@ -169,8 +170,8 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
         UiCommand::Store(c) => overlay == c.is_answer(),
         UiCommand::Ext(x) => overlay || x.strip_may_send(),
         // The tab column's grip and button are in the strip, and so is the
-        // address bar's Alt+Enter.
-        UiCommand::Side(_) | UiCommand::NavigateTab(_) => !overlay,
+        // address bar's Alt+Enter, with the list closed or open.
+        UiCommand::Side(_) | UiCommand::NavigateTab(_) | UiCommand::Overlay(OverlayCmd::EnterTab(_)) => !overlay,
         _ => true,
     })
 }
@@ -563,6 +564,11 @@ mod tests {
         assert_eq!(ipc_command(ui, "ext-yes:1", true), None, "no argument");
         assert!(matches!(ipc_command(ui, "navigate-tab:a", false), Some(UiCommand::NavigateTab(_))));
         assert_eq!(ipc_command(ui, "navigate-tab:a", true), None, "the strip's alone");
+        assert!(matches!(
+            ipc_command(ui, "suggest-enter-tab:a", false),
+            Some(UiCommand::Overlay(OverlayCmd::EnterTab(_)))
+        ));
+        assert_eq!(ipc_command(ui, "suggest-enter-tab:a", true), None, "the strip's alone");
         for body in ["side-width:300", "side-collapse"] {
             assert!(matches!(ipc_command(ui, body, false), Some(UiCommand::Side(_))), "{body}");
             assert_eq!(ipc_command(ui, body, true), None, "the strip's alone: {body}");

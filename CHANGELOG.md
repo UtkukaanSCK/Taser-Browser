@@ -13,7 +13,8 @@ version's section into its GitHub release.
   it too.
 - Open a history entry or an address suggestion in a new tab: Ctrl+click or a
   middle click opens it behind the tab you are on, and Alt+Enter in the address
-  bar opens what you typed in a new tab.
+  bar opens what you typed in a new tab. From a container tab, Alt+Enter stays
+  in its container.
 - More of the keys other browsers have: Alt+D and F6 go to the address bar,
   Ctrl+K and Ctrl+E go there to search (text after "?" is searched for),
   Ctrl+F5 and Ctrl+Shift+R reload without the cache, and Ctrl+Shift+Delete

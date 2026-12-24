@@ -178,7 +178,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+L / Alt+D / F6 | focus the address bar |
 | Ctrl+K / Ctrl+E | search: the address bar with "? ", and what you type after it is searched for, even if it looks like an address |
 | Alt+Enter (in the address bar) | open the address or search in a new tab |
-| Ctrl+click or middle click (on a suggestion or a history row) | open it in a new tab behind this one |
+| Ctrl+click or middle click (on a suggestion or a visited page in the history list) | open it in a new tab behind this one |
 | Alt+← / Alt+→ (and the Back/Forward keys) | back / forward |
 | F5 / Ctrl+R | reload |
 | Ctrl+F5 / Ctrl+Shift+R | reload without the cache |

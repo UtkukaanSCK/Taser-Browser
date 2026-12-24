@@ -76,14 +76,15 @@ impl Edit {
     }
 
     /// The engine's editing commands, run in order on the focused box. "Paste
-    /// and go" empties the box first: with no text to paste it then goes
-    /// nowhere, not to the address the box already showed.
+    /// and go" selects the box first, so that the paste replaces it. A paste
+    /// with no text would empty it: the address bar refuses that one, and
+    /// then opens nothing (`ui/js/core.js`).
     fn commands(self) -> &'static [&'static str] {
         match self {
             Edit::Cut => &["cut"],
             Edit::Copy => &["copy"],
             Edit::Paste => &["paste"],
-            Edit::PasteAndGo => &["selectAll", "delete", "paste"],
+            Edit::PasteAndGo => &["selectAll", "paste"],
             Edit::SelectAll => &["selectAll"],
         }
     }
@@ -110,7 +111,7 @@ pub fn attach_edit_menu(view: &WebView, boxes: Boxes) -> windows::core::Result<(
                 let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
                 // Nothing shows unless what follows says so.
                 args.SetHandled(true)?;
-                offer(&sender, &args, &environment, boxes)
+                offer(&sender, &args, &environment, boxes).inspect_err(|e| log!("no edit menu: {e}"))
             })),
             &mut token,
         )?;
@@ -140,7 +141,25 @@ fn offer(
         }
         return Ok(());
     }
-    // SAFETY: as above.
+    let shown = fill(sender, args, environment, boxes);
+    if shown.is_err() {
+        // A text box gets a menu all the same: Taser's as far as it got, or
+        // the engine's own. (Outside one it stays shut: the engine's menu
+        // there has Back and Reload, for Taser's own pages.)
+        // SAFETY: as above.
+        unsafe { args.SetHandled(false)? };
+    }
+    shown
+}
+
+/// Replaces the entries of a text box's menu with Taser's and lets it show.
+fn fill(
+    sender: &ICoreWebView2,
+    args: &ICoreWebView2ContextMenuRequestedEventArgs,
+    environment: &ICoreWebView2Environment9,
+    boxes: Boxes,
+) -> windows::core::Result<()> {
+    // SAFETY: UI thread (a handler calls this), owned interfaces (module docs).
     let items = unsafe { args.MenuItems()? };
     let engine = take_entries(&items)?;
     for (at, &edit) in (0u32..).zip(Edit::menu(boxes)) {
@@ -243,6 +262,9 @@ fn dispatch(tools: &DevTools, commands: &[&str], done: impl FnOnce(Option<String
 /// the text the test set.
 #[cfg(feature = "selftest")]
 fn dispatch(tools: &DevTools, commands: &[&str], done: impl FnOnce(Option<String>) + 'static) {
+    if probe::take_real_paste() {
+        return real_paste(tools, commands, done);
+    }
     let Some(before) = commands.strip_suffix(&["paste"]) else {
         return tools.call("Input.dispatchKeyEvent", &command_event(commands), done);
     };
@@ -250,6 +272,24 @@ fn dispatch(tools: &DevTools, commands: &[&str], done: impl FnOnce(Option<String
     tools.call("Input.dispatchKeyEvent", &command_event(before), move |reply| match reply {
         Some(_) => after.call("Input.insertText", &json!({ "text": probe::clipboard() }).to_string(), done),
         None => done(None),
+    });
+}
+
+/// The engine's own commands, "paste" included, for the one step that runs
+/// them. The page first takes its next paste for itself, so nothing of the
+/// real clipboard is read or put anywhere, and nothing is ever written to it.
+/// Without that listener nothing is sent.
+#[cfg(feature = "selftest")]
+fn real_paste(tools: &DevTools, commands: &[&str], done: impl FnOnce(Option<String>) + 'static) {
+    let event = command_event(commands);
+    let after = tools.clone();
+    let guard = json!({ "expression": probe::TAKE_NEXT_PASTE_JS, "returnByValue": true }).to_string();
+    tools.call("Runtime.evaluate", &guard, move |reply| {
+        if reply.is_some_and(|r| r.contains(r#""value":"armed""#)) {
+            after.call("Input.dispatchKeyEvent", &event, done);
+        } else {
+            done(None);
+        }
     });
 }
 
@@ -276,6 +316,7 @@ pub mod probe {
     thread_local! {
         static CLIPBOARD: RefCell<String> = const { RefCell::new(String::new()) };
         static CHOOSE: Cell<Option<Edit>> = const { Cell::new(None) };
+        static REAL_PASTE: Cell<bool> = const { Cell::new(false) };
         static OFFERED: RefCell<Option<Offered>> = const { RefCell::new(None) };
     }
 
@@ -285,6 +326,21 @@ pub mod probe {
 
     pub(super) fn clipboard() -> String {
         CLIPBOARD.with(|c| c.borrow().clone())
+    }
+
+    /// Takes the page's next paste before anything else sees it, keeping in
+    /// `window.xbPastes` what the box held then.
+    pub(super) const TAKE_NEXT_PASTE_JS: &str = "(() => { window.xbPastes = []; \
+        window.addEventListener('paste', (e) => { e.preventDefault(); e.stopImmediatePropagation(); \
+        window.xbPastes.push(e.target.value); }, { capture: true, once: true }); return 'armed'; })()";
+
+    /// Has the next "paste" be the engine's own (`real_paste`).
+    pub fn real_paste_next() {
+        REAL_PASTE.with(|r| r.set(true));
+    }
+
+    pub(super) fn take_real_paste() -> bool {
+        REAL_PASTE.with(|r| r.replace(false))
     }
 
     /// Chooses `edit` in the next menu asked for.
@@ -363,8 +419,8 @@ mod tests {
     }
 
     #[test]
-    fn paste_and_go_empties_the_box_before_it_pastes() {
-        assert_eq!(Edit::PasteAndGo.commands(), ["selectAll", "delete", "paste"]);
+    fn paste_and_go_pastes_over_the_whole_box() {
+        assert_eq!(Edit::PasteAndGo.commands(), ["selectAll", "paste"]);
         assert_eq!(command_event(Edit::Copy.commands()), r#"{"commands":["copy"],"type":"rawKeyDown"}"#);
     }
 }
