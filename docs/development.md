@@ -998,6 +998,7 @@ language is a table, a `Language` variant and its cases in
 | `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
 | `src/testhosts.rs`, `src/testhosts/tls.rs` | the self-test's test hosts: the browser arguments that map them, the http server, the TLS server on SChannel (`--features selftest` only) |
+| `site/` | the website, English and Turkish: `template.html` filled from `en.json` and `tr.json` by `site/build.py` into `site/dist/` (not committed); no packages, not part of the app |
 | `ui/` | UI strip (HTML, vanilla JS, Tailwind source + build) |
 | `ui/js/i18n.js` | `xbT`: the pages' text by key from `strings.js`, with `{name}` places and counts; it has no classes, so no `@source` line |
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list and its recently closed tabs, launch question |
