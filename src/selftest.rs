@@ -22078,6 +22078,8 @@ fn vertical_list_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- The address bar's menu and keys (suite `address-basics`) ----
+
 /// The address "Paste and go" opens in the suite `address-basics`.
 const EDIT_PASTED: &str = "https://example.com/pasted-from-the-menu";
 
@@ -22265,7 +22267,7 @@ fn serve_cache_page() -> Option<u16> {
     Some(port)
 }
 
-// The suite `address-basics`. Its menu steps (`native/edit_menu.rs`) never put
+// The menu steps (`native/edit_menu.rs`) never put
 // a menu on screen and never read the clipboard: `native::probe` records what
 // a menu offered, chooses an entry and stands in for the clipboard's text.
 // Each step that opens a menu comes after a gate that saw the focus it needs.
