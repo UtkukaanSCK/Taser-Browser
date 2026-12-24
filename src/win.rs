@@ -25,13 +25,20 @@ pub const MAX_WINDOWS: usize = 20;
 
 /// Names a window of the running Taser. Counted by Taser, never reused, and
 /// not tao's `WindowId` (on Windows that is the window handle, which Windows
-/// may give to a later window).
+/// may give to a later window). The tab menu names another window to its page
+/// by its number; `Windows::numbered` turns one back only while that window
+/// is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct WinId(u32);
 
 impl WinId {
     /// The window the program starts with.
     pub const FIRST: WinId = WinId(1);
+
+    /// What a page is told to name the window by.
+    pub fn number(self) -> u32 {
+        self.0
+    }
 
     /// Another id than `FIRST`, for tests of code that only compares them.
     #[cfg(test)]
@@ -259,6 +266,11 @@ impl<W> Windows<W> {
     }
 
     /// Every window, in the order they were made.
+    /// The open window with this number, if there is one.
+    pub fn numbered(&self, number: u32) -> Option<WinId> {
+        self.list.iter().map(|(id, _)| *id).find(|id| id.0 == number)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (WinId, &W)> {
         self.list.iter().map(|(id, w)| (*id, w))
     }
@@ -364,6 +376,16 @@ mod tests {
         assert_eq!(w.focused_where(|_| false), None);
         w.focus(WinId::FIRST);
         assert_eq!(w.focused_where(|_| true), Some(WinId::FIRST));
+    }
+
+    #[test]
+    fn a_number_names_a_window_only_while_it_is_open() {
+        let mut w = two();
+        let b = w.find(|w| *w == "b").expect("b is there");
+        assert_eq!(w.numbered(b.number()), Some(b));
+        assert_eq!(w.numbered(9), None);
+        assert!(w.remove(b).is_some());
+        assert_eq!(w.numbered(b.number()), None);
     }
 
     #[test]

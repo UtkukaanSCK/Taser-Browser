@@ -108,7 +108,7 @@ impl UiCommand {
             ("focus-content", None) => Self::FocusContent,
             (
                 "move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-close-others" | "tab-close-right"
-                | "tab-duplicate" | "tab-reload" | "tab-window",
+                | "tab-duplicate" | "tab-reload" | "tab-window" | "tab-to-window",
                 Some(a),
             ) => Self::Strip(StripCmd::parse(name, a)?),
             ("side-width", Some(a)) => Self::Side(SideCmd::Width(a.parse().ok()?)),
@@ -325,6 +325,8 @@ mod tests {
         assert_eq!(UiCommand::parse("new"), Some(UiCommand::NewTab));
         assert_eq!(UiCommand::parse("close:7"), Some(UiCommand::CloseTab(7)));
         assert_eq!(UiCommand::parse("tab-window:7"), Some(UiCommand::Strip(crate::strip::StripCmd::MoveToWindow(7))));
+        let to_window = crate::strip::StripCmd::MoveToOpenWindow { id: 7, to: 2 };
+        assert_eq!(UiCommand::parse("tab-to-window:7:2"), Some(UiCommand::Strip(to_window)));
         assert_eq!(UiCommand::parse("tab-duplicate:7"), Some(UiCommand::Strip(crate::strip::StripCmd::Duplicate(7))));
         assert_eq!(UiCommand::parse("tab-reload:7"), Some(UiCommand::Strip(crate::strip::StripCmd::Reload(7))));
         for (name, side) in [("tab-close-others", Beside::Others), ("tab-close-right", Beside::After)] {

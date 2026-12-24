@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1402;
+const EXPECTED_CHECKS: u32 = 1408;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 880;
+const FINAL_STEP: u32 = 888;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -108,7 +108,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
     Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
     Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
-    Suite { name: "tab-actions", first: 862, last: 880, needs_overlay: true, checks: 12 },
+    Suite { name: "tab-actions", first: 862, last: 888, needs_overlay: true, checks: 18 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1224,7 +1224,15 @@ const DELAYS: &[u64] = &[
     600, // 877 check they are gone; B's menu (gate: two tabs, no overlay)
     600, // 878 check nothing to close is offered; Escape (gate: the menu)
     400, // 879 unpin A: two plain tabs for the finale (gate: no overlay)
-    900, // 880 close one tab; last tab close quits (gate: restored, two tabs)
+    400, // 880 a second window (gate: no overlay)
+    900, // 881 mark B's page; B's menu (gate: two windows, the new one ready)
+    600, // 882 check the row for the other window; a forged number (gate: the menu)
+    500, // 883 check nothing moved; B's menu again (gate: no overlay)
+    600, // 884 move B to the other window (gate: the menu)
+    900, // 885 check it arrived unreloaded; leave it alone there, its menu (gate: two tabs there)
+    600, // 886 check the only tab may move; move it back (gate: the menu there)
+    900, // 887 check the emptied window closed (gate: one window)
+    900, // 888 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11980,7 +11988,7 @@ fn run(app: &mut App, n: u32) {
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
         855..=861 => robust_files_step(app, n),
-        862..=879 => tab_actions_step(app, n),
+        862..=887 => tab_actions_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22595,8 +22603,8 @@ fn relaunch_during_a_slow_quit() {
     );
 }
 
-// ---- The tab menu's Reload, Duplicate and closing of many (suite
-// `tab-actions`) ----
+// ---- The tab menu's Reload, Duplicate, closing of many and "Move to window"
+// (suite `tab-actions`) ----
 
 const ACTION_A: &str = "https://example.org/?act=a";
 const ACTION_B: &str = "https://example.org/?act=b";
@@ -22612,6 +22620,13 @@ texts=${ids.map((i) => q(i).textContent).join('|')};fits=${m.scrollHeight <= m.c
 
 /// Set on a page, to see whether a reload made a new one.
 const ACTION_MARK_JS: &str = "String(window.xbAct)";
+
+/// The tab menu's rows for the other windows, whether it offers a new window,
+/// and whether all of it fits its box.
+const TAB_ACTIONS_WINDOWS_JS: &str = "(() => { const q = (id) => document.getElementById(id), m = q('tab-menu'), \
+    rows = [...q('t-window-add').querySelectorAll('button')]; \
+    return `new=${!q('t-window').hidden};rows=${rows.map((b) => b.textContent).join('|')};\
+fits=${m.scrollHeight <= m.clientHeight}`; })()";
 
 fn tab_actions_gate(n: u32) -> Option<Gate> {
     fn menu_up() -> Gate {
@@ -22644,9 +22659,28 @@ fn tab_actions_gate(n: u32) -> Option<Gate> {
         872 | 877 => Gate::app(|app| app.win().tabs.len() == 2 && overlay_closed(app) && answered()),
         873 => Gate::app(|app| app.win().tabs.len() == 5 && overlay_closed(app) && answered()),
         874 => Gate::app(|app| collapsed(app) && answered()),
-        879 => Gate::app(|app| overlay_closed(app) && answered()),
+        879 | 880 | 883 => Gate::app(|app| overlay_closed(app) && answered()),
+        881 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        882 | 884 => menu_up(),
+        885 => Gate::app(|app| {
+            let other = newest_window(app);
+            app.wins.len() == 2
+                && tab_count(app, other) == 2
+                && active_tab_of(app, other) == Some(recalled_tab("act-b"))
+                && answered()
+        }),
+        886 => Gate::app(|app| {
+            let other = newest_window(app);
+            app.wins.len() == 2 && tab_count(app, other) == 1 && overlay_of(app, other, Mode::TabMenu) && answered()
+        }),
+        887 => Gate::app(|app| app.wins.len() == 1 && overlay_closed(app) && answered()),
         _ => return None,
     })
+}
+
+/// The one row the tab menu has for the other window, which shows a new tab.
+fn other_window_row() -> String {
+    crate::i18n::tf("menu.tab-move-to", &[("name", crate::i18n::t("strip.new-tab"))])
 }
 
 fn tab_actions_step(app: &mut App, n: u32) {
@@ -22777,6 +22811,69 @@ fn tab_actions_step(app: &mut App, n: u32) {
             overlay_js(app, &key_js("Escape"));
         }
         879 => send_ui(app, &format!("pin:{}", recalled_tab("act-a"))),
+        880 => app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow)),
+        881 => {
+            page_js(app, "window.xbAct = 2");
+            tab_context_menu(app, recalled_tab("act-b"));
+        }
+        882 => {
+            let want = other_window_row();
+            overlay_eval(app, "the-tab-menu-lists-the-other-window", TAB_ACTIONS_WINDOWS_JS, move |r| {
+                check(
+                    "the-tab-menu-lists-the-other-window",
+                    field(&r, "new") == "true" && field(&r, "rows") == want && field(&r, "fits") == "true",
+                    &r,
+                );
+            });
+            send_ui(app, &format!("tab-to-window:{}:4000000", recalled_tab("act-b")));
+        }
+        883 => {
+            check(
+                "a-window-number-of-no-window-moves-nothing",
+                app.wins.len() == 2 && tab_count(app, WinId::FIRST) == 2,
+                format!("{} windows, {} tabs", app.wins.len(), tab_count(app, WinId::FIRST)),
+            );
+            tab_context_menu(app, recalled_tab("act-b"));
+        }
+        884 => {
+            app.brought_forward = None;
+            overlay_click(app, "#t-window-add button");
+        }
+        885 => {
+            let other = newest_window(app);
+            check(
+                "move-to-window-takes-the-tab-there-and-shows-it",
+                tab_count(app, WinId::FIRST) == 1 && app.brought_forward == Some(other),
+                format!("{} tabs left, brought {:?}", tab_count(app, WinId::FIRST), app.brought_forward),
+            );
+            app.wins.select(other);
+            page_eval(app, "a-tab-moved-to-a-window-is-not-loaded-again", ACTION_MARK_JS, |r| {
+                check("a-tab-moved-to-a-window-is-not-loaded-again", r == "2", &r);
+            });
+            // The new tab page there goes, so that B is that window's only tab.
+            let blank = app.win().tabs.ids().find(|&id| id != recalled_tab("act-b"));
+            if let Some(blank) = blank {
+                send_ui(app, &format!("close:{blank}"));
+            }
+            tab_context_menu(app, recalled_tab("act-b"));
+        }
+        886 => {
+            app.wins.select(newest_window(app));
+            // No window of its own to offer it, but the other one still.
+            overlay_eval(app, "a-windows-only-tab-may-move-to-another-window", TAB_ACTIONS_WINDOWS_JS, |r| {
+                let one_row = !field(&r, "rows").is_empty() && !field(&r, "rows").contains('|');
+                check("a-windows-only-tab-may-move-to-another-window", field(&r, "new") == "false" && one_row, &r);
+            });
+            overlay_click(app, "#t-window-add button");
+        }
+        887 => check(
+            "moving-a-windows-last-tab-closes-it",
+            app.wins.len() == 1
+                && !app.quit
+                && strip_urls(app) == [ACTION_A, ACTION_B]
+                && app.win().tabs.active() == Some(recalled_tab("act-b")),
+            format!("{} windows, {}", app.wins.len(), app.win().tabs.to_json()),
+        ),
         _ => {}
     }
 }

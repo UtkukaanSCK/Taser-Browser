@@ -20,6 +20,7 @@
   const tabClose = document.getElementById("t-close");
   const tabMute = document.getElementById("t-mute");
   const tabWindow = document.getElementById("t-window");
+  const tabWindowAdd = document.getElementById("t-window-add");
   const tabReload = document.getElementById("t-reload");
   const tabDuplicate = document.getElementById("t-duplicate");
   const tabCloseOthers = document.getElementById("t-close-others");
@@ -104,27 +105,38 @@
   });
 
   // The tab menu: `view` is { id, pinned, muted, mutable, reloadable,
-  // duplicable, movable, others, right, groups } from Rust (strip.rs). Its items name the tab Rust drew it for; Rust checks
-  // the id again. `groups` is { new, leave, add: [{ id, name, color }] }.
+  // duplicable, movable, windows: [{ id, name }], others, right, groups } from
+  // Rust (strip.rs). Its items name the tab Rust drew it for; Rust checks the
+  // ids again. `groups` is { new, leave, add: [{ id, name, color }] }.
   let tabId = null;
 
-  /** "Add to group" for one of the window's groups. */
-  function addItem(g) {
+  /** A row for one of what there is now (a group, another window): a click
+      sends `command:<tab>:<id>`. */
+  function rowItem(label, command, id) {
     const b = document.createElement("button");
     b.type = "button";
     b.setAttribute("role", "menuitem");
     b.className = "mi";
     const text = document.createElement("span");
     text.className = "min-w-0 truncate";
-    // Never empty: Rust names an unnamed group by its colour.
-    text.textContent = xbT("menu.tab-add-to", { name: g.name });
-    b.title = text.textContent;
+    // Names are the user's and the pages': text only. Never empty: Rust names
+    // an unnamed group by its colour and a window without a title "New tab".
+    text.textContent = label;
+    b.title = label;
     b.append(text);
     b.addEventListener("click", () => {
-      if (tabId !== null) send(`group-add:${tabId}:${g.id}`);
+      if (tabId !== null) send(`${command}:${tabId}:${id}`);
     });
     return b;
   }
+
+  const rows = (list, label, command) =>
+    (Array.isArray(list) ? list : [])
+      .filter((r) => r && isId(r.id))
+      .map((r) => rowItem(label(r.name), command, r.id));
+  // Each names its key in the call itself: i18n.rs checks the places there.
+  const addTo = (name) => xbT("menu.tab-add-to", { name });
+  const moveTo = (name) => xbT("menu.tab-move-to", { name });
 
   function tab(view) {
     if (!view || !Number.isSafeInteger(view.id) || view.id < 0) return;
@@ -141,13 +153,13 @@
     const groups = view.groups || {};
     tabGroupNew.hidden = groups.new !== true;
     tabGroupRemove.hidden = groups.leave !== true;
-    const add = Array.isArray(groups.add) ? groups.add : [];
-    tabGroupAdd.replaceChildren(...add.filter((g) => g && isId(g.id)).map(addItem));
+    tabGroupAdd.replaceChildren(...rows(groups.add, addTo, "group-add"));
+    tabWindowAdd.replaceChildren(...rows(view.windows, moveTo, "tab-to-window"));
     tabMenu.hidden = false;
     tabPin.focus();
   }
 
-  // In the order they are shown, the group rows among them.
+  // In the order they are shown, the group and window rows among them.
   const tabItems = () => [...tabMenu.querySelectorAll("button")].filter((b) => !b.hidden);
 
   tabPin.addEventListener("click", () => {

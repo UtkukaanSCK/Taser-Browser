@@ -65,6 +65,9 @@ pub enum StripCmd {
     Reload(TabId),
     /// `tab-window:<id>`: "Move to new window" in the tab's context menu.
     MoveToWindow(TabId),
+    /// `tab-to-window:<id>:<window>`: "Move to window: …" in the tab's context
+    /// menu. The window's number is the page's word: it is looked up.
+    MoveToOpenWindow { id: TabId, to: u32 },
 }
 
 impl StripCmd {
@@ -94,6 +97,10 @@ impl StripCmd {
             "tab-duplicate" => Some(Self::Duplicate(arg.parse().ok()?)),
             "tab-reload" => Some(Self::Reload(arg.parse().ok()?)),
             "tab-window" => Some(Self::MoveToWindow(arg.parse().ok()?)),
+            "tab-to-window" => {
+                let (id, to) = arg.split_once(':')?;
+                Some(Self::MoveToOpenWindow { id: id.parse().ok()?, to: to.parse().ok()? })
+            }
             _ => None,
         }
     }
@@ -422,6 +429,8 @@ struct MenuView {
     /// "Move to new window": not for a window's only tab, nor at
     /// `MAX_WINDOWS` windows.
     movable: bool,
+    /// The "Move to window: …" items.
+    windows: Vec<MenuWindow>,
     /// "Close other tabs" and "Close tabs to the right": each only with a tab
     /// that is not pinned there.
     others: bool,
@@ -436,8 +445,42 @@ impl MenuView {
     fn rows(&self) -> usize {
         let offered =
             [self.mutable, self.reloadable, self.duplicable, self.movable, !self.pinned, self.others, self.right];
-        1 + offered.into_iter().filter(|&on| on).count() + self.groups.rows()
+        1 + offered.into_iter().filter(|&on| on).count() + self.windows.len() + self.groups.rows()
     }
+}
+
+/// Another window a tab can move to.
+#[derive(Debug, serde::Serialize)]
+struct MenuWindow {
+    id: u32,
+    name: String,
+}
+
+/// The other windows of the current one's kind (a tab never moves between a
+/// private and a normal window), at most `MAX_WINDOWS - 1`.
+fn other_windows(app: &App) -> Vec<MenuWindow> {
+    let (here, private) = (app.win_id(), app.win().private);
+    app.wins
+        .iter()
+        .filter(|(id, w)| *id != here && w.private == private)
+        .map(|(id, w)| MenuWindow { id: id.number(), name: window_name(&w.tabs) })
+        .collect()
+}
+
+/// What a window is called in the menu: the tab it shows, named as the strip
+/// names it (title, else address, else "New tab"), no longer than a kept
+/// title.
+fn window_name(tabs: &Tabs) -> String {
+    let name = tabs.active().and_then(|id| tabs.get(id)).map(|t| {
+        if !t.title.trim().is_empty() {
+            crate::history::clean_title(&t.title)
+        } else if t.url != crate::url::BLANK {
+            crate::history::clean_title(&crate::tabs::shown_address(&t.url))
+        } else {
+            String::new()
+        }
+    });
+    name.filter(|n| !n.is_empty()).unwrap_or_else(|| crate::i18n::t("strip.new-tab").to_string())
 }
 
 /// A web page that is there to be loaded again: tab `id` has one, or is the
@@ -466,6 +509,7 @@ fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
         // (A private tab is not moved out: the new window would be a normal
         // one, and a page does not change profile, #29.)
         movable: tabs.len() > 1 && app.can_open_window() && !app.win().private,
+        windows: other_windows(app),
         others: !tabs.beside(id, Beside::Others).is_empty(),
         right: !tabs.beside(id, Beside::After).is_empty(),
         groups: MenuGroups::of(tabs, id),
@@ -575,6 +619,22 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             // command at the limit is refused here, and logged as Ctrl+N is.)
             if app.win().tabs.len() > 1 && !app.request_window(NewWindow { tab: Some(id), ..NewWindow::default() }) {
                 log!("no new window for the tab: {} are open", crate::win::MAX_WINDOWS);
+            }
+            app.focus_after_switch();
+        }
+        StripCmd::MoveToOpenWindow { id, to } => {
+            if !leave_for_item(app, id) {
+                return;
+            }
+            // Refused: no such window now, this one, or one of the other kind.
+            if let Some(to) = app.wins.numbered(to)
+                && app.send_tab(id, to)
+            {
+                app.wins.select(to);
+                if app.win().window.is_minimized() {
+                    app.win().window.set_minimized(false);
+                }
+                app.bring_to_front();
             }
             app.focus_after_switch();
         }
@@ -791,6 +851,10 @@ mod tests {
         assert_eq!(StripCmd::parse("tab-window", "12"), Some(StripCmd::MoveToWindow(12)));
         assert_eq!(StripCmd::parse("tab-duplicate", "12"), Some(StripCmd::Duplicate(12)));
         assert_eq!(StripCmd::parse("tab-reload", "12"), Some(StripCmd::Reload(12)));
+        assert_eq!(StripCmd::parse("tab-to-window", "12:3"), Some(StripCmd::MoveToOpenWindow { id: 12, to: 3 }));
+        for arg in ["", "12", "12:", ":3", "12:3:4", "-1:3", "12:-1", "a:3", "12:a", "12: 3", "12:4294967296"] {
+            assert_eq!(StripCmd::parse("tab-to-window", arg), None, "tab-to-window:{arg}");
+        }
         let beside = |side| Some(StripCmd::CloseBeside { id: 12, side });
         assert_eq!(StripCmd::parse("tab-close-others", "12"), beside(Beside::Others));
         assert_eq!(StripCmd::parse("tab-close-right", "12"), beside(Beside::After));

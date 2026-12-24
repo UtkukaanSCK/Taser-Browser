@@ -24,7 +24,8 @@ always types its character.
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
 which has no page to mute), "Reload", "Duplicate tab", the tab group items,
-"Move to new window" (not for a window's only tab, nor at 20 windows), "Close
+"Move to new window" (not for a window's only tab, nor at 20 windows), one
+"Move to window: …" per other window, "Close
 tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
 for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
@@ -299,6 +300,16 @@ page (not seen so far), the tab is opened again at its address in the new
 window instead (the old one closes only once that worked), with its pin, zoom
 and mute; that starts the page over and loses what it held.
 
+**Move to window.** The same menu has one "Move to window: …" row for each
+other window of the same kind, named by the tab that window shows (its title,
+else its address). The tab moves as above: the page is not loaded again, it
+goes to the end of that window's tabs (after the pinned ones, when it is pinned
+itself), is shown, and that window comes to the front. Here a window's only tab
+may move too, and the window it leaves empty is closed; nothing is added to
+"Recently closed" for it. As with Ctrl+W on a window's last tab, a download
+that window still ran for a tab closed earlier is dropped with it. A tab of a
+normal window is never offered a private one, nor the other way round.
+
 **Windows a page opens.** A page's `window.open` or a link with
 `target="_blank"` opens a tab right after the page's own tab (Ctrl+click and
 middle click open it behind), when the user asked for it with a click or a key
@@ -356,7 +367,8 @@ bookmarks you add are kept."). What differs from a normal window:
   "Extensions" row in the menu, no Web Store install. Pages rely on WebView2's
   tracking prevention, set from the same setting.
 - A tab does not move between a private and a normal window, either way, and a
-  private tab's menu has no "Move to new window".
+  private tab's menu has no "Move to new window". It does have "Move to window:
+  …" for the other private windows.
 - Autofill and password saving are off. Tracking prevention, appearance, the
   download folder, HTTPS-only, tracking parameters and Global Privacy Control are
   the settings', as everywhere.

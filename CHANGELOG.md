@@ -11,6 +11,9 @@ version's section into its GitHub release.
   tabs" and "Close tabs to the right". Pinned tabs stay open. Tabs closed
   together are one entry in "Recently closed", so one Ctrl+Shift+T brings them
   all back.
+- "Move to window" on a tab's right-click menu moves the tab to another open
+  window, private tabs between private windows only, without loading its page
+  again. A window left with no tabs is closed.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.

@@ -647,14 +647,35 @@ impl App {
     /// tab keeps its id, so its events, downloads, prompts and fullscreen
     /// follow it (they are found by that id, `window_of_tab`). Pinned stays
     /// pinned. False, and nothing changes, for a tab that is not anywhere, a
-    /// window that is not there, or a tab that is its window's only one (the
-    /// window would be left with nothing). The order is the design note's
-    /// ("Moving tabs between windows"). If Windows refuses to reparent the
-    /// webview, the tab is reopened at its address in `to` instead
-    /// (`reopen_in`), which loses its page state.
+    /// window that is not there, or a tab that is its window's only one (a
+    /// window made for it would only take the old one's place; see
+    /// `send_tab`). The order is the design note's ("Moving tabs between
+    /// windows"). If Windows refuses to reparent the webview, the tab is
+    /// reopened at its address in `to` instead (`reopen_in`), which loses its
+    /// page state.
     pub fn move_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let only = self.window_of_tab(tab).and_then(|from| self.wins.get(from)).is_none_or(|w| w.tabs.len() <= 1);
+        !only && self.transfer_tab(tab, to)
+    }
+
+    /// The tab menu's "Move to window": as `move_tab`, into a window that was
+    /// there already, so a window's only tab may go too, and the window it
+    /// leaves empty is closed.
+    pub fn send_tab(&mut self, tab: TabId, to: WinId) -> bool {
         let Some(from) = self.window_of_tab(tab) else { return false };
-        if from == to || self.wins.get(to).is_none() || self.wins.get(from).is_none_or(|w| w.tabs.len() <= 1) {
+        if !self.transfer_tab(tab, to) {
+            return false;
+        }
+        if self.wins.get(from).is_some_and(|w| w.tabs.is_empty()) {
+            self.close_window(from);
+        }
+        true
+    }
+
+    /// The move itself. A window that had no other tab is left empty.
+    fn transfer_tab(&mut self, tab: TabId, to: WinId) -> bool {
+        let Some(from) = self.window_of_tab(tab) else { return false };
+        if from == to || self.wins.get(to).is_none() {
             return false;
         }
         // Never between a private and a normal window: the page's profile,

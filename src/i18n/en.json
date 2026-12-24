@@ -248,6 +248,7 @@
 "menu.tab-close-right": "Close tabs to the right",
 "menu.tab-duplicate": "Duplicate",
   "menu.tab-move-window": "Move to new window",
+  "menu.tab-move-to": "Move to window: {name}",
   "menu.tab-new-group": "Add to new group",
   "menu.tab-add-to": "Add to group: {name}",
   "menu.tab-remove-group": "Remove from group",
