@@ -8,7 +8,7 @@ use crate::i18n;
 use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::strip::{self, ClosedTabs};
-use crate::tabs::{Placement, TabId, TabIds};
+use crate::tabs::{Placement, Rest, TabId, TabIds};
 use crate::ui;
 use crate::url::{self, Resolved};
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
@@ -732,6 +732,18 @@ impl App {
         if pinned {
             self.win_mut().tabs.set_pinned(id, true);
         }
+        self.zoom_and_mute(id, zoom, muted);
+        // Only now does the old tab go.
+        self.wins.select(from);
+        self.close_tab(tab, false);
+        self.wins.select(to);
+        self.persist.changed();
+        true
+    }
+
+    /// Gives tab `id`, just made for the page another tab shows, that tab's
+    /// zoom and mute.
+    pub(crate) fn zoom_and_mute(&mut self, id: TabId, zoom: u16, muted: bool) {
         if self.win().tabs.get(id).is_some_and(|t| t.zoom != zoom) {
             page_tools::set_zoom(self, id, page_tools::zoom_factor_of(zoom));
         }
@@ -741,12 +753,6 @@ impl App {
         {
             t.muted = true;
         }
-        // Only now does the old tab go.
-        self.wins.select(from);
-        self.close_tab(tab, false);
-        self.wins.select(to);
-        self.persist.changed();
-        true
     }
 
     fn size(&self) -> LogicalSize<f64> {
@@ -1192,7 +1198,8 @@ impl App {
 
     /// Closes tab `id`. `remember`: whether Ctrl+Shift+T may bring it back,
     /// true for the user's own closes (button, Ctrl+W, middle click), false
-    /// when the page closed itself (window.close()). The user's own closes
+    /// when the page closed itself (window.close()) and when the caller has
+    /// remembered it already (`strip::close_beside`). The user's own closes
     /// leave a pinned tab alone: it has to be unpinned first.
     pub fn close_tab(&mut self, id: TabId, remember: bool) {
         if remember && self.win().tabs.get(id).is_some_and(|t| t.pinned()) {
@@ -2153,8 +2160,22 @@ impl App {
     /// Reloads the active tab; one without a webview gets one (loading its
     /// address), as its webview could not be made before.
     fn reload_active(&mut self) {
-        let Some(id) = self.win().tabs.active() else { return };
+        if let Some(id) = self.win().tabs.active() {
+            self.reload_tab(id);
+        }
+    }
+
+    /// Loads tab `id`'s page again, or makes the webview it lacks (which takes
+    /// the keyboard: for a tab that is not shown, ask only when it has one).
+    pub(crate) fn reload_tab(&mut self, id: TabId) {
         crate::reader::close(self, id);
+        // A sleeping page is woken first.
+        let win = self.win_mut();
+        if let Some(tab) = win.tabs.get_mut(id).filter(|t| t.rest == Rest::Asleep)
+            && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
+        {
+            crate::sleep::wake(tab, view);
+        }
         match self.view(id) {
             Some(v) => {
                 let _ = v.reload();

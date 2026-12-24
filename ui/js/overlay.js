@@ -228,13 +228,16 @@
     return del;
   }
 
-  /** A recently closed tab: a click brings it back as Ctrl+Shift+T would,
-      its × forgets it. */
+  /** A recently closed tab, or several closed together (`n` of them, named by
+      the first): a click brings the entry back as Ctrl+Shift+T would, its ×
+      forgets it. */
   function closedRow(it, gen, i) {
     const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
     const url = str(it && it.u);
     const title = str(it && it.t);
-    const open = openButton(siteIcon(it), url, title);
+    const n = num(it && it.n);
+    const many = n > 1 ? xbT("history.closed-tabs", { n }) : "";
+    const open = many ? openButton(siteIcon(it), title || url, many) : openButton(siteIcon(it), url, title);
     // Its container is said in words, on the row and in the buttons' names.
     const c = Array.isArray(it && it.c) ? it.c : null;
     const container = c ? str(c[0]) : "";
@@ -246,9 +249,10 @@
       mark.append(el("span", "truncate", container));
       open.append(mark);
     }
-    open.setAttribute("aria-label", xbT("history.reopen", { name }));
+    open.setAttribute("aria-label", many ? xbT("history.reopen-tabs", { n, name }) : xbT("history.reopen", { name }));
     open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
-    const forget = removeButton(`ov-forget:${gen}:${i}`, name, xbT("history.row-forget", { name }), xbT("history.row-forget.tip"));
+    const label = many ? xbT("history.row-forget-tabs", { n, name }) : xbT("history.row-forget", { name });
+    const forget = removeButton(`ov-forget:${gen}:${i}`, many || name, label, xbT("history.row-forget.tip"));
     row.append(open, forget);
     return row;
   }
@@ -409,6 +413,10 @@
     } else if (data && data.kind === "group") {
       title = xbT("close-ask.group.title");
       body = xbT.plural("close-ask.group.body", tabs);
+      yes = xbT("common.close");
+    } else if (data && data.kind === "tabs") {
+      title = xbT("close-ask.tabs.title");
+      body = xbT.plural("close-ask.tabs.body", tabs);
       yes = xbT("common.close");
     } else {
       title = xbT("close-ask.window.title");

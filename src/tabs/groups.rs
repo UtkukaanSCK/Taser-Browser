@@ -414,7 +414,7 @@ impl Tabs {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Placement;
+    use super::super::{Beside, Placement};
     use super::*;
 
     /// What must hold after every change.
@@ -454,6 +454,44 @@ mod tests {
         }
         check(t);
         g
+    }
+
+    #[test]
+    fn closing_beside_a_tab_takes_every_unpinned_one_there_hidden_ones_too() {
+        let (mut t, id) = tabs(6);
+        assert!(t.set_pinned(id[0], true) && t.set_pinned(id[1], true));
+        let g = group(&mut t, 1000, &[id[3], id[4]]);
+        assert!(t.set_collapsed(g, true));
+        assert_eq!(t.beside(id[2], Beside::Others), [id[3], id[4], id[5]], "not the pinned ones");
+        assert_eq!(t.beside(id[2], Beside::After), [id[3], id[4], id[5]], "hidden ones too");
+        assert_eq!(t.beside(id[5], Beside::Others), [id[2], id[3], id[4]]);
+        assert!(t.beside(id[5], Beside::After).is_empty(), "nothing to the right");
+        assert_eq!(t.beside(id[0], Beside::Others), [id[2], id[3], id[4], id[5]], "from a pinned tab");
+        assert_eq!(t.beside(id[0], Beside::After), [id[2], id[3], id[4], id[5]]);
+        assert!(t.beside(999, Beside::Others).is_empty(), "no such tab");
+        let (one, id) = tabs(1);
+        assert!(one.beside(id[0], Beside::Others).is_empty(), "a window's only tab");
+    }
+
+    #[test]
+    fn a_duplicate_sits_after_its_original_in_its_group_or_among_the_pinned() {
+        let (mut t, id) = tabs(4);
+        assert!(t.set_pinned(id[0], true));
+        assert!(t.place_after(id[3], id[1]));
+        assert_eq!(order(&t), [id[0], id[1], id[3], id[2]]);
+        check(&t);
+        let g = group(&mut t, 1000, &[id[1], id[3]]);
+        assert!(t.place_after(id[2], id[1]), "into the group");
+        assert_eq!(t.group_members(g), [id[1], id[2], id[3]]);
+        check(&t);
+        assert!(t.place_after(id[2], id[0]), "out of it, to a pinned one");
+        assert_eq!(order(&t), [id[0], id[2], id[1], id[3]]);
+        assert_eq!(t.pinned_count(), 2);
+        assert_eq!(t.group_members(g), [id[1], id[3]]);
+        check(&t);
+        assert!(!t.place_after(id[1], id[1]), "itself");
+        assert!(!t.place_after(999, id[1]) && !t.place_after(id[1], 999), "no such tab");
+        assert_eq!(order(&t), [id[0], id[2], id[1], id[3]]);
     }
 
     #[test]

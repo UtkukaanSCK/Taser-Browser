@@ -19,6 +19,15 @@ pub const MAX_TABS_SEARCHED: usize = 1000;
 
 pub type TabId = u32;
 
+/// The side of a tab the items that close several tabs act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Beside {
+    /// "Close other tabs".
+    Others,
+    /// "Close tabs to the right".
+    After,
+}
+
 /// Hands out tab ids: one counter for the whole browser, not one per window,
 /// so an id never names two tabs and a tab moved between windows keeps its
 /// id (the per-tab maps in `privacy` and `native` are keyed by it).
@@ -582,6 +591,31 @@ impl Tabs {
         tab.opener = None;
         let to = self.pinned_count();
         self.tabs.insert(to, tab);
+        self.settle_groups();
+        true
+    }
+
+    /// The tabs that closing `side` of tab `anchor` closes, in strip order:
+    /// every one there that is not pinned, those in a collapsed group among
+    /// them. None for a tab that is not here.
+    pub fn beside(&self, anchor: TabId, side: Beside) -> Vec<TabId> {
+        let Some(at) = self.index_of(anchor) else { return Vec::new() };
+        let after = match side {
+            Beside::Others => 0,
+            Beside::After => at + 1,
+        };
+        self.tabs.iter().skip(after).filter(|t| t.id != anchor && !t.pinned).map(|t| t.id).collect()
+    }
+
+    /// Puts tab `copy` right after tab `original`, where a duplicate belongs:
+    /// pinned if the original is, and in its group if it is in one. False,
+    /// and nothing changes, unless both are here and differ.
+    pub fn place_after(&mut self, copy: TabId, original: TabId) -> bool {
+        let Some(from) = self.index_of(copy).filter(|_| copy != original) else { return false };
+        let Some((pinned, group)) = self.get(original).map(|t| (t.pinned, t.group)) else { return false };
+        let tab = self.tabs.remove(from);
+        let at = self.index_of(original).map_or(self.tabs.len(), |i| i + 1);
+        self.tabs.insert(at, Tab { pinned, group, opener: None, ..tab });
         self.settle_groups();
         true
     }

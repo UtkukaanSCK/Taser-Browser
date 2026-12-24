@@ -23,14 +23,27 @@ always types its character.
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
-which has no page to mute), "Move to new window"
-(not for a window's only tab, nor at 20 windows) and "Close tab"; the main menu's "Pin tab" does the same
+which has no page to mute), "Reload", "Duplicate tab", the tab group items,
+"Move to new window" (not for a window's only tab, nor at 20 windows), "Close
+tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
 for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
 and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
 first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it on its side of
 the pinned tabs, and new tabs open after the pinned ones.
+
+**Reload, duplicate and closing several.** "Reload" loads that tab's page
+again, shown or not; it is offered for a web page that is there, so not for the
+settings tab, a blank new tab or a restored tab nobody has shown yet (which
+loads when it is shown). "Duplicate tab" (web tabs only: a window has one
+settings tab) opens the same address right after the tab and shows it, with its
+container, pin, group, zoom and mute; the page is loaded anew, so its history,
+scroll position and typed text stay with the original. A duplicate in a private
+window is private. "Close other tabs" and "Close tabs to the right" (in the tab
+column, the tabs below) leave pinned tabs open and take the tabs hidden in a
+collapsed group with the rest; each is offered only when it would close
+something. One run closes at most 500 tabs, and any beyond that stay open.
 
 **Tab groups.** A tab's context menu has "Add to new group", one "Add to group:
 …" item for each other group of the window, and "Remove from group"; a pinned
@@ -273,7 +286,8 @@ again" turns the setting off when the window is then closed (not when you
 cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for
 3 seconds, closing again closes without it. What Taser closes by itself (a
-window's last tab) is not asked about.
+window's last tab) is not asked about. "Close other tabs" and "Close tabs to
+the right" ask too, for two tabs or more.
 
 **Move to new window.** The tab's context menu moves that tab into a window of
 its own, next to the one it came from. The page is not loaded again (the same
@@ -531,8 +545,16 @@ opens the first visit. After a row is deleted the focus goes to the row that too
 its place.
 
 **Recently closed.** While the search box is empty, a normal window's list
-starts with up to 8 of the tabs closed last, newest first, under the heading
-"Recently closed"; the visits follow under "History". A row has the site's icon
+starts with up to 8 of the entries closed last, newest first, under the heading
+"Recently closed"; the visits follow under "History". The list holds 25 entries.
+An entry is one closed tab, or the tabs closed together by "Close other tabs"
+or "Close tabs to the right": those are one entry however many they are (at
+most 500), so none of them pushes another out. Its row shows the first one and
+how many there are. Reopening it puts them all back in their places, in a group
+that is still there, without loading a page before its tab is shown, and leaves
+the shown tab in front; a group they were all of is not made again. Deleting a
+container takes its tabs out of such an entry, and × takes the whole entry off
+the list. A row has the site's icon
 when it is known, the page's title (its address when it has none, or when the
 tab was closed before the page at that address had given its title, the one
 the tab had then being the old page's) and the address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its

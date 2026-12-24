@@ -20,6 +20,10 @@
   const tabClose = document.getElementById("t-close");
   const tabMute = document.getElementById("t-mute");
   const tabWindow = document.getElementById("t-window");
+  const tabReload = document.getElementById("t-reload");
+  const tabDuplicate = document.getElementById("t-duplicate");
+  const tabCloseOthers = document.getElementById("t-close-others");
+  const tabCloseRight = document.getElementById("t-close-right");
   const tabGroupNew = document.getElementById("t-group-new");
   const tabGroupAdd = document.getElementById("t-group-add");
   const tabGroupRemove = document.getElementById("t-group-remove");
@@ -99,8 +103,8 @@
     if (handled) e.preventDefault();
   });
 
-  // The tab menu: `view` is { id, pinned, muted, mutable, movable, groups }
-  // from Rust (strip.rs). Its items name the tab Rust drew it for; Rust checks
+  // The tab menu: `view` is { id, pinned, muted, mutable, reloadable,
+  // duplicable, movable, others, right, groups } from Rust (strip.rs). Its items name the tab Rust drew it for; Rust checks
   // the id again. `groups` is { new, leave, add: [{ id, name, color }] }.
   let tabId = null;
 
@@ -130,6 +134,10 @@
     tabMute.hidden = view.mutable !== true;
     tabWindow.hidden = view.movable !== true;
     tabClose.hidden = view.pinned === true;
+    tabReload.hidden = view.reloadable !== true;
+    tabDuplicate.hidden = view.duplicable !== true;
+    tabCloseOthers.hidden = view.others !== true;
+    tabCloseRight.hidden = view.right !== true;
     const groups = view.groups || {};
     tabGroupNew.hidden = groups.new !== true;
     tabGroupRemove.hidden = groups.leave !== true;
@@ -153,6 +161,18 @@
   });
   tabClose.addEventListener("click", () => {
     if (tabId !== null) send("tab-close:" + tabId);
+  });
+  tabReload.addEventListener("click", () => {
+    if (tabId !== null) send("tab-reload:" + tabId);
+  });
+  tabDuplicate.addEventListener("click", () => {
+    if (tabId !== null) send("tab-duplicate:" + tabId);
+  });
+  tabCloseOthers.addEventListener("click", () => {
+    if (tabId !== null) send("tab-close-others:" + tabId);
+  });
+  tabCloseRight.addEventListener("click", () => {
+    if (tabId !== null) send("tab-close-right:" + tabId);
   });
   tabGroupNew.addEventListener("click", () => {
     if (tabId !== null) send("group-new:" + tabId);

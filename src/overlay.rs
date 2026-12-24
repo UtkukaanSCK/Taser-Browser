@@ -14,7 +14,7 @@ use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::history::Entry;
 use crate::native;
-use crate::strip::{ClosedKey, ClosedTab, ClosedTabs};
+use crate::strip::{Closed, ClosedKey, ClosedTabs};
 use crate::tabs::TabId;
 use crate::ui;
 use crate::win::Origin;
@@ -429,6 +429,9 @@ struct ClosedRow {
     /// The name and colour of the container it was in, as the strip has them.
     #[serde(skip_serializing_if = "Option::is_none")]
     c: Option<(String, &'static str)>,
+    /// Tabs closed together: how many. The rest of the row is the first one's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    n: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -853,7 +856,7 @@ fn closed_block<'a>(
     closed: &'a ClosedTabs,
     private: bool,
     filter: &str,
-) -> impl Iterator<Item = (ClosedKey, &'a ClosedTab)> {
+) -> impl Iterator<Item = (ClosedKey, &'a Closed)> {
     let rows = if private || !filter.is_empty() { 0 } else { CLOSED_ROWS };
     closed.newest_first().take(rows)
 }
@@ -873,12 +876,15 @@ fn render_history(app: &mut App, keep: bool) {
     let private = app.win().private;
     let (keys, closed): (Vec<ClosedKey>, Vec<ClosedRow>) =
         closed_block(&app.closed, private, &app.win().overlay.filter)
-            .map(|(key, tab)| {
+            .map(|(key, entry)| {
+                let tab = entry.first();
+                let n = Some(entry.count()).filter(|&n| n > 1);
                 let u = crate::tabs::shown_address(&tab.url);
                 let i = site_icon(app, &u);
-                let c = tab.container.and_then(|id| app.containers.get(id));
+                // A row for several tabs names no one container.
+                let c = tab.container.filter(|_| n.is_none()).and_then(|id| app.containers.get(id));
                 let c = c.map(|c| (c.name().to_owned(), c.color.name()));
-                (key, ClosedRow { t: tab.title.clone(), u, i, c })
+                (key, ClosedRow { t: tab.title.clone(), u, i, c, n })
             })
             .unzip();
     let o = &mut app.win_mut().overlay;
@@ -1391,7 +1397,7 @@ mod tests {
             c.push(&format!("https://e.test/{i}"), i);
         }
         let urls = |private, filter| -> Vec<&str> {
-            closed_block(&c, private, filter).map(|(_, tab)| tab.url.as_str()).collect()
+            closed_block(&c, private, filter).map(|(_, e)| e.first().url.as_str()).collect()
         };
         assert_eq!(urls(false, "").len(), CLOSED_ROWS);
         assert_eq!(urls(false, "").first(), Some(&"https://e.test/10"), "newest first");

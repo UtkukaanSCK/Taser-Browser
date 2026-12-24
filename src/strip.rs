@@ -7,16 +7,18 @@
 //! only), `TabKey` from a native key event (no data at all).
 
 use crate::app::{App, NewWindow, UI_HEIGHT};
+use crate::close_ask::{self, Closing};
 use crate::commands::{Mods, vk};
 use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::tab_groups::MenuGroups;
-use crate::tabs::{GroupId, Placement, TabId, Tabs};
+use crate::tabs::{Beside, GroupId, Placement, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
-/// How many closed tabs Ctrl+Shift+T can bring back.
+/// How many entries (a tab, or the tabs closed together) Ctrl+Shift+T can
+/// bring back.
 pub const MAX_CLOSED: usize = 25;
 
 /// Where the UI asked for a tab's or a group's menu, in its CSS pixels.
@@ -54,6 +56,13 @@ pub enum StripCmd {
     Menu { id: TabId, at: MenuAt },
     /// `tab-close:<id>`: "Sekmeyi kapat" in the tab's context menu.
     Close(TabId),
+    /// `tab-close-others:<id>` and `tab-close-right:<id>`: "Close other tabs"
+    /// and "Close tabs to the right" in the tab's context menu.
+    CloseBeside { id: TabId, side: Beside },
+    /// `tab-duplicate:<id>`: "Duplicate" in the tab's context menu.
+    Duplicate(TabId),
+    /// `tab-reload:<id>`: "Reload" in the tab's context menu.
+    Reload(TabId),
     /// `tab-window:<id>`: "Move to new window" in the tab's context menu.
     MoveToWindow(TabId),
 }
@@ -80,6 +89,10 @@ impl StripCmd {
                 Some(Self::Menu { id: id.parse().ok()?, at: MenuAt::parse(at)? })
             }
             "tab-close" => Some(Self::Close(arg.parse().ok()?)),
+            "tab-close-others" => Some(Self::CloseBeside { id: arg.parse().ok()?, side: Beside::Others }),
+            "tab-close-right" => Some(Self::CloseBeside { id: arg.parse().ok()?, side: Beside::After }),
+            "tab-duplicate" => Some(Self::Duplicate(arg.parse().ok()?)),
+            "tab-reload" => Some(Self::Reload(arg.parse().ok()?)),
             "tab-window" => Some(Self::MoveToWindow(arg.parse().ok()?)),
             _ => None,
         }
@@ -174,6 +187,44 @@ pub struct ClosedTab {
     pub container: Option<ContainerId>,
 }
 
+/// One entry of the recently closed list.
+#[derive(Debug)]
+pub enum Closed {
+    /// A closed tab, or the tabs one command closed together, in strip order
+    /// (`more` is empty for a single one).
+    Tabs { first: ClosedTab, more: Vec<ClosedTab> },
+}
+
+impl Closed {
+    /// None for no tabs.
+    fn of(tabs: impl IntoIterator<Item = ClosedTab>) -> Option<Self> {
+        let mut tabs = tabs.into_iter();
+        let first = tabs.next()?;
+        Some(Self::Tabs { first, more: tabs.collect() })
+    }
+
+    /// Without the tabs `keep` refuses; None once none is left.
+    fn retain(self, keep: impl Fn(&ClosedTab) -> bool) -> Option<Self> {
+        match self {
+            Self::Tabs { first, more } => Self::of(std::iter::once(first).chain(more).filter(|t| keep(t))),
+        }
+    }
+
+    /// The tab its row in the history list is named after.
+    pub fn first(&self) -> &ClosedTab {
+        match self {
+            Self::Tabs { first, .. } => first,
+        }
+    }
+
+    /// How many tabs it brings back.
+    pub fn count(&self) -> usize {
+        match self {
+            Self::Tabs { more, .. } => 1 + more.len(),
+        }
+    }
+}
+
 /// Names one entry of the closed-tabs stack for as long as it is there, so a
 /// list drawn from the stack picks the tab it showed, whatever was closed or
 /// reopened since.
@@ -186,14 +237,14 @@ pub struct ClosedKey(u64);
 pub struct Taken {
     key: ClosedKey,
     index: usize,
-    tab: ClosedTab,
+    entry: Closed,
 }
 
 /// Recently closed tabs.
 #[derive(Debug, Default)]
 pub struct ClosedTabs {
     /// Newest last.
-    tabs: VecDeque<(ClosedKey, ClosedTab)>,
+    entries: VecDeque<(ClosedKey, Closed)>,
     /// The last key given out.
     last_key: u64,
     /// The next reopen is refused, as when WebView2 cannot make the webview.
@@ -202,22 +253,30 @@ pub struct ClosedTabs {
 }
 
 impl ClosedTabs {
-    /// Remembers a closed tab. Only http(s) pages and the settings page: a
-    /// blank tab has nothing to bring back, and nothing else is ever loaded in
-    /// a content tab. Never the UI's own origin, and never a URL over
-    /// `MAX_URL_LEN` (refused, not cut: a cut URL would reopen some other
-    /// address).
-    pub fn keep(&mut self, mut tab: ClosedTab) {
-        let url = tab.url.as_str();
-        if url != crate::url::SETTINGS_URL && (!is_tab_url(url) || crate::ui::is_ui_url(url)) {
-            return;
-        }
-        tab.title = crate::history::clean_title(&tab.title);
-        if self.tabs.len() == MAX_CLOSED {
-            self.tabs.pop_front();
+    /// `keep_together` for one tab.
+    #[cfg(any(test, feature = "selftest"))]
+    pub fn keep(&mut self, tab: ClosedTab) {
+        self.keep_together([tab]);
+    }
+
+    /// Remembers tabs closed together as one entry. Only http(s) pages and the
+    /// settings page: a blank tab has nothing to bring back, and nothing else
+    /// is ever loaded in a content tab. Never the UI's own origin, and never a
+    /// URL over `MAX_URL_LEN` (refused, not cut: a cut URL would reopen some
+    /// other address). At most as many as a window's session holds.
+    fn keep_together(&mut self, tabs: impl IntoIterator<Item = ClosedTab>) {
+        let web = |url: &str| is_tab_url(url) && !crate::ui::is_ui_url(url);
+        let kept = tabs
+            .into_iter()
+            .filter(|t| t.url == crate::url::SETTINGS_URL || web(&t.url))
+            .take(crate::session::MAX_TABS)
+            .map(|t| ClosedTab { title: crate::history::clean_title(&t.title), ..t });
+        let Some(entry) = Closed::of(kept) else { return };
+        if self.entries.len() == MAX_CLOSED {
+            self.entries.pop_front();
         }
         self.last_key += 1;
-        self.tabs.push_back((ClosedKey(self.last_key), tab));
+        self.entries.push_back((ClosedKey(self.last_key), entry));
     }
 
     /// `keep` for a tab of no group and no container.
@@ -228,66 +287,83 @@ impl ClosedTabs {
 
     /// Remembers tab `id` of `tabs`, which is about to close.
     pub fn remember(&mut self, tabs: &Tabs, id: TabId) {
-        if let (Some(t), Some(i)) = (tabs.get(id), tabs.index_of(id)) {
-            let url = t.address().to_owned();
-            let title = t.own_title().to_owned();
-            self.keep(ClosedTab { url, title, at: i, group: t.group(), container: t.container });
-        }
+        self.remember_together(tabs, &[id]);
+    }
+
+    /// Remembers tabs `ids` of `tabs`, about to close together.
+    pub fn remember_together(&mut self, tabs: &Tabs, ids: &[TabId]) {
+        let closing = tabs.iter().enumerate().filter(|(_, t)| ids.contains(&t.id));
+        self.keep_together(closing.map(|(at, t)| ClosedTab {
+            url: t.address().to_owned(),
+            title: t.own_title().to_owned(),
+            at,
+            group: t.group(),
+            container: t.container,
+        }));
     }
 
     /// The entries, newest first.
-    pub fn newest_first(&self) -> impl Iterator<Item = (ClosedKey, &ClosedTab)> {
-        self.tabs.iter().rev().map(|(key, tab)| (*key, tab))
+    pub fn newest_first(&self) -> impl Iterator<Item = (ClosedKey, &Closed)> {
+        self.entries.iter().rev().map(|(key, entry)| (*key, entry))
     }
 
     /// Takes the entry `key` names off the stack; None once it has left it.
     pub fn take(&mut self, key: ClosedKey) -> Option<Taken> {
-        let index = self.tabs.iter().position(|(k, _)| *k == key)?;
-        let (key, tab) = self.tabs.remove(index)?;
-        Some(Taken { key, index, tab })
+        let index = self.entries.iter().position(|(k, _)| *k == key)?;
+        let (key, entry) = self.entries.remove(index)?;
+        Some(Taken { key, index, entry })
     }
 
     /// Returns an entry that did not open to the place it was taken from.
     pub fn put_back(&mut self, taken: Taken) {
-        let Taken { key, index, tab } = taken;
-        self.tabs.insert(index.min(self.tabs.len()), (key, tab));
-        if self.tabs.len() > MAX_CLOSED {
-            self.tabs.pop_front();
+        let Taken { key, index, entry } = taken;
+        self.entries.insert(index.min(self.entries.len()), (key, entry));
+        if self.entries.len() > MAX_CLOSED {
+            self.entries.pop_front();
         }
     }
 
+    /// The first tab of the newest entry, which leaves the stack.
     #[cfg(any(test, feature = "selftest"))]
     pub fn pop(&mut self) -> Option<ClosedTab> {
-        self.tabs.pop_back().map(|(_, tab)| tab)
+        self.entries.pop_back().map(|(_, entry)| match entry {
+            Closed::Tabs { first, .. } => first,
+        })
+    }
+
+    /// Drops the tabs `keep` refuses, and the entries left without any.
+    fn retain(&mut self, keep: impl Fn(&ClosedTab) -> bool) {
+        let entries = std::mem::take(&mut self.entries);
+        self.entries = entries.into_iter().filter_map(|(key, e)| Some((key, e.retain(&keep)?))).collect();
     }
 
     /// Forgets the closed tabs of a deleted container: they cannot come back
     /// in it, and must not come back outside it.
     pub fn forget_container(&mut self, container: ContainerId) {
-        self.tabs.retain(|(_, t)| t.container != Some(container));
+        self.retain(|t| t.container != Some(container));
     }
 
     /// Forgets every closed tab (history deleted or browsing data cleared).
     pub fn clear(&mut self) {
-        self.tabs.clear();
+        self.entries.clear();
     }
 
     /// Forgets the closed tabs at `url` (compared as history stores it:
     /// without `#fragment` or credentials), as that address left history.
     pub fn forget(&mut self, url: &str) {
         let url = crate::history::normalize(url);
-        self.tabs.retain(|(_, t)| crate::history::normalize(&t.url) != url);
+        self.retain(|t| crate::history::normalize(&t.url) != url);
     }
 
     #[cfg(any(test, feature = "selftest"))]
     pub fn len(&self) -> usize {
-        self.tabs.len()
+        self.entries.len()
     }
 
-    /// The address Ctrl+Shift+T would reopen next.
+    /// The first address of what Ctrl+Shift+T would reopen next.
     #[cfg(feature = "selftest")]
     pub fn newest(&self) -> Option<&str> {
-        self.tabs.back().map(|(_, t)| t.url.as_str())
+        self.entries.back().map(|(_, e)| e.first().url.as_str())
     }
 }
 
@@ -329,41 +405,77 @@ pub(crate) fn menu_bounds(app: &App, at: MenuAt, rows: usize) -> wry::Rect {
 }
 
 /// What the tab context menu draws (`xbm.tab`): whether the tab is pinned or
-/// muted (the wording of an item), whether "Mute tab" is offered (not for a
-/// tab that has no page yet: a restored one nobody has shown), and whether
-/// "Move to new window" is offered (not for a window's only tab, nor at
-/// `MAX_WINDOWS` windows).
+/// muted (the wording of an item), and which items are offered, none of which
+/// would do nothing.
 #[derive(serde::Serialize)]
 struct MenuView {
     id: TabId,
     pinned: bool,
     muted: bool,
+    /// "Mute tab": not for a tab that has no page yet (a restored one nobody
+    /// has shown).
     mutable: bool,
+    /// "Reload" (`reloadable`).
+    reloadable: bool,
+    /// "Duplicate": web tabs (a window has one settings tab).
+    duplicable: bool,
+    /// "Move to new window": not for a window's only tab, nor at
+    /// `MAX_WINDOWS` windows.
     movable: bool,
+    /// "Close other tabs" and "Close tabs to the right": each only with a tab
+    /// that is not pinned there.
+    others: bool,
+    right: bool,
     /// The tab group items.
     groups: MenuGroups,
 }
 
-/// Opens tab `id`'s context menu: pin or unpin, mute or unmute, the tab
-/// group items (none for a pinned tab), move to a new window (not for a
-/// window's only tab), and close (not for a pinned tab, which is unpinned
-/// first). Asked again while up, it is drawn
-/// again, so a right click and the key that follows it cannot toggle it shut.
+impl MenuView {
+    /// The rows it draws (overlay.html): "Pin", the items offered ("Close tab"
+    /// is for a tab that is not pinned) and the group ones.
+    fn rows(&self) -> usize {
+        let offered =
+            [self.mutable, self.reloadable, self.duplicable, self.movable, !self.pinned, self.others, self.right];
+        1 + offered.into_iter().filter(|&on| on).count() + self.groups.rows()
+    }
+}
+
+/// A web page that is there to be loaded again: tab `id` has one, or is the
+/// shown tab, whose missing one is made.
+fn reloadable(app: &App, id: TabId) -> bool {
+    app.win().tabs.get(id).is_some_and(|t| t.is_web() && !t.is_blank())
+        && (app.view(id).is_some() || app.win().tabs.active() == Some(id))
+}
+
+/// Opens tab `id`'s context menu: pin or unpin, mute or unmute, reload,
+/// duplicate, the tab group items (none for a pinned tab), move to a new
+/// window, close (not for a pinned tab, which is unpinned first), and close the
+/// other tabs or those to the right. Asked again while up, it is drawn again,
+/// so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
-    let Some((pinned, muted)) = app.win().tabs.get(id).map(|t| (t.pinned(), t.muted)) else { return };
-    let mutable = app.page_view(id).is_some();
-    // (A private tab is not moved out: the new window would be a normal one, and
-    // a page does not change profile, #29.)
-    let movable = app.win().tabs.len() > 1 && app.can_open_window() && !app.win().private;
+    let Some(tab) = app.win().tabs.get(id) else { return };
+    let (pinned, muted, duplicable) = (tab.pinned(), tab.muted, tab.is_web());
+    let tabs = &app.win().tabs;
+    let view = MenuView {
+        id,
+        pinned,
+        muted,
+        mutable: app.page_view(id).is_some(),
+        reloadable: reloadable(app, id),
+        duplicable,
+        // (A private tab is not moved out: the new window would be a normal
+        // one, and a page does not change profile, #29.)
+        movable: tabs.len() > 1 && app.can_open_window() && !app.win().private,
+        others: !tabs.beside(id, Beside::Others).is_empty(),
+        right: !tabs.beside(id, Beside::After).is_empty(),
+        groups: MenuGroups::of(tabs, id),
+    };
     crate::popup::close(app, false);
     overlay::hand_over_from_strip(app, None);
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let groups = MenuGroups::of(&app.win().tabs, id);
-    let rows = 1 + usize::from(mutable) + usize::from(movable) + usize::from(!pinned) + groups.rows();
-    let bounds = menu_bounds(app, at, rows);
-    let view = MenuView { id, pinned, muted, mutable, movable, groups };
+    let bounds = menu_bounds(app, at, view.rows());
     let json = serde_json::to_string(&view).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_tab = Some(id);
     overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
@@ -432,13 +544,28 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             app.close_tab(id, true);
             app.focus_after_switch();
         }
+        StripCmd::CloseBeside { id, side } => {
+            if leave_for_item(app, id) {
+                app.focus_after_switch();
+                close_ask::request(app, Closing::Tabs { anchor: id, side });
+            }
+        }
+        StripCmd::Duplicate(id) => {
+            if leave_for_item(app, id) {
+                duplicate(app, id);
+                app.focus_after_switch();
+            }
+        }
+        StripCmd::Reload(id) => {
+            if app.win().overlay.mode == Mode::TabMenu && reloadable(app, id) {
+                app.reload_tab(id);
+                leave_menu(app);
+            }
+        }
         StripCmd::MoveToWindow(id) => {
-            // A tab of another window (a forged number) is refused, menu and all.
-            if app.win().overlay.mode != Mode::TabMenu || app.win().tabs.get(id).is_none() {
+            if !leave_for_item(app, id) {
                 return;
             }
-            app.win_mut().overlay.menu_tab = None;
-            overlay::close(app);
             if app.win().private {
                 return app.focus_after_switch();
             }
@@ -451,6 +578,53 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             }
             app.focus_after_switch();
         }
+    }
+}
+
+/// Takes the tab menu down for one of its items on tab `id`. False, and
+/// nothing changes, when the menu is not up or the window has no such tab (a
+/// forged number).
+fn leave_for_item(app: &mut App, id: TabId) -> bool {
+    if app.win().overlay.mode != Mode::TabMenu || app.win().tabs.get(id).is_none() {
+        return false;
+    }
+    app.win_mut().overlay.menu_tab = None;
+    overlay::close(app);
+    true
+}
+
+/// "Duplicate": the page tab `id` shows, loaded again in a new tab right after
+/// it, with its container, group, pin, zoom and mute (a private window's copy
+/// is private, as every tab there is). History, scroll position and typed text
+/// stay with the original.
+fn duplicate(app: &mut App, id: TabId) {
+    let Some(tab) = app.win().tabs.get(id).filter(|t| t.is_web()) else { return };
+    let (url, zoom, muted, container) = (tab.address().to_owned(), tab.zoom, tab.muted, tab.container);
+    let copy = match app.open_tab_contained(&url, Placement::End, true, container) {
+        Ok(copy) => copy,
+        Err(e) => return log!("cannot duplicate tab {id}: {e}"),
+    };
+    app.win_mut().tabs.place_after(copy, id);
+    app.zoom_and_mute(copy, zoom, muted);
+    app.mark_dirty();
+}
+
+/// "Close other tabs" and "Close tabs to the right" of tab `anchor`, after the
+/// question if there was one. In a normal window what closes becomes one entry
+/// of the recently closed list, so all of it can be brought back.
+pub fn close_beside(app: &mut App, anchor: TabId, side: Beside) {
+    let mut ids = app.win().tabs.beside(anchor, side);
+    // As many as one entry of that list holds; any more stay open.
+    ids.truncate(crate::session::MAX_TABS);
+    // The shown tab is left first, so no other tab is loaded on the way.
+    if app.win().tabs.active().is_some_and(|id| ids.contains(&id)) {
+        app.activate(anchor);
+    }
+    if !app.win().private {
+        app.closed.remember_together(&app.wins.current().tabs, &ids);
+    }
+    for id in ids {
+        app.close_tab(id, false);
     }
 }
 
@@ -477,20 +651,45 @@ pub fn on_key(app: &mut App, key: TabKey) {
     }
 }
 
-/// Brings closed tab `key` back: where it was, in its container, and into its
-/// group if that is still there. Ctrl+Shift+T and the history list's "Recently
-/// closed" rows both come here; neither calls it in a private window. False
-/// when the entry has left the stack, its container is gone (the entry is
-/// dropped then), or the tab could not be opened (the entry then keeps its
-/// place, for the next try).
+/// How bringing an entry of the recently closed list back went.
+enum Reopened {
+    Done,
+    /// Nothing of it can come back: its container is gone.
+    Gone,
+    /// It could not be opened: the entry keeps its place, for the next try.
+    Refused,
+}
+
+/// Brings entry `key` of the recently closed list back. Ctrl+Shift+T and the
+/// history list's "Recently closed" rows both come here; neither calls it in a
+/// private window. False when the entry has left the stack, its containers are
+/// gone (the entry is dropped then), or the tab could not be opened (the entry
+/// then keeps its place, for the next try).
 pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
     let Some(taken) = app.closed.take(key) else { return false };
-    let (at, group, container) = (taken.tab.at, taken.tab.group, taken.tab.container);
+    let done = match &taken.entry {
+        Closed::Tabs { first, more } if more.is_empty() => reopen_tab(app, first),
+        Closed::Tabs { first, more } => reopen_together(app, std::iter::once(first).chain(more)),
+    };
+    match done {
+        Reopened::Done => true,
+        Reopened::Gone => false,
+        Reopened::Refused => {
+            app.closed.put_back(taken);
+            false
+        }
+    }
+}
+
+/// A single closed tab: where it was, in its container, shown, and into its
+/// group if that is still there.
+fn reopen_tab(app: &mut App, tab: &ClosedTab) -> Reopened {
+    let (at, group, container) = (tab.at, tab.group, tab.container);
     // Never opened outside its container, which would sign the request with
     // another account (`session` leaves such a tab out too). Deleting a
     // container drops its entries (`forget_container`); this backs that up.
     if container.is_some_and(|c| app.containers.get(c).is_none()) {
-        return false;
+        return Reopened::Gone;
     }
     // (The self-test cannot make WebView2 refuse a webview, so it says here
     // that the next one is refused.)
@@ -500,28 +699,22 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
     let refused = false;
     // The settings tab comes back where it was, unless the window has one by
     // now (a window has only one, and it stays where it is).
-    let id = if taken.tab.url == crate::url::SETTINGS_URL {
+    let id = if tab.url == crate::url::SETTINGS_URL {
         let had = app.win().tabs.settings_tab().is_some();
         if !refused {
             crate::settings::open_at(app, None, Placement::At(at));
         }
-        let Some(tab) = app.win().tabs.settings_tab() else {
-            app.closed.put_back(taken);
-            return false;
-        };
+        let Some(tab) = app.win().tabs.settings_tab() else { return Reopened::Refused };
         (!had).then_some(tab)
     } else {
         let opened = if refused {
             None
         } else {
-            app.open_tab_contained(&taken.tab.url, Placement::At(at), true, container)
+            app.open_tab_contained(&tab.url, Placement::At(at), true, container)
                 .inspect_err(|e| log!("cannot reopen a closed tab: {e}"))
                 .ok()
         };
-        let Some(id) = opened else {
-            app.closed.put_back(taken);
-            return false;
-        };
+        let Some(id) = opened else { return Reopened::Refused };
         if let Some(v) = app.view(id) {
             let _ = v.focus();
         }
@@ -532,7 +725,41 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
     {
         app.mark_dirty();
     }
-    true
+    Reopened::Done
+}
+
+/// Tabs closed together: each back at its place, in strip order. As with a
+/// restored session no page is loaded until its tab is shown, and the tab shown
+/// stays shown.
+fn reopen_together<'a>(app: &mut App, tabs: impl Iterator<Item = &'a ClosedTab>) -> Reopened {
+    let mut any = false;
+    for tab in tabs {
+        if tab.container.is_some_and(|c| app.containers.get(c).is_none()) {
+            continue;
+        }
+        // A window has one settings tab.
+        if tab.url == crate::url::SETTINGS_URL && app.win().tabs.settings_tab().is_some() {
+            continue;
+        }
+        let id = app.add_tab(&tab.url, Placement::At(tab.at));
+        let strip = &mut app.win_mut().tabs;
+        if let Some(t) = strip.get_mut(id).filter(|t| t.is_web()) {
+            t.title.clone_from(&tab.title);
+            t.container = tab.container;
+        }
+        if let Some(group) = tab.group {
+            strip.rejoin_group(id, group, tab.at);
+        }
+        any = true;
+    }
+    if !any {
+        return Reopened::Gone;
+    }
+    // As opening one tab does (the history list must not stay up over it).
+    overlay::close(app);
+    app.focus_after_switch();
+    app.mark_dirty();
+    Reopened::Done
 }
 
 #[cfg(test)]
@@ -562,6 +789,16 @@ mod tests {
         assert_eq!(StripCmd::parse("tab-menu", "12:7:65535"), menu(7, Some(65535)));
         assert_eq!(StripCmd::parse("tab-close", "12"), Some(StripCmd::Close(12)));
         assert_eq!(StripCmd::parse("tab-window", "12"), Some(StripCmd::MoveToWindow(12)));
+        assert_eq!(StripCmd::parse("tab-duplicate", "12"), Some(StripCmd::Duplicate(12)));
+        assert_eq!(StripCmd::parse("tab-reload", "12"), Some(StripCmd::Reload(12)));
+        let beside = |side| Some(StripCmd::CloseBeside { id: 12, side });
+        assert_eq!(StripCmd::parse("tab-close-others", "12"), beside(Beside::Others));
+        assert_eq!(StripCmd::parse("tab-close-right", "12"), beside(Beside::After));
+        for name in ["tab-duplicate", "tab-reload", "tab-close-others", "tab-close-right"] {
+            for arg in ["", "-1", "1:2", "a", " 1", "1 ", "4294967296"] {
+                assert_eq!(StripCmd::parse(name, arg), None, "{name}:{arg}");
+            }
+        }
         for (name, arg) in [
             ("move", ""),
             ("move", "3"),
@@ -801,11 +1038,11 @@ mod tests {
 
     /// The addresses of the stack, newest first.
     fn urls(c: &ClosedTabs) -> Vec<&str> {
-        c.newest_first().map(|(_, t)| t.url.as_str()).collect()
+        c.newest_first().map(|(_, e)| e.first().url.as_str()).collect()
     }
 
     fn key_of(c: &ClosedTabs, url: &str) -> ClosedKey {
-        c.newest_first().find(|(_, t)| t.url == url).map(|(k, _)| k).expect("the test pushed it")
+        c.newest_first().find(|(_, e)| e.first().url == url).map(|(k, _)| k).expect("the test pushed it")
     }
 
     fn three() -> ClosedTabs {
@@ -816,13 +1053,76 @@ mod tests {
         c
     }
 
+    /// The addresses of the newest entry's tabs, in order.
+    fn newest(c: &ClosedTabs) -> Vec<&str> {
+        match c.newest_first().next() {
+            Some((_, Closed::Tabs { first, more })) => {
+                std::iter::once(first).chain(more).map(|t| t.url.as_str()).collect()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn tabs_closed_together_are_one_entry_in_strip_order() {
+        let mut tabs = Tabs::new();
+        let ids: Vec<TabId> = ["https://a.test/", "about:blank", "https://c.test/", "https://d.test/"]
+            .iter()
+            .map(|url| tabs.add(url, Placement::End))
+            .collect();
+        let mut c = ClosedTabs::default();
+        c.push("https://old.test/", 0);
+        c.remember_together(&tabs, &[ids[3], ids[1], ids[0]]);
+        assert_eq!(c.len(), 2);
+        // A blank tab has nothing to bring back.
+        assert_eq!(newest(&c), ["https://a.test/", "https://d.test/"]);
+        let (_, entry) = c.newest_first().next().expect("just kept");
+        assert_eq!((entry.count(), entry.first().at), (2, 0));
+        // Nothing to keep makes no entry.
+        c.remember_together(&tabs, &[ids[1]]);
+        c.remember_together(&tabs, &[]);
+        assert_eq!(c.len(), 2);
+    }
+
+    #[test]
+    fn an_entry_of_several_tabs_is_bounded_and_counts_once() {
+        let mut c = ClosedTabs::default();
+        let many = |n: usize| (0..n).map(|i| closed(&format!("https://e.test/{i}"), i));
+        c.keep_together(many(crate::session::MAX_TABS + 3));
+        assert_eq!(c.newest_first().next().map(|(_, e)| e.count()), Some(crate::session::MAX_TABS));
+        for _ in 0..MAX_CLOSED {
+            c.keep_together(many(2));
+        }
+        assert_eq!(c.len(), MAX_CLOSED, "the oldest entry went, whole");
+        assert!(c.newest_first().all(|(_, e)| e.count() == 2));
+    }
+
+    #[test]
+    fn forgetting_takes_its_tabs_out_of_an_entry_and_drops_an_emptied_one() {
+        let work = ContainerId::new(2);
+        let mut c = ClosedTabs::default();
+        c.keep_together([
+            ClosedTab { container: work, ..closed("https://a.test/", 0) },
+            closed("https://b.test/", 1),
+            closed("https://c.test/#x", 2),
+        ]);
+        c.keep_together([ClosedTab { container: work, ..closed("https://d.test/", 0) }]);
+        c.forget_container(work.expect("in range"));
+        assert_eq!(c.len(), 1);
+        assert_eq!(newest(&c), ["https://b.test/", "https://c.test/#x"]);
+        c.forget("https://c.test/");
+        assert_eq!(newest(&c), ["https://b.test/"]);
+        c.forget("https://b.test/");
+        assert_eq!(c.len(), 0);
+    }
+
     #[test]
     fn closed_stack_lists_newest_first_and_gives_the_entry_asked_for() {
         let mut c = three();
         assert_eq!(urls(&c), ["https://c.test/", "https://b.test/", "https://a.test/"]);
         let b = key_of(&c, "https://b.test/");
         let taken = c.take(b).expect("still there");
-        assert_eq!((taken.tab.url.as_str(), taken.tab.at), ("https://b.test/", 1));
+        assert_eq!((taken.entry.first().url.as_str(), taken.entry.first().at), ("https://b.test/", 1));
         assert_eq!(urls(&c), ["https://c.test/", "https://a.test/"]);
         assert!(c.take(b).is_none(), "gone");
     }
@@ -836,7 +1136,7 @@ mod tests {
         c.pop();
         c.pop();
         c.push("https://e.test/", 2);
-        assert_eq!(c.take(a).map(|t| t.tab.url), Some("https://a.test/".to_string()));
+        assert_eq!(c.take(a).map(|t| t.entry.first().url.clone()), Some("https://a.test/".to_string()));
         // The same address closed again is another entry.
         c.push("https://a.test/", 0);
         assert!(c.take(a).is_none());
