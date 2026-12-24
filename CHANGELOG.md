@@ -69,7 +69,9 @@ version's section into its GitHub release.
   another address cannot be reached; Taser says so.
 - A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
   page is saved as a PNG in your download folder, never over a file that is
-  there, and Taser says where it went.
+  there, and Taser says where it went. "Full-page screenshot" in the menu saves
+  the whole page, also the part you would have to scroll to; of a page too large
+  for one picture it saves the first part and says so.
 - "Open Taser when Windows starts", a switch under "Startup" in the
   settings, off until you turn it on. It says when Windows has turned the
   entry off, and uninstalling removes it.

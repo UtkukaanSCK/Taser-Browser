@@ -24463,8 +24463,10 @@ fn full_page_step(app: &mut App, n: u32) {
                 shot.as_ref().and_then(|(_, png)| png_pixel(png, 10, (png_size(png)?.1 as usize).checked_sub(10)?));
             check(
                 "full-page-screenshot-is-of-the-tab-it-was-asked-of",
-                app.win().tabs.len() == 2 && end.is_some_and(|[r, g, b]| r < 60 && g > 200 && b < 60),
-                format!("end {end:?}; {}", tab_summary(app)),
+                app.win().tabs.len() == 2
+                    && end.is_some_and(|[r, g, b]| r < 60 && g > 200 && b < 60)
+                    && app.win().to_hide.is_empty(),
+                format!("end {end:?}; {} still to hide; {}", app.win().to_hide.len(), tab_summary(app)),
             );
             app.activate(recalled_tab("full-tall"));
         }
