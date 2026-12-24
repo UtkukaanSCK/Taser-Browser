@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1372;
+const EXPECTED_CHECKS: u32 = 1376;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 848;
+const FINAL_STEP: u32 = 856;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "bookmark-folders", first: 832, last: 848, needs_overlay: true, checks: 11 },
+    Suite { name: "bookmark-folders", first: 832, last: 856, needs_overlay: true, checks: 15 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1188,8 +1188,16 @@ const DELAYS: &[u64] = &[
     300, // 844 check it asks with the count; Escape (gate: the question up)
     500, // 845 check nothing went; click delete again (gate: no question)
     300, // 846 confirm (gate: the question up)
-    500, // 847 check folder and bookmark are gone; two tabs for the finale (gate: gone)
-    900, // 848 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 847 check folder and bookmark are gone; click New folder (gate: gone)
+    300, // 848 OK with no name (gate: the question up)
+    300, // 849 search while the name is refused (gate: the error up)
+    500, // 850 check the search keeps the focus; name it, OK (gate: nothing found)
+    500, // 851 check the folder shows, the search cleared; click its + (gate: made)
+    300, // 852 type a name, Enter (gate: the question up)
+    500, // 853 check it is inside; delete it, two presses (gate: made)
+    500, // 854 check it went without a question; delete the outer one (gate: gone)
+    500, // 855 two tabs for the finale (gate: gone)
+    900, // 856 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11945,7 +11953,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=847 => bookmark_folders_step(app, n),
+        832..=855 => bookmark_folders_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22051,9 +22059,11 @@ fn vertical_list_step(app: &mut App, n: u32) {
 }
 
 // ---- Bookmark folders (suite `bookmark-folders`) ----
-// Steps 832 to 847, from a tab of their own: a folder is made in the list,
+// Steps 832 to 855, from a tab of their own: a folder is made in the list,
 // chosen for a bookmark in the editor, opened with the keyboard, renamed and
-// deleted. The names sort before those of the folders an import left.
+// deleted; then a refused name during a search, a folder made inside one and
+// empty folders deleted. The names sort before those of the folders an import
+// left.
 
 const BF_PAGE: &str = "https://example.com/?folders";
 const BF_NAME: &str = "0 Suite";
@@ -22064,6 +22074,8 @@ const BF_LIST_JS: &str = "(() => { const g = (id) => document.getElementById(id)
   const o = [...document.querySelectorAll('#bm-rows li')].map((li) => li.querySelector('button')); \
   const text = (i, sel) => o[i]?.querySelector(sel)?.textContent ?? ''; \
   return [`shown=${!g('bm-list').hidden}`, `el=${a.id}`, `ask=${!g('bm-ask').hidden}`, `asks=${g('bm-ask-text').textContent}`, \
+  `error=${g('bm-ask-error').textContent}`, `searched=${g('bm-search').value}`, \
+  `empty=${g('bm-empty').hidden ? '' : g('bm-empty').textContent}`, `second=${text(1, '.font-medium')}`, \
   `typed=${g('bm-folder-name').value}`, `folder=${text(0, '.font-medium')}`, `count=${text(0, '.ml-auto')}`, \
   `open=${o[0]?.getAttribute('aria-expanded') ?? ''}`, `onfolder=${!!o[0] && a === o[0]}`, `link=${o[1]?.title ?? ''}`, \
   `inside=${text(1, '.sr-only')}`].join(';'); })()";
@@ -22122,6 +22134,17 @@ fn bf_row_button(app: &App, n: usize) {
     overlay_js(app, &format!("document.querySelector('#bm-rows li').querySelectorAll('button')[{n}].click()"));
 }
 
+/// Presses the delete button of row `row`, an empty folder's, twice.
+fn bf_delete_empty(app: &App, row: usize) {
+    overlay_js(
+        app,
+        &format!(
+            "(() => {{ const b = document.querySelectorAll('#bm-rows li')[{row}].querySelectorAll('button')[3]; \
+             b.click(); b.click(); }})()"
+        ),
+    );
+}
+
 fn bookmark_folders_gate(n: u32) -> Option<Gate> {
     fn list(ok: fn(&str) -> bool) -> Gate {
         Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered())
@@ -22147,6 +22170,14 @@ fn bookmark_folders_gate(n: u32) -> Option<Gate> {
         845 => list(|r| field(r, "ask") == "false"),
         846 => list(|r| field(r, "ask") == "true"),
         847 => list(|r| field(r, "ask") == "false" && field(r, "folder") != BF_RENAMED),
+        848 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-folder-name"),
+        849 => list(|r| !field(r, "error").is_empty()),
+        850 => list(|r| field(r, "empty") == "No matching bookmarks"),
+        851 => list(|r| field(r, "ask") == "false" && field(r, "folder") == BF_NAME),
+        852 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-folder-name"),
+        853 => list(|r| field(r, "ask") == "false" && field(r, "second") == "Inner"),
+        854 => list(|r| field(r, "second") != "Inner"),
+        855 => Gate::app(|app| !bf_has(app, BF_NAME) && answered()),
         _ => return None,
     })
 }
@@ -22239,7 +22270,8 @@ fn bookmark_folders_step(app: &mut App, n: u32) {
         844 => {
             let kept = bf_folder(app).is_some();
             overlay_eval(app, "bm-folders-delete-asks-with-the-count", BF_LIST_JS, move |r| {
-                let asks = field(&r, "asks") == "Delete “0 Renamed” and everything in it? This deletes 1 bookmark.";
+                let asks = field(&r, "asks")
+                    == "Delete “\u{2068}0 Renamed\u{2069}” and everything in it? This deletes 1 bookmark.";
                 check(
                     "bm-folders-delete-asks-with-the-count",
                     kept && asks && field(&r, "el") == "bm-ask-cancel",
@@ -22265,9 +22297,63 @@ fn bookmark_folders_step(app: &mut App, n: u32) {
                 !bf_has(app, BF_RENAMED)
                     && bf_folder(app).is_none()
                     && left == recall("bf-items") - 1
-                    && !files.contains(BF_RENAMED),
+                    && field(&files, "flushed") == "true"
+                    && field(&files, "listed") == "[]",
                 format!("{left} of {} left; {files}", recall("bf-items")),
             );
+            overlay_click(app, "#bm-folder-new");
+        }
+        848 => overlay_click(app, "#bm-ask-ok"),
+        849 => overlay_js(
+            app,
+            "(() => { const s = document.getElementById('bm-search'); s.focus(); s.value = 'zzz-none'; \
+             s.dispatchEvent(new Event('input', { bubbles: true })); })()",
+        ),
+        850 => {
+            overlay_eval(app, "bm-folders-refused-name-leaves-the-search-alone", BF_LIST_JS, |r| {
+                let good = field(&r, "el") == "bm-search"
+                    && field(&r, "ask") == "true"
+                    && field(&r, "error") == "Enter a name.";
+                check("bm-folders-refused-name-leaves-the-search-alone", good, &r);
+            });
+            bf_type(app, BF_NAME);
+            overlay_click(app, "#bm-ask-ok");
+        }
+        851 => {
+            overlay_eval(app, "bm-folders-new-folder-ends-the-search", BF_LIST_JS, |r| {
+                let good = field(&r, "searched").is_empty() && field(&r, "onfolder") == "true";
+                check("bm-folders-new-folder-ends-the-search", good, &r);
+            });
+            bf_row_button(app, 1);
+        }
+        852 => {
+            bf_type(app, "Inner");
+            bf_key(app, "document.getElementById('bm-folder-name')", "Enter");
+        }
+        853 => {
+            let files = bf_files(app);
+            overlay_eval(app, "bm-folders-plus-makes-a-folder-inside", BF_LIST_JS, move |r| {
+                let good = field(&r, "open") == "true"
+                    && field(&files, "flushed") == "true"
+                    && field(&files, "listed") == r#"[["0 Suite"],["0 Suite","Inner"]]"#;
+                check("bm-folders-plus-makes-a-folder-inside", good, format!("{r}; {files}"));
+            });
+            bf_delete_empty(app, 1);
+        }
+        854 => {
+            let files = bf_files(app);
+            let kept = bf_has(app, BF_NAME);
+            overlay_eval(app, "bm-folders-empty-folder-goes-without-a-question", BF_LIST_JS, move |r| {
+                let good = kept
+                    && field(&r, "ask") == "false"
+                    && field(&r, "onfolder") == "true"
+                    && field(&files, "flushed") == "true"
+                    && field(&files, "listed") == r#"[["0 Suite"]]"#;
+                check("bm-folders-empty-folder-goes-without-a-question", good, format!("kept {kept}; {r}; {files}"));
+            });
+            bf_delete_empty(app, 0);
+        }
+        855 => {
             crate::overlay::close(app);
             // The finale needs two tabs.
             if let Err(e) = app.open_tab(BF_PAGE, crate::tabs::Placement::End, false) {
