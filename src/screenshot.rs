@@ -8,10 +8,10 @@
 //!
 //! It is written as `<name>.png.part` and renamed when it is whole on disk, so
 //! a crash or a power cut leaves no half picture under a picture's name. A
-//! whole one that cannot be renamed stays as the `.part` file. Quitting waits
-//! up to 2 s for a write under way (`flush_now`); one that takes longer is cut
-//! off, which can leave the `.part` file, or nothing at all when the drive had
-//! not answered yet.
+//! whole one that cannot be renamed stays as the `.part` file, and the window
+//! says under which name. Quitting waits up to 2 s for a write under way
+//! (`flush_now`); one that takes longer is cut off, which can leave the `.part`
+//! file, or nothing at all when the drive had not answered yet.
 
 use crate::app::{App, UserEvent};
 use crate::i18n;
@@ -36,6 +36,15 @@ const MOVE_PAUSE: Duration = Duration::from_millis(100);
 /// One end for each thread writing a screenshot: it closes when the thread is
 /// done.
 static WRITERS: Mutex<Vec<Receiver<()>>> = Mutex::new(Vec::new());
+
+/// Where a screenshot that is whole on disk is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kept {
+    /// Under a picture's name.
+    Named(PathBuf),
+    /// Still as `<name>.png.part`: it could not be renamed.
+    Part(PathBuf),
+}
 
 /// Saves what the active tab shows.
 pub fn take(app: &mut App) {
@@ -92,15 +101,25 @@ fn all_done(writers: &[Receiver<()>], timeout: Duration) -> bool {
         .all(|w| w.recv_timeout(timeout.saturating_sub(start.elapsed())) == Err(RecvTimeoutError::Disconnected))
 }
 
-/// Tells the user where the screenshot went, or that there is none.
-pub fn on_saved(app: &mut App, saved: Option<PathBuf>) {
-    let text = match saved.as_deref().and_then(|p| Some((p.file_name()?, p.parent()?))) {
-        Some((name, folder)) => {
-            i18n::tf("screenshot.saved", &[("name", &name.to_string_lossy()), ("folder", &folder.to_string_lossy())])
+/// Tells the user where the screenshot is, or that there is none.
+pub fn on_saved(app: &mut App, saved: Option<Kept>) {
+    page_tools::say(app, &said(saved.as_ref()));
+}
+
+/// The line about `kept`, with the file's name and folder as plain text.
+fn said(kept: Option<&Kept>) -> String {
+    let parts =
+        |p: &Path| Some((p.file_name()?.to_string_lossy().into_owned(), p.parent()?.to_string_lossy().into_owned()));
+    let line = match kept {
+        Some(Kept::Named(path)) => {
+            parts(path).map(|(name, folder)| i18n::tf("screenshot.saved", &[("name", &name), ("folder", &folder)]))
         }
-        None => i18n::t("screenshot.failed").to_owned(),
+        Some(Kept::Part(path)) => {
+            parts(path).map(|(name, folder)| i18n::tf("screenshot.kept", &[("name", &name), ("folder", &folder)]))
+        }
+        None => None,
     };
-    page_tools::say(app, &text);
+    line.unwrap_or_else(|| i18n::t("screenshot.failed").to_owned())
 }
 
 fn stem(t: LocalTime) -> String {
@@ -110,13 +129,13 @@ fn stem(t: LocalTime) -> String {
 /// Writes `png` as `<stem>.png` in `folder`, or `<stem> (2).png` and so on. A
 /// file that is there is never opened or replaced, and the picture has its name
 /// only once it is whole on disk. If it cannot be written whole nothing is left
-/// behind; if it cannot be given a name it stays as the `.part` file.
-fn save(folder: &Path, stem: &str, png: &[u8]) -> io::Result<PathBuf> {
+/// behind (an error); if it cannot be given a name it stays as the `.part` file.
+pub(crate) fn save(folder: &Path, stem: &str, png: &[u8]) -> io::Result<Kept> {
     save_with(folder, stem, |file| file.write_all(png))
 }
 
 /// `save`, with what writes the picture's bytes given.
-fn save_with(folder: &Path, stem: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<PathBuf> {
+fn save_with(folder: &Path, stem: &str, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Kept> {
     let (part, mut file) = new_part(folder, stem)?;
     let written = write(&mut file).and_then(|()| file.sync_all());
     drop(file);
@@ -128,7 +147,15 @@ fn save_with(folder: &Path, stem: &str, write: impl FnOnce(&mut File) -> io::Res
         return Err(e);
     }
     // This is the only whole copy of what was on screen: it is never deleted.
-    give_name(&part, folder, stem).inspect_err(|_| log!("the screenshot is left as a .part file"))
+    match give_name(&part, folder, stem) {
+        Ok(path) => Ok(Kept::Named(path)),
+        // Something else took the file away: there is nothing to point at.
+        Err(e) if matches!(part.try_exists(), Ok(false)) => Err(e),
+        Err(e) => {
+            log!("cannot name the screenshot, it is left as a .part file: {e}");
+            Ok(Kept::Part(part))
+        }
+    }
 }
 
 fn file_name(stem: &str, n: u32) -> String {
@@ -245,8 +272,8 @@ mod tests {
     #[test]
     fn never_writes_over_a_file_that_is_there() {
         let dir = crate::store::tests::temp_dir("screenshot");
-        let first = save(&dir, "shot", b"one").unwrap();
-        let second = save(&dir, "shot", b"two").unwrap();
+        let first = named(save(&dir, "shot", b"one").unwrap());
+        let second = named(save(&dir, "shot", b"two").unwrap());
         assert_eq!(first, dir.join("shot.png"));
         assert_eq!(second, dir.join("shot (2).png"));
         assert_eq!(std::fs::read(&first).unwrap(), b"one");
@@ -254,11 +281,18 @@ mod tests {
         for n in 3..=NAME_TRIES {
             std::fs::write(dir.join(format!("shot ({n}).png")), b"old").unwrap();
         }
-        assert_eq!(save(&dir, "shot", b"more").unwrap_err().kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(save(&dir, "shot", b"more").unwrap(), Kept::Part(dir.join("shot.png.part")));
         assert!(save(&dir.join("not there"), "shot", b"x").is_err());
         assert_eq!(parts(&dir), ["shot.png.part"], "the picture that got no name is kept");
         assert_eq!(std::fs::read(dir.join("shot.png.part")).unwrap(), b"more");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn named(kept: Kept) -> PathBuf {
+        match kept {
+            Kept::Named(path) => path,
+            Kept::Part(path) => panic!("got no name: {}", path.display()),
+        }
     }
 
     /// The names in `dir` that end in `.part`.
@@ -277,7 +311,7 @@ mod tests {
             file.write_all(b" and half")
         })
         .unwrap();
-        assert_eq!(std::fs::read(&saved).unwrap(), b"half and half");
+        assert_eq!(std::fs::read(named(saved)).unwrap(), b"half and half");
         assert_eq!(parts(&dir), Vec::<String>::new());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -318,7 +352,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(std::fs::read(saved).unwrap(), b"whole");
+        assert_eq!(std::fs::read(named(saved)).unwrap(), b"whole");
         assert_eq!(parts(&dir), Vec::<String>::new());
         holder.unwrap().join().unwrap();
         let _ = std::fs::remove_dir_all(&dir);
@@ -334,11 +368,31 @@ mod tests {
             held = Some(hold(&dir.join("shot.png.part")));
             Ok(())
         });
-        assert!(saved.is_err());
+        assert_eq!(saved.unwrap(), Kept::Part(dir.join("shot.png.part")), "the caller is told where it is");
         assert!(!dir.join("shot.png").exists());
         assert_eq!(std::fs::read(dir.join("shot.png.part")).unwrap(), b"whole");
         drop(held);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_picture_that_is_gone_is_not_called_kept() {
+        let dir = crate::store::tests::temp_dir("screenshot-gone");
+        let gone = save_with(&dir, "shot", |file| {
+            file.write_all(b"whole")?;
+            std::fs::remove_file(dir.join("shot.png.part"))
+        });
+        assert!(gone.is_err(), "{gone:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_line_names_the_file_that_holds_the_picture() {
+        let folder = Path::new("shots &amp; more");
+        let name = "shot.png.part";
+        let line = said(Some(&Kept::Part(folder.join(name))));
+        assert!(line.contains(name) && line.contains("shots &amp; more"), "{line}");
+        assert_ne!(line, said(Some(&Kept::Named(folder.join(name)))), "not the line of a saved picture");
     }
 
     #[test]
@@ -347,7 +401,7 @@ mod tests {
         // Left by a write that was cut off, and a folder under a picture's name.
         std::fs::write(dir.join("shot.png.part"), b"cut off").unwrap();
         std::fs::create_dir(dir.join("shot.png")).unwrap();
-        assert_eq!(save(&dir, "shot", b"new").unwrap(), dir.join("shot (2).png"));
+        assert_eq!(save(&dir, "shot", b"new").unwrap(), Kept::Named(dir.join("shot (2).png")));
         assert_eq!(std::fs::read(dir.join("shot.png.part")).unwrap(), b"cut off");
         assert!(dir.join("shot.png").is_dir());
         assert_eq!(parts(&dir), ["shot.png.part"]);
@@ -370,9 +424,9 @@ mod tests {
         let dir = crate::store::tests::temp_dir("screenshot-long");
         let long = dir.join("a".repeat(150)).join("b".repeat(150));
         std::fs::create_dir_all(&long).unwrap();
-        let first = save(&long, "shot", b"one").unwrap();
+        let first = named(save(&long, "shot", b"one").unwrap());
         assert_eq!(first, long.join("shot.png"));
-        assert_eq!(save(&long, "shot", b"two").unwrap(), long.join("shot (2).png"));
+        assert_eq!(save(&long, "shot", b"two").unwrap(), Kept::Named(long.join("shot (2).png")));
         assert_eq!(std::fs::read(first).unwrap(), b"one");
         let _ = std::fs::remove_dir_all(&dir);
     }

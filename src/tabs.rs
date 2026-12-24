@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 mod groups;
 #[cfg(test)]
 pub use groups::MAX_GROUP_NAME;
+pub use groups::is_unseen;
 pub use groups::{GroupColor, GroupId, GroupName, TabGroup};
 
 /// Most open tabs the address bar offers to switch to.

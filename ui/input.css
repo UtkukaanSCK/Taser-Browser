@@ -203,6 +203,18 @@
     background: var(--group);
     color: var(--group-ink);
   }
+  /* A collapsed group's chip shows the sound of the tabs it hides: the
+     speaker, crossed while it is all muted (a shape, not a colour). */
+  .chip .sound,
+  .chip .silent {
+    display: none;
+    flex: none;
+    margin-left: 4px;
+  }
+  .chip[data-audio]:not([data-muted]) .sound,
+  .chip[data-muted] .silent {
+    display: block;
+  }
   .swatch {
     @apply flex h-7 items-center justify-center rounded-lg font-bold focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
     background: var(--group);
@@ -830,9 +842,24 @@
   justify-content: center;
   padding: 0;
 }
+/* No width for the speaker beside the name: it goes under it, within the
+   chip's height, so the name keeps its room and nothing below moves. */
 #strip[data-side][data-collapsed] .chip {
+  flex-direction: column;
   justify-content: center;
   padding-inline: 2px;
+  line-height: 13px;
+}
+#strip[data-side][data-collapsed] .chip span {
+  max-width: 100%;
+  /* The lower line box must not cut descenders: clip sideways only. */
+  overflow: clip visible;
+}
+#strip[data-side][data-collapsed] .chip svg {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin-left: 0;
 }
 /* A message line takes the title's place: a line over the page would need
    the UI webview above it (page_tools::raise_notice). core.js measures the

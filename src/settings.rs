@@ -1,7 +1,11 @@
 //! Settings (`settings.json`) and their page in the overlay. A small flat
 //! file, `{"v":1, ...}`, read back as untrusted (`sanitize`):
 //!
-//! - `engine`: which search engine the address bar uses for free text.
+//! - `engine`: which search engine the address bar uses for free text
+//!   (`duckduckgo`, `google`, `bing` or `custom`).
+//! - `custom_engine`: the engine the user added, a `name` and an https `url`
+//!   with one `%s` (`search::CustomEngine`); one that does not pass its
+//!   checks reads as none, and the choice of it as the default engine.
 //! - `startup`: restore the last session, open one blank tab, or open the
 //!   home page.
 //! - `home`: the address the strip's home button (and a home page start)
@@ -37,11 +41,13 @@
 //! which carries `SettingsCmd` and nothing else. "Clear browsing data" is
 //! `overlay::clear_data`, shared with the history list.
 
-use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd};
+use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd, UserEvent};
 use crate::autostart;
 use crate::containers::{self, ContainerCmd};
+use crate::default_browser;
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
+use crate::search::{self, CustomEngine, Search};
 use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
@@ -66,16 +72,19 @@ pub enum Engine {
     DuckDuckGo,
     Google,
     Bing,
+    /// The one the user added (`Settings::custom_engine`).
+    Custom,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 3] = [Engine::DuckDuckGo, Engine::Google, Engine::Bing];
+    pub const ALL: [Engine; 4] = [Engine::DuckDuckGo, Engine::Google, Engine::Bing, Engine::Custom];
 
     pub fn id(self) -> &'static str {
         match self {
             Engine::DuckDuckGo => "duckduckgo",
             Engine::Google => "google",
             Engine::Bing => "bing",
+            Engine::Custom => "custom",
         }
     }
 
@@ -83,12 +92,14 @@ impl Engine {
         Self::ALL.into_iter().find(|e| e.id() == id)
     }
 
-    /// The search address up to the query.
-    pub fn search_url(self) -> &'static str {
+    /// A built-in engine's search address up to the query; the added one's
+    /// is the user's (`Search`).
+    pub fn search_url(self) -> Option<&'static str> {
         match self {
-            Engine::DuckDuckGo => crate::url::SEARCH_URL,
-            Engine::Google => "https://www.google.com/search?q=",
-            Engine::Bing => "https://www.bing.com/search?q=",
+            Engine::DuckDuckGo => Some(crate::url::SEARCH_URL),
+            Engine::Google => Some("https://www.google.com/search?q="),
+            Engine::Bing => Some("https://www.bing.com/search?q="),
+            Engine::Custom => None,
         }
     }
 }
@@ -364,6 +375,9 @@ pub struct Settings {
     /// only this field, not the whole file.
     #[serde(deserialize_with = "lenient_default")]
     pub engine: Engine,
+    /// The engine the user added, if any.
+    #[serde(deserialize_with = "lenient_default")]
+    pub custom_engine: Option<CustomEngine>,
     #[serde(deserialize_with = "lenient_default")]
     pub startup: Startup,
     #[serde(deserialize_with = "lenient_on")]
@@ -457,6 +471,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             engine: Engine::default(),
+            custom_engine: None,
             startup: Startup::default(),
             autofill: true,
             download_dir: String::new(),
@@ -489,15 +504,17 @@ impl Default for Settings {
 /// `None` when the address bar would search for it, refuse it, or go
 /// somewhere that is not a web page.
 pub fn home_address(text: &str) -> Option<String> {
-    let text = text.trim();
+    let text = crate::url::cleaned(text.trim());
     if text.is_empty() || text.chars().count() > MAX_HOME {
         return None;
     }
-    match crate::url::resolve_input(text) {
+    let search = search::current();
+    match crate::url::resolve_with(&text, &search) {
         crate::url::Resolved::Url(u)
             if (u.starts_with("https://") || u.starts_with("http://"))
                 && u.chars().count() <= MAX_HOME
-                && u != crate::url::search_url(text) =>
+                && u != search.url(&text)
+                && search.keyword(&text).is_none() =>
         {
             Some(u)
         }
@@ -524,8 +541,8 @@ fn normalize_dir(dir: &str) -> String {
 /// with `\` only (see `normalize_dir`), and not a folder whose files Windows
 /// runs at sign-in.
 fn valid_dir(dir: &str) -> bool {
-    // No UNC or device paths: `is_dir()` on an unreachable host stalls the UI
-    // thread and sends NTLM credentials.
+    // No UNC or device paths: `is_dir()` on an unreachable host stalls the
+    // thread that looks and sends NTLM credentials.
     !dir.is_empty()
         && dir.chars().count() <= MAX_DIR
         && !dir.contains('/')
@@ -575,12 +592,18 @@ fn startup_folders() -> &'static [String] {
     })
 }
 
+/// Where Windows says known folder `id` is, whether or not anything is there:
+/// checking would look at the disk, which a dead drive holds up, and this is
+/// asked on the UI thread.
 #[cfg(windows)]
 fn known_folder(id: &windows::core::GUID) -> Option<String> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+    // SAFETY: `id` is a live GUID. On success `p` is a NUL-terminated string
+    // the shell allocated: it is read, then freed once with the COM
+    // allocator, and not used after.
     unsafe {
-        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).ok()?;
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as *const _));
         s
@@ -613,20 +636,11 @@ impl Stored for Settings {
         if !valid_home(&self.home) {
             self.home.clear();
         }
+        if self.engine == Engine::Custom && self.custom_engine.is_none() {
+            self.engine = Engine::default();
+        }
         self.side_width = self.side_width.clamp(SIDE_MIN, SIDE_MAX);
     }
-}
-
-/// The engine the address bar searches with right now (read by `url`).
-static ENGINE: AtomicU8 = AtomicU8::new(0);
-
-pub fn engine() -> Engine {
-    Engine::ALL.get(usize::from(ENGINE.load(Ordering::Relaxed))).copied().unwrap_or_default()
-}
-
-fn set_engine(e: Engine) {
-    let i = Engine::ALL.iter().position(|&x| x == e).unwrap_or(0);
-    ENGINE.store(i as u8, Ordering::Relaxed);
 }
 
 /// The appearance new webviews are made with (`ui`, `App::open_tab`), so a
@@ -690,6 +704,20 @@ fn set_privacy(s: &Settings) {
     crate::privacy::set(s.https_only, s.strip_params, s.gpc);
 }
 
+impl Settings {
+    /// The engines the address bar searches with.
+    fn search(&self) -> Search {
+        Search { engine: self.engine, custom: self.custom_engine.clone() }
+    }
+}
+
+/// Makes the settings' engines the ones searched with, the new tab pages'
+/// search box included.
+fn apply_search(app: &mut App) {
+    search::set(app.settings.value.search());
+    crate::newtab::refresh(app);
+}
+
 /// What `App` keeps: the values, and where they are saved.
 #[derive(Default)]
 pub struct State {
@@ -700,6 +728,19 @@ pub struct State {
     /// The download folder is still to be set: there was no tab to set it
     /// through yet (see `on_view_created`).
     folder_pending: bool,
+    /// The number of the last look at a folder (`next_look`).
+    folder_looks: u64,
+    /// The newest answer taken about the chosen download folder.
+    folder_seen: Option<Looked>,
+    /// The folder in use that is being looked for, until the disk answers
+    /// (`refresh_folder`).
+    folder_looking: Option<String>,
+    /// The folder a settings tab asked for, until the disk says whether it is
+    /// there (`on_folder_looked`).
+    folder_choice: Option<Choice>,
+    /// The number of the look under way for such a request. One at a time, so
+    /// that pressing "Apply" again on a drive that hangs collects no threads.
+    folder_asking: Option<u64>,
     /// The same for the tracking prevention level.
     tracking_pending: bool,
     /// What a quit that is not clean leaves to clear (`exit_clear`).
@@ -717,11 +758,101 @@ pub struct State {
     pub sites: site_list::SiteList,
 }
 
+/// What look number `look` found at `dir`.
+struct Looked {
+    look: u64,
+    dir: String,
+    there: bool,
+}
+
+/// The folder settings tab `tab` asked for, and the number of the look that
+/// was started for it: none while it waits for an earlier request's look.
+struct Choice {
+    look: Option<u64>,
+    dir: String,
+    tab: TabId,
+}
+
 impl State {
     /// A settings tab asked to clear browsing data and has not been told yet.
     #[cfg(feature = "selftest")]
     pub fn asking_to_clear(&self) -> bool {
         self.clear_tab.is_some()
+    }
+
+    /// A settings tab asked for a download folder and the disk has not said
+    /// yet whether it is there.
+    #[cfg(feature = "selftest")]
+    pub fn asking_for_folder(&self) -> bool {
+        self.folder_choice.is_some()
+    }
+
+    /// The number of a new look at a folder: a later one has a larger one.
+    fn next_look(&mut self) -> u64 {
+        self.folder_looks += 1;
+        self.folder_looks
+    }
+
+    /// The folder of the request that still needs its look: none while the
+    /// look for an earlier request is under way.
+    fn next_request(&self) -> Option<&str> {
+        if self.folder_asking.is_some() {
+            return None;
+        }
+        self.folder_choice.as_ref().filter(|c| c.look.is_none()).map(|c| c.dir.as_str())
+    }
+
+    /// Look number `look` was started for the waiting request.
+    fn request_looked_for(&mut self, look: u64) {
+        self.folder_asking = Some(look);
+        if let Some(choice) = &mut self.folder_choice {
+            choice.look = Some(look);
+        }
+    }
+
+    /// The chosen download folder, if the newest answer about it found it.
+    fn found_folder(&self) -> Option<&str> {
+        self.folder_seen.as_ref().filter(|seen| seen.there).map(|seen| seen.dir.as_str())
+    }
+
+    /// What the folder box of settings tab `tab` shows: the folder it asked
+    /// for while the disk has not answered, else the saved one.
+    fn shown_folder(&self, tab: TabId) -> &str {
+        self.folder_choice.as_ref().filter(|c| c.tab == tab).map_or(&self.value.download_dir, |c| &c.dir)
+    }
+
+    /// Takes in what look number `look` found at `dir`. Returns the tab that
+    /// asked for `dir`, if one is waiting, and whether the webviews are to be
+    /// given the download folder again. A folder a tab asked for becomes the
+    /// setting if it is there; any other answer counts only while `dir` is the
+    /// setting.
+    ///
+    /// Answers come in any order, as a drive can hold one up for long: one
+    /// older than what was already taken about `dir` is dropped. A request
+    /// whose look is under way is answered by it, or by a later one at the same
+    /// folder that got there first; never by an earlier one.
+    fn folder_looked(&mut self, look: u64, dir: String, there: bool) -> (Option<TabId>, bool) {
+        if self.folder_looking.as_ref() == Some(&dir) {
+            self.folder_looking = None;
+        }
+        if self.folder_asking == Some(look) {
+            self.folder_asking = None;
+        }
+        if self.folder_seen.as_ref().is_some_and(|seen| seen.dir == dir && seen.look > look) {
+            return (None, false);
+        }
+        let answered = |c: &mut Choice| c.dir == dir && c.look.is_some_and(|own| own <= look);
+        let asked = self.folder_choice.take_if(answered).map(|c| c.tab);
+        if asked.is_some() && there {
+            self.value.download_dir.clone_from(&dir);
+            self.save();
+        }
+        let mut changed = false;
+        if self.value.download_dir == dir {
+            changed = self.found_folder() != there.then_some(dir.as_str());
+            self.folder_seen = Some(Looked { look, dir, there });
+        }
+        (asked, changed || asked.is_some())
     }
 
     /// Reads `settings.json` from `dir` (none: defaults, nothing saved).
@@ -732,7 +863,7 @@ impl State {
         if loaded.source == store::Source::Backup {
             log!("{} restored from its backup", Settings::NAME);
         }
-        set_engine(loaded.value.engine);
+        search::set(loaded.value.search());
         set_appearance(loaded.value.appearance);
         set_language(loaded.value.language);
         set_privacy(&loaded.value);
@@ -741,6 +872,11 @@ impl State {
             store: Some(store),
             system_dir: None,
             folder_pending: false,
+            folder_looks: 0,
+            folder_seen: None,
+            folder_looking: None,
+            folder_choice: None,
+            folder_asking: None,
             tracking_pending: false,
             exit_marker: crate::exit_clear::Marker::open(Some(dir)),
             language_notice: None,
@@ -881,12 +1017,20 @@ fn apply_privacy(app: &mut App) {
     }
 }
 
+/// Puts the download folder to work without holding the UI thread up for the
+/// disk: what is known is set at once, and the chosen folder is looked for in
+/// the background (`on_folder_looked`).
+fn apply_folder(app: &mut App) {
+    set_folder(app);
+    refresh_folder(app);
+}
+
 /// The download folder belongs to the content tabs' profile (the UI has its
 /// own, `ui::UI_PROFILE`), so it is set through a tab; any tab will do. With
 /// none yet (the restored tab's webview could not be made), the first one
 /// made later does it (`on_view_created`).
-fn apply_folder(app: &mut App) {
-    let Some(dir) = download_dir(&mut app.settings) else { return };
+fn set_folder(app: &mut App) {
+    let Some(dir) = folder_to_use(&mut app.settings) else { return };
     for v in app.private_view().into_iter().chain(app.container_views().map(|(_, v)| v)) {
         crate::native::set_download_folder(v, &dir);
     }
@@ -899,6 +1043,65 @@ fn apply_folder(app: &mut App) {
     }
 }
 
+/// Looks again for the chosen folder, unless a look for it is still waiting
+/// for the disk (so a slow drive does not collect threads).
+fn refresh_folder(app: &mut App) {
+    let Some(dir) = download_dirs(&mut app.settings).chosen else { return };
+    if app.settings.folder_looking.as_ref() != Some(&dir) && look_for_folder(app, dir.clone()).is_some() {
+        app.settings.folder_looking = Some(dir);
+    }
+}
+
+/// Looks on a thread of its own whether `dir`, which `valid_dir` passed, is a
+/// folder, and says so with `UserEvent::FolderLooked`. A sleeping or
+/// disconnected drive can hold the answer up for a long time; the thread does
+/// nothing else and ends with it. Returns the look's number, or None if the
+/// thread could not be started.
+fn look_for_folder(app: &mut App, dir: String) -> Option<u64> {
+    let look = app.settings.next_look();
+    let proxy = app.proxy().clone();
+    std::thread::Builder::new()
+        .name("xb-folder".into())
+        .spawn(move || {
+            let there = Path::new(&dir).is_dir();
+            let _ = proxy.send_event(UserEvent::FolderLooked { look, dir, there });
+        })
+        .map_err(|e| log!("cannot look for the download folder: {e}"))
+        .ok()
+        .map(|_| look)
+}
+
+/// A look `look_for_folder` started has answered. The tab that asked for the
+/// folder, if one did, is told how it went.
+pub fn on_folder_looked(app: &mut App, look: u64, dir: String, there: bool) {
+    let (asked, set) = app.settings.folder_looked(look, dir, there);
+    if set {
+        set_folder(app);
+    }
+    if let Some(tab) = asked {
+        render_all(app, tab, if there { "folder-ok" } else { "folder-bad" });
+    }
+    // The look that ended may have kept a later request waiting.
+    if let Some(tab) = app.settings.folder_choice.as_ref().map(|c| c.tab)
+        && !look_for_request(app)
+    {
+        render_all(app, tab, "folder-bad");
+    }
+}
+
+/// Starts the look the waiting request needs, unless an earlier request's is
+/// still under way. False: no thread could be started, and the request is
+/// dropped.
+fn look_for_request(app: &mut App) -> bool {
+    let Some(dir) = app.settings.next_request().map(str::to_owned) else { return true };
+    let Some(look) = look_for_folder(app, dir) else {
+        app.settings.folder_choice = None;
+        return false;
+    };
+    app.settings.request_looked_for(look);
+    true
+}
+
 /// The folders downloads may go to: the chosen one, if any is, and Windows'.
 pub struct DownloadDirs {
     chosen: Option<String>,
@@ -907,8 +1110,8 @@ pub struct DownloadDirs {
 
 impl DownloadDirs {
     /// The chosen folder if it is there, else Windows'. This looks at the disk,
-    /// which a sleeping drive or a disconnected mapped one can hold up: off the
-    /// UI thread where the caller can.
+    /// which a sleeping drive or a disconnected mapped one can hold up: never
+    /// on the UI thread.
     pub fn pick(self) -> Option<String> {
         self.chosen.filter(|d| Path::new(d).is_dir()).or(self.system)
     }
@@ -922,9 +1125,11 @@ fn download_dirs(s: &mut State) -> DownloadDirs {
     DownloadDirs { chosen: chosen.map(str::to_owned), system: s.system_dir.clone() }
 }
 
-/// The folder downloads go to: see `DownloadDirs::pick`.
-fn download_dir(s: &mut State) -> Option<String> {
-    download_dirs(s).pick()
+/// The folder downloads go to, as far as is known without looking at the disk:
+/// the chosen one if the last look found it, else Windows'.
+fn folder_to_use(s: &mut State) -> Option<String> {
+    let DownloadDirs { chosen, system } = download_dirs(s);
+    chosen.filter(|d| s.found_folder() == Some(d.as_str())).or(system)
 }
 
 /// The folders downloads may go to now: a screenshot is saved there too.
@@ -939,9 +1144,10 @@ pub fn download_dir_in_effect(app: &mut App) -> DownloadDirs {
 /// same), and tracking prevention is the setting's.
 pub fn on_own_profile_view_created(app: &mut App, view: &wry::WebView) {
     crate::native::set_tracking(view, app.settings.value.tracking.level());
-    if let Some(dir) = download_dir(&mut app.settings) {
+    if let Some(dir) = folder_to_use(&mut app.settings) {
         crate::native::set_download_folder(view, &dir);
     }
+    refresh_folder(app);
 }
 
 /// A content webview was made: sets the download folder and the tracking
@@ -959,6 +1165,9 @@ pub fn on_view_created(app: &mut App) {
 #[derive(Serialize)]
 struct View<'a> {
     engine: &'a str,
+    /// The added engine's name and address, both empty without one.
+    custom_name: &'a str,
+    custom_url: &'a str,
     startup: &'a str,
     autofill: bool,
     folder: &'a str,
@@ -996,6 +1205,10 @@ struct View<'a> {
     /// (`autostart::Status::id`), and the program of another copy.
     signin: &'a str,
     signin_other: &'a str,
+    /// "Make Taser the default browser", as Windows has it
+    /// (`default_browser::Status::id`), and the program of another copy.
+    default_browser: &'a str,
+    default_other: &'a str,
     sites: site_list::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
@@ -1003,7 +1216,14 @@ struct View<'a> {
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
 /// for a tab that is not a settings tab.
-fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Option<String> {
+fn view_script(
+    app: &App,
+    win: &Win,
+    tab: TabId,
+    default: &default_browser::Status,
+    keep: bool,
+    status: &str,
+) -> Option<String> {
     let section = win.tabs.get(tab)?.settings_section()?;
     let s = &app.settings;
     // Read each time the page is drawn: the registry is the truth.
@@ -1011,9 +1231,11 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         .map_or(autostart::Status::Unreadable, |exe| autostart::status(&autostart::Keys::current(), &exe));
     let view = View {
         engine: s.value.engine.id(),
+        custom_name: s.value.custom_engine.as_ref().map_or("", CustomEngine::name),
+        custom_url: s.value.custom_engine.as_ref().map_or("", CustomEngine::url),
         startup: s.value.startup.id(),
         autofill: s.value.autofill,
-        folder: &s.value.download_dir,
+        folder: s.shown_folder(tab),
         tracking: s.value.tracking.id(),
         home: &s.value.home,
         https_only: s.value.https_only,
@@ -1040,6 +1262,8 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
         private: win.private,
         signin: signin.id(),
         signin_other: signin.other(),
+        default_browser: default.id(),
+        default_other: default.other(),
         sites: s.sites.view(win.private),
         containers: (!win.private).then(|| app.containers.view()),
     };
@@ -1057,8 +1281,9 @@ pub fn on_container_purged(app: &App, tab: TabId, gone: bool) {
 /// update of a page that is up (it keeps what is being typed and where the
 /// keyboard is) rather than a first drawing.
 fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
+    let default = default_browser::status();
     for (_, win) in app.wins.iter() {
-        if let Some(js) = view_script(app, win, tab, keep, status)
+        if let Some(js) = view_script(app, win, tab, &default, keep, status)
             && let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab)
         {
             let _ = view.evaluate_script(&js);
@@ -1070,10 +1295,12 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
 /// changed in one is seen in the others. `status` is told to tab `from`
 /// only, the one the user is working in.
 fn render_all(app: &App, from: TabId, status: &str) {
+    // The same for every page: read once.
+    let default = default_browser::status();
     for (_, win) in app.wins.iter() {
         for id in win.tabs.settings_tabs() {
             let status = if id == from { status } else { "" };
-            if let Some(js) = view_script(app, win, id, true, status)
+            if let Some(js) = view_script(app, win, id, &default, true, status)
                 && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
             {
                 let _ = view.evaluate_script(&js);
@@ -1211,6 +1438,11 @@ pub fn on_cleared(app: &mut App, ok: bool) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsCmd {
     Engine(Engine),
+    /// "Your own search engine": add or replace it. Checked as the message is
+    /// read (`CustomEngine::new`), so only what passed can be kept.
+    CustomEngine(Result<CustomEngine, search::Invalid>),
+    /// Forget the added engine.
+    CustomEngineRemove,
     Startup(Startup),
     Autofill(bool),
     /// A folder to download to; empty goes back to WebView2's own.
@@ -1255,6 +1487,8 @@ pub enum SettingsCmd {
     Shown,
     /// "Open Taser when Windows starts".
     SignIn(bool),
+    /// "Make Taser the default": open Windows' Default apps page at Taser.
+    DefaultBrowser,
     /// Remove every saved permission of a listed site.
     SiteReset(String),
     /// Delete a listed site's data, after the page asked to be sure.
@@ -1266,6 +1500,8 @@ pub enum SettingsCmd {
 impl SettingsCmd {
     pub const NAMES: &[&str] = &[
         "st-engine",
+        "st-custom",
+        "st-customremove",
         "st-startup",
         "st-autofill",
         "st-folder",
@@ -1292,6 +1528,7 @@ impl SettingsCmd {
         "st-clear",
         "st-shown",
         "st-signin",
+        "st-default",
         "st-sitereset",
         "st-siteclear",
         "st-cadd",
@@ -1319,11 +1556,18 @@ impl SettingsCmd {
                 "st-ready" => Some(Self::Ready),
                 "st-clear" => Some(Self::ClearData),
                 "st-shown" => Some(Self::Shown),
+                "st-default" => Some(Self::DefaultBrowser),
+                "st-customremove" => Some(Self::CustomEngineRemove),
                 _ => None,
             };
         };
         Some(match (name, arg) {
             ("st-engine", a) => Self::Engine(Engine::from_id(a)?),
+            // The name, a new line, the address.
+            ("st-custom", a) if a.chars().count() <= search::MAX_NAME + 1 + search::MAX_TEMPLATE => {
+                let (name, url) = a.split_once('\n')?;
+                Self::CustomEngine(CustomEngine::new(name, url))
+            }
             ("st-startup", a) => Self::Startup(Startup::from_id(a)?),
             ("st-autofill", "1") => Self::Autofill(true),
             ("st-autofill", "0") => Self::Autofill(false),
@@ -1433,6 +1677,11 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
                 autostart::this_exe().is_some_and(|exe| autostart::set(&autostart::Keys::current(), &exe, on).is_ok());
             return render_all(app, tab, if done { "" } else { "signin-failed" });
         }
+        // (The address is fixed: the page only asks.)
+        SettingsCmd::DefaultBrowser => {
+            let done = default_browser::open_default_apps();
+            return render_all(app, tab, if done { "" } else { "default-failed" });
+        }
         // The list is the normal profile's: nothing of it from a private window.
         SettingsCmd::SiteReset(_) | SettingsCmd::SiteClear(_) if app.win().private => return,
         SettingsCmd::SiteReset(origin) => return site_list::reset(app, tab, &origin),
@@ -1450,11 +1699,26 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.clear_tab = Some(tab);
             return crate::overlay::clear_data(app);
         }
+        // The added engine can be chosen only when there is one.
+        SettingsCmd::Engine(Engine::Custom) if app.settings.value.custom_engine.is_none() => return,
         SettingsCmd::Engine(e) => {
             app.settings.value.engine = e;
-            set_engine(e);
-            // The new tab pages' search box searches with it too.
-            crate::newtab::refresh(app);
+            apply_search(app);
+        }
+        SettingsCmd::CustomEngine(Ok(custom)) => {
+            app.settings.value.custom_engine = Some(custom);
+            status = "custom-ok";
+            apply_search(app);
+        }
+        SettingsCmd::CustomEngine(Err(search::Invalid::Name)) => status = "custom-name-bad",
+        SettingsCmd::CustomEngine(Err(search::Invalid::Address)) => status = "custom-url-bad",
+        SettingsCmd::CustomEngineRemove => {
+            app.settings.value.custom_engine = None;
+            if app.settings.value.engine == Engine::Custom {
+                app.settings.value.engine = Engine::default();
+            }
+            status = "custom-removed";
+            apply_search(app);
         }
         SettingsCmd::Startup(s) => app.settings.value.startup = s,
         SettingsCmd::Autofill(on) => {
@@ -1463,16 +1727,24 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         }
         SettingsCmd::Folder(dir) => {
             let dir = normalize_dir(dir.trim());
+            // The latest request decides: an answer still on its way for an
+            // earlier one changes nothing.
+            app.settings.folder_choice = None;
             if dir.is_empty() {
                 app.settings.value.download_dir.clear();
                 status = "folder-reset";
-            } else if valid_dir(&dir) && Path::new(&dir).is_dir() {
-                app.settings.value.download_dir = dir;
-                status = "folder-ok";
+                set_folder(app);
+            } else if valid_dir(&dir) {
+                // Taken, and the page told, when the disk has answered
+                // (`on_folder_looked`).
+                app.settings.folder_choice = Some(Choice { look: None, dir, tab });
+                if look_for_request(app) {
+                    return;
+                }
+                status = "folder-bad";
             } else {
                 status = "folder-bad";
             }
-            apply_folder(app);
         }
         SettingsCmd::Tracking(t) => {
             // The choice is kept (it is tried again at every start), but
@@ -1565,6 +1837,169 @@ mod tests {
         s
     }
 
+    /// Settings with `chosen` as the saved download folder and `C:\sys` as
+    /// Windows' one; nothing is read from or written to the disk.
+    fn with_folder(chosen: &str) -> State {
+        let mut s = State::default();
+        s.value.download_dir = chosen.into();
+        s.system_dir = Some(r"C:\sys".into());
+        s
+    }
+
+    /// Tab 7 asks for `dir`, as `SettingsCmd::Folder` does. Returns the number
+    /// of the look started for it, if one is.
+    fn ask(s: &mut State, dir: &str) -> Option<u64> {
+        s.folder_choice = Some(Choice { look: None, dir: dir.into(), tab: 7 });
+        start_waiting(s)
+    }
+
+    /// What `look_for_request` does when the thread starts.
+    fn start_waiting(s: &mut State) -> Option<u64> {
+        s.next_request()?;
+        let look = s.next_look();
+        s.request_looked_for(look);
+        Some(look)
+    }
+
+    #[test]
+    fn a_chosen_folder_is_taken_only_when_the_disk_says_it_is_there() {
+        let mut s = with_folder("");
+        let look = ask(&mut s, r"C:\gone").unwrap();
+        assert_eq!(s.folder_looked(look, r"C:\gone".into(), false), (Some(7), true));
+        assert_eq!(s.value.download_dir, "");
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
+
+        let look = ask(&mut s, r"C:\new").unwrap();
+        // Not yet: nothing changes before the answer.
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
+        assert_eq!(s.folder_looked(look, r"C:\new".into(), true), (Some(7), true));
+        assert_eq!(s.value.download_dir, r"C:\new");
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\new"));
+        assert!(s.folder_choice.is_none());
+    }
+
+    #[test]
+    fn an_answer_to_an_overtaken_folder_request_changes_nothing() {
+        let mut s = with_folder("");
+        let first = ask(&mut s, r"C:\first").unwrap();
+        assert_eq!(ask(&mut s, r"C:\second"), None);
+        assert_eq!(s.folder_looked(first, r"C:\first".into(), true), (None, false));
+        assert_eq!(s.value.download_dir, "");
+        assert_eq!(s.found_folder(), None);
+        assert!(s.folder_choice.is_some(), "still waiting");
+        let second = start_waiting(&mut s).unwrap();
+        // Cleared by a later request: the late answer has nobody to tell.
+        s.folder_choice = None;
+        assert_eq!(s.folder_looked(second, r"C:\second".into(), true), (None, false));
+        assert_eq!(s.value.download_dir, "");
+    }
+
+    #[test]
+    fn the_box_keeps_the_folder_asked_for_until_the_disk_answers() {
+        let mut s = with_folder(r"C:\saved");
+        let look = ask(&mut s, r"C:\asked").unwrap();
+        assert_eq!(s.shown_folder(7), r"C:\asked");
+        assert_eq!(s.shown_folder(8), r"C:\saved", "another settings tab");
+        s.folder_looked(look, r"C:\asked".into(), false);
+        assert_eq!(s.shown_folder(7), r"C:\saved", "refused");
+    }
+
+    #[test]
+    fn an_older_look_answering_last_does_not_overrule_a_newer_one() {
+        // The look at start hangs on a disconnected drive; it is connected
+        // again and "Apply" pressed.
+        let dir = r"Z:\saved";
+        let mut s = with_folder(dir);
+        let start = s.next_look();
+        let apply = ask(&mut s, dir).unwrap();
+        assert_eq!(s.folder_looked(apply, dir.into(), true), (Some(7), true));
+        assert_eq!(s.folder_looked(start, dir.into(), false), (None, false));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
+    }
+
+    #[test]
+    fn an_older_look_answering_first_does_not_answer_a_newer_request() {
+        let dir = r"Z:\saved";
+        let mut s = with_folder(dir);
+        let start = s.next_look();
+        let apply = ask(&mut s, dir).unwrap();
+        assert_eq!(s.folder_looked(start, dir.into(), false), (None, false));
+        assert!(s.folder_choice.is_some(), "still waiting");
+        assert_eq!(s.folder_looked(apply, dir.into(), true), (Some(7), true));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
+
+        let dir = r"Z:\new";
+        let mut s = with_folder("");
+        let first = ask(&mut s, dir).unwrap();
+        assert_eq!(ask(&mut s, dir), None);
+        assert_eq!(s.folder_looked(first, dir.into(), false), (None, false));
+        let second = start_waiting(&mut s).unwrap();
+        assert_eq!(s.folder_looked(second, dir.into(), true), (Some(7), true));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
+    }
+
+    #[test]
+    fn a_later_look_at_the_saved_folder_leaves_no_request_unanswered() {
+        // A private or container tab has the saved folder looked for again
+        // while a request waits, here for another folder.
+        let (saved, slow) = (r"C:\saved", r"Z:\slow");
+        let mut s = with_folder(saved);
+        let asked = ask(&mut s, slow).unwrap();
+        let again = s.next_look();
+        assert_eq!(s.folder_looked(again, saved.into(), true), (None, true));
+        assert_eq!(s.folder_looked(asked, slow.into(), true), (Some(7), true));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(slow));
+
+        // And here for the saved folder itself: the later look answers it.
+        let mut s = with_folder(saved);
+        let asked = ask(&mut s, saved).unwrap();
+        let again = s.next_look();
+        assert_eq!(s.folder_looked(again, saved.into(), true), (Some(7), true));
+        assert_eq!(s.folder_looked(asked, saved.into(), false), (None, false));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(saved));
+    }
+
+    #[test]
+    fn one_look_for_a_request_is_under_way_and_only_the_latest_request_waits() {
+        let mut s = with_folder("");
+        let first = ask(&mut s, r"Z:\first").unwrap();
+        assert_eq!(ask(&mut s, r"Z:\second"), None);
+        assert_eq!(ask(&mut s, r"Z:\third"), None);
+        assert_eq!(s.shown_folder(7), r"Z:\third");
+        assert_eq!(s.next_request(), None, "the first look has not ended");
+        assert_eq!(s.folder_looked(first, r"Z:\first".into(), true), (None, false));
+        assert_eq!(s.next_request(), Some(r"Z:\third"));
+        let third = start_waiting(&mut s).unwrap();
+        assert_eq!(s.folder_looked(third, r"Z:\third".into(), true), (Some(7), true));
+        assert_eq!(s.next_request(), None, "nothing waits");
+
+        // "Reset" drops the request, not the look under way.
+        let hung = ask(&mut s, r"Z:\hung").unwrap();
+        s.folder_choice = None;
+        assert_eq!(ask(&mut s, r"C:\next"), None);
+        assert_eq!(s.folder_looked(hung, r"Z:\hung".into(), false), (None, false));
+        assert_eq!(s.next_request(), Some(r"C:\next"));
+    }
+
+    #[test]
+    fn the_saved_folder_is_used_only_while_the_last_look_found_it() {
+        let dir = r"C:\saved";
+        let mut s = with_folder(dir);
+        s.folder_looking = Some(dir.into());
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"), "not looked for yet");
+        let look = |s: &mut State, there| {
+            let number = s.next_look();
+            s.folder_looked(number, dir.into(), there)
+        };
+        assert_eq!(look(&mut s, true), (None, true));
+        assert_eq!(s.folder_looking, None);
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(dir));
+        assert_eq!(look(&mut s, true), (None, false), "nothing new to set");
+        assert_eq!(look(&mut s, false), (None, true));
+        assert_eq!(folder_to_use(&mut s).as_deref(), Some(r"C:\sys"));
+        assert_eq!(s.value.download_dir, dir, "the choice is kept for when the drive is back");
+    }
+
     #[test]
     fn the_tab_settings_read_back_and_fall_back_to_their_defaults() {
         let s = read("{}");
@@ -1635,6 +2070,9 @@ mod tests {
             "about:flags",
             "chrome-extension://abcdefghijklmnopabcdefghijklmnop/p.html",
             "nodot",
+            // Keyword searches are searches, however they are written.
+            "@g example.com",
+            "@g\texample.com",
         ] {
             assert_eq!(home_address(bad), None, "{bad:?}");
         }
@@ -1645,6 +2083,88 @@ mod tests {
             assert_eq!(read(bad).home, "", "{bad}");
         }
         assert_eq!(read(r#"{"startup":"home"}"#).startup, Startup::Home);
+    }
+
+    #[test]
+    fn the_added_engine_is_saved_and_read_back() {
+        let s = read(r#"{"engine":"custom","custom_engine":{"name":"Wiki","url":"https://a.test/w?s=%s"}}"#);
+        assert_eq!(s.engine, Engine::Custom);
+        assert_eq!(s.custom_engine, CustomEngine::new("Wiki", "https://a.test/w?s=%s").ok());
+        assert_eq!(s.search().url("a b"), "https://a.test/w?s=a%20b");
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(saved.contains(r#""engine":"custom""#));
+        assert!(saved.contains(r#""custom_engine":{"name":"Wiki","url":"https://a.test/w?s=%s"}"#), "{saved}");
+        assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap(), s);
+        // Added but not chosen.
+        let s = read(r#"{"engine":"bing","custom_engine":{"name":"Wiki","url":"https://a.test/%s"}}"#);
+        assert_eq!(s.engine, Engine::Bing);
+        assert!(s.custom_engine.is_some());
+    }
+
+    #[test]
+    fn an_added_engine_that_fails_its_checks_costs_only_the_engine() {
+        let long = format!(r#"{{"name":"x","url":"https://a.test/%s{}"}}"#, "a".repeat(search::MAX_TEMPLATE));
+        for bad in [
+            "null",
+            "1",
+            r#""https://a.test/%s""#,
+            "[]",
+            "{}",
+            r#"{"name":"x"}"#,
+            r#"{"url":"https://a.test/%s"}"#,
+            r#"{"name":"x","url":"http://a.test/%s"}"#,
+            r#"{"name":"x","url":"javascript:alert('%s')"}"#,
+            r#"{"name":"x","url":"file:///C:/%s"}"#,
+            r#"{"name":"x","url":"https://%s/"}"#,
+            r#"{"name":"x","url":"https://u:p@a.test/%s"}"#,
+            r#"{"name":"x","url":"https://xb.ui/settings.html?%s"}"#,
+            r#"{"name":"x","url":"https://a.test/?q=%s&r=%s"}"#,
+            r#"{"name":"a\u0000","url":"https://a.test/%s"}"#,
+            r#"{"name":["x"],"url":"https://a.test/%s"}"#,
+            long.as_str(),
+        ] {
+            let s = read(&format!(r#"{{"engine":"custom","custom_engine":{bad},"gpc":false}}"#));
+            assert_eq!((s.engine, s.custom_engine, s.gpc), (Engine::DuckDuckGo, None, false), "{bad}");
+        }
+        // The choice alone, with no engine to go with it.
+        assert_eq!(read(r#"{"engine":"custom"}"#).engine, Engine::DuckDuckGo);
+    }
+
+    #[test]
+    fn the_page_adds_chooses_and_removes_an_engine() {
+        let m = SettingsCmd::parse_message;
+        let engine = CustomEngine::new("Wiki", "https://a.test/w?s=%s").unwrap();
+        assert_eq!(m("st-custom:Wiki\nhttps://a.test/w?s=%s"), Some(SettingsCmd::CustomEngine(Ok(engine))));
+        assert_eq!(m("st-engine:custom"), Some(SettingsCmd::Engine(Engine::Custom)));
+        assert_eq!(m("st-customremove"), Some(SettingsCmd::CustomEngineRemove));
+        // What does not pass is said so, and carries nothing to keep.
+        for (message, why) in [
+            ("st-custom:\nhttps://a.test/%s", search::Invalid::Name),
+            ("st-custom:Wiki\n", search::Invalid::Address),
+            ("st-custom:Wiki\nhttp://a.test/%s", search::Invalid::Address),
+            ("st-custom:Wiki\nhttps://a.test/%s\nmore", search::Invalid::Address),
+        ] {
+            assert_eq!(m(message), Some(SettingsCmd::CustomEngine(Err(why))), "{message:?}");
+        }
+        for bad in [
+            "st-custom",
+            "st-custom:",
+            "st-custom:Wiki",
+            "st-custom:https://a.test/%s",
+            "st-customremove:",
+            "st-customremove:1",
+            "st-engine:Custom",
+        ] {
+            assert_eq!(m(bad), None, "{bad:?}");
+        }
+        let long = "a".repeat(100_000);
+        assert_eq!(m(&format!("st-custom:{long}\nhttps://a.test/%s")), None);
+        assert_eq!(m(&format!("st-custom:Wiki\nhttps://a.test/%s{long}")), None);
+        assert_eq!(m(&format!("st-customremove:{long}")), None);
+        // Not heard on the strip's and the overlay's channel.
+        for msg in ["st-custom:Wiki\nhttps://a.test/%s", "st-customremove", "st-engine:custom"] {
+            assert_eq!(crate::commands::UiCommand::parse(msg), None, "{msg}");
+        }
     }
 
     #[test]
@@ -1854,11 +2374,13 @@ mod tests {
     #[test]
     fn engines_search_over_https() {
         for e in Engine::ALL {
-            assert!(e.search_url().starts_with("https://"), "{e:?}");
-            assert!(e.search_url().ends_with("?q="), "{e:?}");
+            assert_eq!(e.search_url().is_none(), e == Engine::Custom, "{e:?}");
+            if let Some(url) = e.search_url() {
+                assert!(url.starts_with("https://") && url.ends_with("?q="), "{e:?}");
+            }
             assert_eq!(Engine::from_id(e.id()), Some(e));
         }
-        assert_eq!(Engine::default().search_url(), crate::url::SEARCH_URL);
+        assert_eq!(Engine::default().search_url(), Some(crate::url::SEARCH_URL));
         assert_eq!(Engine::from_id("Google"), None);
         assert_eq!(Startup::from_id("blank"), Some(Startup::Blank));
         assert_eq!(Startup::from_id("none"), None);
@@ -2074,6 +2596,11 @@ mod tests {
         assert_eq!(m("st-shown"), Some(SettingsCmd::Shown));
         assert_eq!(m("st-shown:"), None);
         assert_eq!(m("st-shown:sites"), None);
+        // No argument: the address Windows is asked to open is never the page's.
+        assert_eq!(m("st-default"), Some(SettingsCmd::DefaultBrowser));
+        assert_eq!(m("st-default:"), None);
+        assert_eq!(m("st-default:ms-settings:network"), None);
+        assert_eq!(m(&format!("st-default:{}", "a".repeat(100_000))), None);
         // An origin has colons of its own: all after the first is the site.
         let origin = "https://example.com:8443".to_string();
         assert_eq!(m(&format!("st-sitereset:{origin}")), Some(SettingsCmd::SiteReset(origin.clone())));
