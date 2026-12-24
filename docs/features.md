@@ -39,14 +39,29 @@ data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
-which has no page to mute), "Move to new window"
-(not for a window's only tab, nor at 20 windows) and "Close tab"; the main menu's "Pin tab" does the same
+which has no page to mute), "Reload", "Duplicate tab", the tab group items,
+"Move to new window" (not for a window's only tab, nor at 20 windows), one
+"Move to window: …" per other window, "Close
+tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
 for the active tab. There is no shortcut for it. Pinned tabs sit first in the
 strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
 and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
 first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it on its side of
 the pinned tabs, and new tabs open after the pinned ones.
+
+**Reload, duplicate and closing several.** "Reload" loads that tab's page
+again, shown or not; it is offered for a web page that is there, so not for the
+settings tab, a blank new tab or a restored tab nobody has shown yet (which
+loads when it is shown). "Duplicate tab" (web tabs only: a window has one
+settings tab; nor for an address over 8 KB, which Taser keeps only cut and never
+loads again) opens the same address right after the tab and shows it, with its
+container, pin, group, zoom and mute; the page is loaded anew, so its history,
+scroll position and typed text stay with the original. A duplicate in a private
+window is private. "Close other tabs" and "Close tabs to the right" (in the tab
+column, the tabs below) leave pinned tabs open and take the tabs hidden in a
+collapsed group with the rest; each is offered only when it would close
+something. One run closes at most 500 tabs, and any beyond that stay open.
 
 **Tab groups.** A tab's context menu has "Add to new group", one "Add to group:
 …" item for each other group of the window, and "Remove from group"; a pinned
@@ -291,10 +306,10 @@ bar, find bar, fullscreen and menu; what is Taser's as a whole is shown in
 every window: the update dot, the downloads button, the extensions' buttons,
 and a change in the settings (appearance, language) reaches all of them. A
 tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
-closes only that window; the tabs it had can be reopened with Ctrl+Shift+T
-from another window. Closing the last tab of a window closes the window, and
-closing the last window quits, as before. More than 20 windows are not
-opened.
+closes only that window; a normal one can be brought back from another normal
+window with Ctrl+Shift+T or "Recently closed" (see "A closed window" below).
+Closing the last tab of a window closes the window, and closing the last window
+quits, as before. More than 20 windows are not opened.
 
 **Ask before closing several tabs** (a setting under "Tabs", on by
 default). Closing a window or quitting asks first when at least two tabs would
@@ -310,7 +325,9 @@ again" turns the setting off when the window is then closed (not when you
 cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for
 3 seconds, closing again closes without it. What Taser closes by itself (a
-window's last tab) is not asked about.
+window's last tab) is not asked about. "Close other tabs" and "Close tabs to
+the right" ask too, for two tabs or more, and close the tabs the question
+counted: one opened while it is up stays.
 
 **Move to new window.** The tab's context menu moves that tab into a window of
 its own, next to the one it came from. The page is not loaded again (the same
@@ -321,6 +338,17 @@ the window empty), and nor is it at 20 windows. If Windows cannot move the
 page (not seen so far), the tab is opened again at its address in the new
 window instead (the old one closes only once that worked), with its pin, zoom
 and mute; that starts the page over and loses what it held.
+
+**Move to window.** The same menu has one "Move to window: …" row for each
+other window of the same kind, named by the tab that window shows (its title,
+else its address). The tab moves as above: the page is not loaded again, it
+goes to the end of that window's tabs (after the pinned ones, when it is pinned
+itself), is shown, and that window comes to the front. Here a window's only tab
+may move too, and the window it leaves empty is closed. The settings tab is not
+offered a window that has one already. Nothing is added to
+"Recently closed" for it. As with Ctrl+W on a window's last tab, a download
+that window still ran for a tab closed earlier is dropped with it. A tab of a
+normal window is never offered a private one, nor the other way round.
 
 **Windows a page opens.** A page's `window.open` or a link with
 `target="_blank"` opens a tab right after the page's own tab (Ctrl+click and
@@ -368,9 +396,9 @@ bookmarks you add are kept."). What differs from a normal window:
   (the address bar still suggests from the normal history and the bookmarks;
   in a private window, History shows the normal windows' history; private pages
   are never in it),
-  a private tab closed is not on the Ctrl+Shift+T list (the key does nothing in a
-  private window: that list is the normal windows'), and the window is not
-  in `session.json` or `window.json`. With only private windows left (the last
+  a private tab or window closed is not on the Ctrl+Shift+T list (the key does
+  nothing in a private window: that list is the normal windows'), and the window
+  is not in `session.json` or `window.json`. With only private windows left (the last
   normal one was closed), the next start brings back what was saved before.
 - A link, Ctrl+click or pop-up from a private tab opens as a private tab in the
   same window. An address another program hands to Taser opens in the normal
@@ -379,7 +407,8 @@ bookmarks you add are kept."). What differs from a normal window:
   "Extensions" row in the menu, no Web Store install. Pages rely on WebView2's
   tracking prevention, set from the same setting.
 - A tab does not move between a private and a normal window, either way, and a
-  private tab's menu has no "Move to new window".
+  private tab's menu has no "Move to new window". It does have "Move to window:
+  …" for the other private windows.
 - Autofill and password saving are off. Tracking prevention, appearance, the
   download folder, HTTPS-only, tracking parameters and Global Privacy Control are
   the settings', as everywhere.
@@ -405,12 +434,12 @@ written, with the rect of the window you used last, for older versions. Going
 back to a version that has no windows keeps only one window: it opens the
 window you used last, and its next save forgets the others.
 
-Known limit: a window you close is not kept. Closing windows one by one leaves
-only the last one in `session.json`, so the next start opens that window
-alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves every open
-window and quits the way closing the last window does (clearing at quit and
-so on). Tabs of a closed window can still be reopened with Ctrl+Shift+T while
-Taser runs.
+Known limit: a window you close is not part of the next start. Closing windows
+one by one leaves only the last one in `session.json`, so the next start opens
+that window alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves
+every open window and quits the way closing the last window does (clearing at
+quit and so on). While Taser runs, a closed window can still be brought back
+(see "A closed window" below).
 
 Saved when the app closes and about 1.5 s after any change (in the
 background), so after a crash the last saved state comes back. A window whose
@@ -613,8 +642,18 @@ opens the first visit. After a row is deleted the focus goes to the row that too
 its place.
 
 **Recently closed.** While the search box is empty, a normal window's list
-starts with up to 8 of the tabs closed last, newest first, under the heading
-"Recently closed"; the visits follow under "History". A row has the site's icon
+starts with up to 8 of the entries closed last, newest first, under the heading
+"Recently closed"; the visits follow under "History". The list holds 25 entries.
+An entry is one closed tab, the tabs closed together by "Close other tabs" or
+"Close tabs to the right", or a closed window (below). The last two are one
+entry however many tabs they hold (at most 500), so none of them pushes another
+out. All entries together hold at most 2,000 tabs: past that the oldest entries
+go, never the newest. The row of tabs closed together shows the first one and
+how many there are. Reopening it puts them all back in their places, in a group
+that is still there, without loading a page before its tab is shown, and leaves
+the shown tab in front; a group they were all of is not made again. Deleting a
+container takes its tabs out of such an entry, and × takes the whole entry off
+the list. A row has the site's icon
 when it is known, the page's title (its address when it has none, or when the
 tab was closed before the page at that address had given its title, the one
 the tab had then being the old page's) and the address. A click or Enter on it brings that tab back as Ctrl+Shift+T does (its
@@ -631,6 +670,20 @@ A held Enter does not go on to press the rows that move up.
 box still opens the first visit. A private window never shows the block. The
 titles are kept in memory only, cut as history titles are, and go with the
 closed tabs when history is deleted or cleared.
+
+**A closed window** (its close button, Alt+F4, the taskbar's "Close window") is
+one entry of that list, kept in memory only. Its row is named after the tab the
+window showed and says how many tabs it had. The row, or Ctrl+Shift+T, makes a
+new window with those tabs in their order, with their pins, zoom, tab groups
+(name, colour, collapsed or not) and containers, the same tab shown, in the
+window's old place and size. As after a restart, a page loads when its tab is
+first shown, and Back and Forward, what was typed in a page and mute are not
+brought back. The entry holds web pages and the settings tab; a window with
+neither is not listed. A window closed because its last tab was closed or moved
+away is not listed (a closed tab is, on its own), nor is the last window, whose
+closing quits, and a private window never is. Deleting an address from history,
+or a container, takes its tabs out of the entry, which goes with its last one.
+While 20 windows are open the entry stays on the list and nothing opens.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it

@@ -109,9 +109,11 @@ impl UiCommand {
             ("resize", Some("nw")) => Self::ResizeTop(TopEdge::Left),
             ("resize", Some("ne")) => Self::ResizeTop(TopEdge::Right),
             ("focus-content", None) => Self::FocusContent,
-            ("move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-window", Some(a)) => {
-                Self::Strip(StripCmd::parse(name, a)?)
-            }
+            (
+                "move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-close-others" | "tab-close-right"
+                | "tab-duplicate" | "tab-reload" | "tab-window" | "tab-to-window",
+                Some(a),
+            ) => Self::Strip(StripCmd::parse(name, a)?),
             ("side-width", Some(a)) => Self::Side(SideCmd::Width(a.parse().ok()?)),
             ("side-collapse", None) => Self::Side(SideCmd::Collapse),
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
@@ -336,6 +338,7 @@ mod tests {
     use crate::bookmarks::BookmarkKey;
     use crate::settings::SettingsCmd;
     use crate::strip::MenuAt;
+    use crate::tabs::Beside;
 
     #[test]
     fn parses_known_commands() {
@@ -343,6 +346,14 @@ mod tests {
         assert_eq!(UiCommand::parse("new"), Some(UiCommand::NewTab));
         assert_eq!(UiCommand::parse("close:7"), Some(UiCommand::CloseTab(7)));
         assert_eq!(UiCommand::parse("tab-window:7"), Some(UiCommand::Strip(crate::strip::StripCmd::MoveToWindow(7))));
+        let to_window = crate::strip::StripCmd::MoveToOpenWindow { id: 7, to: 2 };
+        assert_eq!(UiCommand::parse("tab-to-window:7:2"), Some(UiCommand::Strip(to_window)));
+        assert_eq!(UiCommand::parse("tab-duplicate:7"), Some(UiCommand::Strip(crate::strip::StripCmd::Duplicate(7))));
+        assert_eq!(UiCommand::parse("tab-reload:7"), Some(UiCommand::Strip(crate::strip::StripCmd::Reload(7))));
+        for (name, side) in [("tab-close-others", Beside::Others), ("tab-close-right", Beside::After)] {
+            let cmd = crate::strip::StripCmd::CloseBeside { id: 7, side };
+            assert_eq!(UiCommand::parse(&format!("{name}:7")), Some(UiCommand::Strip(cmd)), "{name}");
+        }
         assert_eq!(UiCommand::parse("activate:2"), Some(UiCommand::Activate(2)));
         assert_eq!(
             UiCommand::parse("navigate:a:b c"),
@@ -538,6 +549,11 @@ mod tests {
             "tab-close:",
             "tab-close:x",
             "tab-close:1:2",
+            "tab-duplicate",
+            "tab-duplicate:x",
+            "tab-reload:-1",
+            "tab-close-others:",
+            "tab-close-right:1:2",
             "ext-actions",
             "ext-actions:x",
             "ext-remove",

@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into thirty-five suites, runs of consecutive steps that each start right after a step
+into thirty-six suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877) and `address-basics`' (901) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901) and `tab-actions`' (949) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -352,7 +352,8 @@ sum of the `checks`, which a unit test keeps.
 | `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which | 8 | not measured |
 | `defaults` | 862-876 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the user's own search engine, added, refused over plain http, chosen, asked for by `@c` (nothing is loaded), searched with from the new tab page's box (the tab's address, on the test host example.com) and removed | 11 | not measured |
 | `bookmark-folders` | 877-900 | bookmark folders, from one tab of its own: a folder made in the list, offered by the editor and chosen for a bookmark, opened with the right arrow, renamed with its bookmark, asked about before deleting with the count and kept on Escape, then deleted with its bookmark; a refused name leaves a search alone and the folder then made ends it; a folder made with a row's "+", empty folders deleted without a question, the files read back | 13 | not measured |
-| `address-basics` | 901-949 | the menu of Taser's text boxes, never shown on screen and with a stand-in for the clipboard: Shift+F10 in the address bar offering Taser's five entries, "Paste and go" opening the address and refusing a `javascript:` one, "Select all", no menu on a button, and no "Paste and go" in the history search; then Ctrl+click on a history row and a middle click on a suggestion each opening a tab behind, Alt+Enter opening a new tab with the suggestions down and up and refusing a `javascript:` address; Ctrl+F5 reloading past the cache (a loopback page tells what it was asked) and sending a posted form no more often than F5, Ctrl+K leaving "? " in the address bar and Ctrl+Shift+Delete showing the privacy settings; Alt+Enter from a container tab and Ctrl+click on a "Switch to tab" row staying in the container; the engine's own "paste" (the page takes it for itself, so the clipboard is not read) leaving "Paste and go" with the address bar as it was, and a paste with no text refused; then the last tab closes | 21 | not measured |
+| `address-basics` | 901-948 | the menu of Taser's text boxes, never shown on screen and with a stand-in for the clipboard: Shift+F10 in the address bar offering Taser's five entries, "Paste and go" opening the address and refusing a `javascript:` one, "Select all", no menu on a button, and no "Paste and go" in the history search; then Ctrl+click on a history row and a middle click on a suggestion each opening a tab behind, Alt+Enter opening a new tab with the suggestions down and up and refusing a `javascript:` address; Ctrl+F5 reloading past the cache (a loopback page tells what it was asked) and sending a posted form no more often than F5, Ctrl+K leaving "? " in the address bar and Ctrl+Shift+Delete showing the privacy settings; Alt+Enter from a container tab and Ctrl+click on a "Switch to tab" row staying in the container; the engine's own "paste" (the page takes it for itself, so the clipboard is not read) leaving "Paste and go" with the address bar as it was, and a paste with no text refused | 19 | not measured |
+| `tab-actions` | 949-980 | the tab menu, from one tab of its own with three more beside it, the first pinned: Reload, Duplicate, "Close other tabs" and "Close tabs to the right" offered and all of the menu fitting; a duplicate right after its original and shown; a reload making a new page; "Close other tabs" asking first, sparing the pinned tab and leaving one entry that one Ctrl+Shift+T brings back in order; "Close tabs to the right" counting tabs hidden in a collapsed group; nothing to close offering neither; then "Move to window": the row for a second window, a window number of no window moving nothing, the page not loaded again in the other window, which comes forward, a window's only tab moving back and the emptied window closing; then a closed window: one entry, brought back by one Ctrl+Shift+T and by its history row with its order, pin, group, container and shown tab, and a closed private window leaving none; then the last tab closes | 23 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -374,7 +375,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
@@ -415,7 +416,7 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 949 (it closes the last tab and
+A new step goes in front of the finale, step 980 (it closes the last tab and
 ends a full run), so it joins the last suite, `address-basics`: see the
 `xb-selftest` skill for what to update. `address-basics` starts from one tab
 of the window (its first step closes what the suite before left) and ends with
@@ -943,7 +944,7 @@ language is a table, a `Language` variant and its cases in
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
 | `src/private.rs` | the private window (#29): what one flag, `Win::private`, changes and where, the profile name, the strip's mark |
 | `src/commands.rs` | closed IPC command and shortcut sets |
-| `src/strip.rs` | tab strip extras: reorder, the closed tabs and reopening one (Ctrl+Shift+T, the history list's rows), Ctrl+1..9, mute, pin, the tab context menu (with "Move to new window", which asks for the window; `App::move_tab` and `native::reparent` do the move) |
+| `src/strip.rs` | tab strip extras: reorder, the closed tabs and windows and reopening one (Ctrl+Shift+T, the history list's rows), Ctrl+1..9, mute, pin, the tab context menu (Reload, Duplicate, closing the other tabs or those to the right; "Move to new window", which asks for the window; "Move to window", with a row per other window of the same kind; `App::move_tab` / `App::send_tab` and `native::reparent` do the move) |
 | `src/page_tools.rs` | page zoom (keys, indicator, the default zoom), fullscreen (F11, the page's own) and the message line (`say`) |
 | `src/close_ask.rs` | the question before closing a window or quitting with several tabs |
 | `src/pip.rs` | picture in picture: the script that finds the video, run through the DevTools protocol, and the message for how it ended |
