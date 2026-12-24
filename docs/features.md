@@ -767,7 +767,18 @@ another tab is on top by the time it is drawn. Limits:
   the message says it could not be saved. A change of address within the
   document (`pushState`) is not seen.
 - One at a time in a tab: asking again meanwhile only says that one is still
-  being taken. A page that does not answer is given up after 20 s.
+  being taken.
+- A page that does not answer within 20 s is given up: the message says the
+  screenshot could not be saved, and nothing is saved even if the answer comes
+  later. Until it comes, or the tab is closed, the tab takes no other one.
+- The picture follows its tab. A tab that is not on screen when it is ready
+  (another tab on top, a minimized window, the reader view over the page) has
+  its scrollbar back when it is next shown. For a tab moved to another window
+  meanwhile, the message is in the window you asked in, or if that one has
+  closed, in the tab's.
+- Closing the tab, leaving the reader view while the reader is being captured
+  (moving the tab to another window leaves it too), or a page that crashes or
+  stops responding ends the capture: the message says it could not be saved.
 
 ## Menu, downloads and settings
 

@@ -138,9 +138,9 @@ fn said(saved: Option<&Saved>) -> String {
         let (name, folder) = (path.file_name()?.to_string_lossy(), path.parent()?.to_string_lossy());
         Some(match (&saved.kept, saved.cut) {
             (Kept::Named(_), false) => i18n::tf("screenshot.saved", &[("name", &name), ("folder", &folder)]),
-            (Kept::Named(_), true) => i18n::tf("screenshot.saved-part", &[("name", &name), ("folder", &folder)]),
+            (Kept::Named(_), true) => i18n::tf("screenshot.saved-cut", &[("name", &name), ("folder", &folder)]),
             (Kept::Part(_), false) => i18n::tf("screenshot.kept", &[("name", &name), ("folder", &folder)]),
-            (Kept::Part(_), true) => i18n::tf("screenshot.kept-part", &[("name", &name), ("folder", &folder)]),
+            (Kept::Part(_), true) => i18n::tf("screenshot.kept-cut", &[("name", &name), ("folder", &folder)]),
         })
     });
     line.unwrap_or_else(|| i18n::t("screenshot.failed").to_owned())

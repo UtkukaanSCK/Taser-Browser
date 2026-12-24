@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1399;
+const EXPECTED_CHECKS: u32 = 1404;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 872;
+const FINAL_STEP: u32 = 876;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -108,7 +108,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
     Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
     Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
-    Suite { name: "full-page", first: 862, last: 872, needs_overlay: true, checks: 9 },
+    Suite { name: "full-page", first: 862, last: 876, needs_overlay: true, checks: 14 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1210,13 +1210,17 @@ const DELAYS: &[u64] = &[
     300, // 863 scroll the page down, open the menu (gate: loaded)
     300, // 864 the menu's full-page screenshot (gate: menu open, scrolled)
     300, // 865 check the file; ask twice, then go to another tab (gate: saved and said)
-    300, // 866 check it is of the tab asked; open the settings (gate: saved and said)
-    300, // 867 ask for a picture of them (gate: settings shown)
-    300, // 868 check it is refused; a low window, a page with an article (gate: the line)
-    300, // 869 Ctrl+Shift+U (gate: loaded, laid out)
-    300, // 870 read the reader's height, take its picture (gate: reader drawn)
-    300, // 871 check the file; window and folder back, a second tab (gate: saved and said)
-    900, // 872 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 866 check it is of the tab asked; back to the tall page (gate: saved and said)
+    300, // 867 check the scrollbar is back; a second window (gate: the scrollbar)
+    300, // 868 take its picture and move the tab there (gate: two windows)
+    300, // 869 check it; take one there, move the tab back, close that window (gate: saved and said)
+    300, // 870 check it is said where the tab is; open the settings (gate: saved and said)
+    300, // 871 ask for a picture of them (gate: settings shown)
+    300, // 872 check it is refused; a low window, a page with an article (gate: the line)
+    300, // 873 Ctrl+Shift+U (gate: loaded, laid out)
+    300, // 874 read the reader's height, take its picture (gate: reader drawn)
+    300, // 875 check the file; window and folder back, a second tab (gate: saved and said)
+    900, // 876 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11972,7 +11976,7 @@ fn run(app: &mut App, n: u32) {
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
         855..=861 => robust_files_step(app, n),
-        862..=871 => full_page_step(app, n),
+        862..=875 => full_page_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22671,11 +22675,22 @@ fn take_only_shot() -> Option<(PathBuf, Vec<u8>)> {
     Some((path.clone(), png))
 }
 
+/// The first window's strip, whichever window the last event was for.
+fn first_strip(app: &App) -> Option<&wry::WebView> {
+    app.wins.get(WinId::FIRST).map(|w| &w.ui)
+}
+
+/// Whether a page has its vertical scrollbar.
+const SCROLLBAR_JS: &str = "`${innerWidth > document.documentElement.clientWidth}`";
+
 fn full_page_gate(n: u32) -> Option<Gate> {
-    /// The one picture is saved and the window says so.
+    /// The one picture is saved and the first window says so.
     fn saved() -> Gate {
-        Gate::app(|app| app.win().fullscreen.notice_up())
-            .and(in_ui(|| MESSAGE_JS.to_string(), |r| matches!(shots().as_slice(), [p] if r == saved_text(p))))
+        Gate::app(|app| app.wins.get(WinId::FIRST).is_some_and(|w| w.fullscreen.notice_up())).and(Script {
+            view: first_strip,
+            js: || MESSAGE_JS.to_string(),
+            ok: |r| matches!(shots().as_slice(), [p] if r == saved_text(p)),
+        })
     }
     Some(match n {
         // Its own start: one window, its load over, no folder still asked for.
@@ -22689,14 +22704,26 @@ fn full_page_gate(n: u32) -> Option<Gate> {
         863 => Gate::app(|app| loaded(app, "http://127.0.0.1:") && answered()),
         864 => Gate::app(|app| overlay_shows(app, Mode::Menu))
             .and(in_page(|| "String(scrollY)".to_string(), |r| r == "500")),
-        865 | 866 | 871 => saved(),
-        867 => Gate::app(|app| settings_shows(app) && answered()),
-        868 => Gate::app(|app| app.win().fullscreen.notice_up())
+        865 | 866 | 869 | 870 | 875 => saved(),
+        867 => Gate::app(|app| app.win().tabs.active() == Some(recalled_tab("full-tall")) && answered())
+            .and(in_page(|| SCROLLBAR_JS.to_string(), |r| r == "true")),
+        868 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        871 => Gate::app(|app| settings_shows(app) && answered()),
+        872 => Gate::app(|app| app.win().fullscreen.notice_up())
             .and(in_ui(|| MESSAGE_JS.to_string(), |r| r == crate::i18n::t("screenshot.not-a-page"))),
-        869 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && laid_out_now(app) && answered()),
-        870 => reader_drawn(),
+        873 => Gate::app(|app| loaded(app, READER_ARTICLE_URL) && laid_out_now(app) && answered()),
+        874 => reader_drawn(),
         _ => return None,
     })
+}
+
+/// Checks that the first window's message line says `shot` was saved whole,
+/// and that `holds`.
+fn check_saved_line(app: &App, name: &'static str, shot: Option<&PathBuf>, holds: bool, seen: String) {
+    let expected = shot.map(|path| saved_text(path));
+    eval(first_strip(app), name, MESSAGE_JS, move |r| {
+        check(name, holds && expected.as_deref() == Some(r.as_str()), format!("line {r:?}; {seen}"));
+    });
 }
 
 fn full_page_step(app: &mut App, n: u32) {
@@ -22740,12 +22767,10 @@ fn full_page_step(app: &mut App, n: u32) {
                     }),
                 format!("{size:?}, page {wide:?} x {high:?}; top and end {ends:?}"),
             );
-            // The gate compared the text: it has the file's name and folder.
-            check(
-                "full-page-screenshot-message-says-the-name-and-folder",
-                app.win().fullscreen.notice_up(),
-                "no message",
-            );
+            // Read before the line says anything else.
+            let path = shot.as_ref().map(|(path, _)| path);
+            let name = "full-page-screenshot-message-says-the-name-and-folder";
+            check_saved_line(app, name, path, true, String::new());
             page_eval(
                 app,
                 "full-page-screenshot-leaves-the-page-scrolled-with-its-scrollbar",
@@ -22763,6 +22788,7 @@ fn full_page_step(app: &mut App, n: u32) {
                 );
             });
             // Another page is on top before the picture is ready.
+            remember("full-tall", app.win().tabs.active().map_or(-1, i64::from));
             if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, true) {
                 log(&format!("INFO step 865: no second tab: {e}"));
             }
@@ -22776,10 +22802,51 @@ fn full_page_step(app: &mut App, n: u32) {
                 app.win().tabs.len() == 2 && end.is_some_and(|[r, g, b]| r < 60 && g > 200 && b < 60),
                 format!("end {end:?}; {}", tab_summary(app)),
             );
+            app.activate(recalled_tab("full-tall"));
+        }
+        867 => {
+            // It was behind the second tab while its picture was drawn.
+            let name = "full-page-screenshot-of-a-tab-hidden-meanwhile-gives-its-scrollbar-back";
+            page_eval(app, name, SCROLLBAR_JS, move |r| check(name, r == "true", &r));
+            app.request_window(crate::app::NewWindow::default());
+        }
+        868 => {
+            let tall = recalled_tab("full-tall");
+            let new = newest_window(app);
+            crate::full_page::take(app);
+            // Before the protocol can have answered.
+            remember("full-moved", i64::from(app.move_tab(tall, new)));
+        }
+        869 => {
+            let tall = recalled_tab("full-tall");
+            let new = newest_window(app);
+            let moved = recall("full-moved") == 1 && app.window_of_tab(tall) == Some(new);
+            let shot = take_only_shot();
+            let path = shot.as_ref().map(|(path, _)| path);
+            let name = "full-page-screenshot-of-a-tab-moved-meanwhile-is-said-where-it-was-asked";
+            check_saved_line(app, name, path, moved, format!("moved {moved}"));
+            app.wins.select(new);
+            let name = "full-page-screenshot-of-a-tab-moved-meanwhile-gives-its-scrollbar-back";
+            page_eval(app, name, SCROLLBAR_JS, move |r| check(name, moved && r == "true", &r));
+            // One asked for in the second window, which then closes. Its line
+            // must not pass for the one about the last picture.
+            app.wins.select(WinId::FIRST);
+            crate::page_tools::say(app, crate::i18n::t("screenshot.busy"));
+            app.wins.select(new);
+            crate::full_page::take(app);
+            app.move_tab(tall, WinId::FIRST);
+            app.close_window(new);
+        }
+        870 => {
+            let here = app.wins.len() == 1 && app.window_of_tab(recalled_tab("full-tall")) == Some(WinId::FIRST);
+            let shot = take_only_shot();
+            let path = shot.as_ref().map(|(path, _)| path);
+            let name = "full-page-screenshot-asked-in-a-window-since-closed-is-said-where-the-tab-is";
+            check_saved_line(app, name, path, here, format!("{} windows", app.wins.len()));
             navigate(app, "taser://settings".into());
         }
-        867 => crate::full_page::take(app),
-        868 => {
+        871 => crate::full_page::take(app),
+        872 => {
             check(
                 "full-page-screenshot-of-a-page-of-tasers-own-is-refused",
                 settings_shows(app) && app.full_pages.is_empty() && shots().is_empty(),
@@ -22790,10 +22857,10 @@ fn full_page_step(app: &mut App, n: u32) {
             app.win().window.set_inner_size(LogicalSize::new(1200.0, 400.0));
             navigate(app, READER_ARTICLE_URL.into());
         }
-        869 => {
+        873 => {
             press(app, vk::U, CTRL_SHIFT);
         }
-        870 => {
+        874 => {
             remember("full-reader-high", -1);
             eval(
                 reader_view(app),
@@ -22803,17 +22870,21 @@ fn full_page_step(app: &mut App, n: u32) {
             );
             crate::full_page::take(app);
         }
-        871 => {
+        875 => {
             let view = reader_view(app)
                 .and_then(|v| v.bounds().ok())
                 .map(|b| b.size.to_physical::<u32>(app.win().window.scale_factor()).height);
             let high = u32::try_from(recall("full-reader-high")).ok();
-            let size = take_only_shot().and_then(|(_, png)| png_size(&png));
+            let shot = take_only_shot();
+            let size = shot.as_ref().and_then(|(_, png)| png_size(png));
             check(
                 "full-page-screenshot-of-the-reader-view-is-of-all-of-it",
                 size.zip(high).zip(view).is_some_and(|(((_, h), high), view)| high > view && h.abs_diff(high) <= 4),
                 format!("{size:?}; reader {high:?} high in a view of {view:?}"),
             );
+            let path = shot.as_ref().map(|(path, _)| path);
+            let name = "full-page-screenshot-of-the-reader-view-says-the-name-and-folder";
+            check_saved_line(app, name, path, true, String::new());
             app.settings.value.download_dir = String::new();
             press(app, vk::U, CTRL_SHIFT);
             app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));

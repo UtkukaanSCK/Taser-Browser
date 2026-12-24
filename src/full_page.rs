@@ -14,7 +14,15 @@
 //! The second measurement sees that, and the page is drawn once more.
 //!
 //! The protocol takes the scrollbars away to draw and leaves them away until
-//! the view changes size, so the view is made a pixel shorter and back.
+//! the view changes size, so the view is made a pixel shorter and back. One
+//! that is not on screen then (another tab on top, a minimized window, the
+//! reader view over it) is owed that until it is (`restore_owed`).
+//!
+//! The answer is the tab's, in whatever window that is by then. The window it
+//! was asked in says what became of it, or the tab's if that one has closed.
+//! A tab has one capture at a time. One not answered within `DEADLINE` is
+//! given up: nothing is saved, and the tab stays busy until the answer comes
+//! or the view is gone.
 //!
 //! The area is bounded: past `MAX_SIDE` pixels the engine draws the page from
 //! its top again, and a picture is held in memory several times over. A larger
@@ -34,16 +42,23 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::fmt;
+use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tao::event_loop::EventLoopProxy;
+use wry::WebView;
 use wry::dpi::PhysicalSize;
 
 /// Longest side of a picture, in its own pixels.
 const MAX_SIDE: u32 = 16_384;
 
-/// Most pixels of a picture: at four bytes each, 192 MB while it is drawn.
+/// Most pixels of a picture: at four bytes each its bitmap alone is 192 MB,
+/// and the PNG and the reply that carries it in base64 are held besides.
 const MAX_PIXELS: u32 = 48_000_000;
+
+/// Most pixels taken from a reply: a hundredth over `MAX_PIXELS`, as the
+/// engine makes each side a whole number of pixels.
+const TAKEN_PIXELS: u64 = MAX_PIXELS as u64 + MAX_PIXELS as u64 / 100;
 
 /// Largest PNG taken (bytes), as for a screenshot of what is on screen.
 const PNG_MAX: usize = 64 * 1024 * 1024;
@@ -58,22 +73,129 @@ const DEADLINE: Duration = Duration::from_secs(20);
 
 static NEXT_REQUEST: AtomicU64 = AtomicU64::new(1);
 
-/// A full-page screenshot the protocol has not answered for yet
-/// (`App::full_pages`). One per tab: two captures of a view at once would get
-/// in each other's way.
-pub struct Pending {
-    /// The window asked in, which the events go to.
+/// Which of a tab's two webviews a picture is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Page,
+    Reader,
+}
+
+/// Who asked for a picture, and of what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Asked {
     win: WinId,
     tab: TabId,
-    request: u64,
+    target: Target,
+}
+
+/// The full-page screenshots the protocol has not answered for yet
+/// (`App::full_pages`), and the views still without their scrollbars. `S`:
+/// what it takes to save a picture (the tests need nothing).
+pub struct Captures<S = Save> {
+    /// One per tab: two captures of a view at once would get in each other's
+    /// way.
+    pending: Vec<Pending<S>>,
+    /// Views to resize when they are next on screen.
+    owed: Vec<(TabId, Target)>,
+}
+
+pub struct Save {
     folders: DownloadDirs,
     stem: String,
 }
 
+struct Pending<S> {
+    asked: Asked,
+    request: u64,
+    state: State,
+    save: S,
+}
+
+enum State {
+    /// Waited for. The calls go on only while this has its owner.
+    Running { _owner: Rc<()> },
+    /// Given up: the tab stays busy until the late answer.
+    Expired,
+}
+
+impl<S> Default for Captures<S> {
+    fn default() -> Self {
+        Self { pending: Vec::new(), owed: Vec::new() }
+    }
+}
+
+impl<S> Captures<S> {
+    fn is_busy(&self, tab: TabId) -> bool {
+        self.pending.iter().any(|p| p.asked.tab == tab)
+    }
+
+    /// Notes a capture about to be made. The result has an owner for as long
+    /// as the picture is wanted.
+    fn start(&mut self, asked: Asked, request: u64, save: S) -> Weak<()> {
+        let owner = Rc::new(());
+        let wanted = Rc::downgrade(&owner);
+        self.pending.push(Pending { asked, request, state: State::Running { _owner: owner }, save });
+        wanted
+    }
+
+    /// Gives up `request`. None if it is over, or was given up before.
+    fn expire(&mut self, request: u64) -> Option<Asked> {
+        let pending = self.pending.iter_mut().find(|p| p.request == request)?;
+        match std::mem::replace(&mut pending.state, State::Expired) {
+            State::Running { .. } => Some(pending.asked),
+            State::Expired => None,
+        }
+    }
+
+    /// The answer to `request` is in: the window that asked and what saves the
+    /// picture, or None if nothing is to be saved or said.
+    fn answered(&mut self, request: u64) -> Option<(WinId, S)> {
+        let at = self.pending.iter().position(|p| p.request == request)?;
+        let pending = self.pending.swap_remove(at);
+        match pending.state {
+            State::Running { .. } => Some((pending.asked.win, pending.save)),
+            State::Expired => None,
+        }
+    }
+
+    /// Tab `tab`'s view `target` (None: both) is going away. The window that
+    /// asked, if a picture of it was still waited for.
+    fn forget(&mut self, tab: TabId, target: Option<Target>) -> Option<WinId> {
+        let gone = |t: TabId, of: Target| t == tab && target.is_none_or(|target| target == of);
+        self.owed.retain(|(t, of)| !gone(*t, *of));
+        let at = self.pending.iter().position(|p| gone(p.asked.tab, p.asked.target))?;
+        let pending = self.pending.swap_remove(at);
+        matches!(pending.state, State::Running { .. }).then_some(pending.asked.win)
+    }
+
+    fn owe(&mut self, tab: TabId, target: Target) {
+        if !self.owed.contains(&(tab, target)) {
+            self.owed.push((tab, target));
+        }
+    }
+
+    /// Whether that view is owed a resize, which the caller now gives it.
+    fn take_owed(&mut self, tab: TabId, target: Target) -> bool {
+        let at = self.owed.iter().position(|owed| *owed == (tab, target));
+        at.map(|at| self.owed.swap_remove(at)).is_some()
+    }
+
+    #[cfg(feature = "selftest")]
+    pub fn len(&self) -> usize {
+        self.pending.len()
+    }
+
+    #[cfg(feature = "selftest")]
+    pub fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
+}
+
 #[derive(Debug)]
 pub enum Event {
-    /// The calls for tab `tab` are over. `shot`: None if there is no picture.
-    Answered { tab: TabId, request: u64, shot: Option<Shot> },
+    /// The calls for tab `tab`'s view `target` are over. `shot`: the picture,
+    /// or the step there is none for.
+    Answered { tab: TabId, target: Target, request: u64, shot: Result<Shot, &'static str> },
     /// `DEADLINE` has passed since `request` was made.
     Expired { request: u64 },
 }
@@ -116,84 +238,163 @@ pub fn take(app: &mut App) {
     };
     let bounds = view.bounds().map_err(|e| log!("cannot measure the page's view: {e}"));
     let devtools = native::devtools(view);
-    // A closed window's events are dropped, so its entries would stay.
-    app.full_pages.retain(|p| app.wins.get(p.win).is_some());
-    if app.full_pages.iter().any(|p| p.tab == tab) {
+    let target = in_content_area(app, tab);
+    if app.full_pages.is_busy(tab) {
         return page_tools::say(app, i18n::t("screenshot.busy"));
     }
     let Ok(bounds) = bounds else {
         return screenshot::on_saved(app, None);
     };
     let size = bounds.size.to_logical::<f64>(scale);
+    let size = Size { width: size.width, height: size.height };
     let request = NEXT_REQUEST.fetch_add(1, Ordering::Relaxed);
-    let (proxy, win) = (app.proxy().clone(), app.win_id());
-    app.full_pages.push(Pending { win, tab, request, folders, stem: screenshot::new_stem() });
-    give_up_later(proxy.clone(), win, request);
-    capture(devtools, Size { width: size.width, height: size.height }, scale, move |shot| {
-        let _ = proxy.send_event(UserEvent::FullPage(win, Event::Answered { tab, request, shot }));
+    let proxy = app.proxy().clone();
+    // Before anything is drawn: with no timer, a page that never answers
+    // would keep the tab busy.
+    if let Err(e) = give_up_later(proxy.clone(), request) {
+        log!("cannot time the full-page screenshot: {e}");
+        return screenshot::on_saved(app, None);
+    }
+    let save = Save { folders, stem: screenshot::new_stem() };
+    let wanted = app.full_pages.start(Asked { win: app.win_id(), tab, target }, request, save);
+    capture(devtools, wanted, size, scale, move |shot| {
+        let _ = proxy.send_event(UserEvent::FullPage(Event::Answered { tab, target, request, shot }));
     });
 }
 
-fn give_up_later(proxy: EventLoopProxy<UserEvent>, win: WinId, request: u64) {
-    let spawned = std::thread::Builder::new().name("xb-full-page".into()).spawn(move || {
-        std::thread::sleep(DEADLINE);
-        let _ = proxy.send_event(UserEvent::FullPage(win, Event::Expired { request }));
-    });
-    if let Err(e) = spawned {
-        log!("cannot time the full-page screenshot: {e}");
-    }
+/// Which of tab `tab`'s views the current window has in its content area.
+fn in_content_area(app: &App, tab: TabId) -> Target {
+    if crate::reader::view(app, tab).is_some() { Target::Reader } else { Target::Page }
+}
+
+fn give_up_later(proxy: EventLoopProxy<UserEvent>, request: u64) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name("xb-full-page".into())
+        .spawn(move || {
+            std::thread::sleep(DEADLINE);
+            let _ = proxy.send_event(UserEvent::FullPage(Event::Expired { request }));
+        })
+        .map(drop)
 }
 
 pub fn on_event(app: &mut App, event: Event) {
     match event {
-        Event::Answered { tab, request, shot } => {
-            // Also for one given up meanwhile: it was drawn all the same.
-            restore_scrollbars(app, tab);
-            let Some(pending) = remove(app, request) else { return };
-            let Some(Shot { reply, cut }) = shot else {
-                log!("cannot take the full-page screenshot");
-                return screenshot::on_saved(app, None);
-            };
-            let (proxy, win) = (app.proxy().clone(), app.win_id());
-            screenshot::write(proxy, win, pending.folders, pending.stem, cut, move || picture(&reply));
+        Event::Answered { tab, target, request, shot } => {
+            // Also one given up meanwhile: it was drawn all the same.
+            owe(app, tab, target);
+            let Some((asked, save)) = app.full_pages.answered(request) else { return };
+            let Some(home) = app.window_of_tab(tab) else { return };
+            let win = window_to_tell(app, asked, home);
+            match shot {
+                Ok(shot) => write(app, win, save, shot),
+                Err(step) => {
+                    log!("cannot take the full-page screenshot: {step}");
+                    tell_failed(app, win);
+                }
+            }
         }
         Event::Expired { request } => {
-            if remove(app, request).is_some() {
-                log!("cannot take the full-page screenshot: no answer in {} s", DEADLINE.as_secs());
-                screenshot::on_saved(app, None);
+            let Some(Asked { win, tab, target }) = app.full_pages.expire(request) else { return };
+            log!("cannot take the full-page screenshot: no answer in {} s", DEADLINE.as_secs());
+            owe(app, tab, target);
+            if let Some(home) = app.window_of_tab(tab) {
+                tell_failed(app, window_to_tell(app, win, home));
             }
         }
     }
 }
 
-fn remove(app: &mut App, request: u64) -> Option<Pending> {
-    let at = app.full_pages.iter().position(|p| p.request == request)?;
-    Some(app.full_pages.swap_remove(at))
+/// The window that says what became of a picture: the one it was asked in, or
+/// if that has closed, `home`, the one the tab is in. Both are private or both
+/// are not, as a tab never moves between the two (`App::move_tab`).
+fn window_to_tell(app: &App, asked: WinId, home: WinId) -> WinId {
+    if app.wins.get(asked).is_some() { asked } else { home }
 }
 
-/// Makes tab `id`'s page and reader view a pixel shorter and back.
-fn restore_scrollbars(app: &App, id: TabId) {
-    for view in [app.view(id), crate::reader::view(app, id)].into_iter().flatten() {
-        let Ok(bounds) = view.bounds() else { continue };
-        let size = bounds.size.to_physical::<u32>(app.win().window.scale_factor());
-        let mut shorter = bounds;
-        shorter.size = PhysicalSize::new(size.width, size.height.saturating_sub(1)).into();
-        if let Err(e) = view.set_bounds(shorter).and_then(|()| view.set_bounds(bounds)) {
-            log!("cannot give the page its scrollbars back: {e}");
+/// Window `win` says there is no picture.
+fn tell_failed(app: &App, win: WinId) {
+    let _ = app.proxy().send_event(UserEvent::Screenshot(win, None));
+}
+
+fn write(app: &App, win: WinId, save: Save, shot: Shot) {
+    let Shot { reply, cut } = shot;
+    screenshot::write(app.proxy().clone(), win, save.folders, save.stem, cut, move || {
+        let png = picture(&reply);
+        if png.is_none() {
+            log!("cannot take the full-page screenshot: the picture in the reply");
         }
+        png
+    });
+}
+
+/// Tab `tab`'s view `target` (None: both) is going away, or its process has
+/// failed: a picture of it is not waited for any more. Called while the tab's
+/// window is `win()`.
+pub fn forget_view(app: &mut App, tab: TabId, target: Option<Target>) {
+    let Some(asked) = app.full_pages.forget(tab, target) else { return };
+    log!("cannot take the full-page screenshot: the page's view is gone or has failed");
+    tell_failed(app, window_to_tell(app, asked, app.win_id()));
+}
+
+/// Notes that tab `tab`'s view `target` is without its scrollbars.
+fn owe(app: &mut App, tab: TabId, target: Target) {
+    if app.window_of_tab(tab).is_some() {
+        app.full_pages.owe(tab, target);
     }
 }
 
-/// Asks `devtools` for the picture. `view`: the size of the webview; `scale`:
-/// a picture's pixels per device-independent one. `done` as `DevTools::call`.
-fn capture(devtools: DevTools, view: Size, scale: f64, done: impl FnOnce(Option<Shot>) + 'static) {
+/// Gives the current window's shown tab the resize its view is owed, once that
+/// view is on screen. `App::flush` calls it after each pass of the event loop.
+pub fn restore_owed(app: &mut App) {
+    if app.full_pages.owed.is_empty() {
+        return;
+    }
+    let Some(tab) = app.win().tabs.active() else { return };
+    if app.win().shown != Some(tab)
+        || app.win().window.is_minimized()
+        || !app.full_pages.take_owed(tab, in_content_area(app, tab))
+    {
+        return;
+    }
+    if let Some(view) = app.shown_view(tab) {
+        nudge(view, app.win().window.scale_factor());
+    }
+}
+
+/// Makes `view` a pixel shorter and back, which gives a page its scrollbars
+/// back after a capture.
+fn nudge(view: &WebView, scale: f64) {
+    let resized = view.bounds().and_then(|bounds| {
+        let size = bounds.size.to_physical::<u32>(scale);
+        let mut shorter = bounds;
+        shorter.size = PhysicalSize::new(size.width, size.height.saturating_sub(1)).into();
+        view.set_bounds(shorter).and_then(|()| view.set_bounds(bounds))
+    });
+    if let Err(e) = resized {
+        log!("cannot give the page its scrollbars back: {e}");
+    }
+}
+
+/// Asks `devtools` for the picture, for as long as `wanted` has an owner.
+/// `view`: the size of the webview; `scale`: a picture's pixels per
+/// device-independent one. `done` as `DevTools::call`; its error names the
+/// step that failed.
+fn capture(
+    devtools: DevTools,
+    wanted: Weak<()>,
+    view: Size,
+    scale: f64,
+    done: impl FnOnce(Result<Shot, &'static str>) + 'static,
+) {
     let next = devtools.clone();
     devtools.call("Page.getFrameTree", "{}", move |tree| {
-        let Some(before) = tree.as_deref().and_then(document) else { return done(None) };
-        let job = Job { devtools: next.clone(), before, view, scale };
+        let Some(before) = tree.as_deref().and_then(document) else {
+            return done(Err("which document is in the view"));
+        };
+        let job = Job { devtools: next.clone(), wanted, before, view, scale };
         measure(&next, view, scale, move |plan| match plan {
             Some(plan) => job.draw(plan, Draw::First, done),
-            None => done(None),
+            None => done(Err("the size of the page")),
         });
     });
 }
@@ -208,6 +409,8 @@ fn measure(devtools: &DevTools, view: Size, scale: f64, then: impl FnOnce(Option
 /// What the calls after the first measurement need.
 struct Job {
     devtools: DevTools,
+    /// Has no owner once the picture is given up or its view is gone.
+    wanted: Weak<()>,
     /// The document measured (`document`).
     before: String,
     view: Size,
@@ -223,7 +426,10 @@ enum Draw {
 }
 
 impl Job {
-    fn draw(self, plan: Plan, which: Draw, done: impl FnOnce(Option<Shot>) + 'static) {
+    fn draw(self, plan: Plan, which: Draw, done: impl FnOnce(Result<Shot, &'static str>) + 'static) {
+        if self.wanted.strong_count() == 0 {
+            return done(Err("not wanted any more"));
+        }
         let Size { width, height } = plan.area;
         let params = json!({
             "format": "png",
@@ -232,7 +438,7 @@ impl Job {
         });
         let devtools = self.devtools.clone();
         devtools.call_up_to(REPLY_MAX, "Page.captureScreenshot", &params.to_string(), move |reply| {
-            let Some(reply) = reply else { return done(None) };
+            let Some(reply) = reply else { return done(Err("the drawing")) };
             match which {
                 Draw::Again => self.finish(reply, plan.cut, done),
                 Draw::First => {
@@ -240,7 +446,7 @@ impl Job {
                     measure(&devtools, self.view, self.scale, move |now| match now {
                         Some(now) if now == plan => self.finish(reply, plan.cut, done),
                         Some(now) => self.draw(now, Draw::Again, done),
-                        None => done(None),
+                        None => done(Err("the size of the page, after the drawing")),
                     });
                 }
             }
@@ -248,10 +454,13 @@ impl Job {
     }
 
     /// Gives the picture, if the view still has the document that was measured.
-    fn finish(self, reply: String, cut: bool, done: impl FnOnce(Option<Shot>) + 'static) {
+    fn finish(self, reply: String, cut: bool, done: impl FnOnce(Result<Shot, &'static str>) + 'static) {
         self.devtools.call("Page.getFrameTree", "{}", move |tree| {
-            let same = tree.as_deref().and_then(document).is_some_and(|after| after == self.before);
-            done(same.then_some(Shot { reply, cut }));
+            done(match tree.as_deref().and_then(document) {
+                Some(after) if after == self.before => Ok(Shot { reply, cut }),
+                Some(_) => Err("another document is in the view"),
+                None => Err("which document is in the view, after the drawing"),
+            });
         });
     }
 }
@@ -290,7 +499,7 @@ fn plan(content: Size, view: Size, scale: f64) -> Option<Plan> {
 }
 
 /// The PNG in the capture's reply, `{"data": base64}`: None unless it is a
-/// whole PNG with no side over `MAX_SIDE`.
+/// whole PNG with no side over `MAX_SIDE` and no more than `TAKEN_PIXELS`.
 fn picture(reply: &str) -> Option<Vec<u8>> {
     #[derive(Deserialize)]
     struct Reply<'a> {
@@ -308,14 +517,19 @@ fn sound(png: &[u8]) -> bool {
     const END: &[u8] = b"\0\0\0\0IEND\xae\x42\x60\x82";
     let side = |at: usize| {
         let bytes = png.get(at..at + 4).and_then(|b| <[u8; 4]>::try_from(b).ok());
-        bytes.is_some_and(|b| (1..=MAX_SIDE).contains(&u32::from_be_bytes(b)))
+        bytes.map(u32::from_be_bytes).filter(|n| (1..=MAX_SIDE).contains(n))
     };
-    png.len() <= PNG_MAX && png.starts_with(HEAD) && png.ends_with(END) && side(HEAD.len()) && side(HEAD.len() + 4)
+    let (Some(width), Some(height)) = (side(HEAD.len()), side(HEAD.len() + 4)) else { return false };
+    png.len() <= PNG_MAX
+        && png.starts_with(HEAD)
+        && png.ends_with(END)
+        && u64::from(width) * u64::from(height) <= TAKEN_PIXELS
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tabs::TabIds;
 
     const VIEW: Size = Size { width: 1200.0, height: 724.0 };
 
@@ -458,5 +672,90 @@ mod tests {
         ] {
             assert_eq!(picture(&reply), None, "{reply}");
         }
+    }
+
+    #[test]
+    fn a_picture_of_far_more_than_the_most_pixels_saves_nothing() {
+        let taken = |width, height| picture(&format!(r#"{{"data":"{}"}}"#, base64(&png(width, height)))).is_some();
+        // The largest a plan gives, and what rounding each side may add.
+        assert!(taken(MAX_SIDE, 2929));
+        assert!(taken(8000, 6060));
+        assert!(!taken(8000, 6061));
+        assert!(!taken(MAX_SIDE, MAX_SIDE));
+    }
+
+    const PAGE: Option<Target> = Some(Target::Page);
+    const READER: Option<Target> = Some(Target::Reader);
+
+    fn asked(tab: TabId) -> Asked {
+        Asked { win: WinId::FIRST, tab, target: Target::Page }
+    }
+
+    #[test]
+    fn a_tab_is_busy_until_the_answer() {
+        let mut ids = TabIds::default();
+        let (tab, other) = (ids.next(), ids.next());
+        let mut captures = Captures::default();
+        let wanted = captures.start(asked(tab), 1, "a.png");
+        assert!(captures.is_busy(tab) && !captures.is_busy(other));
+        assert_eq!(wanted.strong_count(), 1);
+        assert_eq!(captures.answered(2), None);
+        assert_eq!(captures.answered(1), Some((WinId::FIRST, "a.png")));
+        assert!(!captures.is_busy(tab));
+        assert_eq!(captures.answered(1), None);
+    }
+
+    #[test]
+    fn one_given_up_keeps_the_tab_busy_and_saves_nothing() {
+        let tab = TabIds::default().next();
+        let mut captures = Captures::default();
+        let wanted = captures.start(asked(tab), 1, ());
+        assert_eq!(captures.expire(1), Some(asked(tab)));
+        // No further drawing, but no second capture over the first either.
+        assert_eq!(wanted.strong_count(), 0);
+        assert!(captures.is_busy(tab));
+        assert_eq!(captures.expire(1), None);
+        assert_eq!(captures.answered(1), None);
+        assert!(!captures.is_busy(tab));
+        assert_eq!(captures.expire(1), None);
+    }
+
+    #[test]
+    fn a_view_that_goes_ends_its_capture() {
+        let tab = TabIds::default().next();
+        let mut captures = Captures::default();
+        let wanted = captures.start(asked(tab), 1, ());
+        assert_eq!(captures.forget(tab, READER), None);
+        assert!(captures.is_busy(tab));
+        assert_eq!(captures.forget(tab, PAGE), Some(WinId::FIRST));
+        assert!(!captures.is_busy(tab));
+        assert_eq!(wanted.strong_count(), 0);
+        assert_eq!(captures.answered(1), None);
+        // One given up was said then: it goes without a word.
+        captures.start(asked(tab), 2, ());
+        captures.expire(2);
+        assert_eq!(captures.forget(tab, None), None);
+        assert!(!captures.is_busy(tab));
+    }
+
+    #[test]
+    fn a_view_is_owed_one_resize_until_it_is_gone() {
+        let mut ids = TabIds::default();
+        let (tab, other) = (ids.next(), ids.next());
+        let mut captures = Captures::<()>::default();
+        captures.owe(tab, Target::Page);
+        captures.owe(tab, Target::Page);
+        assert!(!captures.take_owed(tab, Target::Reader));
+        assert!(!captures.take_owed(other, Target::Page));
+        assert!(captures.take_owed(tab, Target::Page));
+        assert!(!captures.take_owed(tab, Target::Page));
+        captures.owe(tab, Target::Page);
+        captures.owe(tab, Target::Reader);
+        captures.owe(other, Target::Page);
+        captures.forget(tab, READER);
+        assert!(!captures.take_owed(tab, Target::Reader));
+        captures.forget(tab, None);
+        assert!(!captures.take_owed(tab, Target::Page));
+        assert!(captures.take_owed(other, Target::Page));
     }
 }

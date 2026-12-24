@@ -350,7 +350,7 @@ sum of the `checks`, which a unit test keeps.
 | `gesture-pins` | 832-837 | what a page and a UI webview may not do: picture in picture on a page whose `Permissions-Policy` forbids it says so and leaves the page without a user gesture; a script cannot take the strip or the overlay to another page of the UI; the error page is written without a user gesture; a page brought back after its webview was lost stays under the message line | 6 | not measured |
 | `group-details` | 838-854 | from one tab of its own with two more beside it, the last two in a group at the end of the strip: a drag that stops short of the group's end keeping the tab in it, as does a small slip from a press at its far edge, one past the end taking it out without moving it, the same for the group's only tab, which ends the group, and both again down the tab column; a collapsed group's chip showing the speaker while a hidden tab of it plays (the pages' reports are made up), also with a muted one before or after it, crossed while all that play are muted, in its accessible name and tooltip too, and neither while the group is open or once the sound stops | 15 | not measured |
 | `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which | 8 | not measured |
-| `full-page` | 862-872 | the full-page screenshot, on a local page higher than the window and with a screenshot folder of its own: the menu item saving a PNG as wide as the view that has the top and the end of a page whose height follows its width, saying where, with the page left scrolled and its scrollbar back; asked twice, taken once; another tab put on top before it is ready, still the picture of the tab asked; the settings tab refused; on the test hosts' article in a low window, all of the reader view; then the last tab closes | 9 | not measured |
+| `full-page` | 862-876 | the full-page screenshot, on a local page higher than the window and with a screenshot folder of its own: the menu item saving a PNG as wide as the view that has the top and the end of a page whose height follows its width, saying where, with the page left scrolled and its scrollbar back; asked twice, taken once; another tab put on top before it is ready, still the picture of the tab asked, with its scrollbar back when it is shown again; the tab moved to a second window meanwhile, said in the window that asked with its scrollbar back; asked in a window that closes meanwhile, said in the tab's; the settings tab refused; on the test hosts' article in a low window, all of the reader view; then the last tab closes | 14 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -413,12 +413,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 862 (it closes the last tab and
-ends a full run), so it joins the last suite, `robust-files`: see the
-`xb-selftest` skill for what to update. `robust-files` starts from one tab of
-the window (its first step closes what the suite before left and opens a
-second one); the finale closes both, so a step added to it must leave two tabs
-there.
+A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
+and ends a full run), so it joins the last suite, `full-page`: see the
+`xb-selftest` skill for what to update. `full-page` starts from one tab of the
+window (its first step closes what the suite before left), and its last step
+opens a second one for the finale, which closes both: a step added to it must
+leave one window with two tabs there.
 
 #### Test hosts
 

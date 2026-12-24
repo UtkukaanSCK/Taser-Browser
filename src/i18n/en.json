@@ -264,8 +264,8 @@
   "screenshot.failed": "The screenshot could not be saved",
   "screenshot.kept": "Screenshot not renamed, kept as {name} in {folder}",
   "screenshot.not-a-page": "Only a web page can be captured",
-  "screenshot.saved-part": "Only part saved, the page is too large: {name} in {folder}",
-  "screenshot.kept-part": "Only part saved, the page is too large. Not renamed, kept as {name} in {folder}",
+  "screenshot.saved-cut": "Only part saved, the page is too large: {name} in {folder}",
+  "screenshot.kept-cut": "Only part saved, the page is too large. Not renamed, kept as {name} in {folder}",
   "screenshot.busy": "A full-page screenshot is still being taken",
 
   "settings.title": "Settings",

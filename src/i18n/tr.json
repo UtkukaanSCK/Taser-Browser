@@ -264,8 +264,8 @@
   "screenshot.failed": "Ekran görüntüsü kaydedilemedi",
   "screenshot.kept": "Ekran görüntüsü yeniden adlandırılamadı, {name} adıyla duruyor: {folder}",
   "screenshot.not-a-page": "Yalnızca web sayfasının ekran görüntüsü alınabilir",
-  "screenshot.saved-part": "Sayfa çok büyük, yalnızca bir bölümü kaydedildi: {name}, klasör: {folder}",
-  "screenshot.kept-part": "Sayfa çok büyük, yalnızca bir bölümü kaydedildi. Yeniden adlandırılamadı, {name} adıyla duruyor: {folder}",
+  "screenshot.saved-cut": "Sayfa çok büyük, yalnızca bir bölümü kaydedildi: {name}, klasör: {folder}",
+  "screenshot.kept-cut": "Sayfa çok büyük, yalnızca bir bölümü kaydedildi. Yeniden adlandırılamadı, {name} adıyla duruyor: {folder}",
   "screenshot.busy": "Tam sayfa ekran görüntüsü hâlâ alınıyor",
 
   "settings.title": "Ayarlar",
