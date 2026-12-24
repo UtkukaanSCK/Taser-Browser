@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1363;
+const EXPECTED_CHECKS: u32 = 1372;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 832;
+const FINAL_STEP: u32 = 848;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -104,7 +104,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "small-gaps", first: 701, last: 718, needs_overlay: true, checks: 11 },
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
-    Suite { name: "vertical-tabs", first: 782, last: 832, needs_overlay: true, checks: 40 },
+    Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
+    Suite { name: "bookmark-folders", first: 832, last: 848, needs_overlay: true, checks: 11 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -221,6 +222,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "exit-clear.json",
         "update.json",
         "containers.json",
+        "bookmark-folders.json",
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
@@ -1171,7 +1173,23 @@ const DELAYS: &[u64] = &[
     500, // 829 picture; light (gate: the column drawn)
     500, // 830 picture; switch off (gate: light, painted)
     500, // 831 check the window is as before; two tabs for the finale (gate: no column)
-    900, // 832 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 832 bookmark folders: one tab of its own (gate: idle)
+    300, // 833 bookmark the page; open the list (gate: the page loaded)
+    300, // 834 click New folder (gate: the list drawn)
+    300, // 835 check it asks; type a name, Enter (gate: the question up)
+    500, // 836 check the folder is listed and saved; Escape (gate: it is drawn)
+    300, // 837 Ctrl+D on the bookmarked page (gate: the list gone)
+    500, // 838 check the choices; pick the folder, Enter (gate: the editor drawn)
+    500, // 839 check the bookmark moved; open the list (gate: it moved)
+    500, // 840 the right arrow on the folder's row (gate: the list drawn)
+    300, // 841 check it opened; click rename (gate: opened)
+    300, // 842 type the new name (gate: the question up)
+    500, // 843 check the rename; click delete (gate: renamed)
+    300, // 844 check it asks with the count; Escape (gate: the question up)
+    500, // 845 check nothing went; click delete again (gate: no question)
+    300, // 846 confirm (gate: the question up)
+    500, // 847 check folder and bookmark are gone; two tabs for the finale (gate: gone)
+    900, // 848 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3862,6 +3880,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| recently_closed_gate(n))
                 .or_else(|| vertical_gate(n))
                 .or_else(|| vertical_list_gate(n))
+                .or_else(|| bookmark_folders_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -11926,6 +11945,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
+        832..=847 => bookmark_folders_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22030,6 +22050,234 @@ fn vertical_list_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Bookmark folders (suite `bookmark-folders`) ----
+// Steps 832 to 847, from a tab of their own: a folder is made in the list,
+// chosen for a bookmark in the editor, opened with the keyboard, renamed and
+// deleted. The names sort before those of the folders an import left.
+
+const BF_PAGE: &str = "https://example.com/?folders";
+const BF_NAME: &str = "0 Suite";
+const BF_RENAMED: &str = "0 Renamed";
+
+/// The list: its question and its first two rows.
+const BF_LIST_JS: &str = "(() => { const g = (id) => document.getElementById(id), a = document.activeElement; \
+  const o = [...document.querySelectorAll('#bm-rows li')].map((li) => li.querySelector('button')); \
+  const text = (i, sel) => o[i]?.querySelector(sel)?.textContent ?? ''; \
+  return [`shown=${!g('bm-list').hidden}`, `el=${a.id}`, `ask=${!g('bm-ask').hidden}`, `asks=${g('bm-ask-text').textContent}`, \
+  `typed=${g('bm-folder-name').value}`, `folder=${text(0, '.font-medium')}`, `count=${text(0, '.ml-auto')}`, \
+  `open=${o[0]?.getAttribute('aria-expanded') ?? ''}`, `onfolder=${!!o[0] && a === o[0]}`, `link=${o[1]?.title ?? ''}`, \
+  `inside=${text(1, '.sr-only')}`].join(';'); })()";
+
+/// The editor's folder choices and which one is chosen.
+const BF_EDITOR_JS: &str = "(() => { const l = [...document.querySelectorAll('#bm-folder-rows label')]; \
+  return [`shown=${!document.getElementById('bm-edit').hidden}`, `names=${l.map((x) => x.querySelector('span').textContent).join('|')}`, \
+  `chosen=${l.findIndex((x) => x.querySelector('input').checked)}`].join(';'); })()";
+
+/// Chooses `BF_NAME` in the editor, then Enter on it.
+const BF_PICK_JS: &str = "(() => { const r = [...document.querySelectorAll('#bm-folder-rows label')] \
+  .find((l) => l.querySelector('span').textContent === '0 Suite').querySelector('input'); r.click(); \
+  r.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()";
+
+fn bf_has(app: &App, name: &str) -> bool {
+    app.bookmarks.has_folder(&[name.to_string()])
+}
+
+/// The folder of the suite's bookmark, joined; `None` once it is gone.
+fn bf_folder(app: &App) -> Option<String> {
+    app.bookmarks.items().iter().find(|b| b.url == BF_PAGE).map(|b| b.folder.join("/"))
+}
+
+/// Both files, once written: the folders listed, and the folder of the
+/// suite's bookmark.
+fn bf_files(app: &App) -> String {
+    let flushed = crate::store::flush(Duration::from_secs(5));
+    let listed = app
+        .bookmarks
+        .path()
+        .and_then(|p| std::fs::read_to_string(p.with_file_name("bookmark-folders.json")).ok())
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .map(|v| v["folders"].to_string());
+    let item = bm_file(app)
+        .and_then(|v| v["items"].as_array()?.iter().find(|i| i["url"] == BF_PAGE).map(|i| i["folder"].to_string()));
+    format!("flushed={flushed};listed={};item={}", listed.unwrap_or_default(), item.unwrap_or_default())
+}
+
+/// Sends `key` to the element `element` (a JS expression) of the overlay.
+fn bf_key(app: &App, element: &str, key: &str) {
+    overlay_js(
+        app,
+        &format!(
+            "{element}.dispatchEvent(new KeyboardEvent('keydown', {{ key: '{key}', bubbles: true, cancelable: true }}))"
+        ),
+    );
+}
+
+/// Types `name` into the list's question.
+fn bf_type(app: &App, name: &str) {
+    overlay_js(app, &format!("document.getElementById('bm-folder-name').value = '{name}'"));
+}
+
+/// Clicks button `n` of the folder's row: 1 "+", 2 rename, 3 delete.
+fn bf_row_button(app: &App, n: usize) {
+    overlay_js(app, &format!("document.querySelector('#bm-rows li').querySelectorAll('button')[{n}].click()"));
+}
+
+fn bookmark_folders_gate(n: u32) -> Option<Gate> {
+    fn list(ok: fn(&str) -> bool) -> Gate {
+        Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered())
+            .and(in_overlay(|| BF_LIST_JS.to_string(), ok))
+    }
+    Some(match n {
+        832 => Gate::app(|app| overlay_closed(app) && idle(app) && answered()),
+        833 => Gate::app(|app| app.win().tabs.len() == 1 && loaded(app, BF_PAGE) && answered()),
+        834 => list(|r| field(r, "shown") == "true" && field(r, "el") == "bm-search"),
+        835 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-folder-name"),
+        836 => list(|r| field(r, "ask") == "false" && field(r, "folder") == BF_NAME),
+        837 => Gate::app(|app| overlay_closed(app) && answered()),
+        838 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered()).and(in_overlay(
+            || BF_EDITOR_JS.to_string(),
+            |r| field(r, "shown") == "true" && field(r, "names").contains(BF_NAME),
+        )),
+        839 => Gate::app(|app| overlay_closed(app) && bf_folder(app).as_deref() == Some(BF_NAME) && answered()),
+        840 => list(|r| field(r, "count") == "1 bookmark" && field(r, "el") == "bm-search"),
+        841 => list(|r| field(r, "open") == "true"),
+        842 => list(|r| field(r, "ask") == "true" && field(r, "typed") == BF_NAME),
+        843 => list(|r| field(r, "ask") == "false" && field(r, "folder") == BF_RENAMED),
+        844 => list(|r| field(r, "ask") == "true" && field(r, "el") == "bm-ask-cancel"),
+        845 => list(|r| field(r, "ask") == "false"),
+        846 => list(|r| field(r, "ask") == "true"),
+        847 => list(|r| field(r, "ask") == "false" && field(r, "folder") != BF_RENAMED),
+        _ => return None,
+    })
+}
+
+fn bookmark_folders_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        832 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(app.win_id(), UiCommand::Navigate(BF_PAGE.into())));
+        }
+        833 => {
+            app.bookmarks.add(BF_PAGE, "Suite page");
+            remember("bf-items", app.bookmarks.items().len() as i64);
+            press(app, BM_O, CTRL_SHIFT);
+        }
+        834 => overlay_click(app, "#bm-folder-new"),
+        835 => {
+            overlay_eval(app, "bm-folders-new-asks-for-a-name", BF_LIST_JS, |r| {
+                let good = field(&r, "el") == "bm-folder-name" && field(&r, "asks") == "Name of the new folder";
+                check("bm-folders-new-asks-for-a-name", good && field(&r, "typed").is_empty(), &r);
+            });
+            bf_type(app, BF_NAME);
+            bf_key(app, "document.getElementById('bm-folder-name')", "Enter");
+        }
+        836 => {
+            let files = bf_files(app);
+            overlay_eval(app, "bm-folders-new-folder-is-listed", BF_LIST_JS, move |r| {
+                let row = field(&r, "folder") == BF_NAME
+                    && field(&r, "count") == "0 bookmarks"
+                    && field(&r, "open") == "false"
+                    && field(&r, "onfolder") == "true";
+                check(
+                    "bm-folders-new-folder-is-listed",
+                    row && field(&files, "listed") == r#"[["0 Suite"]]"#,
+                    format!("{r}; {files}"),
+                );
+            });
+            bf_key(app, "document", "Escape");
+        }
+        837 => {
+            press(app, BM_D, CTRL);
+        }
+        838 => {
+            overlay_eval(app, "bm-folders-editor-offers-the-folder", BF_EDITOR_JS, |r| {
+                let good = field(&r, "names").starts_with("No folder|0 Suite") && field(&r, "chosen") == "0";
+                check("bm-folders-editor-offers-the-folder", good, &r);
+            });
+            overlay_js(app, BF_PICK_JS);
+        }
+        839 => {
+            let files = bf_files(app);
+            check(
+                "bm-folders-editor-moves-the-bookmark",
+                bf_folder(app).as_deref() == Some(BF_NAME) && field(&files, "item") == r#"["0 Suite"]"#,
+                format!("{:?}; {files}", bf_folder(app)),
+            );
+            press(app, BM_O, CTRL_SHIFT);
+        }
+        840 => {
+            overlay_js(app, "document.querySelector('#bm-rows li button').focus()");
+            bf_key(app, "document.activeElement", "ArrowRight");
+        }
+        841 => {
+            overlay_eval(app, "bm-folders-arrow-opens-and-shows-the-bookmark", BF_LIST_JS, |r| {
+                let good = field(&r, "link") == BF_PAGE
+                    && field(&r, "inside") == "in 0 Suite"
+                    && field(&r, "onfolder") == "true";
+                check("bm-folders-arrow-opens-and-shows-the-bookmark", good, &r);
+            });
+            bf_row_button(app, 2);
+        }
+        842 => {
+            bf_type(app, BF_RENAMED);
+            overlay_click(app, "#bm-ask-ok");
+        }
+        843 => {
+            let files = bf_files(app);
+            let moved = !bf_has(app, BF_NAME) && bf_folder(app).as_deref() == Some(BF_RENAMED);
+            overlay_eval(app, "bm-folders-rename-takes-its-bookmarks-along", BF_LIST_JS, move |r| {
+                let good = moved && field(&r, "open") == "true" && field(&r, "link") == BF_PAGE;
+                check(
+                    "bm-folders-rename-takes-its-bookmarks-along",
+                    good && field(&files, "item") == r#"["0 Renamed"]"#,
+                    format!("moved {moved}; {r}; {files}"),
+                );
+            });
+            bf_row_button(app, 3);
+        }
+        844 => {
+            let kept = bf_folder(app).is_some();
+            overlay_eval(app, "bm-folders-delete-asks-with-the-count", BF_LIST_JS, move |r| {
+                let asks = field(&r, "asks") == "Delete “0 Renamed” and everything in it? This deletes 1 bookmark.";
+                check(
+                    "bm-folders-delete-asks-with-the-count",
+                    kept && asks && field(&r, "el") == "bm-ask-cancel",
+                    format!("kept {kept}; {r}"),
+                );
+            });
+            bf_key(app, "document.activeElement", "Escape");
+        }
+        845 => {
+            check(
+                "bm-folders-escape-keeps-the-folder",
+                overlay_shows(app, Mode::Bookmarks) && bf_folder(app).as_deref() == Some(BF_RENAMED),
+                format!("mode {:?}, {:?}", app.win().overlay.mode, bf_folder(app)),
+            );
+            bf_row_button(app, 3);
+        }
+        846 => overlay_click(app, "#bm-ask-ok"),
+        847 => {
+            let files = bf_files(app);
+            let left = app.bookmarks.items().len() as i64;
+            check(
+                "bm-folders-delete-takes-its-bookmarks",
+                !bf_has(app, BF_RENAMED)
+                    && bf_folder(app).is_none()
+                    && left == recall("bf-items") - 1
+                    && !files.contains(BF_RENAMED),
+                format!("{left} of {} left; {files}", recall("bf-items")),
+            );
+            crate::overlay::close(app);
+            // The finale needs two tabs.
+            if let Err(e) = app.open_tab(BF_PAGE, crate::tabs::Placement::End, false) {
+                log(&format!("INFO no second tab for the finale: {e}"));
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -22095,7 +22343,8 @@ mod tests {
                 "small-gaps",
                 "containers",
                 "recently-closed",
-                "vertical-tabs"
+                "vertical-tabs",
+                "bookmark-folders"
             ]
         );
     }
@@ -22164,8 +22413,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("vertical-tabs,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(782..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("bookmark-folders,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(832..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
