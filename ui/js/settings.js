@@ -10,6 +10,12 @@
   const send = (msg) => window.ipc.postMessage(msg);
 
   const engines = [...document.querySelectorAll('input[name="s-engine"]')];
+  // The user's own search engine.
+  const customRow = $("s-engine-custom-row");
+  const customLabel = $("s-engine-custom-name");
+  const customName = $("s-custom-name");
+  const customUrl = $("s-custom-url");
+  const customRemove = $("s-custom-remove");
   const startups = [...document.querySelectorAll('input[name="s-startup"]')];
   const trackings = [...document.querySelectorAll('input[name="s-tracking"]')];
   const appearances = [...document.querySelectorAll('input[name="s-appearance"]')];
@@ -68,6 +74,8 @@
 
   const signin = $("s-signin");
   const signinNote = $("s-signin-note");
+  const makeDefault = $("s-default");
+  const defaultNote = $("s-default-note");
   const siteList = $("s-sites");
   const siteNote = $("s-sites-note");
   const containerList = $("s-containers");
@@ -86,6 +94,11 @@
     "home-reset": xbT("settings.msg.home-reset"),
     "home-bad": xbT("settings.msg.home-bad"),
     "signin-failed": xbT("settings.msg.signin-failed"),
+    "default-failed": xbT("settings.msg.default-failed"),
+    "custom-ok": xbT("settings.msg.custom-ok"),
+    "custom-removed": xbT("settings.msg.custom-removed"),
+    "custom-name-bad": xbT("settings.msg.custom-name-bad"),
+    "custom-url-bad": xbT("settings.msg.custom-url-bad"),
     "container-added": xbT("settings.msg.container-added"),
     "container-deleted": xbT("settings.msg.container-deleted"),
     "container-refused": xbT("settings.msg.container-refused"),
@@ -106,6 +119,9 @@
 
   const str = (v) => (typeof v === "string" ? v : "");
   let section = "";
+  // The folder box's text as "Apply" sent it (or as Rust has drawn it since),
+  // until the answer: a box that reads otherwise has been typed in.
+  let asked = null;
 
   function hideConfirm() {
     confirmRow.hidden = true;
@@ -152,6 +168,21 @@
     else if (state === "elsewhere") note = other ? xbT("settings.signin.elsewhere", { path: other }) : xbT("settings.signin.elsewhere-unknown");
     signinNote.textContent = note;
     signinNote.hidden = !note;
+  }
+
+  /** "Make Taser the default": what Windows says now. No button where there
+   *  is nothing to choose (Taser is the default, or Windows has no entry). */
+  function showDefault(state, other) {
+    let note = xbT("settings.default.hint");
+    if (state === "default") note = xbT("settings.default.is-default");
+    else if (state === "unregistered") note = xbT("settings.default.unregistered");
+    else if (state === "unreadable") note = xbT("settings.default.unreadable");
+    else if (state === "elsewhere") note = other ? xbT("settings.default.elsewhere", { path: other }) : xbT("settings.default.elsewhere-unknown");
+    defaultNote.textContent = note;
+    const gone = state === "default" || state === "unregistered";
+    // The keyboard is not left on a button that goes away.
+    if (gone && document.activeElement === makeDefault) defaultNote.focus();
+    makeDefault.hidden = gone;
   }
 
   function element(tag, className, text) {
@@ -343,6 +374,20 @@
     if (Object.hasOwn(SITE_MESSAGES, code)) status.textContent = SITE_MESSAGES[code](str(origin));
   }
 
+  /** The user's own engine: its radio and "Delete" are there only while there
+   *  is one. What is being typed in its two boxes stays, unless the change was
+   *  their own. */
+  function showCustom(name, url, code, keep) {
+    customRow.hidden = !url;
+    customRemove.hidden = !url;
+    customLabel.textContent = name;
+    const own = code === "custom-ok" || code === "custom-removed";
+    for (const [box, value] of [[customName, name], [customUrl, url]]) {
+      if (!keep || own || box.value === box.defaultValue) box.value = value;
+      box.defaultValue = value;
+    }
+  }
+
   /** `keep`: an update of the open page (do not move focus or reset the status). */
   function show(data, keep) {
     const d = data && typeof data === "object" ? data : {};
@@ -355,6 +400,7 @@
     for (const r of appearances) r.checked = r.value === d.appearance;
     for (const r of languages) r.checked = r.value === d.language;
     showSignin(str(d.signin), str(d.signin_other));
+    showDefault(str(d.default_browser), str(d.default_other));
     showSites(d.sites);
     showContainers(d.containers);
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
@@ -377,9 +423,16 @@
     exitKinds.hidden = !exitClear.checked;
     for (const k of kinds) k.el.checked = d[k.key] !== false;
     const code = str(d.status);
+    showCustom(str(d.custom_name), str(d.custom_url), code, keep);
     if (code === "container-added") addName.value = "";
     // What is being typed in the folder box stays, unless the change was its own.
-    if (!keep || (code.startsWith("folder") && code !== "folder-bad") || document.activeElement !== folder) folder.value = str(d.folder);
+    // Nor does a late answer replace what was typed since "Apply".
+    const retyped = keep && asked !== null && folder.value !== asked;
+    if (!retyped && (!keep || (code.startsWith("folder") && code !== "folder-bad") || document.activeElement !== folder)) {
+      folder.value = str(d.folder);
+      if (asked !== null) asked = folder.value;
+    }
+    if (code.startsWith("folder")) asked = null;
     // The home box the same way.
     if (!keep || (code.startsWith("home") && code !== "home-bad") || document.activeElement !== home) home.value = str(d.home);
     const def = str(d.default_folder);
@@ -426,11 +479,28 @@
   });
 
   for (const r of engines) r.addEventListener("change", () => r.checked && send("st-engine:" + r.value));
+  // Rust checks both; a line break (which no box can hold) keeps them apart.
+  const applyCustom = () => send("st-custom:" + customName.value.trim() + "\n" + customUrl.value.trim());
+  $("s-custom-save").addEventListener("click", applyCustom);
+  for (const box of [customName, customUrl]) {
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        applyCustom();
+      }
+    });
+  }
+  customRemove.addEventListener("click", () => {
+    // The button goes away with the engine: focus must not go with it.
+    customName.focus();
+    send("st-customremove");
+  });
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
   signin.addEventListener("change", () => send("st-signin:" + (signin.checked ? "1" : "0")));
+  makeDefault.addEventListener("click", () => send("st-default"));
   // One listener for the rows, which are drawn again and again.
   siteList.addEventListener("click", (e) => {
     const b = e.target instanceof Element ? e.target.closest("button") : null;
@@ -514,9 +584,17 @@
   askDownload.addEventListener("change", () => send("st-askdownload:" + (askDownload.checked ? "1" : "0")));
   exitClear.addEventListener("change", () => send("st-exitclear:" + (exitClear.checked ? "1" : "0")));
   for (const k of kinds) k.el.addEventListener("change", () => send(k.cmd + ":" + (k.el.checked ? "1" : "0")));
-  const applyFolder = () => send("st-folder:" + folder.value.trim());
+  // A folder is looked for before it is answered: the last answer goes now.
+  const applyFolder = () => {
+    status.textContent = "";
+    asked = folder.value;
+    send("st-folder:" + folder.value.trim());
+  };
   $("s-folder-apply").addEventListener("click", applyFolder);
-  $("s-folder-reset").addEventListener("click", () => send("st-folder:"));
+  $("s-folder-reset").addEventListener("click", () => {
+    asked = null;
+    send("st-folder:");
+  });
   folder.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.isComposing) {
       e.preventDefault();

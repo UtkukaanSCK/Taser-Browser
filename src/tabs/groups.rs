@@ -82,7 +82,7 @@ fn is_bidi_control(c: char) -> bool {
 /// A character that draws nothing by itself: white space, the blank braille
 /// cell and Unicode's default ignorable ones. The joiners are among them, so
 /// only a whole name of these counts as none.
-fn is_unseen(c: char) -> bool {
+pub fn is_unseen(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,
@@ -597,6 +597,23 @@ mod tests {
         assert!(!t.move_to(id[0], 0, Some(h)));
         assert!(t.move_to(id[0], 4, Some(h)));
         assert!(t.tab_group(h).is_none());
+        check(&t);
+    }
+
+    #[test]
+    fn a_groups_last_tab_leaves_without_moving() {
+        let (mut t, id) = tabs(4);
+        let g = group(&mut t, 1000, &[id[2], id[3]]);
+        // At the list's end there is nowhere further to drag it.
+        assert!(t.move_to(id[3], 3, None));
+        assert_eq!(t.get(id[3]).expect("tab").group(), None);
+        assert_eq!(t.group_members(g), [id[2]]);
+        assert_eq!(order(&t), id);
+        check(&t);
+        // The only member takes its group with it.
+        assert!(t.move_to(id[2], 2, None));
+        assert!(t.tab_group(g).is_none());
+        assert_eq!(order(&t), id);
         check(&t);
     }
 

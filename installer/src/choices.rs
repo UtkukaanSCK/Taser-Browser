@@ -14,7 +14,10 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+/// The wizard and the quiet install offer these three; `custom` (the user's
+/// own, set up in Taser's settings) is kept when the file already has it.
 pub const ENGINES: [&str; 3] = ["duckduckgo", "google", "bing"];
+const ENGINES_READ: [&str; 4] = ["duckduckgo", "google", "bing", "custom"];
 /// The wizard offers these two; `home` (needs a home page address) is kept
 /// when the file already has it.
 pub const STARTUPS: [&str; 2] = ["last", "blank"];
@@ -78,7 +81,7 @@ impl Choices {
     pub fn with_settings(mut self, settings: Option<&[u8]>) -> Self {
         let Some(obj) = settings.and_then(read_object) else { return self };
         let get = |key: &str, ids: &[&'static str]| obj.get(key).and_then(Value::as_str).and_then(|v| pick(ids, v));
-        if let Some(v) = get("engine", &ENGINES) {
+        if let Some(v) = get("engine", &ENGINES_READ) {
             self.engine = v;
         }
         if let Some(v) = get("startup", &STARTUPS_READ) {
@@ -228,6 +231,18 @@ mod tests {
         assert_eq!(merge(Some(b"[1]"), &c), Merge::Keep("unreadable"));
         let big = format!(r#"{{"v":1,"home":"{}"}}"#, "a".repeat(SETTINGS_MAX_BYTES));
         assert_eq!(merge(Some(big.as_bytes()), &c), Merge::Keep("unreadable"));
+    }
+
+    #[test]
+    fn an_update_keeps_the_users_own_search_engine() {
+        let old = br#"{"v":1,"engine":"custom","custom_engine":{"name":"Example","url":"https://example.com/?q=%s"}}"#;
+        let c = Choices::default().with_settings(Some(old));
+        assert_eq!(c.engine, "custom", "kept, though the wizard does not offer it");
+        assert_eq!(pick(&ENGINES, "custom"), None, "the wizard and /S cannot set it");
+        let Merge::Write(new) = merge(Some(old), &c) else { panic!("written") };
+        let v: Value = serde_json::from_slice(&new).unwrap();
+        assert_eq!(v["engine"], "custom");
+        assert_eq!(v["custom_engine"]["url"], "https://example.com/?q=%s");
     }
 
     #[test]

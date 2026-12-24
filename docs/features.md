@@ -29,7 +29,7 @@ the keyboard.
 **Searching from the keyboard.** Ctrl+K and Ctrl+E put "? " in the address bar.
 Text after a "?" at the start of the address bar, typed or left there by these
 keys, is searched for with the chosen engine even if it looks like an address;
-"?" alone does nothing. The suggestions are matched on the words after it.
+"?" alone does nothing, and a keyword (`? @g rust`) still picks its engine. The suggestions are matched on the words after it.
 
 **Reload without the cache.** Ctrl+F5 and Ctrl+Shift+R ask the network again
 for the page and what it loads.
@@ -64,6 +64,9 @@ the number, and its expanded state the rest.
   outside it (the next one, else the previous one), or opens a new tab when
   there is none. Whatever makes a hidden tab active (tab search, Ctrl+1 to
   Ctrl+9, an extension, a page's window) expands its group.
+- While a collapsed group hides a tab that plays sound, its chip shows a
+  speaker, crossed out when every such tab is muted, and its tooltip and
+  accessible name say so. A muted tab that plays nothing gives no mark.
 - Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+PageUp/PageDown skip collapsed tabs;
   Ctrl+1 to Ctrl+9 count every tab.
 - Right click, Shift+F10 or the Menu key on the chip opens the group's menu: the
@@ -74,7 +77,8 @@ the number, and its expanded state the rest.
   window stays, with a new tab.
 - A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
   + do not. A tab dragged to just after an open group's chip, or between two of
-  its tabs, is in the group; dragged away, it leaves.
+  its tabs, is in the group; dragged away, it leaves. A group's last tab leaves
+  it when dragged past the group's end, also at the end of the strip or column.
   Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
   joining or leaving it. Pinning a tab, or moving it to another window, takes it
   out of its group.
@@ -429,13 +433,30 @@ then exits. It hands over only to a window whose process is the same
 instance lock is open to the current user only, and not at all to that user's
 lower-integrity processes. If the lock exists but was not made by Taser
 (another owner, or an integrity label below Medium) or cannot be opened at
-all, and no Taser window turns up, Taser starts anyway rather than not
-at all. A normal (Medium) lock is always taken as genuine, so an elevated
+all (access denied, or its name taken by something that is not a lock), and no
+Taser window turns up within the wait below, Taser starts anyway, without the
+lock, rather than not at all. A normal (Medium) lock is always taken as genuine, so an elevated
 start never runs beside a normal one; and a lock that cannot be opened while
 a Taser window exists (an elevated one, met by a normal start) ends in
 the "already running" message, never in a second copy. A window whose process
 Taser cannot inspect counts only when Windows refuses to deliver messages
 to it, which proves it runs at a higher integrity level.
+
+A start that cannot hand over keeps trying for 6 seconds, then shows that
+message. A Taser that is quitting refuses hand-overs, and marks its hidden
+window so that this can be seen while it is too busy to answer; once a start
+has seen either, it keeps trying for up to 30 seconds. It starts as the running
+Taser as soon as the lock is gone, with its address, and until then shows
+nothing. A start that has seen a Taser window becomes the running Taser only by
+taking the lock itself: when the wait ends it shows the message, never a second
+copy.
+
+Known limit, left as it is: a Taser running without the lock is found only
+through its window. Once whatever held the name lets go, the next start takes
+the lock and runs beside it. While the name is still held, a start made as such
+a Taser quits can end in the message; the one after it starts. Two starts
+made at nearly the same moment while the name is held can also both find no
+window and both run without the lock.
 
 Taser is not meant to run elevated (as administrator): the `.tmp`/`.bak`
 writes above rely on `%LOCALAPPDATA%` being writable by the current user only.
@@ -512,14 +533,46 @@ as its tiles find them; a private window only reads them), else a page glyph
 Rust checks before it is sent and the page checks again (anything else, or an
 image that does not decode, leaves the glyph); the overlay's content policy is
 unchanged. The last row, with a magnifier, searches for the typed text:
-"<text> – DuckDuckGo search" (or Google, or Bing: the engine in the settings;
-the text is cut to 200 characters for display, the search is for all of it up
-to 2 KiB). ↑/↓ onto it put the typed text back in the box, Enter or a click
+"<text> – DuckDuckGo search" (or Google, Bing or the name of your own engine:
+the engine in the settings, or the one a keyword picks, then for the words
+after it; the text is cut to 200 characters for display, the search is for all
+of it up to 2 KiB). ↑/↓ onto it put the typed text back in the box, Enter or a click
 opens the engine's search, and a screen reader hears "Search for <text>" with
 its place. It is always the last row, so the list is open for any text the
 address bar accepts (not for `javascript:` and the like), even when nothing in
 history matches. Nothing is sent to the engine while typing: Taser fetches no
 search suggestions.
+
+**Search keywords.** A keyword, a space and words search one engine for those
+words, this once; the engine in the settings does not change.
+
+| Keyword | Searches |
+| --- | --- |
+| `@g`, `@google` | Google |
+| `@b`, `@bing` | Bing |
+| `@d`, `@ddg`, `@duckduckgo` | DuckDuckGo |
+| `@c`, `@custom` | your own engine, when you have added one |
+
+They start with `@` because single letters and short words begin ordinary
+searches: "b vitamini", "d vitamini" or "g noktası" must not be taken for a
+command. Letter case does not matter. A keyword alone, a word that only starts
+like one (`@gmail`), or `@c` with no engine of your own is ordinary text. What
+follows a keyword is always searched for, even when it looks like an address.
+The new tab page's own search box does not read keywords.
+
+**Your own search engine** (Settings, "Search"): a name of up to 32 characters
+and an address of up to 2,048 with `%s` where the words go, for example
+`https://example.com/search?q=%s`. The address must be `https` with a real
+host, carry no name or password, and hold `%s` once, in the path or the query,
+with no `%` right before it. The host is written in ASCII: a name with other
+letters goes in its `xn--` form, since a browser reads fullwidth and other
+look-alike letters as plain ones. Spaces, `\`, control, direction and
+zero-width characters are refused, in the name too, and the name must show
+something. Once
+saved it is listed with the other engines, can be the default, and answers to
+`@c`. The words are percent-encoded. "Delete" removes it; if it was the
+default, DuckDuckGo takes its place. An address in `settings.json` that fails
+these checks reads as no engine.
 
 Every search (these suggestions and the history and bookmarks lists)
 ignores case and treats "I", "İ", "ı" and "i" as one letter: "istanbul"
@@ -602,6 +655,62 @@ with), as there is no last session to open; the window's place is still kept.
 "Open a blank tab" and "Open the home page" are unchanged, and so is every start with
 history left unticked.
 
+## Bookmark folders
+
+The bookmark list (Ctrl+Shift+O) is a tree: at each level the folders by
+name, then the bookmarks, newest first. A folder starts closed; a click,
+Enter, or the right and left arrow keys open and close it, and it stays as
+it was left until Taser closes. Its row shows how many bookmarks it holds,
+those of its subfolders included. While the search box has text the list is
+one flat list of matches, each naming its folder.
+
+- **Make.** "New folder" at the foot of the list makes one at the top; "+" on
+  a folder's row makes one inside it.
+- **Rename.** The pencil on the row. What is in the folder goes with it.
+- **Delete.** "×" on the row. An empty folder asks for a second press, as a
+  bookmark does. Any other asks first and says how many bookmarks go with it
+  (subfolders included), with the focus on Cancel. There is no undo.
+- **Choose.** The bookmark editor (Ctrl+D, the star) lists the folders once
+  there is one. A new bookmark starts at the top; the choice is saved with
+  the title (Done or Enter) and dropped if the editor loses focus. Moving a
+  bookmark is done here.
+
+A folder stays when its last bookmark leaves it. Names are unique within
+their folder. A path holds at most 16 folders and 512 characters of names
+(128 each), and at most 1,000 folders are listed on their own.
+
+**Names.** Control characters, and invisible ones that reorder or hide text
+(the set the downloads list removes from file names, zero-width joiners
+included), are left out of a name that is typed or imported. A name already
+in `bookmarks.json` that has them is kept as it is, so the folder stays
+apart from the one that looks the same; giving it another name cleans it,
+and a new name may not look the same as one already there. A question about a folder shows the name without them, set apart from the
+text around it.
+
+**Long lists.** The tree draws at most 400 folder rows and 600 bookmark
+rows, and at most 200 bookmarks at the top or in one folder. When there is
+more, the folders that are open share the rows, so one large folder does not
+push out the others or the top-level bookmarks, a folder just made, renamed
+or closed has a row, and the foot of the list
+says how many rows are shown. Search finds bookmarks, not folders: a folder
+row past the limit cannot be reached until there are fewer folders.
+
+**Files.** `bookmarks.json` is unchanged: a bookmark names its folder path,
+as imports have written it since 0.4.0. A folder that was made in the list,
+or that lost its last bookmark, is also listed in `bookmark-folders.json`,
+so an empty one is kept. Versions 0.4.0 and 0.5.0 keep each bookmark's path
+and leave the second file alone, so going back to one loses nothing; they
+show one flat list. Versions before 0.4.0 drop the paths when they next
+save. Removing or moving a bookmark out of a folder lists that folder even
+when it still holds other bookmarks, and each one listed counts toward the
+1,000.
+
+**Not there.** Taser has no bookmarks bar, so there are no folder buttons in
+the window. No drag and drop, and no way to move a folder into another one.
+The editor offers the first 200 folders (and always the bookmark's own). If
+the chosen folder cannot take the bookmark (the 4 MiB of `bookmarks.json`),
+the editor says there is no room and stays open.
+
 ## Bookmark import and export
 
 The bookmark list (Ctrl+Shift+O) has "Import…" and "Export…" at its
@@ -610,9 +719,9 @@ of its own, so no path or file content ever reaches the UI page: only a short
 result code and counts come back, shown under the list ("3 bookmarks added, 1 skipped.").
 
 - **Export** writes every bookmark in the Netscape bookmark HTML format that
-  Chrome, Edge and Firefox import, each in the folder it was imported from
-  (bookmarks added in Taser at the top). A folder's links and subfolders
-  keep their order; a folder is written once, where its first link is.
+  Chrome, Edge and Firefox import, each in its folder. A folder's links and
+  subfolders keep their order; a folder is written once, where its first
+  link is, and one with no link after the links.
   Titles, folder names and addresses are HTML-escaped; the file is written
   atomically (tmp → rename).
 - **Import** reads such a file (Chrome, Edge and Firefox exports included) as
@@ -623,13 +732,13 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   repeats within the file and links past the 10,000-bookmark limit are
   skipped and counted. Bytes that are not UTF-8 are read as `�`.
 - **Folders.** Each imported bookmark keeps the path of folders it was in,
-  so a file imported and exported again keeps its folder tree. The
-  bookmark list itself stays one list, without folders. A path holds at
+  so a file imported and exported again keeps its folder tree
+  ("Bookmark folders" above). A path holds at
   most 16 folders and 512 characters of names (each name cut to 128); a
   folder that does not fit is left out of the path, so its own links go
   into the folder above it. Folders of the same name in the same folder become one.
-  Empty folders, folder dates, the bookmarks bar's mark and separators are
-  not kept; a link that is in two folders is kept once, in the first. The
+  An import does not keep empty folders, folder dates, the bookmarks bar's
+  mark or separators; a link that is in two folders is kept once, in the first. The
   paths count toward the 4 MiB of `bookmarks.json`, so a file of long
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
@@ -686,8 +795,9 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
-| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
+| `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
@@ -708,6 +818,17 @@ refused as a network path. The Windows Startup folders (yours and all users',
 and anything below them) are refused, so a download cannot land where Windows
 runs it at sign-in.
 
+Whether the folder is there is looked up off the UI thread, so a sleeping or
+disconnected drive does not hold the browser up. A folder chosen on the settings
+page is saved, and the page says so, once the drive has answered; until then
+the box keeps what was asked for and no earlier message stays up, and text
+typed in it since is left there. Choosing or resetting again before that drops
+the earlier request. The drive is asked about one request at a time: a folder
+chosen meanwhile is looked at when that look ends, only the last one chosen.
+While the saved folder
+has not been found (at start, until the drive has answered, or because it is
+not there) downloads go to Windows' Downloads folder; the setting is kept.
+
 ## Picture in picture and screenshots
 
 **Picture in picture** (Ctrl+Shift+Y, or "Picture in picture" in the menu) puts
@@ -717,9 +838,10 @@ one with the most of itself on screen; videos in frames of the page's own
 origin (the same scheme, host and port) and in open shadow trees count. When
 nothing can be done, a line under the strip (in fullscreen, the notice band)
 says why for 3.5 s: there is no video; the only video may be in a frame from
-another address; the video asks not to be taken (`disablePictureInPicture`,
-which Taser respects); it has loaded nothing yet (start it, then try again); or
-WebView2 refused. While the full-screen notice (which site holds the screen) is
+another address; the video asks not to be taken (`disablePictureInPicture`) or
+its page does not allow it (`Permissions-Policy`), both of which Taser
+respects; it has loaded nothing yet (start it, then try again); or WebView2
+refused. While the full-screen notice (which site holds the screen) is
 up, such a message, a screenshot's too, waits for it to go.
 
 - A video in a frame of another origin cannot be reached from the page: a
@@ -733,7 +855,8 @@ up, such a message, a screenshot's too, waits for it to go.
   close button.
 - The script runs through the DevTools protocol in a script world of its own,
   so a page that replaces `requestPictureInPicture` does not change what it
-  does. The page is given a user gesture only when there is a video to take.
+  does. The page is given a user gesture only when a first look finds a video
+  to take; a page that changes right after that look can keep it.
 - Taser takes Ctrl+Shift+Y and Ctrl+Shift+S before the page sees them, so a
   site's own shortcut on either key does not work.
 
@@ -747,8 +870,10 @@ line under the strip then says the name and the folder, or that it could not be
 saved. While it is written the file is called `... .png.part`; it gets the
 `.png` name once it is whole on disk, so a crash or a power cut leaves no half
 picture under that name. A whole picture that cannot be given its name (another
-program holds the file) stays as the `.part` file: renaming it by hand keeps
-it. A `.part` file left by a crash, a power cut or a quit may be half a picture.
+program holds the file) stays as the `.part` file, and the line says that it was
+not renamed and names that file and its folder: renaming it by hand makes it a
+picture. A `.part` file left by a crash, a power cut or a quit may be half a
+picture.
 Quitting waits up to 2 s for a file still being written (on a drive that does
 not answer, neither the picture nor a `.part` file may be left); a screenshot
 quit before the page was captured is not saved at all. It is not in the
@@ -940,6 +1065,26 @@ no longer there. Uninstalling takes Windows' note away with the value (see
 self-test build writes to keys of its own under `HKCU\Software\TaserTest`,
 which Windows runs nothing from.
 
+**Make Taser the default browser.** Under "Startup", "Default browser".
+Windows lets only you change the default browser, so "Make Taser the default"
+opens its Settings > Apps > Default apps page at Taser
+(`ms-settings:defaultapps?registeredAppUser=Taser`), where you choose. The
+address is fixed; the settings page only asks for it to be opened. Taser
+writes nothing to the registry for this. Each time the settings are drawn, and
+when the page is shown again, it reads Setup's registration and what Windows
+opens http and https links with:
+
+- Taser opens both: the line says it is the default, and there is no button.
+- Taser is registered and does not open both: the button, and a line saying
+  Windows' settings open.
+- The registration starts another copy of Taser (an installed one, while this
+  one runs from elsewhere): the line shows its path, as a choice made in
+  Windows applies to that copy. The button stays.
+- There is no registration (a portable copy, or Setup's box for listing Taser
+  among the browsers was cleared): no button, and a line saying Setup
+  registers it.
+- The registry cannot be read: a line says so, and the button stays.
+
 **Site permissions.** The settings' "Site permissions" section
 (`taser://settings/sites`) lists the sites that have a saved permission in
 the normal profile, by address, each with what it is allowed or refused.
@@ -980,7 +1125,7 @@ shows Taser's new tab page, one centred column a little above the middle
 of the window: the "Taser" wordmark (the product's name, not translated),
 a pill-shaped search box (46 px tall, a magnifier at its start, a soft
 shadow; it searches with the chosen engine, or goes to what looks like an
-address), below it the eight most visited sites (one shortcut per site)
+address; it does not read the address bar's search keywords), below it the eight most visited sites (one shortcut per site)
 and the first eight bookmarks, in rows of round shortcuts, five to a row,
 each in a 112 px cell with its label on one line (cut with an ellipsis). The
 sites have no visible heading, the bookmarks a small one; both lists keep

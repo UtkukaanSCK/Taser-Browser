@@ -234,7 +234,7 @@ What it does and does not do, so the name is not taken for more:
 | The profile's folder `EBWebView\WV2Profile_xbprivate\` | created: databases with no data rows and preferences, about 0.9 MB. It stays after the window closes. |
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
 | Screenshots | the picture you take is in the download folder, under a name of the date and time; no list and no history has it |
-| Bookmarks | a bookmark you add is kept in `bookmarks.json`: adding one is your choice |
+| Bookmarks | a bookmark you add is kept in `bookmarks.json`, a folder you make in `bookmark-folders.json`: adding one is your choice |
 | `taser.log` | as everywhere: addresses written as `<url>`, titles never |
 | Crash dumps (`EBWebView\Crashpad\`) | browser-wide: a dump of a crashed renderer may hold page content. Not tested. |
 | GPU and shader caches (`GPUPersistentCache`, `ShaderCache`) | browser-wide: whether a private page's WebGL shaders are kept there was not tested |
@@ -367,7 +367,10 @@ explanation, the failed address as plain text and a "Try again" button.
 The address bar keeps the failed address, the error page never shows the
 lock, and Back and Forward step over it like any page. The page is written
 only into WebView2's error document (`chrome-error://`), which no site can
-load or script, and only as text. A bad certificate has no "proceed anyway".
+load or script, and only as text. The script runs without a user gesture and
+stops unless `location.protocol`, which a page cannot replace, says it is in
+that document, so a page that committed first gets neither. A bad certificate
+has no "proceed anyway".
 
 Known limits, left as they are:
 

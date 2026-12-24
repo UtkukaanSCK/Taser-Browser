@@ -14,6 +14,8 @@ use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::history::Entry;
 use crate::native;
+use crate::search::{CustomEngine, Search};
+use crate::settings::Engine;
 use crate::strip::{ClosedKey, ClosedTab, ClosedTabs};
 use crate::tabs::TabId;
 use crate::ui;
@@ -363,11 +365,14 @@ struct Row<'a> {
 }
 
 /// The row after the others that searches for the typed text: `t` (cut to
-/// `SEARCH_SHOWN_MAX` characters) with the engine `e` (`Engine::id`).
+/// `SEARCH_SHOWN_MAX` characters) with the engine `e` (`Engine::id`), and for
+/// the added engine its name `n`.
 #[derive(Serialize)]
 struct SearchRow<'a> {
     t: &'a str,
     e: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    n: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -933,7 +938,8 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
         })
         .collect();
     let (found, switch) = with_open_tabs(tabs, others, crate::history::SUGGESTIONS);
-    let search = search_address(&text);
+    let engines = crate::search::current();
+    let search = search_row(&engines, &text);
     // What the address box may complete the typed text with, from the best
     // row that starts with it; the strip applies it if the text is unchanged.
     let completion = crate::history::completion(&text, found.iter().map(|m| m.u.as_str()));
@@ -941,13 +947,16 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     let extra = serde_json::to_string(&extra).unwrap_or_else(|_| "null".into());
     let completed = completion.map(|c| (format!("{text}{}", c.rest), c.open));
     let icons: Vec<Option<String>> = found.iter().map(|m| site_icon(app, &m.u)).collect();
-    let engine = crate::settings::engine();
     let rows = found.len() + usize::from(search.is_some());
-    let shown: String = words.trim().chars().take(SEARCH_SHOWN_MAX).collect();
+    let shown: String = search.iter().flat_map(|s| s.words.chars()).take(SEARCH_SHOWN_MAX).collect();
     let view = SuggestView {
         serial: 0,
         items: found.iter().zip(icons).map(|(row, i)| Row { row, i }).collect(),
-        search: search.is_some().then_some(SearchRow { t: &shown, e: engine.id() }),
+        search: search.as_ref().map(|s| SearchRow {
+            t: &shown,
+            e: s.engine.id(),
+            n: engines.custom.as_ref().filter(|_| s.engine == Engine::Custom).map(CustomEngine::name),
+        }),
     };
     let o = &mut app.win_mut().overlay;
     o.anchor = (x, w);
@@ -960,7 +969,7 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
         return;
     }
     o.serial = o.serial.wrapping_add(1);
-    o.items = found.iter().map(|s| s.u.clone()).chain(search).collect();
+    o.items = found.iter().map(|s| s.u.clone()).chain(search.map(|s| s.url)).collect();
     o.switch = switch;
     o.search = view.search.is_some();
     let view = SuggestView { serial: o.serial, ..view };
@@ -973,18 +982,28 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     }
 }
 
-/// The address the search row opens for typed `text`: the chosen engine's
-/// search for it. None where the address bar would not search: nothing
-/// typed, an address it refuses (`javascript:`), or more than
-/// `MAX_SEARCH_TEXT` bytes (such text is still opened with Enter).
-fn search_address(text: &str) -> Option<String> {
+/// What the search row searches for, and where.
+#[derive(Debug, PartialEq, Eq)]
+struct TypedSearch {
+    engine: Engine,
+    words: String,
+    url: String,
+}
+
+/// The search row for typed `text`, as Enter would search: a keyword's engine
+/// for the words after it, else the chosen engine for all of the text. None
+/// where the address bar would not search: nothing typed, an address it
+/// refuses (`javascript:`), or more than `MAX_SEARCH_TEXT` bytes (such text
+/// is still opened with Enter).
+fn search_row(search: &Search, text: &str) -> Option<TypedSearch> {
     if text.len() > MAX_SEARCH_TEXT {
         return None;
     }
-    match crate::url::resolve_address_bar(text) {
+    match crate::url::resolve_address_bar(text, search) {
         crate::url::Resolved::Url(_) => {
-            let words = crate::url::after_search_mark(text).unwrap_or_else(|| text.trim());
-            Some(crate::url::search_url(words))
+            let text = crate::url::cleaned(crate::url::after_search_mark(text).unwrap_or(text));
+            let (engine, words) = search.keyword(&text).unwrap_or((search.engine, &text));
+            Some(TypedSearch { engine, words: words.to_string(), url: search.url_on(engine, words) })
         }
         crate::url::Resolved::Empty | crate::url::Resolved::Blocked | crate::url::Resolved::Settings(_) => None,
     }
@@ -1493,11 +1512,14 @@ mod tests {
         let marked = row("https://a.example/", false);
         let rows =
             vec![Row { row: &marked, i: Some("data:image/png;base64,AAAA".into()) }, Row { row: &marked, i: None }];
-        let view = SuggestView { serial: 3, items: rows, search: Some(SearchRow { t: "a \"b\"", e: "google" }) };
+        let view =
+            SuggestView { serial: 3, items: rows, search: Some(SearchRow { t: "a \"b\"", e: "google", n: None }) };
         assert_eq!(
             serde_json::to_string(&view).unwrap(),
             r#"{"serial":3,"items":[{"u":"https://a.example/","t":"","b":false,"i":"data:image/png;base64,AAAA"},{"u":"https://a.example/","t":"","b":false}],"search":{"t":"a \"b\"","e":"google"}}"#
         );
+        let added = SearchRow { t: "a", e: "custom", n: Some("<b>") };
+        assert_eq!(serde_json::to_string(&added).unwrap(), r#"{"t":"a","e":"custom","n":"<b>"}"#);
         let none = SuggestView { serial: 0, items: Vec::new(), search: None };
         assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"serial":0,"items":[]}"#);
     }
@@ -1545,16 +1567,42 @@ mod tests {
 
     #[test]
     fn the_search_row_is_for_text_the_address_bar_would_search_or_open() {
-        let google = crate::url::search_url("exa mple");
-        assert_eq!(search_address("exa mple"), Some(google));
-        assert_eq!(search_address("  exa mple  "), search_address("exa mple"));
-        assert_eq!(search_address("example.com"), Some(crate::url::search_url("example.com")));
-        assert_eq!(search_address("? exa mple"), search_address("exa mple"));
+        let search = Search { engine: Engine::Google, custom: None };
+        let row = |text: &str| search_row(&search, text);
+        let found = |engine: Engine, words: &str| {
+            Some(TypedSearch { engine, words: words.to_string(), url: search.url_on(engine, words) })
+        };
+        assert_eq!(row("exa mple"), found(Engine::Google, "exa mple"));
+        assert_eq!(row("  exa mple  "), row("exa mple"));
+        assert_eq!(row("example.com"), found(Engine::Google, "example.com"));
+        assert_eq!(row("? exa mple"), row("exa mple"));
         for refused in ["", "   ", "?", "javascript:alert(1)", "file:///c:/x", "C:\\Users"] {
-            assert_eq!(search_address(refused), None, "{refused:?}");
+            assert_eq!(row(refused), None, "{refused:?}");
         }
-        assert!(search_address(&"a".repeat(MAX_SEARCH_TEXT)).is_some());
-        assert_eq!(search_address(&"a".repeat(MAX_SEARCH_TEXT + 1)), None);
+        assert!(row(&"a".repeat(MAX_SEARCH_TEXT)).is_some());
+        assert_eq!(row(&"a".repeat(MAX_SEARCH_TEXT + 1)), None);
+    }
+
+    #[test]
+    fn the_search_row_and_enter_agree_about_keywords() {
+        let custom = CustomEngine::new("Wiki", "https://a.test/w?s=%s").ok();
+        let search = Search { engine: Engine::DuckDuckGo, custom };
+        for (text, engine, words) in [
+            ("@g rust", Engine::Google, "rust"),
+            (" @b  two words ", Engine::Bing, "two words"),
+            ("@c rust", Engine::Custom, "rust"),
+            ("? @g rust", Engine::Google, "rust"),
+            ("? example.com", Engine::DuckDuckGo, "example.com"),
+            // Not keyword searches: all of it goes to the chosen engine.
+            ("b vitamini", Engine::DuckDuckGo, "b vitamini"),
+            ("@g", Engine::DuckDuckGo, "@g"),
+            ("@gmail nedir", Engine::DuckDuckGo, "@gmail nedir"),
+            ("@g\trust", Engine::DuckDuckGo, "@grust"),
+        ] {
+            let row = search_row(&search, text).unwrap();
+            assert_eq!((row.engine, row.words.as_str()), (engine, words), "{text:?}");
+            assert_eq!(crate::url::resolve_address_bar(text, &search), crate::url::Resolved::Url(row.url), "{text:?}");
+        }
     }
 
     #[test]

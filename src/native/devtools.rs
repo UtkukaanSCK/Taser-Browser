@@ -1,6 +1,6 @@
 //! DevTools protocol calls made by the host (`pip`, `page_tools`, `popup`,
-//! `edit_menu`). The
-//! protocol reaches what `ExecuteScript` cannot: a script world of Taser's
+//! `error_page`, `edit_menu`). The protocol reaches what `ExecuteScript`
+//! cannot: a script world of Taser's
 //! own, where the page's scripts cannot replace what is called, and a script
 //! run with or without a user gesture, as asked (`ExecuteScript` always has
 //! one). Elsewhere (no WebView2) every call fails.
@@ -18,9 +18,16 @@ use wry::WebView;
 /// answered more than `VALUE_MAX` (at most once, on the UI thread, as
 /// `DevTools::call`).
 pub fn run_without_gesture(view: &WebView, js: &str, done: impl FnOnce(Option<Value>) + 'static) {
-    // By value: else DevTools keeps a handle to an object that comes back.
-    let params = json!({ "expression": js, "userGesture": false, "returnByValue": true });
-    devtools(view).call("Runtime.evaluate", &params.to_string(), |reply| done(reply.as_deref().and_then(value)));
+    devtools(view).run_without_gesture(js, done);
+}
+
+impl DevTools {
+    /// `run_without_gesture`, for one who holds the protocol, not the view.
+    pub fn run_without_gesture(&self, js: &str, done: impl FnOnce(Option<Value>) + 'static) {
+        // By value: else DevTools keeps a handle to an object that comes back.
+        let params = json!({ "expression": js, "userGesture": false, "returnByValue": true });
+        self.call("Runtime.evaluate", &params.to_string(), |reply| done(reply.as_deref().and_then(value)));
+    }
 }
 
 /// Longest reply to a script taken (bytes of JSON). The page can change what
@@ -60,6 +67,13 @@ mod imp {
 
     pub fn devtools(view: &WebView) -> DevTools {
         DevTools(view.webview())
+    }
+
+    /// For a WebView2 handler, which is given the interface and no `WebView`.
+    impl From<ICoreWebView2> for DevTools {
+        fn from(webview: ICoreWebView2) -> Self {
+            DevTools(webview)
+        }
     }
 
     impl DevTools {

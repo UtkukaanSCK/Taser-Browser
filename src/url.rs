@@ -29,23 +29,44 @@ pub fn after_search_mark(raw: &str) -> Option<&str> {
     raw.trim_matches(blank).strip_prefix('?').map(|words| words.trim_matches(blank))
 }
 
-/// `resolve_input` for the address bar, which also takes "?words".
-pub fn resolve_address_bar(raw: &str) -> Resolved {
+/// `resolve_with` for the address bar, which also takes "?words". A keyword
+/// after the mark still picks its engine.
+pub fn resolve_address_bar(raw: &str, search: &crate::search::Search) -> Resolved {
     match after_search_mark(raw) {
         Some("") => Resolved::Empty,
-        Some(words) => Resolved::Url(search_url(words)),
-        None => resolve_input(raw),
+        Some(words) => {
+            let words = cleaned(words);
+            let (engine, words) = search.keyword(&words).unwrap_or((search.engine, &words));
+            Resolved::Url(search.url_on(engine, words))
+        }
+        None => resolve_with(raw, search),
     }
 }
 
-/// Turns what the user typed into a URL, a search, or a refusal.
+/// Typed text as it is read. Like the WHATWG URL parser: tabs and newlines
+/// are dropped anywhere, C0 controls and spaces at both ends. Otherwise
+/// "java\tscript:" would slip through.
+pub fn cleaned(raw: &str) -> String {
+    let kept: String = raw.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    kept.trim_matches(|c: char| c <= ' ').to_string()
+}
+
+/// Turns what the user typed into a URL, a search, or a refusal, searching
+/// with the engines the settings chose.
 pub fn resolve_input(raw: &str) -> Resolved {
-    // Like the WHATWG URL parser: drop tabs/newlines anywhere, trim C0 controls
-    // and spaces at both ends. Otherwise "java\tscript:" would slip through.
-    let cleaned: String = raw.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
-    let input = cleaned.trim_matches(|c: char| c <= ' ');
+    resolve_with(raw, &crate::search::current())
+}
+
+/// `resolve_input` with these engines.
+pub fn resolve_with(raw: &str, search: &crate::search::Search) -> Resolved {
+    let input = cleaned(raw);
+    let input = input.as_str();
     if input.is_empty() {
         return Resolved::Empty;
+    }
+    // A keyword and words: that engine, this once.
+    if let Some((engine, words)) = search.keyword(input) {
+        return Resolved::Url(search.url_on(engine, words));
     }
 
     if let Some((scheme, rest)) = split_scheme(input) {
@@ -70,7 +91,7 @@ pub fn resolve_input(raw: &str) -> Resolved {
             return if rest.eq_ignore_ascii_case("blank") {
                 Resolved::Url(BLANK.to_string())
             } else {
-                Resolved::Url(search_url(input))
+                Resolved::Url(search.url(input))
             };
         }
         if scheme == "http" || scheme == "https" {
@@ -82,13 +103,13 @@ pub fn resolve_input(raw: &str) -> Resolved {
             // "http://", "http://:80", "https://[1]": nothing to connect to.
             let after = &url[scheme.len() + 3..];
             let authority = after.split(['/', '?', '#', '\\']).next().unwrap_or("");
-            return if valid_authority(authority) { Resolved::Url(url) } else { Resolved::Url(search_url(input)) };
+            return if valid_authority(authority) { Resolved::Url(url) } else { Resolved::Url(search.url(input)) };
         }
         // "localhost:8080/x" parses as scheme "localhost"; fall through to host checks.
         let port_like =
             rest.split(['/', '?', '#']).next().is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
         if !port_like {
-            return Resolved::Url(search_url(input));
+            return Resolved::Url(search.url(input));
         }
     }
     // UNC paths "\\server\share" would also be file access.
@@ -97,12 +118,12 @@ pub fn resolve_input(raw: &str) -> Resolved {
     }
 
     if input.contains(char::is_whitespace) {
-        return Resolved::Url(search_url(input));
+        return Resolved::Url(search.url(input));
     }
     match host_kind(input) {
         HostKind::Loopback => Resolved::Url(format!("http://{input}")),
         HostKind::Public => Resolved::Url(format!("https://{input}")),
-        HostKind::NotAHost => Resolved::Url(search_url(input)),
+        HostKind::NotAHost => Resolved::Url(search.url(input)),
     }
 }
 
@@ -169,6 +190,12 @@ fn host_kind(input: &str) -> HostKind {
     // A TLD is alphabetic (or punycode "xn--..."), at least two characters.
     let tld_ok = tld.len() >= 2 && (tld.bytes().all(|b| b.is_ascii_alphabetic()) || tld.starts_with("xn--"));
     if tld_ok { HostKind::Public } else { HostKind::NotAHost }
+}
+
+/// Whether `authority` is a `host[:port]` the address bar would go to, with
+/// no `user@` before it.
+pub(crate) fn is_host(authority: &str) -> bool {
+    !matches!(host_kind(authority), HostKind::NotAHost)
 }
 
 /// Splits `host[:port]` (host may be a bracketed IPv6 literal, kept with its
@@ -279,19 +306,27 @@ pub(crate) fn parse_ipv4(host: &str) -> Option<[u8; 4]> {
     parts.next().is_none().then_some(out)
 }
 
-/// Search URL for free text, on the engine the settings chose.
+/// Search URL for free text, on the engine the settings chose (what a test
+/// expects the address bar to open).
+#[cfg(any(test, feature = "selftest"))]
 pub fn search_url(query: &str) -> String {
-    search_url_on(crate::settings::engine().search_url(), query)
+    crate::search::current().url(query)
 }
 
 /// `query` appended, encoded, to a search address (up to its `q=`).
-fn search_url_on(base: &str, query: &str) -> String {
+pub(crate) fn search_url_on(base: &str, query: &str) -> String {
     let mut out = String::with_capacity(base.len() + query.len() * 3);
     out.push_str(base);
+    encode_into(&mut out, query, "+");
+    out
+}
+
+/// Appends `query` to `out` percent-encoded, a space written as `space`.
+pub(crate) fn encode_into(out: &mut String, query: &str, space: &str) {
     for b in query.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
-            b' ' => out.push('+'),
+            b' ' => out.push_str(space),
             _ => {
                 const HEX: &[u8; 16] = b"0123456789ABCDEF";
                 out.push('%');
@@ -300,7 +335,6 @@ fn search_url_on(base: &str, query: &str) -> String {
             }
         }
     }
-    out
 }
 
 /// Whether an untrusted page may open this URL in a new tab: http(s) only.
@@ -362,26 +396,46 @@ mod tests {
 
     #[test]
     fn a_question_mark_asks_the_address_bar_for_a_search() {
+        let search = crate::search::Search { engine: crate::settings::Engine::Bing, custom: None };
+        let go = |raw: &str| resolve_address_bar(raw, &search);
         for (typed, words) in
             [("?cats", "cats"), ("? example.com ", "example.com"), (" ?javascript:alert(1)", "javascript:alert(1)")]
         {
-            assert_eq!(resolve_address_bar(typed), Resolved::Url(search_url(words)), "{typed:?}");
+            assert_eq!(go(typed), Resolved::Url(search.url(words)), "{typed:?}");
         }
+        // A keyword still picks its engine, and what follows it is words.
+        assert_eq!(go("? @g example.com"), url("https://www.google.com/search?q=example.com"));
         for empty in ["?", " ? ", "?\t"] {
-            assert_eq!(resolve_address_bar(empty), Resolved::Empty, "{empty:?}");
+            assert_eq!(go(empty), Resolved::Empty, "{empty:?}");
         }
         for plain in ["", "cats", "example.com", "example.com/?q=1", "javascript:alert(1)", "what?"] {
             assert_eq!(after_search_mark(plain), None, "{plain:?}");
-            assert_eq!(resolve_address_bar(plain), resolve_input(plain), "{plain:?}");
+            assert_eq!(go(plain), resolve_with(plain, &search), "{plain:?}");
         }
     }
 
     #[test]
     fn free_text_goes_to_the_chosen_engine_encoded() {
-        for e in crate::settings::Engine::ALL {
-            let url = search_url_on(e.search_url(), "a b&c/ş");
-            assert_eq!(url, format!("{}a+b%26c%2F%C5%9F", e.search_url()));
+        for base in crate::settings::Engine::ALL.into_iter().filter_map(|e| e.search_url()) {
+            let url = search_url_on(base, "a b&c/ş");
+            assert_eq!(url, format!("{base}a+b%26c%2F%C5%9F"));
         }
+    }
+
+    #[test]
+    fn a_keyword_search_is_read_like_other_input() {
+        let search = crate::search::Search { engine: crate::settings::Engine::Bing, custom: None };
+        let go = |raw: &str| resolve_with(raw, &search);
+        assert_eq!(go("  @g rust \r\n"), url("https://www.google.com/search?q=rust"));
+        // What follows a keyword is words, never an address or a scheme.
+        assert_eq!(go("@g example.com"), url("https://www.google.com/search?q=example.com"));
+        assert_eq!(go("@d javascript:alert(1)"), url("https://duckduckgo.com/?q=javascript%3Aalert%281%29"));
+        // Without a keyword, everything stays as it was.
+        assert_eq!(go("@g"), url("https://www.bing.com/search?q=%40g"));
+        assert_eq!(go("g rust"), url("https://www.bing.com/search?q=g+rust"));
+        assert_eq!(go("@g\trust"), url("https://www.bing.com/search?q=%40grust"));
+        assert_eq!(go("@c rust"), url("https://www.bing.com/search?q=%40c+rust"));
+        assert_eq!(go("javascript:@g x"), Resolved::Blocked);
     }
 
     #[test]

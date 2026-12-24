@@ -221,9 +221,20 @@ enum Surface {
     Reader(TabId),
 }
 
+/// Whether the webview of `surface` may load `url`: its own page, and no
+/// other, of the UI origin or elsewhere.
+fn may_load(surface: Surface, url: &str) -> bool {
+    match surface {
+        Surface::Strip(_) => url.strip_prefix(UI_ORIGIN) == Some("index.html"),
+        Surface::Overlay(_) => url.strip_prefix(UI_ORIGIN) == Some("overlay.html"),
+        Surface::Settings(_) => is_settings_page(url),
+        Surface::Reader(_) => is_reader_page(url),
+    }
+}
+
 /// What the UI webviews share: our assets on the `xb` protocol, the one IPC
-/// handler, and no way off the UI origin (the settings and reader pages, none
-/// off their own page, and no download). `surface` says which webview this
+/// handler, and no way off its own page (no download either, for the settings
+/// and reader pages). `surface` says which webview this
 /// is: an answer to the launch question is taken from the overlay only, where
 /// the question is, the settings page speaks `SettingsCmd` only and the
 /// reader page `ReaderCmd` only. The window or tab it names is held here,
@@ -263,13 +274,8 @@ fn ui_builder<'a>(
                 }
             }
         })
-        // The UI never leaves its own origin (the settings and reader pages,
-        // their own page); links can't open windows.
-        .with_navigation_handler(move |url| match surface {
-            Surface::Settings(_) => is_settings_page(&url),
-            Surface::Reader(_) => is_reader_page(&url),
-            Surface::Strip(_) | Surface::Overlay(_) => is_ui_origin(&url),
-        })
+        // A UI webview never leaves its own page; links can't open windows.
+        .with_navigation_handler(move |url| may_load(surface, &url))
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_hotkeys_zoom(false);
     let builder = match surface {
@@ -444,6 +450,40 @@ pub fn build_reader(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_surface_loads_its_own_page_only() {
+        let win = WinId::FIRST;
+        let surfaces = [
+            (Surface::Strip(win), START_URL),
+            (Surface::Overlay(win), OVERLAY_URL),
+            (Surface::Settings(1), SETTINGS_URL),
+            (Surface::Reader(1), READER_URL),
+        ];
+        // As WebView2 reports the address a webview is built with.
+        let reported = |url: &str| url.replacen("xb://ui/", UI_ORIGIN, 1);
+        for (surface, own) in surfaces {
+            let own = reported(own);
+            assert!(may_load(surface, &own), "{surface:?} {own}");
+            for (_, other) in surfaces.iter().filter(|(s, _)| *s != surface) {
+                assert!(!may_load(surface, &reported(other)), "{surface:?} {other}");
+            }
+            for url in [
+                format!("{own}?x"),
+                format!("{own}#x"),
+                format!("{own}/"),
+                own.replacen("xb.ui", "xb.ui.evil.com", 1).replacen("//ui/", "//ui.evil.com/", 1),
+                page(""),
+                page("js/core.js"),
+                "https://xb.ui/index.html".to_string(),
+                "https://example.com/".to_string(),
+                "about:blank".to_string(),
+                String::new(),
+            ] {
+                assert!(!may_load(surface, &url), "{surface:?} {url}");
+            }
+        }
+    }
 
     #[test]
     fn only_the_reader_page_speaks_reader_commands() {

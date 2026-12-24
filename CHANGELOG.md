@@ -7,6 +7,14 @@ version's section into its GitHub release.
 
 ### Added
 
+- "Make Taser the default" under "Startup" in the settings: it opens Windows'
+  Default apps settings at Taser, where you choose. Not offered for a portable
+  copy, which Windows does not know.
+- Search keywords in the address bar: `@g`, `@b` or `@d`, a space and your
+  words search Google, Bing or DuckDuckGo just once.
+- A search engine of your own: a name and an `https` address with `%s` where
+  the words go, set under "Search" in the settings. It can be the default, and
+  `@c` searches with it.
 - A right-click menu in Taser's own text boxes (the address bar, the history
   and bookmark searches and names, the settings): Cut, Copy, Paste and Select
   all, and "Paste and go" in the address bar. The Menu key and Shift+F10 open
@@ -29,7 +37,10 @@ version's section into its GitHub release.
   the tabs' icons with the button at the top left.
 - Tab groups: put tabs in a named, coloured group from a tab's menu, collapse
   or expand it from its chip in the tab strip, and rename, recolour, ungroup or
-  close it from the chip's menu. Groups come back with your session.
+  close it from the chip's menu. Drag a tab into a group or out of it; a
+  group's last tab leaves when dragged past the group's end. A collapsed
+  group's chip shows a speaker while one of its tabs plays sound. Groups come
+  back with your session.
 - Containers: tabs with their own cookies, site data and sign-ins, so two
   accounts of one site can be open side by side. Taser starts with Personal,
   Work, Banking and Shopping; add, rename, colour and delete them under
@@ -91,6 +102,21 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A download folder on a sleeping or disconnected drive no longer freezes the
+  browser while Windows looks for it, at start, when a private or container tab
+  is opened, or on "Apply" in the settings. Until the drive has answered,
+  downloads go to the Downloads folder.
+- Starting Taser again while it was still closing (a slow disk, a lot to
+  clear at exit) could end in "Taser is already open" and no browser. The new
+  start now sees that the old one is closing, waits up to 30 seconds for it and
+  then opens.
+- Starting Taser while another program held the name of its "already running"
+  lock with something else could open a second Taser on the same profile. It
+  now looks for the running one first and hands over to it.
+- A screenshot that was written but could not be renamed (another program held
+  the file) no longer just "could not be saved": the message names the `.part`
+  file that holds the picture, and its folder.
+- The tails of g, p and y were cut off in menus, lists and tab groups.
 - A pop-up a page opens with `window.open` or a link is now the window the page
   asked for. It used to be an unrelated tab: `window.open` returned `null`
   (pages said the pop-up was blocked) and the new page had no `window.opener`.
