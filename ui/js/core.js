@@ -140,11 +140,19 @@ const ui = {
     if (addr.value === SEARCH_MARK) addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
     else addr.select();
   });
+  // Whether the box was edited since its menu opened: "Paste and go" opens
+  // nothing when its paste brought nothing.
+  let editedByMenu = false;
+  addr.addEventListener("contextmenu", () => {
+    editedByMenu = false;
+  });
   addr.addEventListener("input", () => {
     editing = true;
+    editedByMenu = true;
   });
   addr.addEventListener("blur", () => {
     editing = false;
+    editedByMenu = false;
     syncAddress(true);
   });
   /** The whole text is selected (or there is none): what a paste replaces. */
@@ -323,10 +331,10 @@ const ui = {
       addr.focus();
       addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
     },
-    /** "Paste and go" (`native/edit_menu.rs`), after its paste. With the text
-     *  still all selected nothing was pasted: nothing to open. */
+    /** "Paste and go" (`native/edit_menu.rs`), after its paste.
+     *  Nothing pasted (`editedByMenu`): nothing to open. */
     go() {
-      if (document.activeElement === addr && !allSelected()) go();
+      if (document.activeElement === addr && editedByMenu) go();
     },
     blocked() {
       addrBox.setAttribute("data-blocked", "");

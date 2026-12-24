@@ -12,6 +12,7 @@
 use crate::app::{App, UI_HEIGHT, UserEvent};
 use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
+use crate::containers::ContainerId;
 use crate::history::Entry;
 use crate::native;
 use crate::search::{CustomEngine, Search};
@@ -299,7 +300,7 @@ pub struct Overlay {
     closed: Vec<ClosedKey>,
     /// For the suggestions: the open tab each row switches to (None: the
     /// row's address is loaded). Empty for other lists.
-    switch: Vec<Option<crate::tabs::TabId>>,
+    switch: Vec<Option<SwitchRow>>,
     /// Suggestion row chosen with ↑/↓.
     sel: Option<usize>,
     /// The last suggestion row searches for the typed text (its address is
@@ -938,6 +939,8 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
         })
         .collect();
     let (found, switch) = with_open_tabs(tabs, others, crate::history::SUGGESTIONS);
+    let switch =
+        switch.into_iter().map(|tab| tab.map(|tab| SwitchRow { tab, container: app.container_of(tab) })).collect();
     let engines = crate::search::current();
     let search = search_row(&engines, &text);
     // What the address box may complete the typed text with, from the best
@@ -1049,6 +1052,14 @@ fn with_open_tabs(tabs: Vec<(TabId, Marked)>, others: Vec<Marked>, limit: usize)
     (rows, switch)
 }
 
+/// The open tab a "switch to tab" row stands for, and its container when the
+/// list was drawn: known also when the tab has closed since.
+#[derive(Debug, Clone, Copy)]
+struct SwitchRow {
+    tab: TabId,
+    container: Option<ContainerId>,
+}
+
 /// Where a picked or entered address opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OpenIn {
@@ -1060,14 +1071,14 @@ enum OpenIn {
     Front,
 }
 
-/// Closes the list and opens `url` there. `of` is the tab a "switch to tab"
-/// row stands for.
-fn open_at(app: &mut App, url: &str, place: OpenIn, of: Option<TabId>) {
+/// Closes the list and opens `url` there. `of` is set for a "switch to tab"
+/// row.
+fn open_at(app: &mut App, url: &str, place: OpenIn, of: Option<SwitchRow>) {
     // A new tab is in the container of the tab whose row was picked; else
     // Alt+Enter stays in the active tab's, and a row clicked into the
     // background is outside containers.
     let container = match of {
-        Some(id) => app.container_of(id),
+        Some(row) => row.container,
         None => match place {
             OpenIn::Front => app.active_container(),
             OpenIn::Here | OpenIn::Behind => None,
@@ -1090,16 +1101,16 @@ fn open_at(app: &mut App, url: &str, place: OpenIn, of: Option<TabId>) {
 /// its address opens (also when that tab has closed since, or when a new
 /// tab was asked for).
 fn pick_suggestion(app: &mut App, i: usize, url: String, place: OpenIn) {
-    let tab = app.win().overlay.switch.get(i).copied().flatten().filter(|id| app.win().tabs.get(*id).is_some());
+    let row = app.win().overlay.switch.get(i).copied().flatten();
     let o = &mut app.win_mut().overlay;
     o.query.clear();
     o.completion = None;
-    match tab {
-        Some(id) if place == OpenIn::Here => {
+    match row {
+        Some(row) if place == OpenIn::Here && app.win().tabs.get(row.tab).is_some() => {
             close(app);
-            app.activate(id);
+            app.activate(row.tab);
         }
-        _ => open_at(app, &url, place, tab),
+        _ => open_at(app, &url, place, row),
     }
 }
 
@@ -1155,7 +1166,7 @@ fn on_key(app: &mut App, key: Key) {
     let text = serde_json::to_string(shown).unwrap_or_else(|_| "null".into());
     // A row that switches tabs is announced as such (the list never takes
     // focus, so a screen reader hears only the address box): its tab's title.
-    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|id| win.tabs.get(id));
+    let tab = o.sel.and_then(|i| o.switch.get(i).copied().flatten()).and_then(|row| win.tabs.get(row.tab));
     let tab = tab.map(|t| if t.title.trim().is_empty() { shown.clone() } else { t.title.clone() });
     let tab = serde_json::to_string(&tab).unwrap_or_else(|_| "null".into());
     let sel = o.sel.map_or(-1, |i| i as i64);

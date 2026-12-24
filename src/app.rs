@@ -2162,7 +2162,10 @@ impl App {
             Resolved::Url(u) => match self.open_tab_contained(&u, Placement::End, front, container) {
                 Ok(_) if front => self.focus_after_switch(),
                 Ok(_) => {}
-                Err(e) => log!("no new tab: {e}"),
+                Err(e) => {
+                    log!("no new tab: {e}");
+                    let _ = self.win().ui.evaluate_script("xb.blocked()");
+                }
             },
         }
     }
