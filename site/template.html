@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<link rel="alternate" hreflang="en" href="{{en_url}}">
+<link rel="alternate" hreflang="tr" href="{{tr_url}}">
+<link rel="icon" href="{{root}}taser.ico">
+<link rel="stylesheet" href="{{root}}site.css">
+<script src="{{root}}site.js" defer></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-column" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6.5 2.5v11"/></symbol>
+  <symbol id="i-group" viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="3.5" rx="1"/><path d="M4.5 6v7.5M7.5 9H14M7.5 13H14"/></symbol>
+  <symbol id="i-reopen" viewBox="0 0 16 16"><path d="M3 3v3.5h3.5M3.3 6.3A5.3 5.3 0 1 1 2.8 9"/></symbol>
+  <symbol id="i-container" viewBox="0 0 16 16"><rect x="1.8" y="3" width="7.4" height="7.4" rx="1.5"/><path d="M11.5 5.6h1.2a1.5 1.5 0 0 1 1.5 1.5v4.4a1.5 1.5 0 0 1-1.5 1.5H8.3a1.5 1.5 0 0 1-1.5-1.2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.7 9.3a2.7 2.7 0 0 0 3.8 0l2.3-2.3A2.7 2.7 0 0 0 9 3.2l-.8.8M9.3 6.7a2.7 2.7 0 0 0-3.8 0L3.2 9A2.7 2.7 0 0 0 7 12.8l.8-.8"/></symbol>
+  <symbol id="i-reader" viewBox="0 0 16 16"><path d="M3 3.5h10M3 6.5h10M3 9.5h10M3 12.5h6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7.2 8 10.3l3.2-3.1M3 13.5h10"/></symbol>
+</svg>
+
+<a class="skip" href="#main">{{skip}}</a>
+
+<header>
+  <div class="strip" aria-hidden="true"><span class="strip-title"><img src="{{root}}icon.png" alt="" width="16" height="16"><span data-title>Taser</span></span></div>
+  <div class="column" aria-hidden="true"></div>
+  <nav aria-label="{{nav}}">
+    <ul>
+      <li class="tab"><a href="#taser"><img src="{{root}}icon.png" alt="" width="16" height="16"><span>Taser</span></a></li>
+      <li class="group" data-color="blue" hidden><button type="button" aria-expanded="true" data-letter="{{group_tabs_letter}}"><span>{{group_tabs}}</span></button></li>
+      <li class="tab" data-color="blue"><a href="#tab-column"><svg aria-hidden="true"><use href="#i-column"/></svg><span>{{tab_column}}</span></a></li>
+      <li class="tab" data-color="blue"><a href="#tab-groups"><svg aria-hidden="true"><use href="#i-group"/></svg><span>{{tab_groups}}</span></a></li>
+      <li class="tab" data-color="blue"><a href="#closed-tabs"><svg aria-hidden="true"><use href="#i-reopen"/></svg><span>{{tab_closed}}</span></a></li>
+      <li class="group" data-color="green" hidden><button type="button" aria-expanded="true" data-letter="{{group_privacy_letter}}"><span>{{group_privacy}}</span></button></li>
+      <li class="tab" data-color="green"><a href="#containers"><svg aria-hidden="true"><use href="#i-container"/></svg><span>{{tab_containers}}</span></a></li>
+      <li class="tab" data-color="green"><a href="#clean-links"><svg aria-hidden="true"><use href="#i-link"/></svg><span>{{tab_links}}</span></a></li>
+      <li class="tab"><a href="#reader-view"><svg aria-hidden="true"><use href="#i-reader"/></svg><span>{{tab_reader}}</span></a></li>
+      <li class="tab"><a href="#download"><svg aria-hidden="true"><use href="#i-download"/></svg><span>{{tab_download}}</span></a></li>
+    </ul>
+  </nav>
+  <div class="toolbar">
+    <button type="button" class="address" data-copied="{{copied}}" data-blocked="{{copy_blocked}}" data-tip="{{copy}}" hidden><svg aria-hidden="true"><use href="#i-link"/></svg><span class="address-text"></span></button>
+    <span class="address-note" role="status"></span>
+    <a class="tool" href="{{other_url}}" hreflang="{{other_lang}}" lang="{{other_lang}}" data-language>{{other_name}}</a>
+    <a class="tool" href="https://github.com/UtkukaanSCK/Taser-Browser">GitHub</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <section id="taser" class="hero">
+    <h1>{{hero_title}}</h1>
+    <p class="lead">{{hero_text}}</p>
+    <p class="actions"><a class="button" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">{{hero_button}}</a></p>
+    <p class="small">{{hero_note}} <a href="#download">{{hero_other}}</a></p>
+  </section>
+
+  <section id="tab-column" class="scene" data-scene="column">
+    <div class="stage alone">
+      <div class="copy">
+        <h2>{{column_title}}</h2>
+        <p>{{column_text}}</p>
+        <p>{{column_fold}}</p>
+        <p class="actions" data-fold hidden><button type="button" class="button quiet" aria-pressed="false">{{column_button}}</button></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-groups" class="scene" data-scene="groups">
+    <div class="stage alone">
+      <div class="copy">
+        <h2>{{groups_title}}</h2>
+        <p>{{groups_text}}</p>
+        <fieldset class="colors" hidden>
+          <legend>{{groups_pick}}</legend>
+          <div>
+            <label data-color="grey"><input type="radio" name="color" value="grey"><span>{{grey}}</span></label>
+            <label data-color="blue"><input type="radio" name="color" value="blue" checked><span>{{blue}}</span></label>
+            <label data-color="red"><input type="radio" name="color" value="red"><span>{{red}}</span></label>
+            <label data-color="yellow"><input type="radio" name="color" value="yellow"><span>{{yellow}}</span></label>
+            <label data-color="green"><input type="radio" name="color" value="green"><span>{{green}}</span></label>
+            <label data-color="pink"><input type="radio" name="color" value="pink"><span>{{pink}}</span></label>
+            <label data-color="purple"><input type="radio" name="color" value="purple"><span>{{purple}}</span></label>
+            <label data-color="cyan"><input type="radio" name="color" value="cyan"><span>{{cyan}}</span></label>
+          </div>
+        </fieldset>
+      </div>
+    </div>
+  </section>
+
+  <section id="closed-tabs" class="scene" data-scene="closed">
+    <div class="stage">
+      <div class="copy">
+        <h2>{{closed_title}}</h2>
+        <p>{{closed_text}}</p>
+        <p class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd></p>
+      </div>
+      <div class="demo reopen" role="img" aria-label="{{closed_alt}}">
+        <div class="window">
+          <div class="mini"><span>{{closed_a}}</span><span class="goes">{{closed_b}}</span><span class="follows">{{closed_c}}</span></div>
+          <div class="page">
+            <p class="list-title">{{closed_list}}</p>
+            <p class="entry"><span>{{closed_b}}</span><span>rail.example</span></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="containers" class="scene" data-scene="containers">
+    <div class="stage">
+      <div class="copy">
+        <h2>{{containers_title}}</h2>
+        <p>{{containers_text}}</p>
+        <p class="small">{{containers_note}}</p>
+      </div>
+      <div class="demo split" role="img" aria-label="{{containers_alt}}">
+        <div class="window" data-color="blue">
+          <p class="site"><span class="mark">{{personal}}</span><span>mail.example</span></p>
+          <ul class="page"><li>{{mail_a1}}</li><li>{{mail_a2}}</li><li>{{mail_a3}}</li></ul>
+        </div>
+        <div class="window second" data-color="orange">
+          <p class="site"><span class="mark">{{work}}</span><span>mail.example</span></p>
+          <ul class="page"><li>{{mail_b1}}</li><li>{{mail_b2}}</li><li>{{mail_b3}}</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="clean-links" class="scene" data-scene="links">
+    <div class="stage tall">
+      <div class="copy">
+        <h2>{{links_title}}</h2>
+        <p>{{links_text}}</p>
+        <p class="small">{{links_note}}</p>
+      </div>
+      <p class="demo url" role="img" aria-label="{{links_alt}}"><span>https</span><span>://shop.example</span><span>/boots</span><span>?id=42</span><span class="drop">&amp;utm_source=mail</span><span class="drop">&amp;utm_campaign=spring</span><span class="drop">&amp;fbclid=IwAR0x9f</span></p>
+    </div>
+  </section>
+
+  <section id="reader-view" class="scene" data-scene="reader">
+    <div class="stage">
+      <div class="copy">
+        <h2>{{reader_title}}</h2>
+        <p>{{reader_text}}</p>
+        <p class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>U</kbd></p>
+      </div>
+      <div class="demo reading" role="img" aria-label="{{reader_alt}}">
+        <div class="window">
+          <p class="menu clutter"><span>{{reader_m1}}</span><span>{{reader_m2}}</span><span>{{reader_m3}}</span></p>
+          <div class="article">
+            <p class="headline">{{article_title}}</p>
+            <p>{{article_1}}</p>
+            <p>{{article_2}}</p>
+          </div>
+          <div class="aside"><p class="clutter">{{reader_ad}}</p><p class="clutter">{{reader_box}}</p></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download" class="last">
+    <h2>{{download_title}}</h2>
+    <p class="lead">{{download_text}}</p>
+    <ul class="choices">
+      <li><a class="button" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">{{download_x64}}</a><p class="small">{{download_x64_note}}</p></li>
+      <li><a class="button quiet" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup-arm64.exe">{{download_arm}}</a><p class="small">{{download_arm_note}}</p></li>
+    </ul>
+    <h3>{{warning_title}}</h3>
+    <p>{{warning_text}} <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/install.md">{{warning_link}}</a></p>
+    <h3>{{needs_title}}</h3>
+    <p>{{needs_text}}</p>
+  </section>
+</main>
+
+<footer>
+  <p>{{license}}</p>
+  <ul>
+    <li><a href="https://github.com/UtkukaanSCK/Taser-Browser">{{foot_source}}</a></li>
+    <li><a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/features.md">{{foot_guide}}</a></li>
+    <li><a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">{{foot_issues}}</a></li>
+  </ul>
+</footer>
+</body>
+</html>
