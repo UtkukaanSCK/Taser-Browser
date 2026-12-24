@@ -349,7 +349,8 @@ sum of the `checks`, which a unit test keeps.
 | `vertical-tabs` | 782-831 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched | 38 | not measured |
 | `gesture-pins` | 832-837 | what a page and a UI webview may not do: picture in picture on a page whose `Permissions-Policy` forbids it says so and leaves the page without a user gesture; a script cannot take the strip or the overlay to another page of the UI; the error page is written without a user gesture; a page brought back after its webview was lost stays under the message line | 6 | not measured |
 | `group-details` | 838-854 | from one tab of its own with two more beside it, the last two in a group at the end of the strip: a drag that stops short of the group's end keeping the tab in it, as does a small slip from a press at its far edge, one past the end taking it out without moving it, the same for the group's only tab, which ends the group, and both again down the tab column; a collapsed group's chip showing the speaker while a hidden tab of it plays (the pages' reports are made up), also with a muted one before or after it, crossed while all that play are muted, in its accessible name and tooltip too, and neither while the group is open or once the sound stops | 15 | not measured |
-| `robust-files` | 855-862 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which; then the last tab closes | 10 | not measured |
+| `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which | 8 | not measured |
+| `passwords` | 862-872 | saving passwords, on a sign-in page of the run's own: off by default in every page and in the settings, and nothing offered after a sign-in; turned on from the settings page, reaching every page and `settings.json`, never a private window, new or already open; then a sign-in bringing up a window of WebView2's, its offer to save (seen, not clicked, so nothing is saved); "Delete all saved passwords", asked first, saying it is done; turned off again; then the last tab closes | 12 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -412,11 +413,11 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 862 (it closes the last tab and
-ends a full run), so it joins the last suite, `robust-files`: see the
-`xb-selftest` skill for what to update. `robust-files` starts from one tab of
-the window (its first step closes what the suite before left and opens a
-second one); the finale closes both, so a step added to it must leave two tabs
+A new step goes in front of the finale, step 872 (it closes the last tab and
+ends a full run), so it joins the last suite, `passwords`: see the
+`xb-selftest` skill for what to update. `passwords` starts from one tab of
+the window (its first step closes what the suite before left) and leaves two
+for the finale; the finale closes both, so a step added to it must leave two tabs
 there.
 
 #### Test hosts
@@ -958,7 +959,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/policy.rs` | content-tab policy hooks: certificate errors, external launches stopped, navigation outcome |
 | `src/native/error_page.rs` | writes Taser's error page into a tab whose load failed |
 | `src/native/privacy.rs` | Global Privacy Control in a tab: the `Sec-GPC` request hook and the `navigator` script |
-| `src/native/tools.rs` | settings- and menu-driven WebView2 calls: autofill, download folder, tracking prevention, Find, Print |
+| `src/native/tools.rs` | settings- and menu-driven WebView2 calls: autofill, password saving, download folder, tracking prevention, Find, Print |
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export, a download's path), on a thread of their own |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`); clearing every profile, container ones included |
@@ -971,7 +972,7 @@ language is a table, a `Language` variant and its cases in
 | `src/downloads/ask.rs` | "Always ask where to save files": the downloads waiting for the Save dialog, one at a time |
 | `ui/js/downloads.js` | the downloads page: rows drawn from text, the keyboard kept on its row |
 | `src/sleep.rs` | sleeping tabs: which tab may sleep, suspending it when its time comes, waking it |
-| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, download folder (with its checks), default zoom, the close and save questions' switches, tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
+| `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, saving passwords, download folder (with its checks), default zoom, the close and save questions' switches, tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
 | `src/newtab.rs` | the new tab page written into blank tabs: wordmark, pill search box, most visited sites and bookmarks as round shortcuts, each with its site icon (`siteicons`) or a letter |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |

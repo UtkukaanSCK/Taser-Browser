@@ -69,6 +69,11 @@ version's section into its GitHub release.
   turns it off.
 - A default zoom in the settings, for every page you have not zoomed yourself.
   Ctrl+0 goes back to it.
+- "Offer to save passwords" in the settings, off until you turn it on: WebView2
+  offers to save the password you sign in to a site with and fills it in later,
+  never in a private window; each container has its own. WebView2 cannot show a
+  list of them or delete just one, so "Delete all saved passwords" beside it
+  deletes them all.
 - "Always ask where to save files" in the settings: each download opens the
   Windows Save dialog. Off by default.
 - `taser.log` now notes when WebView2's GPU process exits, with the reason

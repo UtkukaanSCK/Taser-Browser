@@ -452,6 +452,9 @@ mod tests {
             "st-engine:yahoo",
             "st-startup:x",
             "st-autofill:2",
+            "st-passwords",
+            "st-passwords:yes",
+            "st-delpasswords:1",
             "st-strip:2",
             "st-gpc",
             "st-folder",
@@ -527,7 +530,15 @@ mod tests {
         assert_eq!(SettingsCmd::parse_message("st-home:"), Some(SettingsCmd::Home(String::new())));
         // The settings page has a channel of its own: none of its commands is a
         // `UiCommand`, so the strip and the overlay cannot send one.
-        for msg in ["st-engine:google", "st-ready", "st-clear", "st-section:privacy", "st-home:"] {
+        for msg in [
+            "st-engine:google",
+            "st-ready",
+            "st-clear",
+            "st-passwords:1",
+            "st-delpasswords",
+            "st-section:privacy",
+            "st-home:",
+        ] {
             assert_eq!(UiCommand::parse(msg), None, "{msg}");
         }
     }

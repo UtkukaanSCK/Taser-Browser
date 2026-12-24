@@ -3,8 +3,8 @@
 // Rust sends the current values and the section shown (xbs.show) and applies
 // every change it is told of (st-* commands); this page only draws them. It
 // keeps no state of its own but what is being typed: the search text, a box's
-// text and the open "clear browsing data" or "delete this site's data"
-// question.
+// text and the open "clear browsing data", "delete all saved passwords" or
+// "delete this site's data" question.
 (() => {
   const $ = (id) => document.getElementById(id);
   const send = (msg) => window.ipc.postMessage(msg);
@@ -19,6 +19,7 @@
   const recent = $("s-recent");
   const vertical = $("s-vertical");
   const autofill = $("s-autofill");
+  const passwords = $("s-passwords");
   const zoom = $("s-zoom");
   const askDownload = $("s-askdownload");
   const versionRow = $("s-version-row");
@@ -37,8 +38,10 @@
   const hint = $("s-folder-hint");
   const home = $("s-home");
   const status = $("s-status");
-  const actions = $("s-actions");
-  const confirmRow = $("s-confirm");
+  // Buttons that ask to be sure in their own row before they send `cmd`.
+  const ask = (actions, open, row, yes, no, cmd, busy) => ({ actions: $(actions), open: $(open), row: $(row), yes: $(yes), no: $(no), cmd, busy });
+  const clearAsk = ask("s-actions", "s-clear", "s-confirm", "s-yes", "s-no", "st-clear", xbT("browsing-data.clearing"));
+  const passwordsAsk = ask("s-pw-actions", "s-pw-delete", "s-pw-confirm", "s-pw-yes", "s-pw-no", "st-delpasswords", xbT("settings.passwords.deleting"));
 
   const search = $("s-search");
   const found = $("s-found");
@@ -86,6 +89,8 @@
     "home-reset": xbT("settings.msg.home-reset"),
     "home-bad": xbT("settings.msg.home-bad"),
     "signin-failed": xbT("settings.msg.signin-failed"),
+    "passwords-deleted": xbT("settings.msg.passwords-deleted"),
+    "passwords-delete-failed": xbT("settings.msg.passwords-delete-failed"),
     "container-added": xbT("settings.msg.container-added"),
     "container-deleted": xbT("settings.msg.container-deleted"),
     "container-refused": xbT("settings.msg.container-refused"),
@@ -110,9 +115,9 @@
   // until the answer: a box that reads otherwise has been typed in.
   let asked = null;
 
-  function hideConfirm() {
-    confirmRow.hidden = true;
-    actions.hidden = false;
+  function hideConfirm(q) {
+    q.row.hidden = true;
+    q.actions.hidden = false;
   }
 
   /** What the search shows: the units whose text holds every word typed, in
@@ -363,9 +368,10 @@
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
     recent.checked = d.ctrl_tab_recent === true;
     vertical.checked = d.vertical_tabs === true;
-    // "Clear browsing data" is the normal profile's: no row for it in a private window.
-    $("s-clear").closest(".set-row").hidden = d.private === true;
+    // "Clear browsing data" and the saved passwords are the normal profile's: no row for them in a private window.
+    for (const q of [clearAsk, passwordsAsk]) q.open.closest(".set-row").hidden = d.private === true;
     autofill.checked = d.autofill !== false;
+    passwords.checked = d.save_passwords === true;
     // The levels are Rust's, the same as the zoom keys step through.
     const levels = Array.isArray(d.zoom_levels) ? d.zoom_levels.filter(Number.isInteger) : [];
     if (zoom.options.length !== levels.length) zoom.replaceChildren(...levels.map((n) => new Option(xbT("common.percent", { n }), String(n))));
@@ -401,7 +407,8 @@
       if (heading) heading.focus();
     }
     if (!keep) {
-      hideConfirm();
+      hideConfirm(clearAsk);
+      hideConfirm(passwordsAsk);
       status.textContent = "";
       // After a language change the page comes back where it was picked.
       const first = code === "language-ok" ? languages.find((r) => r.checked) : null;
@@ -518,6 +525,7 @@
   recent.addEventListener("change", () => send("st-recenttabs:" + (recent.checked ? "1" : "0")));
   vertical.addEventListener("change", () => send("st-vertical:" + (vertical.checked ? "1" : "0")));
   autofill.addEventListener("change", () => send("st-autofill:" + (autofill.checked ? "1" : "0")));
+  passwords.addEventListener("change", () => send("st-passwords:" + (passwords.checked ? "1" : "0")));
   zoom.addEventListener("change", () => send("st-zoom:" + zoom.value));
   for (const s of switches) s.el.addEventListener("change", () => send(s.cmd + ":" + (s.el.checked ? "1" : "0")));
   askDownload.addEventListener("change", () => send("st-askdownload:" + (askDownload.checked ? "1" : "0")));
@@ -550,27 +558,31 @@
     }
   });
 
-  $("s-clear").addEventListener("click", () => {
-    actions.hidden = true;
-    confirmRow.hidden = false;
-    $("s-no").focus();
-  });
-  $("s-yes").addEventListener("click", () => {
-    hideConfirm();
-    status.textContent = xbT("browsing-data.clearing");
-    send("st-clear");
-    $("s-clear").focus();
-  });
-  $("s-no").addEventListener("click", () => {
-    hideConfirm();
-    $("s-clear").focus();
-  });
-  // Esc backs out of the question.
+  for (const q of [clearAsk, passwordsAsk]) {
+    q.open.addEventListener("click", () => {
+      q.actions.hidden = true;
+      q.row.hidden = false;
+      q.no.focus();
+    });
+    q.yes.addEventListener("click", () => {
+      hideConfirm(q);
+      status.textContent = q.busy;
+      send(q.cmd);
+      q.open.focus();
+    });
+    q.no.addEventListener("click", () => {
+      hideConfirm(q);
+      q.open.focus();
+    });
+  }
+  // Esc backs out of the question the keyboard is in, or else of any open one.
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !confirmRow.hidden) {
+    const open = [clearAsk, passwordsAsk].filter((q) => !q.row.hidden);
+    const q = open.find((o) => o.row.contains(document.activeElement)) || open[0];
+    if (e.key === "Escape" && q) {
       e.preventDefault();
-      hideConfirm();
-      $("s-clear").focus();
+      hideConfirm(q);
+      q.open.focus();
     }
   });
 

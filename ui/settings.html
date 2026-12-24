@@ -210,6 +210,23 @@
                 </div>
                 <input id="s-autofill" type="checkbox" role="switch" aria-describedby="s-autofill-hint" class="switch">
               </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-passwords">{{settings.passwords}}</label>
+                  <p id="s-passwords-hint" class="set-hint">{{settings.passwords.hint}}</p>
+                </div>
+                <input id="s-passwords" type="checkbox" role="switch" aria-describedby="s-passwords-hint" class="switch">
+              </div>
+              <div class="set-row">
+                <div id="s-pw-actions" class="flex">
+                  <button id="s-pw-delete" type="button" class="btn btn-secondary">{{settings.passwords.delete}}</button>
+                </div>
+                <div id="s-pw-confirm" class="flex flex-1 flex-wrap items-center gap-2" hidden>
+                  <span id="s-pw-confirm-text" class="mr-auto leading-snug">{{settings.passwords.confirm}}</span>
+                  <button id="s-pw-yes" type="button" aria-describedby="s-pw-confirm-text" class="btn btn-danger">{{common.delete}}</button>
+                  <button id="s-pw-no" type="button" aria-describedby="s-pw-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
+                </div>
+              </div>
             </div>
           </div>
           <fieldset data-setting>
