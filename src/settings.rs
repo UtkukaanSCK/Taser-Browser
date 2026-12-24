@@ -1032,13 +1032,19 @@ struct View<'a> {
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
 /// for a tab that is not a settings tab.
-fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Option<String> {
+fn view_script(
+    app: &App,
+    win: &Win,
+    tab: TabId,
+    default: &default_browser::Status,
+    keep: bool,
+    status: &str,
+) -> Option<String> {
     let section = win.tabs.get(tab)?.settings_section()?;
     let s = &app.settings;
     // Read each time the page is drawn: the registry is the truth.
     let signin = autostart::this_exe()
         .map_or(autostart::Status::Unreadable, |exe| autostart::status(&autostart::Keys::current(), &exe));
-    let default = default_browser::status();
     let view = View {
         engine: s.value.engine.id(),
         custom_name: s.value.custom_engine.as_ref().map_or("", CustomEngine::name),
@@ -1091,8 +1097,9 @@ pub fn on_container_purged(app: &App, tab: TabId, gone: bool) {
 /// update of a page that is up (it keeps what is being typed and where the
 /// keyboard is) rather than a first drawing.
 fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
+    let default = default_browser::status();
     for (_, win) in app.wins.iter() {
-        if let Some(js) = view_script(app, win, tab, keep, status)
+        if let Some(js) = view_script(app, win, tab, &default, keep, status)
             && let Some((_, view)) = win.views.iter().find(|(id, _)| *id == tab)
         {
             let _ = view.evaluate_script(&js);
@@ -1104,10 +1111,12 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
 /// changed in one is seen in the others. `status` is told to tab `from`
 /// only, the one the user is working in.
 fn render_all(app: &App, from: TabId, status: &str) {
+    // The same for every page: read once.
+    let default = default_browser::status();
     for (_, win) in app.wins.iter() {
         for id in win.tabs.settings_tabs() {
             let status = if id == from { status } else { "" };
-            if let Some(js) = view_script(app, win, id, true, status)
+            if let Some(js) = view_script(app, win, id, &default, true, status)
                 && let Some((_, view)) = win.views.iter().find(|(v, _)| *v == id)
             {
                 let _ = view.evaluate_script(&js);

@@ -176,7 +176,10 @@
     else if (state === "unreadable") note = xbT("settings.default.unreadable");
     else if (state === "elsewhere") note = other ? xbT("settings.default.elsewhere", { path: other }) : xbT("settings.default.elsewhere-unknown");
     defaultNote.textContent = note;
-    makeDefault.hidden = state === "default" || state === "unregistered";
+    const gone = state === "default" || state === "unregistered";
+    // The keyboard is not left on a button that goes away.
+    if (gone && document.activeElement === makeDefault) defaultNote.focus();
+    makeDefault.hidden = gone;
   }
 
   function element(tag, className, text) {

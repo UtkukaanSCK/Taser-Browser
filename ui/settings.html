@@ -71,7 +71,7 @@
 
         <section data-section="search" aria-labelledby="sec-search" class="flex flex-col gap-5" hidden>
           <h2 id="sec-search" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.search}}</h2>
-          <fieldset data-setting>
+          <fieldset data-setting aria-describedby="s-engine-hint">
             <legend class="set-title">{{settings.engine}}</legend>
             <div class="set-card">
               <label class="set-row"><input type="radio" name="s-engine" value="duckduckgo" class="radio">DuckDuckGo</label>
@@ -79,7 +79,7 @@
               <label class="set-row"><input type="radio" name="s-engine" value="bing" class="radio">Bing</label>
               <label id="s-engine-custom-row" class="set-row" hidden><input type="radio" name="s-engine" value="custom" class="radio"><span id="s-engine-custom-name" class="break-all"></span></label>
             </div>
-            <p class="set-hint px-1 pt-2">{{settings.engine.keywords}}</p>
+            <p id="s-engine-hint" class="set-hint px-1 pt-2">{{settings.engine.keywords}}</p>
           </fieldset>
           <div data-setting>
             <h3 id="s-custom-title" class="set-title">{{settings.custom.title}}</h3>
@@ -141,7 +141,7 @@
             <div class="set-card">
               <div class="set-row">
                 <div class="set-text">
-                  <p id="s-default-note" class="set-hint break-all"></p>
+                  <p id="s-default-note" tabindex="-1" class="set-hint break-all"></p>
                 </div>
                 <button id="s-default" type="button" aria-describedby="s-default-note" class="btn btn-secondary" hidden>{{settings.default.open}}</button>
               </div>
