@@ -30,6 +30,8 @@ pub enum UiCommand {
     CloseTab(TabId),
     Activate(TabId),
     Navigate(String),
+    /// `Navigate` into a new tab: Alt+Enter in the address bar.
+    NavigateTab(String),
     Back,
     Forward,
     Reload,
@@ -93,6 +95,7 @@ impl UiCommand {
             ("close", Some(_)) => Self::CloseTab(id()?),
             ("activate", Some(_)) => Self::Activate(id()?),
             ("navigate", Some(text)) if text.len() <= MAX_NAV_INPUT => Self::Navigate(text.to_string()),
+            ("navigate-tab", Some(text)) if text.len() <= MAX_NAV_INPUT => Self::NavigateTab(text.to_string()),
             ("back", None) => Self::Back,
             ("forward", None) => Self::Forward,
             ("reload", None) => Self::Reload,
@@ -329,6 +332,11 @@ mod tests {
             "only the first colon splits"
         );
         assert_eq!(UiCommand::parse("navigate:"), Some(UiCommand::Navigate(String::new())));
+        assert_eq!(UiCommand::parse("navigate-tab:a:b c"), Some(UiCommand::NavigateTab("a:b c".into())));
+        assert_eq!(UiCommand::parse("navigate-tab:"), Some(UiCommand::NavigateTab(String::new())));
+        let longest = "a".repeat(MAX_NAV_INPUT);
+        assert_eq!(UiCommand::parse(&format!("navigate-tab:{longest}")), Some(UiCommand::NavigateTab(longest.clone())));
+        assert_eq!(UiCommand::parse(&format!("navigate-tab:{longest}a")), None);
         assert_eq!(UiCommand::parse("resize:nw"), Some(UiCommand::ResizeTop(TopEdge::Left)));
         assert_eq!(UiCommand::parse("quit"), Some(UiCommand::CloseWindow));
         assert_eq!(UiCommand::parse("home"), Some(UiCommand::Home));
@@ -440,6 +448,8 @@ mod tests {
             "suggest-key:enter",
             "suggest-enter",
             "ov-open:1",
+            "ov-open:1:2",
+            "navigate-tab",
             "ov-close:1",
             "ov-cleared:1",
             "ov-data-cleared",

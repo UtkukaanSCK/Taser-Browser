@@ -121,7 +121,8 @@
         // Enter opens what the input shows (the completion included); too
         // long a text is left to Rust's own copy of what was typed.
         const shown = utf8.encode(addr.value).length <= MAX_BYTES ? addr.value : "";
-        send("suggest-enter:" + shown);
+        // With Alt, into a new tab (AltGr is Ctrl+Alt: not that).
+        send((e.altKey && !e.ctrlKey ? "suggest-enter-tab:" : "suggest-enter:") + shown);
       } else {
         send("suggest-key:" + key);
       }

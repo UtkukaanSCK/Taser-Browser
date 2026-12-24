@@ -123,14 +123,15 @@ const ui = {
   }
 
   // Address bar.
-  /** Opens what the box holds: Enter, and the edit menu's "Paste and go". */
-  function go() {
+  /** Opens what the box holds: Enter, and the edit menu's "Paste and go";
+      with `newTab` (Alt+Enter), in a new tab. */
+  function go(newTab) {
     const text = addr.value.trim();
     if (!text) return;
     // The text stays while the field has focus: if Rust refuses it (xb.blocked())
     // the user can fix it. A started navigation moves focus to the page, and
     // the resulting blur shows the page's URL.
-    send("navigate:" + text);
+    send((newTab ? "navigate-tab:" : "navigate:") + text);
   }
   addr.addEventListener("focus", () => {
     editing = true;
@@ -147,7 +148,8 @@ const ui = {
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      go();
+      // AltGr is Ctrl+Alt: not a new tab.
+      go(e.altKey && !e.ctrlKey);
     } else if (e.key === "Escape") {
       e.preventDefault();
       editing = false;

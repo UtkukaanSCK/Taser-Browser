@@ -176,6 +176,8 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+9 | go to the last tab |
 | Ctrl+Shift+PgUp / Ctrl+Shift+PgDn | move the active tab left / right |
 | Ctrl+L | focus the address bar |
+| Alt+Enter (in the address bar) | open the address or search in a new tab |
+| Ctrl+click or middle click (on a suggestion or a history row) | open it in a new tab behind this one |
 | Alt+← / Alt+→ (and the Back/Forward keys) | back / forward |
 | F5 / Ctrl+R / Ctrl+F5 | reload |
 | Ctrl+F | find in page (WebView2's find bar; also in the menu) |

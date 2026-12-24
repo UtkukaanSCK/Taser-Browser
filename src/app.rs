@@ -1712,6 +1712,7 @@ impl App {
             UiCommand::CloseTab(id) => self.close_tab(id, true),
             UiCommand::Activate(id) => self.activate(id),
             UiCommand::Navigate(text) => self.navigate(&text),
+            UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true),
             UiCommand::Back => self.go_back(),
             UiCommand::Forward => self.go_forward(),
             UiCommand::Reload => self.reload_active(),
@@ -2079,14 +2080,7 @@ impl App {
 
     pub fn navigate(&mut self, text: &str) {
         crate::overlay::close(self);
-        // An extension's page opens only while it is enabled, and is never
-        // searched for (see `ext_ui`).
-        let resolved = match crate::ext_ui::typed_url(text) {
-            Some(Some(u)) => Resolved::Url(u),
-            Some(None) => Resolved::Blocked,
-            None => url::resolve_input(text),
-        };
-        match resolved {
+        match resolve_typed(text) {
             Resolved::Empty => {}
             Resolved::Blocked => {
                 let _ = self.win().ui.evaluate_script("xb.blocked()");
@@ -2132,6 +2126,26 @@ impl App {
                 }
                 self.win_mut().dirty = true;
             }
+        }
+    }
+
+    /// `navigate` into a new tab at the end of the strip, outside containers:
+    /// `text` is read, and refused, the same. With `front` the tab is shown;
+    /// else it loads behind the active one.
+    pub fn navigate_new_tab(&mut self, text: &str, front: bool) {
+        crate::overlay::close(self);
+        match resolve_typed(text) {
+            Resolved::Empty => {}
+            Resolved::Blocked => {
+                let _ = self.win().ui.evaluate_script("xb.blocked()");
+            }
+            // Taser's settings are a tab of their own, and are shown.
+            Resolved::Settings(section) => crate::settings::open(self, section),
+            Resolved::Url(u) => match self.open_tab(&u, Placement::End, front) {
+                Ok(_) if front => self.focus_after_switch(),
+                Ok(_) => {}
+                Err(e) => log!("no new tab: {e}"),
+            },
         }
     }
 
@@ -2290,6 +2304,17 @@ pub fn notice_rect(size: LogicalSize<f64>) -> Rect {
     Rect {
         position: LogicalPosition::new(((size.width - w) / 2.0).max(0.0), top.min((size.height - h).max(0.0))).into(),
         size: LogicalSize::new(w, h.min(size.height)).into(),
+    }
+}
+
+/// What the address bar reads `text` as.
+fn resolve_typed(text: &str) -> Resolved {
+    // An extension's page opens only while it is enabled, and is never
+    // searched for (see `ext_ui`).
+    match crate::ext_ui::typed_url(text) {
+        Some(Some(u)) => Resolved::Url(u),
+        Some(None) => Resolved::Blocked,
+        None => url::resolve_input(text),
     }
 }
 

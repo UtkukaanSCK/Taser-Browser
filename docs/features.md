@@ -162,7 +162,8 @@ reader reads the name with the tab.
 
 - A pop-up, or a link that opens a new window, stays in the container, and so
   does a tab moved to another window, reopened with Ctrl+Shift+T or from
-  "Recently closed", or restored with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab
+  "Recently closed", or restored with the session. Ctrl+T, "New tab in group", a bookmark opened in a new tab,
+  a history row or a suggestion opened in one, Alt+Enter in the address bar
   and an address from another program open outside any container.
 - A tab group may hold tabs of several containers. A tab moved to another
   window keeps its container and leaves its group.
@@ -440,6 +441,15 @@ completion, below). The list never
 takes focus from the address bar, and closes when focus or the window moves,
 the window is resized, the tab changes or a page starts loading (a jump to a
 `#fragment` within the same page does not close it).
+
+**Into a new tab.** Ctrl+click or a middle click on a suggestion or on a row of
+the history list loads it in a new tab behind the one shown (Ctrl+Enter does it
+for a focused history row, and in the history search for the first one), and
+closes the list; Shift makes no difference, as on a bookmark. A "Switch to tab"
+row asked for in a new tab loads its address there. Alt+Enter in the address
+bar opens what the box holds, address or search, in a new tab in front, with
+the list open or not. The new tab is outside any container. A blocked address
+is refused as in the active tab, and no tab is made.
 
 **Completion.** As Chrome's address bar does, the box completes what is
 typed: with `yo` typed and youtube.com in the history it shows `youtube.com`
