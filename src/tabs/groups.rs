@@ -82,7 +82,7 @@ fn is_bidi_control(c: char) -> bool {
 /// A character that draws nothing by itself: white space, the blank braille
 /// cell and Unicode's default ignorable ones. The joiners are among them, so
 /// only a whole name of these counts as none.
-fn is_unseen(c: char) -> bool {
+pub fn is_unseen(c: char) -> bool {
     c.is_whitespace()
         || matches!(
             c,

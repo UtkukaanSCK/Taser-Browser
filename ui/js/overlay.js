@@ -119,7 +119,12 @@
     duckduckgo: (text) => xbT("suggest.search-duckduckgo", { text }),
     google: (text) => xbT("suggest.search-google", { text }),
     bing: (text) => xbT("suggest.search-bing", { text }),
+    // The name is what the user typed in the settings: text only, like the rest.
+    custom: (text, name) => xbT("suggest.search-custom", { text, name }),
   };
+
+  /** Picks row `i`; `tab`: into a new tab behind the one shown. */
+  const openRow = (gen, i, tab) => send(`ov-open:${gen}:${i}:${tab ? "t" : "s"}`);
 
   function suggestRow(gen, i) {
     const row = el("li", "flex h-[30px] items-center gap-2 px-3 hover:bg-hover data-[sel]:bg-hover data-[sel]:outline-2 data-[sel]:-outline-offset-2 data-[sel]:outline-accent");
@@ -127,9 +132,10 @@
     row.setAttribute("aria-selected", "false");
     // The address input keeps focus: a pick is reported on press.
     row.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
+      // The left button, or the middle one for a new tab.
+      if (e.button !== 0 && e.button !== 1) return;
       e.preventDefault();
-      send(`ov-open:${gen}:${i}`);
+      openRow(gen, i, e.button === 1 || e.ctrlKey);
     });
     return row;
   }
@@ -159,7 +165,7 @@
       const row = suggestRow(gen, items.length);
       row.setAttribute("data-search", "");
       const text = str(search.t);
-      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text) : xbT("suggest.search-status", { text });
+      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text, str(search.n)) : xbT("suggest.search-status", { text });
       row.append(searchGlyph(), el("span", "min-w-0 flex-1 truncate", label));
       rows.push(row);
     }
@@ -279,7 +285,18 @@
     const url = str(it && it.u);
     const title = str(it && it.t);
     const open = openButton(el("span", "w-28 shrink-0 text-muted tabular-nums", when(it && it.ts)), url, title);
-    open.addEventListener("click", () => send(`ov-open:${gen}:${i}`));
+    open.addEventListener("click", (e) => openRow(gen, i, e.ctrlKey));
+    // Middle click and Ctrl+Enter: a new tab, as on a bookmark.
+    open.addEventListener("auxclick", (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      openRow(gen, i, true);
+    });
+    open.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.repeat || e.key !== "Enter" || !e.ctrlKey) return;
+      e.preventDefault();
+      openRow(gen, i, true);
+    });
     const name = title || url;
     const del = removeButton(`ov-delete:${gen}:${i}`, name, xbT("history.row-delete", { name }), xbT("history.row-delete.tip"));
     row.append(open, del);
@@ -501,7 +518,7 @@
     if (e.key === "Enter") {
       e.preventDefault();
       // Not a repeat: the focus lands here when the last row under an × goes.
-      if (!e.repeat && list.querySelector("button[data-open]")) send(`ov-open:${gen}:0`);
+      if (!e.repeat && list.querySelector("button[data-open]")) openRow(gen, 0, e.ctrlKey);
     } else if (e.key === "ArrowDown") {
       const first = openers()[0];
       if (first) {

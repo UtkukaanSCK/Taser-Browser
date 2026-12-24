@@ -123,27 +123,51 @@ const ui = {
   }
 
   // Address bar.
+  const SEARCH_MARK = "? ";
+  /** Opens what the box holds: Enter, and the edit menu's "Paste and go";
+      with `newTab` (Alt+Enter), in a new tab. */
+  function go(newTab) {
+    const text = addr.value.trim();
+    if (!text) return;
+    // The text stays while the field has focus: if Rust refuses it (xb.blocked())
+    // the user can fix it. A started navigation moves focus to the page, and
+    // the resulting blur shows the page's URL.
+    send((newTab ? "navigate-tab:" : "navigate:") + text);
+  }
   addr.addEventListener("focus", () => {
     editing = true;
-    addr.select();
+    // What Ctrl+K left stays, with the caret after it.
+    if (addr.value === SEARCH_MARK) addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
+    else addr.select();
+  });
+  // Whether the box was edited since its menu opened: "Paste and go" opens
+  // nothing when its paste brought nothing.
+  let editedByMenu = false;
+  addr.addEventListener("contextmenu", () => {
+    editedByMenu = false;
   });
   addr.addEventListener("input", () => {
     editing = true;
+    editedByMenu = true;
   });
   addr.addEventListener("blur", () => {
     editing = false;
+    editedByMenu = false;
     syncAddress(true);
+  });
+  /** The whole text is selected (or there is none): what a paste replaces. */
+  const allSelected = () => addr.selectionStart === 0 && addr.selectionEnd === addr.value.length;
+  // A paste over the whole address that brings no text (a picture or nothing
+  // on the clipboard) does not happen: it would only empty the bar.
+  addr.addEventListener("paste", (e) => {
+    if (allSelected() && !e.clipboardData.getData("text/plain").trim()) e.preventDefault();
   });
   addr.addEventListener("keydown", (e) => {
     if (e.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      const text = addr.value.trim();
-      if (!text) return;
-      // The text stays while the field has focus: if Rust refuses it (xb.blocked())
-      // the user can fix it. A started navigation moves focus to the page, and
-      // the resulting blur shows the page's URL.
-      send("navigate:" + text);
+      // AltGr is Ctrl+Alt: not a new tab.
+      go(e.altKey && !e.ctrlKey);
     } else if (e.key === "Escape") {
       e.preventDefault();
       editing = false;
@@ -299,6 +323,18 @@ const ui = {
       editing = true;
       addr.focus();
       addr.select();
+    },
+    /** Ctrl+K and Ctrl+E: only the "?" that makes what follows a search. */
+    focusSearch() {
+      editing = true;
+      addr.value = SEARCH_MARK;
+      addr.focus();
+      addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
+    },
+    /** "Paste and go" (`native/edit_menu.rs`), after its paste.
+     *  Nothing pasted (`editedByMenu`): nothing to open. */
+    go() {
+      if (document.activeElement === addr && editedByMenu) go();
     },
     blocked() {
       addrBox.setAttribute("data-blocked", "");
