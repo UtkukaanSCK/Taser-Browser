@@ -189,7 +189,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | F11 | fullscreen on/off; Esc also leaves it |
 | Ctrl+H | history list |
 | Ctrl+D | bookmark the page and open its editor; on a bookmarked page, open the editor with Remove focused (Ctrl+D, Enter removes it) |
-| Ctrl+Shift+O | bookmark list, with a filter |
+| Ctrl+Shift+O | bookmark list, with folders and a filter |
 | Ctrl+J | downloads list (Ctrl+J again closes it) |
 | Alt+F / Alt+E | main menu (also the strip's ⋮ button) |
 

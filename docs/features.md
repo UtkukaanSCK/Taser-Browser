@@ -552,6 +552,42 @@ with), as there is no last session to open; the window's place is still kept.
 "Open a blank tab" and "Open the home page" are unchanged, and so is every start with
 history left unticked.
 
+## Bookmark folders
+
+The bookmark list (Ctrl+Shift+O) is a tree: at each level the folders by
+name, then the bookmarks, newest first. A folder starts closed; a click,
+Enter, or the right and left arrow keys open and close it, and it stays as
+it was left until Taser closes. Its row shows how many bookmarks it holds,
+those of its subfolders included. While the search box has text the list is
+one flat list of matches, each naming its folder.
+
+- **Make.** "New folder" at the foot of the list makes one at the top; "+" on
+  a folder's row makes one inside it.
+- **Rename.** The pencil on the row. What is in the folder goes with it.
+- **Delete.** "×" on the row. An empty folder asks for a second press, as a
+  bookmark does. Any other asks first and says how many bookmarks go with it
+  (subfolders included), with the focus on Cancel. There is no undo.
+- **Choose.** The bookmark editor (Ctrl+D, the star) lists the folders once
+  there is one. A new bookmark starts at the top; the choice is saved with
+  the title (Done or Enter) and dropped if the editor loses focus. Moving a
+  bookmark is done here.
+
+A folder stays when its last bookmark leaves it. Names have no control
+characters and are unique within their folder. A path holds at most 16
+folders and 512 characters of names (128 each), and at most 1,000 folders
+are listed on their own.
+
+**Files.** `bookmarks.json` is unchanged: a bookmark names its folder path,
+as imports have written it since 0.4.0. The folders are also listed in
+`bookmark-folders.json`, so an empty one is kept. Versions 0.4.0 and 0.5.0
+keep each bookmark's path and leave the second file alone, so going back to
+one loses nothing; they show one flat list. Versions before 0.4.0 drop the
+paths when they next save.
+
+**Not there.** Taser has no bookmarks bar, so there are no folder buttons in
+the window. No drag and drop, and no way to move a folder into another one.
+The editor offers the first 200 folders (and always the bookmark's own).
+
 ## Bookmark import and export
 
 The bookmark list (Ctrl+Shift+O) has "Import…" and "Export…" at its
@@ -560,9 +596,9 @@ of its own, so no path or file content ever reaches the UI page: only a short
 result code and counts come back, shown under the list ("3 bookmarks added, 1 skipped.").
 
 - **Export** writes every bookmark in the Netscape bookmark HTML format that
-  Chrome, Edge and Firefox import, each in the folder it was imported from
-  (bookmarks added in Taser at the top). A folder's links and subfolders
-  keep their order; a folder is written once, where its first link is.
+  Chrome, Edge and Firefox import, each in its folder. A folder's links and
+  subfolders keep their order; a folder is written once, where its first
+  link is, and one with no link after the links.
   Titles, folder names and addresses are HTML-escaped; the file is written
   atomically (tmp → rename).
 - **Import** reads such a file (Chrome, Edge and Firefox exports included) as
@@ -573,13 +609,13 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   repeats within the file and links past the 10,000-bookmark limit are
   skipped and counted. Bytes that are not UTF-8 are read as `�`.
 - **Folders.** Each imported bookmark keeps the path of folders it was in,
-  so a file imported and exported again keeps its folder tree. The
-  bookmark list itself stays one list, without folders. A path holds at
+  so a file imported and exported again keeps its folder tree
+  ("Bookmark folders" above). A path holds at
   most 16 folders and 512 characters of names (each name cut to 128); a
   folder that does not fit is left out of the path, so its own links go
   into the folder above it. Folders of the same name in the same folder become one.
-  Empty folders, folder dates, the bookmarks bar's mark and separators are
-  not kept; a link that is in two folders is kept once, in the first. The
+  An import does not keep empty folders, folder dates, the bookmarks bar's
+  mark or separators; a link that is in two folders is kept once, in the first. The
   paths count toward the 4 MiB of `bookmarks.json`, so a file of long
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
@@ -636,7 +672,8 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
-| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for an imported bookmark that was in a folder; at most 10,000 items, file at most 4 MiB | on each change |
+| `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
+| `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
 | `settings.json` | `engine` (duckduckgo, google, bing), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |

@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into twenty-seven suites, runs of consecutive steps that each start right after a step
+into thirty suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds, and `bookmark-folders`' (832) the two `vertical-tabs` leaves. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -346,7 +346,8 @@ sum of the `checks`, which a unit test keeps.
 | `small-gaps` | 701-718 | from one tab of its own: the reader view's renderer ended with `Page.crash`, the reader closing and the page shown again, not reloaded, and the reader opening again; the same behind another tab, which stays; on `https://example.com./`, the site panel naming the host with its dot, a permission chosen there reaching the page, and "Delete this site's data" deleting what that address stored and not what `https://example.com` did | 11 | not measured |
 | `containers` | 719-752 | containers, on a server of the run's own: the menu's list of the starting four, a tab opened in one named on the strip and the address bar, a cookie and `localStorage` value set in one container not seen in another or in the default profile, a pop-up staying in its container, tracking prevention, parameter stripping, Global Privacy Control and HTTPS-only reaching container tabs, a new one taking the download settings, a tab moved to a new window, reopened and restored keeping its container (and its group) and a saved tab of an unknown one not restored, "Clear browsing data" covering a container with a tab open and one with none, the clear at quit covering a used container with no tab, a sleeping tab not cleared through, and the settings' section adding, renaming and deleting one (asked first, its tabs closed, its profile deleted), a delete raising no other window, and a clear asked during a delete or whose window closes still answering | 36 | not measured |
 | `recently-closed` | 753-781 | the "Recently closed" block of the history list, from one tab of its own with three more beside it: two closed and listed newest first with their titles and addresses under a heading of its own, the list opened in the same pass as a close keeping the keyboard; the arrows, Home and End through both blocks and Enter in the empty search box; a search hiding the block; a row reopening the tab it showed, into its group, after another tab was closed meanwhile; a refused open keeping the entry at its place; a row whose tab has left the list opening nothing; a row's × arming, a held Enter pressing nothing there or on a visit's row, then forgetting that tab alone, its visit staying; a private window showing no block, reopening and forgetting nothing; a settings tab reopened from its row, named, where it was; a tab of a container named on its row and coming back in that container from the row and from Ctrl+Shift+T; nothing opening, from either, for a container that is gone; deleting a container dropping its closed tabs; "Delete all history" emptying it | 30 | not measured |
-| `vertical-tabs` | 782-832 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched; then the last tab closes | 40 | not measured |
+| `vertical-tabs` | 782-831 | the tab column (`vertical_tabs`), where the UI webview covers the whole window behind the page: on pages that repaint all the time (CSS animation, canvas, video) and with the UI webview painted over, the column switched on with a message up, a tab switch, the menu and an extension pop-up over the page, a message (filled, so it does not pass for a page title), the full screen notice (also left while it is up), a narrow window, reader view, the settings tab, a second and a private window: the UI webview is never over the page, neither in the window's picture nor for the mouse, nor on the screen wherever the window is what the screen shows; one step raises it on purpose to show the checks would see that; switched off again from a second window while the first shows its full screen notice, which stays; then, switched on from the settings page, a column of thirteen tabs with a pinned one, a group and a long title on a container tab: scrolling, the arrow keys, a tab's and a group's menu kept inside the window, dragging past the pinned tab and into and out of the group, the width from the keyboard, a drag and out-of-range values, folded and unfolded, the container named in its row and, folded, in its tooltip and accessible name, the new tab button's container list beside it, what is saved, and switched off again; a close question stays open while the column is switched | 38 | not measured |
+| `bookmark-folders` | 832-848 | bookmark folders, from one tab of its own: a folder made in the list, offered by the editor and chosen for a bookmark, opened with the right arrow, renamed with its bookmark, asked about before deleting with the count and kept on Escape, then deleted with its bookmark, both files read back; then the last tab closes | 11 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -409,9 +410,9 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 832 (it closes the last tab and
-ends a full run), so it joins the last suite, `vertical-tabs`: see the
-`xb-selftest` skill for what to update. `vertical-tabs` starts from one tab
+A new step goes in front of the finale, step 848 (it closes the last tab and
+ends a full run), so it joins the last suite, `bookmark-folders`: see the
+`xb-selftest` skill for what to update. `bookmark-folders` starts from one tab
 of the window (its first step closes what the suite before left) and ends with
 two tabs in the first window, which the finale closes, so a step added to it
 must leave two tabs there.
@@ -962,6 +963,7 @@ language is a table, a `Language` variant and its cases in
 | `src/containers.rs` | containers: `containers.json`, the settings tab's commands (`ContainerCmd`), deleting one and its profile |
 | `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
+| `src/bookmarks/folders.rs` | bookmark folders: `bookmark-folders.json`, the list as a tree, making, renaming and deleting, the editor's choices, the `bm-folder-*` commands (`FolderCmd`) |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |
@@ -1000,7 +1002,7 @@ language is a table, a `Language` variant and its cases in
 | `ui/js/i18n.js` | `xbT`: the pages' text by key from `strings.js`, with `{name}` places and counts; it has no classes, so no `@source` line |
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list and its recently closed tabs, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
-| `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |
+| `ui/js/bookmarks.js` | the star (UI page), the editor and the list with its folders and import/export result line (overlay page); keeps no state |
 | `src/reader.rs`, `src/reader/article.rs`, `src/reader/extract.js` | the reader view: its webview over the tab's page, its commands; the checked article (closed set of blocks, limits, links); the extractor, run in an isolated world of the page |
 | `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
 | `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |
