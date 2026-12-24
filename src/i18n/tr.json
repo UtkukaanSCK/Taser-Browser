@@ -261,6 +261,7 @@
 
   "screenshot.saved": "{name} şu klasöre kaydedildi: {folder}",
   "screenshot.failed": "Ekran görüntüsü kaydedilemedi",
+  "screenshot.kept": "Ekran görüntüsü yeniden adlandırılamadı, {name} adıyla duruyor: {folder}",
   "screenshot.not-a-page": "Yalnızca web sayfasının ekran görüntüsü alınabilir",
 
   "settings.title": "Ayarlar",

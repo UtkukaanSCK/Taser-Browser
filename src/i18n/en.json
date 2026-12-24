@@ -261,6 +261,7 @@
 
   "screenshot.saved": "Saved {name} to {folder}",
   "screenshot.failed": "The screenshot could not be saved",
+  "screenshot.kept": "Screenshot not renamed, kept as {name} in {folder}",
   "screenshot.not-a-page": "Only a web page can be captured",
 
   "settings.title": "Settings",
