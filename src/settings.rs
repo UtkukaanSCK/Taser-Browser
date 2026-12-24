@@ -1862,6 +1862,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn a_chosen_folder_is_taken_only_when_the_disk_says_it_is_there() {
         let mut s = with_folder("");
         let look = ask(&mut s, r"C:\gone").unwrap();
@@ -1905,6 +1906,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn an_older_look_answering_last_does_not_overrule_a_newer_one() {
         // The look at start hangs on a disconnected drive; it is connected
         // again and "Apply" pressed.
@@ -1918,6 +1920,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn an_older_look_answering_first_does_not_answer_a_newer_request() {
         let dir = r"Z:\saved";
         let mut s = with_folder(dir);
@@ -1939,6 +1942,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn a_later_look_at_the_saved_folder_leaves_no_request_unanswered() {
         // A private or container tab has the saved folder looked for again
         // while a request waits, here for another folder.
@@ -1982,6 +1986,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn the_saved_folder_is_used_only_while_the_last_look_found_it() {
         let dir = r"C:\saved";
         let mut s = with_folder(dir);
