@@ -633,14 +633,15 @@ their folder. A path holds at most 16 folders and 512 characters of names
 (the set the downloads list removes from file names, zero-width joiners
 included), are left out of a name that is typed or imported. A name already
 in `bookmarks.json` that has them is kept as it is, so the folder stays
-apart from the one that looks the same; renaming it cleans the name. A
-question about a folder shows the name without them, set apart from the
+apart from the one that looks the same; giving it another name cleans it,
+and a new name may not look the same as one already there. A question about a folder shows the name without them, set apart from the
 text around it.
 
 **Long lists.** The tree draws at most 400 folder rows and 600 bookmark
 rows, and at most 200 bookmarks at the top or in one folder. When there is
 more, the folders that are open share the rows, so one large folder does not
-push out the others or the top-level bookmarks, and the foot of the list
+push out the others or the top-level bookmarks, a folder just made, renamed
+or closed has a row, and the foot of the list
 says how many rows are shown. Search finds bookmarks, not folders: a folder
 row past the limit cannot be reached until there are fewer folders.
 

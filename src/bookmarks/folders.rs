@@ -177,6 +177,8 @@ struct Tree<'a, 'o> {
     levels: HashMap<&'a [String], Level<'a>>,
     held: HashMap<&'a [String], Held>,
     open: &'o HashSet<Folder>,
+    /// A closed folder that keeps its row as the open ones do.
+    keep: Option<&'o [String]>,
     /// Most folders, and most bookmarks, shown directly in one place.
     folder_share: usize,
     link_share: usize,
@@ -188,13 +190,14 @@ impl<'a> Tree<'a, '_> {
     /// its bookmarks. At most `MAX_FOLDER_DEPTH` deep.
     fn walk(&mut self, parent: &'a [String]) {
         let Some(level) = self.levels.remove(parent) else { return };
-        // When not all fit, the open ones keep their rows.
-        let opened = level.folders.iter().filter(|p| self.open.contains(**p)).count();
-        let mut open_left = opened.min(self.folder_share);
-        let mut closed_left = self.folder_share - open_left;
-        for path in level.folders {
+        // When not all fit, the open ones and `keep` keep their rows.
+        let keeps = |p: &[String]| self.open.contains(p) || self.keep == Some(p);
+        let kept: Vec<bool> = level.folders.iter().map(|p| keeps(p)).collect();
+        let mut kept_left = kept.iter().filter(|k| **k).count().min(self.folder_share);
+        let mut others_left = self.folder_share - kept_left;
+        for (path, kept) in level.folders.into_iter().zip(kept) {
             let open = self.open.contains(path);
-            let left = if open { &mut open_left } else { &mut closed_left };
+            let left = if kept { &mut kept_left } else { &mut others_left };
             if *left == 0 {
                 continue;
             }
@@ -213,8 +216,14 @@ impl<'a> Tree<'a, '_> {
 
 /// The list as a tree: the top level and what is in the `open` folders,
 /// folders by name, bookmarks newest first. Also how many rows there are: of
-/// more than fit, each open folder shows its part.
-pub fn lines<'a>(listed: &'a [Folder], items: &'a [Bookmark], open: &HashSet<Folder>) -> (Vec<Line<'a>>, usize) {
+/// more than fit, each open folder shows its part. `keep`: a folder that is
+/// about to get the focus, so it has a row.
+pub fn lines<'a>(
+    listed: &'a [Folder],
+    items: &'a [Bookmark],
+    open: &HashSet<Folder>,
+    keep: Option<&[String]>,
+) -> (Vec<Line<'a>>, usize) {
     let mut levels: HashMap<&[String], Level> = HashMap::new();
     let mut held: HashMap<&[String], Held> = HashMap::new();
     let listed = listed.iter().map(|path| (path, None));
@@ -247,7 +256,7 @@ pub fn lines<'a>(listed: &'a [Folder], items: &'a [Bookmark], open: &HashSet<Fol
     let folder_share = share(levels.values().map(|l| l.folders.len()).collect(), MAX_FOLDER_ROWS);
     let link_sizes = levels.values().map(|l| l.links.len().min(LIST_MAX)).collect();
     let link_share = share(link_sizes, MAX_LINK_ROWS).min(LIST_MAX);
-    let mut tree = Tree { levels, held, open, folder_share, link_share, rows: Vec::new() };
+    let mut tree = Tree { levels, held, open, keep, folder_share, link_share, rows: Vec::new() };
     tree.walk(&[]);
     (tree.rows, total)
 }
@@ -277,6 +286,16 @@ impl Bookmarks {
                 || self.file.items.iter().any(|b| b.folder.starts_with(path)))
     }
 
+    /// Whether a folder in `parent`, `except` aside, reads as `name` in the
+    /// list: an old name may have characters that are not seen.
+    fn name_taken(&self, parent: &[String], name: &str, except: Option<&str>) -> bool {
+        self.folders.paths.iter().chain(self.file.items.iter().map(|b| &b.folder)).any(|f| {
+            f.starts_with(parent)
+                && f.get(parent.len())
+                    .is_some_and(|n| Some(n.as_str()) != except && (n == name || folder_name(n) == name))
+        })
+    }
+
     fn is_empty_folder(&self, path: &[String]) -> bool {
         let inside = |f: &Folder| f.len() > path.len() && f.starts_with(path);
         !self.folders.paths.iter().any(inside) && !self.file.items.iter().any(|b| b.folder.starts_with(path))
@@ -302,11 +321,12 @@ impl Bookmarks {
         if name.is_empty() {
             return Err(FolderError::Empty);
         }
+        let taken = self.name_taken(parent, &name, None);
         let path = subfolder(parent, name);
         if path.len() == parent.len() {
             return Err(FolderError::Deep);
         }
-        if self.has_folder(&path) {
+        if taken {
             return Err(FolderError::Taken);
         }
         if self.folders.paths.len() >= MAX_FOLDERS {
@@ -326,13 +346,15 @@ impl Bookmarks {
         if name.is_empty() {
             return Err(FolderError::Empty);
         }
-        if *old == name {
+        // The field starts with what shows of the old name: as it was, it
+        // renames nothing.
+        if *old == name || folder_name(old) == name {
             return Ok(path.into());
         }
-        let new: Folder = parent.iter().cloned().chain(std::iter::once(name)).collect();
-        if self.has_folder(&new) {
+        if self.name_taken(parent, &name, Some(old)) {
             return Err(FolderError::Taken);
         }
+        let new: Folder = parent.iter().cloned().chain(std::iter::once(name)).collect();
         let to = |f: &[String]| -> Folder { new.iter().chain(&f[path.len()..]).cloned().collect() };
         let mut moved: HashMap<Folder, Folder> = HashMap::new();
         for f in self.folders.paths.iter().chain(self.file.items.iter().map(|b| &b.folder)) {
@@ -519,6 +541,11 @@ pub enum Focus {
 }
 
 impl Focus {
+    /// The folder it names, if any.
+    pub fn folder(&self) -> Option<&[String]> {
+        if let Self::Folder(f) = self { Some(f) } else { None }
+    }
+
     /// The row of `lines` it names, if any.
     pub fn row(&self, lines: &[Line]) -> Option<usize> {
         match self {
@@ -792,7 +819,7 @@ mod tests {
     /// The tree as text: `+name(count)` closed, `-name(count)` open folders,
     /// bookmarks by title, two spaces a level.
     fn drawn(b: &Bookmarks) -> Vec<String> {
-        lines(b.folders.paths(), b.items(), &b.open)
+        lines(b.folders.paths(), b.items(), &b.open, None)
             .0
             .iter()
             .map(|line| match line {
@@ -813,7 +840,7 @@ mod tests {
         assert_eq!(drawn(&b), ["-Art(2)", "  +old(1)", "  e", "+zoo(1)", "d", "a"]);
         b.toggle(path(&["Art", "old"]));
         assert_eq!(drawn(&b)[1..3], ["  -old(1)", "    c"]);
-        assert_eq!(lines(b.folders.paths(), b.items(), &b.open).1, 7);
+        assert_eq!(lines(b.folders.paths(), b.items(), &b.open, None).1, 7);
     }
 
     #[test]
@@ -828,7 +855,7 @@ mod tests {
         let folders: [&[&str]; 4] = [&["a"], &["b"], &["c"], &[]];
         let items: Vec<Bookmark> = (0..1200).map(|i| row(i, folders[i % 4])).collect();
         let shown = |listed: &[Folder], open: &HashSet<Folder>| {
-            let (rows, total) = lines(listed, &items, open);
+            let (rows, total) = lines(listed, &items, open, None);
             let mut links: HashMap<String, usize> = HashMap::new();
             let mut names = Vec::new();
             for line in &rows {
@@ -858,6 +885,13 @@ mod tests {
         for kept in ["a", "b", "c", "z499", "a/000"] {
             assert!(names.iter().any(|n| n == kept), "{kept}");
         }
+        // A closed one past them has a row while it gets the focus.
+        let last = path(&["z498"]);
+        let rows = |keep| lines(&listed, &items, &open, keep).0;
+        let has = |rows: &[Line]| Focus::Folder(last.clone()).row(rows).is_some();
+        assert!(!has(&rows(None)));
+        assert!(has(&rows(Some(&*last))));
+        assert_eq!(rows(None).len(), rows(Some(&*last)).len());
         assert_eq!(share(vec![3, 3, 3], 100), 100, "all fit");
         assert_eq!(share(vec![500, 2], 100), 98, "the small one whole");
         assert_eq!(share(Vec::new(), 100), 100);
@@ -1070,13 +1104,20 @@ mod tests {
         assert_eq!(drawn(&b), ["+A(1)", "+A\u{200B}\u{202E}(1)"]);
         assert_eq!(b.create_folder(&Folder::default(), "A\u{2066}"), Err(FolderError::Taken));
         assert_eq!(b.create_folder(&Folder::default(), "\u{200B}\u{FEFF}"), Err(FolderError::Empty));
-        assert_eq!(b.rename_folder(&path(&[odd]), "A"), Err(FolderError::Taken), "not merged");
+        assert_eq!(b.rename_folder(&path(&[odd]), "A"), Ok(path(&[odd])), "the field as it was: not merged");
         b.ask(Form::Delete(path(&[odd]), 1));
         assert_eq!(b.ask_view().expect("there").name, "A");
         assert_eq!(b.rename_folder(&path(&[odd]), "B\u{200F}"), Ok(path(&["B"])));
         assert_eq!(b.items()[0].folder, path(&["B"]));
         b.delete_folder(&path(&["B"]));
         assert_eq!(drawn(&b), ["+A(1)"]);
+
+        // An old name without a twin: none that looks the same is made.
+        let mut b = with(&[("a", &["Top", odd]), ("b", &["Top", "C"])]);
+        let top = path(&["Top"]);
+        assert_eq!(b.create_folder(&top, "A"), Err(FolderError::Taken));
+        assert_eq!(b.rename_folder(&path(&["Top", "C"]), "A"), Err(FolderError::Taken));
+        assert_eq!(b.create_folder(&Folder::default(), "A"), Ok(path(&["A"])), "another place");
     }
 
     #[test]

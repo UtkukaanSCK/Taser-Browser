@@ -1035,7 +1035,7 @@ fn render_list(app: &mut App, keep: bool) {
     // The tree; a search is one flat list of what matches.
     let found;
     let (lines, total) = if b.filter.trim().is_empty() {
-        folders::lines(b.folders.paths(), &b.file.items, &b.open)
+        folders::lines(b.folders.paths(), &b.file.items, &b.open, focus.as_ref().and_then(Focus::folder))
     } else {
         found = b.list(&b.filter);
         (found.0.iter().map(Line::Link).collect(), found.1)
