@@ -61,6 +61,11 @@
   <p id="bm-url" class="truncate text-[12px] text-muted"></p>
   <input id="bm-title" type="text" maxlength="512" spellcheck="false" autocomplete="off" aria-label="{{bookmarks.name}}"
     class="field w-full">
+  <fieldset id="bm-folders" hidden>
+    <legend class="text-[12px] text-muted">{{bookmarks.folder}}</legend>
+    <div id="bm-folder-rows" class="max-h-28 overflow-y-auto"></div>
+  </fieldset>
+  <p id="bm-edit-error" role="alert" class="text-[12px] text-danger empty:hidden"></p>
   <div class="mt-auto flex justify-end gap-2">
     <button id="bm-remove" type="button" class="btn btn-secondary">{{common.remove}}</button>
     <button id="bm-done" type="button" class="btn btn-primary">{{bookmarks.done}}</button>
@@ -75,6 +80,14 @@
       placeholder="{{bookmarks.search}}" aria-label="{{bookmarks.search}}"
       class="field ml-auto w-56">
   </header>
+  <!-- A folder's name, or whether to delete one (folders.rs). -->
+  <div id="bm-ask" role="group" aria-labelledby="bm-ask-text" class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5" hidden>
+    <label id="bm-ask-text" for="bm-folder-name" class="w-full leading-snug break-words"></label>
+    <input id="bm-folder-name" type="text" maxlength="128" spellcheck="false" autocomplete="off" class="field flex-1">
+    <button id="bm-ask-ok" type="button" aria-describedby="bm-ask-text" class="btn ml-auto"></button>
+    <button id="bm-ask-cancel" type="button" aria-describedby="bm-ask-text" class="btn btn-secondary">{{common.cancel}}</button>
+    <p id="bm-ask-error" role="alert" class="w-full text-danger empty:hidden"></p>
+  </div>
   <ul id="bm-rows" aria-label="{{bookmarks.title}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
   <div role="status" class="contents">
     <p id="bm-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{bookmarks.empty}}</p>
@@ -84,6 +97,7 @@
        dialogs are Rust's; the note is a code and counts from Rust. -->
   <footer class="flex items-center gap-2 border-t border-line px-4 py-2.5">
     <p id="bm-note" role="status" class="min-w-0 flex-1 truncate text-muted"></p>
+    <button id="bm-folder-new" type="button" class="btn btn-secondary">{{bookmarks.folder.new}}</button>
     <button id="bm-import" type="button" class="btn btn-secondary"
       title="{{bookmarks.import.tip}}">{{bookmarks.import}}</button>
     <button id="bm-export" type="button" class="btn btn-secondary"

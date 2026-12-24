@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into thirty suites, runs of consecutive steps that each start right after a step
+into thirty-four suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877) closes any it finds. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -350,7 +350,8 @@ sum of the `checks`, which a unit test keeps.
 | `gesture-pins` | 832-837 | what a page and a UI webview may not do: picture in picture on a page whose `Permissions-Policy` forbids it says so and leaves the page without a user gesture; a script cannot take the strip or the overlay to another page of the UI; the error page is written without a user gesture; a page brought back after its webview was lost stays under the message line | 6 | not measured |
 | `group-details` | 838-854 | from one tab of its own with two more beside it, the last two in a group at the end of the strip: a drag that stops short of the group's end keeping the tab in it, as does a small slip from a press at its far edge, one past the end taking it out without moving it, the same for the group's only tab, which ends the group, and both again down the tab column; a collapsed group's chip showing the speaker while a hidden tab of it plays (the pages' reports are made up), also with a muted one before or after it, crossed while all that play are muted, in its accessible name and tooltip too, and neither while the group is open or once the sound stops | 15 | not measured |
 | `robust-files` | 855-861 | what stays usable when something fails: a screenshot that cannot be renamed keeps its `.part` name, and the message line names it and its folder as text; a second start while this instance is marked quitting and too busy to answer (the UI thread sleeps 11 s on purpose) keeps waiting and then hands over; a download folder chosen in the settings is looked for off the UI thread, used if it is there and refused if not, and the settings page says which; then the last tab closes | 8 | not measured |
-| `defaults` | 862-877 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the user's own search engine, added, refused over plain http, chosen, asked for by `@c` (nothing is loaded), searched with from the new tab page's box (the tab's address, on the test host example.com) and removed; then the last tab closes | 13 | not measured |
+| `defaults` | 862-876 | the settings' default-browser row, told each state in turn: the button where Taser is registered, a click asking for the fixed Default apps address (recorded, never opened), no button where Windows has no entry, another copy's path named, and the run's own registry keys reading as not registered; then the user's own search engine, added, refused over plain http, chosen, asked for by `@c` (nothing is loaded), searched with from the new tab page's box (the tab's address, on the test host example.com) and removed; then the last tab closes | 11 | not measured |
+| `bookmark-folders` | 877-901 | bookmark folders, from one tab of its own: a folder made in the list, offered by the editor and chosen for a bookmark, opened with the right arrow, renamed with its bookmark, asked about before deleting with the count and kept on Escape, then deleted with its bookmark; a refused name leaves a search alone and the folder then made ends it; a folder made with a row's "+", empty folders deleted without a question, the files read back; then the last tab closes | 15 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -413,12 +414,12 @@ A run that does not end with the last suite is ended by a step of its own
 does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
-A new step goes in front of the finale, step 877 (it closes the last tab and
-ends a full run), so it joins the last suite, `defaults`: see the
-`xb-selftest` skill for what to update. `defaults` starts from one tab of the
-window (its first step closes what the suite before left) and ends with two
-tabs in the first window, which the finale closes, so a step added to it must
-leave two tabs there.
+A new step goes in front of the finale, step 901 (it closes the last tab and
+ends a full run), so it joins the last suite, `bookmark-folders`: see the
+`xb-selftest` skill for what to update. `bookmark-folders` starts from one tab
+of the window (its first step closes what the suite before left) and ends with
+two tabs in the first window, which the finale closes, so a step added to it
+must leave two tabs there.
 
 #### Test hosts
 
@@ -967,6 +968,7 @@ language is a table, a `Language` variant and its cases in
 | `src/containers.rs` | containers: `containers.json`, the settings tab's commands (`ContainerCmd`), deleting one and its profile |
 | `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
+| `src/bookmarks/folders.rs` | bookmark folders: `bookmark-folders.json`, the list as a tree, making, renaming and deleting, the editor's choices, the `bm-folder-*` commands (`FolderCmd`) |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |
@@ -1007,7 +1009,7 @@ language is a table, a `Language` variant and its cases in
 | `ui/js/i18n.js` | `xbT`: the pages' text by key from `strings.js`, with `{name}` places and counts; it has no classes, so no `@source` line |
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list and its recently closed tabs, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
-| `ui/js/bookmarks.js` | the star (UI page), the editor and list with its import/export result line (overlay page); keeps no state |
+| `ui/js/bookmarks.js` | the star (UI page), the editor and the list with its folders and import/export result line (overlay page); keeps no state |
 | `src/reader.rs`, `src/reader/article.rs`, `src/reader/extract.js` | the reader view: its webview over the tab's page, its commands; the checked article (closed set of blocks, limits, links); the extractor, run in an isolated world of the page |
 | `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
 | `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |

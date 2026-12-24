@@ -235,7 +235,7 @@ pub fn offered_name(raw: &str) -> String {
 }
 
 /// A control character, or one that is not seen or reorders its neighbours.
-fn is_unseen(c: char) -> bool {
+pub(crate) fn is_unseen(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

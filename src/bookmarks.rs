@@ -5,9 +5,9 @@
 //! - The file is `{"v":1,"items":[{"url","title","added","folder"}]}` (see
 //!   `store`). What is read back is untrusted: every item is re-checked on
 //!   load and a bad or repeated one is dropped (`BookmarkFile::sanitize`).
-//! - `folder` is the folder path an import found a bookmark in, kept only so
-//!   an export writes the same tree (`bookmarks_html`). Taser shows its
-//!   bookmarks as one list; nothing else reads the path.
+//! - `folder` is the path of folders a bookmark is in: set in the editor or
+//!   by an import, shown as a tree in the list and written by an export
+//!   (`bookmarks_html`). Folders themselves are `folders`.
 //! - Only the trusted UI (and its overlay) can reach any of this: every
 //!   command arrives as a `UiCommand` after the `is_ui_origin` check, and the
 //!   address an editor or list row acts on is held here, never taken from the
@@ -16,15 +16,21 @@
 //!   the editor and the list (`xbBm.editor`, `xbBm.list`). Both are drawn by
 //!   `ui/js/bookmarks.js`, which keeps no state of its own.
 
+mod folders;
+
+pub use folders::FolderCmd;
+
 use crate::app::{App, UI_HEIGHT, UserEvent};
 use crate::bookmarks_html::{self, Transfer};
 use crate::commands::{Mods, UiCommand};
+use crate::downloads;
 use crate::history::{self, Candidate, SuggestSource};
 use crate::native::{self, FileDialog};
 use crate::overlay::{self, Mode, win_size};
 use crate::page_tools;
 use crate::store::{Store, Stored};
 use crate::tabs::Placement;
+use folders::{Focus, Line, Listed, Pick, Question};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -59,6 +65,10 @@ const MAX_TITLE_ARG: usize = MAX_TITLE * 4;
 /// The editor popup (logical px); must fit overlay.html's `#bm-edit`.
 const EDITOR_W: f64 = 320.0;
 const EDITOR_H: f64 = 156.0;
+/// With the folder choice.
+const EDITOR_FOLDERS_H: f64 = 272.0;
+/// The line under them when the folder did not take the bookmark.
+const EDITOR_ERROR_H: f64 = 40.0;
 /// The editor closing on blur and the star's press that caused it come
 /// within this of each other, whichever is first.
 const PRESS_WINDOW: Duration = Duration::from_millis(500);
@@ -110,9 +120,21 @@ fn read_folder<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Folder, D::Erro
     Ok(names.map(Folder::from).unwrap_or_default())
 }
 
-/// A folder name as kept: no control characters, trimmed, at most
-/// `MAX_FOLDER_NAME` characters.
+/// `name` without what is not seen or reorders its neighbours (as in a
+/// download's file name).
+pub fn shown_name(name: &str) -> String {
+    name.chars().filter(|&c| !downloads::is_unseen(c)).collect()
+}
+
+/// A new folder name, typed or imported: as `kept_name`, of what shows.
 pub fn folder_name(name: &str) -> String {
+    kept_name(&shown_name(name))
+}
+
+/// A folder name as the file keeps it: no control characters, trimmed, at
+/// most `MAX_FOLDER_NAME` characters. A name already there may have what
+/// `folder_name` takes out; taking it out on reading could merge two folders.
+fn kept_name(name: &str) -> String {
     let name = history::clean_title(name);
     match name.char_indices().nth(MAX_FOLDER_NAME) {
         Some((cut, _)) => name[..cut].trim_end().to_string(),
@@ -120,13 +142,13 @@ pub fn folder_name(name: &str) -> String {
     }
 }
 
-/// Whether a folder named `name` (as `folder_name` keeps it) fits in a path
+/// Whether a folder named `name` (as `kept_name` leaves it) fits in a path
 /// of `depth` folders whose names take `chars` characters.
 fn fits(depth: usize, chars: usize, name: &str) -> bool {
     depth < MAX_FOLDER_DEPTH && chars + name.chars().count() <= MAX_FOLDER_CHARS
 }
 
-/// The path of folder `name` (as `folder_name` keeps it) in `parent`, a
+/// The path of folder `name` (as `folder_name` leaves it) in `parent`, a
 /// path within the limits; `parent` itself (shared) when it does not fit:
 /// that folder is left out of the path, so its own links go into the one
 /// above it (and a subfolder of it that does fit comes right after
@@ -139,7 +161,7 @@ pub fn subfolder(parent: &Folder, name: String) -> Folder {
     parent.iter().cloned().chain(std::iter::once(name)).collect()
 }
 
-/// `f` within the limits: names as `folder_name` keeps them, at most
+/// `f` within the limits: names as `kept_name` leaves them, at most
 /// `MAX_FOLDER_DEPTH` of them and `MAX_FOLDER_CHARS` characters in all (a
 /// name that does not fit is left out, as `subfolder` does). The same path
 /// (shared, not copied) when it already is.
@@ -148,7 +170,7 @@ pub fn clean_folder(f: &Folder) -> Folder {
     let clean = f.len() <= MAX_FOLDER_DEPTH
         && f.iter().all(|n| {
             chars += n.chars().count();
-            folder_name(n) == *n
+            kept_name(n) == *n
         })
         && chars <= MAX_FOLDER_CHARS;
     if clean {
@@ -157,7 +179,7 @@ pub fn clean_folder(f: &Folder) -> Folder {
     let mut kept: Vec<String> = Vec::new();
     let mut chars = 0;
     for n in f.iter() {
-        let n = folder_name(n);
+        let n = kept_name(n);
         if fits(kept.len(), chars, &n) {
             chars += n.chars().count();
             kept.push(n);
@@ -240,6 +262,9 @@ enum View {
     List,
 }
 
+/// What `preload`'s thread hands back.
+type Loading = (Store<BookmarkFile>, Vec<Bookmark>, Listed);
+
 #[derive(Default)]
 pub struct Bookmarks {
     store: Option<Store<BookmarkFile>>,
@@ -255,12 +280,24 @@ pub struct Bookmarks {
     editing: Option<String>,
     /// Bumped whenever a list is drawn; picks name the list they were on.
     serial: u32,
-    /// The addresses of the list drawn as `serial`.
-    shown: Vec<String>,
+    /// The rows of the list drawn as `serial`.
+    shown: Vec<Pick>,
     filter: String,
     /// The file being read on its own thread (`preload`): the store comes
     /// back with the items.
-    loading: Option<mpsc::Receiver<(Store<BookmarkFile>, Vec<Bookmark>)>>,
+    loading: Option<mpsc::Receiver<Loading>>,
+    /// The folders listed in their own file.
+    folders: Listed,
+    /// The folders open in the list.
+    open: HashSet<Folder>,
+    /// The question above the list.
+    question: Option<Question>,
+    /// Where the next drawing of the list puts the focus.
+    focus: Option<Focus>,
+    /// The folders the open editor offers, the top level first, and the one
+    /// chosen.
+    choices: Vec<Folder>,
+    pick: usize,
     /// When the editor was last closed by losing the focus.
     blurred: Option<Instant>,
     /// The star was pressed while the editor was open (or just closed by
@@ -281,10 +318,10 @@ pub struct Bookmarks {
 impl Bookmarks {
     /// Nothing is read until `preload` or first needed (see `ensure_loaded`).
     pub fn new(dir: Option<&Path>) -> Self {
-        Self { store: dir.map(Store::new), ..Self::default() }
+        Self { store: dir.map(Store::new), folders: Listed::new(dir), ..Self::default() }
     }
 
-    /// Starts reading the file on its own thread, off the UI thread (once);
+    /// Starts reading the files on their own thread, off the UI thread (once);
     /// `wake` is called there when it is ready to `poll`.
     pub fn preload(&mut self, wake: impl FnOnce() + Send + 'static) {
         if self.loaded || self.loading.is_some() {
@@ -295,10 +332,12 @@ impl Bookmarks {
             return;
         };
         let dir = store.path().parent().map(Path::to_path_buf);
+        let mut folders = std::mem::take(&mut self.folders);
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new().name("xb-bookmarks".into()).spawn(move || {
             let items = store.load().value.items;
-            let _ = tx.send((store, items));
+            folders.load();
+            let _ = tx.send((store, items, folders));
             wake();
         });
         match spawned {
@@ -306,6 +345,7 @@ impl Bookmarks {
             Err(e) => {
                 log!("no bookmarks thread ({e}); reading inline");
                 self.store = dir.as_deref().map(Store::new);
+                self.folders = Listed::new(dir.as_deref());
                 self.ensure_loaded();
             }
         }
@@ -325,11 +365,12 @@ impl Bookmarks {
         }
     }
 
-    fn take_loaded(&mut self, got: Option<(Store<BookmarkFile>, Vec<Bookmark>)>) {
+    fn take_loaded(&mut self, got: Option<Loading>) {
         self.loaded = true;
         match got {
-            Some((store, items)) => {
+            Some((store, items, folders)) => {
                 self.store = Some(store);
+                self.folders = folders;
                 self.set(items);
             }
             // The thread died reading: without the file nothing may
@@ -352,6 +393,7 @@ impl Bookmarks {
             let loaded = store.load();
             self.set(loaded.value.items);
         }
+        self.folders.load();
     }
 
     /// Replaces the items (already within the limits).
@@ -455,6 +497,7 @@ impl Bookmarks {
         let b = self.file.items.remove(i);
         self.urls.remove(&b.url);
         self.bytes = self.bytes.saturating_sub(encoded_len(&b));
+        self.keep_folder(&b.folder);
         self.save();
         true
     }
@@ -576,6 +619,8 @@ pub enum BookmarkCmd {
     Import,
     /// The list's "Export…": pick where to write them all.
     Export,
+    /// Making, renaming, deleting and choosing folders (`bm-folder-…`).
+    Folder(FolderCmd),
     /// Internal, never parsed: the import or export thread's result.
     Transferred(Transfer),
 }
@@ -592,6 +637,12 @@ impl BookmarkCmd {
         "bm-delete",
         "bm-import",
         "bm-export",
+        "bm-folder-new",
+        "bm-folder-rename",
+        "bm-folder-name",
+        "bm-folder-delete",
+        "bm-folder-cancel",
+        "bm-folder-pick",
     ];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
@@ -634,6 +685,7 @@ impl BookmarkCmd {
             }
             ("bm-import", None) => Self::Import,
             ("bm-export", None) => Self::Export,
+            (n, a) if n.starts_with("bm-folder-") => Self::Folder(FolderCmd::parse(n, a)?),
             _ => return None,
         })
     }
@@ -703,6 +755,11 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
         BookmarkCmd::Save(title) => {
             if let Some(url) = editing(app) {
                 app.bookmarks.rename(&url, &title);
+                if let Some(folder) = app.bookmarks.picked()
+                    && app.bookmarks.move_to(&url, &folder).is_err()
+                {
+                    return refuse_move(app);
+                }
                 finish(app);
             }
         }
@@ -722,7 +779,14 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
             if !showing(app, View::List) || serial != app.bookmarks.serial {
                 return;
             }
-            let Some(url) = app.bookmarks.shown.get(i).cloned() else { return };
+            let url = match app.bookmarks.shown.get(i).cloned() {
+                Some(Pick::Link(url)) => url,
+                Some(Pick::Folder(path)) => {
+                    app.bookmarks.toggle(path);
+                    return render_list(app, true);
+                }
+                None => return,
+            };
             overlay::close(app);
             if tab {
                 if app.open_tab(&url, Placement::End, true).is_ok() {
@@ -733,17 +797,22 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
             }
         }
         BookmarkCmd::Delete { serial, i } => {
-            if showing(app, View::List)
-                && serial == app.bookmarks.serial
-                && let Some(url) = app.bookmarks.shown.get(i).cloned()
-            {
-                app.bookmarks.remove(&url);
-                render_list(app, true);
+            if !showing(app, View::List) || serial != app.bookmarks.serial {
+                return;
             }
+            match app.bookmarks.shown.get(i).cloned() {
+                Some(Pick::Link(url)) => {
+                    app.bookmarks.remove(&url);
+                }
+                Some(Pick::Folder(path)) => app.bookmarks.delete_row(path),
+                None => return,
+            }
+            render_list(app, true);
         }
         BookmarkCmd::Import => start_transfer(app, false),
         BookmarkCmd::Export => start_transfer(app, true),
         BookmarkCmd::Transferred(done) => transferred(app, done),
+        BookmarkCmd::Folder(cmd) => folders::on_command(app, cmd),
     }
 }
 
@@ -839,16 +908,26 @@ struct EditorView<'a> {
     added: bool,
     /// Focus Remove instead of the title.
     remove: bool,
+    /// Names the choice below in `bm-folder-pick`.
+    serial: u32,
+    /// The folders to choose from after the top level; none: no choice.
+    folders: &'a [folders::Choice],
+    /// The bookmark's: 0 is the top level.
+    picked: usize,
 }
 
 fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
     let b = &mut app.bookmarks;
-    let view = EditorView { url: &url, title: b.title_of(&url), added, remove };
+    let (folders, picked) = b.offer(&url);
+    b.serial = b.serial.wrapping_add(1);
+    let title = b.title_of(&url);
+    let view = EditorView { url: &url, title, added, remove, serial: b.serial, folders: &folders, picked };
     let Ok(json) = serde_json::to_string(&view) else { return };
+    let height = if folders.is_empty() { EDITOR_H } else { EDITOR_FOLDERS_H };
     let js = format!("xbBm.editor({json})");
     b.editing = Some(url);
     b.view = View::Editor;
-    let bounds = editor_rect(win_size(app), app.bookmarks.anchor);
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, height);
     if app.win().overlay.mode != Mode::Bookmarks {
         overlay::close(app);
     }
@@ -857,20 +936,52 @@ fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
 
 /// The editor hangs under the star, its right edge at the star's, kept
 /// inside the window.
-fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16)) -> Rect {
+fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16), height: f64) -> Rect {
     let width = EDITOR_W.min(size.width - 16.0).max(1.0);
     let right = if w == 0 { size.width - 8.0 } else { f64::from(x) + f64::from(w) };
     let left = (right - width).min(size.width - width - 8.0).max(0.0);
     let y = UI_HEIGHT - 2.0;
-    overlay::rect(left, y, width, EDITOR_H.min((size.height - y - 8.0).max(1.0)))
+    overlay::rect(left, y, width, height.min((size.height - y - 8.0).max(1.0)))
+}
+
+/// The chosen folder did not take the bookmark, the file being full: the
+/// editor stays and says so, taller by the line.
+fn refuse_move(app: &mut App) {
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, EDITOR_FOLDERS_H + EDITOR_ERROR_H);
+    overlay::show(app, Mode::Bookmarks, "xbBm.full()".into(), bounds);
 }
 
 // ------------------------------------------------------------------ list
 
+/// A row as the page gets it. `p`: the folders above it, outermost first.
 #[derive(Serialize)]
-struct Row<'a> {
-    u: &'a str,
-    t: &'a str,
+#[serde(untagged)]
+enum Row<'a> {
+    Link {
+        u: &'a str,
+        t: &'a str,
+        p: &'a [String],
+    },
+    /// `f`: its name; `o`: open; `n`: the bookmarks in it; `e`: empty.
+    Folder {
+        f: &'a str,
+        p: &'a [String],
+        o: bool,
+        n: usize,
+        e: bool,
+    },
+}
+
+impl<'a> Row<'a> {
+    fn new(line: &Line<'a>) -> Self {
+        match *line {
+            Line::Link(b) => Self::Link { u: &b.url, t: &b.title, p: &b.folder },
+            Line::Folder { path, open, count, empty } => {
+                let (name, above) = path.split_last().map_or(("", path), |(name, above)| (name.as_str(), above));
+                Self::Folder { f: name, p: above, o: open, n: count, e: empty }
+            }
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -880,6 +991,13 @@ struct ListView<'a> {
     total: usize,
     filter: &'a str,
     note: Option<&'a Note>,
+    /// The row to focus.
+    focus: Option<usize>,
+    /// Focus the "New folder" button instead.
+    new: bool,
+    ask: Option<folders::AskView>,
+    /// There are folder rows among them.
+    tree: bool,
 }
 
 /// Opens the bookmarks list (Ctrl+Shift+O; the menu). One already open is
@@ -901,20 +1019,48 @@ fn show_list(app: &mut App, note: Option<Note>) {
     app.bookmarks.ensure_loaded();
     app.bookmarks.filter.clear();
     app.bookmarks.note = note;
+    app.bookmarks.question = None;
+    app.bookmarks.focus = None;
     render_list(app, false);
 }
 
 /// `keep`: an update of the open list (the search text and focus stay).
 fn render_list(app: &mut App, keep: bool) {
     let b = &mut app.bookmarks;
-    let (items, total) = b.list(&b.filter);
     b.serial = b.serial.wrapping_add(1);
-    b.shown = items.iter().map(|i| i.url.clone()).collect();
     b.view = View::List;
     b.editing = None;
-    let rows: Vec<Row> = items.iter().map(|i| Row { u: &i.url, t: &i.title }).collect();
-    let view = ListView { serial: b.serial, items: &rows, total, filter: &b.filter, note: b.note.as_ref() };
+    let ask = b.ask_view();
+    let focus = b.focus.take();
+    // The tree; a search is one flat list of what matches.
+    let found;
+    let (lines, total) = if b.filter.trim().is_empty() {
+        folders::lines(b.folders.paths(), &b.file.items, &b.open, focus.as_ref().and_then(Focus::folder))
+    } else {
+        found = b.list(&b.filter);
+        (found.0.iter().map(Line::Link).collect(), found.1)
+    };
+    let shown = lines
+        .iter()
+        .map(|line| match *line {
+            Line::Link(x) => Pick::Link(x.url.clone()),
+            Line::Folder { path, .. } => Pick::Folder(path.into()),
+        })
+        .collect();
+    let rows: Vec<Row> = lines.iter().map(Row::new).collect();
+    let view = ListView {
+        serial: b.serial,
+        items: &rows,
+        total,
+        filter: &b.filter,
+        note: b.note.as_ref(),
+        focus: focus.as_ref().and_then(|f| f.row(&lines)),
+        new: focus == Some(Focus::NewButton),
+        ask,
+        tree: lines.iter().any(|l| matches!(l, Line::Folder { .. })),
+    };
     let Ok(json) = serde_json::to_string(&view) else { return };
+    b.shown = shown;
     let js = format!("xbBm.list({json},{keep})");
     let bounds = overlay::panel_rect(win_size(app));
     overlay::show(app, Mode::Bookmarks, js, bounds);
@@ -945,7 +1091,11 @@ fn start_transfer(app: &mut App, export: bool) {
         return;
     }
     app.bookmarks.ensure_loaded();
-    let items = if export { app.bookmarks.items().to_vec() } else { Vec::new() };
+    let (items, folders) = if export {
+        (app.bookmarks.items().to_vec(), app.bookmarks.folders.paths().to_vec())
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let kind = if export { FileDialog::SaveBookmarks } else { FileDialog::OpenBookmarks };
     let owner = native::owner_handle(&app.win().window);
     #[cfg(feature = "selftest")]
@@ -960,7 +1110,7 @@ fn start_transfer(app: &mut App, export: bool) {
     let spawned = std::thread::Builder::new().name("xb-bm-transfer".into()).spawn(move || {
         let done = match preset.or_else(|| native::pick_file(owner, kind)) {
             None => Transfer::Cancelled,
-            Some(path) if export => bookmarks_html::write_export(&path, &items),
+            Some(path) if export => bookmarks_html::write_export(&path, &items, &folders),
             Some(path) => bookmarks_html::read_import(&path),
         };
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Bookmark(BookmarkCmd::Transferred(done))));
@@ -1437,6 +1587,7 @@ mod tests {
         assert_eq!(p("bm-delete:3:0"), bm(BookmarkCmd::Delete { serial: 3, i: 0 }));
         assert_eq!(p("bm-import"), bm(BookmarkCmd::Import));
         assert_eq!(p("bm-export"), bm(BookmarkCmd::Export));
+        assert_eq!(p("bm-folder-new"), bm(BookmarkCmd::Folder(FolderCmd::New)));
         for bad in [
             "bm-import:C:/x.html",
             "bm-export:C:/x.html",
@@ -1499,14 +1650,14 @@ mod tests {
         };
         let size = LogicalSize::new(1200.0, 800.0);
         // Right edge at the star's right edge (700 + 20).
-        assert_eq!(parts(editor_rect(size, (700, 20))), (400.0, 74.0, 320.0, 156.0));
+        assert_eq!(parts(editor_rect(size, (700, 20), EDITOR_H)), (400.0, 74.0, 320.0, 156.0));
         // Star unknown: at the window's right.
-        assert_eq!(parts(editor_rect(size, (0, 0))), (872.0, 74.0, 320.0, 156.0));
+        assert_eq!(parts(editor_rect(size, (0, 0), EDITOR_H)), (872.0, 74.0, 320.0, 156.0));
         // Star near the left edge or the right edge: never outside.
-        assert_eq!(parts(editor_rect(size, (100, 20))).0, 0.0);
-        assert_eq!(parts(editor_rect(size, (1190, 20))).0, 872.0);
+        assert_eq!(parts(editor_rect(size, (100, 20), EDITOR_H)).0, 0.0);
+        assert_eq!(parts(editor_rect(size, (1190, 20), EDITOR_H)).0, 872.0);
         // A small window: narrower, shorter.
         let small = LogicalSize::new(300.0, 120.0);
-        assert_eq!(parts(editor_rect(small, (250, 20))), (0.0, 74.0, 284.0, 38.0));
+        assert_eq!(parts(editor_rect(small, (250, 20), EDITOR_FOLDERS_H)), (0.0, 74.0, 284.0, 38.0));
     }
 }

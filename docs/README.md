@@ -6,7 +6,7 @@ for what you are changing first, and update it in the same change.
 | Page | What it covers |
 | --- | --- |
 | [install.md](install.md) | Setup's questions, updating, uninstalling, Setup's command line and exit codes |
-| [features.md](features.md) | keyboard navigation and pinned tabs, sleeping tabs, fullscreen, session and window, single instance, history and suggestions, clearing data, bookmark import and export, data files, picture in picture and screenshots, menu, downloads and settings |
+| [features.md](features.md) | keyboard navigation and pinned tabs, sleeping tabs, fullscreen, session and window, single instance, history and suggestions, clearing data, bookmark folders, import and export, data files, picture in picture and screenshots, menu, downloads and settings |
 | [privacy-and-security.md](privacy-and-security.md) | HTTPS-only, tracking parameters, Global Privacy Control, the security indicator, the site information panel, external applications, error pages |
 | [extensions.md](extensions.md) | Chrome extensions: first-run uBlock Origin Lite, installing, the Extensions page, popups, updates, network, licence |
 | [development.md](development.md) | build and run, checks, releasing, the self-tests, startup timing, icon and pictures, interface text and its languages, the file layout |

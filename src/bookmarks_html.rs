@@ -12,8 +12,9 @@
 //!   (`Bookmark::folder`, capped by `bookmarks::clean_folder`), and an export
 //!   writes the folders again, so a file imported and exported keeps its
 //!   tree. Names are cleaned once, as they are read, and the links of one
-//!   list share its path. Empty folders, folder dates and separators are
-//!   not kept; folders of the same name in the same folder become one.
+//!   list share its path. An import does not keep empty folders, folder
+//!   dates or separators; folders of the same name in the same folder become
+//!   one. An export also writes Taser's own empty folders.
 //! - `write` escapes every address and title, so a title such as
 //!   `</A><script>` stays text in whichever browser reads the file.
 
@@ -361,10 +362,10 @@ pub fn read_import(path: &Path) -> Transfer {
     Transfer::Read(parse(&String::from_utf8_lossy(&bytes)))
 }
 
-/// Writes `items` to `path` as a whole file or not at all (a temporary
-/// sibling renamed over it; removed again if that fails).
-pub fn write_export(path: &Path, items: &[Bookmark]) -> Transfer {
-    match store::write_atomic(path, write(items).as_bytes(), false) {
+/// Writes `items` and `folders` to `path` as a whole file or not at all (a
+/// temporary sibling renamed over it; removed again if that fails).
+pub fn write_export(path: &Path, items: &[Bookmark], folders: &[Folder]) -> Transfer {
+    match store::write_atomic(path, write(items, folders).as_bytes(), false) {
         Ok(()) => Transfer::Written(items.len()),
         Err(e) => {
             log!("cannot export bookmarks: {e}");
@@ -391,16 +392,18 @@ enum Entry<'a> {
 }
 
 impl<'a> Node<'a> {
-    fn add(&mut self, path: &'a [String], b: &'a Bookmark) {
+    /// Adds `link` at `path`, making the folders on the way (without a link,
+    /// only the folders).
+    fn add(&mut self, path: &'a [String], link: Option<&'a Bookmark>) {
         let Some((name, rest)) = path.split_first() else {
-            return self.entries.push(Entry::Link(b));
+            return self.entries.extend(link.map(Entry::Link));
         };
         let i = *self.folders.entry(name).or_insert_with(|| {
             self.entries.push(Entry::Folder(name, Node::default()));
             self.entries.len() - 1
         });
         if let Entry::Folder(_, sub) = &mut self.entries[i] {
-            sub.add(rest, b);
+            sub.add(rest, link);
         }
     }
 
@@ -438,10 +441,16 @@ impl<'a> Node<'a> {
     }
 }
 
+/// At most the folders a path may have.
+fn within(path: &[String]) -> &[String] {
+    &path[..path.len().min(bookmarks::MAX_FOLDER_DEPTH)]
+}
+
 /// The bookmarks as a Netscape bookmark file (UTF-8), the way Chrome writes
 /// it: each in its folder (`Bookmark::folder`), the links and folders of a
-/// folder in the order given (a folder where its first link is).
-pub fn write(items: &[Bookmark]) -> String {
+/// folder in the order given (a folder where its first link is). The
+/// `folders` without a link come after those with one.
+pub fn write(items: &[Bookmark], folders: &[Folder]) -> String {
     let mut out = String::from(
         "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n\
          <!-- This is an automatically generated file.\n     \
@@ -453,10 +462,12 @@ pub fn write(items: &[Bookmark]) -> String {
          <DL><p>\n",
     );
     let mut root = Node::default();
+    // Within the limits however they came (an import's are already).
     for b in items {
-        // Within the limits however `items` came (an import's are already).
-        let depth = b.folder.len().min(bookmarks::MAX_FOLDER_DEPTH);
-        root.add(&b.folder[..depth], b);
+        root.add(within(&b.folder), Some(b));
+    }
+    for folder in folders {
+        root.add(within(folder), None);
     }
     root.write(&mut out, 1);
     out.push_str("</DL><p>\n");
@@ -538,7 +549,7 @@ mod tests {
     #[test]
     fn exports_the_folder_tree_it_imported() {
         let first = parse(CHROME);
-        let out = write(&first.items);
+        let out = write(&first.items, &[]);
         let again = parse(&out);
         assert_eq!(again, first, "Chrome's file, imported and exported, reads back the same");
         // As Chrome nests them: the folder's <DL> right after its <H3>.
@@ -546,7 +557,7 @@ mod tests {
             "    <DT><H3>Bookmarks bar</H3>\n    <DL><p>\n        <DT><A HREF=\"https://www.example.com/\" ADD_DATE=\"1700000001\">Example</A>\n        <DT><H3>News</H3>\n        <DL><p>\n"
         ));
         let firefox = parse(FIREFOX);
-        assert_eq!(parse(&write(&firefox.items)).items, firefox.items);
+        assert_eq!(parse(&write(&firefox.items, &[])).items, firefox.items);
     }
 
     #[test]
@@ -558,7 +569,7 @@ mod tests {
             in_folder("https://d.example/", &["F"]),
             in_folder("https://e.example/", &["H"]),
         ];
-        let p = parse(&write(&items));
+        let p = parse(&write(&items, &[]));
         assert_eq!(
             urls(&p),
             [
@@ -571,13 +582,13 @@ mod tests {
         );
         assert_eq!(folders(&p), [vec!["F"], vec!["F", "G"], vec!["F"], vec![], vec!["H"]]);
         // A tree's own order comes back unchanged.
-        assert_eq!(parse(&write(&p.items)).items, p.items);
+        assert_eq!(parse(&write(&p.items, &[])).items, p.items);
     }
 
     #[test]
     fn escapes_folder_names() {
         let items = [in_folder("https://a.example/", &["</H3><script>alert(1)</script> & 'x'"])];
-        let out = write(&items);
+        let out = write(&items, &[]);
         assert!(out.contains("<DT><H3>&lt;/H3&gt;&lt;script&gt;alert(1)&lt;/script&gt; &amp; &#39;x&#39;</H3>"));
         assert!(!out.contains("<script"));
         assert_eq!(parse(&out).items, items);
@@ -638,7 +649,7 @@ mod tests {
         // still writes at most that many levels.
         let deep: Vec<String> = (0..100).map(|i| format!("g{i}")).collect();
         let b = Bookmark { folder: deep.into(), ..bm("https://g.example/", "g", 0) };
-        let back = parse(&write(&[b]));
+        let back = parse(&write(&[b], &[]));
         assert_eq!(back.items[0].folder.len(), bookmarks::MAX_FOLDER_DEPTH);
     }
 
@@ -659,7 +670,7 @@ mod tests {
         let p = parse(&text);
         assert_eq!(p.items.len(), 1 << 14);
         assert_eq!(p.items[5].folder[0], "f5");
-        assert_eq!(parse(&write(&p.items)).items, p.items);
+        assert_eq!(parse(&write(&p.items, &[])).items, p.items);
     }
 
     /// Long names are cleaned once, as they are read, and a list reopened
@@ -836,10 +847,13 @@ mod tests {
 
     #[test]
     fn writes_escaped_text_and_attributes() {
-        let out = write(&[
-            bm("https://e.example/?a=1&b=\"2\"&c='3'", "</A><script>alert(1)</script> & \"q\" 'a'", 1_700_000_000),
-            bm("https://plain.example/", "", 0),
-        ]);
+        let out = write(
+            &[
+                bm("https://e.example/?a=1&b=\"2\"&c='3'", "</A><script>alert(1)</script> & \"q\" 'a'", 1_700_000_000),
+                bm("https://plain.example/", "", 0),
+            ],
+            &[],
+        );
         assert!(out.starts_with("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n"));
         assert!(out.contains("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">"));
         assert!(out.contains(
@@ -851,6 +865,19 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_folders_without_a_link_after_the_links() {
+        let items = [in_folder("https://a.example/", &["Work"]), bm("https://b.example/", "b", 0)];
+        let empty: [Folder; 2] = [["Read later"].map(String::from).into(), ["Work", "Mail"].map(String::from).into()];
+        let out = write(&items, &empty);
+        let at = |what: &str| out.find(what).expect(what);
+        assert!(at("https://a.example/") < at("<H3>Mail</H3>"));
+        assert!(at("<H3>Mail</H3>") < at("https://b.example/"));
+        assert!(at("https://b.example/") < at("<H3>Read later</H3>"));
+        assert_eq!(out.matches("<H3>Work</H3>").count(), 1, "one folder for its link and its subfolder");
+        assert_eq!(parse(&out).items, parse(&write(&items, &[])).items, "the links read back the same");
+    }
+
+    #[test]
     fn round_trips() {
         let items = vec![
             bm("https://a.example/", "A", 1_600_000_000),
@@ -858,10 +885,10 @@ mod tests {
             bm("http://c.example/#frag", "Çığ öşü – 日本", 0),
             bm("https://d.example/", "", 1_600_000_002),
         ];
-        let back = parse(&write(&items));
+        let back = parse(&write(&items, &[]));
         assert_eq!(back.items, items);
         assert_eq!(back.dropped, 0);
-        assert_eq!(parse(&write(&[])), Parsed::default());
+        assert_eq!(parse(&write(&[], &[])), Parsed::default());
     }
 
     #[test]
@@ -878,12 +905,12 @@ mod tests {
         let dir = crate::store::tests::temp_dir("bm-html-files");
         let path = dir.join("out.html");
         let items = vec![bm("https://a.example/", "A <b>", 1_600_000_000)];
-        assert_eq!(write_export(&path, &items), Transfer::Written(1));
+        assert_eq!(write_export(&path, &items, &[]), Transfer::Written(1));
         assert!(!crate::store::sibling(&path, ".tmp").exists());
         assert_eq!(read_import(&path), Transfer::Read(Parsed { items, dropped: 0 }));
         // Writing below a file (not a folder) fails and leaves nothing.
         let bad = path.join("x.html");
-        assert_eq!(write_export(&bad, &[]), Transfer::WriteFailed);
+        assert_eq!(write_export(&bad, &[], &[]), Transfer::WriteFailed);
         assert_eq!(read_import(&dir.join("missing.html")), Transfer::ReadFailed);
         // One byte over the cap is not read at all.
         let big = dir.join("big.html");
