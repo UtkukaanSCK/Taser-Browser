@@ -575,12 +575,18 @@ fn startup_folders() -> &'static [String] {
     })
 }
 
+/// Where Windows says known folder `id` is, whether or not anything is there:
+/// checking would look at the disk, which a dead drive holds up, and this is
+/// asked on the UI thread.
 #[cfg(windows)]
 fn known_folder(id: &windows::core::GUID) -> Option<String> {
     use windows::Win32::System::Com::CoTaskMemFree;
-    use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    use windows::Win32::UI::Shell::{KF_FLAG_DONT_VERIFY, SHGetKnownFolderPath};
+    // SAFETY: `id` is a live GUID. On success `p` is a NUL-terminated string
+    // the shell allocated: it is read, then freed once with the COM
+    // allocator, and not used after.
     unsafe {
-        let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+        let p = SHGetKnownFolderPath(id, KF_FLAG_DONT_VERIFY, None).ok()?;
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as *const _));
         s
