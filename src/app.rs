@@ -350,13 +350,16 @@ pub struct NewWindow {
     /// A window of the last session: its tabs and its place. None for a new
     /// window with one new tab, beside the window focused last.
     pub saved: Option<crate::session::SavedWindow>,
+    /// A closed window to bring back (`strip::reopen`), instead of `saved`.
+    /// It goes back to the recently closed list if the window cannot be made.
+    pub closed: Option<crate::strip::Taken>,
     /// A tab to move into the window, from the window that has it (the tab's
     /// context menu's "Move to new window"; `App::move_tab`). Then the window
     /// has that tab alone, and no new one.
     pub tab: Option<TabId>,
     /// A private window (#29): in-memory profile, nothing saved or recorded
-    /// (see `private`). It never has `saved` or `tab`: its tabs are not kept,
-    /// and a tab does not move into one.
+    /// (see `private`). It never has `saved`, `closed` or `tab`: its tabs are
+    /// not kept, and a tab does not move into one.
     pub private: bool,
     /// An address for the window's first tab, instead of the start page: an
     /// address another program handed over when no normal window was left
@@ -588,11 +591,11 @@ impl App {
         Ok(id)
     }
 
-    /// Closes window `id` and only it; the last window closing quits. Its
-    /// tabs go onto the closed-tabs stack (Ctrl+Shift+T reopens them in the
-    /// window it is pressed in), and it is not part of the next session
-    /// save. The window being worked on stays so, unless it is the one closed:
-    /// then it is the window focused last.
+    /// Closes window `id` and only it; the last window closing quits. A
+    /// normal one goes onto the recently closed list as one entry
+    /// (Ctrl+Shift+T brings the window back), and it is not part of the next
+    /// session save. The window being worked on stays so, unless it is the one
+    /// closed: then it is the window focused last.
     pub fn close_window(&mut self, id: WinId) {
         if self.wins.len() <= 1 {
             // The last window ends the program; its tabs stay saved.
@@ -611,12 +614,13 @@ impl App {
         crate::popup::close(self, false);
         let tabs: Vec<TabId> = self.win().tabs.ids().collect();
         let private = self.win().private;
+        // A private window is not remembered: Ctrl+Shift+T would bring it
+        // back as a normal one.
+        if !private {
+            let placement = self.win().placement;
+            self.closed.remember_window(&self.wins.current().tabs, placement);
+        }
         for &tab in &tabs {
-            // A private tab is not remembered: Ctrl+Shift+T would bring it
-            // back into a normal window.
-            if !private {
-                self.closed.remember(&self.wins.current().tabs, tab);
-            }
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);

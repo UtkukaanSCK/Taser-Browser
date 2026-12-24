@@ -228,15 +228,30 @@
     return del;
   }
 
-  /** A recently closed tab, or several closed together (`n` of them, named by
-      the first): a click brings the entry back as Ctrl+Shift+T would, its ×
-      forgets it. */
+  /** The words of a row that brings back more than one tab: what it says, and
+      what its two buttons are called. Each names its key in the call itself:
+      i18n.rs checks the places there. */
+  const tabsRow = {
+    many: (n) => xbT("history.closed-tabs", { n }),
+    reopen: (n, name) => xbT("history.reopen-tabs", { n, name }),
+    forget: (n, name) => xbT("history.row-forget-tabs", { n, name }),
+  };
+  const windowRow = {
+    many: (n) => xbT.plural("history.closed-window", n),
+    reopen: (n, name) => xbT.plural("history.reopen-window", n, { name }),
+    forget: (n, name) => xbT.plural("history.row-forget-window", n, { name }),
+  };
+
+  /** A recently closed tab; several closed together (`n` of them, named by
+      the first); or a closed window (`w`, `n` tabs, named by its shown one).
+      A click brings the entry back as Ctrl+Shift+T would, its × forgets it. */
   function closedRow(it, gen, i) {
     const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
     const url = str(it && it.u);
     const title = str(it && it.t);
     const n = num(it && it.n);
-    const many = n > 1 ? xbT("history.closed-tabs", { n }) : "";
+    const words = it && it.w === true ? windowRow : n > 1 ? tabsRow : null;
+    const many = words ? words.many(n) : "";
     const open = many ? openButton(siteIcon(it), title || url, many) : openButton(siteIcon(it), url, title);
     // Its container is said in words, on the row and in the buttons' names.
     const c = Array.isArray(it && it.c) ? it.c : null;
@@ -249,9 +264,9 @@
       mark.append(el("span", "truncate", container));
       open.append(mark);
     }
-    open.setAttribute("aria-label", many ? xbT("history.reopen-tabs", { n, name }) : xbT("history.reopen", { name }));
+    open.setAttribute("aria-label", words ? words.reopen(n, name) : xbT("history.reopen", { name }));
     open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
-    const label = many ? xbT("history.row-forget-tabs", { n, name }) : xbT("history.row-forget", { name });
+    const label = words ? words.forget(n, name) : xbT("history.row-forget", { name });
     const forget = removeButton(`ov-forget:${gen}:${i}`, many || name, label, xbT("history.row-forget.tip"));
     row.append(open, forget);
     return row;

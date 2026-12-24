@@ -429,9 +429,13 @@ struct ClosedRow {
     /// The name and colour of the container it was in, as the strip has them.
     #[serde(skip_serializing_if = "Option::is_none")]
     c: Option<(String, &'static str)>,
-    /// Tabs closed together: how many. The rest of the row is the first one's.
+    /// Tabs closed together, or a window: how many tabs. The rest of the row
+    /// is the first one's, or the window's shown one.
     #[serde(skip_serializing_if = "Option::is_none")]
     n: Option<usize>,
+    /// A closed window (`n` is sent then, one tab or more).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    w: bool,
 }
 
 #[derive(Serialize)]
@@ -877,14 +881,15 @@ fn render_history(app: &mut App, keep: bool) {
     let (keys, closed): (Vec<ClosedKey>, Vec<ClosedRow>) =
         closed_block(&app.closed, private, &app.win().overlay.filter)
             .map(|(key, entry)| {
-                let tab = entry.first();
-                let n = Some(entry.count()).filter(|&n| n > 1);
-                let u = crate::tabs::shown_address(&tab.url);
+                let tab = entry.face();
+                let w = matches!(entry, Closed::Window(_));
+                let n = Some(entry.count()).filter(|&n| w || n > 1);
+                let u = crate::tabs::shown_address(tab.url);
                 let i = site_icon(app, &u);
                 // A row for several tabs names no one container.
                 let c = tab.container.filter(|_| n.is_none()).and_then(|id| app.containers.get(id));
                 let c = c.map(|c| (c.name().to_owned(), c.color.name()));
-                (key, ClosedRow { t: tab.title.clone(), u, i, c, n })
+                (key, ClosedRow { t: tab.title.to_owned(), u, i, c, n, w })
             })
             .unzip();
     let o = &mut app.win_mut().overlay;
@@ -1396,9 +1401,8 @@ mod tests {
         for i in 0..CLOSED_ROWS + 3 {
             c.push(&format!("https://e.test/{i}"), i);
         }
-        let urls = |private, filter| -> Vec<&str> {
-            closed_block(&c, private, filter).map(|(_, e)| e.first().url.as_str()).collect()
-        };
+        let urls =
+            |private, filter| -> Vec<&str> { closed_block(&c, private, filter).map(|(_, e)| e.face().url).collect() };
         assert_eq!(urls(false, "").len(), CLOSED_ROWS);
         assert_eq!(urls(false, "").first(), Some(&"https://e.test/10"), "newest first");
         assert_eq!(urls(false, "").last(), Some(&"https://e.test/3"));

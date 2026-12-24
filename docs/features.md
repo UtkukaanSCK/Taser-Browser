@@ -268,10 +268,10 @@ bar, find bar, fullscreen and menu; what is Taser's as a whole is shown in
 every window: the update dot, the downloads button, the extensions' buttons,
 and a change in the settings (appearance, language) reaches all of them. A
 tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
-closes only that window; the tabs it had can be reopened with Ctrl+Shift+T
-from another window. Closing the last tab of a window closes the window, and
-closing the last window quits, as before. More than 20 windows are not
-opened.
+closes only that window; a normal one can be brought back from another normal
+window with Ctrl+Shift+T or "Recently closed" (see "A closed window" below).
+Closing the last tab of a window closes the window, and closing the last window
+quits, as before. More than 20 windows are not opened.
 
 **Ask before closing several tabs** (a setting under "Tabs", on by
 default). Closing a window or quitting asks first when at least two tabs would
@@ -356,9 +356,9 @@ bookmarks you add are kept."). What differs from a normal window:
   (the address bar still suggests from the normal history and the bookmarks;
   in a private window, History shows the normal windows' history; private pages
   are never in it),
-  a private tab closed is not on the Ctrl+Shift+T list (the key does nothing in a
-  private window: that list is the normal windows'), and the window is not
-  in `session.json` or `window.json`. With only private windows left (the last
+  a private tab or window closed is not on the Ctrl+Shift+T list (the key does
+  nothing in a private window: that list is the normal windows'), and the window
+  is not in `session.json` or `window.json`. With only private windows left (the last
   normal one was closed), the next start brings back what was saved before.
 - A link, Ctrl+click or pop-up from a private tab opens as a private tab in the
   same window. An address another program hands to Taser opens in the normal
@@ -394,12 +394,12 @@ written, with the rect of the window you used last, for older versions. Going
 back to a version that has no windows keeps only one window: it opens the
 window you used last, and its next save forgets the others.
 
-Known limit: a window you close is not kept. Closing windows one by one leaves
-only the last one in `session.json`, so the next start opens that window
-alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves every open
-window and quits the way closing the last window does (clearing at quit and
-so on). Tabs of a closed window can still be reopened with Ctrl+Shift+T while
-Taser runs.
+Known limit: a window you close is not part of the next start. Closing windows
+one by one leaves only the last one in `session.json`, so the next start opens
+that window alone. "Exit" in the menu (Ctrl+Shift+Q) keeps them all: it saves
+every open window and quits the way closing the last window does (clearing at
+quit and so on). While Taser runs, a closed window can still be brought back
+(see "A closed window" below).
 
 Saved when the app closes and about 1.5 s after any change (in the
 background), so after a crash the last saved state comes back. A window whose
@@ -559,10 +559,11 @@ its place.
 **Recently closed.** While the search box is empty, a normal window's list
 starts with up to 8 of the entries closed last, newest first, under the heading
 "Recently closed"; the visits follow under "History". The list holds 25 entries.
-An entry is one closed tab, or the tabs closed together by "Close other tabs"
-or "Close tabs to the right": those are one entry however many they are (at
-most 500), so none of them pushes another out. Its row shows the first one and
-how many there are. Reopening it puts them all back in their places, in a group
+An entry is one closed tab, the tabs closed together by "Close other tabs" or
+"Close tabs to the right", or a closed window (below). The last two are one
+entry however many tabs they hold (at most 500), so none of them pushes another
+out. The row of tabs closed together shows the first one and how many there
+are. Reopening it puts them all back in their places, in a group
 that is still there, without loading a page before its tab is shown, and leaves
 the shown tab in front; a group they were all of is not made again. Deleting a
 container takes its tabs out of such an entry, and × takes the whole entry off
@@ -583,6 +584,20 @@ A held Enter does not go on to press the rows that move up.
 box still opens the first visit. A private window never shows the block. The
 titles are kept in memory only, cut as history titles are, and go with the
 closed tabs when history is deleted or cleared.
+
+**A closed window** (its close button, Alt+F4, the taskbar's "Close window") is
+one entry of that list, kept in memory only. Its row is named after the tab the
+window showed and says how many tabs it had. The row, or Ctrl+Shift+T, makes a
+new window with those tabs in their order, with their pins, zoom, tab groups
+(name, colour, collapsed or not) and containers, the same tab shown, in the
+window's old place and size. As after a restart, a page loads when its tab is
+first shown, and Back and Forward, what was typed in a page and mute are not
+brought back. The entry holds web pages and the settings tab; a window with
+neither is not listed. A window closed because its last tab was closed or moved
+away is not listed (a closed tab is, on its own), nor is the last window, whose
+closing quits, and a private window never is. Deleting an address from history,
+or a container, takes its tabs out of the entry, which goes with its last one.
+While 20 windows are open the entry stays on the list and nothing opens.
 
 **Clearing at quit.** "Clear browsing data on exit" in the settings
 (off by default) clears, each time Taser quits, the kinds ticked under it

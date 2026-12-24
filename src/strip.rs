@@ -12,13 +12,14 @@ use crate::commands::{Mods, vk};
 use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::{self, Mode};
+use crate::session::{SavedTab, SavedWindow, Session, WindowState};
 use crate::tab_groups::MenuGroups;
 use crate::tabs::{Beside, GroupId, Placement, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
-/// How many entries (a tab, or the tabs closed together) Ctrl+Shift+T can
-/// bring back.
+/// How many entries (a tab, the tabs closed together, or a window)
+/// Ctrl+Shift+T can bring back.
 pub const MAX_CLOSED: usize = 25;
 
 /// Where the UI asked for a tab's or a group's menu, in its CSS pixels.
@@ -200,6 +201,18 @@ pub enum Closed {
     /// A closed tab, or the tabs one command closed together, in strip order
     /// (`more` is empty for a single one).
     Tabs { first: ClosedTab, more: Vec<ClosedTab> },
+    /// A closed window, as a session would save it: its tabs, their order,
+    /// pins, groups and containers, the shown one, and its place. Never a
+    /// private one, and never without a tab. In memory only.
+    Window(SavedWindow),
+}
+
+/// What a row of the history list is named after: the first tab of tabs, the
+/// shown one of a window.
+pub struct Face<'a> {
+    pub title: &'a str,
+    pub url: &'a str,
+    pub container: Option<ContainerId>,
 }
 
 impl Closed {
@@ -210,17 +223,35 @@ impl Closed {
         Some(Self::Tabs { first, more: tabs.collect() })
     }
 
-    /// Without the tabs `keep` refuses; None once none is left.
-    fn retain(self, keep: impl Fn(&ClosedTab) -> bool) -> Option<Self> {
+    /// Without the tabs `keep` (asked their address and container) refuses;
+    /// None once none is left.
+    fn retain(self, keep: impl Fn(&str, Option<ContainerId>) -> bool) -> Option<Self> {
         match self {
-            Self::Tabs { first, more } => Self::of(std::iter::once(first).chain(more).filter(|t| keep(t))),
+            Self::Tabs { first, more } => {
+                Self::of(std::iter::once(first).chain(more).filter(|t| keep(&t.url, t.container)))
+            }
+            Self::Window(mut saved) => {
+                let kept = |t: &SavedTab| keep(&t.url, t.container.and_then(ContainerId::new));
+                // The shown tab stays shown; when it goes, the next one is.
+                let before = saved.tabs.iter().take(saved.active).filter(|t| kept(t)).count();
+                saved.tabs.retain(kept);
+                saved.active = before.min(saved.tabs.len().checked_sub(1)?);
+                Some(Self::Window(saved))
+            }
         }
     }
 
-    /// The tab its row in the history list is named after.
-    pub fn first(&self) -> &ClosedTab {
+    pub fn face(&self) -> Face<'_> {
         match self {
-            Self::Tabs { first, .. } => first,
+            Self::Tabs { first, .. } => Face { title: &first.title, url: &first.url, container: first.container },
+            Self::Window(saved) => {
+                let tab = saved.tabs.get(saved.active).or_else(|| saved.tabs.first());
+                Face {
+                    title: tab.map_or("", |t| &t.title),
+                    url: tab.map_or("", |t| &t.url),
+                    container: tab.and_then(|t| t.container).and_then(ContainerId::new),
+                }
+            }
         }
     }
 
@@ -228,6 +259,7 @@ impl Closed {
     pub fn count(&self) -> usize {
         match self {
             Self::Tabs { more, .. } => 1 + more.len(),
+            Self::Window(saved) => saved.tabs.len(),
         }
     }
 }
@@ -247,7 +279,17 @@ pub struct Taken {
     entry: Closed,
 }
 
-/// Recently closed tabs.
+impl Taken {
+    /// The window to make, when the entry is one.
+    pub fn window(&self) -> Option<&SavedWindow> {
+        match &self.entry {
+            Closed::Window(saved) => Some(saved),
+            Closed::Tabs { .. } => None,
+        }
+    }
+}
+
+/// Recently closed tabs and windows.
 #[derive(Debug, Default)]
 pub struct ClosedTabs {
     /// Newest last.
@@ -278,7 +320,12 @@ impl ClosedTabs {
             .filter(|t| t.url == crate::url::SETTINGS_URL || web(&t.url))
             .take(crate::session::MAX_TABS)
             .map(|t| ClosedTab { title: crate::history::clean_title(&t.title), ..t });
-        let Some(entry) = Closed::of(kept) else { return };
+        if let Some(entry) = Closed::of(kept) {
+            self.push_entry(entry);
+        }
+    }
+
+    fn push_entry(&mut self, entry: Closed) {
         if self.entries.len() == MAX_CLOSED {
             self.entries.pop_front();
         }
@@ -290,6 +337,21 @@ impl ClosedTabs {
     #[cfg(any(test, feature = "selftest"))]
     pub fn push(&mut self, url: &str, at: usize) {
         self.keep(ClosedTab { url: url.to_string(), title: String::new(), at, group: None, container: None });
+    }
+
+    /// Remembers a window about to close, with `tabs` at `placement`, as one
+    /// entry: what a session would save of it (web pages and the settings
+    /// page, at most as many as a session holds). One with nothing of that is
+    /// not remembered. Never to be called for a private window.
+    pub fn remember_window(&mut self, tabs: &Tabs, placement: WindowState) {
+        let Session { tabs: mut saved, active, groups, .. } = Session::capture(tabs);
+        if saved.is_empty() {
+            return;
+        }
+        for tab in &mut saved {
+            tab.title = crate::history::clean_title(&tab.title);
+        }
+        self.push_entry(Closed::Window(SavedWindow { tabs: saved, active, window: placement, groups }));
     }
 
     /// Remembers tab `id` of `tabs`, which is about to close.
@@ -330,16 +392,18 @@ impl ClosedTabs {
         }
     }
 
-    /// The first tab of the newest entry, which leaves the stack.
+    /// The first tab of the newest entry, which leaves the stack; None for a
+    /// window, which leaves it too.
     #[cfg(any(test, feature = "selftest"))]
     pub fn pop(&mut self) -> Option<ClosedTab> {
-        self.entries.pop_back().map(|(_, entry)| match entry {
-            Closed::Tabs { first, .. } => first,
+        self.entries.pop_back().and_then(|(_, entry)| match entry {
+            Closed::Tabs { first, .. } => Some(first),
+            Closed::Window(_) => None,
         })
     }
 
     /// Drops the tabs `keep` refuses, and the entries left without any.
-    fn retain(&mut self, keep: impl Fn(&ClosedTab) -> bool) {
+    fn retain(&mut self, keep: impl Fn(&str, Option<ContainerId>) -> bool) {
         let entries = std::mem::take(&mut self.entries);
         self.entries = entries.into_iter().filter_map(|(key, e)| Some((key, e.retain(&keep)?))).collect();
     }
@@ -347,7 +411,7 @@ impl ClosedTabs {
     /// Forgets the closed tabs of a deleted container: they cannot come back
     /// in it, and must not come back outside it.
     pub fn forget_container(&mut self, container: ContainerId) {
-        self.retain(|t| t.container != Some(container));
+        self.retain(|_, of| of != Some(container));
     }
 
     /// Forgets every closed tab (history deleted or browsing data cleared).
@@ -359,7 +423,7 @@ impl ClosedTabs {
     /// without `#fragment` or credentials), as that address left history.
     pub fn forget(&mut self, url: &str) {
         let url = crate::history::normalize(url);
-        self.retain(|t| crate::history::normalize(&t.url) != url);
+        self.retain(|of, _| crate::history::normalize(of) != url);
     }
 
     #[cfg(any(test, feature = "selftest"))]
@@ -367,10 +431,10 @@ impl ClosedTabs {
         self.entries.len()
     }
 
-    /// The first address of what Ctrl+Shift+T would reopen next.
+    /// The address that names what Ctrl+Shift+T would reopen next.
     #[cfg(feature = "selftest")]
     pub fn newest(&self) -> Option<&str> {
-        self.entries.back().map(|(_, e)| e.first().url.as_str())
+        self.entries.back().map(|(_, e)| e.face().url)
     }
 }
 
@@ -730,6 +794,7 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
     let done = match &taken.entry {
         Closed::Tabs { first, more } if more.is_empty() => reopen_tab(app, first),
         Closed::Tabs { first, more } => reopen_together(app, std::iter::once(first).chain(more)),
+        Closed::Window(_) => return reopen_window(app, taken),
     };
     match done {
         Reopened::Done => true,
@@ -739,6 +804,19 @@ pub fn reopen(app: &mut App, key: ClosedKey) -> bool {
             false
         }
     }
+}
+
+/// A closed window: `main` makes it right after this event, and returns the
+/// entry to the list if it cannot (`NewWindow::closed`). False, the entry
+/// keeping its place, when there are as many windows as there can be.
+fn reopen_window(app: &mut App, taken: Taken) -> bool {
+    if !app.can_open_window() {
+        app.closed.put_back(taken);
+        return false;
+    }
+    // As opening a tab does (the history list must not stay up).
+    overlay::close(app);
+    app.request_window(NewWindow { closed: Some(taken), ..NewWindow::default() })
 }
 
 /// A single closed tab: where it was, in its container, shown, and into its
@@ -1102,11 +1180,11 @@ mod tests {
 
     /// The addresses of the stack, newest first.
     fn urls(c: &ClosedTabs) -> Vec<&str> {
-        c.newest_first().map(|(_, e)| e.first().url.as_str()).collect()
+        c.newest_first().map(|(_, e)| first(e).url.as_str()).collect()
     }
 
     fn key_of(c: &ClosedTabs, url: &str) -> ClosedKey {
-        c.newest_first().find(|(_, e)| e.first().url == url).map(|(k, _)| k).expect("the test pushed it")
+        c.newest_first().find(|(_, e)| first(e).url == url).map(|(k, _)| k).expect("the test pushed it")
     }
 
     fn three() -> ClosedTabs {
@@ -1123,8 +1201,96 @@ mod tests {
             Some((_, Closed::Tabs { first, more })) => {
                 std::iter::once(first).chain(more).map(|t| t.url.as_str()).collect()
             }
+            Some((_, Closed::Window(saved))) => saved.tabs.iter().map(|t| t.url.as_str()).collect(),
             None => Vec::new(),
         }
+    }
+
+    /// The first tab of an entry of closed tabs.
+    fn first(entry: &Closed) -> &ClosedTab {
+        match entry {
+            Closed::Tabs { first, .. } => first,
+            Closed::Window(saved) => panic!("a window: {saved:?}"),
+        }
+    }
+
+    /// The newest entry's window.
+    fn window(c: &ClosedTabs) -> &SavedWindow {
+        match c.newest_first().next() {
+            Some((_, Closed::Window(saved))) => saved,
+            other => panic!("not a window: {other:?}"),
+        }
+    }
+
+    /// A window of `urls`, each tab's id its position, showing tab `active`.
+    fn window_of(urls: &[&str], active: TabId) -> Tabs {
+        let mut tabs = Tabs::default();
+        for (id, url) in (0..).zip(urls) {
+            tabs.insert(id, url, Placement::End);
+        }
+        tabs.activate(active);
+        tabs
+    }
+
+    #[test]
+    fn a_closed_window_is_one_entry_with_its_tabs_as_they_were() {
+        let mut tabs = window_of(&["https://a.test/", "about:blank", "https://b.test/", "https://c.test/"], 2);
+        tabs.set_pinned(0, true);
+        let work = ContainerId::new(2);
+        for id in [2, 3] {
+            let group = tabs.get_mut(id).expect("just inserted");
+            group.container = work;
+        }
+        tabs.restore_group(GroupId(1), Default::default(), Default::default(), true, &[3]);
+        tabs.get_mut(0).expect("just inserted").title = "x".repeat(2000);
+        let placement = WindowState { x: 10, y: 20, width: 800, height: 600, maximized: true };
+        let mut c = ClosedTabs::default();
+        c.remember_window(&tabs, placement);
+        assert_eq!(c.len(), 1);
+        let entry = c.newest_first().next().expect("just remembered").1;
+        assert_eq!(entry.count(), 3, "the blank tab has nothing to bring back");
+        assert_eq!(entry.face().url, "https://b.test/", "named after the shown tab");
+        assert_eq!(entry.face().container, work);
+        let saved = window(&c);
+        assert_eq!(saved.window, placement);
+        assert_eq!(newest(&c), ["https://a.test/", "https://b.test/", "https://c.test/"]);
+        assert_eq!(saved.active, 1);
+        assert!(saved.tabs[0].pinned);
+        assert!(saved.tabs[0].title.chars().count() < 2000, "cut as history titles are");
+        assert_eq!(saved.tabs.iter().map(|t| t.group).collect::<Vec<_>>(), [None, None, Some(0)]);
+        assert!(saved.groups[0].collapsed);
+        assert_eq!(saved.tabs.iter().map(|t| t.container).collect::<Vec<_>>(), [None, Some(2), Some(2)]);
+    }
+
+    #[test]
+    fn a_window_with_nothing_to_bring_back_is_not_remembered() {
+        let mut c = ClosedTabs::default();
+        c.remember_window(&window_of(&["about:blank"], 0), WindowState::default());
+        c.remember_window(&Tabs::default(), WindowState::default());
+        assert_eq!(c.len(), 0);
+    }
+
+    #[test]
+    fn forgetting_keeps_a_closed_windows_shown_tab_and_drops_an_emptied_window() {
+        let urls = ["https://a.test/", "https://b.test/", "https://c.test/", "https://d.test/"];
+        let mut c = ClosedTabs::default();
+        c.remember_window(&window_of(&urls, 2), WindowState::default());
+        c.forget("https://a.test/");
+        assert_eq!(window(&c).active, 1, "still c");
+        assert_eq!(c.newest_first().next().expect("kept").1.face().url, "https://c.test/");
+        c.forget("https://c.test/");
+        assert_eq!(c.newest_first().next().expect("kept").1.face().url, "https://d.test/", "the next one");
+        c.forget("https://d.test/");
+        assert_eq!(c.newest_first().next().expect("kept").1.face().url, "https://b.test/", "the last one left");
+        c.forget("https://b.test/");
+        assert_eq!(c.len(), 0);
+
+        let work = ContainerId::new(2).expect("in range");
+        let mut tabs = window_of(&["https://a.test/", "https://b.test/"], 0);
+        tabs.get_mut(0).expect("just inserted").container = Some(work);
+        c.remember_window(&tabs, WindowState::default());
+        c.forget_container(work);
+        assert_eq!(newest(&c), ["https://b.test/"], "never back outside its container");
     }
 
     #[test]
@@ -1141,7 +1307,7 @@ mod tests {
         // A blank tab has nothing to bring back.
         assert_eq!(newest(&c), ["https://a.test/", "https://d.test/"]);
         let (_, entry) = c.newest_first().next().expect("just kept");
-        assert_eq!((entry.count(), entry.first().at), (2, 0));
+        assert_eq!((entry.count(), first(entry).at), (2, 0));
         // Nothing to keep makes no entry.
         c.remember_together(&tabs, &[ids[1]]);
         c.remember_together(&tabs, &[]);
@@ -1186,7 +1352,7 @@ mod tests {
         assert_eq!(urls(&c), ["https://c.test/", "https://b.test/", "https://a.test/"]);
         let b = key_of(&c, "https://b.test/");
         let taken = c.take(b).expect("still there");
-        assert_eq!((taken.entry.first().url.as_str(), taken.entry.first().at), ("https://b.test/", 1));
+        assert_eq!((first(&taken.entry).url.as_str(), first(&taken.entry).at), ("https://b.test/", 1));
         assert_eq!(urls(&c), ["https://c.test/", "https://a.test/"]);
         assert!(c.take(b).is_none(), "gone");
     }
@@ -1200,7 +1366,7 @@ mod tests {
         c.pop();
         c.pop();
         c.push("https://e.test/", 2);
-        assert_eq!(c.take(a).map(|t| t.entry.first().url.clone()), Some("https://a.test/".to_string()));
+        assert_eq!(c.take(a).map(|t| first(&t.entry).url.clone()), Some("https://a.test/".to_string()));
         // The same address closed again is another entry.
         c.push("https://a.test/", 0);
         assert!(c.take(a).is_none());

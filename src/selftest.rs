@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1408;
+const EXPECTED_CHECKS: u32 = 1413;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 888;
+const FINAL_STEP: u32 = 893;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -108,7 +108,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
     Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
     Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
-    Suite { name: "tab-actions", first: 862, last: 888, needs_overlay: true, checks: 18 },
+    Suite { name: "tab-actions", first: 862, last: 893, needs_overlay: true, checks: 23 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1231,8 +1231,13 @@ const DELAYS: &[u64] = &[
     600, // 884 move B to the other window (gate: the menu)
     900, // 885 check it arrived unreloaded; leave it alone there, its menu (gate: two tabs there)
     600, // 886 check the only tab may move; move it back (gate: the menu there)
-    900, // 887 check the emptied window closed (gate: one window)
-    900, // 888 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 887 check the emptied window closed; a second window (gate: one window)
+    900, // 888 a pin, a group, a container there; close it; Ctrl+Shift+T (gate: two windows, ready)
+    900, // 889 check it is back whole; close it; the history list (gate: its three tabs)
+    600, // 890 check the window's row; click it (gate: the history list)
+    900, // 891 check it is back; close it; a private window (gate: its three tabs)
+    900, // 892 close the private one, a page in it: nothing kept (gate: the private window)
+    900, // 893 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11988,7 +11993,7 @@ fn run(app: &mut App, n: u32) {
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
         855..=861 => robust_files_step(app, n),
-        862..=887 => tab_actions_step(app, n),
+        862..=892 => tab_actions_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -13905,7 +13910,7 @@ fn windows_step(app: &mut App, n: u32) {
                 (width - saved_width.min(screen)).abs() <= 16,
                 format!("{width}, saved {saved_width}, screen {screen}"),
             );
-            // Closing the third window closes only it; its tab can be reopened.
+            // Closing the third window closes only it; it can be reopened.
             app.wins.select(third);
             app.handle(UserEvent::Ui(third, UiCommand::CloseWindow));
             check(
@@ -13914,7 +13919,7 @@ fn windows_step(app: &mut App, n: u32) {
                 format!("{} windows, quit {}", app.wins.len(), app.quit),
             );
             check(
-                "windows-a-closed-windows-tab-can-be-reopened",
+                "windows-a-closed-window-is-kept",
                 app.closed.newest() == Some("https://example.org/?window-one"),
                 format!("{:?}", app.closed.newest()),
             );
@@ -20536,7 +20541,7 @@ fn rc_search(app: &App, text: &str) {
 
 /// The closed-tabs stack's addresses, newest first.
 fn rc_stack(app: &App) -> Vec<&str> {
-    app.closed.newest_first().map(|(_, e)| e.first().url.as_str()).collect()
+    app.closed.newest_first().map(|(_, e)| e.face().url).collect()
 }
 
 fn rc_history_up(app: &App) -> bool {
@@ -22603,13 +22608,14 @@ fn relaunch_during_a_slow_quit() {
     );
 }
 
-// ---- The tab menu's Reload, Duplicate, closing of many and "Move to window"
-// (suite `tab-actions`) ----
+// ---- The tab menu's Reload, Duplicate, closing of many and "Move to window",
+// and a closed window coming back (suite `tab-actions`) ----
 
 const ACTION_A: &str = "https://example.org/?act=a";
 const ACTION_B: &str = "https://example.org/?act=b";
 const ACTION_C: &str = "https://example.org/?act=c";
 const ACTION_D: &str = "https://example.org/?act=d";
+const ACTION_E: &str = "https://example.org/?act=e";
 
 /// The tab menu's Reload, Duplicate and "close many" items: which are
 /// offered, their texts, and whether all of the menu fits its box.
@@ -22674,6 +22680,13 @@ fn tab_actions_gate(n: u32) -> Option<Gate> {
             app.wins.len() == 2 && tab_count(app, other) == 1 && overlay_of(app, other, Mode::TabMenu) && answered()
         }),
         887 => Gate::app(|app| app.wins.len() == 1 && overlay_closed(app) && answered()),
+        888 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        889 | 891 => Gate::app(|app| {
+            let back = newest_window(app);
+            app.wins.len() == 2 && window_ready(app, back) && tab_count(app, back) == 3 && answered()
+        }),
+        890 => Gate::app(|app| overlay_of(app, WinId::FIRST, Mode::History) && answered()),
+        892 => Gate::app(|app| app.wins.len() == 2 && private_ready(app) && answered()),
         _ => return None,
     })
 }
@@ -22681,6 +22694,22 @@ fn tab_actions_gate(n: u32) -> Option<Gate> {
 /// The one row the tab menu has for the other window, which shows a new tab.
 fn other_window_row() -> String {
     crate::i18n::tf("menu.tab-move-to", &[("name", crate::i18n::t("strip.new-tab"))])
+}
+
+/// The second window as suite `tab-actions` closes it: C pinned, D shown in a
+/// group of its own, E in a container.
+fn closed_window_is_back(app: &App) -> bool {
+    let Some(w) = app.wins.get(newest_window(app)) else { return false };
+    let tabs: Vec<_> = w.tabs.ids().filter_map(|id| w.tabs.get(id)).collect();
+    let [c, d, e] = tabs[..] else { return false };
+    [c.address(), d.address(), e.address()] == [ACTION_C, ACTION_D, ACTION_E]
+        && w.tabs.active() == Some(d.id)
+        && c.pinned()
+        && d.group().is_some()
+        && c.group().is_none()
+        && e.group().is_none()
+        && c.container.is_none()
+        && e.container.is_some_and(|id| i64::try_from(id.get()) == Ok(recall("act-container")))
 }
 
 fn tab_actions_step(app: &mut App, n: u32) {
@@ -22866,14 +22895,90 @@ fn tab_actions_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#t-window-add button");
         }
-        887 => check(
-            "moving-a-windows-last-tab-closes-it",
-            app.wins.len() == 1
-                && !app.quit
-                && strip_urls(app) == [ACTION_A, ACTION_B]
-                && app.win().tabs.active() == Some(recalled_tab("act-b")),
-            format!("{} windows, {}", app.wins.len(), app.win().tabs.to_json()),
-        ),
+        887 => {
+            check(
+                "moving-a-windows-last-tab-closes-it",
+                app.wins.len() == 1
+                    && !app.quit
+                    && strip_urls(app) == [ACTION_A, ACTION_B]
+                    && app.win().tabs.active() == Some(recalled_tab("act-b")),
+                format!("{} windows, {}", app.wins.len(), app.win().tabs.to_json()),
+            );
+            app.closed.clear();
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
+        }
+        888 => {
+            let second = newest_window(app);
+            app.wins.select(second);
+            app.handle(UserEvent::Ui(second, UiCommand::Navigate(ACTION_C.into())));
+            let d = app.add_tab(ACTION_D, crate::tabs::Placement::End);
+            let e = app.add_tab(ACTION_E, crate::tabs::Placement::End);
+            let container = app.containers.list().first().map(|c| c.id);
+            if let Some(tab) = app.win_mut().tabs.get_mut(e) {
+                tab.container = container;
+            }
+            remember("act-container", container.and_then(|id| i64::try_from(id.get()).ok()).unwrap_or(0));
+            if let Some(c) = tab_at(app, ACTION_C) {
+                send_ui(app, &format!("pin:{c}"));
+            }
+            send_ui(app, &format!("group-new:{d}"));
+            app.activate(d);
+            app.close_window(second);
+            app.wins.select(WinId::FIRST);
+            check(
+                "a-closed-window-is-one-entry",
+                app.wins.len() == 1 && app.closed.len() == 1,
+                format!("{} windows, {} entries", app.wins.len(), app.closed.len()),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(crate::strip::TabKey::Reopen)));
+        }
+        889 => {
+            let back = newest_window(app);
+            check(
+                "one-reopen-brings-the-window-back-as-it-was",
+                closed_window_is_back(app) && app.closed.len() == 0,
+                app.wins.get(back).map_or(String::new(), |w| w.tabs.to_json()),
+            );
+            app.close_window(back);
+            app.wins.select(WinId::FIRST);
+            press(app, vk::H, CTRL);
+        }
+        890 => {
+            let want = crate::i18n::plural("history.closed-window", 3, &[]);
+            overlay_eval(
+                app,
+                "the-history-list-shows-a-closed-window",
+                "[...document.querySelectorAll('#h-closed-list li')].map((li) => li.textContent).join('|')",
+                move |r| {
+                    check("the-history-list-shows-a-closed-window", r.contains(&want) && !r.contains('|'), &r);
+                },
+            );
+            overlay_click(app, "#h-closed-list [data-open]");
+        }
+        891 => {
+            let back = newest_window(app);
+            check(
+                "the-history-row-brings-the-window-back",
+                closed_window_is_back(app) && app.closed.len() == 0 && overlay_closed(app),
+                app.wins.get(back).map_or(String::new(), |w| w.tabs.to_json()),
+            );
+            app.close_window(back);
+            app.wins.select(WinId::FIRST);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        892 => {
+            app.closed.clear();
+            let Some(private) = private_window(app) else { return };
+            app.wins.select(private);
+            app.add_tab(ACTION_C, crate::tabs::Placement::End);
+            app.close_window(private);
+            app.wins.select(WinId::FIRST);
+            check(
+                "closing-a-private-window-remembers-nothing",
+                app.wins.len() == 1 && app.closed.len() == 0,
+                format!("{} windows, {} entries", app.wins.len(), app.closed.len()),
+            );
+        }
         _ => {}
     }
 }
