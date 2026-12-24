@@ -572,10 +572,24 @@ one flat list of matches, each naming its folder.
   the title (Done or Enter) and dropped if the editor loses focus. Moving a
   bookmark is done here.
 
-A folder stays when its last bookmark leaves it. Names have no control
-characters and are unique within their folder. A path holds at most 16
-folders and 512 characters of names (128 each), and at most 1,000 folders
-are listed on their own.
+A folder stays when its last bookmark leaves it. Names are unique within
+their folder. A path holds at most 16 folders and 512 characters of names
+(128 each), and at most 1,000 folders are listed on their own.
+
+**Names.** Control characters, and invisible ones that reorder or hide text
+(the set the downloads list removes from file names, zero-width joiners
+included), are left out of a name that is typed or imported. A name already
+in `bookmarks.json` that has them is kept as it is, so the folder stays
+apart from the one that looks the same; renaming it cleans the name. A
+question about a folder shows the name without them, set apart from the
+text around it.
+
+**Long lists.** The tree draws at most 400 folder rows and 600 bookmark
+rows, and at most 200 bookmarks at the top or in one folder. When there is
+more, the folders that are open share the rows, so one large folder does not
+push out the others or the top-level bookmarks, and the foot of the list
+says how many rows are shown. Search finds bookmarks, not folders: a folder
+row past the limit cannot be reached until there are fewer folders.
 
 **Files.** `bookmarks.json` is unchanged: a bookmark names its folder path,
 as imports have written it since 0.4.0. A folder that was made in the list,
@@ -583,11 +597,15 @@ or that lost its last bookmark, is also listed in `bookmark-folders.json`,
 so an empty one is kept. Versions 0.4.0 and 0.5.0 keep each bookmark's path
 and leave the second file alone, so going back to one loses nothing; they
 show one flat list. Versions before 0.4.0 drop the paths when they next
-save.
+save. Removing or moving a bookmark out of a folder lists that folder even
+when it still holds other bookmarks, and each one listed counts toward the
+1,000.
 
 **Not there.** Taser has no bookmarks bar, so there are no folder buttons in
 the window. No drag and drop, and no way to move a folder into another one.
-The editor offers the first 200 folders (and always the bookmark's own).
+The editor offers the first 200 folders (and always the bookmark's own). If
+the chosen folder cannot take the bookmark (the 4 MiB of `bookmarks.json`),
+the editor says there is no room and stays open.
 
 ## Bookmark import and export
 
