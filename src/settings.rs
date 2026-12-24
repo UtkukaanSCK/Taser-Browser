@@ -1,7 +1,11 @@
 //! Settings (`settings.json`) and their page in the overlay. A small flat
 //! file, `{"v":1, ...}`, read back as untrusted (`sanitize`):
 //!
-//! - `engine`: which search engine the address bar uses for free text.
+//! - `engine`: which search engine the address bar uses for free text
+//!   (`duckduckgo`, `google`, `bing` or `custom`).
+//! - `custom_engine`: the engine the user added, a `name` and an https `url`
+//!   with one `%s` (`search::CustomEngine`); one that does not pass its
+//!   checks reads as none, and the choice of it as the default engine.
 //! - `startup`: restore the last session, open one blank tab, or open the
 //!   home page.
 //! - `home`: the address the strip's home button (and a home page start)
@@ -43,6 +47,7 @@ use crate::containers::{self, ContainerCmd};
 use crate::default_browser;
 use crate::i18n::{self, Language};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
+use crate::search::{self, CustomEngine, Search};
 use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
@@ -67,16 +72,19 @@ pub enum Engine {
     DuckDuckGo,
     Google,
     Bing,
+    /// The one the user added (`Settings::custom_engine`).
+    Custom,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 3] = [Engine::DuckDuckGo, Engine::Google, Engine::Bing];
+    pub const ALL: [Engine; 4] = [Engine::DuckDuckGo, Engine::Google, Engine::Bing, Engine::Custom];
 
     pub fn id(self) -> &'static str {
         match self {
             Engine::DuckDuckGo => "duckduckgo",
             Engine::Google => "google",
             Engine::Bing => "bing",
+            Engine::Custom => "custom",
         }
     }
 
@@ -84,12 +92,14 @@ impl Engine {
         Self::ALL.into_iter().find(|e| e.id() == id)
     }
 
-    /// The search address up to the query.
-    pub fn search_url(self) -> &'static str {
+    /// A built-in engine's search address up to the query; the added one's
+    /// is the user's (`Search`).
+    pub fn search_url(self) -> Option<&'static str> {
         match self {
-            Engine::DuckDuckGo => crate::url::SEARCH_URL,
-            Engine::Google => "https://www.google.com/search?q=",
-            Engine::Bing => "https://www.bing.com/search?q=",
+            Engine::DuckDuckGo => Some(crate::url::SEARCH_URL),
+            Engine::Google => Some("https://www.google.com/search?q="),
+            Engine::Bing => Some("https://www.bing.com/search?q="),
+            Engine::Custom => None,
         }
     }
 }
@@ -365,6 +375,9 @@ pub struct Settings {
     /// only this field, not the whole file.
     #[serde(deserialize_with = "lenient_default")]
     pub engine: Engine,
+    /// The engine the user added, if any.
+    #[serde(deserialize_with = "lenient_default")]
+    pub custom_engine: Option<CustomEngine>,
     #[serde(deserialize_with = "lenient_default")]
     pub startup: Startup,
     #[serde(deserialize_with = "lenient_on")]
@@ -458,6 +471,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             engine: Engine::default(),
+            custom_engine: None,
             startup: Startup::default(),
             autofill: true,
             download_dir: String::new(),
@@ -490,15 +504,17 @@ impl Default for Settings {
 /// `None` when the address bar would search for it, refuse it, or go
 /// somewhere that is not a web page.
 pub fn home_address(text: &str) -> Option<String> {
-    let text = text.trim();
+    let text = crate::url::cleaned(text.trim());
     if text.is_empty() || text.chars().count() > MAX_HOME {
         return None;
     }
-    match crate::url::resolve_input(text) {
+    let search = search::current();
+    match crate::url::resolve_with(&text, &search) {
         crate::url::Resolved::Url(u)
             if (u.starts_with("https://") || u.starts_with("http://"))
                 && u.chars().count() <= MAX_HOME
-                && u != crate::url::search_url(text) =>
+                && u != search.url(&text)
+                && search.keyword(&text).is_none() =>
         {
             Some(u)
         }
@@ -614,20 +630,11 @@ impl Stored for Settings {
         if !valid_home(&self.home) {
             self.home.clear();
         }
+        if self.engine == Engine::Custom && self.custom_engine.is_none() {
+            self.engine = Engine::default();
+        }
         self.side_width = self.side_width.clamp(SIDE_MIN, SIDE_MAX);
     }
-}
-
-/// The engine the address bar searches with right now (read by `url`).
-static ENGINE: AtomicU8 = AtomicU8::new(0);
-
-pub fn engine() -> Engine {
-    Engine::ALL.get(usize::from(ENGINE.load(Ordering::Relaxed))).copied().unwrap_or_default()
-}
-
-fn set_engine(e: Engine) {
-    let i = Engine::ALL.iter().position(|&x| x == e).unwrap_or(0);
-    ENGINE.store(i as u8, Ordering::Relaxed);
 }
 
 /// The appearance new webviews are made with (`ui`, `App::open_tab`), so a
@@ -691,6 +698,20 @@ fn set_privacy(s: &Settings) {
     crate::privacy::set(s.https_only, s.strip_params, s.gpc);
 }
 
+impl Settings {
+    /// The engines the address bar searches with.
+    fn search(&self) -> Search {
+        Search { engine: self.engine, custom: self.custom_engine.clone() }
+    }
+}
+
+/// Makes the settings' engines the ones searched with, the new tab pages'
+/// search box included.
+fn apply_search(app: &mut App) {
+    search::set(app.settings.value.search());
+    crate::newtab::refresh(app);
+}
+
 /// What `App` keeps: the values, and where they are saved.
 #[derive(Default)]
 pub struct State {
@@ -733,7 +754,7 @@ impl State {
         if loaded.source == store::Source::Backup {
             log!("{} restored from its backup", Settings::NAME);
         }
-        set_engine(loaded.value.engine);
+        search::set(loaded.value.search());
         set_appearance(loaded.value.appearance);
         set_language(loaded.value.language);
         set_privacy(&loaded.value);
@@ -960,6 +981,9 @@ pub fn on_view_created(app: &mut App) {
 #[derive(Serialize)]
 struct View<'a> {
     engine: &'a str,
+    /// The added engine's name and address, both empty without one.
+    custom_name: &'a str,
+    custom_url: &'a str,
     startup: &'a str,
     autofill: bool,
     folder: &'a str,
@@ -1017,6 +1041,8 @@ fn view_script(app: &App, win: &Win, tab: TabId, keep: bool, status: &str) -> Op
     let default = default_browser::status();
     let view = View {
         engine: s.value.engine.id(),
+        custom_name: s.value.custom_engine.as_ref().map_or("", CustomEngine::name),
+        custom_url: s.value.custom_engine.as_ref().map_or("", CustomEngine::url),
         startup: s.value.startup.id(),
         autofill: s.value.autofill,
         folder: &s.value.download_dir,
@@ -1219,6 +1245,11 @@ pub fn on_cleared(app: &mut App, ok: bool) {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsCmd {
     Engine(Engine),
+    /// "Your own search engine": add or replace it. Checked as the message is
+    /// read (`CustomEngine::new`), so only what passed can be kept.
+    CustomEngine(Result<CustomEngine, search::Invalid>),
+    /// Forget the added engine.
+    CustomEngineRemove,
     Startup(Startup),
     Autofill(bool),
     /// A folder to download to; empty goes back to WebView2's own.
@@ -1276,6 +1307,8 @@ pub enum SettingsCmd {
 impl SettingsCmd {
     pub const NAMES: &[&str] = &[
         "st-engine",
+        "st-custom",
+        "st-customremove",
         "st-startup",
         "st-autofill",
         "st-folder",
@@ -1331,11 +1364,17 @@ impl SettingsCmd {
                 "st-clear" => Some(Self::ClearData),
                 "st-shown" => Some(Self::Shown),
                 "st-default" => Some(Self::DefaultBrowser),
+                "st-customremove" => Some(Self::CustomEngineRemove),
                 _ => None,
             };
         };
         Some(match (name, arg) {
             ("st-engine", a) => Self::Engine(Engine::from_id(a)?),
+            // The name, a new line, the address.
+            ("st-custom", a) if a.chars().count() <= search::MAX_NAME + 1 + search::MAX_TEMPLATE => {
+                let (name, url) = a.split_once('\n')?;
+                Self::CustomEngine(CustomEngine::new(name, url))
+            }
             ("st-startup", a) => Self::Startup(Startup::from_id(a)?),
             ("st-autofill", "1") => Self::Autofill(true),
             ("st-autofill", "0") => Self::Autofill(false),
@@ -1467,11 +1506,26 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.clear_tab = Some(tab);
             return crate::overlay::clear_data(app);
         }
+        // The added engine can be chosen only when there is one.
+        SettingsCmd::Engine(Engine::Custom) if app.settings.value.custom_engine.is_none() => return,
         SettingsCmd::Engine(e) => {
             app.settings.value.engine = e;
-            set_engine(e);
-            // The new tab pages' search box searches with it too.
-            crate::newtab::refresh(app);
+            apply_search(app);
+        }
+        SettingsCmd::CustomEngine(Ok(custom)) => {
+            app.settings.value.custom_engine = Some(custom);
+            status = "custom-ok";
+            apply_search(app);
+        }
+        SettingsCmd::CustomEngine(Err(search::Invalid::Name)) => status = "custom-name-bad",
+        SettingsCmd::CustomEngine(Err(search::Invalid::Address)) => status = "custom-url-bad",
+        SettingsCmd::CustomEngineRemove => {
+            app.settings.value.custom_engine = None;
+            if app.settings.value.engine == Engine::Custom {
+                app.settings.value.engine = Engine::default();
+            }
+            status = "custom-removed";
+            apply_search(app);
         }
         SettingsCmd::Startup(s) => app.settings.value.startup = s,
         SettingsCmd::Autofill(on) => {
@@ -1652,6 +1706,9 @@ mod tests {
             "about:flags",
             "chrome-extension://abcdefghijklmnopabcdefghijklmnop/p.html",
             "nodot",
+            // Keyword searches are searches, however they are written.
+            "@g example.com",
+            "@g\texample.com",
         ] {
             assert_eq!(home_address(bad), None, "{bad:?}");
         }
@@ -1662,6 +1719,88 @@ mod tests {
             assert_eq!(read(bad).home, "", "{bad}");
         }
         assert_eq!(read(r#"{"startup":"home"}"#).startup, Startup::Home);
+    }
+
+    #[test]
+    fn the_added_engine_is_saved_and_read_back() {
+        let s = read(r#"{"engine":"custom","custom_engine":{"name":"Wiki","url":"https://a.test/w?s=%s"}}"#);
+        assert_eq!(s.engine, Engine::Custom);
+        assert_eq!(s.custom_engine, CustomEngine::new("Wiki", "https://a.test/w?s=%s").ok());
+        assert_eq!(s.search().url("a b"), "https://a.test/w?s=a%20b");
+        let saved = serde_json::to_string(&s).unwrap();
+        assert!(saved.contains(r#""engine":"custom""#));
+        assert!(saved.contains(r#""custom_engine":{"name":"Wiki","url":"https://a.test/w?s=%s"}"#), "{saved}");
+        assert_eq!(serde_json::from_str::<Settings>(&saved).unwrap(), s);
+        // Added but not chosen.
+        let s = read(r#"{"engine":"bing","custom_engine":{"name":"Wiki","url":"https://a.test/%s"}}"#);
+        assert_eq!(s.engine, Engine::Bing);
+        assert!(s.custom_engine.is_some());
+    }
+
+    #[test]
+    fn an_added_engine_that_fails_its_checks_costs_only_the_engine() {
+        let long = format!(r#"{{"name":"x","url":"https://a.test/%s{}"}}"#, "a".repeat(search::MAX_TEMPLATE));
+        for bad in [
+            "null",
+            "1",
+            r#""https://a.test/%s""#,
+            "[]",
+            "{}",
+            r#"{"name":"x"}"#,
+            r#"{"url":"https://a.test/%s"}"#,
+            r#"{"name":"x","url":"http://a.test/%s"}"#,
+            r#"{"name":"x","url":"javascript:alert('%s')"}"#,
+            r#"{"name":"x","url":"file:///C:/%s"}"#,
+            r#"{"name":"x","url":"https://%s/"}"#,
+            r#"{"name":"x","url":"https://u:p@a.test/%s"}"#,
+            r#"{"name":"x","url":"https://xb.ui/settings.html?%s"}"#,
+            r#"{"name":"x","url":"https://a.test/?q=%s&r=%s"}"#,
+            r#"{"name":"a\u0000","url":"https://a.test/%s"}"#,
+            r#"{"name":["x"],"url":"https://a.test/%s"}"#,
+            long.as_str(),
+        ] {
+            let s = read(&format!(r#"{{"engine":"custom","custom_engine":{bad},"gpc":false}}"#));
+            assert_eq!((s.engine, s.custom_engine, s.gpc), (Engine::DuckDuckGo, None, false), "{bad}");
+        }
+        // The choice alone, with no engine to go with it.
+        assert_eq!(read(r#"{"engine":"custom"}"#).engine, Engine::DuckDuckGo);
+    }
+
+    #[test]
+    fn the_page_adds_chooses_and_removes_an_engine() {
+        let m = SettingsCmd::parse_message;
+        let engine = CustomEngine::new("Wiki", "https://a.test/w?s=%s").unwrap();
+        assert_eq!(m("st-custom:Wiki\nhttps://a.test/w?s=%s"), Some(SettingsCmd::CustomEngine(Ok(engine))));
+        assert_eq!(m("st-engine:custom"), Some(SettingsCmd::Engine(Engine::Custom)));
+        assert_eq!(m("st-customremove"), Some(SettingsCmd::CustomEngineRemove));
+        // What does not pass is said so, and carries nothing to keep.
+        for (message, why) in [
+            ("st-custom:\nhttps://a.test/%s", search::Invalid::Name),
+            ("st-custom:Wiki\n", search::Invalid::Address),
+            ("st-custom:Wiki\nhttp://a.test/%s", search::Invalid::Address),
+            ("st-custom:Wiki\nhttps://a.test/%s\nmore", search::Invalid::Address),
+        ] {
+            assert_eq!(m(message), Some(SettingsCmd::CustomEngine(Err(why))), "{message:?}");
+        }
+        for bad in [
+            "st-custom",
+            "st-custom:",
+            "st-custom:Wiki",
+            "st-custom:https://a.test/%s",
+            "st-customremove:",
+            "st-customremove:1",
+            "st-engine:Custom",
+        ] {
+            assert_eq!(m(bad), None, "{bad:?}");
+        }
+        let long = "a".repeat(100_000);
+        assert_eq!(m(&format!("st-custom:{long}\nhttps://a.test/%s")), None);
+        assert_eq!(m(&format!("st-custom:Wiki\nhttps://a.test/%s{long}")), None);
+        assert_eq!(m(&format!("st-customremove:{long}")), None);
+        // Not heard on the strip's and the overlay's channel.
+        for msg in ["st-custom:Wiki\nhttps://a.test/%s", "st-customremove", "st-engine:custom"] {
+            assert_eq!(crate::commands::UiCommand::parse(msg), None, "{msg}");
+        }
     }
 
     #[test]
@@ -1871,11 +2010,13 @@ mod tests {
     #[test]
     fn engines_search_over_https() {
         for e in Engine::ALL {
-            assert!(e.search_url().starts_with("https://"), "{e:?}");
-            assert!(e.search_url().ends_with("?q="), "{e:?}");
+            assert_eq!(e.search_url().is_none(), e == Engine::Custom, "{e:?}");
+            if let Some(url) = e.search_url() {
+                assert!(url.starts_with("https://") && url.ends_with("?q="), "{e:?}");
+            }
             assert_eq!(Engine::from_id(e.id()), Some(e));
         }
-        assert_eq!(Engine::default().search_url(), crate::url::SEARCH_URL);
+        assert_eq!(Engine::default().search_url(), Some(crate::url::SEARCH_URL));
         assert_eq!(Engine::from_id("Google"), None);
         assert_eq!(Startup::from_id("blank"), Some(Startup::Blank));
         assert_eq!(Startup::from_id("none"), None);

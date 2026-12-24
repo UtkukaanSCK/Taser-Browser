@@ -10,6 +10,12 @@
   const send = (msg) => window.ipc.postMessage(msg);
 
   const engines = [...document.querySelectorAll('input[name="s-engine"]')];
+  // The user's own search engine.
+  const customRow = $("s-engine-custom-row");
+  const customLabel = $("s-engine-custom-name");
+  const customName = $("s-custom-name");
+  const customUrl = $("s-custom-url");
+  const customRemove = $("s-custom-remove");
   const startups = [...document.querySelectorAll('input[name="s-startup"]')];
   const trackings = [...document.querySelectorAll('input[name="s-tracking"]')];
   const appearances = [...document.querySelectorAll('input[name="s-appearance"]')];
@@ -89,6 +95,10 @@
     "home-bad": xbT("settings.msg.home-bad"),
     "signin-failed": xbT("settings.msg.signin-failed"),
     "default-failed": xbT("settings.msg.default-failed"),
+    "custom-ok": xbT("settings.msg.custom-ok"),
+    "custom-removed": xbT("settings.msg.custom-removed"),
+    "custom-name-bad": xbT("settings.msg.custom-name-bad"),
+    "custom-url-bad": xbT("settings.msg.custom-url-bad"),
     "container-added": xbT("settings.msg.container-added"),
     "container-deleted": xbT("settings.msg.container-deleted"),
     "container-refused": xbT("settings.msg.container-refused"),
@@ -358,6 +368,20 @@
     if (Object.hasOwn(SITE_MESSAGES, code)) status.textContent = SITE_MESSAGES[code](str(origin));
   }
 
+  /** The user's own engine: its radio and "Delete" are there only while there
+   *  is one. What is being typed in its two boxes stays, unless the change was
+   *  their own. */
+  function showCustom(name, url, code, keep) {
+    customRow.hidden = !url;
+    customRemove.hidden = !url;
+    customLabel.textContent = name;
+    const own = code === "custom-ok" || code === "custom-removed";
+    for (const [box, value] of [[customName, name], [customUrl, url]]) {
+      if (!keep || own || box.value === box.defaultValue) box.value = value;
+      box.defaultValue = value;
+    }
+  }
+
   /** `keep`: an update of the open page (do not move focus or reset the status). */
   function show(data, keep) {
     const d = data && typeof data === "object" ? data : {};
@@ -393,6 +417,7 @@
     exitKinds.hidden = !exitClear.checked;
     for (const k of kinds) k.el.checked = d[k.key] !== false;
     const code = str(d.status);
+    showCustom(str(d.custom_name), str(d.custom_url), code, keep);
     if (code === "container-added") addName.value = "";
     // What is being typed in the folder box stays, unless the change was its own.
     if (!keep || (code.startsWith("folder") && code !== "folder-bad") || document.activeElement !== folder) folder.value = str(d.folder);
@@ -442,6 +467,22 @@
   });
 
   for (const r of engines) r.addEventListener("change", () => r.checked && send("st-engine:" + r.value));
+  // Rust checks both; a line break (which no box can hold) keeps them apart.
+  const applyCustom = () => send("st-custom:" + customName.value.trim() + "\n" + customUrl.value.trim());
+  $("s-custom-save").addEventListener("click", applyCustom);
+  for (const box of [customName, customUrl]) {
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        applyCustom();
+      }
+    });
+  }
+  customRemove.addEventListener("click", () => {
+    // The button goes away with the engine: focus must not go with it.
+    customName.focus();
+    send("st-customremove");
+  });
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));

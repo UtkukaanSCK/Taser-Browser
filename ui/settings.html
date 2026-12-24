@@ -77,8 +77,29 @@
               <label class="set-row"><input type="radio" name="s-engine" value="duckduckgo" class="radio">DuckDuckGo</label>
               <label class="set-row"><input type="radio" name="s-engine" value="google" class="radio">Google</label>
               <label class="set-row"><input type="radio" name="s-engine" value="bing" class="radio">Bing</label>
+              <label id="s-engine-custom-row" class="set-row" hidden><input type="radio" name="s-engine" value="custom" class="radio"><span id="s-engine-custom-name" class="break-all"></span></label>
             </div>
+            <p class="set-hint px-1 pt-2">{{settings.engine.keywords}}</p>
           </fieldset>
+          <div data-setting>
+            <h3 id="s-custom-title" class="set-title">{{settings.custom.title}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <label for="s-custom-name" class="w-20 shrink-0">{{settings.custom.name}}</label>
+                <input id="s-custom-name" type="text" maxlength="32" spellcheck="false" autocomplete="off" class="field flex-1">
+              </div>
+              <div class="set-row">
+                <label for="s-custom-url" class="w-20 shrink-0">{{settings.custom.url}}</label>
+                <input id="s-custom-url" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="{{settings.custom.placeholder}}"
+                  aria-describedby="s-custom-hint" class="field flex-1">
+              </div>
+              <div class="set-row justify-end gap-2">
+                <button id="s-custom-remove" type="button" aria-labelledby="s-custom-remove s-custom-title" class="btn btn-secondary" hidden>{{common.delete}}</button>
+                <button id="s-custom-save" type="button" aria-labelledby="s-custom-save s-custom-title" class="btn btn-secondary">{{common.apply}}</button>
+              </div>
+            </div>
+            <p id="s-custom-hint" class="set-hint px-1 pt-2">{{settings.custom.hint}}</p>
+          </div>
         </section>
 
         <section data-section="startup" aria-labelledby="sec-startup" class="flex flex-col gap-5" hidden>

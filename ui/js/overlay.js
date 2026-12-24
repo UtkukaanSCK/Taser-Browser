@@ -119,6 +119,8 @@
     duckduckgo: (text) => xbT("suggest.search-duckduckgo", { text }),
     google: (text) => xbT("suggest.search-google", { text }),
     bing: (text) => xbT("suggest.search-bing", { text }),
+    // The name is what the user typed in the settings: text only, like the rest.
+    custom: (text, name) => xbT("suggest.search-custom", { text, name }),
   };
 
   function suggestRow(gen, i) {
@@ -159,7 +161,7 @@
       const row = suggestRow(gen, items.length);
       row.setAttribute("data-search", "");
       const text = str(search.t);
-      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text) : xbT("suggest.search-status", { text });
+      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text, str(search.n)) : xbT("suggest.search-status", { text });
       row.append(searchGlyph(), el("span", "min-w-0 flex-1 truncate", label));
       rows.push(row);
     }

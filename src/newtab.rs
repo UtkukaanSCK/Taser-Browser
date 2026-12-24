@@ -156,8 +156,9 @@ fn push_tiles(out: &mut String, tiles: &[Tile]) {
 
 /// The script that writes the page into a blank tab, or brings its lists
 /// up to date when it is there already. `search` is the search engine's
-/// address that the typed text is appended to. Run in any other document
-/// it does nothing and returns `"skip"` (`"shown"` when it filled it).
+/// address that the typed text is appended to, or put in place of its `%s`.
+/// Run in any other document it does nothing and returns `"skip"` (`"shown"`
+/// when it filled it).
 ///
 /// What the box sends: an `http(s)://` address as it is; a word with a dot
 /// and no spaces ("example.com/x") as an `https://` address; anything else
@@ -197,7 +198,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
            form.addEventListener('submit', (e) => {{ e.preventDefault(); const t = input.value.trim(); if (!t) return; \
              location.href = /^https?:\\/\\/\\S+$/i.test(t) ? t \
                : /^[^\\s\\/?#@]+\\.[a-z][a-z0-9-]*(:\\d+)?([\\/?#]\\S*)?$/i.test(t) ? 'https://' + t \
-               : form.dataset.search + encodeURIComponent(t); }}); \
+               : ((s, q) => s.includes('%s') ? s.replace('%s', () => q) : s + q)(form.dataset.search, encodeURIComponent(t)); }}); \
            main.append(make('h1', {{ textContent: {product} }}), form, make('section', {{ id: 'xb-note' }}), \
              make('section', {{ id: 'xb-sites' }}), make('section', {{ id: 'xb-marks' }})); \
            if (!d.body) d.documentElement.append(d.createElement('body')); \
@@ -253,7 +254,7 @@ fn app_script(app: &App, private: bool) -> String {
         app.history.top_sites(TILES).iter().filter_map(|s| tile(&s.u, &s.t)).collect()
     };
     let marks: Vec<Tile> = app.bookmarks.items().iter().filter_map(|b| tile(&b.url, &b.title)).take(TILES).collect();
-    script(crate::settings::engine().search_url(), &sites, &marks, private)
+    script(crate::search::current().box_address(), &sites, &marks, private)
 }
 
 fn is_blank(app: &App, id: TabId) -> bool {
