@@ -92,6 +92,7 @@
 
     const folderSet = $("bm-folders");
     const folderRows = $("bm-folder-rows");
+    const editError = $("bm-edit-error");
     const ask = $("bm-ask");
     const askText = $("bm-ask-text");
     const askName = $("bm-folder-name");
@@ -138,6 +139,7 @@
       p.textContent = url;
       p.title = url;
       title.value = str(data && data.title);
+      say(editError, "");
       const folders = arr(data && data.folders);
       const serial = num(data && data.serial);
       const picked = num(data && data.picked);
@@ -291,11 +293,14 @@
       asking = a ? str(a.kind) : "";
       if (!a) return;
       const del = asking === "delete";
-      const name = folderName(a.name);
+      // Isolated: a right-to-left name keeps to itself in the sentence.
+      const name = `\u2068${folderName(a.name)}\u2069`;
       say(
         askText,
         del
-          ? xbT("bookmarks.folder.delete-ask", { name, count: marks(num(a.n)) })
+          ? num(a.n) === 0
+            ? xbT("bookmarks.folder.delete-empty-ask", { name })
+            : xbT("bookmarks.folder.delete-ask", { name, count: marks(num(a.n)) })
           : asking === "rename"
             ? xbT("bookmarks.folder.rename-name", { name })
             : a.top === true
@@ -316,7 +321,7 @@
           askName.focus();
           askName.select();
         }
-      } else if (error) {
+      } else if (a.refused === true) {
         askName.focus();
       }
     }
@@ -347,7 +352,8 @@
       if (data && data.ask && data.ask.fresh === true) return;
       const at = data && Number.isSafeInteger(data.focus) ? openers()[data.focus] : null;
       const a = document.activeElement;
-      if (at) at.focus();
+      if (data && data.new === true) $("bm-folder-new").focus();
+      else if (at) at.focus();
       else if (!keep || closed || !a || a === document.body) search.focus();
     }
 
@@ -412,8 +418,11 @@
       if (active !== "none") send("ov-close");
     });
 
-    window.xbBm = Object.freeze({ star, editor, list, hide, mark });
+    /** The chosen folder did not take the bookmark: the file is full. */
+    const full = () => say(editError, ERRORS.full());
+
+    window.xbBm = Object.freeze({ star, editor, full, list, hide, mark });
   } else {
-    window.xbBm = Object.freeze({ star, editor() {}, list() {}, hide, mark });
+    window.xbBm = Object.freeze({ star, editor() {}, full() {}, list() {}, hide, mark });
   }
 })();

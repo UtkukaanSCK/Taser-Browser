@@ -9,11 +9,15 @@
 //! A folder is its path: two in one place cannot share a name. The overlay
 //! never sends a path, only the number of a row or choice it was shown.
 
-use super::{BUDGET, Bookmark, Bookmarks, Folder, View, clean_folder, encoded_len, folder_name, subfolder};
+use super::{
+    BUDGET, Bookmark, Bookmarks, Folder, LIST_MAX, View, clean_folder, encoded_len, folder_name, shown_name, subfolder,
+};
 use crate::app::App;
 use crate::history;
 use crate::store::{Store, Stored};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -25,6 +29,10 @@ pub const MAX_FOLDERS: usize = 1000;
 const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// Most folders the editor offers.
 const MAX_CHOICES: usize = 200;
+/// Most folder rows in the list, and most bookmark rows with them (one folder,
+/// or the top level, has at most `LIST_MAX` of those).
+const MAX_FOLDER_ROWS: usize = 400;
+const MAX_LINK_ROWS: usize = 600;
 /// Longest folder name accepted over IPC (bytes): `MAX_FOLDER_NAME`
 /// characters.
 const MAX_NAME_ARG: usize = super::MAX_FOLDER_NAME * 4;
@@ -92,22 +100,32 @@ impl Listed {
 
 // ------------------------------------------------------------------ tree
 
-/// The folders there are: every listed path, every bookmark's and those that
-/// lead to them, each once, a folder right before its subfolders and siblings
-/// by name.
-fn all<'a>(listed: &'a [Folder], items: &'a [Bookmark]) -> Vec<&'a [String]> {
-    let mut set: HashSet<&[String]> = HashSet::new();
-    for path in listed.iter().chain(items.iter().map(|b| &b.folder)) {
-        for len in (1..=path.len()).rev() {
-            // One already there brought the folders above it.
-            if !set.insert(&path[..len]) {
-                break;
-            }
+/// Sibling folders are in the order of this.
+fn by_name(name: &str) -> (String, &str) {
+    (history::search_fold(name), name)
+}
+
+/// Adds the folders that `paths` (all in one folder) have at `depth`, each
+/// followed by those in it, until `into` holds `max`. Only the names on the
+/// way there are sorted: an import's thousands of others cost one look each.
+fn tree_order<'a>(paths: Vec<&'a [String]>, depth: usize, max: usize, into: &mut Vec<&'a [String]>) {
+    let mut under: HashMap<&'a str, Vec<&'a [String]>> = HashMap::new();
+    for path in paths {
+        if let Some(name) = path.get(depth) {
+            under.entry(name).or_default().push(path);
         }
     }
-    let mut all: Vec<&[String]> = set.into_iter().collect();
-    all.sort_by_cached_key(|p| p.iter().map(|n| (history::search_fold(n), n.clone())).collect::<Vec<_>>());
-    all
+    let mut under: Vec<_> = under.into_iter().collect();
+    under.sort_by_cached_key(|(name, _)| by_name(name));
+    for (_, paths) in under {
+        if into.len() >= max {
+            return;
+        }
+        // Each has a name at `depth`.
+        let Some(&first) = paths.first() else { continue };
+        into.push(&first[..=depth]);
+        tree_order(paths, depth + 1, max, into);
+    }
 }
 
 /// A row of the list as a tree.
@@ -124,74 +142,114 @@ pub enum Line<'a> {
     Link(&'a Bookmark),
 }
 
+/// What is directly in the top level or in an open folder that has a row.
+#[derive(Default)]
+struct Level<'a> {
+    folders: Vec<&'a [String]>,
+    links: Vec<&'a Bookmark>,
+}
+
+/// A folder that has a row, or would have one if all fit.
+#[derive(Default)]
+struct Held {
+    count: usize,
+    /// There is a folder in it.
+    subfolders: bool,
+}
+
+/// The most rows each group of `sizes` may show so that together they show at
+/// most `budget`: the small ones whole, the others an equal part.
+fn share(mut sizes: Vec<usize>, budget: usize) -> usize {
+    sizes.sort_unstable();
+    let mut left = budget;
+    let mut groups = sizes.len();
+    for size in sizes {
+        if size > left / groups {
+            return left / groups;
+        }
+        left -= size;
+        groups -= 1;
+    }
+    budget
+}
+
 struct Tree<'a, 'o> {
-    folders: HashMap<&'a [String], Vec<&'a [String]>>,
-    links: HashMap<&'a [String], Vec<&'a Bookmark>>,
-    counts: HashMap<&'a [String], usize>,
+    levels: HashMap<&'a [String], Level<'a>>,
+    held: HashMap<&'a [String], Held>,
     open: &'o HashSet<Folder>,
-    max: usize,
+    /// Most folders, and most bookmarks, shown directly in one place.
+    folder_share: usize,
+    link_share: usize,
     rows: Vec<Line<'a>>,
-    total: usize,
 }
 
 impl<'a> Tree<'a, '_> {
-    fn push(&mut self, line: Line<'a>) {
-        self.total += 1;
-        if self.rows.len() < self.max {
-            self.rows.push(line);
-        }
-    }
-
     /// The folders of `parent` (an open one followed by what is in it), then
     /// its bookmarks. At most `MAX_FOLDER_DEPTH` deep.
     fn walk(&mut self, parent: &'a [String]) {
-        for path in self.folders.remove(parent).unwrap_or_default() {
+        let Some(level) = self.levels.remove(parent) else { return };
+        // When not all fit, the open ones keep their rows.
+        let opened = level.folders.iter().filter(|p| self.open.contains(**p)).count();
+        let mut open_left = opened.min(self.folder_share);
+        let mut closed_left = self.folder_share - open_left;
+        for path in level.folders {
             let open = self.open.contains(path);
-            let count = self.counts.get(path).copied().unwrap_or(0);
-            let empty = count == 0 && !self.folders.contains_key(path);
-            self.push(Line::Folder { path, open, count, empty });
+            let left = if open { &mut open_left } else { &mut closed_left };
+            if *left == 0 {
+                continue;
+            }
+            *left -= 1;
+            let held = self.held.get(path);
+            let count = held.map_or(0, |h| h.count);
+            let empty = count == 0 && !held.is_some_and(|h| h.subfolders);
+            self.rows.push(Line::Folder { path, open, count, empty });
             if open {
                 self.walk(path);
             }
         }
-        for b in self.links.remove(parent).unwrap_or_default() {
-            self.push(Line::Link(b));
-        }
+        self.rows.extend(level.links.into_iter().take(self.link_share).map(Line::Link));
     }
 }
 
 /// The list as a tree: the top level and what is in the `open` folders,
-/// bookmarks newest first. At most `max` rows, and how many there are.
-pub fn lines<'a>(
-    listed: &'a [Folder],
-    items: &'a [Bookmark],
-    open: &HashSet<Folder>,
-    max: usize,
-) -> (Vec<Line<'a>>, usize) {
-    let mut tree = Tree {
-        folders: HashMap::new(),
-        links: HashMap::new(),
-        counts: HashMap::new(),
-        open,
-        max,
-        rows: Vec::new(),
-        total: 0,
-    };
-    for path in all(listed, items) {
-        tree.folders.entry(&path[..path.len() - 1]).or_default().push(path);
-    }
-    for b in items.iter().rev() {
-        tree.links.entry(&b.folder).or_default().push(b);
-        for len in 1..=b.folder.len() {
-            *tree.counts.entry(&b.folder[..len]).or_default() += 1;
+/// folders by name, bookmarks newest first. Also how many rows there are: of
+/// more than fit, each open folder shows its part.
+pub fn lines<'a>(listed: &'a [Folder], items: &'a [Bookmark], open: &HashSet<Folder>) -> (Vec<Line<'a>>, usize) {
+    let mut levels: HashMap<&[String], Level> = HashMap::new();
+    let mut held: HashMap<&[String], Held> = HashMap::new();
+    let listed = listed.iter().map(|path| (path, None));
+    // Newest added first, for the sort below.
+    let items = items.iter().rev().map(|b| (&b.folder, Some(b)));
+    for (path, link) in listed.chain(items) {
+        let open_to = (1..=path.len()).take_while(|&n| open.contains(&path[..n])).count();
+        // The folders on the way that have a row: the open ones and the next.
+        for n in 1..=path.len().min(open_to + 1) {
+            let folder = match held.entry(&path[..n]) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => {
+                    levels.entry(&path[..n - 1]).or_default().folders.push(&path[..n]);
+                    e.insert(Held::default())
+                }
+            };
+            folder.count += usize::from(link.is_some());
+            folder.subfolders |= n < path.len();
+        }
+        if let Some(b) = link.filter(|_| open_to == path.len()) {
+            levels.entry(path).or_default().links.push(b);
         }
     }
-    // Stable, as `Bookmarks::list`: the later of one second comes first.
-    for links in tree.links.values_mut() {
-        links.sort_by_key(|b| std::cmp::Reverse(b.added));
+    for level in levels.values_mut() {
+        level.folders.sort_by_cached_key(|path| path.last().map(|name| by_name(name)));
+        // Stable, as `Bookmarks::list`: the later of one second comes first.
+        level.links.sort_by_key(|b| Reverse(b.added));
     }
+    let total = levels.values().map(|l| l.folders.len() + l.links.len()).sum();
+    let folder_share = share(levels.values().map(|l| l.folders.len()).collect(), MAX_FOLDER_ROWS);
+    let link_sizes = levels.values().map(|l| l.links.len().min(LIST_MAX)).collect();
+    let link_share = share(link_sizes, MAX_LINK_ROWS).min(LIST_MAX);
+    let mut tree = Tree { levels, held, open, folder_share, link_share, rows: Vec::new() };
     tree.walk(&[]);
-    (tree.rows, tree.total)
+    (tree.rows, total)
 }
 
 // ------------------------------------------------------------ operations
@@ -225,7 +283,9 @@ impl Bookmarks {
     }
 
     /// Lists `path` so it stays a folder without the bookmark or folder that
-    /// is leaving it. (Past `MAX_FOLDERS` it goes with its last one.)
+    /// is leaving it, unless it or a folder in it is listed. It may hold
+    /// others: it is listed all the same. (Past `MAX_FOLDERS` it goes with
+    /// its last one.)
     pub(super) fn keep_folder(&mut self, path: &[String]) {
         let listed = &mut self.folders;
         if path.is_empty() || listed.paths.len() >= MAX_FOLDERS || listed.paths.iter().any(|f| f.starts_with(path)) {
@@ -319,7 +379,6 @@ impl Bookmarks {
         self.ensure_loaded();
         // The empty path would be everything.
         let Some((_, parent)) = path.split_last() else { return };
-        self.keep_folder(parent);
         let before = self.file.items.len();
         let (urls, bytes) = (&mut self.urls, &mut self.bytes);
         self.file.items.retain(|b| {
@@ -334,29 +393,32 @@ impl Bookmarks {
             self.save();
         }
         self.folders.paths.retain(|f| !f.starts_with(path));
+        // Only now: a listed folder in `path` stood for the parent until here.
+        self.keep_folder(parent);
         self.folders.save();
         self.open.retain(|f| !f.starts_with(path));
     }
 
-    /// Puts `url`'s bookmark into `folder`; whether that changed anything.
-    pub fn move_to(&mut self, url: &str, folder: &Folder) -> bool {
+    /// Puts `url`'s bookmark into `folder`. `Full`: the file cannot take the
+    /// longer path, and it stays where it was.
+    pub fn move_to(&mut self, url: &str, folder: &Folder) -> Result<(), FolderError> {
         self.ensure_loaded();
-        let Some(i) = self.position(url) else { return false };
+        let Some(i) = self.position(url) else { return Ok(()) };
         let old = &self.file.items[i];
         if old.folder == *folder {
-            return false;
+            return Ok(());
         }
         let next = Bookmark { folder: folder.clone(), ..old.clone() };
         let bytes = self.bytes.saturating_sub(encoded_len(old)).saturating_add(encoded_len(&next));
         if bytes > BUDGET {
-            return false;
+            return Err(FolderError::Full);
         }
         let from = old.folder.clone();
         self.keep_folder(&from);
         self.bytes = bytes;
         self.file.items[i] = next;
         self.save();
-        true
+        Ok(())
     }
 }
 
@@ -379,9 +441,11 @@ impl Bookmarks {
     /// when there is no folder to choose.
     pub(super) fn offer(&mut self, url: &str) -> (Vec<Choice>, usize) {
         let own = self.position(url).map(|i| self.file.items[i].folder.clone()).unwrap_or_default();
-        let folders = all(&self.folders.paths, &self.file.items);
+        let paths = self.folders.paths.iter().chain(self.file.items.iter().map(|b| &b.folder)).map(|f| &f[..]);
+        let mut folders = Vec::new();
+        tree_order(paths.collect(), 0, MAX_CHOICES, &mut folders);
         let mut choices = vec![Folder::default()];
-        choices.extend(folders.iter().take(MAX_CHOICES).map(|p| Folder::from(*p)));
+        choices.extend(folders.into_iter().map(Folder::from));
         let mut pick = choices.iter().position(|c| *c == own);
         if pick.is_none() {
             choices.push(own);
@@ -420,14 +484,15 @@ pub enum Form {
     New(Folder),
     /// The new name of this folder.
     Rename(Folder),
-    /// Whether to delete this folder and what is in it.
-    Delete(Folder),
+    /// Whether to delete this folder and what is in it: the bookmarks the
+    /// question said go with it.
+    Delete(Folder, usize),
 }
 
 impl Form {
     fn folder(&self) -> &Folder {
         match self {
-            Self::New(f) | Self::Rename(f) | Self::Delete(f) => f,
+            Self::New(f) | Self::Rename(f) | Self::Delete(f, _) => f,
         }
     }
 }
@@ -438,13 +503,38 @@ pub struct Question {
     error: Option<FolderError>,
     /// Not drawn yet: the page fills the field and takes the focus.
     fresh: bool,
+    /// The error is not drawn yet: the field takes the focus once.
+    refused: bool,
+}
+
+/// Where the next drawing of the list puts the focus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Focus {
+    /// This folder's row.
+    Folder(Folder),
+    /// The row at this place, or the last one.
+    Row(usize),
+    /// The "New folder" button under the list.
+    NewButton,
+}
+
+impl Focus {
+    /// The row of `lines` it names, if any.
+    pub fn row(&self, lines: &[Line]) -> Option<usize> {
+        match self {
+            Self::Folder(f) => lines.iter().position(|l| matches!(*l, Line::Folder { path, .. } if *path == **f)),
+            Self::Row(i) => lines.len().checked_sub(1).map(|last| last.min(*i)),
+            Self::NewButton => None,
+        }
+    }
 }
 
 /// The question as the page gets it.
 #[derive(Serialize, Debug)]
 pub struct AskView {
     kind: &'static str,
-    /// The folder's name (`new`: of the folder it goes in).
+    /// The folder's name (`new`: of the folder it goes in), as `shown_name`
+    /// leaves it: it is part of a sentence.
     name: String,
     /// `new`: at the top level, in no folder.
     top: bool,
@@ -452,6 +542,7 @@ pub struct AskView {
     n: usize,
     error: Option<FolderError>,
     fresh: bool,
+    refused: bool,
 }
 
 impl Bookmarks {
@@ -464,18 +555,24 @@ impl Bookmarks {
         }
         let q = self.question.as_mut()?;
         let fresh = std::mem::take(&mut q.fresh);
+        let refused = std::mem::take(&mut q.refused);
         let path = q.form.folder();
         let (kind, n) = match q.form {
             Form::New(_) => ("new", 0),
             Form::Rename(_) => ("rename", 0),
-            Form::Delete(_) => ("delete", self.file.items.iter().filter(|b| b.folder.starts_with(path)).count()),
+            Form::Delete(_, n) => ("delete", n),
         };
-        let name = path.last().cloned().unwrap_or_default();
-        Some(AskView { kind, name, top: path.is_empty(), n, error: q.error, fresh })
+        let name = path.last().map(|n| shown_name(n)).unwrap_or_default();
+        Some(AskView { kind, name, top: path.is_empty(), n, error: q.error, fresh, refused })
     }
 
     fn ask(&mut self, form: Form) {
-        self.question = Some(Question { form, error: None, fresh: true });
+        self.question = Some(Question { form, error: None, fresh: true, refused: false });
+    }
+
+    /// The bookmarks in the folder at `path` and below.
+    fn held_in(&self, path: &[String]) -> usize {
+        self.file.items.iter().filter(|b| b.folder.starts_with(path)).count()
     }
 
     /// The folder of row `i` of the list drawn as `serial`.
@@ -491,17 +588,29 @@ impl Bookmarks {
         if !self.open.remove(&path) {
             self.open.insert(path.clone());
         }
-        self.focus = Some(path);
+        self.focus = Some(Focus::Folder(path));
     }
 
     /// The delete button of a folder's row: an empty one goes at once (the
     /// button asked for a second press), any other is asked about.
     pub(super) fn delete_row(&mut self, path: Folder) {
         if self.is_empty_folder(&path) {
-            self.delete_folder(&path);
+            self.delete_shown(&path);
         } else {
-            self.ask(Form::Delete(path));
+            let n = self.held_in(&path);
+            self.ask(Form::Delete(path, n));
         }
+    }
+
+    /// Deletes a folder of the list; the focus goes to the row of the folder
+    /// it was in, or at the top to the row that takes its place.
+    fn delete_shown(&mut self, path: &[String]) {
+        let at = self.shown.iter().position(|p| matches!(p, Pick::Folder(f) if **f == *path));
+        self.delete_folder(path);
+        self.focus = match path.split_last() {
+            Some((_, parent)) if !parent.is_empty() => Some(Focus::Folder(parent.into())),
+            _ => at.map(Focus::Row),
+        };
     }
 
     /// The name typed into the open question.
@@ -510,20 +619,23 @@ impl Bookmarks {
         let done = match form {
             Form::New(parent) => self.create_folder(&parent, name),
             Form::Rename(path) => self.rename_folder(&path, name),
-            Form::Delete(_) => return,
+            Form::Delete(..) => return,
         };
         match done {
             Ok(path) => {
                 self.question = None;
-                // Where it now is has to be open for it to show.
+                // Where it now is has to be open, and not searched, for it to
+                // show.
+                self.filter.clear();
                 for len in 1..path.len() {
                     self.open.insert(path[..len].into());
                 }
-                self.focus = Some(path);
+                self.focus = Some(Focus::Folder(path));
             }
             Err(e) => {
                 if let Some(q) = &mut self.question {
                     q.error = Some(e);
+                    q.refused = true;
                 }
             }
         }
@@ -552,14 +664,23 @@ impl Bookmarks {
                 if serial != self.serial {
                     return false;
                 }
-                let Some(Question { form: Form::Delete(path), .. }) = &self.question else { return false };
-                let path = path.clone();
-                self.question = None;
-                self.delete_folder(&path);
+                let Some(Question { form: Form::Delete(path, said), .. }) = &self.question else { return false };
+                let (path, said) = (path.clone(), *said);
+                let n = self.held_in(&path);
+                // An import in another window since: ask again, never delete
+                // other than what the question said.
+                if n == said {
+                    self.question = None;
+                    self.delete_shown(&path);
+                } else {
+                    self.ask(Form::Delete(path, n));
+                }
             }
             FolderCmd::Cancel => {
                 let Some(q) = self.question.take() else { return false };
-                self.focus = Some(q.form.folder().clone()).filter(|f| !f.is_empty());
+                let folder = q.form.folder();
+                // Only the button under the list asks for one at the top.
+                self.focus = Some(if folder.is_empty() { Focus::NewButton } else { Focus::Folder(folder.clone()) });
             }
             // The editor's, not the list's (`on_command`).
             FolderCmd::Pick { .. } => return false,
@@ -630,8 +751,13 @@ pub fn on_command(app: &mut App, cmd: FolderCmd) {
         if open && serial == b.serial && i < b.choices.len() {
             b.pick = i;
         }
-    } else if super::showing(app, View::List) && app.bookmarks.apply(cmd) {
-        super::render_list(app, true);
+    } else if super::showing(app, View::List) {
+        let searching = !app.bookmarks.filter.is_empty();
+        if app.bookmarks.apply(cmd) {
+            // A search that was just cleared is cleared in its field too.
+            let keep = !searching || !app.bookmarks.filter.is_empty();
+            super::render_list(app, keep);
+        }
     }
 }
 
@@ -666,7 +792,7 @@ mod tests {
     /// The tree as text: `+name(count)` closed, `-name(count)` open folders,
     /// bookmarks by title, two spaces a level.
     fn drawn(b: &Bookmarks) -> Vec<String> {
-        lines(b.folders.paths(), b.items(), &b.open, 100)
+        lines(b.folders.paths(), b.items(), &b.open)
             .0
             .iter()
             .map(|line| match line {
@@ -687,8 +813,54 @@ mod tests {
         assert_eq!(drawn(&b), ["-Art(2)", "  +old(1)", "  e", "+zoo(1)", "d", "a"]);
         b.toggle(path(&["Art", "old"]));
         assert_eq!(drawn(&b)[1..3], ["  -old(1)", "    c"]);
-        let (rows, total) = lines(b.folders.paths(), b.items(), &b.open, 2);
-        assert_eq!((rows.len(), total), (2, 7), "capped, but all counted");
+        assert_eq!(lines(b.folders.paths(), b.items(), &b.open).1, 7);
+    }
+
+    #[test]
+    fn a_full_folder_hides_neither_folders_nor_the_top_bookmarks() {
+        let row = |i: usize, folder: &[&str]| Bookmark {
+            url: format!("https://{i}.example/"),
+            title: String::new(),
+            added: 1,
+            folder: path(folder),
+        };
+        // Three folders of 300, and 300 at the top.
+        let folders: [&[&str]; 4] = [&["a"], &["b"], &["c"], &[]];
+        let items: Vec<Bookmark> = (0..1200).map(|i| row(i, folders[i % 4])).collect();
+        let shown = |listed: &[Folder], open: &HashSet<Folder>| {
+            let (rows, total) = lines(listed, &items, open);
+            let mut links: HashMap<String, usize> = HashMap::new();
+            let mut names = Vec::new();
+            for line in &rows {
+                match line {
+                    Line::Folder { path, .. } => names.push(path.join("/")),
+                    Line::Link(b) => *links.entry(b.folder.join("/")).or_default() += 1,
+                }
+            }
+            (names, links, total)
+        };
+        let (_, links, total) = shown(&[], &HashSet::new());
+        assert_eq!((links[""], total), (LIST_MAX, 303), "as many as without folders");
+        let open: HashSet<Folder> = [path(&["a"]), path(&["b"]), path(&["c"])].into();
+        let (names, links, total) = shown(&[], &open);
+        assert_eq!((names, total), (vec!["a".to_string(), "b".into(), "c".into()], 1203));
+        for folder in ["a", "b", "c", ""] {
+            assert_eq!(links[folder], MAX_LINK_ROWS / 4, "{folder:?} has an equal part");
+        }
+
+        // More folders than fit: the small group is whole, an open folder
+        // keeps its row wherever it sorts.
+        let mut listed: Vec<Folder> = (0..500).map(|i| path(&["a", &format!("{i:03}")])).collect();
+        listed.extend((0..500).map(|i| path(&[&format!("z{i:03}")])));
+        let open: HashSet<Folder> = [path(&["a"]), path(&["z499"])].into();
+        let (names, _, _) = shown(&listed, &open);
+        assert_eq!(names.len(), MAX_FOLDER_ROWS);
+        for kept in ["a", "b", "c", "z499", "a/000"] {
+            assert!(names.iter().any(|n| n == kept), "{kept}");
+        }
+        assert_eq!(share(vec![3, 3, 3], 100), 100, "all fit");
+        assert_eq!(share(vec![500, 2], 100), 98, "the small one whole");
+        assert_eq!(share(Vec::new(), 100), 100);
     }
 
     #[test]
@@ -714,9 +886,22 @@ mod tests {
         assert!(b.remove("https://a.example/"));
         assert!(b.has_folder(&path(&["Job", "Docs"])), "still there, empty");
         let mut b = with(&[("a", &["x"])]);
-        assert!(b.move_to("https://a.example/", &Folder::default()));
-        assert!(!b.move_to("https://a.example/", &Folder::default()), "already there");
+        assert_eq!(b.move_to("https://a.example/", &Folder::default()), Ok(()));
         assert_eq!(drawn(&b), ["+x(0)", "a"]);
+        // No room for the longer path: it stays, and the caller hears of it.
+        b.bytes = BUDGET;
+        assert_eq!(b.move_to("https://a.example/", &path(&["x"])), Err(FolderError::Full));
+        assert_eq!(drawn(&b), ["+x(0)", "a"]);
+    }
+
+    #[test]
+    fn deleting_an_empty_subfolder_keeps_its_parent() {
+        // "A" holds nothing itself and is not listed: only "B" stands for it.
+        let mut b = with(&[("a", &["A", "B"])]);
+        assert!(b.remove("https://a.example/"));
+        b.delete_folder(&path(&["A", "B"]));
+        assert!(!b.has_folder(&path(&["A", "B"])));
+        assert_eq!(drawn(&b), ["+A(0)"]);
     }
 
     #[test]
@@ -777,18 +962,42 @@ mod tests {
         assert!(b.apply(FolderCmd::Name { serial: 7, name: " ".into() }));
         let ask = b.ask_view().expect("the question stays on a bad name");
         assert_eq!((ask.kind, ask.name.as_str(), ask.error), ("rename", "x", Some(FolderError::Empty)));
+        assert!(ask.refused);
+        let ask = b.ask_view().expect("still there");
+        assert!(!ask.refused && ask.error.is_some(), "the field takes the focus once");
+        b.filter = "a".into();
         assert!(b.apply(FolderCmd::Name { serial: 7, name: "z".into() }));
         assert!(b.ask_view().is_none());
-        assert_eq!(b.focus, Some(path(&["z"])));
+        assert_eq!((b.focus.take(), b.filter.as_str()), (Some(Focus::Folder(path(&["z"]))), ""));
 
         b.delete_row(path(&["z"]));
         let ask = b.ask_view().expect("not empty: asked first");
         assert_eq!((ask.kind, ask.n, b.items().len()), ("delete", 1, 1));
         assert!(b.apply(FolderCmd::Cancel));
-        assert_eq!((b.items().len(), b.focus.take()), (1, Some(path(&["z"]))));
+        assert_eq!((b.items().len(), b.focus.take()), (1, Some(Focus::Folder(path(&["z"])))));
         b.delete_row(path(&["z"]));
+        // Another window imported into it since the question.
+        b.import(vec![Bookmark {
+            url: "https://late.example/".into(),
+            title: String::new(),
+            added: 1,
+            folder: path(&["z"]),
+        }]);
+        assert!(b.apply(FolderCmd::Delete { serial: 7 }));
+        let ask = b.ask_view().expect("asked again");
+        assert_eq!((ask.kind, ask.n, ask.fresh, b.items().len()), ("delete", 2, true, 2));
+        b.shown = vec![Pick::Folder(path(&["z"]))];
         assert!(b.apply(FolderCmd::Delete { serial: 7 }));
         assert!(b.items().is_empty() && !b.has_folder(&path(&["z"])));
+        assert_eq!(b.focus.take(), Some(Focus::Row(0)), "at the top: its place");
+
+        b.ask(Form::New(Folder::default()));
+        assert!(b.apply(FolderCmd::Cancel));
+        assert_eq!(b.focus.take(), Some(Focus::NewButton));
+        let made = b.create_folder(&Folder::default(), "up").expect("a fine name");
+        let inner = b.create_folder(&made, "down").expect("a fine name");
+        b.delete_row(inner);
+        assert_eq!(b.focus.take(), Some(Focus::Folder(made)), "the folder it was in");
 
         // A question about a folder that is gone is dropped.
         b.ask(Form::Rename(path(&["z"])));
@@ -853,12 +1062,30 @@ mod tests {
     }
 
     #[test]
+    fn unseen_characters_are_not_put_into_names_and_old_ones_stay_apart() {
+        // A name from before they were taken out, beside its plain twin.
+        let odd = "A\u{200B}\u{202E}";
+        let mut b = with(&[("a", &[odd]), ("b", &["A"])]);
+        assert_eq!(b.items()[0].folder, path(&[odd]), "read as it is");
+        assert_eq!(drawn(&b), ["+A(1)", "+A\u{200B}\u{202E}(1)"]);
+        assert_eq!(b.create_folder(&Folder::default(), "A\u{2066}"), Err(FolderError::Taken));
+        assert_eq!(b.create_folder(&Folder::default(), "\u{200B}\u{FEFF}"), Err(FolderError::Empty));
+        assert_eq!(b.rename_folder(&path(&[odd]), "A"), Err(FolderError::Taken), "not merged");
+        b.ask(Form::Delete(path(&[odd]), 1));
+        assert_eq!(b.ask_view().expect("there").name, "A");
+        assert_eq!(b.rename_folder(&path(&[odd]), "B\u{200F}"), Ok(path(&["B"])));
+        assert_eq!(b.items()[0].folder, path(&["B"]));
+        b.delete_folder(&path(&["B"]));
+        assert_eq!(drawn(&b), ["+A(1)"]);
+    }
+
+    #[test]
     fn folders_are_still_there_on_the_next_start() {
         let dir = temp_dir("bm-folder-kept");
         let mut b = Bookmarks::new(Some(&dir));
         let made = b.create_folder(&Folder::default(), "Read later").expect("a fine name");
         assert!(b.add("https://a.example/", "a"));
-        assert!(b.move_to("https://a.example/", &made));
+        assert_eq!(b.move_to("https://a.example/", &made), Ok(()));
         assert!(b.create_folder(&made, "empty").is_ok());
         assert!(crate::store::flush(std::time::Duration::from_secs(5)));
         let mut again = Bookmarks::new(Some(&dir));

@@ -23,13 +23,14 @@ pub use folders::FolderCmd;
 use crate::app::{App, UI_HEIGHT, UserEvent};
 use crate::bookmarks_html::{self, Transfer};
 use crate::commands::{Mods, UiCommand};
+use crate::downloads;
 use crate::history::{self, Candidate, SuggestSource};
 use crate::native::{self, FileDialog};
 use crate::overlay::{self, Mode, win_size};
 use crate::page_tools;
 use crate::store::{Store, Stored};
 use crate::tabs::Placement;
-use folders::{Line, Listed, Pick, Question};
+use folders::{Focus, Line, Listed, Pick, Question};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -66,6 +67,8 @@ const EDITOR_W: f64 = 320.0;
 const EDITOR_H: f64 = 156.0;
 /// With the folder choice.
 const EDITOR_FOLDERS_H: f64 = 272.0;
+/// The line under them when the folder did not take the bookmark.
+const EDITOR_ERROR_H: f64 = 40.0;
 /// The editor closing on blur and the star's press that caused it come
 /// within this of each other, whichever is first.
 const PRESS_WINDOW: Duration = Duration::from_millis(500);
@@ -117,9 +120,21 @@ fn read_folder<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Folder, D::Erro
     Ok(names.map(Folder::from).unwrap_or_default())
 }
 
-/// A folder name as kept: no control characters, trimmed, at most
-/// `MAX_FOLDER_NAME` characters.
+/// `name` without what is not seen or reorders its neighbours (as in a
+/// download's file name).
+pub fn shown_name(name: &str) -> String {
+    name.chars().filter(|&c| !downloads::is_unseen(c)).collect()
+}
+
+/// A new folder name, typed or imported: as `kept_name`, of what shows.
 pub fn folder_name(name: &str) -> String {
+    kept_name(&shown_name(name))
+}
+
+/// A folder name as the file keeps it: no control characters, trimmed, at
+/// most `MAX_FOLDER_NAME` characters. A name already there may have what
+/// `folder_name` takes out; taking it out on reading could merge two folders.
+fn kept_name(name: &str) -> String {
     let name = history::clean_title(name);
     match name.char_indices().nth(MAX_FOLDER_NAME) {
         Some((cut, _)) => name[..cut].trim_end().to_string(),
@@ -127,13 +142,13 @@ pub fn folder_name(name: &str) -> String {
     }
 }
 
-/// Whether a folder named `name` (as `folder_name` keeps it) fits in a path
+/// Whether a folder named `name` (as `kept_name` leaves it) fits in a path
 /// of `depth` folders whose names take `chars` characters.
 fn fits(depth: usize, chars: usize, name: &str) -> bool {
     depth < MAX_FOLDER_DEPTH && chars + name.chars().count() <= MAX_FOLDER_CHARS
 }
 
-/// The path of folder `name` (as `folder_name` keeps it) in `parent`, a
+/// The path of folder `name` (as `folder_name` leaves it) in `parent`, a
 /// path within the limits; `parent` itself (shared) when it does not fit:
 /// that folder is left out of the path, so its own links go into the one
 /// above it (and a subfolder of it that does fit comes right after
@@ -146,7 +161,7 @@ pub fn subfolder(parent: &Folder, name: String) -> Folder {
     parent.iter().cloned().chain(std::iter::once(name)).collect()
 }
 
-/// `f` within the limits: names as `folder_name` keeps them, at most
+/// `f` within the limits: names as `kept_name` leaves them, at most
 /// `MAX_FOLDER_DEPTH` of them and `MAX_FOLDER_CHARS` characters in all (a
 /// name that does not fit is left out, as `subfolder` does). The same path
 /// (shared, not copied) when it already is.
@@ -155,7 +170,7 @@ pub fn clean_folder(f: &Folder) -> Folder {
     let clean = f.len() <= MAX_FOLDER_DEPTH
         && f.iter().all(|n| {
             chars += n.chars().count();
-            folder_name(n) == *n
+            kept_name(n) == *n
         })
         && chars <= MAX_FOLDER_CHARS;
     if clean {
@@ -164,7 +179,7 @@ pub fn clean_folder(f: &Folder) -> Folder {
     let mut kept: Vec<String> = Vec::new();
     let mut chars = 0;
     for n in f.iter() {
-        let n = folder_name(n);
+        let n = kept_name(n);
         if fits(kept.len(), chars, &n) {
             chars += n.chars().count();
             kept.push(n);
@@ -277,8 +292,8 @@ pub struct Bookmarks {
     open: HashSet<Folder>,
     /// The question above the list.
     question: Option<Question>,
-    /// The folder whose row the next drawing of the list focuses.
-    focus: Option<Folder>,
+    /// Where the next drawing of the list puts the focus.
+    focus: Option<Focus>,
     /// The folders the open editor offers, the top level first, and the one
     /// chosen.
     choices: Vec<Folder>,
@@ -740,8 +755,10 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
         BookmarkCmd::Save(title) => {
             if let Some(url) = editing(app) {
                 app.bookmarks.rename(&url, &title);
-                if let Some(folder) = app.bookmarks.picked() {
-                    app.bookmarks.move_to(&url, &folder);
+                if let Some(folder) = app.bookmarks.picked()
+                    && app.bookmarks.move_to(&url, &folder).is_err()
+                {
+                    return refuse_move(app);
                 }
                 finish(app);
             }
@@ -927,6 +944,13 @@ fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16), height: f64) -> Rect 
     overlay::rect(left, y, width, height.min((size.height - y - 8.0).max(1.0)))
 }
 
+/// The chosen folder did not take the bookmark, the file being full: the
+/// editor stays and says so, taller by the line.
+fn refuse_move(app: &mut App) {
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, EDITOR_FOLDERS_H + EDITOR_ERROR_H);
+    overlay::show(app, Mode::Bookmarks, "xbBm.full()".into(), bounds);
+}
+
 // ------------------------------------------------------------------ list
 
 /// A row as the page gets it. `p`: the folders above it, outermost first.
@@ -969,6 +993,8 @@ struct ListView<'a> {
     note: Option<&'a Note>,
     /// The row to focus.
     focus: Option<usize>,
+    /// Focus the "New folder" button instead.
+    new: bool,
     ask: Option<folders::AskView>,
     /// There are folder rows among them.
     tree: bool,
@@ -1009,7 +1035,7 @@ fn render_list(app: &mut App, keep: bool) {
     // The tree; a search is one flat list of what matches.
     let found;
     let (lines, total) = if b.filter.trim().is_empty() {
-        folders::lines(b.folders.paths(), &b.file.items, &b.open, LIST_MAX)
+        folders::lines(b.folders.paths(), &b.file.items, &b.open)
     } else {
         found = b.list(&b.filter);
         (found.0.iter().map(Line::Link).collect(), found.1)
@@ -1028,7 +1054,8 @@ fn render_list(app: &mut App, keep: bool) {
         total,
         filter: &b.filter,
         note: b.note.as_ref(),
-        focus: focus.and_then(|f| lines.iter().position(|l| matches!(*l, Line::Folder { path, .. } if *path == *f))),
+        focus: focus.as_ref().and_then(|f| f.row(&lines)),
+        new: focus == Some(Focus::NewButton),
         ask,
         tree: lines.iter().any(|l| matches!(l, Line::Folder { .. })),
     };

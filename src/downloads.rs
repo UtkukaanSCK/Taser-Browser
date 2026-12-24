@@ -30,6 +30,7 @@ use crate::native;
 use crate::overlay::Mode;
 use ask::Asks;
 pub use ask::{MAX_ASKED, Question, SaveEvent};
+pub(crate) use list::is_unseen;
 use list::name_from_path;
 pub use list::{Row, RowState, Why, holds_flyout};
 use std::path::PathBuf;
