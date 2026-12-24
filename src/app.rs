@@ -1316,10 +1316,14 @@ impl App {
         crate::ext_ui::sync_button(self);
     }
 
-    /// Hides views that were left visible behind the active one.
+    /// Hides views that were left visible behind the active one. One whose
+    /// full-page screenshot is being drawn waits: the engine draws no hidden
+    /// view.
     pub fn hide_stale(&mut self) {
         for id in std::mem::take(&mut self.win_mut().to_hide) {
-            if Some(id) != self.win().shown
+            if self.full_pages.is_drawing(id) {
+                self.win_mut().to_hide.push(id);
+            } else if Some(id) != self.win().shown
                 && let Some(v) = self.shown_view(id)
             {
                 let _ = v.set_visible(false);
@@ -1569,7 +1573,10 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
-                crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
+                // One that only hangs may still answer: that has a time limit.
+                if failure == Failure::RendererExited {
+                    crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
+                }
                 crate::policy::on_page_failed(self, id, failure);
             }
             // The page under the reader view is not what failed.

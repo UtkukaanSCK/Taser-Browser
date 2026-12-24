@@ -761,6 +761,8 @@ another tab is on top by the time it is drawn. Limits:
   page scrolled part way down, that is part way down the picture.
 - A page that scrolls inside a box of its own (many web apps) gives only what
   is on screen.
+- Opening the reader view hides the page: a picture of it that is still being
+  drawn is given up after 20 seconds, and the message says so.
 - The page can tell: it sees its window change size while it is drawn, and
   once more after, when it gets its scrollbar back.
 - If the tab goes to another document while it is drawn, nothing is saved and

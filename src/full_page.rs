@@ -7,7 +7,9 @@
 //! in the view, how large its content is, the picture, how large the content is
 //! now, which document is in the view now. If another one is there by then,
 //! nothing is saved. The calls go to one webview, so the picture is never
-//! another tab's, whichever tab is on top when it is ready.
+//! another tab's, whichever tab is on top when it is ready. The engine draws
+//! no hidden view, so a tab left meanwhile is hidden only once its picture is
+//! ready or given up (`App::hide_stale`).
 //!
 //! Drawing takes the scrollbar away, so a page whose height follows its width
 //! (an image as wide as the window) is another size than when it was measured.
@@ -127,6 +129,11 @@ impl<S> Default for Captures<S> {
 impl<S> Captures<S> {
     fn is_busy(&self, tab: TabId) -> bool {
         self.pending.iter().any(|p| p.asked.tab == tab)
+    }
+
+    /// Whether a picture of that tab is still waited for.
+    pub fn is_drawing(&self, tab: TabId) -> bool {
+        self.pending.iter().any(|p| p.asked.tab == tab && matches!(p.state, State::Running { .. }))
     }
 
     /// Notes a capture about to be made. The result has an owner for as long
@@ -328,7 +335,7 @@ fn write(app: &App, win: WinId, save: Save, shot: Shot) {
 }
 
 /// Tab `tab`'s view `target` (None: both) is going away, or its process has
-/// failed: a picture of it is not waited for any more. Called while the tab's
+/// exited: a picture of it is not waited for any more. Called while the tab's
 /// window is `win()`.
 pub fn forget_view(app: &mut App, tab: TabId, target: Option<Target>) {
     let Some(asked) = app.full_pages.forget(tab, target) else { return };
@@ -710,9 +717,11 @@ mod tests {
         let tab = TabIds::default().next();
         let mut captures = Captures::default();
         let wanted = captures.start(asked(tab), 1, ());
+        assert!(captures.is_drawing(tab));
         assert_eq!(captures.expire(1), Some(asked(tab)));
         // No further drawing, but no second capture over the first either.
         assert_eq!(wanted.strong_count(), 0);
+        assert!(!captures.is_drawing(tab));
         assert!(captures.is_busy(tab));
         assert_eq!(captures.expire(1), None);
         assert_eq!(captures.answered(1), None);
