@@ -5,9 +5,12 @@
 //!
 //! Each window has a `WinId` that Taser counts itself, and the window an
 //! event belongs to is chosen first (`select`, from `App::handle`), after
-//! which `win()` is that window. The id is for Rust code only: a page or a
-//! strip never sends one. It is held by the closure that made the webview
-//! (see `Origin` and "Events and the trust model" in `docs/v0.5-design.md`).
+//! which `win()` is that window. That window's id always comes from Rust: it is
+//! held by the closure that made the webview (see `Origin` and "Events and the
+//! trust model" in `docs/v0.5-design.md`), so no page says which window it is
+//! in. One command names another window: the tab menu's "Move to window" sends
+//! the target's number, which `Windows::numbered` looks up and
+//! `App::transfer_tab` checks.
 
 use crate::ext_ui::ExtStrip;
 use crate::overlay::Overlay;
@@ -265,12 +268,12 @@ impl<W> Windows<W> {
         self.list.iter().find(|(i, _)| *i == id).map(|(_, w)| w)
     }
 
-    /// Every window, in the order they were made.
     /// The open window with this number, if there is one.
     pub fn numbered(&self, number: u32) -> Option<WinId> {
         self.list.iter().map(|(id, _)| *id).find(|id| id.0 == number)
     }
 
+    /// Every window, in the order they were made.
     pub fn iter(&self) -> impl Iterator<Item = (WinId, &W)> {
         self.list.iter().map(|(id, w)| (*id, w))
     }

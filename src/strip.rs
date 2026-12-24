@@ -14,13 +14,16 @@ use crate::native;
 use crate::overlay::{self, Mode};
 use crate::session::{SavedTab, SavedWindow, Session, WindowState};
 use crate::tab_groups::MenuGroups;
-use crate::tabs::{Beside, GroupId, Placement, TabId, Tabs};
+use crate::tabs::{Beside, GroupId, Placement, Tab, TabId, Tabs};
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
 /// How many entries (a tab, the tabs closed together, or a window)
 /// Ctrl+Shift+T can bring back.
 pub const MAX_CLOSED: usize = 25;
+/// And how many tabs they hold in all: entries of many tabs push the oldest
+/// out sooner. The newest entry is kept whole.
+const MAX_CLOSED_TABS: usize = 2000;
 
 /// Where the UI asked for a tab's or a group's menu, in its CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -326,11 +329,18 @@ impl ClosedTabs {
     }
 
     fn push_entry(&mut self, entry: Closed) {
-        if self.entries.len() == MAX_CLOSED {
-            self.entries.pop_front();
-        }
         self.last_key += 1;
         self.entries.push_back((ClosedKey(self.last_key), entry));
+        self.trim();
+    }
+
+    /// Drops the oldest entries over either cap.
+    fn trim(&mut self) {
+        let mut tabs: usize = self.entries.iter().map(|(_, e)| e.count()).sum();
+        while self.entries.len() > MAX_CLOSED || (tabs > MAX_CLOSED_TABS && self.entries.len() > 1) {
+            let Some((_, oldest)) = self.entries.pop_front() else { break };
+            tabs -= oldest.count();
+        }
     }
 
     /// `keep` for a tab of no group and no container.
@@ -387,9 +397,7 @@ impl ClosedTabs {
     pub fn put_back(&mut self, taken: Taken) {
         let Taken { key, index, entry } = taken;
         self.entries.insert(index.min(self.entries.len()), (key, entry));
-        if self.entries.len() > MAX_CLOSED {
-            self.entries.pop_front();
-        }
+        self.trim();
     }
 
     /// The first tab of the newest entry, which leaves the stack; None for a
@@ -520,13 +528,14 @@ struct MenuWindow {
     name: String,
 }
 
-/// The other windows of the current one's kind (a tab never moves between a
-/// private and a normal window), at most `MAX_WINDOWS - 1`.
-fn other_windows(app: &App) -> Vec<MenuWindow> {
+/// The other windows tab `tab` may move to: those of the current one's kind (a
+/// tab never moves between a private and a normal window) that take it
+/// (`Tabs::takes`), at most `MAX_WINDOWS - 1`.
+fn other_windows(app: &App, tab: &Tab) -> Vec<MenuWindow> {
     let (here, private) = (app.win_id(), app.win().private);
     app.wins
         .iter()
-        .filter(|(id, w)| *id != here && w.private == private)
+        .filter(|(id, w)| *id != here && w.private == private && w.tabs.takes(tab))
         .map(|(id, w)| MenuWindow { id: id.number(), name: window_name(&w.tabs) })
         .collect()
 }
@@ -561,7 +570,7 @@ fn reloadable(app: &App, id: TabId) -> bool {
 /// so a right click and the key that follows it cannot toggle it shut.
 fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
     let Some(tab) = app.win().tabs.get(id) else { return };
-    let (pinned, muted, duplicable) = (tab.pinned(), tab.muted, tab.is_web());
+    let (pinned, muted, duplicable) = (tab.pinned(), tab.muted, tab.is_web() && tab.address_is_whole());
     let tabs = &app.win().tabs;
     let view = MenuView {
         id,
@@ -573,7 +582,7 @@ fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
         // (A private tab is not moved out: the new window would be a normal
         // one, and a page does not change profile, #29.)
         movable: tabs.len() > 1 && app.can_open_window() && !app.win().private,
-        windows: other_windows(app),
+        windows: other_windows(app, tab),
         others: !tabs.beside(id, Beside::Others).is_empty(),
         right: !tabs.beside(id, Beside::After).is_empty(),
         groups: MenuGroups::of(tabs, id),
@@ -655,7 +664,11 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
         StripCmd::CloseBeside { id, side } => {
             if leave_for_item(app, id) {
                 app.focus_after_switch();
-                close_ask::request(app, Closing::Tabs { anchor: id, side });
+                let mut ids = app.win().tabs.beside(id, side);
+                // As many as one entry of the recently closed list holds; any
+                // more stay open.
+                ids.truncate(crate::session::MAX_TABS);
+                close_ask::request(app, Closing::Tabs { anchor: id, ids });
             }
         }
         StripCmd::Duplicate(id) => {
@@ -722,7 +735,7 @@ fn leave_for_item(app: &mut App, id: TabId) -> bool {
 /// is private, as every tab there is). History, scroll position and typed text
 /// stay with the original.
 fn duplicate(app: &mut App, id: TabId) {
-    let Some(tab) = app.win().tabs.get(id).filter(|t| t.is_web()) else { return };
+    let Some(tab) = app.win().tabs.get(id).filter(|t| t.is_web() && t.address_is_whole()) else { return };
     let (url, zoom, muted, container) = (tab.address().to_owned(), tab.zoom, tab.muted, tab.container);
     let copy = match app.open_tab_contained(&url, Placement::End, true, container) {
         Ok(copy) => copy,
@@ -734,12 +747,11 @@ fn duplicate(app: &mut App, id: TabId) {
 }
 
 /// "Close other tabs" and "Close tabs to the right" of tab `anchor`, after the
-/// question if there was one. In a normal window what closes becomes one entry
-/// of the recently closed list, so all of it can be brought back.
-pub fn close_beside(app: &mut App, anchor: TabId, side: Beside) {
-    let mut ids = app.win().tabs.beside(anchor, side);
-    // As many as one entry of that list holds; any more stay open.
-    ids.truncate(crate::session::MAX_TABS);
+/// question if there was one: those of `asked` still there to close. In a
+/// normal window what closes becomes one entry of the recently closed list, so
+/// all of it can be brought back.
+pub fn close_beside(app: &mut App, anchor: TabId, asked: &[TabId]) {
+    let ids = app.win().tabs.still_beside(anchor, asked);
     // The shown tab is left first, so no other tab is loaded on the way.
     if app.win().tabs.active().is_some_and(|id| ids.contains(&id)) {
         app.activate(anchor);
@@ -1087,6 +1099,26 @@ mod tests {
 
     fn closed(url: &str, at: usize) -> ClosedTab {
         ClosedTab { url: url.to_owned(), title: String::new(), at, group: None, container: None }
+    }
+
+    #[test]
+    fn the_closed_tabs_are_capped_in_all_as_well_as_by_entry() {
+        let mut c = ClosedTabs::default();
+        let many = |c: &mut ClosedTabs, name: &str| {
+            let url = format!("https://{name}.test/");
+            c.keep_together((0..crate::session::MAX_TABS).map(|at| closed(&url, at)));
+        };
+        for name in ["a", "b", "c", "d"] {
+            many(&mut c, name);
+        }
+        assert_eq!(c.len(), 4, "four full entries are the cap, not over it");
+        c.push("https://e.test/", 0);
+        assert_eq!(urls(&c), ["https://e.test/", "https://d.test/", "https://c.test/", "https://b.test/"]);
+        // An entry put back counts too: the oldest goes, here the one returned.
+        let taken = c.take(key_of(&c, "https://b.test/")).expect("still there");
+        many(&mut c, "f");
+        c.put_back(taken);
+        assert_eq!(urls(&c), ["https://f.test/", "https://e.test/", "https://d.test/", "https://c.test/"]);
     }
 
     #[test]

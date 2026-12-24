@@ -38,7 +38,8 @@ the pinned tabs, and new tabs open after the pinned ones.
 again, shown or not; it is offered for a web page that is there, so not for the
 settings tab, a blank new tab or a restored tab nobody has shown yet (which
 loads when it is shown). "Duplicate tab" (web tabs only: a window has one
-settings tab) opens the same address right after the tab and shows it, with its
+settings tab; nor for an address over 8 KB, which Taser keeps only cut and never
+loads again) opens the same address right after the tab and shows it, with its
 container, pin, group, zoom and mute; the page is loaded anew, so its history,
 scroll position and typed text stay with the original. A duplicate in a private
 window is private. "Close other tabs" and "Close tabs to the right" (in the tab
@@ -288,7 +289,8 @@ cancel). Windows signing out or shutting down is never held up, and if the
 question cannot be shown the window closes; when its page has drawn nothing for
 3 seconds, closing again closes without it. What Taser closes by itself (a
 window's last tab) is not asked about. "Close other tabs" and "Close tabs to
-the right" ask too, for two tabs or more.
+the right" ask too, for two tabs or more, and close the tabs the question
+counted: one opened while it is up stays.
 
 **Move to new window.** The tab's context menu moves that tab into a window of
 its own, next to the one it came from. The page is not loaded again (the same
@@ -305,7 +307,8 @@ other window of the same kind, named by the tab that window shows (its title,
 else its address). The tab moves as above: the page is not loaded again, it
 goes to the end of that window's tabs (after the pinned ones, when it is pinned
 itself), is shown, and that window comes to the front. Here a window's only tab
-may move too, and the window it leaves empty is closed; nothing is added to
+may move too, and the window it leaves empty is closed. The settings tab is not
+offered a window that has one already. Nothing is added to
 "Recently closed" for it. As with Ctrl+W on a window's last tab, a download
 that window still ran for a tab closed earlier is dropped with it. A tab of a
 normal window is never offered a private one, nor the other way round.
@@ -562,8 +565,9 @@ starts with up to 8 of the entries closed last, newest first, under the heading
 An entry is one closed tab, the tabs closed together by "Close other tabs" or
 "Close tabs to the right", or a closed window (below). The last two are one
 entry however many tabs they hold (at most 500), so none of them pushes another
-out. The row of tabs closed together shows the first one and how many there
-are. Reopening it puts them all back in their places, in a group
+out. All entries together hold at most 2,000 tabs: past that the oldest entries
+go, never the newest. The row of tabs closed together shows the first one and
+how many there are. Reopening it puts them all back in their places, in a group
 that is still there, without loading a page before its tab is shown, and leaves
 the shown tab in front; a group they were all of is not made again. Deleting a
 container takes its tabs out of such an entry, and × takes the whole entry off

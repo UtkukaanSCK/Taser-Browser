@@ -679,12 +679,14 @@ impl App {
     /// The move itself. A window that had no other tab is left empty.
     fn transfer_tab(&mut self, tab: TabId, to: WinId) -> bool {
         let Some(from) = self.window_of_tab(tab) else { return false };
-        if from == to || self.wins.get(to).is_none() {
+        if from == to {
             return false;
         }
+        let (Some(source), Some(target)) = (self.wins.get(from), self.wins.get(to)) else { return false };
         // Never between a private and a normal window: the page's profile,
-        // cookies and downloads would cross over (#29).
-        if self.wins.get(from).map(|w| w.private) != self.wins.get(to).map(|w| w.private) {
+        // cookies and downloads would cross over (#29). Nor a second settings
+        // tab into a window.
+        if source.private != target.private || !source.tabs.get(tab).is_some_and(|t| target.tabs.takes(t)) {
             return false;
         }
         // 1. What hangs from the tab in its window ends first.
@@ -734,14 +736,16 @@ impl App {
     /// so a tab that cannot be made leaves the old one where it was. The page
     /// starts again, so what was in it (scroll position, typed text, Back and
     /// Forward, playing media) is lost, and the tab has a new id. Its first
-    /// load is not a new visit to the history: the user visited it before.
+    /// load is not a new visit to the history: the user visited it before. A
+    /// tab whose address is too long to keep whole stays where it is.
     fn reopen_in(&mut self, tab: TabId, to: WinId) -> bool {
         let from = self.wins.current_id();
-        let Some((url, pinned, zoom, muted, container)) =
-            self.win().tabs.get(tab).map(|t| (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container))
-        else {
+        let Some(t) = self.win().tabs.get(tab) else { return false };
+        if !t.address_is_whole() {
+            log!("tab {tab} stays in its window: its address is too long to load again");
             return false;
-        };
+        }
+        let (url, pinned, zoom, muted, container) = (t.address().to_owned(), t.pinned(), t.zoom, t.muted, t.container);
         self.wins.select(to);
         let id = match self.open_tab_contained(&url, Placement::End, true, container) {
             Ok(id) => id,

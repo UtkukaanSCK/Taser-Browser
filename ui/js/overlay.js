@@ -267,7 +267,9 @@
     open.setAttribute("aria-label", words ? words.reopen(n, name) : xbT("history.reopen", { name }));
     open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
     const label = words ? words.forget(n, name) : xbT("history.row-forget", { name });
-    const forget = removeButton(`ov-forget:${gen}:${i}`, many || name, label, xbT("history.row-forget.tip"));
+    // Asked about by name, the shown tab's and how many go with it.
+    const asked = many ? `${name} (${many})` : name;
+    const forget = removeButton(`ov-forget:${gen}:${i}`, asked, label, xbT("history.row-forget.tip"));
     row.append(open, forget);
     return row;
   }

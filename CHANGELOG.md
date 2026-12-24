@@ -16,7 +16,8 @@ version's section into its GitHub release.
   again. A window left with no tabs is closed.
 - A window you close is one entry in "Recently closed": Ctrl+Shift+T or a click
   brings the whole window back, with its tabs, their order, pins, groups and
-  containers, until you quit Taser. Private windows are never kept.
+  containers, until you quit Taser. Private windows are never kept. The list
+  holds at most 2,000 tabs in all, the oldest entries making room.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.
