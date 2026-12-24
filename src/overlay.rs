@@ -911,12 +911,20 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     if app.win().fullscreen.on() || app.win().overlay.mode.owns_keyboard() {
         return;
     }
+    // "?words" asks for a search: the rows are matched on the words, and the
+    // mark alone has none.
+    let words = crate::url::after_search_mark(&text);
+    if words == Some("") {
+        close(app);
+        return;
+    }
+    let words = words.unwrap_or(&text);
     // First: it loads the bookmarks the tab rows' stars are read from.
-    let others = crate::bookmarks::suggest(app, &text);
+    let others = crate::bookmarks::suggest(app, words);
     let tabs: Vec<(TabId, Marked)> = app
         .win()
         .tabs
-        .matching(&text, crate::tabs::MAX_TAB_SUGGESTIONS)
+        .matching(words, crate::tabs::MAX_TAB_SUGGESTIONS)
         .into_iter()
         .map(|m| {
             let raw = app.win().tabs.get(m.id).map_or(m.url.as_str(), |t| t.url.as_str());
@@ -935,7 +943,7 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     let icons: Vec<Option<String>> = found.iter().map(|m| site_icon(app, &m.u)).collect();
     let engine = crate::settings::engine();
     let rows = found.len() + usize::from(search.is_some());
-    let shown: String = text.trim().chars().take(SEARCH_SHOWN_MAX).collect();
+    let shown: String = words.trim().chars().take(SEARCH_SHOWN_MAX).collect();
     let view = SuggestView {
         serial: 0,
         items: found.iter().zip(icons).map(|(row, i)| Row { row, i }).collect(),
@@ -973,8 +981,11 @@ fn search_address(text: &str) -> Option<String> {
     if text.len() > MAX_SEARCH_TEXT {
         return None;
     }
-    match crate::url::resolve_input(text) {
-        crate::url::Resolved::Url(_) => Some(crate::url::search_url(text.trim())),
+    match crate::url::resolve_address_bar(text) {
+        crate::url::Resolved::Url(_) => {
+            let words = crate::url::after_search_mark(text).unwrap_or_else(|| text.trim());
+            Some(crate::url::search_url(words))
+        }
         crate::url::Resolved::Empty | crate::url::Resolved::Blocked | crate::url::Resolved::Settings(_) => None,
     }
 }
@@ -1527,7 +1538,8 @@ mod tests {
         assert_eq!(search_address("exa mple"), Some(google));
         assert_eq!(search_address("  exa mple  "), search_address("exa mple"));
         assert_eq!(search_address("example.com"), Some(crate::url::search_url("example.com")));
-        for refused in ["", "   ", "javascript:alert(1)", "file:///c:/x", "C:\\Users"] {
+        assert_eq!(search_address("? exa mple"), search_address("exa mple"));
+        for refused in ["", "   ", "?", "javascript:alert(1)", "file:///c:/x", "C:\\Users"] {
             assert_eq!(search_address(refused), None, "{refused:?}");
         }
         assert!(search_address(&"a".repeat(MAX_SEARCH_TEXT)).is_some());

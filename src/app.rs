@@ -1785,7 +1785,20 @@ impl App {
                 }
                 self.focus_address();
             }
+            Shortcut::FocusSearch => {
+                if self.win().fullscreen.on() {
+                    page_tools::leave_fullscreen(self);
+                }
+                // Rows for the text that goes away do not stay up.
+                if self.win().overlay.mode == crate::overlay::Mode::Suggest {
+                    crate::overlay::close(self);
+                }
+                let _ = self.win().ui.focus();
+                let _ = self.win().ui.evaluate_script("xb.focusSearch()");
+            }
             Shortcut::Reload => self.reload_active(),
+            Shortcut::HardReload => self.reload_active_past_cache(),
+            Shortcut::ClearData => crate::settings::open(self, Some(crate::settings::Section::Privacy)),
             Shortcut::NextTab => self.cycle_tab(1),
             Shortcut::PrevTab => self.cycle_tab(-1),
             Shortcut::CtrlTab { reverse } => self.ctrl_tab(reverse),
@@ -2172,6 +2185,20 @@ impl App {
         }
     }
 
+    /// `reload_active`, asking the network again for what the cache holds.
+    fn reload_active_past_cache(&mut self) {
+        let Some(id) = self.win().tabs.active() else { return };
+        crate::reader::close(self, id);
+        match self.view(id) {
+            Some(v) => native::devtools(v).call("Page.reload", r#"{"ignoreCache":true}"#, |reply| {
+                if reply.is_none() {
+                    log!("the page was not reloaded past the cache");
+                }
+            }),
+            None => self.revive(id),
+        }
+    }
+
     /// Makes tab `id`'s missing webview (it failed before) and, for the
     /// active tab, shows and focuses it. On failure the tab stays as it was.
     fn revive(&mut self, id: TabId) {
@@ -2314,7 +2341,7 @@ fn resolve_typed(text: &str) -> Resolved {
     match crate::ext_ui::typed_url(text) {
         Some(Some(u)) => Resolved::Url(u),
         Some(None) => Resolved::Blocked,
-        None => url::resolve_input(text),
+        None => url::resolve_address_bar(text),
     }
 }
 

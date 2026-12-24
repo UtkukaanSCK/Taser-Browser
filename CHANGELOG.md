@@ -14,6 +14,11 @@ version's section into its GitHub release.
 - Open a history entry or an address suggestion in a new tab: Ctrl+click or a
   middle click opens it behind the tab you are on, and Alt+Enter in the address
   bar opens what you typed in a new tab.
+- More of the keys other browsers have: Alt+D and F6 go to the address bar,
+  Ctrl+K and Ctrl+E go there to search (text after "?" is searched for),
+  Ctrl+F5 and Ctrl+Shift+R reload without the cache, and Ctrl+Shift+Delete
+  opens the privacy settings, where browsing data is cleared. Sites that use
+  Ctrl+K or Ctrl+E themselves no longer get those keys.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.

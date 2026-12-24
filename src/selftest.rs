@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1374;
+const EXPECTED_CHECKS: u32 = 1377;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 861;
+const FINAL_STEP: u32 = 866;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -105,7 +105,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "containers", first: 719, last: 752, needs_overlay: true, checks: 36 },
     Suite { name: "recently-closed", first: 753, last: 781, needs_overlay: true, checks: 30 },
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
-    Suite { name: "address-basics", first: 832, last: 861, needs_overlay: true, checks: 13 },
+    Suite { name: "address-basics", first: 832, last: 866, needs_overlay: true, checks: 16 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1200,8 +1200,13 @@ const DELAYS: &[u64] = &[
     500, // 857 check the new tab (gate: it loaded)
     300, // 858 a blocked address in the bar (gate: one tab, idle)
     300, // 859 Alt+Enter (gate: the address there)
-    300, // 860 check it was refused; two tabs for the finale (gate: the refusal seen)
-    900, // 861 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 860 check it was refused (gate: the refusal seen)
+    300, // 861 a page that tells what it was asked (gate: one tab, idle)
+    300, // 862 Ctrl+F5 (gate: the page loaded)
+    500, // 863 check it asked past the cache; Ctrl+K (gate: reloaded)
+    300, // 864 check the address bar; Ctrl+Shift+Delete (gate: the "?" there)
+    500, // 865 check the privacy settings (gate: they are drawn)
+    900, // 866 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -11957,7 +11962,7 @@ fn run(app: &mut App, n: u32) {
         753..=781 => recently_closed_step(app, n),
         782..=809 => vertical_step(app, n),
         810..=831 => vertical_list_step(app, n),
-        832..=860 => address_basics_step(app, n),
+        832..=865 => address_basics_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -22119,6 +22124,41 @@ const WATCH_REFUSAL_JS: &str = "(() => { const box = document.getElementById('ad
     window.xbRefused = document.getElementById('address').value; o.disconnect(); }) \
     .observe(box, { attributes: true }); })()";
 
+/// A loopback page whose title is the request's `Cache-Control`, or "none":
+/// what a load asked of the network. Returns its port.
+fn serve_cache_page() -> Option<u16> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").ok()?;
+    let port = listener.local_addr().ok()?.port();
+    serve_each(listener, |mut s| {
+        use std::io::Read as _;
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 2048];
+        while buf.len() < 64 * 1024 && !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+            match s.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let text = String::from_utf8_lossy(&buf).to_ascii_lowercase();
+        // Only the page: not the icon, nor a connection nothing is sent on.
+        if !text.starts_with("get / ") {
+            let _ = write!(s, "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            return;
+        }
+        let asked = text.lines().find_map(|l| l.strip_prefix("cache-control:")).map_or("none", str::trim);
+        let asked: String = asked.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '=')).collect();
+        let body = format!("<!doctype html><title>cc={asked}</title><body>cache</body>");
+        let _ = write!(
+            s,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: max-age=600\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Some(port)
+}
+
 // The suite `address-basics`. Its menu steps (`native/edit_menu.rs`) never put
 // a menu on screen and never read the clipboard: `native::probe` records what
 // a menu offered, chooses an entry and stands in for the clipboard's text.
@@ -22183,6 +22223,13 @@ fn address_basics_gate(n: u32) -> Option<Gate> {
         )),
         860 => Gate::app(|_| answered())
             .and(in_ui(|| "String(typeof window.xbRefused === 'string')".to_string(), |r| r == "true")),
+        861 => Gate::app(|app| app.win().tabs.len() == 1 && idle(app) && answered()),
+        862 => Gate::app(|app| active_title(app).starts_with("cc=") && idle(app) && answered()),
+        863 => Gate::app(|app| active_title(app) == "cc=no-cache" && idle(app) && answered()),
+        864 => Gate::app(|_| answered())
+            .and(in_ui(|| ADDRESS_JS.to_string(), |r| field(r, "value") == "? " && field(r, "focus") == "true")),
+        865 => Gate::app(|app| settings_shows(app) && answered())
+            .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| field(r, "current") == "privacy")),
         _ => return None,
     })
 }
@@ -22365,10 +22412,39 @@ fn address_basics_step(app: &mut App, n: u32) {
                     format!("tabs {tabs}, refused {r:?}"),
                 );
             });
-            // Two tabs for the finale.
-            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
+        }
+        // The new keys. What a key maps to is `commands`' own test; here the
+        // shortcut is handed to the app as the accelerator would.
+        861 => {
+            let port = serve_cache_page();
+            if port.is_none() {
+                log("INFO the cache server did not start");
             }
+            send_ui(app, &format!("navigate:http://127.0.0.1:{}/", port.unwrap_or(0)));
+        }
+        862 => {
+            press(app, vk::F5, CTRL);
+        }
+        863 => {
+            let title = active_title(app);
+            check("ctrl-f5-reloads-past-the-cache", title == "cc=no-cache", title);
+            press(app, vk::K, CTRL);
+        }
+        864 => {
+            ui_eval(app, "ctrl-k-focuses-the-address-bar-for-a-search", ADDRESS_JS, |r| {
+                check(
+                    "ctrl-k-focuses-the-address-bar-for-a-search",
+                    field(&r, "value") == "? " && field(&r, "start") == "2" && field(&r, "focus") == "true",
+                    r,
+                );
+            });
+            press(app, vk::DELETE, CTRL_SHIFT);
+        }
+        // The settings tab stays: with the page's, the two the finale closes.
+        865 => {
+            eval(settings_view(app), "ctrl-shift-delete-opens-the-privacy-settings", SETTINGS_SECTION_JS, |r| {
+                check("ctrl-shift-delete-opens-the-privacy-settings", field(&r, "current") == "privacy", r);
+            });
         }
         _ => {}
     }

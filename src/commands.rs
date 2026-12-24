@@ -187,8 +187,15 @@ pub enum Shortcut {
     /// the last).
     Quit,
     CloseTab,
+    /// Ctrl+L, Alt+D and F6.
     FocusAddress,
+    /// Ctrl+K and Ctrl+E: the address bar, for words to search for.
+    FocusSearch,
     Reload,
+    /// Ctrl+F5 and Ctrl+Shift+R: reload past the cache.
+    HardReload,
+    /// Ctrl+Shift+Delete: where browsing data is cleared.
+    ClearData,
     /// Ctrl+PageDown: the tab to the right, around the end.
     NextTab,
     /// Ctrl+PageUp.
@@ -226,6 +233,8 @@ pub enum Shortcut {
 /// Windows virtual-key codes used below (identical values on every keyboard layout).
 pub mod vk {
     pub const TAB: u32 = 0x09;
+    pub const DELETE: u32 = 0x2E;
+    pub const D: u32 = 0x44;
     pub const PRIOR: u32 = 0x21; // Page Up
     pub const NEXT: u32 = 0x22; // Page Down
     pub const LEFT: u32 = 0x25;
@@ -234,6 +243,7 @@ pub mod vk {
     pub const F: u32 = 0x46;
     pub const H: u32 = 0x48;
     pub const J: u32 = 0x4A;
+    pub const K: u32 = 0x4B;
     pub const L: u32 = 0x4C;
     pub const N: u32 = 0x4E;
     pub const Q: u32 = 0x51;
@@ -244,6 +254,7 @@ pub mod vk {
     pub const W: u32 = 0x57;
     pub const Y: u32 = 0x59;
     pub const F5: u32 = 0x74;
+    pub const F6: u32 = 0x75;
     pub const BROWSER_BACK: u32 = 0xA6;
     pub const BROWSER_FORWARD: u32 = 0xA7;
 }
@@ -278,14 +289,20 @@ impl Shortcut {
             Q if ctrl_only && m.shift => Self::Quit,
             W if ctrl_only && !m.shift => Self::CloseTab,
             L if ctrl_only && !m.shift => Self::FocusAddress,
+            D if alt_only && !m.shift => Self::FocusAddress,
+            F6 if none && !m.shift => Self::FocusAddress,
+            K | E if ctrl_only && !m.shift => Self::FocusSearch,
+            DELETE if ctrl_only && m.shift => Self::ClearData,
             H if ctrl_only && !m.shift => Self::History,
             J if ctrl_only && !m.shift => Self::Downloads,
             U if ctrl_only && m.shift => Self::Reader,
             Y if ctrl_only && m.shift => Self::PictureInPicture,
             S if ctrl_only && m.shift => Self::Screenshot,
             F | E if alt_only && !m.shift => Self::Menu,
+            R if ctrl_only && m.shift => Self::HardReload,
             R if ctrl_only => Self::Reload,
-            F5 if none || ctrl_only => Self::Reload,
+            F5 if ctrl_only => Self::HardReload,
+            F5 if none => Self::Reload,
             TAB if ctrl_only => Self::CtrlTab { reverse: m.shift },
             NEXT if ctrl_only && !m.shift => Self::NextTab,
             PRIOR if ctrl_only && !m.shift => Self::PrevTab,
@@ -316,6 +333,7 @@ impl Shortcut {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bookmarks::BookmarkKey;
     use crate::settings::SettingsCmd;
     use crate::strip::MenuAt;
 
@@ -655,13 +673,47 @@ mod tests {
     fn maps_alternative_keys() {
         use vk::*;
         assert_eq!(Shortcut::from_key(F5, NONE), Some(Shortcut::Reload));
-        assert_eq!(Shortcut::from_key(F5, CTRL), Some(Shortcut::Reload));
+        assert_eq!(Shortcut::from_key(F5, Mods { shift: true, ..NONE }), Some(Shortcut::Reload));
+        assert_eq!(Shortcut::from_key(F5, CTRL), Some(Shortcut::HardReload));
+        assert_eq!(Shortcut::from_key(F5, CTRL_SHIFT), Some(Shortcut::HardReload));
+        assert_eq!(Shortcut::from_key(R, CTRL_SHIFT), Some(Shortcut::HardReload));
+        assert_eq!(Shortcut::from_key(R, ALTGR), None, "AltGr+R is a character");
         assert_eq!(Shortcut::from_key(F5, ALT), None, "Alt+F5 is not reload");
         assert_eq!(Shortcut::from_key(NEXT, CTRL), Some(Shortcut::NextTab), "Ctrl+PageDown");
         assert_eq!(Shortcut::from_key(PRIOR, CTRL), Some(Shortcut::PrevTab), "Ctrl+PageUp");
         assert_eq!(Shortcut::from_key(NEXT, NONE), None, "plain PageDown scrolls");
         assert_eq!(Shortcut::from_key(BROWSER_BACK, NONE), Some(Shortcut::Back));
         assert_eq!(Shortcut::from_key(BROWSER_FORWARD, NONE), Some(Shortcut::Forward));
+    }
+
+    #[test]
+    fn address_search_and_clearing_keys() {
+        use vk::*;
+        let shift = Mods { shift: true, ..NONE };
+        let alt_shift = Mods { alt: true, shift: true, ctrl: false };
+        for (key, mods) in [(L, CTRL), (D, ALT), (F6, NONE)] {
+            assert_eq!(Shortcut::from_key(key, mods), Some(Shortcut::FocusAddress), "vk {key:#x}");
+        }
+        for key in [K, E] {
+            assert_eq!(Shortcut::from_key(key, CTRL), Some(Shortcut::FocusSearch), "vk {key:#x}");
+            assert_eq!(Shortcut::from_key(key, CTRL_SHIFT), None, "vk {key:#x}");
+            assert_eq!(Shortcut::from_key(key, NONE), None, "a plain letter types");
+            assert_eq!(Shortcut::from_key(key, ALTGR), None, "AltGr types a character");
+        }
+        assert_eq!(Shortcut::from_key(E, ALT), Some(Shortcut::Menu), "Alt+E stays the menu");
+        assert_eq!(Shortcut::from_key(D, ALTGR), None, "AltGr+D is a character");
+        assert_eq!(Shortcut::from_key(D, alt_shift), None);
+        assert_eq!(Shortcut::from_key(D, NONE), None, "plain D types a letter");
+        assert_eq!(Shortcut::from_key(D, CTRL), Some(Shortcut::Bookmark(BookmarkKey::Toggle)), "Ctrl+D");
+        assert_eq!(Shortcut::from_key(F6, shift), None);
+        assert_eq!(Shortcut::from_key(F6, CTRL), None);
+        assert_eq!(Shortcut::from_key(DELETE, CTRL_SHIFT), Some(Shortcut::ClearData));
+        for mods in [NONE, shift, CTRL, ALT, ALTGR] {
+            assert_eq!(Shortcut::from_key(DELETE, mods), None, "Delete stays the page's: {mods:?}");
+        }
+        for once in [Shortcut::FocusSearch, Shortcut::HardReload, Shortcut::ClearData] {
+            assert!(!once.repeats(), "{once:?}");
+        }
     }
 
     #[test]

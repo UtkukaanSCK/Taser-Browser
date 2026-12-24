@@ -19,7 +19,23 @@ closes the list and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
 Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
-always types its character.
+always types its character. Alt+D is Alt without Ctrl, for the same reason.
+
+A shortcut of Taser's is taken before the page sees it, so a web app that uses
+the same keys does not get them: for Ctrl+K (the command or link palette of
+many sites) and Ctrl+E this means the app's own action is not reachable from
+the keyboard.
+
+**Searching from the keyboard.** Ctrl+K and Ctrl+E put "? " in the address bar.
+Text after a "?" at the start of the address bar, typed or left there by these
+keys, is searched for with the chosen engine even if it looks like an address;
+"?" alone does nothing. The suggestions are matched on the words after it.
+
+**Reload without the cache.** Ctrl+F5 and Ctrl+Shift+R ask the network again
+for the page and what it loads.
+
+Ctrl+Shift+Delete opens the settings at "Privacy", which holds "Clear browsing
+data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,

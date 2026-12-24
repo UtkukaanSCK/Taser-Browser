@@ -123,6 +123,7 @@ const ui = {
   }
 
   // Address bar.
+  const SEARCH_MARK = "? ";
   /** Opens what the box holds: Enter, and the edit menu's "Paste and go";
       with `newTab` (Alt+Enter), in a new tab. */
   function go(newTab) {
@@ -135,7 +136,9 @@ const ui = {
   }
   addr.addEventListener("focus", () => {
     editing = true;
-    addr.select();
+    // What Ctrl+K left stays, with the caret after it.
+    if (addr.value === SEARCH_MARK) addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
+    else addr.select();
   });
   addr.addEventListener("input", () => {
     editing = true;
@@ -305,6 +308,13 @@ const ui = {
       editing = true;
       addr.focus();
       addr.select();
+    },
+    /** Ctrl+K and Ctrl+E: only the "?" that makes what follows a search. */
+    focusSearch() {
+      editing = true;
+      addr.value = SEARCH_MARK;
+      addr.focus();
+      addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
     },
     /** "Paste and go" (`native/edit_menu.rs`), the text pasted into the box. */
     go() {

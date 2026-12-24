@@ -21,6 +21,23 @@ pub enum Resolved {
 /// Schemes the address bar refuses to navigate to.
 const BLOCKED_SCHEMES: &[&str] = &["javascript", "file", "vbscript"];
 
+/// The words of "?words", which asks for a search whatever the words look
+/// like (Ctrl+K and Ctrl+E leave the "?" in the address bar); `None` for
+/// text without the mark.
+pub fn after_search_mark(raw: &str) -> Option<&str> {
+    let blank = |c: char| c <= ' ';
+    raw.trim_matches(blank).strip_prefix('?').map(|words| words.trim_matches(blank))
+}
+
+/// `resolve_input` for the address bar, which also takes "?words".
+pub fn resolve_address_bar(raw: &str) -> Resolved {
+    match after_search_mark(raw) {
+        Some("") => Resolved::Empty,
+        Some(words) => Resolved::Url(search_url(words)),
+        None => resolve_input(raw),
+    }
+}
+
 /// Turns what the user typed into a URL, a search, or a refusal.
 pub fn resolve_input(raw: &str) -> Resolved {
     // Like the WHATWG URL parser: drop tabs/newlines anywhere, trim C0 controls
@@ -342,6 +359,22 @@ pub fn display_url(url: &str) -> std::borrow::Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_question_mark_asks_the_address_bar_for_a_search() {
+        for (typed, words) in
+            [("?cats", "cats"), ("? example.com ", "example.com"), (" ?javascript:alert(1)", "javascript:alert(1)")]
+        {
+            assert_eq!(resolve_address_bar(typed), Resolved::Url(search_url(words)), "{typed:?}");
+        }
+        for empty in ["?", " ? ", "?\t"] {
+            assert_eq!(resolve_address_bar(empty), Resolved::Empty, "{empty:?}");
+        }
+        for plain in ["", "cats", "example.com", "example.com/?q=1", "javascript:alert(1)", "what?"] {
+            assert_eq!(after_search_mark(plain), None, "{plain:?}");
+            assert_eq!(resolve_address_bar(plain), resolve_input(plain), "{plain:?}");
+        }
+    }
 
     #[test]
     fn free_text_goes_to_the_chosen_engine_encoded() {
