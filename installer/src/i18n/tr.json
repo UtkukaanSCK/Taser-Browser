@@ -23,6 +23,7 @@
   "engine.title": "Taser hangi arama motorunu kullansın?",
   "engine.legend": "Arama motoru",
   "engine.hint": "Adres çubuğuna yazdığınız ve web adresi olmayan metinler için kullanılır.",
+  "engine.custom": "Şu anda kendi arama motorunuz seçili. Değiştirmek için buradan birini seçin.",
 
   "look.title": "Taser nasıl başlasın ve nasıl görünsün?",
   "startup.legend": "Başlangıçta",

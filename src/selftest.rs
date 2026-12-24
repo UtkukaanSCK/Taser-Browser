@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1392;
+const EXPECTED_CHECKS: u32 = 1403;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 862;
+const FINAL_STEP: u32 = 877;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -107,7 +107,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "vertical-tabs", first: 782, last: 831, needs_overlay: true, checks: 38 },
     Suite { name: "gesture-pins", first: 832, last: 837, needs_overlay: true, checks: 6 },
     Suite { name: "group-details", first: 838, last: 854, needs_overlay: false, checks: 15 },
-    Suite { name: "robust-files", first: 855, last: 862, needs_overlay: false, checks: 10 },
+    Suite { name: "robust-files", first: 855, last: 861, needs_overlay: false, checks: 8 },
+    Suite { name: "defaults", first: 862, last: 877, needs_overlay: false, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1205,7 +1206,22 @@ const DELAYS: &[u64] = &[
     300, // 859 choose a download folder: nothing changes before the disk has answered (gate: the page)
     300, // 860 check it is used and said; choose one that is not there (gate: answered, on the page)
     300, // 861 check it is refused and said; back to Windows' folder (gate: answered, on the page)
-    900, // 862 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 862 the settings at Startup, told Taser is registered (gate: one tab, idle)
+    300, // 863 check the row; click its button (gate: the note drawn)
+    300, // 864 check the address; tell it unregistered (gate: the address recorded)
+    300, // 865 check it; tell it another copy (gate: the note drawn)
+    300, // 866 check it; let the registry answer (gate: the note drawn)
+    300, // 867 check it (gate: the note drawn)
+    300, // 868 the settings at Search (gate: answered)
+    300, // 869 no added engine; save a plain http one (gate: the section drawn)
+    300, // 870 check it was refused; save an https one (gate: the refusal said)
+    300, // 871 check it; pick it (gate: the saving said)
+    300, // 872 check what the address bar does; a new tab (gate: it is in use)
+    300, // 873 type into its box and submit (gate: the box has the engine's address)
+    300, // 874 check where it went; back to the settings, remove it (gate: the tab left the blank page)
+    300, // 875 check it is gone (gate: the removal said)
+    300, // 876 close the settings: two tabs for the finale (gate: answered)
+    900, // 877 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3899,6 +3915,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
+                .or_else(|| defaults_gate(n))
                 .or_else(|| extension_gate(n));
         }
     })
@@ -7979,7 +7996,7 @@ fn run(app: &mut App, n: u32) {
             let s = &app.settings.value;
             check(
                 "settings-engine-changes",
-                s.engine == Engine::Google && crate::settings::engine() == Engine::Google,
+                s.engine == Engine::Google && crate::search::current().engine == Engine::Google,
                 format!("{:?}", s.engine),
             );
             let url = crate::url::search_url("a b");
@@ -11960,11 +11977,12 @@ fn run(app: &mut App, n: u32) {
         832..=837 => gesture_pins_step(app, n),
         838..=854 => group_details_step(app, n),
         855..=861 => robust_files_step(app, n),
+        862..=876 => defaults_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
             app.foreground = None;
-            // `robust-files` leaves its settings tab open for its last check.
+            // A suite may leave the settings tab open for its last check.
             close_settings(app);
             // The steps above left two tabs: close one, then the last.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
@@ -16487,10 +16505,11 @@ const HTTP_ONLY_SITE: &str = "http://www.msftconnecttest.com/";
 /// The name the search row gives the engine in the settings.
 fn engine_name() -> &'static str {
     use crate::settings::Engine;
-    match crate::settings::engine() {
+    match crate::search::current().engine {
         Engine::DuckDuckGo => "DuckDuckGo",
         Engine::Google => "Google",
         Engine::Bing => "Bing",
+        Engine::Custom => "custom",
     }
 }
 
@@ -17053,7 +17072,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
             check(
                 "settings-change-in-the-tab-takes-effect",
                 app.settings.value.engine == Engine::Bing
-                    && crate::settings::engine() == Engine::Bing
+                    && crate::search::current().engine == Engine::Bing
                     && url.starts_with("https://www.bing.com/search?q=a"),
                 format!("{:?}; {url}", app.settings.value.engine),
             );
@@ -22580,6 +22599,246 @@ fn relaunch_during_a_slow_quit() {
     );
 }
 
+// ---- The default browser and the user's search engine (suite `defaults`) ----
+// Steps 862 to 876. Nothing here opens Windows' settings: a self-test build
+// records the address (`default_browser::OPENED`). The states this machine
+// does not have are told to the page (`SELFTEST_STATUS`); the run's own
+// registry keys hold no registration, so the real read says "unregistered".
+// The search engine steps ask what an address would be. Only the new tab
+// page's box is submitted: to example.com, a host of the run's own, and the
+// check reads the tab's address, not what answered.
+
+/// The default-browser row: whether its button is up (`button`), whether the
+/// button names the note (`named`), the note and the page's status line.
+const DEFAULT_ROW_JS: &str = "(() => { const b = document.getElementById('s-default'), \
+    n = document.getElementById('s-default-note'); \
+    return `button=${b.checkVisibility()};named=${b.getAttribute('aria-describedby') === n.id};\
+note=${n.textContent};status=${document.getElementById('s-status').textContent}`; })()";
+
+/// The settings pages are told `status` (`None`: what the registry says) and
+/// drawn again.
+fn tell_default_status(app: &App, status: Option<crate::default_browser::Status>) {
+    if let Ok(mut told) = crate::default_browser::SELFTEST_STATUS.lock() {
+        *told = status;
+    }
+    crate::settings::redraw(app);
+}
+
+/// What the note of another copy's registration names.
+const OTHER_COPY: &str = r"D:\Old\taser.exe";
+
+fn other_copy_note() -> String {
+    crate::i18n::tf("settings.default.elsewhere", &[("path", OTHER_COPY)])
+}
+
+/// The user's own engine on the Search section: whether "Apply" is up
+/// (`save`), its radio (`row`, `picked`, `label`), "Delete" (`remove`), the
+/// address box (`url`) and the page's status line.
+const OWN_ENGINE_JS: &str = "(() => { const r = document.getElementById('s-engine-custom-row'); \
+    const shown = (id) => document.getElementById(id).checkVisibility(); \
+    return `save=${shown('s-custom-save')};row=${r.checkVisibility()};\
+picked=${r.querySelector('input').checked};label=${r.textContent};remove=${shown('s-custom-remove')};\
+url=${document.getElementById('s-custom-url').value};\
+status=${document.getElementById('s-status').textContent}`; })()";
+
+const OWN_ENGINE_HTTP: &str = "http://example.com/search?q=%s";
+const OWN_ENGINE: &str = "https://example.com/search?q=%s";
+
+/// The address the new tab page's box searches with.
+const NEWTAB_BOX_JS: &str = "`${document.getElementById('xb-search')?.dataset.search}`";
+
+/// Types an engine into the settings page's two boxes and presses "Apply".
+fn save_own_engine(app: &App, url: &str) {
+    settings_js(
+        app,
+        &format!(
+            "document.getElementById('s-custom-name').value = 'Example'; \
+             document.getElementById('s-custom-url').value = '{url}'; \
+             document.getElementById('s-custom-save').click();"
+        ),
+    );
+}
+
+fn defaults_gate(n: u32) -> Option<Gate> {
+    let row = |ok: fn(&str) -> bool| Gate::app(settings_shows).and(in_settings(|| DEFAULT_ROW_JS.to_string(), ok));
+    let own = |ok: fn(&str) -> bool| Gate::app(settings_shows).and(in_settings(|| OWN_ENGINE_JS.to_string(), ok));
+    Some(match n {
+        // Its own start: one window, its tab's load over.
+        862 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        863 => row(|r| field(r, "note") == crate::i18n::t("settings.default.hint")),
+        864 => Gate::app(|_| answered() && crate::default_browser::OPENED.lock().is_ok_and(|o| !o.is_empty())),
+        865 | 867 => row(|r| field(r, "note") == crate::i18n::t("settings.default.unregistered")),
+        866 => row(|r| field(r, "note") == other_copy_note()),
+        868 | 876 => Gate::app(|_| answered()),
+        869 => own(|r| field(r, "save") == "true"),
+        870 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-url-bad")),
+        871 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-ok")),
+        872 => Gate::app(|_| answered() && crate::search::current().engine == crate::settings::Engine::Custom),
+        873 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
+            .and(in_page(|| NEWTAB_BOX_JS.to_string(), |r| r == OWN_ENGINE)),
+        874 => Gate::app(|app| active_url(app) != crate::url::BLANK && answered()),
+        875 => own(|r| field(r, "status") == crate::i18n::t("settings.msg.custom-removed")),
+        _ => return None,
+    })
+}
+
+fn defaults_step(app: &mut App, n: u32) {
+    use crate::default_browser::{DEFAULT_APPS, OPENED, Status};
+    use crate::settings::{Engine, Section};
+    app.wins.select(WinId::FIRST);
+    match n {
+        862 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            tell_default_status(app, Some(Status::Registered));
+            crate::settings::open(app, Some(Section::Startup));
+        }
+        863 => {
+            settings_eval(app, "default-browser-offers-the-button-where-registered", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-offers-the-button-where-registered",
+                    field(&r, "button") == "true"
+                        && field(&r, "named") == "true"
+                        && field(&r, "note") == crate::i18n::t("settings.default.hint"),
+                    &r,
+                );
+            });
+            if let Ok(mut opened) = OPENED.lock() {
+                opened.clear();
+            }
+            settings_click(app, "#s-default");
+        }
+        864 => {
+            let opened = OPENED.lock().map(|o| o.clone()).unwrap_or_default();
+            check(
+                "default-browser-button-asks-for-the-fixed-address-and-opens-nothing",
+                opened == [DEFAULT_APPS],
+                format!("{opened:?}"),
+            );
+            tell_default_status(app, Some(Status::Unregistered));
+        }
+        865 => {
+            settings_eval(
+                app,
+                "default-browser-has-no-button-where-windows-does-not-know-taser",
+                DEFAULT_ROW_JS,
+                |r| {
+                    check(
+                        "default-browser-has-no-button-where-windows-does-not-know-taser",
+                        field(&r, "button") == "false"
+                            && field(&r, "status").is_empty()
+                            && field(&r, "note") == crate::i18n::t("settings.default.unregistered"),
+                        &r,
+                    );
+                },
+            );
+            tell_default_status(app, Some(Status::Elsewhere(OTHER_COPY.to_string())));
+        }
+        866 => {
+            settings_eval(app, "default-browser-names-another-copys-registration", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-names-another-copys-registration",
+                    field(&r, "button") == "true" && field(&r, "note") == other_copy_note(),
+                    &r,
+                );
+            });
+            tell_default_status(app, None);
+        }
+        867 => {
+            settings_eval(app, "default-browser-finds-no-registration-in-the-runs-own-keys", DEFAULT_ROW_JS, |r| {
+                check(
+                    "default-browser-finds-no-registration-in-the-runs-own-keys",
+                    field(&r, "button") == "false"
+                        && field(&r, "note") == crate::i18n::t("settings.default.unregistered"),
+                    &r,
+                );
+            });
+        }
+        868 => crate::settings::open(app, Some(Section::Search)),
+        869 => {
+            settings_eval(app, "settings-has-no-added-search-engine-at-first", OWN_ENGINE_JS, |r| {
+                check(
+                    "settings-has-no-added-search-engine-at-first",
+                    field(&r, "row") == "false" && field(&r, "remove") == "false" && field(&r, "url").is_empty(),
+                    &r,
+                );
+            });
+            save_own_engine(app, OWN_ENGINE_HTTP);
+        }
+        870 => {
+            let stored = app.settings.value.custom_engine.is_some();
+            settings_eval(app, "settings-refuses-a-plain-http-search-engine", OWN_ENGINE_JS, move |r| {
+                check(
+                    "settings-refuses-a-plain-http-search-engine",
+                    !stored && field(&r, "row") == "false" && field(&r, "url") == OWN_ENGINE_HTTP,
+                    &r,
+                );
+            });
+            save_own_engine(app, OWN_ENGINE);
+        }
+        871 => {
+            let stored = app.settings.value.custom_engine.as_ref().is_some_and(|c| c.url() == OWN_ENGINE);
+            settings_eval(app, "settings-adds-the-users-search-engine", OWN_ENGINE_JS, move |r| {
+                check(
+                    "settings-adds-the-users-search-engine",
+                    stored
+                        && field(&r, "row") == "true"
+                        && field(&r, "picked") == "false"
+                        && field(&r, "label") == "Example"
+                        && field(&r, "remove") == "true",
+                    &r,
+                );
+            });
+            settings_click(app, "#s-engine-custom-row input");
+        }
+        872 => {
+            use crate::url::Resolved;
+            let typed = ["a b", "@c a b", "@g a"].map(crate::url::resolve_input);
+            let own = Resolved::Url("https://example.com/search?q=a%20b".to_string());
+            let google = Engine::Google.search_url().map(|base| Resolved::Url(format!("{base}a")));
+            check(
+                "the-added-search-engine-serves-the-address-bar-and-its-keyword",
+                typed[0] == own && typed[1] == own && google.as_ref() == Some(&typed[2]),
+                format!("{typed:?}"),
+            );
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        873 => page_js(
+            app,
+            "document.getElementById('xb-q').value = 'a b'; document.getElementById('xb-search').requestSubmit();",
+        ),
+        874 => {
+            check(
+                "the-new-tab-box-searches-with-the-added-engine",
+                active_url(app) == "https://example.com/search?q=a%20b",
+                active_url(app),
+            );
+            crate::settings::open(app, None);
+            settings_click(app, "#s-custom-remove");
+        }
+        875 => {
+            let s = &app.settings.value;
+            let back = s.custom_engine.is_none()
+                && s.engine == Engine::DuckDuckGo
+                && crate::search::current().engine == Engine::DuckDuckGo;
+            settings_eval(app, "removing-the-added-search-engine-goes-back-to-duckduckgo", OWN_ENGINE_JS, move |r| {
+                check(
+                    "removing-the-added-search-engine-goes-back-to-duckduckgo",
+                    back && field(&r, "row") == "false"
+                        && field(&r, "remove") == "false"
+                        && field(&r, "url").is_empty(),
+                    &r,
+                );
+            });
+        }
+        // The first tab and the searched one are left for the finale (the step
+        // before had a script to answer).
+        876 => close_settings(app),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -22715,8 +22974,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("robust-files,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(855..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("defaults,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(862..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

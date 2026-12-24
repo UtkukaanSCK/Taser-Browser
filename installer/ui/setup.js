@@ -82,6 +82,7 @@
     for (const g of groups) {
       for (const input of g.inputs) input.checked = input.value === v.choices[g.name];
     }
+    $("engine-custom").hidden = v.choices.engine !== "custom";
     $("startup-home").hidden = v.choices.startup !== "home";
     for (const s of switches) s.el.checked = !!v.choices[s.key];
 
