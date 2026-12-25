@@ -521,7 +521,13 @@ Only `http`/`https` addresses up to 8 KiB are kept, titles cut to 512
 characters; the browser's own pages never are. The file is read as untrusted:
 bad or torn lines are skipped (and dropped at the next rewrite), and at most
 its last 16 MiB are read. Past 50,000 visits it is compacted to the newest
-40,000, written to a temporary file and renamed over the old one.
+40,000, written to a temporary file and renamed over the old one. A file that
+cannot be read at the start (another program has it open, say) is asked for
+again every 30 s and at exit, and nothing is written to it until then, so its
+older visits are not lost; if it stays unreadable until Taser closes, the
+visits of that run are not saved, and pages deleted from the list (or a
+cleared time range) in that run are still in the file. Clearing everything
+replaces it at once.
 
 Typing in the address bar lists up to 8 matching pages under it, by address or
 title; addresses that start with the text, and pages visited often and

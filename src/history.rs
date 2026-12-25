@@ -42,6 +42,8 @@ pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const COMPACT_BYTES: usize = 12 * 1024 * 1024;
 pub const MAX_TITLE: usize = 512;
 const FLUSH_EVERY: Duration = Duration::from_secs(2);
+/// How long until a file that could not be read is asked for again.
+const RETRY_LOAD: Duration = Duration::from_secs(30);
 /// Suggestions shown under the address bar.
 pub const SUGGESTIONS: usize = 8;
 /// Rows the history list shows at once.
@@ -686,13 +688,14 @@ struct Loaded {
     visits: Vec<Visit>,
     bytes: u64,
     skipped: usize,
-    /// The file is there but could not be read: what it holds is not known.
-    unread: bool,
+    /// The file is there but could not be read (why): what it holds is not
+    /// known.
+    unread: Option<String>,
 }
 
 impl Loaded {
-    fn unread() -> Self {
-        Self { unread: true, ..Self::default() }
+    fn unread(why: String) -> Self {
+        Self { unread: Some(why), ..Self::default() }
     }
 }
 
@@ -701,10 +704,7 @@ fn load(path: &Path, now: u64) -> Loaded {
     let (bytes, truncated) = match read_tail(path, MAX_FILE_BYTES) {
         Ok(read) => read,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::default(),
-        Err(e) => {
-            log!("cannot read {}: {e}", path.display());
-            return Loaded::unread();
-        }
+        Err(e) => return Loaded::unread(e.to_string()),
     };
     let parsed = parse(&bytes, truncated, now);
     let mut size = bytes.len() as u64;
@@ -718,10 +718,11 @@ fn load(path: &Path, now: u64) -> Loaded {
             log!("cannot rewrite {}: {e}", path.display());
         }
     }
-    Loaded { visits: parsed.visits, bytes: size, skipped: parsed.skipped, unread: false }
+    Loaded { visits: parsed.visits, bytes: size, skipped: parsed.skipped, unread: None }
 }
 
 enum Io {
+    Load(mpsc::Sender<Loaded>),
     Append(Vec<u8>),
     Rewrite(Vec<u8>),
     Flush(mpsc::Sender<()>),
@@ -731,6 +732,10 @@ enum Io {
 /// write replaces the whole file instead of appending to a torn one.
 fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
     let result = match io {
+        Io::Load(done) => {
+            let _ = done.send(load(path, now_secs()));
+            Ok(())
+        }
         Io::Append(bytes) => {
             std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(&bytes))
         }
@@ -782,8 +787,9 @@ pub struct History {
     deleted: Vec<(u64, String)>,
     /// Visits from this time on were cleared before the load was merged.
     cleared_since: Option<u64>,
-    /// The file could not be read at the start: it may hold visits this run
-    /// does not know of.
+    /// The last look at the file could not read it: it may hold visits this
+    /// run does not know of. Nothing is written until a later look can
+    /// (`loaded` stays false), except by a clear of everything.
     unread: bool,
     /// A write failed: the next one rewrites the whole file.
     write_failed: Arc<AtomicBool>,
@@ -825,6 +831,26 @@ impl History {
         self.loaded
     }
 
+    /// Asks again for a file that could not be read (nothing if a look is
+    /// under way). `load_generation` stays: what was deleted since the first
+    /// look has to come out of this one too.
+    fn retry_load(&mut self) {
+        if !self.unread || self.loaded || self.loading.is_some() {
+            return;
+        }
+        let Some(path) = &self.path else { return };
+        let Some(tx) = &self.tx else {
+            let loaded = load(path, now_secs());
+            self.merge(loaded);
+            return;
+        };
+        let (loaded_tx, loaded_rx) = mpsc::channel();
+        // A dead file thread leaves it unread.
+        if tx.send(Io::Load(loaded_tx)).is_ok() {
+            self.loading = Some(loaded_rx);
+        }
+    }
+
     /// Starts loading the file in the background (once).
     pub fn preload(&mut self) {
         if self.started {
@@ -843,11 +869,15 @@ impl History {
         let failed = self.write_failed.clone();
         let spawned = std::thread::Builder::new().name("xb-history".into()).spawn(move || {
             let _ = loaded_tx.send(load(&thread_path, now_secs()));
-            if let Some(wake) = waker {
+            if let Some(wake) = &waker {
                 wake();
             }
             while let Ok(io) = rx.recv() {
+                let load = matches!(io, Io::Load(_));
                 run_io(&thread_path, io, &failed);
+                if let (true, Some(wake)) = (load, &waker) {
+                    wake();
+                }
             }
         });
         match spawned {
@@ -873,9 +903,9 @@ impl History {
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    // The thread died loading: what this run has is all there is.
+                    // The thread died loading: what the file holds is not known.
                     self.loading = None;
-                    self.merge(Loaded::unread());
+                    self.merge(Loaded::unread("the file thread stopped".into()));
                 }
             }
         }
@@ -890,6 +920,7 @@ impl History {
     /// Waits at most `timeout` for the load (the exit flush, and tests).
     pub fn wait_loaded(&mut self, timeout: Duration) -> bool {
         self.preload();
+        self.retry_load();
         if let Some(rx) = &self.loading {
             match rx.recv_timeout(timeout) {
                 Ok(loaded) => {
@@ -899,7 +930,7 @@ impl History {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     self.loading = None;
-                    self.merge(Loaded::unread());
+                    self.merge(Loaded::unread("the file thread stopped".into()));
                 }
             }
         }
@@ -907,22 +938,33 @@ impl History {
     }
 
     /// Puts the file's visits before the ones this run recorded meanwhile,
-    /// minus what was cleared or deleted since the load started.
+    /// minus what was cleared or deleted since the first look at it. A file
+    /// that could not be read is asked for again later.
     fn merge(&mut self, loaded: Loaded) {
+        let since = self.load_generation;
+        let cleared = self.cleared.is_some_and(|g| g > since);
+        if let (Some(why), false) = (&loaded.unread, cleared) {
+            // Said once, not at every look.
+            if !std::mem::replace(&mut self.unread, true) {
+                log!("cannot read {FILE}, asking again every {} s: {why}", RETRY_LOAD.as_secs());
+            }
+            self.due = Some(Instant::now() + RETRY_LOAD);
+            return;
+        }
         self.loaded = true;
         self.merged = true;
         self.skipped = loaded.skipped;
-        let since = self.load_generation;
         let cleared_since = self.cleared_since.take();
-        if self.cleared.is_some_and(|g| g > since) {
+        if cleared {
             // Cleared meanwhile: that rewrite already replaced the file
             // (queued behind the load); the old visits stay gone.
             self.deleted.clear();
             return;
         }
-        self.unread = loaded.unread;
-        if self.unread && cleared_since.is_some() {
-            log!("the cleared time range could not be taken out of the history file");
+        if std::mem::take(&mut self.unread) {
+            log!("{FILE} can be read now");
+            // What waited for the file can be written soon.
+            self.due = Some(Instant::now() + FLUSH_EVERY);
         }
         let deleted: Vec<String> = self.deleted.drain(..).filter(|(g, _)| *g > since).map(|(_, u)| u).collect();
         let mut old = loaded.visits;
@@ -1044,7 +1086,10 @@ impl History {
         if !self.loaded {
             // Never append before the file was checked (a torn last line).
             self.preload();
-            self.due = Some(Instant::now() + FLUSH_EVERY);
+            self.retry_load();
+            if !self.loaded {
+                self.due = Some(Instant::now() + if self.unread { RETRY_LOAD } else { FLUSH_EVERY });
+            }
             return;
         }
         self.due = None;
@@ -1081,8 +1126,9 @@ impl History {
     }
 
     /// Writes what is buffered and waits (at most `timeout`, the load
-    /// included) until it is on disk. False on timeout. With nothing to
-    /// write it never starts (or waits for) the load.
+    /// included) until it is on disk. False on timeout, or if the file cannot
+    /// be read. With nothing to write it never starts (or waits for) the
+    /// load.
     pub fn flush_now(&mut self, timeout: Duration) -> bool {
         let start = Instant::now();
         self.poll();
@@ -1144,7 +1190,9 @@ impl History {
         self.deleted.clear();
         self.cleared_since = None;
         // The whole file is replaced, whatever it held.
-        self.unread = false;
+        if std::mem::take(&mut self.unread) && self.loading.is_none() {
+            self.loaded = true;
+        }
         self.visits.clear();
         self.index = Index::default();
         self.rewrite();
@@ -1152,18 +1200,16 @@ impl History {
 
     /// Removes the visits from `start` (seconds since the epoch) on. Never
     /// waits for the load: the file's visits from then on are dropped when it
-    /// is merged. False if the file could not be read at the start: it is left
-    /// alone, as rewriting it would lose the older visits it may hold, so what
-    /// it has of that time is still there. (A load that fails after this
-    /// returned is only logged.) A visit the file dates in the future counts
-    /// as made when the file was read (`clean`).
+    /// is merged. False if the file could not be read so far: what it has of
+    /// that time goes once it can be, if that is before the app quits. A visit
+    /// the file dates in the future counts as made when the file was read
+    /// (`clean`).
     pub fn clear_since(&mut self, start: u64) -> bool {
         self.preload();
         self.generation += 1;
         // The page last seen may be recorded again at once.
         self.chain = None;
         let before = self.visits.len();
-        let written = self.visits[..self.pending].iter().filter(|v| v.ts < start).count();
         self.visits.retain(|v| v.ts < start);
         let removed = self.visits.len() < before;
         // Also when no visit went: a repeat and a new title change only the
@@ -1172,10 +1218,9 @@ impl History {
         if !self.loaded {
             // Nothing was written yet (`pending` is 0).
             self.cleared_since = Some(self.cleared_since.map_or(start, |s| s.min(start)));
-        } else if self.unread {
-            self.pending = written;
-            return false;
-        } else if self.write_failed.swap(false, Ordering::Relaxed) || removed {
+            return !self.unread;
+        }
+        if self.write_failed.swap(false, Ordering::Relaxed) || removed {
             // After a failed write the file may still have what an earlier
             // clear took.
             self.rewrite();
@@ -1860,25 +1905,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A history whose first look at the file failed (a folder is in its
+    /// place, which cannot be read as a file).
+    fn unread(name: &str) -> (PathBuf, History) {
+        let dir = temp_dir(name);
+        std::fs::create_dir_all(dir.join(FILE)).unwrap();
+        let mut h = History::new(Some(&dir));
+        assert!(!h.wait_loaded(Duration::from_secs(5)));
+        assert!(h.unread && h.due.is_some());
+        (dir, h)
+    }
+
+    /// The file becomes readable, with `visits`.
+    fn readable(h: &History, visits: &[Visit]) {
+        let path = h.path.as_ref().unwrap();
+        std::fs::remove_dir(path).unwrap();
+        std::fs::write(path, encode(visits)).unwrap();
+    }
+
     #[test]
-    fn a_range_clear_leaves_an_unread_file_alone_and_says_so() {
-        let (dir, mut h) = loading("history-range-unread", &[]);
+    fn an_unread_file_is_read_later_and_never_replaced() {
+        let (dir, mut h) = unread("history-unread-later");
+        h.record("https://new.com/", "New", true);
+        // Nothing is written while it cannot be read.
+        assert!(!h.flush_now(Duration::from_secs(5)));
+        assert!(!h.write_failed.load(Ordering::Relaxed));
+        readable(&h, &[visit("https://old.com/", "Old", 100), visit("https://gone.com/", "Gone", 200)]);
+        assert!(h.delete_url("https://gone.com/"));
+        // The timer asks again.
+        h.due = Some(Instant::now());
+        h.flush_if_due(Instant::now());
         assert!(h.wait_loaded(Duration::from_secs(5)));
-        h.unread = true;
-        let file = [visit("https://old.com/", "Old", 100), visit("https://a.com/", "A", 300)];
-        std::fs::write(h.path.as_ref().unwrap(), encode(&file)).unwrap();
-        h.visits = vec![visit("https://a.com/", "A", 300), visit("https://b.com/", "B", 150)];
-        h.pending = 1;
+        assert!(!h.unread);
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://old.com/", "https://new.com/"]);
+        assert_eq!(urls_of(&h.visits), ["https://old.com/", "https://new.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_range_clear_of_an_unread_file_says_so_and_is_done_later() {
+        let (dir, mut h) = unread("history-range-unread");
+        h.record("https://new.com/", "New", true);
         assert!(!h.clear_since(200));
-        assert_eq!(urls_of(&h.visits), ["https://b.com/"]);
-        // What was not written yet still is, after what the file has.
+        assert!(h.visits.is_empty());
+        readable(&h, &[visit("https://old.com/", "Old", 100), visit("https://a.com/", "A", 300)]);
         assert!(h.flush_now(Duration::from_secs(5)));
-        assert_eq!(urls_of(&h.reload()), ["https://old.com/", "https://a.com/", "https://b.com/"]);
-        // All of it can still be cleared.
+        assert_eq!(urls_of(&h.reload()), ["https://old.com/"]);
+        assert!(h.clear_since(50));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_everything_replaces_an_unread_file() {
+        let (dir, mut h) = unread("history-clear-unread");
+        readable(&h, &[visit("https://old.com/", "Old", 100)]);
         h.clear();
+        h.record("https://new.com/", "New", true);
         assert!(h.flush_now(Duration::from_secs(5)));
-        assert!(h.reload().is_empty());
-        assert!(h.clear_since(200));
+        assert_eq!(urls_of(&h.reload()), ["https://new.com/"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1901,8 +1986,8 @@ mod tests {
         let dir = temp_dir("history-unread");
         // A folder in the file's place cannot be read as a file.
         std::fs::create_dir_all(dir.join(FILE)).unwrap();
-        assert!(load(&dir.join(FILE), 1).unread);
-        assert!(!load(&dir.join("missing"), 1).unread);
+        assert!(load(&dir.join(FILE), 1).unread.is_some());
+        assert!(load(&dir.join("missing"), 1).unread.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
