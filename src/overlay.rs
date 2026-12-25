@@ -1282,7 +1282,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         }
         OverlayCmd::DeleteAll => {
             if app.win().overlay.mode == Mode::History {
-                app.clear_history();
+                app.clear_history(None);
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
@@ -1311,7 +1311,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         OverlayCmd::ClearData if app.win().private => {}
         OverlayCmd::ClearData => {
             if app.win().overlay.mode == Mode::History {
-                clear_data(app);
+                clear_data(app, crate::settings::ClearRange::All);
                 render_history(app, true);
             }
         }
@@ -1361,20 +1361,22 @@ pub fn refresh(app: &mut App) {
 
 /// "Clear browsing data": the history file, and the profiles' cookies
 /// and DOM storage plus the disk cache, not the extensions' own storage
-/// (see `native::clear_browsing_data_of`).
-pub fn clear_data(app: &mut App) {
-    app.clear_history();
+/// (see `native::clear_browsing_data_of`); of `range` only. The recently
+/// closed tabs have no time of their own: any range forgets all of them.
+pub fn clear_data(app: &mut App, range: crate::settings::ClearRange) {
+    let since = range.start(crate::history::now_secs());
+    let history = app.clear_history(since);
     app.closed.clear();
     let proxy = app.proxy().clone();
     let win = app.win_id();
     let done = move |ok| {
-        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok && history))));
     };
     // The pages' profiles (the default one and the containers'), never the
     // UI's own (`ui::UI_PROFILE`). Where a profile has no page open, a hidden
     // blank one is made for it and kept until the answer comes
     // (`settings::on_cleared`).
-    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, done);
+    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, since, done);
 }
 
 #[cfg(test)]

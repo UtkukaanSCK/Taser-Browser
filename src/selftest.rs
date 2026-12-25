@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1493;
+const EXPECTED_CHECKS: u32 = 1502;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1015;
+const FINAL_STEP: u32 = 1023;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -114,7 +114,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "tab-actions", first: 949, last: 979, needs_overlay: true, checks: 21 },
     Suite { name: "full-page", first: 980, last: 993, needs_overlay: true, checks: 12 },
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
-    Suite { name: "back-forward", first: 1004, last: 1015, needs_overlay: true, checks: 17 },
+    Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
+    Suite { name: "clear-range", first: 1015, last: 1023, needs_overlay: false, checks: 11 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1365,8 +1366,16 @@ const DELAYS: &[u64] = &[
     900, // 1011 check none of it did anything; Forward's list again (gate: answered)
     300, // 1012 Esc on it (gate: drawn)
     300, // 1013 check the focus is on Forward; its list again (gate: closed, the focus there)
-    300, // 1014 a new tab over the list, which is the second for the finale (gate: drawn)
-    900, // 1015 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1014 a new tab over the list (gate: drawn)
+    300, // 1015 own start: one tab, on a page of the test server (gate: one window, answered)
+    300, // 1016 the page sets a cookie (gate: the page)
+    3000, // 1017 clear what is newer than now: the cookie is older by then
+    300, // 1018 check the cookie is still there; visits two hours old and new; the privacy settings (gate: cleared)
+    300, // 1019 check the question's ranges; clear the last hour (gate: the section is shown)
+    300, // 1020 check the message and the history (gate: cleared, its message)
+    300, // 1021 back to the page (gate: answered)
+    300, // 1022 check the cookie is gone; a new tab, the second for the finale (gate: the page is shown)
+    900, // 1023 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4061,6 +4070,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| full_page_gate(n))
                 .or_else(|| passwords_gate(n))
                 .or_else(|| back_forward_gate(n))
+                .or_else(|| clear_range_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -8193,7 +8203,7 @@ fn run(app: &mut App, n: u32) {
             let first = app.win().tabs.nth(0).and_then(|id| app.view(id));
             if let Some(v) = first {
                 let _ = v.evaluate_script(
-                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-passwords:1','st-delpasswords','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','st-section:privacy','st-ready','st-clear','up-start','ov-clear-data']) \
+                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-passwords:1','st-delpasswords','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','st-section:privacy','st-ready','st-clear:all','up-start','ov-clear-data']) \
                      { try { window.ipc.postMessage(m); } catch (e) {} }",
                 );
             }
@@ -12136,6 +12146,7 @@ fn run(app: &mut App, n: u32) {
         980..=993 => full_page_step(app, n),
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
+        1015..=1022 => clear_range_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -15929,7 +15940,7 @@ fn newtab_icons_step(app: &mut App, n: u32) {
             remember("plain-port", plain.map_or(0, i64::from));
             // Nothing from the steps before: the two pages below are the
             // history, and the only sites with an icon.
-            app.clear_history();
+            app.clear_history(None);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(icon_page_url("/with-icon"))));
         }
         497 => {
@@ -15991,7 +16002,7 @@ fn newtab_icons_step(app: &mut App, n: u32) {
                 let _ = std::fs::write(copy, &live);
             }
             let planted = copies.iter().all(|c| c.exists()) && live.contains("\"png\"");
-            app.clear_history();
+            app.clear_history(None);
             let cleared = app.icons.flush_now(Duration::from_secs(5));
             check(
                 "clearing-history-clears-the-site-icons",
@@ -17331,7 +17342,10 @@ fn settings_tab_step(app: &mut App, n: u32) {
             app.win_mut().overlay.cleared = None;
             let tab = app.win().tabs.settings_tab();
             if let Some(tab) = tab {
-                app.handle(UserEvent::SettingsPage(tab, crate::settings::SettingsCmd::ClearData));
+                app.handle(UserEvent::SettingsPage(
+                    tab,
+                    crate::settings::SettingsCmd::ClearData(crate::settings::ClearRange::All),
+                ));
             }
             check(
                 "clear-data-with-only-a-settings-tab-goes-through-a-hidden-page",
@@ -17654,7 +17668,10 @@ fn tab_sleep_step(app: &mut App, n: u32) {
             let through_sleeper = app.content_view().is_some_and(crate::native::is_suspended);
             remember("ts-through", i64::from(through_sleeper));
             app.win_mut().overlay.cleared = None;
-            app.handle(UserEvent::SettingsPage(tab("ts-settings"), SettingsCmd::ClearData));
+            app.handle(UserEvent::SettingsPage(
+                tab("ts-settings"),
+                SettingsCmd::ClearData(crate::settings::ClearRange::All),
+            ));
         }
         561 => {
             check(
@@ -19842,7 +19859,7 @@ fn ctn_downloading(app: &App, key: &'static str) -> bool {
 /// them.
 fn ctn_clear_counted(app: &mut App) {
     let what = crate::native::ClearKinds { site_data: false, cache: true, history: false, passwords: false };
-    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, what, |ok| {
+    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, what, None, |ok| {
         remember("ctn-clear-answers", recall("ctn-clear-answers").max(0) + 1);
         remember("ctn-clear-ok", i64::from(ok));
     });
@@ -19852,7 +19869,7 @@ fn ctn_clear_counted(app: &mut App) {
 /// awake tab. (With nothing chosen nothing is cleared.)
 fn ctn_scratch_needed(app: &mut App) -> usize {
     let nothing = crate::native::ClearKinds { site_data: false, cache: false, history: false, passwords: false };
-    crate::exit_clear::clear_all_profiles(app, nothing, |_| {}).len()
+    crate::exit_clear::clear_all_profiles(app, nothing, None, |_| {}).len()
 }
 
 /// The group of tab `id`, in the current window.
@@ -20293,7 +20310,7 @@ fn containers_step(app: &mut App, n: u32) {
         }
         738 => {
             app.win_mut().overlay.cleared = None;
-            crate::overlay::clear_data(app);
+            crate::overlay::clear_data(app, crate::settings::ClearRange::All);
         }
         739 => {
             let cleared = app.win().overlay.cleared;
@@ -24905,10 +24922,118 @@ fn back_forward_step(app: &mut App, n: u32) {
             nav_menu(app, "forward");
         }
         1014 => {
-            // It is the finale's second tab too.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
             let gone = overlay_closed(app) && app.win().overlay.nav.is_none();
             check("a-new-tab-closes-the-history-list", gone, "still up");
+        }
+        _ => {}
+    }
+}
+
+// ---- Clearing a time range (suite `clear-range`) ----
+
+/// The page whose cookie the clears are tried on.
+fn range_url() -> String {
+    titled_url("Range")
+}
+
+/// The clear question of the settings: its ranges in order, the one chosen
+/// and the one with the focus.
+const CLEAR_RANGES_JS: &str = "(() => { const all = [...document.querySelectorAll('input[name=s-clear-range]')]; \
+  return `shown=${!document.getElementById('s-confirm').hidden};ranges=${all.map((r) => r.value)};\
+chosen=${all.find((r) => r.checked)?.value};focus=${document.activeElement?.value}`; })()";
+
+fn clear_range_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1015 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        1016 => Gate::app(|app| loaded(app, &range_url()) && active_title(app) == "<b>Range"),
+        1018 => Gate::app(|_| recall("range-cleared") != 0),
+        1019 => Gate::app(settings_shows)
+            .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| r == "current=privacy;shown=privacy")),
+        1020 => Gate::app(|app| app.win().overlay.cleared.is_some()).and(in_settings(
+            || SETTINGS_STATUS_JS.to_string(),
+            |r| !r.is_empty() && r != crate::i18n::t("browsing-data.clearing"),
+        )),
+        1021 => Gate::app(|_| answered()),
+        1022 => Gate::app(|app| loaded(app, &range_url()) && page_view(app).is_some_and(visible) && answered()),
+        _ => return None,
+    })
+}
+
+fn clear_range_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1015 => {
+            close_extra_tabs(app);
+            match serve_titled() {
+                Ok(port) => remember("bf-port", i64::from(port)),
+                Err(e) => log(&format!("INFO no server for the titled pages: {e}")),
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(range_url())));
+        }
+        1016 => page_js(app, "document.cookie = 'xbrange=1; max-age=3600; path=/'"),
+        1017 => {
+            remember("range-cleared", 0);
+            let now = crate::history::now_secs();
+            app.settings.scratch =
+                crate::exit_clear::clear_all_profiles(app, crate::native::ClearKinds::ALL, Some(now), |ok| {
+                    remember("range-cleared", if ok { 1 } else { 2 });
+                });
+        }
+        1018 => {
+            check("a-dated-clear-succeeds", recall("range-cleared") == 1, recall("range-cleared"));
+            page_eval(app, "a-dated-clear-keeps-an-older-cookie", "document.cookie", |r| {
+                check("a-dated-clear-keeps-an-older-cookie", r.contains("xbrange=1"), &r);
+            });
+            let now = crate::history::now_secs();
+            app.history.record_dated("https://example.com/?range=old", "Old", now - 2 * 3600);
+            app.history.record_dated("https://example.com/?range=new", "New", now);
+            remember("range-flushed", i64::from(app.history.flush_now(Duration::from_secs(2))));
+            crate::settings::open(app, Some(crate::settings::Section::Privacy));
+        }
+        1019 => {
+            let file = app.history.reload();
+            let kept = file.iter().filter(|v| v.u.contains("?range=")).count();
+            let flushed = recall("range-flushed");
+            check("dated-visits-reach-the-file", flushed == 1 && kept == 2, format!("flushed {flushed}, {kept} kept"));
+            app.win_mut().overlay.cleared = None;
+            settings_click(app, "#s-clear");
+            settings_eval(app, "clear-question-drawn", CLEAR_RANGES_JS, |r| {
+                let listed = field(&r, "shown") == "true" && field(&r, "ranges") == "hour,day,week,month,all";
+                check("clear-question-lists-its-ranges", listed, &r);
+            });
+            // Another choice, not used: the next question starts afresh.
+            settings_click(app, "input[name=s-clear-range][value=hour]");
+            settings_click(app, "#s-no");
+            settings_click(app, "#s-clear");
+            settings_eval(app, "clear-question-drawn-again", CLEAR_RANGES_JS, |r| {
+                let all = field(&r, "chosen") == "all" && field(&r, "focus") == "all";
+                check("clear-question-starts-at-all-time", all, &r);
+            });
+            settings_click(app, "input[name=s-clear-range][value=hour]");
+            settings_click(app, "#s-yes");
+        }
+        1020 => {
+            let cleared = app.win().overlay.cleared;
+            settings_eval(app, "clear-hour-says-it-is-done", SETTINGS_STATUS_JS, move |r| {
+                let said = r == crate::i18n::t("browsing-data.cleared-range");
+                check("clear-hour-says-it-is-done", said && cleared == Some(true), format!("{cleared:?}, line {r:?}"));
+            });
+            let flushed = app.history.flush_now(Duration::from_secs(2));
+            let file = app.history.reload();
+            let seen =
+                |app: &App, url: &str| (app.history.list(url).1, file.iter().filter(|v| v.u.ends_with(url)).count());
+            let (old, new) = (seen(app, "?range=old"), seen(app, "?range=new"));
+            check("clear-hour-keeps-older-history", flushed && old == (1, 1), format!("flushed {flushed}, {old:?}"));
+            check("clear-hour-forgets-recent-history", flushed && new == (0, 0), format!("flushed {flushed}, {new:?}"));
+        }
+        1021 => close_settings(app),
+        1022 => {
+            page_eval(app, "clear-hour-takes-a-new-cookie", "document.cookie", |r| {
+                check("clear-hour-takes-a-new-cookie", !r.contains("xbrange"), &r);
+            });
+            // The finale's second tab.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
     }
@@ -25079,8 +25204,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("back-forward,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1004..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("clear-range,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1015..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

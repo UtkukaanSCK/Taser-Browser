@@ -1448,13 +1448,21 @@ impl App {
         }
     }
 
-    /// Deletes all history: the visits, and the site icons the new tab page
-    /// kept with them (one entry's deletion leaves its icon). The file work is
-    /// queued behind each one's load, as `History::clear` and
+    /// Deletes all history, or with `since` (seconds since the epoch) the
+    /// visits from then on, and the site icons the new tab page kept with them
+    /// (one entry's deletion leaves its icon). Icons have no time of their
+    /// own: all of them go either way, and come back with the next visit. The
+    /// file work is queued behind each one's load, as `History::clear` and
     /// `SiteIcons::clear` have it.
-    pub fn clear_history(&mut self) {
-        self.history.clear();
+    pub fn clear_history(&mut self, since: Option<u64>) -> bool {
         self.icons.clear();
+        match since {
+            Some(start) => self.history.clear_since(start),
+            None => {
+                self.history.clear();
+                true
+            }
+        }
     }
 
     /// End of an event-loop pass. A tab switch has already put the new view
