@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into thirty-nine suites, runs of consecutive steps that each start right after a step
+into forty-one suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004) and `clear-range`'s (1015) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015) and `browser-import`'s (1023) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -357,7 +357,8 @@ sum of the `checks`, which a unit test keeps.
 | `full-page` | 980-993 | the full-page screenshot, on a local page higher than the window and with a screenshot folder of its own: the menu item saving a PNG as wide as the view that has the top and the end of a page whose height follows its width, saying where, with the page left scrolled and its scrollbar back; asked twice, taken once; another tab put on top before it is ready, still the picture of the tab asked, with its scrollbar back when it is shown again; the tab moved to a second window meanwhile, said in the window that asked with its scrollbar back; asked in a window that closes meanwhile, said in the tab's; the settings tab refused; on the test hosts' article in a low window, all of the reader view | 12 | not measured |
 | `passwords` | 994-1003 | saving passwords, on a sign-in page of the run's own: off by default in every page and in the settings, and nothing offered after a sign-in; turned on from the settings page, reaching every page and `settings.json`, never a private window, new or already open; then a sign-in bringing up a window of WebView2's, its offer to save (seen, not clicked, so nothing is saved); "Delete all saved passwords", asked first, saying it is done; turned off again | 10 | not measured |
 | `back-forward` | 1004-1014 | the lists of the Back and Forward buttons, on three loopback pages opened one after the other: a right click on Back listing the two pages before, nearest first, with the list's name and the focus in it; its second row opening the first page; Forward's list after it, inside its window; a list closed before a row is chosen, or before the answer comes, doing nothing; Esc giving the focus back to the button; a new tab taking the list down | 15 | not measured |
-| `clear-range` | 1015-1023 | "Clear browsing data" for a part of the time, on a loopback page: a clear of what is newer than now keeping the page's cookie; the question in the settings listing its five ranges with all time chosen and focused, also after another choice was cancelled; the last hour taking the cookie and a visit of now, in memory and in the file, and keeping a visit two hours old, with the message that says so; then the last tab closes | 11 | not measured |
+| `clear-range` | 1015-1023 | "Clear browsing data" for a part of the time, on a loopback page: a clear of what is newer than now keeping the page's cookie; the question in the settings listing its five ranges with all time chosen and focused, also after another choice was cancelled; the last hour taking the cookie and a visit of now, in memory and in the file, and keeping a visit two hours old, with the message that says so | 9 | not measured |
+| `browser-import` | 1023-1026 | importing from another browser, from a made-up Chrome profile under `<XB_SELFTEST_DIR>\Browsers` (where a self-test build looks for other browsers) and the fake store: bookmarks with their folders and without a script link, history, an extension installed without a question, a package of another id refused and named, a switched-off and an unpacked one left alone, the message, the history copy deleted and the made-up profile untouched; a second run adding nothing; then the last tab closes | 13 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -421,9 +422,9 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `clear-range`: see the
-`xb-selftest` skill for what to update. `clear-range` starts from one tab of the
-window (its first step closes what the suite before left), and its last step
+and ends a full run), so it joins the last suite, `browser-import`: see the
+`xb-selftest` skill for what to update. `browser-import` starts from one tab of
+the window (its first step closes what the suite before left), and its last step
 opens a second one for the finale, which closes both: a step added to it must
 leave one window with two tabs there.
 
@@ -978,6 +979,10 @@ language is a table, a `Language` variant and its cases in
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks/folders.rs` | bookmark folders: `bookmark-folders.json`, the list as a tree, making, renaming and deleting, the editor's choices, the `bm-folder-*` commands (`FolderCmd`) |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
+| `src/browsers.rs` | the browsers that can be imported from (a closed list), where their profiles are and which are there; Setup uses it too |
+| `src/import.rs` | importing from another browser: when it runs, what is kept for a later start, the store installs, the message |
+| `src/import/chromium.rs` | the other browser's JSON files: which profile, bookmarks, extension ids; all of it untrusted and capped |
+| `src/import/history_db.rs` | its `History` database, read from a copy with Windows' `winsqlite3.dll` |
 | `src/nav_list.rs` | the lists of the Back and Forward buttons (right click): the tab's history over DevTools, its rows, and the one chosen |
 | `src/menu.rs` | main menu (⋮, Alt+F, Alt+E): items call what their shortcuts call |
 | `src/downloads.rs`, `src/downloads/list.rs` | the downloads: counts for the strip button, the list of rows (joined across a retry or a resume), the page's commands, Open and Show in folder, Ctrl+J; `list.rs` is the row model and which types keep WebView2's flyout |

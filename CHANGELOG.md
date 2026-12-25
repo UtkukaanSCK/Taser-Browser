@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
+  one is on the PC: bookmarks, history, and the extensions you added from the
+  Chrome Web Store, downloaded from the store again. It is off unless you pick
+  a browser. Passwords, cookies and sign-ins are not brought over.
 - More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other
   tabs" and "Close tabs to the right". Pinned tabs stay open. Tabs closed
   together are one entry in "Recently closed", so one Ctrl+Shift+T brings them

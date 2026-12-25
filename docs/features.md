@@ -830,6 +830,63 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
 
+## Importing from another browser
+
+Setup can ask Taser to bring bookmarks, history and extensions over from
+Google Chrome, Microsoft Edge or Brave
+([install.md](install.md), `src/import.rs`). Taser does it at its next start,
+after that start's check of the installed extensions, with the other browser's
+files read on a thread of their own; the extension downloads also wait for the
+first-run install of uBlock Origin Lite. The browser stays usable meanwhile.
+
+The profile is the one that browser used last (`profile.last_used` in its
+`Local State`), if that names a folder there; else `Default`, if there is no
+`Profile <n>` folder beside it. Otherwise which profile is meant is unclear,
+nothing is imported, the message below says so and the question is not asked
+again (run Setup to choose again).
+
+- **Bookmarks** from `Bookmarks` and `AccountBookmarks`, with their folders
+  (the bookmarks bar and the mobile bookmarks as folders of those names,
+  "Other bookmarks" at the top level), `http`
+  and `https` only, under the limits of
+  ["Bookmark import and export"](#bookmark-import-and-export) for addresses
+  already bookmarked and for the 10,000-bookmark limit.
+- **History**: the newest web addresses, one entry each with the time of the
+  last visit, up to what Taser keeps (40,000). Addresses history has already
+  are left alone. Nothing is added if all history was cleared in that run.
+  Taser copies `History` (with its `-wal` or `-journal`) into `import-tmp` in
+  its data folder, reads the copy with Windows' own SQLite and deletes it; a
+  copy a closed or crashed start left is deleted at the next start.
+- **Extensions** that were installed from the Chrome Web Store by the user and
+  are switched on: each is downloaded from the store again and installed as
+  from the Extensions page (signature checked), one after another, at most
+  100, those Taser has already left out. Nothing is copied from the other
+  browser's folder. Setup's ticked box stands for the install question, so
+  they get the access to pages they ask for without it, and limits set on
+  that access in the other browser are not carried over. Built-in, unpacked,
+  policy-installed and blocklisted ones, themes and apps are not taken, nor
+  is one that only Edge's own store has.
+
+Not brought over: passwords, cookies and sign-ins (their files are not
+opened), and the extensions' own settings and data.
+
+**What it says.** At the end a line under the tab strip stays for ten
+seconds, for example "Imported from Google Chrome: 12 bookmarks, 340 history
+entries, 3 extensions. Not brought over: Some Extension. Could not be read:
+history. Taser tries again at its next start." (only the parts that apply),
+"Nothing new to import from Google Chrome.", or "Nothing was imported from
+Google Chrome: it is not clear which of its profiles to use." It is not
+shown if a private window is in front. The names of the extensions that
+failed (up to ten) are also kept for the Extensions page's "last error"
+line.
+
+**If it does not finish.** Each part's mark in `settings.json` is cleared
+when that part is done. When Taser is closed or crashes before that, the next
+start does the parts still marked again; bookmarks, history and extensions
+already there are not added twice. A part is also kept for the next start
+when it may go better then (the history file is held by another program, the
+store is not reached). After three starts Taser gives it up.
+
 ## Reader view
 
 Ctrl+Shift+U, or "Reader view" in the menu, shows the article of the active
@@ -884,7 +941,8 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |

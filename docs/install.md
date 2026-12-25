@@ -23,8 +23,8 @@ workflow also signs a provenance attestation for each Setup and for the
 --repo UtkukaanSCK/Taser-Browser` checks any of them, the installed
 `taser.exe` included.
 
-Before it copies anything, Setup asks four pages of questions, each with
-Taser's default already picked:
+Before it copies anything, Setup asks four pages of questions, or five when
+it finds another browser, each with Taser's default already picked:
 
 1. the search engine: DuckDuckGo, Google or Bing;
 2. on startup, the last session or a blank tab, and the appearance (same as
@@ -33,13 +33,25 @@ Taser's default already picked:
    installs uBlock Origin Lite (an ad and tracker blocker) from the Chrome
    Web Store on its first start (ticked). This page also links to
    ["Privacy"](privacy-and-security.md#privacy), opened in the browser;
-4. shortcuts on the desktop and in the Start menu, and whether Taser is
+4. only when Google Chrome, Microsoft Edge or Brave has a profile on this
+   account: whether to bring things from one of them ("Don't import"). Picking
+   a browser ticks "Bookmarks", "History" and "Extensions", and each can be
+   cleared; the extensions row says what access they get (see
+   ["Importing from another browser"](features.md#importing-from-another-browser)).
+   Setup only notes the answer; it reads nothing of that browser's but that
+   the file `Local State` is there;
+5. shortcuts on the desktop and in the Start menu, and whether Taser is
    listed among the browsers in Windows.
 
 The answers go into `settings.json` (`engine`, `startup`, `appearance`,
-`tracking`, `first_run_ublock`); every other setting in an existing file
+`tracking`, `first_run_ublock`, and `import`, an object of `from`,
+`bookmarks`, `history` and `extensions`); every other setting in an existing file
 stays as it is (a search engine of your own, added in Taser's settings, stays
-chosen through an update unless you pick another here; Setup cannot add one), and a file Setup cannot read is left alone. When the
+chosen through an update unless you pick another here; Setup cannot add one), and a file Setup cannot read is left alone. The import
+question is not filled in from that file: every run of Setup starts at
+"Don't import", which also takes back an import Taser has not finished. When
+the answers are not saved and a browser was picked, the last page says that
+nothing will be imported. When the
 answers are not saved that way and the uBlock Origin Lite box was cleared,
 the last page also says that Taser's first start may still install it, and
 that it can be removed on the Extensions page. Windows lets only the user

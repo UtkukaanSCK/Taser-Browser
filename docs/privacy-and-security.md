@@ -33,6 +33,27 @@ download it (`first_run_ublock` in `settings.json`; see
 before Setup asked. Once installed it is removed on the Extensions page like
 any other extension, and Taser does not install it again.
 
+Setup's import page (shown when Google Chrome, Microsoft Edge or Brave is
+found) is at "Don't import" until you pick a browser. Setup itself only looks
+whether that browser's `Local State` file is there. With a browser picked,
+Taser reads these files of one of its profiles at its next start, and at later
+ones while the import is unfinished (three starts at most; see
+["Importing from another browser"](features.md#importing-from-another-browser)):
+`Local State` (which profile was used last; when that does not say, also the
+names of the profile folders); `Bookmarks` and
+`AccountBookmarks`; `Preferences` and `Secure Preferences` (which extensions);
+`History` with `History-wal` or `History-journal`. It only reads them: history
+is copied into `import-tmp` in Taser's data folder, only the copy is opened as
+a database, and it is deleted afterwards (or at the next start). Taser never
+opens `Login Data`, `Cookies` or `Web Data`, so no password, cookie, sign-in,
+saved form or payment card is read; browsers tie those to themselves, and
+getting round that is what password stealers do. What is read is treated as
+untrusted: sizes and counts are capped, only web addresses are kept, and links
+in place of the files are not followed for history. Nothing of it is sent
+anywhere; the only requests are the Chrome Web Store downloads of the
+extensions taken over, which tell the store their ids. Those extensions are
+installed without the question Taser asks for one you add yourself.
+
 Apart from the Chrome Web Store requests for extensions (see
 [extensions.md](extensions.md)), Taser's own requests are for its
 updates: a daily check and, only when you press "Update", that check once
