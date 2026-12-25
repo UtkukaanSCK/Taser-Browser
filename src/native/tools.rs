@@ -1,10 +1,12 @@
-//! Settings-driven and menu-driven WebView2 calls: autofill, the download
+//! Settings-driven and menu-driven WebView2 calls: autofill, password saving, the download
 //! folder, tracking prevention, Find and Print. Elsewhere (no WebView2) they do nothing.
 //!
 //! Self-test checks: every function reads or sets a live WebView2 profile
 //! or opens its UI, so the in-app self-test calls them and reads back what
 //! WebView2 reports: `autofill-on-and-password-save-off-by-default`,
 //! `settings-autofill-off-reaches-open-views`,
+//! `save-passwords-on-reaches-every-page`,
+//! `save-passwords-stays-off-in-a-private-window`,
 //! `tracking-prevention-balanced-by-default`,
 //! `settings-tracking-strict-reaches-the-profile`,
 //! `settings-download-folder-reaches-webview2`,
@@ -33,16 +35,18 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub static FIND_START: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
 
-    /// Autofill of addresses and the like follows the setting. Saving
-    /// passwords is always off: this browser never offers to.
-    pub fn apply_content_settings(view: &WebView, autofill: bool) -> windows::core::Result<()> {
+    /// Autofill of addresses and the like, and offering to save passwords, as
+    /// asked (`settings::Settings::page_offers`). Both are the view's whole
+    /// profile's. Passwords already saved are filled in even with saving off.
+    /// One that fails does not keep the other from being set.
+    pub fn apply_content_settings(view: &WebView, autofill: bool, passwords: bool) -> windows::core::Result<()> {
         // SAFETY: UI thread, owned interfaces (module docs); plain booleans.
         unsafe {
             let s = view.webview().Settings()?.cast::<ICoreWebView2Settings4>()?;
-            s.SetIsGeneralAutofillEnabled(autofill)?;
-            s.SetIsPasswordAutosaveEnabled(false)?;
+            let saving = s.SetIsPasswordAutosaveEnabled(passwords);
+            let filling = s.SetIsGeneralAutofillEnabled(autofill);
+            saving.and(filling)
         }
-        Ok(())
     }
 
     /// (general autofill, password autosave) as the webview has them.
@@ -229,7 +233,7 @@ mod imp {
 mod imp {
     use super::*;
 
-    pub fn apply_content_settings(_: &WebView, _: bool) -> Result<(), ()> {
+    pub fn apply_content_settings(_: &WebView, _: bool, _: bool) -> Result<(), ()> {
         Ok(())
     }
     pub fn is_private(_: &WebView) -> bool {

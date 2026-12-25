@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1468;
+const EXPECTED_CHECKS: u32 = 1478;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 994;
+const FINAL_STEP: u32 = 1004;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -112,7 +112,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmark-folders", first: 877, last: 900, needs_overlay: true, checks: 13 },
     Suite { name: "address-basics", first: 901, last: 948, needs_overlay: true, checks: 19 },
     Suite { name: "tab-actions", first: 949, last: 979, needs_overlay: true, checks: 21 },
-    Suite { name: "full-page", first: 980, last: 994, needs_overlay: true, checks: 14 },
+    Suite { name: "full-page", first: 980, last: 993, needs_overlay: true, checks: 12 },
+    Suite { name: "passwords", first: 994, last: 1004, needs_overlay: false, checks: 12 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1342,8 +1343,18 @@ const DELAYS: &[u64] = &[
     300, // 990 check it is refused; a low window, a page with an article (gate: the line)
     300, // 991 Ctrl+Shift+U (gate: loaded, laid out)
     300, // 992 read the reader's height, take its picture (gate: reader drawn)
-    300, // 993 check the file; window and folder back, a second tab (gate: saved and said)
-    900, // 994 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 993 check the file; window and folder back (gate: saved and said)
+    300, // 994 own start: one tab, on a page with a sign-in form (gate: one window, answered)
+    500, // 995 check no page saves passwords; sign in (gate: the form is there)
+    900, // 996 check nothing was offered; open the settings (gate: signed in)
+    300, // 997 check the switch is off; turn it on (gate: the page)
+    300, // 998 check every page has it, and the file; a private window (gate: on in WebView2)
+    300, // 999 check the private window has it off; close it; the form again (gate: its page)
+    500, // 1000 sign in (gate: the form is there)
+    500, // 1001 check WebView2 offers to save; delete all from the settings (gate: a new window of WebView2's)
+    300, // 1002 check the page says they are deleted; turn it off (gate: its message)
+    300, // 1003 check every page has it off; two tabs for the finale (gate: off in WebView2)
+    900, // 1004 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4036,6 +4047,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| robust_files_gate(n))
                 .or_else(|| tab_actions_gate(n))
                 .or_else(|| full_page_gate(n))
+                .or_else(|| passwords_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -8168,7 +8180,7 @@ fn run(app: &mut App, n: u32) {
             let first = app.win().tabs.nth(0).and_then(|id| app.view(id));
             if let Some(v) = first {
                 let _ = v.evaluate_script(
-                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','st-section:privacy','st-ready','st-clear','up-start','ov-clear-data']) \
+                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-passwords:1','st-delpasswords','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','st-section:privacy','st-ready','st-clear','up-start','ov-clear-data']) \
                      { try { window.ipc.postMessage(m); } catch (e) {} }",
                 );
             }
@@ -8181,6 +8193,7 @@ fn run(app: &mut App, n: u32) {
                     && s.engine == crate::settings::Engine::Google
                     && s.startup == crate::settings::Startup::Blank
                     && !s.autofill
+                    && !s.save_passwords
                     && s.tracking == crate::settings::Tracking::Strict
                     && !s.download_dir.is_empty()
                     && s.https_only
@@ -12108,6 +12121,7 @@ fn run(app: &mut App, n: u32) {
         901..=948 => address_basics_step(app, n),
         949..=979 => tab_actions_step(app, n),
         980..=993 => full_page_step(app, n),
+        994..=1003 => passwords_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -19813,7 +19827,7 @@ fn ctn_downloading(app: &App, key: &'static str) -> bool {
 /// `ctn-clear-answers`; its views are kept where "Clear browsing data" keeps
 /// them.
 fn ctn_clear_counted(app: &mut App) {
-    let what = crate::native::ClearKinds { site_data: false, cache: true, history: false };
+    let what = crate::native::ClearKinds { site_data: false, cache: true, history: false, passwords: false };
     app.settings.scratch = crate::exit_clear::clear_all_profiles(app, what, |ok| {
         remember("ctn-clear-answers", recall("ctn-clear-answers").max(0) + 1);
         remember("ctn-clear-ok", i64::from(ok));
@@ -19823,7 +19837,7 @@ fn ctn_clear_counted(app: &mut App) {
 /// How many hidden views a clear would make now, one per profile with no
 /// awake tab. (With nothing chosen nothing is cleared.)
 fn ctn_scratch_needed(app: &mut App) -> usize {
-    let nothing = crate::native::ClearKinds { site_data: false, cache: false, history: false };
+    let nothing = crate::native::ClearKinds { site_data: false, cache: false, history: false, passwords: false };
     crate::exit_clear::clear_all_profiles(app, nothing, |_| {}).len()
 }
 
@@ -24540,10 +24554,6 @@ fn full_page_step(app: &mut App, n: u32) {
             app.settings.value.download_dir = String::new();
             press(app, vk::U, CTRL_SHIFT);
             app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
-            // For the finale.
-            if let Err(e) = app.open_tab("https://example.org/", crate::tabs::Placement::End, false) {
-                log(&format!("INFO no second tab for the finale: {e}"));
-            }
         }
         _ => {}
     }
@@ -24569,6 +24579,180 @@ fn relaunch_during_a_slow_quit() {
         spawned.is_ok() && waiting,
         format!("spawned {spawned:?}, still waiting {waiting}"),
     );
+}
+
+// ---- Saving passwords (suite `passwords`) ----
+
+/// The sign-in form's fields and button are at fixed places, for `sign_in`.
+const SIGN_IN_PAGE: &str = "<!doctype html><title>Sign in</title><style>input,button{position:fixed;left:40px;\
+    width:200px;height:30px}</style><form action=\"/welcome\"><input name=\"user\" autocomplete=\"username\" \
+    style=\"top:40px\"><input name=\"pass\" type=\"password\" autocomplete=\"current-password\" style=\"top:100px\">\
+    <button style=\"top:160px\">Sign in</button></form>";
+
+/// Serves a page with a sign-in form, and a page it leads to, on a free
+/// loopback port until the process ends.
+fn serve_sign_in() -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = [0u8; 2048];
+        let n = stream.read(&mut buf).unwrap_or(0);
+        let welcome = buf[..n].starts_with(b"GET /welcome");
+        let body = if welcome { "<!doctype html><title>Welcome</title><p>Signed in</p>" } else { SIGN_IN_PAGE };
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Ok(port)
+}
+
+fn sign_in_url(path: &str) -> String {
+    format!("http://127.0.0.1:{}{path}", recall("pw-port"))
+}
+
+/// Fills in the form of the active page and sends it, with input events as a
+/// person's (a made-up name and password). The windows WebView2 has before it
+/// are the ones `find_bar` leaves out.
+fn sign_in(app: &App) {
+    BASE_WINDOWS.set(browser_windows(app).into_iter().map(|(h, _)| h).collect());
+    let Some(v) = app.active_view() else { return };
+    let _ = v.focus();
+    for (y, text) in [(55.0, "selftest-user"), (115.0, "selftest-pass-1")] {
+        cdp_click(v, 60.0, y);
+        cdp(v, "Input.insertText", &format!(r#"{{"text":"{text}"}}"#));
+    }
+    cdp_click(v, 60.0, 175.0);
+}
+
+/// Every page of every normal window saves passwords (`on`) or none does, as
+/// WebView2 has it.
+fn pages_save_passwords(app: &App, on: bool) -> bool {
+    let mut views = app.wins.iter().filter(|(_, w)| !w.private).flat_map(|(_, w)| w.page_views()).peekable();
+    views.peek().is_some()
+        && views.all(|(_, v)| crate::native::content_settings(v).is_some_and(|(_, passwords)| passwords == on))
+}
+
+fn passwords_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // Its own start: one window with a loaded page.
+        994 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        995 | 1000 => Gate::app(|app| loaded(app, &sign_in_url("/login")) && active_title(app) == "Sign in"),
+        996 => Gate::app(|app| loaded(app, &sign_in_url("/welcome"))),
+        997 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
+        998 => Gate::app(|app| app.settings.value.save_passwords && pages_save_passwords(app, true) && answered()),
+        999 => Gate::app(|app| private_ready(app) && private_page_view(app).is_some() && answered()),
+        1001 => Gate::app(|app| loaded(app, &sign_in_url("/welcome")) && !find_bar(app).is_empty()),
+        1002 => Gate::app(|_| true).and(in_settings(
+            || SETTINGS_STATUS_JS.to_string(),
+            |r| r == crate::i18n::t("settings.msg.passwords-deleted"),
+        )),
+        1003 => Gate::app(|app| !app.settings.value.save_passwords && pages_save_passwords(app, false)),
+        _ => return None,
+    })
+}
+
+fn passwords_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        994 => {
+            close_extra_tabs(app);
+            match serve_sign_in() {
+                Ok(port) => remember("pw-port", i64::from(port)),
+                Err(e) => log(&format!("INFO no server for the sign-in page: {e}")),
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(sign_in_url("/login"))));
+        }
+        995 => {
+            check(
+                "save-passwords-is-off-by-default",
+                !app.settings.value.save_passwords && pages_save_passwords(app, false),
+                "on, or a page differs",
+            );
+            sign_in(app);
+        }
+        996 => {
+            // What makes step 1001's window the offer, not something else a
+            // sign-in brings up.
+            let seen = find_bar(app);
+            check(
+                "save-passwords-off-offers-nothing",
+                loaded(app, &sign_in_url("/welcome")) && seen.is_empty(),
+                format!("{} {seen:?}", active_url(app)),
+            );
+            crate::settings::open(app, None);
+        }
+        997 => {
+            settings_eval(
+                app,
+                "settings-show-save-passwords-off",
+                "String(document.getElementById('s-passwords').checked)",
+                |r| check("settings-show-save-passwords-off", r == "false", &r),
+            );
+            settings_click(app, "#s-passwords");
+        }
+        998 => {
+            check("save-passwords-on-reaches-every-page", pages_save_passwords(app, true), "a page differs");
+            let flushed = crate::store::flush(Duration::from_secs(2));
+            let file = crate::store::data_dir()
+                .and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
+                .unwrap_or_default();
+            check("save-passwords-is-saved", flushed && file.contains("\"save_passwords\":true"), &file);
+            app.foreground = Some(true);
+            press(app, vk::N, CTRL_SHIFT);
+        }
+        999 => {
+            let made = private_page_view(app).and_then(crate::native::content_settings);
+            check("save-passwords-stays-off-in-a-private-window", made == Some((false, false)), format!("{made:?}"));
+            // Turned on again while the private window is open: applied to
+            // every open page but its own.
+            if let Some(tab) = app.win().tabs.settings_tab() {
+                app.handle(UserEvent::SettingsPage(tab, crate::settings::SettingsCmd::SavePasswords(true)));
+            }
+            let after = private_page_view(app).and_then(crate::native::content_settings);
+            check(
+                "save-passwords-turned-on-leaves-an-open-private-window-alone",
+                after == Some((false, false)) && pages_save_passwords(app, true),
+                format!("{after:?}"),
+            );
+            if let Some(p) = private_window(app) {
+                app.close_window(p);
+            }
+            app.wins.select(WinId::FIRST);
+            app.foreground = None;
+            if let Some(first) = app.win().tabs.nth(0) {
+                app.activate(first);
+            }
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(sign_in_url("/login?again"))));
+        }
+        1000 => sign_in(app),
+        1001 => {
+            // The offer is WebView2's own window: it is seen, never clicked.
+            let seen = find_bar(app);
+            check("save-passwords-on-offers-to-save", !seen.is_empty(), format!("{} {seen:?}", active_url(app)));
+            if let Some(tab) = app.win().tabs.settings_tab() {
+                app.activate(tab);
+            }
+            settings_click(app, "#s-pw-delete");
+            settings_click(app, "#s-pw-yes");
+        }
+        1002 => {
+            let want = crate::i18n::t("settings.msg.passwords-deleted");
+            settings_eval(app, "delete-all-passwords-says-it-is-done", SETTINGS_STATUS_JS, move |r| {
+                check("delete-all-passwords-says-it-is-done", r == want, format!("line {r:?}"));
+            });
+            settings_click(app, "#s-passwords");
+        }
+        1003 => {
+            check("save-passwords-off-reaches-every-page", pages_save_passwords(app, false), "a page differs");
+            // Two tabs that are not the settings', for the finale.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -24735,8 +24919,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("full-page,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(980..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("passwords,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(994..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

@@ -9,7 +9,7 @@
 //! owing everything chosen.
 //!
 //! Clearing never touches the extensions' own storage or their on/off state,
-//! bookmarks, settings, the window's place or the download list (see
+//! saved passwords, bookmarks, settings, the window's place or the download list (see
 //! `native::clear_browsing_data_of`). Each wait is bounded: what did not
 //! finish in time is logged and owed to the next start.
 //!
@@ -19,7 +19,7 @@
 //! Containers hold cookies, site data and a cache of their own: a clear goes
 //! through the default profile, each container that was ever used and each
 //! deleted one whose data is still there (`clear_all_profiles`, which "Clear
-//! browsing data" uses too).
+//! browsing data" and "Delete all saved passwords" use too).
 
 use crate::app::App;
 use crate::containers::ContainerId;
@@ -70,7 +70,12 @@ impl Kinds {
 
     /// What of these is WebView2's to clear.
     fn native(self) -> crate::native::ClearKinds {
-        crate::native::ClearKinds { site_data: self.cookies, cache: self.cache, history: self.history }
+        crate::native::ClearKinds {
+            site_data: self.cookies,
+            cache: self.cache,
+            history: self.history,
+            passwords: false,
+        }
     }
 
     /// Names for the log.

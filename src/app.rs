@@ -62,6 +62,9 @@ pub enum UserEvent {
     /// A deleted container's data was cleared, or could not be
     /// (`containers::cleared`).
     ContainerCleared(ContainerId, bool),
+    /// "Delete all saved passwords" has finished (`true`: in every profile;
+    /// `settings::on_passwords_deleted`).
+    PasswordsDeleted(bool),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
     /// From a content webview. Untrusted: only updates that tab's display state.
@@ -175,6 +178,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::Update(_)
         | UserEvent::SiteList(_)
         | UserEvent::ContainerCleared(_, _)
+        | UserEvent::PasswordsDeleted(_)
         | UserEvent::FolderLooked { .. }
         | UserEvent::FullPage(_) => Route::Profile,
         #[cfg(feature = "selftest")]
@@ -1127,11 +1131,12 @@ impl App {
                 // A private tab that could not have autofill and password saving
                 // switched off is not made (it would offer to keep what it is
                 // shown); a normal tab still works, and the failure is logged.
-                if let Err(e) = native::apply_content_settings(view, self.settings.value.autofill && !private) {
+                let (autofill, passwords) = self.settings.value.page_offers(private);
+                if let Err(e) = native::apply_content_settings(view, autofill, passwords) {
                     if private {
                         return Err(e.into());
                     }
-                    log!("tab {id}: the autofill setting was not applied: {e}");
+                    log!("tab {id}: the autofill and password settings were not applied: {e}");
                 }
                 // Global Privacy Control: a tab without it still works.
                 if let Err(e) =
@@ -1670,6 +1675,7 @@ impl App {
             // (The star the same way: `bookmarks::sync_star` takes the file.)
             UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
             UserEvent::ContainerCleared(id, ok) => crate::containers::cleared(self, id, ok),
+            UserEvent::PasswordsDeleted(ok) => crate::settings::on_passwords_deleted(self, ok),
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
             UserEvent::SaveAs(ev) => crate::downloads::on_save_event(self, ev),
             UserEvent::Extension(ev) => {

@@ -3,8 +3,7 @@
 Content tabs can run Chrome extensions (Manifest V3; MV2 ones may stop working
 on a future WebView2 runtime). They live in the content tabs' WebView2
 profile only: the strip and the overlay run in a separate profile (`XbUi`)
-that no extension reaches. There is no password manager: WebView2 never
-offers to save passwords, whatever the autofill setting says.
+that no extension reaches.
 
 **Containers run no extensions.** A tab in a
 [container](features.md#containers) has a WebView2 profile of its own, and
