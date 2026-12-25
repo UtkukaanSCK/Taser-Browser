@@ -1,30 +1,19 @@
 """Builds the Taser website into site/dist (not committed).
 
-One page per language from template.html and the string tables en.json and
-tr.json. Pure Python, no packages:
+The page wears the app's own compiled stylesheet, ui/dist/app.css, so its
+colours, type and controls are the app's. Pure Python, no packages:
 
     python site/build.py
 """
 
-import html
-import json
 import os
-import re
 import shutil
 import struct
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 DIST = os.path.join(HERE, "dist")
-ICO = os.path.join(HERE, "..", "assets", "taser.ico")
-PAGES = {
-    "en": {"dir": "", "root": "", "en_url": "./", "tr_url": "tr/", "other": "tr", "other_name": "Türkçe"},
-    "tr": {"dir": "tr", "root": "../", "en_url": "../", "tr_url": "./", "other": "en", "other_name": "English"},
-}
-
-
-def read(name):
-    with open(os.path.join(HERE, name), encoding="utf-8") as f:
-        return f.read()
+ICO = os.path.join(ROOT, "assets", "taser.ico")
 
 
 def icon_png():
@@ -39,25 +28,11 @@ def icon_png():
 
 
 def main():
-    template = read("template.html")
-    tables = {lang: json.loads(read(lang + ".json")) for lang in PAGES}
-    if tables["en"].keys() != tables["tr"].keys():
-        raise SystemExit(f"keys differ: {sorted(tables['en'].keys() ^ tables['tr'].keys())}")
-
-    for lang, page in PAGES.items():
-        values = dict(tables[lang], lang=lang, root=page["root"], en_url=page["en_url"], tr_url=page["tr_url"])
-        values.update(other_lang=page["other"], other_url=page[page["other"] + "_url"], other_name=page["other_name"])
-        # A key the table lacks stops the build here with a KeyError.
-        text = re.sub(r"\{\{(\w+)\}\}", lambda m: html.escape(values[m[1]]), template)
-        if "{{" in text:
-            raise SystemExit(f"template.html has a placeholder that is not a key: {text[text.index('{{'):][:40]!r}")
-        folder = os.path.join(DIST, page["dir"])
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "index.html"), "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-
-    for name in ("site.css", "site.js"):
+    shutil.rmtree(DIST, ignore_errors=True)
+    os.makedirs(DIST, exist_ok=True)
+    for name in ("index.html", "site.css", "site.js"):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(DIST, name))
+    shutil.copyfile(os.path.join(ROOT, "ui", "dist", "app.css"), os.path.join(DIST, "app.css"))
     shutil.copyfile(ICO, os.path.join(DIST, "taser.ico"))
     with open(os.path.join(DIST, "icon.png"), "wb") as f:
         f.write(icon_png())

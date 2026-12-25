@@ -1,1481 +1,432 @@
-/* The Taser website. Colours, radii and durations are the browser's own
-   (ui/input.css), which follow Astryx Neutral (github.com/meta/astryx, MIT).
-
-   Motion: site.js sets --p (0 to 1, how far a scene is scrolled) on each
-   scene; everything drawn from it uses transform, opacity or clip-path only.
-   Without JavaScript or with reduced motion --p stays at --rest, the scene's
-   resting picture. */
+/* The page around the Taser window. Colours, type, radii, tabs, chips and
+   buttons come from the app's own stylesheet (app.css, loaded before this);
+   here are only the layout, the pages shown in the window and the motion. */
 
 :root {
-  color-scheme: light dark;
-  --frame: #e2e2e2;
-  --toolbar: #f1f1f1;
-  --field: #e2e2e2;
-  --field-hover: #d4d4d4;
-  --page: #ffffff;
-  --recess: #f1f1f1;
-  --hover: rgb(0 0 0 / 0.05);
-  --line: rgb(0 0 0 / 0.08);
-  --edge: #777777;
-  --ink: #000000;
-  --muted: #474747;
-  --accent: #1b1b1b;
-  --accent-hover: #303030;
-  --on-accent: #ffffff;
-  --group-ink: #ffffff;
-  --selection: #a9c7f5;
-
-  --radius-inner: 0.375rem;
-  --radius-element: 0.625rem;
-  --radius-container: 0.75rem;
-
-  --duration-fast: 125ms;
-  --duration-medium: 300ms;
-  --ease-standard: cubic-bezier(0.24, 1, 0.4, 1);
-
-  --strip: 2.75rem;
-  --bar: 2.75rem;
-  --chrome: calc(var(--strip) + var(--bar));
-  --tabs: 12;
-  /* 100vw counts the scrollbar in, so room is left for it. */
-  --tab-width: min(10.5rem, calc((100vw - 2rem) / var(--tabs)));
-  --column-tab: 10.5rem;
-  --tab-max: 2.25rem;
-  --tab-height: var(--tab-max);
-  --inset: 0.5rem;
-  --gutter: 0rem;
-  --pad: clamp(1.25rem, 5vw, 5rem);
+  --side: 184px;
+  --move: 560ms;
+  --ease: cubic-bezier(0.24, 1, 0.4, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --frame: #111111;
-    --toolbar: #262626;
-    --field: #1b1b1b;
-    --field-hover: #111111;
-    --page: #1b1b1b;
-    --recess: #262626;
-    --hover: rgb(255 255 255 / 0.05);
-    --line: rgb(255 255 255 / 0.1);
-    --ink: #ffffff;
-    --muted: #9e9e9e;
-    --accent: #f1f1f1;
-    --accent-hover: #e2e2e2;
-    --on-accent: #111111;
-    --group-ink: #111111;
-    --selection: #2c4f86;
-  }
-}
-
-[data-color="grey"] { --group: light-dark(#5f6368, #bdc1c6); }
-[data-color="blue"] { --group: light-dark(#1a5fd0, #8ab4f8); }
-[data-color="orange"] { --group: light-dark(#c2410c, #ffb077); }
-[data-color="red"] { --group: light-dark(#b3261e, #f28b82); }
-[data-color="yellow"] { --group: light-dark(#8a5b00, #fdd663); }
-[data-color="green"] { --group: light-dark(#18682f, #81c995); }
-[data-color="pink"] { --group: light-dark(#a8145a, #ff8bcb); }
-[data-color="purple"] { --group: light-dark(#7b2fbf, #c58af9); }
-[data-color="cyan"] { --group: light-dark(#00696e, #78d9ec); }
-
-/* Phones and small windows: tabs are icons only. */
-@media (max-width: 63.99rem) {
-  :root {
-    /* 100vw counts a scrollbar, so 1rem is left for one. */
-    --tab-width: min(3rem, calc((100vw - 1rem) / var(--tabs)));
-    --column-tab: var(--tab-width);
-    --tab-max: 2.75rem;
-    --strip: 2.875rem;
-    --inset: 0rem;
-  }
-}
-
-/* Room for the tab column, kept from the start so that no text moves when
-   the tabs arrive. site.js asks the same question (COLUMN_FITS). */
-@media (scripting: enabled) and (min-height: 32.5rem) {
-  :root {
-    --gutter: calc(var(--column-tab) + 2 * var(--inset));
-    /* All tabs and both chips fit in the column of a low window. */
-    --tab-height: min(var(--tab-max), calc((100svh - var(--chrome) - 5.5rem) / var(--tabs)));
-  }
-}
-
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-
-html {
-  scroll-padding-top: var(--chrome);
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
+/* The app's pages fill a window and do not scroll or select; this one does. */
+html,
 body {
-  margin: 0;
-  overflow-x: clip;
-  background: var(--page);
-  color: var(--ink);
-  font: 1.0625rem/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  height: auto;
+  overflow: visible;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  cursor: auto;
+  user-select: auto;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  overflow-wrap: break-word;
 }
 
 h1,
 h2,
-h3,
-p,
-ul,
-fieldset {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-ul {
-  list-style: none;
-}
-
-h1,
-h2 {
-  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
+h3 {
+  font-weight: 600;
   text-wrap: balance;
 }
-
 h1 {
-  font-size: clamp(2.75rem, 1.25rem + 6vw, 6rem);
+  font-size: clamp(2.5rem, 1.6rem + 3vw, 4rem);
+  line-height: 1.06;
+  letter-spacing: -0.025em;
 }
-
 h2 {
-  font-size: clamp(2.125rem, 1.4rem + 2.6vw, 3.75rem);
+  font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem);
+  line-height: 1.12;
+  letter-spacing: -0.015em;
 }
-
-/* Large text on a small screen: a long word may not fit on a line. */
-@media (max-width: 20rem) {
-  h1,
-  h2 {
-    hyphens: auto;
-    overflow-wrap: anywhere;
-  }
-}
-
 h3 {
-  font-size: 1.25rem;
-  line-height: 1.3;
+  margin-top: 2.5rem;
+  font-size: 1.125rem;
 }
-
-a {
-  color: inherit;
-  text-underline-offset: 0.2em;
+h1 + p,
+h2 + p {
+  margin-top: 1rem;
 }
-
-button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
+p {
+  max-width: 34rem;
+  text-wrap: pretty;
 }
-
-svg {
-  width: 1rem;
-  height: 1rem;
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.note {
+  margin-top: 1rem;
+  font-size: 1rem;
 }
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 main:focus {
   outline: none;
 }
-
-[hidden] {
-  display: none !important;
+main a:not(.btn),
+footer a {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+a:focus-visible {
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
-.small {
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--muted);
+/* The app's buttons at a page's size. */
+.btn {
+  height: auto;
+  min-height: 2.75rem;
+  padding: 0.5rem 1.25rem;
+  font-size: 1rem;
+  line-height: 1.25;
+  white-space: normal;
+  cursor: pointer;
 }
-
-.lead {
-  font-size: clamp(1.125rem, 1rem + 0.5vw, 1.375rem);
-  line-height: 1.5;
-  color: var(--muted);
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  max-width: none;
+  margin-top: 1.75rem;
 }
-
 .skip {
   position: fixed;
-  z-index: 50;
-  top: 0.375rem;
+  z-index: 10;
+  top: 0.5rem;
   left: 0.5rem;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius-element);
-  background: var(--accent);
-  color: var(--on-accent);
 }
-
 .skip:not(:focus) {
   clip-path: inset(50%);
   pointer-events: none;
 }
 
-/* The window: strip, column, tabs and toolbar, from back to front. The tabs
-   pass behind the toolbar on their way down. */
-
-.strip,
-.column,
-nav,
-.toolbar {
-  position: fixed;
-  left: 0;
+.top,
+.story,
+.plain,
+.foot {
+  width: min(100% - 2.5rem, 82rem);
+  margin-inline: auto;
 }
-
-.strip {
-  z-index: 10;
-  top: 0;
-  right: 0;
-  height: var(--strip);
-  background: var(--frame);
-}
-
-.strip-title {
+.top {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  height: 100%;
-  padding-left: 1rem;
-  font-size: 0.8125rem;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
+  justify-content: space-between;
+  height: 4.5rem;
 }
-
-.in-column .strip-title {
-  opacity: 1;
-}
-
-.column {
-  z-index: 11;
-  top: var(--chrome);
-  bottom: 0;
-  width: calc(var(--column-tab) + 2 * var(--inset));
-  background: var(--frame);
-  clip-path: inset(0 0 calc(100% - var(--fill, 0) * 100%) 0);
-}
-
-nav {
-  z-index: 12;
-  top: 0;
-  padding: calc((var(--strip) - var(--tab-height)) / 2) var(--inset);
-  pointer-events: none;
-}
-
-/* A tab on its way to the column passes behind the toolbar, but not while it
-   has the keyboard focus. site.js sets the tabs' own order inline. */
-nav:has(a:focus-visible, button:focus-visible) {
-  z-index: 14;
-}
-
-nav .tab:has(a:focus-visible) {
-  z-index: 99 !important;
-}
-
-nav ul {
-  display: flex;
-}
-
-nav li {
-  pointer-events: auto;
-}
-
-/* A tab is as wide as the column and cut to the room it has in the strip.
-   site.js sets --across, 0 in the strip and 1 at the column's edge. */
-.tab {
-  --tab-bg: var(--frame);
-  --extra: calc((var(--column-tab) - var(--tab-width)) * var(--across, 0));
-  position: relative;
-  width: var(--tab-width);
-  height: var(--tab-height);
-  clip-path: inset(0 calc(-1 * var(--extra)) 0 0 round var(--radius-element));
-}
-
-.tab:hover {
-  --tab-bg: var(--field-hover);
-}
-
-.tab:has(a[aria-current]) {
-  --tab-bg: var(--toolbar);
-}
-
-/* Where a name is cut, it fades out. */
-.tab::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset: 0 auto 0 calc(var(--tab-width) - 1.5rem);
-  width: 1.5rem;
-  background: linear-gradient(to right, transparent, var(--tab-bg) 80%);
-  transform: translateX(var(--extra));
-  pointer-events: none;
-}
-
-/* The fade would cover the end of the focus ring. */
-.tab:has(a:focus-visible)::before {
-  display: none;
-}
-
-.tab a {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  width: var(--column-tab);
-  height: 100%;
-  padding: 0 0.75rem;
-  border-radius: var(--radius-element);
-  background: var(--tab-bg);
-  color: var(--muted);
-  font-size: 0.8125rem;
-  text-decoration: none;
-  white-space: nowrap;
-  outline-offset: -2px;
-}
-
-.tab a > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tab a:hover,
-.tab a[aria-current] {
-  color: var(--ink);
-}
-
-/* The current tab is marked by more than its shade. */
-.tab a[aria-current]::after {
-  content: "";
-  position: absolute;
-  bottom: 0;
-  left: calc(var(--tab-width) / 4);
-  width: calc(var(--tab-width) / 2 + var(--extra));
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent);
-}
-
-/* As wide as what shows of the tab, so that the ring is whole. */
-:root:not(.in-column) .tab a:focus-visible {
-  width: calc(var(--tab-width) + var(--extra));
-}
-
-/* A grouped tab's colour, down its left edge. */
-.tab::after {
-  content: "";
-  position: absolute;
-  inset: 0.375rem auto 0.375rem 0;
-  width: 0.1875rem;
-  border-radius: 1rem;
-  background: var(--group, transparent);
-  opacity: var(--grouped, 0);
-}
-
-.group {
-  position: absolute;
-  top: 0;
-  left: var(--inset);
-  width: var(--column-tab);
-  height: 1.75rem;
-}
-
-.group button {
-  max-width: 100%;
-  height: 1.5rem;
-  padding: 0 0.625rem;
-  overflow: hidden;
-  border-radius: var(--radius-inner);
-  background: var(--group);
-  color: var(--group-ink);
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  cursor: pointer;
-  clip-path: inset(0 calc(100% - var(--grouped, 0) * 100%) 0 0 round var(--radius-inner));
-}
-
-/* The chip is clipped to its shape, so its focus ring is drawn inside. */
-.group button:focus-visible {
-  outline: 2px solid var(--group-ink);
-  outline-offset: -4px;
-}
-
-.toolbar {
-  z-index: 13;
-  top: var(--strip);
-  right: 0;
-  height: var(--bar);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: min(0.25rem, 1vw);
-  padding: 0 min(0.5rem, 2.5vw);
-  background: var(--toolbar);
-  border-bottom: 1px solid var(--line);
-  font-size: 0.875rem;
-}
-
-.address {
-  display: flex;
-  align-items: center;
-  gap: min(0.5rem, 2.5vw);
-  flex: 1;
-  min-width: 0;
-  height: 2rem;
-  margin-right: min(0.25rem, 1vw);
-  padding: 0 min(0.75rem, 2.5vw);
-  border-radius: var(--radius-element);
-  background: var(--field);
-  color: var(--muted);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.address:hover {
-  background: var(--field-hover);
-}
-
-.address-text {
-  flex: 1;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.address-note {
-  color: var(--ink);
-  white-space: nowrap;
-}
-
-/* Under the toolbar, where it does not push the address off a small screen. */
-@media (max-width: 63.99rem) {
-  .address-note {
-    position: absolute;
-    top: 100%;
-    right: 0.5rem;
-  }
-
-  .address-note:not(:empty) {
-    padding: 0.25rem 0.5rem;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-inner);
-    background: var(--toolbar);
-  }
-}
-
-.tool {
-  display: flex;
-  align-items: center;
-  height: 2rem;
-  padding: 0 min(0.75rem, 2.5vw);
-  border-radius: var(--radius-element);
-  text-decoration: none;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.tool:hover {
-  background: var(--hover);
-}
-
-@media (max-width: 63.99rem) {
-  .tab::before {
-    display: none;
-  }
-
-  .tab a {
-    justify-content: center;
-    padding: 0;
-  }
-
-  .tab a > span {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-
-  .group {
-    height: 1.75rem;
-    display: grid;
-    place-items: center;
-  }
-
-  .group button {
-    width: calc(100% - 0.25rem);
-    padding: 0;
-  }
-
-  .group button > span {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-
-  .group button::before {
-    content: attr(data-letter) / "";
-  }
-}
-
-/* The column folded to icons. */
-@media (min-width: 64rem) {
-  .in-column .column,
-  .in-column nav .tab,
-  .in-column nav .group {
-    transition: clip-path var(--duration-medium) var(--ease-standard);
-  }
-
-  nav .group {
-    clip-path: inset(0 0 0 0 round var(--radius-element));
-  }
-
-  .folded.in-column .column {
-    clip-path: inset(0 calc(100% - 2.5rem - 2 * var(--inset)) 0 0);
-  }
-
-  .folded.in-column nav .tab,
-  .folded.in-column nav .group {
-    clip-path: inset(0 calc(100% - 2.5rem) 0 0 round var(--radius-element));
-  }
-
-  /* No name is cut in half: tabs show their icon, chips their first letter. */
-  nav .tab a > span {
-    transition: opacity var(--duration-fast) var(--ease-standard);
-  }
-
-  .folded.in-column nav .tab a > span {
-    opacity: 0;
-  }
-
-  /* As wide as what is left of the tab, so that the ring is whole. */
-  .folded.in-column nav .tab a:focus-visible {
-    width: 2.5rem;
-  }
-
-  /* The mark sits under the icon. */
-  .folded.in-column nav .tab a[aria-current]::after {
-    left: 0.625rem;
-    width: 1.25rem;
-  }
-
-  .folded.in-column .group button {
-    width: 2.5rem;
-    padding: 0;
-  }
-
-  .folded.in-column .group button > span {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-
-  .folded.in-column .group button::before {
-    content: attr(data-letter) / "";
-  }
-}
-
-/* The page. */
-
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 3rem;
-  padding: 0.5rem 1.5rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-element);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.button:hover {
-  background: var(--accent-hover);
-}
-
-.button.quiet {
-  border-color: var(--edge);
-  background: transparent;
-  color: var(--ink);
-}
-
-.button.quiet:hover {
-  background: var(--hover);
-}
-
-kbd {
-  display: inline-block;
-  min-width: 2.5rem;
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-inner);
-  font: inherit;
-  font-size: 0.9375rem;
-  text-align: center;
-}
-
-.hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1.5rem;
-  min-height: 100svh;
-  padding: calc(var(--chrome) + 2rem) var(--pad) 4rem;
-  text-align: center;
-}
-
-.hero h1 {
-  max-width: 12ch;
-}
-
-.hero .lead {
-  max-width: 36rem;
-}
-
-/* The features, as on the browser's new tab page. */
-.tiles {
-  display: grid;
-  /* Two columns, or one where the text is large for the screen. */
-  grid-template-columns: repeat(auto-fit, minmax(max(40%, min(100%, 8.75rem)), 1fr));
-  gap: 0.25rem;
-  width: 100%;
-  max-width: 68rem;
-  margin-top: 1.5rem;
-}
-
-.tiles a {
+.top a {
   display: flex;
   align-items: center;
   gap: 0.625rem;
-  height: 100%;
-  min-height: 3rem;
-  padding: 0.375rem;
-  border-radius: var(--radius-container);
-  line-height: 1.3;
-  text-align: left;
-  text-decoration: none;
-  overflow-wrap: anywhere;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.tiles a:hover {
-  background: var(--hover);
-}
-
-.tiles svg {
-  box-sizing: content-box;
-  padding: 0.5rem;
-  border-radius: 50%;
-  background: var(--group, light-dark(var(--field), var(--line)));
-  color: var(--group-ink);
-}
-
-.tiles li:not([data-color]) svg {
-  color: var(--ink);
-}
-
-@media (min-width: 40rem) {
-  .tiles {
-    grid-template-columns: repeat(5, 1fr);
-  }
-
-  .tiles a {
-    flex-direction: column;
-    padding: 0.75rem 0.25rem;
-    text-align: center;
-  }
-
-  .tiles svg {
-    width: 1.25rem;
-    height: 1.25rem;
-    padding: 0.875rem;
-  }
-}
-
-@media (min-width: 64rem) {
-  .tiles {
-    grid-template-columns: repeat(10, 1fr);
-  }
-
-  .tiles a {
-    font-size: 0.875rem;
-  }
-}
-
-.scene {
-  --p: var(--rest, 1);
-  padding-left: var(--gutter);
-}
-
-.stage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2.5rem clamp(2rem, 5vw, 5rem);
-  align-content: center;
-  align-items: center;
-  min-height: calc(100svh - var(--chrome));
-  max-width: 90rem;
-  margin: 0 auto;
-  padding: 3rem var(--pad);
-}
-
-.copy {
-  display: grid;
-  gap: 1.25rem;
-  max-width: 34rem;
-}
-
-.alone .copy {
-  max-width: 44rem;
-}
-
-.alone .copy p,
-.alone .copy fieldset {
-  max-width: 34rem;
-}
-
-@media (min-width: 64rem) {
-  .stage:not(.alone, .tall) {
-    grid-template-columns: 5fr 6fr;
-  }
-}
-
-/* With motion, a scene stays in place for --travel of scrolling. .flow is
-   set by site.js on a scene too tall for the window. */
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-height: 32.5rem) {
-  .scene:not(.flow) {
-    height: calc(100svh - var(--chrome) + var(--travel, 90svh));
-    /* A link to a scene lands on its resting picture, not on its start.
-       site.js reaches 1 at 0.9 of the travel. */
-    scroll-margin-top: calc(-0.92 * var(--rest, 1) * var(--travel, 90svh));
-  }
-
-  .scene:not(.flow) .stage {
-    position: sticky;
-    top: var(--chrome);
-  }
-}
-
-.colors legend {
-  padding: 0;
-  margin-bottom: 0.75rem;
-}
-
-.colors div {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
-  gap: 0.5rem;
-}
-
-.colors label {
-  position: relative;
-  cursor: pointer;
-}
-
-.colors input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.colors span {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   min-height: 2.75rem;
-  padding: 0 0.875rem;
-  border-radius: var(--radius-element);
-  background: var(--group);
-  color: var(--group-ink);
-  font-size: 0.9375rem;
+}
+.name {
+  font-size: 1.125rem;
   font-weight: 600;
-  forced-color-adjust: none;
+}
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
-.colors input:checked + span::after {
-  content: "\2713" / "";
-}
-
-.colors input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-/* Demos. */
-
-.window {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-container);
-  background: var(--page);
-  font-size: 1rem;
-}
-
-.window .page {
-  padding: 1.5rem;
-}
-
-/* Sleeping tabs: the bars run along the hour, the unused tab's stops half
-   way. */
-.lanes {
-  --run: clamp(0, (var(--p) - 0.04) / 0.72, 1);
-  padding: 1.5rem;
-}
-
-.lanes p {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.lanes p > span + span {
-  color: var(--muted);
-}
-
-.lane {
-  position: relative;
-  height: 2.5rem;
-  margin: 0.375rem 0 1.25rem;
-  border-radius: var(--radius-inner);
-  background: var(--recess);
-}
-
-.lane::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--group);
-  clip-path: inset(0 calc(100% - var(--run) * 100%) 0 0 round var(--radius-inner));
-}
-
-.lane.short::before {
-  right: 50%;
-  clip-path: inset(0 calc(100% - min(var(--run) * 2, 1) * 100%) 0 0 round var(--radius-inner));
-}
-
-.lane span {
-  position: absolute;
-  inset: 0 0 0 50%;
+/* The story: the window stays, the steps pass beside it. */
+.story {
   display: grid;
-  align-items: center;
-  padding-left: 0.875rem;
-  opacity: clamp(0, (var(--p) - 0.4) / 0.08, 1);
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: clamp(2rem, 5vw, 5rem);
 }
-
-.lanes .hours {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  color: var(--muted);
+.pin {
+  --h: min(31rem, 100vh - 4rem);
+  position: sticky;
+  z-index: 1;
+  top: calc((100vh - var(--h)) / 2);
+  grid-area: 1 / 2;
+  align-self: start;
 }
-
-.hours span:last-child {
-  text-align: right;
-}
-
-/* Clear data: a longer range takes more rows; the rest move up. */
-[data-scene="clear"] {
-  --rest: 0.66;
-}
-
-.clearing {
-  --day: clamp(0, (var(--p) - 0.4) / 0.08, 1);
-  --week: clamp(0, (var(--p) - 0.72) / 0.08, 1);
-  --cut1: clamp(0, (var(--p) - 0.12) / 0.08, 1);
-  --cut2: clamp(0, (var(--p) - 0.46) / 0.08, 1);
-  --cut3: clamp(0, (var(--p) - 0.78) / 0.08, 1);
-  --up1: clamp(0, (var(--p) - 0.18) / 0.1, 1);
-  --up2: clamp(0, (var(--p) - 0.52) / 0.1, 1);
-  --up3: clamp(0, (var(--p) - 0.84) / 0.1, 1);
-}
-
-.ranges {
-  position: relative;
-  isolation: isolate;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin: 1rem 1rem 0.5rem;
-  border-radius: var(--radius-element);
-  background: var(--recess);
-}
-
-.ranges::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 auto 0 0;
-  width: calc(100% / 3);
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-element);
-  background: var(--page);
-  transform: translateX(calc((var(--day) + var(--week)) * 100%));
-}
-
-.ranges span {
-  display: grid;
-  place-items: center;
-  min-height: 2.75rem;
-  padding: 0.25rem;
-  line-height: 1.3;
-  text-align: center;
-}
-
-.clearing ul {
-  display: grid;
-  grid-auto-rows: 1fr;
-  padding: 0 1.5rem 1rem;
-}
-
-.clearing li {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: center;
-  justify-content: space-between;
-  gap: 0 1rem;
-  min-height: 3.25rem;
-}
-
-.clearing li span + span {
-  color: var(--muted);
-}
-
-.clearing li:nth-child(1) {
-  opacity: calc(1 - var(--cut1));
-}
-
-.clearing li:nth-child(2) {
-  opacity: calc(1 - var(--cut2));
-  transform: translateY(calc(var(--up1) * -100%));
-}
-
-.clearing li:nth-child(3) {
-  opacity: calc(1 - var(--cut3));
-  transform: translateY(calc((var(--up1) + var(--up2)) * -100%));
-}
-
-.clearing li:nth-child(4) {
-  transform: translateY(calc((var(--up1) + var(--up2) + var(--up3)) * -100%));
-}
-
-/* Address bar: "r" is there from the start, --a and --i type the others. The
-   rest of the address is there too, selected, as in the browser. */
-.typing {
-  --a: clamp(0, (var(--p) - 0.25) / 0.01, 1);
-  --i: clamp(0, (var(--p) - 0.6) / 0.01, 1);
-  --leave: clamp(0, (var(--p) - 0.25) / 0.08, 1);
-  --rise: clamp(0, (var(--p) - 0.31) / 0.1, 1);
-}
-
-.typed {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 3rem;
-  margin: 0.75rem 0.75rem 0.25rem;
-  padding: 0 0.75rem;
-  border-radius: var(--radius-element);
-  background: var(--field);
-  font-size: 1.25rem;
-}
-
-.typed > span {
-  isolation: isolate;
-  white-space: nowrap;
-}
-
-.typed span span {
-  position: relative;
-}
-
-.typed span span + span::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: var(--selection);
-}
-
-.typed span span:nth-child(2)::before {
-  opacity: calc(1 - var(--a));
-}
-
-.typed span span:nth-child(3)::before {
-  opacity: calc(1 - var(--i));
-}
-
-.typing ul {
-  display: grid;
-  grid-auto-rows: 1fr;
-  padding: 0 0.75rem 0.75rem;
-}
-
-.typing li {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0 0.75rem;
-  min-height: 3rem;
-  padding: 0.25rem 0.75rem;
-  line-height: 1.3;
-}
-
-.typing li > span:nth-child(3) {
-  color: var(--muted);
-}
-
-/* The site goes under the name when there is no room beside it. */
-@media (max-width: 40rem) {
-  .typing li {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .typing li > span:nth-child(3) {
-    grid-column: 2;
-    overflow-wrap: anywhere;
-  }
-
-  .typing li > svg {
-    grid-row: 1 / span 2;
-  }
-
-  .typing .rises > svg {
-    grid-row: 1;
-  }
-}
-
-/* Enter opens the first row. */
-.typing li:first-child {
-  border-radius: var(--radius-element);
-  background: var(--recess);
-}
-
-.typing .leaves {
-  opacity: calc(1 - var(--leave));
-}
-
-.typing .rises {
-  transform: translateY(calc(var(--rise) * -100%));
-}
-
-.stack {
-  grid-column: 2 / -1;
-  display: grid;
-}
-
-.stack span {
+.steps {
   grid-area: 1 / 1;
 }
-
-.stack span:nth-child(1) { opacity: calc(1 - var(--a)); }
-.stack span:nth-child(2) { opacity: calc(var(--a) - var(--i)); }
-.stack span:nth-child(3) { opacity: var(--i); }
-
-/* Closed tabs: --gone is 1 while the middle tab is closed. */
-.reopen {
-  --rest: 0.48;
-  --close: clamp(0, (var(--p) - 0.08) / 0.22, 1);
-  --open: clamp(0, (var(--p) - 0.66) / 0.24, 1);
-  --gone: calc(var(--close) - var(--open));
-}
-
-[data-scene="closed"] {
-  --rest: 0.48;
-}
-
-.mini {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 0.375rem;
-  background: var(--frame);
-}
-
-.mini span {
-  overflow: hidden;
-  padding: 0.5rem 0.75rem;
-  border-radius: var(--radius-inner);
-  font-size: 0.875rem;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.mini .goes {
-  background: var(--toolbar);
-  opacity: calc(1 - var(--gone));
-  clip-path: inset(0 calc(var(--gone) * 100%) 0 0 round var(--radius-inner));
-}
-
-.mini .follows {
-  transform: translateX(calc(var(--gone) * -100%));
-}
-
-.reopen .page {
-  min-height: 14rem;
-}
-
-.list-title {
-  font-weight: 600;
-}
-
-.entry {
+.step {
   display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-top: 0.75rem;
-  padding: 0.75rem 0.875rem;
-  border-radius: var(--radius-inner);
-  background: var(--recess);
-  --in: clamp(0, (var(--p) - 0.28) / 0.14, 1);
-  opacity: calc(var(--in) - var(--open));
-  transform: translateY(calc((1 - var(--in)) * -1.5rem));
+  align-items: center;
+  min-height: 100vh;
+}
+.step:first-child {
+  min-height: calc(100vh - 9rem);
 }
 
-.entry span + span {
-  color: var(--muted);
+/* The window. Being its own containing block, it also holds the tab column,
+   which the app fixes to the window's edge. */
+#window {
+  position: relative;
+  contain: layout paint;
+  height: var(--h);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-xl);
+  cursor: default;
+  user-select: none;
 }
-
-/* The keys go down together, just before the tab returns. */
-[data-scene="closed"] kbd {
-  --down: calc(clamp(0, (var(--p) - 0.54) / 0.06, 1) - clamp(0, (var(--p) - 0.66) / 0.06, 1));
-  background: color-mix(in srgb, var(--accent) calc(var(--down) * 18%), transparent);
-  transform: translateY(calc(var(--down) * 0.1875rem));
+#strip {
+  z-index: 1;
 }
-
-/* Containers: the second window comes out from behind the first. */
-.split {
-  --out: clamp(0, (var(--p) - 0.1) / 0.6, 1);
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
-
-.split .window {
+/* Tabs cross the toolbar and the page on their way to the column. */
+#tabbar {
   position: relative;
   z-index: 1;
 }
-
-.split .second {
-  z-index: 0;
-  transform: translateX(calc((1 - var(--out)) * (-100% - 1rem)));
+#window #strip #tabs,
+#window #strip #tablist {
+  overflow: visible;
 }
-
-.site {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  padding: 0.75rem 1rem;
-  background: var(--toolbar);
-  font-size: 0.875rem;
+#window.moving #tabs {
+  border-color: transparent;
+  background: none;
 }
-
-.mark {
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-inner);
-  background: var(--group);
-  color: var(--group-ink);
-  font-weight: 600;
+#window.moving .tab[aria-selected="false"] .tab-body {
+  background: var(--color-frame);
 }
-
-.split .page {
-  padding: 0.5rem 1rem 1rem;
+#window .win:hover,
+#window .nav:hover {
+  background: none;
 }
-
-.split li {
-  padding: 0.875rem 0;
-}
-
-.split li + li {
-  border-top: 1px solid var(--line);
-}
-
-@media (max-width: 40rem) {
-  .split {
-    grid-template-columns: 1fr;
-  }
-
-  .split .second {
-    transform: translateY(calc((1 - var(--out)) * (-100% - 1rem)));
-  }
-
-  .split li {
-    padding: 0.375rem 0;
-  }
-
-  .split .page {
-    padding: 0.375rem 1rem 0.5rem;
-  }
-
-  .reopen .page {
-    min-height: 10rem;
-  }
-}
-
-/* Clean links: the parts fall off from the end. */
-.url {
-  font-size: clamp(1.375rem, 0.7rem + 2.7vw, 3rem);
+.address {
+  min-width: 0;
+  overflow: hidden;
   line-height: 1.5;
-  letter-spacing: -0.01em;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
-
-.url span {
+#line {
   display: inline-block;
+  transition: transform var(--move) var(--ease);
+}
+[data-state="tail"] #line {
+  transform: translateX(calc(-1 * var(--over, 0px)));
+}
+#tail {
+  display: inline-block;
+  vertical-align: bottom;
+  color: var(--color-danger);
+  transition: clip-path var(--move) var(--ease), opacity 200ms;
+}
+#window:not([data-state="tail"]) #tail {
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
 }
 
-.url .drop {
-  --off: clamp(0, (var(--p) - var(--at)) / 0.2, 1);
-  color: var(--muted);
-  opacity: calc(1 - var(--off));
-  transform: translateY(calc(var(--off) * var(--off) * 2.5em)) rotate(calc(var(--off) * var(--turn)));
-  transform-origin: left;
+/* The page keeps its width and slides aside for the column. */
+#pages {
+  position: absolute;
+  inset: 76px 0 0;
+  line-height: 1.5;
+  transition: transform var(--move) var(--ease);
 }
-
-.url .drop:nth-of-type(5) { --at: 0.6; --turn: 3deg; }
-.url .drop:nth-of-type(6) { --at: 0.38; --turn: -2deg; }
-.url .drop:nth-of-type(7) { --at: 0.16; --turn: 4deg; }
-
-.tall .copy {
-  max-width: 44rem;
+#window:has(#strip[data-side]) #pages {
+  transform: translateX(var(--side));
 }
-
-.tall .copy p {
-  max-width: 36rem;
+.page {
+  position: absolute;
+  inset: 0;
+  padding: clamp(1rem, 4%, 2.25rem);
+  opacity: 0;
+  transition: opacity 200ms;
 }
-
-.tall .small {
-  max-width: 36rem;
+#window:has(#strip[data-side]) .page {
+  right: var(--side);
 }
-
-/* Reader view: the clutter fades part by part, then the article takes the
-   middle. */
-.reading .window {
-  --center: clamp(0, (var(--p) - 0.4) / 0.4, 1);
-  display: grid;
-  grid-template-columns: 2fr 1fr;
+#window[data-page="trains"] [data-for="trains"],
+#window[data-page="mail-a"] [data-for="mail-a"],
+#window[data-page="mail-b"] [data-for="mail-b"],
+#window[data-page="shop"] [data-for="shop"],
+#window[data-page="kettle"] [data-for="kettle"] {
+  opacity: 1;
 }
-
-.menu {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.25rem;
-  padding: 0.75rem 1.5rem;
-  background: var(--frame);
-  font-size: 0.875rem;
-}
-
-.clutter {
-  --clear: clamp(0, (var(--p) - var(--at, 0.08)) / 0.14, 1);
-  opacity: calc(1 - var(--clear));
-}
-
-.aside .clutter {
-  --at: 0.2;
-}
-
-.aside .clutter + .clutter {
-  --at: 0.32;
-}
-
-.article {
-  display: grid;
-  gap: 0.875rem;
-  padding: 1.5rem;
-  transform: translate(calc(var(--center) * 25%), calc(var(--center) * -1rem));
-}
-
-.headline {
+.page .h {
   font-size: 1.375rem;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.25;
 }
-
-.aside {
-  display: grid;
-  grid-template-rows: 2fr 1fr;
-  gap: 1rem;
-  padding: 1.5rem 1.5rem 1.5rem 0;
-  font-size: 0.875rem;
-}
-
-.aside p {
-  display: grid;
-  place-items: center;
-  padding: 0.5rem;
-  border-radius: var(--radius-inner);
-  background: var(--field);
-  text-align: center;
-}
-
-@media (max-width: 40rem) {
-  .article {
-    padding: 1rem;
-    line-height: 1.45;
-  }
-
-  .aside {
-    padding: 1rem 1rem 1rem 0;
-    overflow-wrap: anywhere;
-  }
-
-  .reading .window {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
-  }
-
-  .article {
-    transform: translate(calc(var(--center) * 16%), calc(var(--center) * -1rem));
-  }
-}
-
-/* Download and footer. */
-
-.more,
-.last,
-footer {
-  padding-left: calc(var(--gutter) + var(--pad));
-  padding-right: var(--pad);
-}
-
-.more {
-  padding-top: clamp(4rem, 12vh, 8rem);
-}
-
-.more dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-  gap: 2.5rem 3rem;
-  max-width: 76rem;
-  margin: 3rem 0 0;
-}
-
-.more dt {
-  font-weight: 650;
-}
-
-.more dd {
-  max-width: 22rem;
-  margin: 0.25rem 0 0;
-  color: var(--muted);
-}
-
-.more .keys {
-  margin-top: 0.75rem;
-  color: var(--ink);
-}
-
-.last {
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
-  padding-top: clamp(5rem, 14vh, 9rem);
-  padding-bottom: 4rem;
-}
-
-.last > p {
-  max-width: 40rem;
-}
-
-.last h3 {
-  margin-top: 1.5rem;
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1.5rem 2rem;
+.rows {
   margin-top: 1rem;
 }
+.rows li {
+  display: flex;
+  gap: 1rem;
+  padding-block: 0.75rem;
+  border-bottom: 1px solid var(--color-line);
+}
+.rows b {
+  flex: 0 0 4.5rem;
+  font-weight: 600;
+}
+.rows span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.shop {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+.shop svg {
+  width: min(100%, 13rem);
+  height: auto;
+  border-radius: var(--radius-lg);
+}
 
-.choices .small {
+/* An article among its site's menu and boxes; reader view takes them away. */
+[data-for="kettle"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8rem;
+  grid-template-rows: auto 1fr;
+  gap: 1.25rem;
+}
+.chrome {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  transition: opacity 200ms;
+}
+.chrome:first-child {
+  grid-column: 1 / -1;
+}
+.bar {
+  display: flex;
+  gap: 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-line);
+}
+.side p {
+  display: grid;
+  place-items: center;
+  height: 7rem;
+  margin-bottom: 0.75rem;
+  padding: 0.5rem;
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+.story-text {
   max-width: 20rem;
-  margin-top: 0.625rem;
+}
+.story-text p + p {
+  margin-top: 0.75rem;
+}
+[data-state="reader"] .chrome {
+  opacity: 0;
+}
+[data-state="reader"] .story-text {
+  position: relative;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  justify-self: center;
+  margin-top: 1rem;
+}
+[data-state="reader"] .chrome.side {
+  position: absolute;
+  right: 0;
 }
 
-footer {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 1rem 2rem;
-  padding-top: 2rem;
-  padding-bottom: 3rem;
-  color: var(--muted);
-  font-size: 0.9375rem;
+.plain {
+  padding-block: clamp(4rem, 10vh, 7rem);
+  border-top: 1px solid var(--color-line);
+}
+.list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 2rem clamp(2rem, 4vw, 4rem);
+  margin-block: 2.5rem;
+}
+.list dt {
+  font-weight: 600;
+}
+.list dd {
+  color: var(--color-muted);
+}
+.list kbd {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 0.875em;
+}
+.foot {
+  padding-block: 2rem;
+  border-top: 1px solid var(--color-line);
 }
 
-footer ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
+/* Narrow: the window sits above, the steps pass under it. */
+@media (width < 1024px) {
+  :root {
+    --side: 132px;
+  }
+  .story {
+    display: block;
+  }
+  .pin {
+    --h: clamp(17rem, 46svh, 26rem);
+    top: 0;
+    padding-block: 0.5rem 1rem;
+  }
+  .step,
+  .step:first-child {
+    min-height: 70svh;
+  }
+  .step:first-child {
+    align-items: flex-start;
+    min-height: 60svh;
+    padding-top: 1rem;
+  }
+  .caption,
+  .wide,
+  #window .close,
+  #window #t-notes,
+  [data-side] ~ #pages .end {
+    display: none;
+  }
+  /* Wide enough for the app to keep the open tab's icon. */
+  #window .tab[aria-selected="true"] {
+    min-width: 3.75rem;
+  }
+  #strip[data-side] .ctn-name {
+    display: none !important;
+  }
+  #strip[data-side] .ctn-letter {
+    display: inline !important;
+  }
+  .rows li {
+    gap: 0.75rem;
+  }
+  .rows b {
+    flex-basis: 3.75rem;
+  }
+  .side {
+    display: none;
+  }
+  [data-for="kettle"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
 }
-
-/* No text under 16 px on phones and small windows. */
-@media (max-width: 63.99rem) {
-  .small,
-  .strip-title,
-  .group button,
-  .toolbar,
-  kbd,
-  .colors span,
-  .mini span,
-  .site,
-  .menu,
-  .aside,
-  footer {
-    font-size: 1rem;
+/* Too low for a window that stays: it scrolls away with the page. */
+@media (height < 34rem) and (width < 1024px) {
+  .pin {
+    position: static;
+  }
+  .step,
+  .step:first-child {
+    min-height: 0;
+    padding-block: 2rem;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
-    transition-duration: 0s !important;
+  #pages,
+  #line,
+  #tail {
+    transition: none;
   }
 }
-
 @media (forced-colors: active) {
-  .tab a[aria-current] {
-    outline: 2px solid Highlight;
-  }
-
-  .tab a[aria-current]:focus-visible {
-    outline: 3px dashed CanvasText;
-  }
-
-  .column,
-  .toolbar,
-  .lane,
-  .ranges::before,
-  .tiles svg {
-    border: 1px solid CanvasText;
-  }
-
-  .tab::before {
-    display: none;
-  }
-
-  .lane::before,
-  .typed span span::before {
-    background: Highlight;
-    forced-color-adjust: none;
+  #window .chip {
+    border-color: CanvasText;
   }
 }
