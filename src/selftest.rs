@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1506;
+const EXPECTED_CHECKS: u32 = 1507;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1025;
@@ -116,7 +116,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "parallel-download", first: 1023, last: 1025, needs_overlay: false, checks: 6 },
+    Suite { name: "parallel-download", first: 1023, last: 1025, needs_overlay: false, checks: 7 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -25058,6 +25058,9 @@ static RANGED_OPEN: AtomicU32 = AtomicU32::new(0);
 static RANGED_PEAK: AtomicU32 = AtomicU32::new(0);
 static RANGED_ASKED: AtomicU32 = AtomicU32::new(0);
 static RANGED_BLIND: AtomicU32 = AtomicU32::new(0);
+/// Whether one request was sent that file from its first byte to its last:
+/// then what arrived need not have been joined from parts.
+static RANGED_WHOLE: AtomicBool = AtomicBool::new(false);
 
 /// The byte at offset `at` of that file: a part written to the wrong place
 /// does not pass for the right one.
@@ -25128,6 +25131,11 @@ fn serve_ranged_attachment() -> std::io::Result<u16> {
             let n = (to - at + 1).min(chunk.len() as u64);
             for (byte, i) in chunk.iter_mut().zip(at..at + n) {
                 *byte = ranged_byte(i);
+            }
+            // Noted before the last write: the browser cannot have the whole
+            // file from here before this is.
+            if from == 0 && at + n == RANGED_LEN {
+                RANGED_WHOLE.store(true, Ordering::SeqCst);
             }
             if stream.write_all(&chunk[..n as usize]).is_err() {
                 break;
@@ -25209,6 +25217,12 @@ fn parallel_download_step(app: &mut App, n: u32) {
             let row = dl_row(app, RANGED_NAME);
             let told = row.map(|r| (r.state, r.received, r.total));
             let path = row.and_then(|r| r.path.clone());
+            let sent_whole = RANGED_WHOLE.load(Ordering::SeqCst);
+            check(
+                "a-split-download-is-joined-from-its-connections",
+                told.is_some_and(|(state, ..)| state == RowState::Done) && !sent_whole,
+                format!("{told:?}, one request was sent the whole file: {sent_whole}"),
+            );
             let whole = path.as_deref().map(is_ranged_file);
             let len = RANGED_LEN as i64;
             check(

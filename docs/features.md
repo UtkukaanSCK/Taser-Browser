@@ -1111,8 +1111,11 @@ the list cover all of them as one download. Known limits, seen with runtime
 - A server that ignores `If-Match` and `If-Unmodified-Since` and serves a
   different file to the later requests leaves a file mixed from both, shown as
   done. Nothing in Taser can see it.
-- Whether the runtime splits a download over HTTP/2 or HTTP/3, which most
-  sites use over https, has not been tried.
+- Chromium's current main source (`download_job_factory.cc`,
+  `download_features.cc`) allows splitting a download over HTTP/2 and HTTP/3
+  too, which most sites use over https, with `UseParallelRequestsForHTTP2`
+  and `UseParallelRequestsForQUIC` on by default. Neither has been tried in
+  WebView2.
 
 **Asking where to save** ("Always ask where to save files", a setting under
 "Downloads", off by default). With it on, each download waits, and the system's

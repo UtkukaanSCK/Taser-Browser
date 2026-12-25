@@ -357,8 +357,8 @@ sum of the `checks`, which a unit test keeps.
 | `full-page` | 980-993 | the full-page screenshot, on a local page higher than the window and with a screenshot folder of its own: the menu item saving a PNG as wide as the view that has the top and the end of a page whose height follows its width, saying where, with the page left scrolled and its scrollbar back; asked twice, taken once; another tab put on top before it is ready, still the picture of the tab asked, with its scrollbar back when it is shown again; the tab moved to a second window meanwhile, said in the window that asked with its scrollbar back; asked in a window that closes meanwhile, said in the tab's; the settings tab refused; on the test hosts' article in a low window, all of the reader view | 12 | not measured |
 | `passwords` | 994-1003 | saving passwords, on a sign-in page of the run's own: off by default in every page and in the settings, and nothing offered after a sign-in; turned on from the settings page, reaching every page and `settings.json`, never a private window, new or already open; then a sign-in bringing up a window of WebView2's, its offer to save (seen, not clicked, so nothing is saved); "Delete all saved passwords", asked first, saying it is done; turned off again | 10 | not measured |
 | `back-forward` | 1004-1014 | the lists of the Back and Forward buttons, on three loopback pages opened one after the other: a right click on Back listing the two pages before, nearest first, with the list's name and the focus in it; its second row opening the first page; Forward's list after it, inside its window; a list closed before a row is chosen, or before the answer comes, doing nothing; Esc giving the focus back to the button; a new tab taking the list down | 15 | not measured |
-| `clear-range` | 1015-1023 | "Clear browsing data" for a part of the time, on a loopback page: a clear of what is newer than now keeping the page's cookie; the question in the settings listing its five ranges with all time chosen and focused, also after another choice was cancelled; the last hour taking the cookie and a visit of now, in memory and in the file, and keeping a visit two hours old, with the message that says so | 9 | not measured |
-| `parallel-download` | 1023-1025 | a 52 MiB download from a loopback server that takes range requests and sends each connection slowly: range requests arriving while the first is still being sent, each naming the file's version, and the file on disk the same as the one served; then the last tab closes | 6 | not measured |
+| `clear-range` | 1015-1022 | "Clear browsing data" for a part of the time, on a loopback page: a clear of what is newer than now keeping the page's cookie; the question in the settings listing its five ranges with all time chosen and focused, also after another choice was cancelled; the last hour taking the cookie and a visit of now, in memory and in the file, and keeping a visit two hours old, with the message that says so | 9 | not measured |
+| `parallel-download` | 1023-1025 | a 52 MiB download from a loopback server that takes range requests and sends each connection slowly: range requests arriving while the first is still being sent, each naming the file's version, no request sent the whole file, and the file on disk the same as the one served; then the last tab closes | 7 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -425,8 +425,8 @@ A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
 and ends a full run), so it joins the last suite, `parallel-download`: see the
 `xb-selftest` skill for what to update. `parallel-download` starts from one tab
 of the window (its first step closes what the suite before left), and the step
-before the finale opens a second one, which closes both: a step added to it
-must leave one window with two tabs there.
+before the finale opens a second tab; the finale closes both. A step added to
+it must leave one window with two tabs there.
 
 #### Test hosts
 
