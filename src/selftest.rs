@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1478;
+const EXPECTED_CHECKS: u32 = 1493;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1004;
+const FINAL_STEP: u32 = 1015;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -113,7 +113,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "address-basics", first: 901, last: 948, needs_overlay: true, checks: 19 },
     Suite { name: "tab-actions", first: 949, last: 979, needs_overlay: true, checks: 21 },
     Suite { name: "full-page", first: 980, last: 993, needs_overlay: true, checks: 12 },
-    Suite { name: "passwords", first: 994, last: 1004, needs_overlay: false, checks: 12 },
+    Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
+    Suite { name: "back-forward", first: 1004, last: 1015, needs_overlay: true, checks: 17 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1353,8 +1354,19 @@ const DELAYS: &[u64] = &[
     500, // 1000 sign in (gate: the form is there)
     500, // 1001 check WebView2 offers to save; delete all from the settings (gate: a new window of WebView2's)
     300, // 1002 check the page says they are deleted; turn it off (gate: its message)
-    300, // 1003 check every page has it off; two tabs for the finale (gate: off in WebView2)
-    900, // 1004 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1003 check every page has it off (gate: off in WebView2)
+    300, // 1004 own start: one tab, on the first of three pages (gate: one window, answered)
+    300, // 1005 the second page (gate: the first)
+    300, // 1006 the third page (gate: the second)
+    300, // 1007 right click on Back (gate: the third)
+    300, // 1008 check the list; choose its second row (gate: drawn)
+    300, // 1009 check the first page is back; right click on Forward (gate: loaded, menu closed)
+    300, // 1010 check the list; close it, choose a row of it; ask and close at once (gate: drawn)
+    900, // 1011 check none of it did anything; Forward's list again (gate: answered)
+    300, // 1012 Esc on it (gate: drawn)
+    300, // 1013 check the focus is on Forward; its list again (gate: closed, the focus there)
+    300, // 1014 a new tab over the list, which is the second for the finale (gate: drawn)
+    900, // 1015 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4048,6 +4060,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| tab_actions_gate(n))
                 .or_else(|| full_page_gate(n))
                 .or_else(|| passwords_gate(n))
+                .or_else(|| back_forward_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12122,6 +12135,7 @@ fn run(app: &mut App, n: u32) {
         949..=979 => tab_actions_step(app, n),
         980..=993 => full_page_step(app, n),
         994..=1003 => passwords_step(app, n),
+        1004..=1014 => back_forward_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -24748,8 +24762,153 @@ fn passwords_step(app: &mut App, n: u32) {
         }
         1003 => {
             check("save-passwords-off-reaches-every-page", pages_save_passwords(app, false), "a page differs");
-            // Two tabs that are not the settings', for the finale.
+        }
+        _ => {}
+    }
+}
+
+// ---- The Back and Forward buttons' lists (suite `back-forward`) ----
+
+/// Serves the pages `/One`, `/Two` and so on, titled by their path, on a free
+/// loopback port until the process ends.
+fn serve_titled() -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut buf = [0u8; 2048];
+        let n = stream.read(&mut buf).unwrap_or(0);
+        let request = String::from_utf8_lossy(buf.get(..n).unwrap_or_default()).into_owned();
+        let path = request.split(' ').nth(1).unwrap_or_default().trim_start_matches('/');
+        let title: String = path.chars().filter(char::is_ascii_alphanumeric).collect();
+        // The title holds markup, which the list must show as text.
+        let body = format!("<!doctype html><title>&lt;b&gt;{title}</title><p>{title}</p>");
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+    });
+    Ok(port)
+}
+
+fn titled_url(name: &str) -> String {
+    format!("http://127.0.0.1:{}/{name}", recall("bf-port"))
+}
+
+/// The list: its name, how many rows, the first two, and whether the first
+/// has the focus; "" while it is hidden.
+const NAV_LIST_JS: &str = "(() => { const m = document.getElementById('nav-menu'); if (m.hidden) return ''; \
+  const rows = [...m.querySelectorAll('[role=menuitem]')]; \
+  return `name=${m.getAttribute('aria-label')};title=${document.title};rows=${rows.length};a=${rows[0]?.textContent};b=${rows[1]?.textContent};\
+fits=${m.scrollHeight <= m.clientHeight};focus=${document.activeElement === rows[0]}`; })()";
+
+const ACTIVE_ID_JS: &str = "document.activeElement ? document.activeElement.id : ''";
+
+/// A right click on the strip's button `id`.
+fn nav_menu(app: &App, id: &str) {
+    ui_js(
+        app,
+        &format!(
+            "document.getElementById('{id}').dispatchEvent(new MouseEvent('contextmenu', {{ bubbles: true, cancelable: true }}))"
+        ),
+    );
+}
+
+fn nav_row(app: &App, row: usize) {
+    overlay_js(app, &format!("document.querySelectorAll('#nav-menu [role=menuitem]')[{row}].click()"));
+}
+
+fn back_forward_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1004 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        1005 => Gate::app(|app| loaded(app, &titled_url("One")) && active_title(app) == "<b>One"),
+        1006 => Gate::app(|app| loaded(app, &titled_url("Two")) && active_title(app) == "<b>Two"),
+        1007 => Gate::app(|app| loaded(app, &titled_url("Three")) && active_title(app) == "<b>Three")
+            .and(in_ui(|| "String(document.getElementById('back').disabled)".to_string(), |r| r == "false")),
+        1008 | 1010 | 1012 | 1014 => Gate::app(|app| overlay_shows(app, Mode::Menu))
+            .and(in_overlay(|| NAV_LIST_JS.to_string(), |r| !r.is_empty())),
+        1009 => Gate::app(|app| loaded(app, &titled_url("One")) && overlay_closed(app))
+            .and(in_ui(|| "String(document.getElementById('forward').disabled)".to_string(), |r| r == "false")),
+        1011 => Gate::app(|_| answered()),
+        1013 => Gate::app(overlay_closed).and(in_ui(|| ACTIVE_ID_JS.to_string(), |r| r == "forward")),
+        _ => return None,
+    })
+}
+
+fn back_forward_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    let go = |app: &mut App, name: &str| {
+        app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(titled_url(name))));
+    };
+    match n {
+        1004 => {
+            close_extra_tabs(app);
+            match serve_titled() {
+                Ok(port) => remember("bf-port", i64::from(port)),
+                Err(e) => log(&format!("INFO no server for the titled pages: {e}")),
+            }
+            go(app, "One");
+        }
+        1005 => go(app, "Two"),
+        1006 => go(app, "Three"),
+        1007 => nav_menu(app, "back"),
+        1008 => {
+            overlay_eval(app, "back-list-drawn", NAV_LIST_JS, |r| {
+                check("back-list-is-nearest-first", field(&r, "a") == "<b>Two" && field(&r, "b") == "<b>One", &r);
+                check("back-list-is-named", field(&r, "name") == crate::i18n::t("menu.back-list"), &r);
+                check("back-list-names-the-window", field(&r, "title") == field(&r, "name"), &r);
+                check("back-list-takes-the-focus", field(&r, "focus") == "true", &r);
+            });
+            nav_row(app, 1);
+        }
+        1009 => {
+            check(
+                "back-list-opens-the-page-chosen",
+                loaded(app, &titled_url("One")) && overlay_closed(app),
+                active_url(app),
+            );
+            nav_menu(app, "forward");
+        }
+        1010 => {
+            overlay_eval(app, "forward-list-drawn", NAV_LIST_JS, |r| {
+                let rows = field(&r, "rows") == "2" && field(&r, "a") == "<b>Two" && field(&r, "b") == "<b>Three";
+                check("forward-list-is-nearest-first", rows, &r);
+                check("forward-list-is-named", field(&r, "name") == crate::i18n::t("menu.forward-list"), &r);
+                check("forward-list-names-the-window", field(&r, "title") == field(&r, "name"), &r);
+                check("forward-list-fits-its-window", field(&r, "fits") == "true", &r);
+            });
+            crate::overlay::close(app);
+            // As whatever closes a list does. Left in the hidden list, the
+            // keyboard would leave it once the next one is up, and close that.
+            app.focus_after_switch();
+            check("history-list-is-forgotten-once-closed", app.win().overlay.nav.is_none(), "still held");
+            // A row of a list that is gone, and a list closed before it came.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Menu(crate::menu::MenuCmd::NavPick(1))));
+            let ask = crate::menu::MenuCmd::NavList(crate::nav_list::Side::Forward, 0);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Menu(ask)));
+            let waiting = overlay_closed(app) && app.win().overlay.nav.is_some();
+            check("history-list-waits-for-its-answer", waiting, "shown at once, or never asked for");
+            crate::overlay::close(app);
+        }
+        1011 => {
+            check("a-late-history-answer-shows-nothing", overlay_closed(app), "the list came up");
+            check("a-row-of-a-closed-list-opens-nothing", loaded(app, &titled_url("One")), active_url(app));
+            nav_menu(app, "forward");
+        }
+        1012 => overlay_js(app, &key_js("Escape")),
+        1013 => {
+            ui_eval(app, "esc-on-a-history-list-returns-to-its-button", ACTIVE_ID_JS, |r| {
+                check("esc-on-a-history-list-returns-to-its-button", r == "forward", &r);
+            });
+            nav_menu(app, "forward");
+        }
+        1014 => {
+            // It is the finale's second tab too.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            let gone = overlay_closed(app) && app.win().overlay.nav.is_none();
+            check("a-new-tab-closes-the-history-list", gone, "still up");
         }
         _ => {}
     }
@@ -24850,7 +25009,8 @@ mod tests {
                 "bookmark-folders",
                 "address-basics",
                 "tab-actions",
-                "full-page"
+                "full-page",
+                "back-forward",
             ]
         );
     }
@@ -24919,8 +25079,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("passwords,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(994..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("back-forward,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1004..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
