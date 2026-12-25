@@ -841,9 +841,11 @@ first-run install of uBlock Origin Lite. The browser stays usable meanwhile.
 
 The profile is the one that browser used last (`profile.last_used` in its
 `Local State`), if that names a folder there; else `Default`, if there is no
-`Profile <n>` folder beside it. Otherwise which profile is meant is unclear,
-nothing is imported, the message below says so and the question is not asked
-again (run Setup to choose again).
+`Profile <n>` folder beside it. Otherwise which profile is meant is unclear.
+At the first start nothing is imported then, the message below says so and the
+question is not asked again (run Setup to choose again). If that happens only
+at a later start, what still needs the profile is reported as not read, and
+the extensions listed before are still installed.
 
 - **Bookmarks** from `Bookmarks` and `AccountBookmarks`, with their folders
   (the bookmarks bar and the mobile bookmarks as folders of those names,
@@ -876,30 +878,36 @@ again (run Setup to choose again).
 Not brought over: passwords, cookies and sign-ins (their files are not
 opened), and the extensions' own settings and data.
 
-**What it says.** At the end a line under the tab strip stays for ten
-seconds. What did not come over is said first, for example "2 extensions not
+**What it says.** At the end a message under the tab strip (over the tab's
+title with the tab column) stays for ten seconds, on two lines when it needs
+them. What did not come over is said first, for example "2 extensions not
 installed (see Extensions). Could not be read: history. Taser tries again at
 its next start. Imported from Google Chrome: 12 bookmarks, 340 history
 entries, 3 extensions." (only the parts that apply). It also says when history
-was full, when you cleared it, when `settings.json` could not be saved and
-when Taser gave up after three starts; else "Nothing new to import from Google
+was full, when you cleared it, when the bookmarks or history file or
+`settings.json` could not be saved, and when Taser gave up after three starts;
+else "Nothing new to import from Google
 Chrome.", or "Nothing was imported from Google Chrome: it is not clear which
 of its profiles to use." While a private window is in front it waits until a
 normal one is. The names of the extensions that failed (up to ten, then how
 many more) are kept for the Extensions page's "last error" line.
 
 **If it does not finish.** Each part's mark in `settings.json` is cleared
-when that part is done. When Taser is closed or crashes before that, the next
-start does the parts still marked again; bookmarks, history and extensions
-already there are not added twice. A part is also kept for the next start
-when it may go better then (the history file is held by another program, the
-store is not reached).
+when that part is done: for bookmarks and history, once their file is written.
+When Taser is closed or crashes before that, the next start does the parts
+still marked again; bookmarks, history and extensions already there are not
+added twice. A part is also kept for the next start when it may go better then
+(the history file is held by another program, a file of Taser's cannot be
+written, the store is not reached). A part still not done at the third start
+is given up, and the message says so.
 
-The extensions still to install are written into `settings.json` after the
-first read, and later starts work from that list: the other browser's is not
-read again, so an extension you removed, or said no to, stays out. If the
-file cannot be saved, no more extensions are installed. After three starts
-Taser gives the import up and says so.
+The extensions still to install are written into `settings.json` as soon as
+they are read, before bookmarks and history, and later starts work from that
+list: the other browser's is not read again, so an extension you removed, or
+said no to in the Web Store's question, stays out (a question that goes
+because you switched tabs is not a no). If `settings.json` cannot be saved, no
+more extensions are installed; a removal or a no is written with its next
+save that works, at the latest tried again as Taser quits.
 
 ## Reader view
 

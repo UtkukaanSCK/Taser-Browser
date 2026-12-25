@@ -652,6 +652,7 @@
   "import.not-saved": "Ayarlar kaydedilemedi: {browser} tarayıcısından aktarma durduruldu.",
   "import.more": "{names} ve {n} tane daha",
   "import.unread": "Okunamayanlar: {parts}.",
+  "import.not-written": "Kaydedilemeyenler: {parts}.",
   "import.retry": "Taser bir sonraki açılışta yeniden dener.",
   "import.part.bookmarks": "yer imleri",
   "import.part.history": "geçmiş",

@@ -652,6 +652,7 @@
   "import.not-saved": "Settings could not be saved: stopped importing from {browser}.",
   "import.more": "{names} and {n} more",
   "import.unread": "Could not be read: {parts}.",
+  "import.not-written": "Could not be saved: {parts}.",
   "import.retry": "Taser tries again at its next start.",
   "import.part.bookmarks": "bookmarks",
   "import.part.history": "history",

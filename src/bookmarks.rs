@@ -465,6 +465,26 @@ impl Bookmarks {
     /// date gets today's) and saved once. (added, skipped): skipped are those not fit to keep,
     /// already bookmarked, repeated, or over the file's limits.
     pub fn import(&mut self, items: Vec<Bookmark>) -> (usize, usize) {
+        let (added, skipped) = self.take_in(items);
+        if added > 0 {
+            self.save();
+        }
+        (added, skipped)
+    }
+
+    /// `import`, then `written` with whether the file holds what was added
+    /// (at once when nothing was), on another thread. The number added.
+    pub fn import_then(&mut self, items: Vec<Bookmark>, written: impl FnOnce(bool) + Send + 'static) -> usize {
+        let (added, _) = self.take_in(items);
+        match &mut self.store {
+            Some(store) if added > 0 => store.save_then(&self.file, written),
+            _ => written(added == 0),
+        }
+        added
+    }
+
+    /// `import`'s work in memory.
+    fn take_in(&mut self, items: Vec<Bookmark>) -> (usize, usize) {
         self.ensure_loaded();
         let now = history::now_secs();
         let (mut added, mut skipped) = (0, 0);
@@ -483,9 +503,6 @@ impl Bookmarks {
             self.urls.insert(b.url.clone());
             self.file.items.push(b);
             added += 1;
-        }
-        if added > 0 {
-            self.save();
         }
         (added, skipped)
     }
@@ -1305,6 +1322,28 @@ mod tests {
         let mut again = Bookmarks::new(Some(&dir));
         again.ensure_loaded();
         assert_eq!(again.items(), b.items());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_import_says_whether_it_reached_the_file() {
+        let dir = temp_dir("bm-import-written");
+        let ask = |b: &mut Bookmarks, url: &str| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let added = b.import_then(vec![bm(url, "T", 1)], move |ok| {
+                let _ = tx.send(ok);
+            });
+            (added, rx.recv_timeout(Duration::from_secs(10)))
+        };
+        let mut b = Bookmarks::new(Some(&dir));
+        assert_eq!(ask(&mut b, "https://a.example/"), (1, Ok(true)));
+        assert_eq!(ask(&mut b, "https://a.example/"), (0, Ok(true)), "nothing to write");
+        // A newer version's file is left alone, so nothing was brought over.
+        let newer = r#"{"v":99,"items":[]}"#;
+        std::fs::write(dir.join(FILE), newer).unwrap();
+        let mut b = Bookmarks::new(Some(&dir));
+        assert_eq!(ask(&mut b, "https://b.example/"), (1, Ok(false)));
+        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), newer);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

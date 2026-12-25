@@ -991,7 +991,15 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
                 crate::overlay::dismiss(app);
             }
         }
-        Err(Failure::Cancelled) => {}
+        Err(Failure::Cancelled) => {
+            // A "no" to the store's question: an import under way does not
+            // install it over that. A question left behind by a switch of
+            // tabs, which also ends here, is not a "no".
+            let left = job.tab.is_some() && app.win().tabs.active() != job.tab;
+            if job.action == Action::Install && job.confirm && job.offered.is_none() && !left {
+                crate::import::on_refused(app, &job.id);
+            }
+        }
         Err(f) => {
             log!("extension {} not installed: {f:?}", job.id);
             // Asked over the Extensions page: not said in the question, whose

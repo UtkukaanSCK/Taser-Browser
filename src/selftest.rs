@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1516;
+const EXPECTED_CHECKS: u32 = 1518;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1029;
+const FINAL_STEP: u32 = 1032;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -116,7 +116,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "browser-import", first: 1023, last: 1029, needs_overlay: false, checks: 16 },
+    Suite { name: "browser-import", first: 1023, last: 1032, needs_overlay: false, checks: 18 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1382,7 +1382,10 @@ const DELAYS: &[u64] = &[
     300, // 1026 check it is kept for the next start; remove what was installed (gate: the import is over)
     300, // 1027 import again, as the next start would (gate: removed)
     300, // 1028 check the removed one stays away; a history clear; a new tab for the finale (gate: over)
-    900, // 1029 close one tab; last tab close quits (gate: restored, two tabs)
+    600, // 1029 the copy goes with a clear; a read of history is held
+    400, // 1030 history cleared while it is being read (gate: the copy is there)
+    900, // 1031 nothing of it came (gate: the import is over)
+    900, // 1032 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12155,7 +12158,7 @@ fn run(app: &mut App, n: u32) {
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
-        1023..=1028 => browser_import_step(app, n),
+        1023..=1031 => browser_import_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25173,8 +25176,17 @@ fn browser_import_gate(n: u32) -> Option<Gate> {
                 && !crate::import::running(app)
                 && answered()
         }),
+        1029 => Gate::app(|app| !crate::import::running(app)),
+        // The read of history is held: its copy folder is there meanwhile.
+        1030 => Gate::app(|_| import_copy().is_some_and(|c| c.exists())),
+        1031 => Gate::app(|app| !crate::import::running(app) && answered()),
         _ => return None,
     })
+}
+
+/// Where the other browser's history is copied to while it is read.
+fn import_copy() -> Option<PathBuf> {
+    crate::store::data_dir().map(|d| d.join(crate::import::SCRATCH_FOLDER))
 }
 
 fn browser_import_step(app: &mut App, n: u32) {
@@ -25224,7 +25236,7 @@ fn browser_import_step(app: &mut App, n: u32) {
                     && r.contains(&crate::i18n::plural("import.failed", 1, &[]));
                 check("import-says-what-came", said, &r);
             });
-            let copy = crate::store::data_dir().map(|d| d.join(crate::import::SCRATCH_FOLDER));
+            let copy = import_copy();
             check("import-removes-its-copy", copy.as_ref().is_some_and(|c| !c.exists()), format!("{copy:?}"));
             let profile = import_profile().unwrap_or_default();
             let files = std::fs::read_dir(&profile).map_or(0, |d| d.count());
@@ -25271,14 +25283,47 @@ fn browser_import_step(app: &mut App, n: u32) {
                 !back && asked == 0 && left == [IMPORT_LATER],
                 format!("{back}, {asked}, {left:?}"),
             );
-            let copy = crate::store::data_dir().map(|d| d.join(crate::import::SCRATCH_FOLDER));
+            // A start with no import, which only removes what was left.
+            app.settings.set_import(Default::default());
+            crate::import::run_again(app);
+        }
+        1029 => {
+            let copy = import_copy();
             let planted = copy
                 .as_ref()
                 .is_some_and(|c| std::fs::create_dir_all(c).is_ok() && std::fs::write(c.join("History"), b"x").is_ok());
-            app.clear_history(Some(crate::history::now_secs()));
+            app.clear_history(None);
             let gone = copy.as_ref().is_some_and(|c| !c.exists());
             check("import-copy-goes-with-a-history-clear", planted && gone, format!("{planted}, {gone}"));
-            app.settings.set_import(Default::default());
+            app.history.forget_clear();
+            if let Err(e) = plant_browser_profile(false) {
+                log(&format!("INFO the made-up profile was not written: {e}"));
+            }
+            crate::import::hold_next_history_read();
+            app.settings.set_import(crate::settings::Import {
+                from: Some(crate::browsers::Browser::Chrome),
+                history: true,
+                ..Default::default()
+            });
+            crate::import::run_again(app);
+        }
+        1030 => {
+            remember("import-cleared-while-reading", i64::from(crate::import::running(app)));
+            // Only from now on: what was read is older, and would still come.
+            app.clear_history(Some(crate::history::now_secs()));
+        }
+        1031 => {
+            let reading = recall("import-cleared-while-reading") == 1;
+            let copy = import_copy().is_some_and(|c| c.exists());
+            let visits = app.history.list(IMPORT_SEEN).1;
+            check(
+                "import-history-clear-stops-a-read-under-way",
+                reading && !copy && visits == 0 && app.settings.value.import.from.is_none(),
+                format!("{reading}, copy {copy}, {visits}"),
+            );
+            ui_eval(app, "import-says-history-was-cleared", MESSAGE_JS, |r| {
+                check("import-says-history-was-cleared", r.contains(crate::i18n::t("import.cleared")), &r);
+            });
             // The finale's second tab.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
