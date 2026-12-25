@@ -316,6 +316,48 @@ impl Sleep {
     }
 }
 
+/// How far back "Clear browsing data" goes. Asked each time, never kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClearRange {
+    Hour,
+    Day,
+    Week,
+    /// Four weeks.
+    Month,
+    All,
+}
+
+impl ClearRange {
+    pub const ALL: [ClearRange; 5] =
+        [ClearRange::Hour, ClearRange::Day, ClearRange::Week, ClearRange::Month, ClearRange::All];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ClearRange::Hour => "hour",
+            ClearRange::Day => "day",
+            ClearRange::Week => "week",
+            ClearRange::Month => "month",
+            ClearRange::All => "all",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|r| r.id() == id)
+    }
+
+    /// When the range starts, both in seconds since the epoch; None: no start.
+    pub fn start(self, now: u64) -> Option<u64> {
+        let hours = match self {
+            ClearRange::Hour => 1,
+            ClearRange::Day => 24,
+            ClearRange::Week => 7 * 24,
+            ClearRange::Month => 28 * 24,
+            ClearRange::All => return None,
+        };
+        Some(now.saturating_sub(hours * 3600))
+    }
+}
+
 /// A part of the settings page, in the order of its sidebar. The page shows
 /// one at a time; `taser://settings/<id>` opens it at one, and each settings
 /// tab keeps the one it is at (`tabs::TabKind`).
@@ -1475,7 +1517,7 @@ fn delete_passwords(app: &mut App, tab: TabId) {
     let done = move |ok| {
         let _ = proxy.send_event(UserEvent::PasswordsDeleted(ok));
     };
-    let scratch = crate::exit_clear::clear_all_profiles(app, crate::native::ClearKinds::PASSWORDS, done);
+    let scratch = crate::exit_clear::clear_all_profiles(app, crate::native::ClearKinds::PASSWORDS, None, done);
     app.settings.password_delete = Some(PasswordDelete { tab, _scratch: scratch });
 }
 
@@ -1535,7 +1577,7 @@ pub enum SettingsCmd {
     /// A part of the page was picked in its sidebar.
     Section(Section),
     /// "Clear browsing data", after the page asked to be sure.
-    ClearData,
+    ClearData(ClearRange),
     /// "Delete all saved passwords", after the page asked to be sure.
     DeletePasswords,
     /// The page is shown again: it is drawn anew. It names no section, as
@@ -1612,7 +1654,6 @@ impl SettingsCmd {
         let Some(arg) = arg else {
             return match name {
                 "st-ready" => Some(Self::Ready),
-                "st-clear" => Some(Self::ClearData),
                 "st-delpasswords" => Some(Self::DeletePasswords),
                 "st-shown" => Some(Self::Shown),
                 "st-default" => Some(Self::DefaultBrowser),
@@ -1627,6 +1668,7 @@ impl SettingsCmd {
                 let (name, url) = a.split_once('\n')?;
                 Self::CustomEngine(CustomEngine::new(name, url))
             }
+            ("st-clear", a) => Self::ClearData(ClearRange::from_id(a)?),
             ("st-startup", a) => Self::Startup(Startup::from_id(a)?),
             ("st-autofill", "1") => Self::Autofill(true),
             ("st-autofill", "0") => Self::Autofill(false),
@@ -1754,10 +1796,10 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         }
         // Not from a private window, whose page has no button for it (a
         // command that comes anyway is not obeyed).
-        SettingsCmd::ClearData if app.win().private => return,
-        SettingsCmd::ClearData => {
+        SettingsCmd::ClearData(_) if app.win().private => return,
+        SettingsCmd::ClearData(range) => {
             app.settings.clear_tab = Some(tab);
-            return crate::overlay::clear_data(app);
+            return crate::overlay::clear_data(app, range);
         }
         // (The normal profile's and the containers', as above.)
         SettingsCmd::DeletePasswords if app.win().private => return,
@@ -2640,10 +2682,25 @@ mod tests {
     }
 
     #[test]
+    fn a_clear_range_starts_that_long_ago() {
+        let now = 1_000_000_000;
+        assert_eq!(ClearRange::Hour.start(now), Some(now - 3600));
+        assert_eq!(ClearRange::Day.start(now), Some(now - 86_400));
+        assert_eq!(ClearRange::Week.start(now), Some(now - 604_800));
+        assert_eq!(ClearRange::Month.start(now), Some(now - 2_419_200));
+        assert_eq!(ClearRange::All.start(now), None);
+        assert_eq!(ClearRange::Month.start(5), Some(0), "a clock before 1970's end");
+        for r in ClearRange::ALL {
+            assert_eq!(ClearRange::from_id(r.id()), Some(r));
+        }
+    }
+
+    #[test]
     fn the_settings_page_may_say_ready_ask_for_a_section_and_ask_to_clear() {
         let m = SettingsCmd::parse_message;
         assert_eq!(m("st-ready"), Some(SettingsCmd::Ready));
-        assert_eq!(m("st-clear"), Some(SettingsCmd::ClearData));
+        assert_eq!(m("st-clear:hour"), Some(SettingsCmd::ClearData(ClearRange::Hour)));
+        assert_eq!(m("st-clear:all"), Some(SettingsCmd::ClearData(ClearRange::All)));
         assert_eq!(m("st-delpasswords"), Some(SettingsCmd::DeletePasswords));
         assert_eq!(m("st-section:privacy"), Some(SettingsCmd::Section(Section::Privacy)));
         assert_eq!(m("st-section:about"), Some(SettingsCmd::Section(Section::About)));
@@ -2652,7 +2709,10 @@ mod tests {
             "",
             "st-ready:",
             "st-ready:1",
+            "st-clear",
             "st-clear:1",
+            "st-clear:All",
+            "st-clear:hour ",
             "st-delpasswords:1",
             "st-delpasswords:",
             "st-clear:",

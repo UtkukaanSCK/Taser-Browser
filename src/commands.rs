@@ -577,7 +577,7 @@ mod tests {
         for msg in [
             "st-engine:google",
             "st-ready",
-            "st-clear",
+            "st-clear:all",
             "st-passwords:1",
             "st-delpasswords",
             "st-section:privacy",
@@ -660,7 +660,7 @@ mod tests {
             "rd-link-tab:x",
             "navigate:https://example.com/",
             "new-tab",
-            "st-clear",
+            "st-clear:all",
         ] {
             assert_eq!(ReaderCmd::parse(msg), None, "{msg}");
         }

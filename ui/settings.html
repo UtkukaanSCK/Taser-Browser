@@ -303,8 +303,16 @@
                 <div id="s-actions" class="flex">
                   <button id="s-clear" type="button" class="btn btn-secondary">{{browsing-data.clear}}</button>
                 </div>
-                <div id="s-confirm" class="flex flex-1 flex-wrap items-center gap-2" hidden>
-                  <span id="s-confirm-text" class="mr-auto leading-snug">{{browsing-data.confirm}}</span>
+                <div id="s-confirm" class="flex flex-1 flex-wrap items-center gap-x-2 gap-y-3" hidden>
+                  <span id="s-confirm-text" class="basis-full leading-snug">{{browsing-data.confirm-range}}</span>
+                  <fieldset aria-describedby="s-confirm-text" class="flex basis-full flex-wrap gap-x-5 gap-y-2">
+                    <legend class="sr-only">{{browsing-data.range}}</legend>
+                    <label class="flex items-center gap-2"><input type="radio" name="s-clear-range" value="hour" class="radio">{{browsing-data.range.hour}}</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="s-clear-range" value="day" class="radio">{{browsing-data.range.day}}</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="s-clear-range" value="week" class="radio">{{browsing-data.range.week}}</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="s-clear-range" value="month" class="radio">{{browsing-data.range.month}}</label>
+                    <label class="flex items-center gap-2"><input type="radio" name="s-clear-range" value="all" class="radio" checked>{{browsing-data.range.all}}</label>
+                  </fieldset>
                   <button id="s-yes" type="button" aria-describedby="s-confirm-text" class="btn btn-danger">{{common.delete}}</button>
                   <button id="s-no" type="button" aria-describedby="s-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
                 </div>

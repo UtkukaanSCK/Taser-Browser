@@ -658,6 +658,12 @@ WebView2's cookies and all site data (local storage, IndexedDB, cache
 storage, service workers…), its disk cache and its own browsing history.
 Saved passwords, autofill and the download list are kept. Both also forget
 the recently closed tabs (Ctrl+Shift+T), and both ask for confirmation first.
+In the settings, the question of "Clear browsing data" also asks how far back
+to go: the last hour, 24 hours, 7 days, 4 weeks, or all time, which is chosen
+each time it opens. A shorter range removes the visits, cookies, site data and
+cache of that time; the recently closed tabs and the new tab page's icons carry
+no time, so any range forgets all of them. "Delete all history" and clearing
+at quit are always all time.
 In the list, ↓ from the search box goes to the first row and ↑/↓ move between
 rows (↑ from the first goes back to the search box); Enter in the search box
 opens the first visit. After a row is deleted the focus goes to the row that took
@@ -1145,7 +1151,7 @@ it clears it, and so does picking a section (the focus then goes to the section'
 heading, so a screen reader reads it out). On/off settings are switches, the
 three kinds to clear at quit are checkboxes under their switch, and the rest
 radio buttons or a text field with its own buttons. "Clear browsing data" asks
-for confirmation in its card and says when it is done; with no web page open
+for a time range and confirmation in its card and says when it is done; with no web page open
 anywhere (the settings tab alone) it clears cookies and cache through a hidden
 blank page that is let go when the answer comes. A change made in one
 window's settings tab is drawn in the settings tabs of the others. The page is
@@ -1215,7 +1221,7 @@ stay until they are reset. It covers that one address: you may stay signed in
 where the site keeps its sign-in on another address
 (`accounts.example.com`), and cookies set for the whole domain may remain.
 Sites that only keep cookies or other data are not listed: WebView2 has no
-list of them, and "Clear browsing data" deletes everything. An address with a
+list of them, and "Clear browsing data" for all time deletes everything. An address with a
 trailing dot (`https://example.com.`) shares its permissions with the one
 without it and is listed as that one, but keeps cookies and storage of its
 own: deleting here leaves those, and the site information panel on such a

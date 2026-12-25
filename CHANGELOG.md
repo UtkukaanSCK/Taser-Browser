@@ -119,6 +119,8 @@ version's section into its GitHub release.
   until now nothing recorded it, so a report of stutters or mis-coloured
   blocks on a page could not be told apart from a GPU process that keeps
   restarting.
+- "Clear browsing data" in the settings asks how far back to go: the last hour,
+  24 hours, 7 days, 4 weeks or all time.
 
 ### Fixed
 

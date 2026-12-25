@@ -686,6 +686,14 @@ struct Loaded {
     visits: Vec<Visit>,
     bytes: u64,
     skipped: usize,
+    /// The file is there but could not be read: what it holds is not known.
+    unread: bool,
+}
+
+impl Loaded {
+    fn unread() -> Self {
+        Self { unread: true, ..Self::default() }
+    }
 }
 
 /// Reads and checks the file, rewriting it if it held anything not kept.
@@ -695,7 +703,7 @@ fn load(path: &Path, now: u64) -> Loaded {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Loaded::default(),
         Err(e) => {
             log!("cannot read {}: {e}", path.display());
-            return Loaded::default();
+            return Loaded::unread();
         }
     };
     let parsed = parse(&bytes, truncated, now);
@@ -710,7 +718,7 @@ fn load(path: &Path, now: u64) -> Loaded {
             log!("cannot rewrite {}: {e}", path.display());
         }
     }
-    Loaded { visits: parsed.visits, bytes: size, skipped: parsed.skipped }
+    Loaded { visits: parsed.visits, bytes: size, skipped: parsed.skipped, unread: false }
 }
 
 enum Io {
@@ -772,6 +780,11 @@ pub struct History {
     cleared: Option<u64>,
     /// Addresses deleted before the load was merged, with their generation.
     deleted: Vec<(u64, String)>,
+    /// Visits from this time on were cleared before the load was merged.
+    cleared_since: Option<u64>,
+    /// The file could not be read at the start: it may hold visits this run
+    /// does not know of.
+    unread: bool,
     /// A write failed: the next one rewrites the whole file.
     write_failed: Arc<AtomicBool>,
     /// Oldest first; `visits[pending..]` are not in the file yet.
@@ -862,7 +875,7 @@ impl History {
                 Err(mpsc::TryRecvError::Disconnected) => {
                     // The thread died loading: what this run has is all there is.
                     self.loading = None;
-                    self.merge(Loaded::default());
+                    self.merge(Loaded::unread());
                 }
             }
         }
@@ -886,7 +899,7 @@ impl History {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     self.loading = None;
-                    self.merge(Loaded::default());
+                    self.merge(Loaded::unread());
                 }
             }
         }
@@ -900,17 +913,25 @@ impl History {
         self.merged = true;
         self.skipped = loaded.skipped;
         let since = self.load_generation;
+        let cleared_since = self.cleared_since.take();
         if self.cleared.is_some_and(|g| g > since) {
             // Cleared meanwhile: that rewrite already replaced the file
             // (queued behind the load); the old visits stay gone.
             self.deleted.clear();
             return;
         }
+        self.unread = loaded.unread;
+        if self.unread && cleared_since.is_some() {
+            log!("the cleared time range could not be taken out of the history file");
+        }
         let deleted: Vec<String> = self.deleted.drain(..).filter(|(g, _)| *g > since).map(|(_, u)| u).collect();
         let mut old = loaded.visits;
         let before = old.len();
         if !deleted.is_empty() {
             old.retain(|v| !deleted.contains(&v.u));
+        }
+        if let Some(start) = cleared_since {
+            old.retain(|v| v.ts < start);
         }
         let removed = old.len() < before;
         let buffered = std::mem::replace(&mut self.visits, old);
@@ -950,6 +971,12 @@ impl History {
     /// refresh the time and title.
     pub fn record(&mut self, url: &str, title: &str, user: bool) {
         self.record_at(url, title, user, now_secs());
+    }
+
+    /// A visit the user made at `ts`.
+    #[cfg(feature = "selftest")]
+    pub fn record_dated(&mut self, url: &str, title: &str, ts: u64) {
+        self.record_at(url, title, true, ts);
     }
 
     fn record_at(&mut self, url: &str, title: &str, user: bool, now: u64) {
@@ -1060,7 +1087,8 @@ impl History {
         let start = Instant::now();
         self.poll();
         if !self.loaded {
-            let unwritten = self.pending < self.visits.len() || !self.deleted.is_empty();
+            let unwritten =
+                self.pending < self.visits.len() || !self.deleted.is_empty() || self.cleared_since.is_some();
             if unwritten {
                 if !self.wait_loaded(timeout) {
                     return false;
@@ -1089,7 +1117,9 @@ impl History {
         let url = normalize(url);
         self.preload();
         self.generation += 1;
-        let known = self.index.map.contains_key(&url);
+        // The rows, not the index: a title line whose visit was compacted away
+        // is not in the index, and dropping it moves `pending` too.
+        let known = self.visits.iter().any(|v| v.u == url);
         // Before the load nothing was written yet (`pending` is 0).
         self.visits.retain(|v| v.u != url);
         if !self.loaded {
@@ -1112,9 +1142,45 @@ impl History {
         self.generation += 1;
         self.cleared = Some(self.generation);
         self.deleted.clear();
+        self.cleared_since = None;
+        // The whole file is replaced, whatever it held.
+        self.unread = false;
         self.visits.clear();
         self.index = Index::default();
         self.rewrite();
+    }
+
+    /// Removes the visits from `start` (seconds since the epoch) on. Never
+    /// waits for the load: the file's visits from then on are dropped when it
+    /// is merged. False if the file could not be read at the start: it is left
+    /// alone, as rewriting it would lose the older visits it may hold, so what
+    /// it has of that time is still there. (A load that fails after this
+    /// returned is only logged.) A visit the file dates in the future counts
+    /// as made when the file was read (`clean`).
+    pub fn clear_since(&mut self, start: u64) -> bool {
+        self.preload();
+        self.generation += 1;
+        // The page last seen may be recorded again at once.
+        self.chain = None;
+        let before = self.visits.len();
+        let written = self.visits[..self.pending].iter().filter(|v| v.ts < start).count();
+        self.visits.retain(|v| v.ts < start);
+        let removed = self.visits.len() < before;
+        // Also when no visit went: a repeat and a new title change only the
+        // index (`record_at`, `retitle`), and may be of the cleared time.
+        self.index = Index::build(&self.visits);
+        if !self.loaded {
+            // Nothing was written yet (`pending` is 0).
+            self.cleared_since = Some(self.cleared_since.map_or(start, |s| s.min(start)));
+        } else if self.unread {
+            self.pending = written;
+            return false;
+        } else if self.write_failed.swap(false, Ordering::Relaxed) || removed {
+            // After a failed write the file may still have what an earlier
+            // clear took.
+            self.rewrite();
+        }
+        true
     }
 
     /// Visits kept (buffered ones included).
@@ -1715,6 +1781,154 @@ mod tests {
         assert_eq!(h.pages(), 1);
         assert!(h.flush_now(Duration::from_secs(5)));
         assert_eq!(urls_of(&h.reload()), ["https://c.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_a_time_range_keeps_what_is_older() {
+        let dir = temp_dir("history-clear-range");
+        let mut h = History::new(Some(&dir));
+        h.preload();
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        let old = [visit("https://a.com/", "A", 100), visit("https://b.com/", "B", 200)];
+        let new = [visit("https://a.com/", "A", 300), visit("https://c.com/", "C", 400)];
+        h.visits = old.iter().chain(&new).cloned().collect();
+        h.index = Index::build(&h.visits);
+        h.rewrite();
+        h.clear_since(500);
+        assert_eq!(h.visit_count(), 4, "nothing that new");
+        h.clear_since(300);
+        assert_eq!(urls_of(&h.visits), ["https://a.com/", "https://b.com/"]);
+        assert_eq!(h.pages(), 2);
+        assert!(h.suggest("c.com").is_empty());
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://a.com/", "https://b.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_page_can_be_recorded_right_after_its_range_was_cleared() {
+        let mut h = History::new(None);
+        h.preload();
+        h.record("https://a.com/", "A", true);
+        h.clear_since(now_secs() - 60);
+        assert_eq!(h.visit_count(), 0);
+        h.record("https://a.com/", "A", true);
+        assert_eq!(h.visit_count(), 1);
+    }
+
+    #[test]
+    fn clearing_a_range_forgets_a_later_title_and_time() {
+        let now = now_secs();
+        let mut h = History::new(None);
+        h.preload();
+        h.record_at("https://a.com/", "Old title", true, now - 7200);
+        h.pending = h.visits.len();
+        // Too late for a line of its own: only the list has the new title.
+        h.retitle("https://a.com/", "New title");
+        assert_eq!(h.list("").0[0].t, "New title");
+        h.clear_since(now - 3600);
+        assert_eq!(h.list("").0[0].t, "Old title");
+        assert_eq!(h.list("new title").1, 0);
+
+        // A page that keeps reloading itself is one visit, last seen now.
+        let mut h = History::new(None);
+        h.preload();
+        let first = now - 7200;
+        let step = REPEAT_WINDOW - 1;
+        let mut at = first;
+        while at <= now {
+            h.record_at("https://a.com/", "A", true, at);
+            at += step;
+        }
+        assert_eq!(h.visit_count(), 1);
+        assert!(h.list("").0[0].ts > now - 3600);
+        h.clear_since(now - 3600);
+        assert_eq!(h.list("").0[0].ts, first);
+    }
+
+    #[test]
+    fn a_second_range_clear_retries_a_failed_write() {
+        let (dir, mut h) = loading("history-range-retry", &[visit("https://a.com/", "A", 100)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        // The first clear took b.com from memory, but its write failed.
+        std::fs::write(h.path.as_ref().unwrap(), encode(&[visit("https://b.com/", "B", 300)])).unwrap();
+        h.write_failed.store(true, Ordering::Relaxed);
+        assert!(h.clear_since(200));
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://a.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_range_clear_leaves_an_unread_file_alone_and_says_so() {
+        let (dir, mut h) = loading("history-range-unread", &[]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        h.unread = true;
+        let file = [visit("https://old.com/", "Old", 100), visit("https://a.com/", "A", 300)];
+        std::fs::write(h.path.as_ref().unwrap(), encode(&file)).unwrap();
+        h.visits = vec![visit("https://a.com/", "A", 300), visit("https://b.com/", "B", 150)];
+        h.pending = 1;
+        assert!(!h.clear_since(200));
+        assert_eq!(urls_of(&h.visits), ["https://b.com/"]);
+        // What was not written yet still is, after what the file has.
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://old.com/", "https://a.com/", "https://b.com/"]);
+        // All of it can still be cleared.
+        h.clear();
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert!(h.reload().is_empty());
+        assert!(h.clear_since(200));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleting_a_leftover_title_line_keeps_the_written_count_right() {
+        let title = Visit { k: VISIT_TITLE, ..visit("https://gone.com/", "Gone", 100) };
+        let (dir, mut h) = loading("history-title-line", &[title, visit("https://a.com/", "A", 300)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        assert_eq!(h.pending, 2);
+        assert!(h.delete_url("https://gone.com/"));
+        assert_eq!(h.pending, 1);
+        assert!(h.clear_since(200));
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert!(h.reload().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_known_as_such() {
+        let dir = temp_dir("history-unread");
+        // A folder in the file's place cannot be read as a file.
+        std::fs::create_dir_all(dir.join(FILE)).unwrap();
+        assert!(load(&dir.join(FILE), 1).unread);
+        assert!(!load(&dir.join("missing"), 1).unread);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clearing_a_range_during_the_load_reaches_the_files_visits() {
+        let file =
+            [visit("https://a.com/", "A", 100), visit("https://b.com/", "B", 200), visit("https://c.com/", "C", 300)];
+        let (dir, mut h) = loading("history-range-load", &file);
+        h.record("https://before.com/", "", true);
+        h.clear_since(200);
+        // A shorter range afterwards does not bring the first one back.
+        h.clear_since(300);
+        h.record("https://after.com/", "", true);
+        assert_eq!(urls_of(&h.visits), ["https://after.com/"]);
+        h.poll();
+        assert!(h.is_loaded());
+        assert_eq!(urls_of(&h.visits), ["https://a.com/", "https://after.com/"]);
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://a.com/", "https://after.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Closing right after the clear, before the load was merged.
+        let (dir, mut h) = loading("history-range-exit", &file);
+        h.clear_since(200);
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://a.com/"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

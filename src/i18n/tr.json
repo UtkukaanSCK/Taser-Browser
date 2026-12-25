@@ -136,8 +136,17 @@
 
   "browsing-data.clear": "Tarama verilerini temizle",
   "browsing-data.confirm": "Kapsayıcılar dahil geçmiş, çerezler, site verileri ve önbellek silinsin mi? Sitelerdeki oturumlarınız kapanır.",
+  "browsing-data.confirm-range": "Kapsayıcılar dahil geçmiş, çerezler, site verileri ve önbellek silinsin mi? Sitelerdeki oturumlarınız kapanabilir.",
+  "browsing-data.range": "Zaman aralığı",
+  "browsing-data.range.hour": "Son bir saat",
+  "browsing-data.range.day": "Son 24 saat",
+  "browsing-data.range.week": "Son 7 gün",
+  "browsing-data.range.month": "Son 4 hafta",
+  "browsing-data.range.all": "Tüm zamanlar",
   "browsing-data.clearing": "Temizleniyor…",
   "browsing-data.cleared": "Geçmiş, çerezler, site verileri ve önbellek temizlendi.",
+  "browsing-data.cleared-range": "Seçilen zaman aralığına ait geçmiş, çerezler, site verileri ve önbellek temizlendi.",
+  "browsing-data.cleared-range-partly": "Seçilen zaman aralığına ait verilerin bir kısmı temizlenemedi.",
   "browsing-data.cleared-partly": "Geçmiş silindi; çerezler ve önbellek temizlenemedi.",
 
   "history.title": "Geçmiş",
