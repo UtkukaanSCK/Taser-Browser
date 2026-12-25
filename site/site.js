@@ -60,16 +60,24 @@
   let frame = 0;
   let columnState = null;
 
+  // Focus on something that goes away moves to the current tab, not to nowhere.
+  function hide(el, hidden) {
+    if (hidden && active >= 0 && el.contains(document.activeElement)) {
+      tabs[active].link.focus({ preventScroll: true });
+    }
+    el.hidden = hidden;
+  }
+
   function measure() {
     const tab = tabs[0].el;
     // First, because they change how tall their scenes are.
-    foldRow.hidden = !columnFits.matches || !columnFolds.matches;
-    colors.hidden = !columnFits.matches;
+    hide(foldRow, !columnFits.matches || !columnFolds.matches);
+    hide(colors, !columnFits.matches);
     const chrome = document.querySelector(".toolbar").getBoundingClientRect().bottom;
     size = {
       chrome,
-      tabWidth: tab.offsetWidth,
-      tabHeight: tab.offsetHeight,
+      tabWidth: tab.getBoundingClientRect().width, // not a whole number of pixels
+      tabHeight: tab.getBoundingClientRect().height,
       chipHeight: parseFloat(getComputedStyle(chips[0].el).height),
       navTop: parseFloat(getComputedStyle(nav).paddingTop),
       viewport: innerHeight,
@@ -91,13 +99,13 @@
 
   function placeTabs(travel, grouped) {
     const count = tabs.length;
-    const lag = 0.09;
+    const lag = 0.6 / (count - 1); // the last tab leaves at 0.6 of the way
     const span = 1 - lag * (count - 1);
     let y = size.chrome + 8 - size.navTop;
     let index = 0;
     for (const item of items) {
       if (item.chip) {
-        item.el.hidden = grouped === 0;
+        hide(item.el, grouped === 0);
         item.el.style.setProperty("--grouped", grouped);
         item.el.style.transform = `translateY(${size.navTop + y + 2}px)`;
         y += grouped * (size.chipHeight + 2);
@@ -110,6 +118,7 @@
       const folded = item.chipItem ? smooth(item.chipItem.folded) * grouped : 0;
       const style = item.el.style;
       style.zIndex = count - index;
+      style.setProperty("--across", across);
       style.transform = `translate(${-index * size.tabWidth * across}px, ${(y - folded * 12) * down}px)`;
       style.opacity = 1 - folded;
       style.visibility = folded === 1 ? "hidden" : "";
@@ -124,7 +133,7 @@
   function clearTabs() {
     for (const item of items) {
       item.el.removeAttribute("style");
-      if (item.chip) item.el.hidden = true;
+      if (item.chip) hide(item.el, true);
     }
     column.style.setProperty("--fill", 0);
     root.classList.remove("in-column");
@@ -155,8 +164,9 @@
     last = time;
     let moving = false;
 
-    // Every scene's position is read before any of them is drawn.
+    // Every position is read before anything is drawn.
     const targets = scenes.map(progress);
+    markActive();
     scenes.forEach((s, i) => {
       const target = reduced.matches ? Math.round(targets[i]) : targets[i];
       if (s.p === null || reduced.matches) s.p = target;
@@ -189,7 +199,6 @@
     } else {
       clearTabs();
     }
-    markActive();
 
     if (moving) request();
     else last = 0;

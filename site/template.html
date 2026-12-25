@@ -8,6 +8,10 @@
 <meta name="color-scheme" content="light dark">
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="{{locale}}">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
 <link rel="alternate" hreflang="en" href="{{en_url}}">
 <link rel="alternate" hreflang="tr" href="{{tr_url}}">
 <link rel="icon" href="{{root}}taser.ico">
@@ -23,6 +27,10 @@
   <symbol id="i-link" viewBox="0 0 16 16"><path d="M6.7 9.3a2.7 2.7 0 0 0 3.8 0l2.3-2.3A2.7 2.7 0 0 0 9 3.2l-.8.8M9.3 6.7a2.7 2.7 0 0 0-3.8 0L3.2 9A2.7 2.7 0 0 0 7 12.8l.8-.8"/></symbol>
   <symbol id="i-reader" viewBox="0 0 16 16"><path d="M3 3.5h10M3 6.5h10M3 9.5h10M3 12.5h6"/></symbol>
   <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v7.5M4.8 7.2 8 10.3l3.2-3.1M3 13.5h10"/></symbol>
+  <symbol id="i-sleep" viewBox="0 0 16 16"><path d="M13.3 9.7A5.6 5.6 0 0 1 6.3 2.7a5.6 5.6 0 1 0 7 7Z"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.7"/><path d="M8 4.8V8l2.2 1.6"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4"/><path d="m10.3 10.3 3.2 3.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
 </svg>
 
 <a class="skip" href="#main">{{skip}}</a>
@@ -33,14 +41,18 @@
   <nav aria-label="{{nav}}">
     <ul>
       <li class="tab"><a href="#taser"><img src="{{root}}icon.png" alt="" width="16" height="16"><span>Taser</span></a></li>
-      <li class="group" data-color="blue" hidden><button type="button" aria-expanded="true" data-letter="{{group_tabs_letter}}"><span>{{group_tabs}}</span></button></li>
-      <li class="tab" data-color="blue"><a href="#tab-column"><svg aria-hidden="true"><use href="#i-column"/></svg><span>{{tab_column}}</span></a></li>
-      <li class="tab" data-color="blue"><a href="#tab-groups"><svg aria-hidden="true"><use href="#i-group"/></svg><span>{{tab_groups}}</span></a></li>
-      <li class="tab" data-color="blue"><a href="#closed-tabs"><svg aria-hidden="true"><use href="#i-reopen"/></svg><span>{{tab_closed}}</span></a></li>
-      <li class="group" data-color="green" hidden><button type="button" aria-expanded="true" data-letter="{{group_privacy_letter}}"><span>{{group_privacy}}</span></button></li>
-      <li class="tab" data-color="green"><a href="#containers"><svg aria-hidden="true"><use href="#i-container"/></svg><span>{{tab_containers}}</span></a></li>
-      <li class="tab" data-color="green"><a href="#clean-links"><svg aria-hidden="true"><use href="#i-link"/></svg><span>{{tab_links}}</span></a></li>
+      <li class="group" data-color="blue" hidden><button type="button" aria-expanded="true" data-letter="{{group_tabs_letter}}"><span id="group-tabs">{{group_tabs}}</span></button></li>
+      <li class="tab" data-color="blue"><a href="#tab-column" aria-describedby="group-tabs"><svg aria-hidden="true"><use href="#i-column"/></svg><span>{{tab_column}}</span></a></li>
+      <li class="tab" data-color="blue"><a href="#tab-groups" aria-describedby="group-tabs"><svg aria-hidden="true"><use href="#i-group"/></svg><span>{{tab_groups}}</span></a></li>
+      <li class="tab" data-color="blue"><a href="#sleeping-tabs" aria-describedby="group-tabs"><svg aria-hidden="true"><use href="#i-sleep"/></svg><span>{{tab_sleep}}</span></a></li>
+      <li class="tab" data-color="blue"><a href="#closed-tabs" aria-describedby="group-tabs"><svg aria-hidden="true"><use href="#i-reopen"/></svg><span>{{tab_closed}}</span></a></li>
+      <li class="group" data-color="green" hidden><button type="button" aria-expanded="true" data-letter="{{group_privacy_letter}}"><span id="group-privacy">{{group_privacy}}</span></button></li>
+      <li class="tab" data-color="green"><a href="#containers" aria-describedby="group-privacy"><svg aria-hidden="true"><use href="#i-container"/></svg><span>{{tab_containers}}</span></a></li>
+      <li class="tab" data-color="green"><a href="#clean-links" aria-describedby="group-privacy"><svg aria-hidden="true"><use href="#i-link"/></svg><span>{{tab_links}}</span></a></li>
+      <li class="tab" data-color="green"><a href="#clear-data" aria-describedby="group-privacy"><svg aria-hidden="true"><use href="#i-clear"/></svg><span>{{tab_clear}}</span></a></li>
+      <li class="tab"><a href="#address-bar"><svg aria-hidden="true"><use href="#i-search"/></svg><span>{{tab_address}}</span></a></li>
       <li class="tab"><a href="#reader-view"><svg aria-hidden="true"><use href="#i-reader"/></svg><span>{{tab_reader}}</span></a></li>
+      <li class="tab"><a href="#more"><svg aria-hidden="true"><use href="#i-more"/></svg><span>{{tab_more}}</span></a></li>
       <li class="tab"><a href="#download"><svg aria-hidden="true"><use href="#i-download"/></svg><span>{{tab_download}}</span></a></li>
     </ul>
   </nav>
@@ -58,6 +70,18 @@
     <p class="lead">{{hero_text}}</p>
     <p class="actions"><a class="button" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">{{hero_button}}</a></p>
     <p class="small">{{hero_note}} <a href="#download">{{hero_other}}</a></p>
+    <ul class="tiles">
+      <li data-color="blue"><a href="#tab-column"><svg aria-hidden="true"><use href="#i-column"/></svg><span>{{tab_column}}</span></a></li>
+      <li data-color="blue"><a href="#tab-groups"><svg aria-hidden="true"><use href="#i-group"/></svg><span>{{tab_groups}}</span></a></li>
+      <li data-color="blue"><a href="#sleeping-tabs"><svg aria-hidden="true"><use href="#i-sleep"/></svg><span>{{tab_sleep}}</span></a></li>
+      <li data-color="blue"><a href="#closed-tabs"><svg aria-hidden="true"><use href="#i-reopen"/></svg><span>{{tab_closed}}</span></a></li>
+      <li data-color="green"><a href="#containers"><svg aria-hidden="true"><use href="#i-container"/></svg><span>{{tab_containers}}</span></a></li>
+      <li data-color="green"><a href="#clean-links"><svg aria-hidden="true"><use href="#i-link"/></svg><span>{{tab_links}}</span></a></li>
+      <li data-color="green"><a href="#clear-data"><svg aria-hidden="true"><use href="#i-clear"/></svg><span>{{tab_clear}}</span></a></li>
+      <li><a href="#address-bar"><svg aria-hidden="true"><use href="#i-search"/></svg><span>{{tab_address}}</span></a></li>
+      <li><a href="#reader-view"><svg aria-hidden="true"><use href="#i-reader"/></svg><span>{{tab_reader}}</span></a></li>
+      <li><a href="#more"><svg aria-hidden="true"><use href="#i-more"/></svg><span>{{tab_more}}</span></a></li>
+    </ul>
   </section>
 
   <section id="tab-column" class="scene" data-scene="column">
@@ -89,6 +113,27 @@
             <label data-color="cyan"><input type="radio" name="color" value="cyan"><span>{{cyan}}</span></label>
           </div>
         </fieldset>
+      </div>
+    </div>
+  </section>
+
+  <section id="sleeping-tabs" class="scene" data-scene="sleep">
+    <div class="stage">
+      <div class="copy">
+        <h2>{{sleep_title}}</h2>
+        <p>{{sleep_text}}</p>
+        <p class="small">{{sleep_note}}</p>
+      </div>
+      <div class="demo" role="img" aria-label="{{sleep_alt}}">
+        <div class="window lanes" data-color="blue">
+          <p><span>{{sleep_a}}</span><span>{{sleep_a_why}}</span></p>
+          <div class="lane short"><span>{{sleep_mark}}</span></div>
+          <p><span>{{sleep_b}}</span><span>{{sleep_b_why}}</span></p>
+          <div class="lane"></div>
+          <p><span>{{sleep_c}}</span><span>{{sleep_c_why}}</span></p>
+          <div class="lane"></div>
+          <p class="hours"><span>{{sleep_0}}</span><span>{{sleep_30}}</span><span>{{sleep_60}}</span></p>
+        </div>
       </div>
     </div>
   </section>
@@ -143,6 +188,50 @@
     </div>
   </section>
 
+  <section id="clear-data" class="scene" data-scene="clear">
+    <div class="stage">
+      <div class="copy">
+        <h2>{{clear_title}}</h2>
+        <p>{{clear_text}}</p>
+        <p class="small">{{clear_note}}</p>
+        <p class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>{{key_delete}}</kbd></p>
+      </div>
+      <div class="demo clearing" role="img" aria-label="{{clear_alt}}">
+        <div class="window">
+          <p class="ranges"><span>{{clear_hour}}</span><span>{{clear_day}}</span><span>{{clear_week}}</span></p>
+          <ul>
+            <li><span>rail.example</span><span>{{clear_a}}</span></li>
+            <li><span>shop.example</span><span>{{clear_b}}</span></li>
+            <li><span>recipes.example</span><span>{{clear_c}}</span></li>
+            <li><span>library.example</span><span>{{clear_d}}</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="address-bar" class="scene" data-scene="address">
+    <div class="stage">
+      <div class="copy">
+        <h2>{{address_title}}</h2>
+        <p>{{address_text}}</p>
+        <p class="small">{{address_note}}</p>
+        <p class="keys"><kbd>Ctrl</kbd> <kbd>L</kbd></p>
+      </div>
+      <div class="demo typing" role="img" aria-label="{{address_alt}}">
+        <div class="window">
+          <p class="typed"><svg><use href="#i-search"/></svg><span><span>r</span><span>a</span><span>i</span><span>l.example</span></span></p>
+          <ul>
+            <li><svg><use href="#i-column"/></svg><span>{{address_a}}</span><span>{{address_switch}}</span></li>
+            <li><svg><use href="#i-clear"/></svg><span>{{closed_b}}</span><span>rail.example</span></li>
+            <li class="leaves"><svg><use href="#i-clear"/></svg><span>{{closed_c}}</span><span>recipes.example</span></li>
+            <li class="rises"><svg><use href="#i-search"/></svg><span class="stack"><span>r{{address_search}}</span><span>ra{{address_search}}</span><span>rai{{address_search}}</span></span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section id="reader-view" class="scene" data-scene="reader">
     <div class="stage">
       <div class="copy">
@@ -162,6 +251,21 @@
         </div>
       </div>
     </div>
+  </section>
+
+  <section id="more" class="more">
+    <h2>{{more_title}}</h2>
+    <dl>
+      <div><dt>{{more_private}}</dt><dd>{{more_private_text}}</dd><dd class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd></dd></div>
+      <div><dt>{{more_shot}}</dt><dd>{{more_shot_text}}</dd><dd class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></dd></div>
+      <div><dt>{{more_video}}</dt><dd>{{more_video_text}}</dd><dd class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Y</kbd></dd></div>
+      <div><dt>{{more_marks}}</dt><dd>{{more_marks_text}}</dd><dd class="keys"><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd></dd></div>
+      <div><dt>{{more_extensions}}</dt><dd>{{more_extensions_text}}</dd></div>
+      <div><dt>{{more_lists}}</dt><dd>{{more_lists_text}}</dd></div>
+      <div><dt>{{more_settings}}</dt><dd>{{more_settings_text}}</dd></div>
+      <div><dt>{{more_updates}}</dt><dd>{{more_updates_text}}</dd></div>
+      <div><dt>{{more_languages}}</dt><dd>{{more_languages_text}}</dd></div>
+    </dl>
   </section>
 
   <section id="download" class="last">

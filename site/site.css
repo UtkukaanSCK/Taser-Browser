@@ -23,6 +23,7 @@
   --accent-hover: #303030;
   --on-accent: #ffffff;
   --group-ink: #ffffff;
+  --selection: #a9c7f5;
 
   --radius-inner: 0.375rem;
   --radius-element: 0.625rem;
@@ -35,8 +36,12 @@
   --strip: 2.75rem;
   --bar: 2.75rem;
   --chrome: calc(var(--strip) + var(--bar));
-  --tab-width: min(10.5rem, calc((100vw - 1rem) / 8));
-  --tab-height: 2.25rem;
+  --tabs: 12;
+  /* 100vw counts the scrollbar in, so room is left for it. */
+  --tab-width: min(10.5rem, calc((100vw - 2rem) / var(--tabs)));
+  --column-tab: 10.5rem;
+  --tab-max: 2.25rem;
+  --tab-height: var(--tab-max);
   --inset: 0.5rem;
   --gutter: 0rem;
   --pad: clamp(1.25rem, 5vw, 5rem);
@@ -58,6 +63,7 @@
     --accent-hover: #e2e2e2;
     --on-accent: #111111;
     --group-ink: #111111;
+    --selection: #2c4f86;
   }
 }
 
@@ -74,8 +80,10 @@
 /* Phones and small windows: tabs are icons only. */
 @media (max-width: 63.99rem) {
   :root {
-    --tab-width: min(3rem, calc(100vw / 8));
-    --tab-height: 2.75rem;
+    /* 100vw counts a scrollbar, so 1rem is left for one. */
+    --tab-width: min(3rem, calc((100vw - 1rem) / var(--tabs)));
+    --column-tab: var(--tab-width);
+    --tab-max: 2.75rem;
     --strip: 2.875rem;
     --inset: 0rem;
   }
@@ -85,7 +93,9 @@
    the tabs arrive. site.js asks the same question (COLUMN_FITS). */
 @media (scripting: enabled) and (min-height: 32.5rem) {
   :root {
-    --gutter: calc(var(--tab-width) + 2 * var(--inset));
+    --gutter: calc(var(--column-tab) + 2 * var(--inset));
+    /* All tabs and both chips fit in the column of a low window. */
+    --tab-height: min(var(--tab-max), calc((100svh - var(--chrome) - 5.5rem) / var(--tabs)));
   }
 }
 
@@ -139,6 +149,15 @@ h1 {
 
 h2 {
   font-size: clamp(2.125rem, 1.4rem + 2.6vw, 3.75rem);
+}
+
+/* Large text on a small screen: a long word may not fit on a line. */
+@media (max-width: 20rem) {
+  h1,
+  h2 {
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
 }
 
 h3 {
@@ -249,7 +268,7 @@ nav,
   z-index: 11;
   top: var(--chrome);
   bottom: 0;
-  width: calc(var(--tab-width) + 2 * var(--inset));
+  width: calc(var(--column-tab) + 2 * var(--inset));
   background: var(--frame);
   clip-path: inset(0 0 calc(100% - var(--fill, 0) * 100%) 0);
 }
@@ -261,6 +280,16 @@ nav {
   pointer-events: none;
 }
 
+/* A tab on its way to the column passes behind the toolbar, but not while it
+   has the keyboard focus. site.js sets the tabs' own order inline. */
+nav:has(a:focus-visible, button:focus-visible) {
+  z-index: 14;
+}
+
+nav .tab:has(a:focus-visible) {
+  z-index: 99 !important;
+}
+
 nav ul {
   display: flex;
 }
@@ -269,20 +298,51 @@ nav li {
   pointer-events: auto;
 }
 
+/* A tab is as wide as the column and cut to the room it has in the strip.
+   site.js sets --across, 0 in the strip and 1 at the column's edge. */
 .tab {
+  --tab-bg: var(--frame);
+  --extra: calc((var(--column-tab) - var(--tab-width)) * var(--across, 0));
   position: relative;
   width: var(--tab-width);
   height: var(--tab-height);
+  clip-path: inset(0 calc(-1 * var(--extra)) 0 0 round var(--radius-element));
+}
+
+.tab:hover {
+  --tab-bg: var(--field-hover);
+}
+
+.tab:has(a[aria-current]) {
+  --tab-bg: var(--toolbar);
+}
+
+/* Where a name is cut, it fades out. */
+.tab::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0 auto 0 calc(var(--tab-width) - 1.5rem);
+  width: 1.5rem;
+  background: linear-gradient(to right, transparent, var(--tab-bg) 80%);
+  transform: translateX(var(--extra));
+  pointer-events: none;
+}
+
+/* The fade would cover the end of the focus ring. */
+.tab:has(a:focus-visible)::before {
+  display: none;
 }
 
 .tab a {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  width: var(--column-tab);
   height: 100%;
   padding: 0 0.75rem;
   border-radius: var(--radius-element);
-  background: var(--frame);
+  background: var(--tab-bg);
   color: var(--muted);
   font-size: 0.8125rem;
   text-decoration: none;
@@ -295,14 +355,26 @@ nav li {
   text-overflow: ellipsis;
 }
 
-.tab a:hover {
-  background: var(--field-hover);
+.tab a:hover,
+.tab a[aria-current] {
   color: var(--ink);
 }
 
-.tab a[aria-current] {
-  background: var(--toolbar);
-  color: var(--ink);
+/* The current tab is marked by more than its shade. */
+.tab a[aria-current]::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--tab-width) / 4);
+  width: calc(var(--tab-width) / 2 + var(--extra));
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+/* As wide as what shows of the tab, so that the ring is whole. */
+:root:not(.in-column) .tab a:focus-visible {
+  width: calc(var(--tab-width) + var(--extra));
 }
 
 /* A grouped tab's colour, down its left edge. */
@@ -320,7 +392,7 @@ nav li {
   position: absolute;
   top: 0;
   left: var(--inset);
-  width: var(--tab-width);
+  width: var(--column-tab);
   height: 1.75rem;
 }
 
@@ -354,8 +426,8 @@ nav li {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.25rem;
-  padding: 0 0.5rem;
+  gap: min(0.25rem, 1vw);
+  padding: 0 min(0.5rem, 2.5vw);
   background: var(--toolbar);
   border-bottom: 1px solid var(--line);
   font-size: 0.875rem;
@@ -364,12 +436,12 @@ nav li {
 .address {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: min(0.5rem, 2.5vw);
   flex: 1;
   min-width: 0;
   height: 2rem;
-  margin-right: 0.25rem;
-  padding: 0 0.75rem;
+  margin-right: min(0.25rem, 1vw);
+  padding: 0 min(0.75rem, 2.5vw);
   border-radius: var(--radius-element);
   background: var(--field);
   color: var(--muted);
@@ -414,7 +486,7 @@ nav li {
   display: flex;
   align-items: center;
   height: 2rem;
-  padding: 0 0.75rem;
+  padding: 0 min(0.75rem, 2.5vw);
   border-radius: var(--radius-element);
   text-decoration: none;
   transition: background-color var(--duration-fast) var(--ease-standard);
@@ -425,6 +497,10 @@ nav li {
 }
 
 @media (max-width: 63.99rem) {
+  .tab::before {
+    display: none;
+  }
+
   .tab a {
     justify-content: center;
     padding: 0;
@@ -442,8 +518,8 @@ nav li {
   }
 
   .group button {
-    width: calc(100% - 0.5rem);
-    padding: 0 0.25rem;
+    width: calc(100% - 0.25rem);
+    padding: 0;
   }
 
   .group button > span {
@@ -458,13 +534,12 @@ nav li {
 
 /* The column folded to icons. */
 @media (min-width: 64rem) {
-  .column,
-  nav .tab,
-  nav .group {
+  .in-column .column,
+  .in-column nav .tab,
+  .in-column nav .group {
     transition: clip-path var(--duration-medium) var(--ease-standard);
   }
 
-  nav .tab,
   nav .group {
     clip-path: inset(0 0 0 0 round var(--radius-element));
   }
@@ -490,6 +565,12 @@ nav li {
   /* As wide as what is left of the tab, so that the ring is whole. */
   .folded.in-column nav .tab a:focus-visible {
     width: 2.5rem;
+  }
+
+  /* The mark sits under the icon. */
+  .folded.in-column nav .tab a[aria-current]::after {
+    left: 0.625rem;
+    width: 1.25rem;
   }
 
   .folded.in-column .group button {
@@ -569,6 +650,76 @@ kbd {
   max-width: 36rem;
 }
 
+/* The features, as on the browser's new tab page. */
+.tiles {
+  display: grid;
+  /* Two columns, or one where the text is large for the screen. */
+  grid-template-columns: repeat(auto-fit, minmax(max(40%, min(100%, 8.75rem)), 1fr));
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 68rem;
+  margin-top: 1.5rem;
+}
+
+.tiles a {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  height: 100%;
+  min-height: 3rem;
+  padding: 0.375rem;
+  border-radius: var(--radius-container);
+  line-height: 1.3;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.tiles a:hover {
+  background: var(--hover);
+}
+
+.tiles svg {
+  box-sizing: content-box;
+  padding: 0.5rem;
+  border-radius: 50%;
+  background: var(--group, light-dark(var(--field), var(--line)));
+  color: var(--group-ink);
+}
+
+.tiles li:not([data-color]) svg {
+  color: var(--ink);
+}
+
+@media (min-width: 40rem) {
+  .tiles {
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .tiles a {
+    flex-direction: column;
+    padding: 0.75rem 0.25rem;
+    text-align: center;
+  }
+
+  .tiles svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    padding: 0.875rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .tiles {
+    grid-template-columns: repeat(10, 1fr);
+  }
+
+  .tiles a {
+    font-size: 0.875rem;
+  }
+}
+
 .scene {
   --p: var(--rest, 1);
   padding-left: var(--gutter);
@@ -576,6 +727,7 @@ kbd {
 
 .stage {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2.5rem clamp(2rem, 5vw, 5rem);
   align-content: center;
   align-items: center;
@@ -682,6 +834,262 @@ kbd {
 .window .page {
   padding: 1.5rem;
 }
+
+/* Sleeping tabs: the bars run along the hour, the unused tab's stops half
+   way. */
+.lanes {
+  --run: clamp(0, (var(--p) - 0.04) / 0.72, 1);
+  padding: 1.5rem;
+}
+
+.lanes p {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.lanes p > span + span {
+  color: var(--muted);
+}
+
+.lane {
+  position: relative;
+  height: 2.5rem;
+  margin: 0.375rem 0 1.25rem;
+  border-radius: var(--radius-inner);
+  background: var(--recess);
+}
+
+.lane::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--group);
+  clip-path: inset(0 calc(100% - var(--run) * 100%) 0 0 round var(--radius-inner));
+}
+
+.lane.short::before {
+  right: 50%;
+  clip-path: inset(0 calc(100% - min(var(--run) * 2, 1) * 100%) 0 0 round var(--radius-inner));
+}
+
+.lane span {
+  position: absolute;
+  inset: 0 0 0 50%;
+  display: grid;
+  align-items: center;
+  padding-left: 0.875rem;
+  opacity: clamp(0, (var(--p) - 0.4) / 0.08, 1);
+}
+
+.lanes .hours {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  color: var(--muted);
+}
+
+.hours span:last-child {
+  text-align: right;
+}
+
+/* Clear data: a longer range takes more rows; the rest move up. */
+[data-scene="clear"] {
+  --rest: 0.66;
+}
+
+.clearing {
+  --day: clamp(0, (var(--p) - 0.4) / 0.08, 1);
+  --week: clamp(0, (var(--p) - 0.72) / 0.08, 1);
+  --cut1: clamp(0, (var(--p) - 0.12) / 0.08, 1);
+  --cut2: clamp(0, (var(--p) - 0.46) / 0.08, 1);
+  --cut3: clamp(0, (var(--p) - 0.78) / 0.08, 1);
+  --up1: clamp(0, (var(--p) - 0.18) / 0.1, 1);
+  --up2: clamp(0, (var(--p) - 0.52) / 0.1, 1);
+  --up3: clamp(0, (var(--p) - 0.84) / 0.1, 1);
+}
+
+.ranges {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 1rem 1rem 0.5rem;
+  border-radius: var(--radius-element);
+  background: var(--recess);
+}
+
+.ranges::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 auto 0 0;
+  width: calc(100% / 3);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-element);
+  background: var(--page);
+  transform: translateX(calc((var(--day) + var(--week)) * 100%));
+}
+
+.ranges span {
+  display: grid;
+  place-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.clearing ul {
+  display: grid;
+  grid-auto-rows: 1fr;
+  padding: 0 1.5rem 1rem;
+}
+
+.clearing li {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: space-between;
+  gap: 0 1rem;
+  min-height: 3.25rem;
+}
+
+.clearing li span + span {
+  color: var(--muted);
+}
+
+.clearing li:nth-child(1) {
+  opacity: calc(1 - var(--cut1));
+}
+
+.clearing li:nth-child(2) {
+  opacity: calc(1 - var(--cut2));
+  transform: translateY(calc(var(--up1) * -100%));
+}
+
+.clearing li:nth-child(3) {
+  opacity: calc(1 - var(--cut3));
+  transform: translateY(calc((var(--up1) + var(--up2)) * -100%));
+}
+
+.clearing li:nth-child(4) {
+  transform: translateY(calc((var(--up1) + var(--up2) + var(--up3)) * -100%));
+}
+
+/* Address bar: "r" is there from the start, --a and --i type the others. The
+   rest of the address is there too, selected, as in the browser. */
+.typing {
+  --a: clamp(0, (var(--p) - 0.25) / 0.01, 1);
+  --i: clamp(0, (var(--p) - 0.6) / 0.01, 1);
+  --leave: clamp(0, (var(--p) - 0.25) / 0.08, 1);
+  --rise: clamp(0, (var(--p) - 0.31) / 0.1, 1);
+}
+
+.typed {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  margin: 0.75rem 0.75rem 0.25rem;
+  padding: 0 0.75rem;
+  border-radius: var(--radius-element);
+  background: var(--field);
+  font-size: 1.25rem;
+}
+
+.typed > span {
+  isolation: isolate;
+  white-space: nowrap;
+}
+
+.typed span span {
+  position: relative;
+}
+
+.typed span span + span::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--selection);
+}
+
+.typed span span:nth-child(2)::before {
+  opacity: calc(1 - var(--a));
+}
+
+.typed span span:nth-child(3)::before {
+  opacity: calc(1 - var(--i));
+}
+
+.typing ul {
+  display: grid;
+  grid-auto-rows: 1fr;
+  padding: 0 0.75rem 0.75rem;
+}
+
+.typing li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 0.75rem;
+  min-height: 3rem;
+  padding: 0.25rem 0.75rem;
+  line-height: 1.3;
+}
+
+.typing li > span:nth-child(3) {
+  color: var(--muted);
+}
+
+/* The site goes under the name when there is no room beside it. */
+@media (max-width: 40rem) {
+  .typing li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .typing li > span:nth-child(3) {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+  }
+
+  .typing li > svg {
+    grid-row: 1 / span 2;
+  }
+
+  .typing .rises > svg {
+    grid-row: 1;
+  }
+}
+
+/* Enter opens the first row. */
+.typing li:first-child {
+  border-radius: var(--radius-element);
+  background: var(--recess);
+}
+
+.typing .leaves {
+  opacity: calc(1 - var(--leave));
+}
+
+.typing .rises {
+  transform: translateY(calc(var(--rise) * -100%));
+}
+
+.stack {
+  grid-column: 2 / -1;
+  display: grid;
+}
+
+.stack span {
+  grid-area: 1 / 1;
+}
+
+.stack span:nth-child(1) { opacity: calc(1 - var(--a)); }
+.stack span:nth-child(2) { opacity: calc(var(--a) - var(--i)); }
+.stack span:nth-child(3) { opacity: var(--i); }
 
 /* Closed tabs: --gone is 1 while the middle tab is closed. */
 .reopen {
@@ -870,7 +1278,8 @@ kbd {
 .menu {
   grid-column: 1 / -1;
   display: flex;
-  gap: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0 1.25rem;
   padding: 0.75rem 1.5rem;
   background: var(--frame);
   font-size: 0.875rem;
@@ -931,7 +1340,7 @@ kbd {
   }
 
   .reading .window {
-    grid-template-columns: 3fr 1fr;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr);
   }
 
   .article {
@@ -941,10 +1350,38 @@ kbd {
 
 /* Download and footer. */
 
+.more,
 .last,
 footer {
   padding-left: calc(var(--gutter) + var(--pad));
   padding-right: var(--pad);
+}
+
+.more {
+  padding-top: clamp(4rem, 12vh, 8rem);
+}
+
+.more dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 2.5rem 3rem;
+  max-width: 76rem;
+  margin: 3rem 0 0;
+}
+
+.more dt {
+  font-weight: 650;
+}
+
+.more dd {
+  max-width: 22rem;
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.more .keys {
+  margin-top: 0.75rem;
+  color: var(--ink);
 }
 
 .last {
@@ -1020,8 +1457,25 @@ footer ul {
     outline: 2px solid Highlight;
   }
 
+  .tab a[aria-current]:focus-visible {
+    outline: 3px dashed CanvasText;
+  }
+
   .column,
-  .toolbar {
+  .toolbar,
+  .lane,
+  .ranges::before,
+  .tiles svg {
     border: 1px solid CanvasText;
+  }
+
+  .tab::before {
+    display: none;
+  }
+
+  .lane::before,
+  .typed span span::before {
+    background: Highlight;
+    forced-color-adjust: none;
   }
 }
