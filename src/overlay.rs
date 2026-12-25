@@ -273,6 +273,9 @@ pub enum Opener {
     Site,
     /// The new tab button: the container list.
     NewTab,
+    /// The Back and Forward buttons: the tab's history (`nav_list`).
+    Back,
+    Forward,
 }
 
 impl Opener {
@@ -283,6 +286,8 @@ impl Opener {
             Self::Extensions => "extensions",
             Self::Site => "site",
             Self::NewTab => "new-tab",
+            Self::Back => "back",
+            Self::Forward => "forward",
         }
     }
 }
@@ -330,6 +335,9 @@ pub struct Overlay {
     pub menu_tab: Option<crate::tabs::TabId>,
     /// The group whose menu is up (`Mode::GroupMenu`).
     pub menu_group: Option<crate::tabs::GroupId>,
+    /// The Back or Forward list asked for or up, and how many were asked for.
+    pub nav: Option<crate::nav_list::NavList>,
+    pub nav_asks: u32,
     /// The strip button that opened the page up, if one did: Esc gives the
     /// keyboard back to it (`OverlayCmd::Esc`). Dropped when the overlay closes
     /// and when a menu item hands the page over to another (⋮ > History): that
@@ -773,6 +781,7 @@ fn reset(app: &mut App, hide: bool) {
     let was = std::mem::take(&mut o.mode);
     o.pending = None;
     o.sel = None;
+    o.nav = None;
     // (Hidden: nothing is up, or a handed-over webview waits for its next
     // page, which must still find `handed`; a `close` before that show
     // leaves it as it is.)
@@ -847,11 +856,12 @@ pub fn on_window_unfocused(app: &mut App) {
 /// next use.
 pub fn on_ui_failed(app: &mut App) {
     dismiss(app);
-    let first_show = app.win().overlay.first_show;
+    // (The count goes on, so that an answer still on its way fits no new ask.)
+    let (first_show, nav_asks) = (app.win().overlay.first_show, app.win().overlay.nav_asks);
     if let Some(view) = app.win_mut().overlay.view.take() {
         let _ = view.set_visible(false);
     }
-    app.win_mut().overlay = Overlay { first_show, ..Overlay::default() };
+    app.win_mut().overlay = Overlay { first_show, nav_asks, ..Overlay::default() };
 }
 
 /// Ctrl+H: opens the history list, or closes it.
@@ -1272,7 +1282,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         }
         OverlayCmd::DeleteAll => {
             if app.win().overlay.mode == Mode::History {
-                app.clear_history();
+                app.clear_history(None);
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
@@ -1301,7 +1311,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         OverlayCmd::ClearData if app.win().private => {}
         OverlayCmd::ClearData => {
             if app.win().overlay.mode == Mode::History {
-                clear_data(app);
+                clear_data(app, crate::settings::ClearRange::All);
                 render_history(app, true);
             }
         }
@@ -1351,20 +1361,22 @@ pub fn refresh(app: &mut App) {
 
 /// "Clear browsing data": the history file, and the profiles' cookies
 /// and DOM storage plus the disk cache, not the extensions' own storage
-/// (see `native::clear_browsing_data_of`).
-pub fn clear_data(app: &mut App) {
-    app.clear_history();
+/// (see `native::clear_browsing_data_of`); of `range` only. The recently
+/// closed tabs have no time of their own: any range forgets all of them.
+pub fn clear_data(app: &mut App, range: crate::settings::ClearRange) {
+    let since = range.start(crate::history::now_secs());
+    let history = app.clear_history(since);
     app.closed.clear();
     let proxy = app.proxy().clone();
     let win = app.win_id();
     let done = move |ok| {
-        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok))));
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok && history))));
     };
     // The pages' profiles (the default one and the containers'), never the
     // UI's own (`ui::UI_PROFILE`). Where a profile has no page open, a hidden
     // blank one is made for it and kept until the answer comes
     // (`settings::on_cleared`).
-    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, done);
+    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, since, done);
 }
 
 #[cfg(test)]

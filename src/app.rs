@@ -84,6 +84,8 @@ pub enum UserEvent {
     Pip(WinId, crate::pip::Outcome),
     /// Where a screenshot is, or `None` if there is none (`screenshot`).
     Screenshot(WinId, Option<crate::screenshot::Saved>),
+    /// The tab history a window's Back or Forward list asked for.
+    NavHistory(WinId, crate::nav_list::Answer),
     /// A full-page screenshot's picture has come, or its time is up
     /// (`full_page`, which finds the tab's window itself).
     FullPage(crate::full_page::Event),
@@ -159,7 +161,8 @@ fn route(event: &UserEvent) -> Route {
         UserEvent::Ui(win, _)
         | UserEvent::NoticeTimeout(win, _)
         | UserEvent::Pip(win, _)
-        | UserEvent::Screenshot(win, _) => Route::Win(*win),
+        | UserEvent::Screenshot(win, _)
+        | UserEvent::NavHistory(win, _) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
@@ -1445,13 +1448,21 @@ impl App {
         }
     }
 
-    /// Deletes all history: the visits, and the site icons the new tab page
-    /// kept with them (one entry's deletion leaves its icon). The file work is
-    /// queued behind each one's load, as `History::clear` and
+    /// Deletes all history, or with `since` (seconds since the epoch) the
+    /// visits from then on, and the site icons the new tab page kept with them
+    /// (one entry's deletion leaves its icon). Icons have no time of their
+    /// own: all of them go either way, and come back with the next visit. The
+    /// file work is queued behind each one's load, as `History::clear` and
     /// `SiteIcons::clear` have it.
-    pub fn clear_history(&mut self) {
-        self.history.clear();
+    pub fn clear_history(&mut self, since: Option<u64>) -> bool {
         self.icons.clear();
+        match since {
+            Some(start) => self.history.clear_since(start),
+            None => {
+                self.history.clear();
+                true
+            }
+        }
     }
 
     /// End of an event-loop pass. A tab switch has already put the new view
@@ -1668,6 +1679,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
+            UserEvent::NavHistory(_, answer) => crate::nav_list::on_answer(self, answer),
             UserEvent::FullPage(event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the

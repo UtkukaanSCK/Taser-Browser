@@ -153,7 +153,7 @@ pub fn run(app: &mut App, what: Kinds, wait: Duration) -> Kinds {
     let mut failed = Kinds::default();
     if what.history {
         app.closed.clear();
-        app.clear_history();
+        app.clear_history(None);
         // Both files are written (and both are tried: no `||` short cut).
         let history = app.history.flush_now(wait);
         let icons = app.icons.flush_now(wait);
@@ -174,7 +174,7 @@ fn clear_profiles(app: &mut App, what: crate::native::ClearKinds, wait: Duration
     let result = Rc::new(Cell::new(None));
     let r = result.clone();
     // Held until the answers are in: a dropped view's clear may not finish.
-    let _scratch = clear_all_profiles(app, what, move |ok| r.set(Some(ok)));
+    let _scratch = clear_all_profiles(app, what, None, move |ok| r.set(Some(ok)));
     crate::native::pump_until(wait, &|| result.get().is_some());
     result.get() == Some(true)
 }
@@ -229,9 +229,11 @@ fn awake_view(app: &App, profile: Option<ContainerId>) -> Option<&wry::WebView> 
 /// deleted container whose purge is under way is not cleared twice: the
 /// purge's answer is taken. `done` is called once, when all have answered:
 /// true if every one of them was cleared. Keep the returned views until then.
+/// With `since` (seconds since the epoch), only what is from then on.
 pub fn clear_all_profiles(
     app: &mut App,
     what: crate::native::ClearKinds,
+    since: Option<u64>,
     done: impl FnOnce(bool) + 'static,
 ) -> Vec<wry::WebView> {
     let containers = app.containers.to_clear();
@@ -256,7 +258,7 @@ pub fn clear_all_profiles(
                 &scratch[scratch.len() - 1]
             }
         };
-        crate::native::clear_browsing_data_of(view, what, move |ok| leg.value.set(ok));
+        crate::native::clear_browsing_data_of(view, what, since, move |ok| leg.value.set(ok));
     }
     scratch
 }

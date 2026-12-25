@@ -50,6 +50,8 @@ type, and a sign-in pop-up can answer the page that opened it.
   Ctrl+F5 and Ctrl+Shift+R reload without the cache, and Ctrl+Shift+Delete
   opens the privacy settings, where browsing data is cleared. Sites that use
   Ctrl+K or Ctrl+E themselves no longer get those keys.
+- Right click the Back or Forward button (or press Shift+F10 or the Menu key on
+  it) for a list of the pages on that side of this tab, and go straight to one.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.
@@ -128,6 +130,8 @@ type, and a sign-in pop-up can answer the page that opened it.
   until now nothing recorded it, so a report of stutters or mis-coloured
   blocks on a page could not be told apart from a GPU process that keeps
   restarting.
+- "Clear browsing data" in the settings asks how far back to go: the last hour,
+  24 hours, 7 days, 4 weeks or all time.
 
 ### Changed
 

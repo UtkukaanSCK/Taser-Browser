@@ -180,6 +180,7 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Alt+Enter (in the address bar) | open the address or search in a new tab |
 | Ctrl+click or middle click (on a suggestion or a visited page in the history list) | open it in a new tab behind this one |
 | Alt+← / Alt+→ (and the Back/Forward keys) | back / forward |
+| Shift+F10 / Menu key (on the Back or Forward button) | list the pages on that side |
 | F5 / Ctrl+R | reload |
 | Ctrl+F5 / Ctrl+Shift+R | reload without the cache |
 | Ctrl+Shift+Delete | the privacy settings, where browsing data is cleared |
