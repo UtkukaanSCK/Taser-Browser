@@ -8,13 +8,16 @@
 //!   rows, text, SQLite's own limits and the time a query may take are all
 //!   bounded. Schema code is not trusted: no views, virtual tables or
 //!   generated columns.
-//! - Links are not followed.
+//! - Links are not followed, and the folder the copy goes in must not be one.
+//! - `stop` ends a read at once, the copy removed: the user cleared the
+//!   history, or Taser is closing.
 //! - SQLite is Windows' own `winsqlite3.dll`, loaded from System32 only and
 //!   only when something is imported.
 //!
 //! `read` does file work and may sleep briefly: never call it on the UI thread.
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 /// One address of the other browser's history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +39,8 @@ pub enum Error {
     TooBig,
     /// Not a readable history database, or the copy could not be made.
     Bad,
+    /// `stop` was set.
+    Stopped,
 }
 
 /// The newest `limit` addresses of the history in `profile`, newest first.
@@ -43,20 +48,23 @@ pub enum Error {
 /// than the history holds may come back: the text of all rows together is
 /// capped too.
 #[cfg(windows)]
-pub fn read(profile: &Path, scratch: &Path, limit: usize) -> Result<Vec<Row>, Error> {
-    imp::read_with(profile, scratch, limit, &imp::CAPS)
+pub fn read(profile: &Path, scratch: &Path, limit: usize, stop: &AtomicBool) -> Result<Vec<Row>, Error> {
+    let got = imp::read_with(profile, scratch, limit, &imp::CAPS, stop);
+    // Whatever stopping broke, and a read that ended just before it.
+    if stop.load(std::sync::atomic::Ordering::Relaxed) { Err(Error::Stopped) } else { got }
 }
 
 /// Writes a database for the self-test's made-up profile.
 #[cfg(all(windows, feature = "selftest"))]
 pub fn write_fixture(path: &Path, sql: &std::ffi::CStr) -> Result<(), Error> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    imp::Db::open(path, imp::OPEN_READWRITE | imp::OPEN_CREATE, &deadline)?.exec(sql)
+    let stop = AtomicBool::new(false);
+    let until = imp::Until { at: std::time::Instant::now() + std::time::Duration::from_secs(5), stop: &stop };
+    imp::Db::open(path, imp::OPEN_READWRITE | imp::OPEN_CREATE, &until)?.exec(sql)
 }
 
 /// Other systems have no `winsqlite3.dll`: there is nothing to import.
 #[cfg(not(windows))]
-pub fn read(_profile: &Path, _scratch: &Path, _limit: usize) -> Result<Vec<Row>, Error> {
+pub fn read(_profile: &Path, _scratch: &Path, _limit: usize, _stop: &AtomicBool) -> Result<Vec<Row>, Error> {
     Err(Error::Missing)
 }
 
@@ -71,7 +79,7 @@ mod imp {
     use std::path::{Path, PathBuf};
     use std::ptr;
     use std::sync::OnceLock;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use windows::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
     use windows::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
@@ -201,23 +209,30 @@ mod imp {
         (*API.get_or_init(load)).ok_or(Error::Bad)
     }
 
-    /// Stops a statement once the deadline has passed.
-    unsafe extern "system" fn past_deadline(deadline: *mut c_void) -> c_int {
-        // SAFETY: `Db::open` passes a pointer to an `Instant` that its
-        // lifetime parameter keeps alive as long as the connection.
-        let deadline = unsafe { *deadline.cast::<Instant>() };
-        c_int::from(Instant::now() >= deadline)
+    /// When SQLite must give up: at `at`, or once `stop` is set.
+    pub(super) struct Until<'stop> {
+        pub at: Instant,
+        pub stop: &'stop AtomicBool,
+    }
+
+    /// Stops a statement once its `Until` says so.
+    unsafe extern "system" fn past_deadline(until: *mut c_void) -> c_int {
+        // SAFETY: `Db::open` passes a pointer to an `Until` that the
+        // connection's lifetime parameter keeps alive, with the flag it
+        // borrows, as long as the connection; both are only read.
+        let until = unsafe { &*until.cast::<Until<'_>>() };
+        c_int::from(until.stop.load(Ordering::Relaxed) || Instant::now() >= until.at)
     }
 
     /// One connection, used by the thread that opened it.
-    pub(super) struct Db<'deadline> {
+    pub(super) struct Db<'until> {
         api: Api,
         handle: *mut c_void,
-        deadline: PhantomData<&'deadline Instant>,
+        until: PhantomData<&'until AtomicBool>,
     }
 
-    impl<'deadline> Db<'deadline> {
-        pub(super) fn open(path: &Path, flags: c_int, deadline: &'deadline Instant) -> Result<Self, Error> {
+    impl<'until> Db<'until> {
+        pub(super) fn open(path: &Path, flags: c_int, until: &'until Until<'_>) -> Result<Self, Error> {
             let api = api()?;
             let name = CString::new(path.to_str().ok_or(Error::Bad)?).map_err(|_| Error::Bad)?;
             let mut handle = ptr::null_mut();
@@ -226,7 +241,7 @@ mod imp {
             // a place for the result, and no VFS name is given.
             let code = unsafe { (api.open_v2)(name.as_ptr(), &mut handle, flags, ptr::null()) };
             // Owned before the check: a failed open leaves a handle to close.
-            let db = Db { api, handle, deadline: PhantomData };
+            let db = Db { api, handle, until: PhantomData };
             if code != SQLITE_OK || db.handle.is_null() {
                 return Err(Error::Bad);
             }
@@ -241,9 +256,9 @@ mod imp {
                 // SAFETY: `handle` is open.
                 unsafe { (api.limit)(db.handle, category, value) };
             }
-            let argument = ptr::from_ref(deadline).cast_mut().cast::<c_void>();
+            let argument = ptr::from_ref(until).cast_mut().cast::<c_void>();
             // SAFETY: `handle` is open, and `argument` is only read, for as
-            // long as `'deadline`, which this connection cannot outlive.
+            // long as `'until`, which this connection cannot outlive.
             unsafe { (api.progress_handler)(db.handle, 1000, Some(past_deadline), argument) };
             Ok(db)
         }
@@ -374,6 +389,10 @@ mod imp {
         fn new(parent: &Path) -> Result<Self, Error> {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             fs::create_dir_all(parent).map_err(|_| Error::Bad)?;
+            // A junction in its place would put the copy somewhere else.
+            if !crate::extensions::is_plain_folder(parent) {
+                return Err(Error::Bad);
+            }
             let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
             let count = NEXT.fetch_add(1, Ordering::Relaxed);
             let folder = parent.join(format!("history-{}-{nanos}-{count}", std::process::id()));
@@ -405,9 +424,24 @@ mod imp {
         }
     }
 
+    /// Reads `inner` until `stop` is set, then fails: a long copy ends.
+    struct Stoppable<'a, R> {
+        inner: R,
+        stop: &'a AtomicBool,
+    }
+
+    impl<R: Read> Read for Stoppable<'_, R> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err(io::Error::other("stopped"));
+            }
+            self.inner.read(buffer)
+        }
+    }
+
     /// Copies `from` to the new file `to`, at most `cap` bytes. `false` if
     /// there is no `from`.
-    fn copy(from: &Path, to: &Path, cap: u64) -> Result<bool, Error> {
+    fn copy(from: &Path, to: &Path, cap: u64, stop: &AtomicBool) -> Result<bool, Error> {
         // A link or another reparse point could stand for any file.
         if crate::extensions::plain_file_metadata(from).is_none() {
             return match fs::symlink_metadata(from) {
@@ -425,7 +459,8 @@ mod imp {
         };
         let mut target = OpenOptions::new().write(true).create_new(true).open(to).map_err(|_| Error::Bad)?;
         // Counted while copying: the file can grow after any earlier look.
-        let copied = io::copy(&mut source.take(cap.saturating_add(1)), &mut target).map_err(|e| io_error(&e))?;
+        let mut source = Stoppable { inner: source.take(cap.saturating_add(1)), stop };
+        let copied = io::copy(&mut source, &mut target).map_err(|e| io_error(&e))?;
         if copied > cap { Err(Error::TooBig) } else { Ok(true) }
     }
 
@@ -487,11 +522,11 @@ mod imp {
     }
 
     /// Reads the copy at `path`.
-    pub(super) fn query(path: &Path, limit: usize, time: Duration) -> Result<Vec<Row>, Error> {
-        let deadline = Instant::now() + time;
+    pub(super) fn query(path: &Path, limit: usize, time: Duration, stop: &AtomicBool) -> Result<Vec<Row>, Error> {
+        let until = Until { at: Instant::now() + time, stop };
         // Read and write, on the copy only: SQLite has to roll a journal back
         // and to build the index of a write-ahead log.
-        let db = Db::open(path, OPEN_READWRITE, &deadline)?;
+        let db = Db::open(path, OPEN_READWRITE, &until)?;
         // Before anything reads the schema.
         db.harden_for_reading();
         // No temporary files: they would hold history outside the copy.
@@ -545,34 +580,40 @@ mod imp {
         Ok(rows)
     }
 
-    pub(super) fn read_with(profile: &Path, scratch: &Path, limit: usize, caps: &Caps) -> Result<Vec<Row>, Error> {
+    pub(super) fn read_with(
+        profile: &Path,
+        scratch: &Path,
+        limit: usize,
+        caps: &Caps,
+        stop: &AtomicBool,
+    ) -> Result<Vec<Row>, Error> {
         // Dropped last, after `query` has closed the database.
         let folder = Scratch::new(scratch)?;
         let database = folder.0.join("History");
-        if !copy(&profile.join("History"), &database, caps.db)? {
+        if !copy(&profile.join("History"), &database, caps.db, stop)? {
             return Err(Error::Missing);
         }
         // After the database, as SQLite's own order of writing asks. `-shm`
         // is left: it is rebuilt from the log.
         for name in ["History-wal", "History-journal"] {
-            copy(&profile.join(name), &folder.0.join(name), caps.side)?;
+            copy(&profile.join(name), &folder.0.join(name), caps.side, stop)?;
         }
         check_journal(&folder.0.join("History-journal"), caps.db)?;
-        query(&database, limit, caps.time)
+        query(&database, limit, caps.time, stop)
     }
 }
 
 #[cfg(all(test, windows))]
 mod tests {
     use super::imp::{
-        CAPS, Caps, Db, JOURNAL_MAGIC, OPEN_CREATE, OPEN_READWRITE, WEBKIT_UNIX_MICROS, query, read_with,
+        CAPS, Caps, Db, JOURNAL_MAGIC, OPEN_CREATE, OPEN_READWRITE, Until, WEBKIT_UNIX_MICROS, query, read_with,
     };
     use super::{Error, Row, read};
     use std::ffi::CString;
     use std::fs;
     use std::os::windows::fs::OpenOptionsExt;
     use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     const SCHEMA: &str = "CREATE TABLE urls(id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR,
@@ -607,13 +648,13 @@ mod tests {
         }
 
         fn read_with(&self, limit: usize, caps: &Caps) -> Result<Vec<Row>, Error> {
-            let result = read_with(&self.profile, &self.scratch, limit, caps);
+            let result = read_with(&self.profile, &self.scratch, limit, caps, &RUN_ON);
             self.assert_scratch_empty();
             result
         }
 
         fn read(&self, limit: usize) -> Result<Vec<Row>, Error> {
-            let result = read(&self.profile, &self.scratch, limit);
+            let result = read(&self.profile, &self.scratch, limit, &RUN_ON);
             self.assert_scratch_empty();
             result
         }
@@ -625,12 +666,15 @@ mod tests {
         }
     }
 
-    fn deadline() -> Instant {
-        Instant::now() + Duration::from_secs(60)
+    /// The flag of a read nobody stops.
+    static RUN_ON: AtomicBool = AtomicBool::new(false);
+
+    fn deadline() -> Until<'static> {
+        Until { at: Instant::now() + Duration::from_secs(60), stop: &RUN_ON }
     }
 
-    fn writer<'a>(case: &Case, deadline: &'a Instant) -> Db<'a> {
-        Db::open(&case.file("History"), OPEN_READWRITE | OPEN_CREATE, deadline).unwrap()
+    fn writer<'a>(case: &Case, until: &'a Until<'_>) -> Db<'a> {
+        Db::open(&case.file("History"), OPEN_READWRITE | OPEN_CREATE, until).unwrap()
     }
 
     fn run(db: &Db<'_>, sql: &str) {
@@ -933,7 +977,7 @@ mod tests {
             fs::copy(source.file(name), copy.file(name)).unwrap();
         }
         let database = fs::read(copy.file("History")).unwrap();
-        assert_eq!(query(&copy.file("History"), 10, CAPS.time).unwrap().len(), 1);
+        assert_eq!(query(&copy.file("History"), 10, CAPS.time, &RUN_ON).unwrap().len(), 1);
         assert_eq!(fs::read(copy.file("History")).unwrap(), database);
     }
 
@@ -1005,5 +1049,52 @@ mod tests {
             assert_eq!(case.read(10), Err(Error::Bad), "{name}");
             fs::remove_file(case.file(name)).unwrap();
         }
+    }
+
+    #[test]
+    fn a_stopped_read_returns_nothing_and_leaves_no_copy() {
+        let case = Case::new();
+        make(&case, &format!("{SCHEMA} {}", insert("'https://a.example/'", "'A'", "13300000000000000", "0")));
+        let stop = AtomicBool::new(true);
+        assert_eq!(read(&case.profile, &case.scratch, 10, &stop), Err(Error::Stopped));
+        case.assert_scratch_empty();
+        // SQLite itself gives up too, and not at its deadline.
+        let deadline = deadline();
+        let db = writer(&case, &deadline);
+        run(
+            &db,
+            "CREATE TABLE big(n); WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c LIMIT 200000)
+             INSERT INTO big SELECT n FROM c;",
+        );
+        drop(db);
+        let halt = Until { at: Instant::now() + Duration::from_secs(60), stop: &stop };
+        let db = writer(&case, &halt);
+        assert_eq!(db.exec(c"SELECT count(*) FROM big a, big b;"), Err(Error::Bad));
+    }
+
+    #[test]
+    fn a_link_in_the_place_of_the_copy_folder_is_refused() {
+        let case = Case::new();
+        make(&case, &format!("{SCHEMA} {}", insert("'https://a.example/'", "'A'", "13300000000000000", "0")));
+        let outside = case.root.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::remove_dir(&case.scratch).unwrap();
+        junction(&case.scratch, &outside);
+        assert_eq!(read(&case.profile, &case.scratch, 10, &RUN_ON), Err(Error::Bad));
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0, "nothing was put behind the link");
+        fs::remove_dir(&case.scratch).unwrap();
+    }
+
+    /// Makes `folder` a junction to `outside` (no rights needed for one).
+    fn junction(folder: &std::path::Path, outside: &std::path::Path) {
+        let made = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(folder)
+            .arg(outside)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
     }
 }

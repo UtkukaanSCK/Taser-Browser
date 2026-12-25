@@ -1275,6 +1275,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 && let Some(url) = o.items.get(i).cloned()
             {
                 app.history.delete_url(&url);
+                crate::import::on_history_deleted(app);
                 // Nor may Ctrl+Shift+T bring back the address just deleted.
                 app.closed.forget(&url);
                 render_history(app, true);

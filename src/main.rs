@@ -374,6 +374,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                     if app.wins.focus(id) {
                         app.persist.changed();
                     }
+                    // A result held back while a private window was in front.
+                    import::on_window_focused(&mut app);
                 }
                 WindowEvent::Focused(false) => {
                     overlay::on_window_unfocused(&mut app);
@@ -406,6 +408,8 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
             update::page::on_quit(&mut app);
             // Last save, while every tab is still there.
             session::save_at_exit(&mut app);
+            // Before a clear on exit, so that nothing is still copying history.
+            import::on_quit(&mut app);
             exit_clear::at_exit(&mut app);
             if !app.history.flush_now(std::time::Duration::from_secs(2)) {
                 log!("history not fully written at exit");

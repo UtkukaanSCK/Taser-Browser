@@ -18,9 +18,18 @@
 //!   left out.
 //! - Each part's box in `settings.json` is cleared once that part is done.
 //!   Closed halfway, the next start does the parts still ticked again:
-//!   bookmarks and history skip addresses they have, extensions those
-//!   installed. A part that may go better later (the history file in use, the
-//!   store not reached) stays ticked. After `MAX_TRIES` starts it gives up.
+//!   bookmarks and history skip addresses they have. A part that may go better
+//!   later (the history file in use, the store not reached) stays ticked.
+//!   After `MAX_TRIES` starts it gives up.
+//! - The other browser's list of extensions is read once. What is still to be
+//!   installed is kept in `settings.json` (`Import::pending`) and taken off as
+//!   it is installed, turned down or removed, so a later start never brings
+//!   back what the user got rid of.
+//! - Nothing is read or installed unless `settings.json` took what says so
+//!   first (`set_import_then`): a count or a list that cannot be saved would
+//!   let the same start over for ever, or undo a removal.
+//! - Clearing or deleting history reaches the import too: the copy of the
+//!   other browser's file goes, and no later start brings history over.
 //! - Passwords, cookies and sign-ins are never read.
 
 mod chromium;
@@ -29,31 +38,37 @@ mod history_db;
 use crate::app::{App, UserEvent};
 use crate::bookmarks::Bookmark;
 use crate::browsers::{self, Browser};
-use crate::history::{self, Visit};
+use crate::history::{self, Imported, Visit};
 use crate::i18n;
 use crate::page_tools;
-use crate::settings::Import;
+use crate::settings::{Import, MAX_PENDING, PendingExtension};
 use crate::webstore::{self, Failure, LastError};
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// Starts that may try an import before it is given up.
 pub const MAX_TRIES: u8 = 3;
-/// Extensions installed from another browser's list, at most.
-const MAX_EXTENSIONS: usize = 100;
-/// Failed extensions the notice line names, and how much of each name.
-const NOTICE_NAMES: (usize, usize) = (3, 30);
-/// The same for the line kept for the Extensions page.
+/// Extensions remembered as turned down or removed while Taser runs, at most.
+const MAX_DECLINED: usize = 1000;
+/// The names of failed extensions kept for the Extensions page, and how much
+/// of each.
 const PAGE_NAMES: (usize, usize) = (10, 60);
 /// How long the result is on screen: longer than other notices, to be read.
 const NOTICE_TIME: Duration = Duration::from_secs(10);
 /// The folder in the data folder the other browser's history is copied to
 /// while it is read.
-const SCRATCH: &str = "import-tmp";
+const SCRATCH: &str = browsers::IMPORT_COPY;
 /// Before a second copy of a history that did not read: a running browser can
 /// write to it while it is being copied.
 const AGAIN_AFTER: Duration = Duration::from_secs(2);
+/// How long the reader waits to hear that this start was written down.
+const SAVE_WAIT: Duration = Duration::from_secs(30);
+/// How long quitting waits for the reader to stop and remove its copy.
+const QUIT_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
@@ -63,11 +78,26 @@ enum Part {
 }
 
 impl Part {
+    fn ticked(self, want: &Import) -> bool {
+        match self {
+            Part::Bookmarks => want.bookmarks,
+            Part::History => want.history,
+            Part::Extensions => want.extensions,
+        }
+    }
+
+    /// Takes the part off; with none left the answer is removed.
     fn untick(self, want: &mut Import) {
         match self {
             Part::Bookmarks => want.bookmarks = false,
             Part::History => want.history = false,
-            Part::Extensions => want.extensions = false,
+            Part::Extensions => {
+                want.extensions = false;
+                want.pending = None;
+            }
+        }
+        if !any_ticked(want) {
+            *want = Import::default();
         }
     }
 
@@ -87,21 +117,21 @@ pub enum ReadError {
     Busy,
     /// Not readable as it is.
     Bad,
+    /// Stopped: history was cleared, or Taser is closing.
+    Stopped,
 }
 
-/// An extension to install: its id, checked, and a name fit to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Wanted {
-    id: String,
-    name: String,
-}
-
-/// What the reader came back with.
+/// What comes back to the event loop for the import.
 #[derive(Debug)]
-pub enum Found {
+pub enum Event {
     /// Which of the browser's profiles is meant is unclear: nothing was read.
     NoProfile(Browser),
+    /// This start could not be written down: nothing was read.
+    NotSaved(Browser),
+    /// What was read.
     Parts(Parts),
+    /// Whether `settings.json` took what is left to install, before `id` is.
+    Saved { id: String, ok: bool },
 }
 
 /// What was read, per part asked for.
@@ -110,14 +140,26 @@ pub struct Parts {
     from: Browser,
     bookmarks: Option<Result<Vec<Bookmark>, ReadError>>,
     history: Option<Result<Vec<Visit>, ReadError>>,
-    extensions: Option<Result<Vec<Wanted>, ReadError>>,
+    extensions: Option<Result<Vec<PendingExtension>, ReadError>>,
 }
 
 /// What this start is doing about an import (not saved).
 #[derive(Default)]
 pub struct Session {
     started: bool,
+    reader: Option<Reader>,
     run: Option<Run>,
+    /// Turned down or removed in this run: not installed by the import.
+    declined: HashSet<String>,
+    notice: Notice,
+}
+
+/// The thread that reads the other browser's files.
+struct Reader {
+    /// Set to end the reading of history at once.
+    stop: Arc<AtomicBool>,
+    /// Disconnected once the thread has ended.
+    done: mpsc::Receiver<()>,
 }
 
 /// An import whose files have been read, not yet all taken in.
@@ -130,11 +172,20 @@ struct Run {
     report: Report,
 }
 
+#[derive(Default)]
 struct Queue {
-    waiting: VecDeque<Wanted>,
-    installing: Option<Wanted>,
+    waiting: VecDeque<PendingExtension>,
+    current: Option<(PendingExtension, Stage)>,
     /// One failed in a way a later start may not.
     later: bool,
+}
+
+/// How far the extension in hand is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    /// Waiting to hear that `settings.json` took the list.
+    Saving,
+    Installing,
 }
 
 /// What the user is told at the end.
@@ -143,10 +194,96 @@ struct Report {
     bookmarks: usize,
     history: usize,
     extensions: usize,
-    failed: Vec<Wanted>,
+    failed: Vec<PendingExtension>,
     unread: Vec<Part>,
+    /// History was cleared, so none of the other browser's was brought over.
+    cleared: bool,
+    /// History had no room for any of it.
+    full: bool,
+    /// `settings.json` could not be written, so installing stopped.
+    unsaved: bool,
+    /// Tried too often.
+    given_up: bool,
     /// Something is kept for the next start.
     again: bool,
+}
+
+/// A line kept back while a private window is in front.
+#[derive(Default)]
+struct Notice(Option<String>);
+
+impl Notice {
+    /// The line to show now, if it can be.
+    fn offer(&mut self, text: String, private: bool) -> Option<String> {
+        self.0 = Some(text);
+        self.take(private)
+    }
+
+    /// The line kept back, once a window that may show it is in front.
+    fn take(&mut self, private: bool) -> Option<String> {
+        if private { None } else { self.0.take() }
+    }
+}
+
+impl Session {
+    fn queue(&mut self) -> Option<&mut Queue> {
+        self.run.as_mut()?.extensions.as_mut()
+    }
+
+    /// Leaves `id` out of what is queued and not being installed.
+    fn drop_queued(&mut self, id: &str) {
+        if let Some(queue) = self.queue() {
+            queue.waiting.retain(|e| e.id() != id);
+            queue.current.take_if(|(e, stage)| e.id() == id && *stage == Stage::Saving);
+        }
+    }
+
+    /// The user said no to `id`, or removed it: this import does not install
+    /// it, now or at a later start.
+    fn decline(&mut self, want: &mut Import, id: &str) {
+        if self.declined.len() < MAX_DECLINED {
+            self.declined.insert(id.to_owned());
+        }
+        forget(want, id);
+        self.drop_queued(id);
+    }
+
+    /// A store install's result, ours or not.
+    fn install_result(&mut self, want: &mut Import, id: &str, result: &Result<String, Failure>) {
+        let ours =
+            self.queue().and_then(|q| q.current.take_if(|(e, stage)| e.id() == id && *stage == Stage::Installing));
+        match result {
+            Ok(_) => {
+                forget(want, id);
+                self.drop_queued(id);
+            }
+            Err(Failure::Cancelled) => self.decline(want, id),
+            Err(_) => {}
+        }
+        let (Some((ours, _)), Some(run)) = (ours, self.run.as_mut()) else { return };
+        let Some(queue) = run.extensions.as_mut() else { return };
+        match result {
+            Ok(_) => run.report.extensions = run.report.extensions.saturating_add(1),
+            // Something else had the store's one place: asked again.
+            Err(Failure::Busy) => queue.waiting.push_front(ours),
+            Err(Failure::Cancelled) => {}
+            Err(f) => {
+                if may_come_later(f) {
+                    queue.later = true;
+                } else {
+                    forget(want, id);
+                }
+                run.report.failed.push(ours);
+            }
+        }
+    }
+}
+
+/// Takes `id` off the list still to be installed.
+fn forget(want: &mut Import, id: &str) {
+    if let Some(pending) = &mut want.pending {
+        pending.retain(|e| e.id() != id);
+    }
 }
 
 // ------------------------------------------------------------ pure logic
@@ -154,37 +291,36 @@ struct Report {
 #[derive(Debug, PartialEq, Eq)]
 enum Start {
     Nothing,
-    /// Nothing left to do, or tried too often: the answer is removed.
+    /// Nothing left to do: the answer is removed.
     Forget,
+    /// Tried too often: the user is told and the answer removed.
+    GiveUp(Browser),
     /// Read these parts; the `Import` has this start counted.
     Read(Browser, Import),
 }
 
-fn start(want: Import) -> Start {
+fn start(want: &Import) -> Start {
     let Some(from) = want.from else { return Start::Nothing };
-    if !any_ticked(want) || want.tries >= MAX_TRIES {
+    if !any_ticked(want) {
         return Start::Forget;
     }
-    Start::Read(from, Import { tries: want.tries.saturating_add(1), ..want })
+    if want.tries >= MAX_TRIES {
+        return Start::GiveUp(from);
+    }
+    Start::Read(from, Import { tries: want.tries.saturating_add(1), ..want.clone() })
 }
 
-fn any_ticked(want: Import) -> bool {
+fn any_ticked(want: &Import) -> bool {
     want.bookmarks || want.history || want.extensions
 }
 
-/// The ids to install, each once, at most `MAX_EXTENSIONS`.
-fn wanted(list: Vec<chromium::Extension>) -> Vec<Wanted> {
+/// The ids to install, each once, at most `MAX_PENDING`.
+fn wanted(list: Vec<chromium::Extension>) -> Vec<PendingExtension> {
     let mut seen = HashSet::new();
     list.into_iter()
-        .filter(|e| {
-            crate::crx::is_extension_id(&e.id) && !crate::extensions::is_builtin(&e.id) && seen.insert(e.id.clone())
-        })
-        .take(MAX_EXTENSIONS)
-        .map(|e| {
-            let name = webstore::clean_name(&e.name);
-            let name = if name.is_empty() { e.id.clone() } else { name };
-            Wanted { id: e.id, name }
-        })
+        .filter(|e| !crate::extensions::is_builtin(&e.id) && seen.insert(e.id.clone()))
+        .filter_map(|e| PendingExtension::new(&e.id, &e.name))
+        .take(MAX_PENDING)
         .collect()
 }
 
@@ -199,21 +335,54 @@ fn may_come_later(f: &Failure) -> bool {
 }
 
 /// The first `shown` names, each cut to `each` characters, and how many more.
-fn names(failed: &[Wanted], (shown, each): (usize, usize)) -> String {
+fn names(failed: &[PendingExtension], (shown, each): (usize, usize)) -> String {
     let short = |name: &str| match name.char_indices().nth(each) {
         Some((cut, _)) => format!("{}…", name.get(..cut).unwrap_or(name).trim_end()),
         None => name.to_owned(),
     };
-    let list = failed.iter().take(shown).map(|w| short(&w.name)).collect::<Vec<_>>().join(", ");
+    let list = failed.iter().take(shown).map(|w| short(w.name())).collect::<Vec<_>>().join(", ");
     match failed.len().saturating_sub(shown) {
         0 => list,
         more => i18n::tf("import.more", &[("names", &list), ("n", &more.to_string())]),
     }
 }
 
-/// The result, as one line.
+/// The line kept for the Extensions page: as many names as fit whole in what
+/// is kept of it, then how many more, which must not be cut off.
+fn last_error(browser: &str, failed: &[PendingExtension]) -> String {
+    let (most, each) = PAGE_NAMES;
+    let line = |shown| i18n::tf("import.last-error", &[("browser", browser), ("names", &names(failed, (shown, each)))]);
+    (2..=most).rev().map(line).find(|text| text.chars().count() <= webstore::MAX_ERROR_TEXT).unwrap_or_else(|| line(1))
+}
+
+/// The result, as one line. A narrow window cuts its end off, so what did not
+/// come over is said first, and names are left to the Extensions page.
 fn message(report: &Report, browser: &str) -> String {
     let count = |n: usize| (n > 0).then_some(n as u64);
+    let part_names = |parts: &[Part]| parts.iter().map(|p| p.label()).collect::<Vec<_>>().join(", ");
+    let mut lines = Vec::new();
+    if report.given_up {
+        let starts = MAX_TRIES.to_string();
+        lines.push(i18n::tf("import.gave-up", &[("browser", browser), ("n", &starts)]));
+    }
+    if report.unsaved {
+        lines.push(i18n::tf("import.not-saved", &[("browser", browser)]));
+    }
+    if let Some(n) = count(report.failed.len()) {
+        lines.push(i18n::plural("import.failed", n, &[]));
+    }
+    if report.cleared {
+        lines.push(i18n::t("import.cleared").to_owned());
+    }
+    if report.full {
+        lines.push(i18n::t("import.full").to_owned());
+    }
+    if !report.unread.is_empty() {
+        lines.push(i18n::tf("import.unread", &[("parts", &part_names(&report.unread))]));
+    }
+    if report.again {
+        lines.push(i18n::t("import.retry").to_owned());
+    }
     let done: Vec<String> = [
         count(report.bookmarks).map(|n| i18n::plural("import.bookmarks", n, &[])),
         count(report.history).map(|n| i18n::plural("import.history", n, &[])),
@@ -222,19 +391,8 @@ fn message(report: &Report, browser: &str) -> String {
     .into_iter()
     .flatten()
     .collect();
-    let mut lines = Vec::new();
     if !done.is_empty() {
         lines.push(i18n::tf("import.done", &[("browser", browser), ("parts", &done.join(", "))]));
-    }
-    if !report.failed.is_empty() {
-        lines.push(i18n::tf("import.failed", &[("names", &names(&report.failed, NOTICE_NAMES))]));
-    }
-    if !report.unread.is_empty() {
-        let parts = report.unread.iter().map(|p| p.label()).collect::<Vec<_>>().join(", ");
-        lines.push(i18n::tf("import.unread", &[("parts", &parts)]));
-    }
-    if report.again {
-        lines.push(i18n::t("import.retry").to_owned());
     }
     if lines.is_empty() {
         return i18n::tf("import.nothing", &[("browser", browser)]);
@@ -246,21 +404,28 @@ fn message(report: &Report, browser: &str) -> String {
 
 /// Reads the ticked parts from the browser's profile under `local`, the folder
 /// browsers keep their data in (worker thread).
-fn read(from: Browser, want: Import, local: Option<&Path>, scratch: &Path) -> Found {
+fn read(from: Browser, want: &Import, local: Option<&Path>, scratch: &Path, stop: &AtomicBool) -> Event {
+    // A list read before is what is left to install: the browser is not asked
+    // again.
+    let listed = want.pending.as_ref();
+    let needed = want.bookmarks || want.history || (want.extensions && listed.is_none());
     // Without the browser's folder there is nothing to bring over.
-    let profile = match local.map(|l| from.user_data(l)).filter(|data| data.is_dir()) {
+    let profile = match local.map(|l| from.user_data(l)).filter(|data| needed && data.is_dir()) {
         None => None,
         Some(data) => match chromium::profile_dir(&data) {
             Some(dir) => Some(dir),
-            None => return Found::NoProfile(from),
+            None => return Event::NoProfile(from),
         },
     };
     let profile = profile.as_deref();
-    Found::Parts(Parts {
+    Event::Parts(Parts {
         from,
         bookmarks: want.bookmarks.then(|| profile.map_or(Ok(Vec::new()), bookmarks)),
-        history: want.history.then(|| profile.map_or(Ok(Vec::new()), |p| visits(p, scratch))),
-        extensions: want.extensions.then(|| profile.map_or(Ok(Vec::new()), extensions)),
+        history: want.history.then(|| profile.map_or(Ok(Vec::new()), |p| visits(p, scratch, stop))),
+        extensions: want.extensions.then(|| match listed {
+            Some(kept) => Ok(kept.iter().filter(|e| !crate::extensions::is_builtin(e.id())).cloned().collect()),
+            None => profile.map_or(Ok(Vec::new()), extensions),
+        }),
     })
 }
 
@@ -272,7 +437,7 @@ fn bookmarks(profile: &Path) -> Result<Vec<Bookmark>, ReadError> {
     }
 }
 
-fn extensions(profile: &Path) -> Result<Vec<Wanted>, ReadError> {
+fn extensions(profile: &Path) -> Result<Vec<PendingExtension>, ReadError> {
     match chromium::extensions(profile) {
         Ok(list) => Ok(wanted(list)),
         Err(chromium::Error::Missing) => Ok(Vec::new()),
@@ -280,15 +445,25 @@ fn extensions(profile: &Path) -> Result<Vec<Wanted>, ReadError> {
     }
 }
 
-fn visits(profile: &Path, scratch: &Path) -> Result<Vec<Visit>, ReadError> {
-    std::fs::create_dir_all(scratch).map_err(|e| {
+/// Sleeps for `time`, unless `stop` is set first: false if it was.
+fn pause(time: Duration, stop: &AtomicBool) -> bool {
+    let until = Instant::now() + time;
+    while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !stop.load(Ordering::Relaxed)
+}
+
+fn visits(profile: &Path, scratch: &Path, stop: &AtomicBool) -> Result<Vec<Visit>, ReadError> {
+    // Made anew: whatever is in its place, a link above all, is not used.
+    remove(scratch);
+    std::fs::create_dir(scratch).map_err(|e| {
         log!("import: no folder to copy history to: {e}");
         ReadError::Busy
     })?;
-    let mut got = history_db::read(profile, scratch, history::COMPACT_TO);
-    if got == Err(history_db::Error::Bad) {
-        std::thread::sleep(AGAIN_AFTER);
-        got = history_db::read(profile, scratch, history::COMPACT_TO);
+    let mut got = history_db::read(profile, scratch, history::COMPACT_TO, stop);
+    if got == Err(history_db::Error::Bad) && pause(AGAIN_AFTER, stop) {
+        got = history_db::read(profile, scratch, history::COMPACT_TO, stop);
     }
     match got {
         Ok(rows) => {
@@ -296,13 +471,20 @@ fn visits(profile: &Path, scratch: &Path) -> Result<Vec<Visit>, ReadError> {
         }
         Err(history_db::Error::Missing) => Ok(Vec::new()),
         Err(history_db::Error::Locked) => Err(ReadError::Busy),
+        Err(history_db::Error::Stopped) => Err(ReadError::Stopped),
         Err(history_db::Error::TooBig | history_db::Error::Bad) => Err(ReadError::Bad),
     }
 }
 
-/// Removes the copy folder: it holds history while it exists.
+/// Removes the copy folder: it holds history while it exists. A link in its
+/// place is removed, never what it points to.
 fn remove(scratch: &Path) {
-    match std::fs::remove_dir_all(scratch) {
+    let gone = if crate::extensions::is_plain_folder(scratch) {
+        std::fs::remove_dir_all(scratch)
+    } else {
+        std::fs::remove_dir(scratch)
+    };
+    match gone {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log!("import: cannot delete {}: {e}", scratch.display()),
@@ -317,44 +499,79 @@ pub fn on_reconcile_done(app: &mut App) {
         return;
     }
     let Some(dir) = crate::store::data_dir() else { return };
-    let job = match start(app.settings.value.import) {
+    let job = match start(&app.settings.value.import) {
         Start::Nothing => None,
         Start::Forget => {
             app.settings.set_import(Import::default());
             None
         }
-        // Counted before reading, so a start that dies on it counts.
-        Start::Read(from, want) => {
-            app.settings.set_import(want);
-            Some((from, want))
+        Start::GiveUp(from) => {
+            // What was never installed is named on the Extensions page.
+            let failed = app.settings.value.import.pending.clone().unwrap_or_default();
+            app.settings.set_import(Import::default());
+            tell(app, from, &Report { given_up: true, failed, ..Report::default() });
+            None
         }
+        Start::Read(from, want) => Some((from, want)),
     };
-    let scratch = dir.join(SCRATCH);
+    spawn_reader(app, dir.join(SCRATCH), job);
+}
+
+/// Removes a copy a closed or crashed start left behind and, with a `job`,
+/// reads the other browser's files, off the UI thread.
+fn spawn_reader(app: &mut App, scratch: std::path::PathBuf, job: Option<(Browser, Import)>) {
+    // Counted before reading, so a start that dies on it counts; nothing is
+    // read until that is on disk.
+    let job = job.map(|(from, want)| {
+        let (saved, landed) = mpsc::channel();
+        app.settings.set_import_then(want.clone(), move |ok| {
+            let _ = saved.send(ok);
+        });
+        (from, want, landed)
+    });
     let local = browsers::local_app_data();
     let proxy = app.proxy().clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = stop.clone();
+    let (alive, done) = mpsc::channel::<()>();
     let spawned = std::thread::Builder::new().name("xb-import".into()).spawn(move || {
-        // A copy a closed or crashed start left behind.
+        let _alive = alive;
         remove(&scratch);
-        let Some((from, want)) = job else { return };
-        let found = read(from, want, local.as_deref(), &scratch);
+        let Some((from, want, landed)) = job else { return };
+        let event = if landed.recv_timeout(SAVE_WAIT).unwrap_or(false) {
+            read(from, &want, local.as_deref(), &scratch, &flag)
+        } else {
+            Event::NotSaved(from)
+        };
         remove(&scratch);
-        let _ = proxy.send_event(UserEvent::Import(Box::new(found)));
+        let _ = proxy.send_event(UserEvent::Import(Box::new(event)));
     });
-    if let Err(e) = spawned {
-        log!("no import thread: {e}");
+    match spawned {
+        Ok(_) => app.import.reader = Some(Reader { stop, done }),
+        Err(e) => log!("no import thread: {e}"),
     }
 }
 
-/// What the reader found (`UserEvent::Import`).
-pub fn on_found(app: &mut App, found: Found) {
-    let found = match found {
-        Found::Parts(parts) => parts,
-        Found::NoProfile(from) => {
+/// `UserEvent::Import`.
+pub fn on_event(app: &mut App, event: Event) {
+    // The reader has said its last word; `Saved` comes from the settings writer.
+    if !matches!(event, Event::Saved { .. }) {
+        app.import.reader = None;
+    }
+    match event {
+        Event::NoProfile(from) => {
             // Not tried again: choosing the browser in Setup asks anew.
             app.settings.set_import(Import::default());
-            return say(app, &i18n::tf("import.no-profile", &[("browser", from.name())]));
+            say(app, i18n::tf("import.no-profile", &[("browser", from.name())]));
         }
-    };
+        Event::NotSaved(from) => say(app, i18n::tf("import.not-saved", &[("browser", from.name())])),
+        Event::Parts(parts) => on_parts(app, parts),
+        Event::Saved { id, ok } => on_saved(app, &id, ok),
+    }
+}
+
+/// Takes in what the reader found.
+fn on_parts(app: &mut App, found: Parts) {
     let mut run = Run { from: found.from, history: None, extensions: None, report: Report::default() };
     match found.bookmarks {
         Some(Ok(items)) => {
@@ -368,11 +585,22 @@ pub fn on_found(app: &mut App, found: Found) {
     }
     match found.history {
         Some(Ok(visits)) => run.history = Some(visits),
+        Some(Err(ReadError::Stopped)) => {
+            run.report.cleared = true;
+            done(app, Part::History);
+        }
         Some(Err(e)) => unread(app, &mut run.report, Part::History, e),
         None => {}
     }
     match found.extensions {
-        Some(Ok(list)) => run.extensions = Some(Queue { waiting: list.into(), installing: None, later: false }),
+        Some(Ok(mut list)) => {
+            // Those Taser has, or the user has turned down meanwhile.
+            list.retain(|e| !has(app, e.id()) && !app.import.declined.contains(e.id()));
+            let mut want = app.settings.value.import.clone();
+            want.pending = Some(list.clone());
+            app.settings.set_import(want);
+            run.extensions = Some(Queue { waiting: list.into(), ..Queue::default() });
+        }
         Some(Err(e)) => unread(app, &mut run.report, Part::Extensions, e),
         None => {}
     }
@@ -380,24 +608,25 @@ pub fn on_found(app: &mut App, found: Found) {
     pump(app);
 }
 
+fn has(app: &App, id: &str) -> bool {
+    app.extensions.has_record(id) || app.extensions.is_live(id)
+}
+
 /// Whether another start is left for what stays ticked.
 fn may_retry(app: &App) -> bool {
     app.settings.value.import.tries < MAX_TRIES
 }
 
-/// Unticks a finished part; with none left the answer is removed.
+/// Unticks a finished part.
 fn done(app: &mut App, part: Part) {
-    let mut want = app.settings.value.import;
+    let mut want = app.settings.value.import.clone();
     part.untick(&mut want);
-    if !any_ticked(want) {
-        want = Import::default();
-    }
     app.settings.set_import(want);
 }
 
 fn unread(app: &mut App, report: &mut Report, part: Part, why: ReadError) {
     report.unread.push(part);
-    if why == ReadError::Busy && may_retry(app) {
+    if why == ReadError::Busy && may_retry(app) && part.ticked(&app.settings.value.import) {
         report.again = true;
     } else {
         done(app, part);
@@ -408,13 +637,17 @@ fn unread(app: &mut App, report: &mut Report, part: Part, why: ReadError) {
 /// (history read, an extension event, a store job over, a webview made).
 pub fn pump(app: &mut App) {
     let Some(mut run) = app.import.run.take() else { return };
-    let install = advance(app, &mut run);
+    let next = advance(app, &mut run);
     if run.history.is_none() && run.extensions.is_none() {
-        return tell(app, &run);
+        return tell(app, run.from, &run.report);
     }
     app.import.run = Some(run);
-    if let Some(id) = install {
-        webstore::install_from_store(app, &id, false);
+    if let Some(id) = next {
+        let proxy = app.proxy().clone();
+        let want = app.settings.value.import.clone();
+        app.settings.set_import_then(want, move |ok| {
+            let _ = proxy.send_event(UserEvent::Import(Box::new(Event::Saved { id, ok })));
+        });
     }
 }
 
@@ -422,8 +655,12 @@ pub fn pump(app: &mut App) {
 fn advance(app: &mut App, run: &mut Run) -> Option<String> {
     if let Some(visits) = run.history.take() {
         match app.history.import(visits) {
-            Ok(n) => {
-                run.report.history = n;
+            Ok(imported) => {
+                match imported {
+                    Imported::Added(n) => run.report.history = n,
+                    Imported::Cleared => run.report.cleared = true,
+                    Imported::Full => run.report.full = true,
+                }
                 done(app, Part::History);
             }
             // Taser's own file cannot be read: not held up for it.
@@ -432,17 +669,24 @@ fn advance(app: &mut App, run: &mut Run) -> Option<String> {
         }
     }
     let queue = run.extensions.as_mut()?;
-    if queue.installing.is_some() {
+    if queue.current.is_some() {
         return None;
     }
     // Those Taser has already are left out.
-    while queue.waiting.front().is_some_and(|w| app.extensions.has_record(&w.id) || app.extensions.is_live(&w.id)) {
-        queue.waiting.pop_front();
+    while let Some(next) = queue.waiting.pop_front() {
+        if !has(app, next.id()) {
+            queue.waiting.push_front(next);
+            break;
+        }
+        let mut want = app.settings.value.import.clone();
+        forget(&mut want, next.id());
+        app.settings.set_import(want);
     }
     if queue.waiting.is_empty() {
         let later = queue.later;
         run.extensions = None;
-        if later && may_retry(app) {
+        let left = app.settings.value.import.pending.as_ref().is_some_and(|p| !p.is_empty());
+        if later && left && may_retry(app) {
             run.report.again = true;
         } else {
             done(app, Part::Extensions);
@@ -453,45 +697,111 @@ fn advance(app: &mut App, run: &mut Run) -> Option<String> {
         return None;
     }
     let next = queue.waiting.pop_front()?;
-    let id = next.id.clone();
-    queue.installing = Some(next);
+    let id = next.id().to_owned();
+    queue.current = Some((next, Stage::Saving));
     Some(id)
+}
+
+/// `settings.json` took the list, or did not: only then is `id` installed.
+fn on_saved(app: &mut App, id: &str, ok: bool) {
+    let Some(run) = app.import.run.as_mut() else { return };
+    let Some(queue) = run.extensions.as_mut() else { return };
+    match &mut queue.current {
+        Some((e, stage)) if e.id() == id && *stage == Stage::Saving => {
+            if ok {
+                *stage = Stage::Installing;
+                webstore::install_from_store(app, id, false);
+            } else {
+                run.report.unsaved = true;
+                run.extensions = None;
+                pump(app);
+            }
+        }
+        // Turned down while it was being saved: on to the next.
+        _ => pump(app),
+    }
 }
 
 /// A store install's result (`webstore::on_installed`), ours or not.
 pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failure>) {
-    let Some(run) = app.import.run.as_mut() else { return };
-    let Some(queue) = run.extensions.as_mut() else { return };
-    let Some(ours) = queue.installing.take_if(|w| w.id == id) else { return };
-    match result {
-        Ok(_) => run.report.extensions = run.report.extensions.saturating_add(1),
-        // Something else had the store's one place: asked again.
-        Err(Failure::Busy) => queue.waiting.push_front(ours),
-        Err(Failure::Cancelled) => {}
-        Err(f) => {
-            queue.later |= may_come_later(f);
-            run.report.failed.push(ours);
+    let mut want = app.settings.value.import.clone();
+    app.import.install_result(&mut want, id, result);
+    app.settings.set_import(want);
+}
+
+/// The user removed an extension (`extensions::remove`).
+pub fn on_removed(app: &mut App, id: &str) {
+    let mut want = app.settings.value.import.clone();
+    app.import.decline(&mut want, id);
+    app.settings.set_import(want);
+}
+
+/// The user cleared browsing history, whatever the range: the copy of the
+/// other browser's goes, and history is not brought over after this.
+pub fn on_history_cleared(app: &mut App) {
+    match &app.import.reader {
+        // The reader removes its copy as it stops.
+        Some(reader) => reader.stop.store(true, Ordering::Relaxed),
+        None => {
+            if let Some(dir) = crate::store::data_dir() {
+                remove(&dir.join(SCRATCH));
+            }
         }
+    }
+    on_history_deleted(app);
+}
+
+/// The user deleted from history. This start's import leaves that out
+/// (`History::import`); a later start would not know to, so there is none.
+pub fn on_history_deleted(app: &mut App) {
+    let want = &app.settings.value.import;
+    // Before the first start of an import, there is nothing of it to give up.
+    if want.history && (app.import.started || want.tries > 0) {
+        done(app, Part::History);
+    }
+}
+
+/// Stops the reader and removes its copy before Taser ends.
+pub fn on_quit(app: &mut App) {
+    if let Some(reader) = app.import.reader.take() {
+        reader.stop.store(true, Ordering::Relaxed);
+        // Comes back as soon as the thread ends.
+        let _ = reader.done.recv_timeout(QUIT_WAIT);
+    }
+    if let Some(dir) = crate::store::data_dir() {
+        remove(&dir.join(SCRATCH));
     }
 }
 
 /// Says what came over and what did not.
-fn tell(app: &mut App, run: &Run) {
-    let browser = run.from.name();
+fn tell(app: &mut App, from: Browser, report: &Report) {
+    let browser = from.name();
     // The line goes by; the Extensions page keeps the names.
-    if let Some(last) = run.report.failed.last() {
-        let list = names(&run.report.failed, PAGE_NAMES);
-        let text = i18n::tf("import.last-error", &[("browser", browser), ("names", &list)]);
-        if let Some(e) = LastError::new(&last.id, &text, history::now_secs()) {
+    if let Some(last) = report.failed.last() {
+        let text = last_error(browser, &report.failed);
+        if let Some(e) = LastError::new(last.id(), &text, history::now_secs()) {
             app.extensions.set_last_error(e);
         }
     }
-    say(app, &message(&run.report, browser));
+    say(app, message(report, browser));
 }
 
-fn say(app: &mut App, text: &str) {
-    if !app.win().private {
-        page_tools::say_for(app, text, NOTICE_TIME);
+fn say(app: &mut App, text: String) {
+    let private = app.win().private;
+    let now = app.import.notice.offer(text, private);
+    show(app, now);
+}
+
+/// A window came to the front: a result kept back from a private one is shown.
+pub fn on_window_focused(app: &mut App) {
+    let private = app.win().private;
+    let now = app.import.notice.take(private);
+    show(app, now);
+}
+
+fn show(app: &mut App, text: Option<String>) {
+    if let Some(text) = text {
+        page_tools::say_for(app, &text, NOTICE_TIME);
     }
 }
 
@@ -500,8 +810,14 @@ fn say(app: &mut App, text: &str) {
 /// Runs the import again, as the next start would.
 #[cfg(feature = "selftest")]
 pub fn run_again(app: &mut App) {
-    app.import.started = false;
+    app.import = Session::default();
     on_reconcile_done(app);
+}
+
+/// Whether this start's import is still reading or installing.
+#[cfg(feature = "selftest")]
+pub fn running(app: &App) -> bool {
+    app.import.reader.is_some() || app.import.run.is_some()
 }
 
 /// Writes a `History` database for the self-test's made-up profile.
@@ -519,7 +835,7 @@ mod tests {
     use super::*;
 
     fn want(from: Option<Browser>, parts: bool, tries: u8) -> Import {
-        Import { from, bookmarks: parts, history: parts, extensions: parts, tries }
+        Import { from, bookmarks: parts, history: parts, extensions: parts, tries, pending: None }
     }
 
     fn ext(id: &str, name: &str) -> chromium::Extension {
@@ -531,14 +847,44 @@ mod tests {
         std::iter::repeat_n('a', 29).chain([letter(n / 256), letter(n / 16), letter(n)]).collect()
     }
 
+    fn pending(n: usize, name: &str) -> PendingExtension {
+        PendingExtension::new(&id(n), name).unwrap()
+    }
+
+    fn left(want: &Import) -> Vec<&str> {
+        want.pending.iter().flatten().map(PendingExtension::id).collect()
+    }
+
+    /// An import with the first of `ns` being installed and the rest waiting.
+    fn installing(ns: &[usize]) -> (Session, Import) {
+        let list: Vec<_> = ns.iter().map(|&n| pending(n, "x")).collect();
+        let mut waiting: VecDeque<_> = list.clone().into();
+        let current = waiting.pop_front().map(|e| (e, Stage::Installing));
+        let queue = Queue { waiting, current, later: false };
+        let run = Run { from: Browser::Chrome, history: None, extensions: Some(queue), report: Report::default() };
+        let want = Import { pending: Some(list), ..want(Some(Browser::Chrome), true, 1) };
+        (Session { run: Some(run), ..Session::default() }, want)
+    }
+
+    fn waiting(session: &mut Session) -> Vec<String> {
+        session.queue().map_or_else(Vec::new, |q| q.waiting.iter().map(|e| e.id().to_owned()).collect())
+    }
+
+    fn scratch_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("taser-import-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
     #[test]
     fn each_start_is_counted_and_the_third_is_the_last() {
-        assert_eq!(start(want(None, true, 0)), Start::Nothing);
-        assert_eq!(start(want(Some(Browser::Edge), false, 0)), Start::Forget);
-        assert_eq!(start(want(Some(Browser::Edge), true, MAX_TRIES)), Start::Forget);
-        assert_eq!(start(want(Some(Browser::Edge), true, u8::MAX)), Start::Forget);
+        assert_eq!(start(&want(None, true, 0)), Start::Nothing);
+        assert_eq!(start(&want(Some(Browser::Edge), false, 0)), Start::Forget);
+        assert_eq!(start(&want(Some(Browser::Edge), true, MAX_TRIES)), Start::GiveUp(Browser::Edge));
+        assert_eq!(start(&want(Some(Browser::Edge), true, u8::MAX)), Start::GiveUp(Browser::Edge));
         let last = want(Some(Browser::Edge), true, MAX_TRIES - 1);
-        assert_eq!(start(last), Start::Read(Browser::Edge, Import { tries: MAX_TRIES, ..last }));
+        assert_eq!(start(&last), Start::Read(Browser::Edge, Import { tries: MAX_TRIES, ..last.clone() }));
     }
 
     #[test]
@@ -552,13 +898,9 @@ mod tests {
             ext(&id(1), "Again"),
             ext(&id(2), "\u{200b}"),
         ]);
-        assert_eq!(
-            got,
-            [Wanted { id: id(1), name: "One two".into() }, Wanted { id: id(2), name: id(2) }],
-            "names are cleaned, and the id stands for an empty one"
-        );
-        let many = (0..MAX_EXTENSIONS + 20).map(|n| ext(&id(n), "x")).collect();
-        assert_eq!(wanted(many).len(), MAX_EXTENSIONS);
+        assert_eq!(got, [pending(1, "One two"), pending(2, &id(2))], "names are cleaned, the id stands for none");
+        let many = (0..MAX_PENDING + 20).map(|n| ext(&id(n), "x")).collect();
+        assert_eq!(wanted(many).len(), MAX_PENDING);
     }
 
     #[test]
@@ -572,16 +914,95 @@ mod tests {
     }
 
     #[test]
-    fn the_result_says_what_came_and_what_did_not() {
+    fn a_result_takes_an_extension_off_the_list_unless_it_may_come_later() {
+        let results: [(Result<String, Failure>, bool); 4] = [
+            (Ok("1.0".into()), false),
+            (Err(Failure::Cancelled), false),
+            (Err(Failure::Package("signature".into())), false),
+            (Err(Failure::Net("connection reset".into())), true),
+        ];
+        for (result, kept) in results {
+            let (mut session, mut want) = installing(&[1, 2]);
+            session.install_result(&mut want, &id(1), &result);
+            let expected: Vec<String> = if kept { vec![id(1), id(2)] } else { vec![id(2)] };
+            assert_eq!(left(&want), expected, "{result:?}");
+            assert_eq!(waiting(&mut session), [id(2)], "{result:?}");
+            assert!(session.queue().unwrap().current.is_none(), "{result:?}");
+        }
+        // The store was busy: asked again, still on the list.
+        let (mut session, mut want) = installing(&[1, 2]);
+        session.install_result(&mut want, &id(1), &Err(Failure::Busy));
+        assert_eq!(left(&want), [id(1), id(2)]);
+        assert_eq!(waiting(&mut session), [id(1), id(2)]);
+        // Installed by someone else meanwhile.
+        let (mut session, mut want) = installing(&[1, 2]);
+        session.install_result(&mut want, &id(2), &Ok("1.0".into()));
+        assert_eq!(left(&want), [id(1)]);
+        assert_eq!(waiting(&mut session), Vec::<String>::new());
+        assert!(session.queue().unwrap().current.is_some(), "ours goes on");
+    }
+
+    #[test]
+    fn a_no_is_kept_to_wherever_the_extension_is() {
+        // While it waits: from the queue and from the list.
+        let (mut session, mut want) = installing(&[1, 2, 3]);
+        session.install_result(&mut want, &id(2), &Err(Failure::Cancelled));
+        assert_eq!(left(&want), [id(1), id(3)]);
+        assert_eq!(waiting(&mut session), [id(3)]);
+        // Before the list was read: it is remembered until it is.
+        let mut session = Session::default();
+        let mut want = want_listless();
+        session.install_result(&mut want, &id(4), &Err(Failure::Cancelled));
+        assert!(session.declined.contains(&id(4)));
+        // While it is being written down, before its install is asked for.
+        let (mut session, mut want) = installing(&[1, 2]);
+        session.queue().unwrap().current.as_mut().unwrap().1 = Stage::Saving;
+        session.decline(&mut want, &id(1));
+        assert!(session.queue().unwrap().current.is_none());
+        assert_eq!(left(&want), [id(2)]);
+    }
+
+    fn want_listless() -> Import {
+        want(Some(Browser::Chrome), true, 1)
+    }
+
+    #[test]
+    fn what_did_not_come_over_is_said_first() {
         assert_eq!(message(&Report::default(), "Brave"), "Nothing new to import from Brave.");
-        let failed = (0..5).map(|n| Wanted { id: id(n), name: format!("E{n} {}", "x".repeat(50)) }).collect();
-        let report =
-            Report { bookmarks: 1, history: 2, extensions: 0, failed, unread: vec![Part::History], again: true };
+        let failed = (0..5).map(|n| pending(n, &format!("E{n}"))).collect();
+        let report = Report { bookmarks: 1, history: 2, failed, unread: vec![Part::History], ..Report::default() };
         let line = message(&report, "Google Chrome");
-        assert!(line.starts_with("Imported from Google Chrome: 1 bookmark, 2 history entries."), "{line}");
-        assert!(line.contains("E0 ") && line.contains("E2 ") && !line.contains("E3 "), "{line}");
-        assert!(line.contains("and 2 more") && !line.contains(&"x".repeat(31)), "{line}");
-        assert!(line.contains("history") && line.ends_with("next start."), "{line}");
+        assert!(line.starts_with("5 extensions not installed (see Extensions)."), "{line}");
+        assert!(line.ends_with("Imported from Google Chrome: 1 bookmark, 2 history entries."), "{line}");
+        assert!(!line.contains("E0"), "names are left to the Extensions page: {line}");
+        for (report, starts) in [
+            (Report { full: true, ..Report::default() }, "History is full"),
+            (Report { cleared: true, ..Report::default() }, "History not imported"),
+            (Report { given_up: true, ..Report::default() }, "Gave up importing from Brave after 3 starts"),
+            (Report { unsaved: true, ..Report::default() }, "Settings could not be saved"),
+        ] {
+            let line = message(&report, "Brave");
+            assert!(line.starts_with(starts) && !line.contains("Nothing new"), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_count_of_the_others_is_never_cut_off() {
+        let failed: Vec<_> = (0..40).map(|n| pending(n, &format!("E{n} {}", "x".repeat(60)))).collect();
+        let text = last_error("Microsoft Edge", &failed);
+        let kept = LastError::new(&id(0), &text, 0).unwrap();
+        assert_eq!(kept.message, text, "kept whole");
+        assert!(text.contains("E0 ") && text.ends_with(" more."), "{text}");
+    }
+
+    #[test]
+    fn a_result_waits_out_a_private_window() {
+        let mut notice = Notice::default();
+        assert_eq!(notice.offer("done".into(), true), None);
+        assert_eq!(notice.take(true), None);
+        assert_eq!(notice.take(false).as_deref(), Some("done"));
+        assert_eq!(notice.take(false), None, "shown once");
+        assert_eq!(notice.offer("now".into(), false).as_deref(), Some("now"));
     }
 
     #[test]
@@ -589,7 +1010,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("taser-import-none-{}", std::process::id()));
         let ticked = want(Some(Browser::Chrome), true, 1);
         for local in [None, Some(dir.join("nowhere"))] {
-            let Found::Parts(found) = read(Browser::Chrome, ticked, local.as_deref(), &dir.join(SCRATCH)) else {
+            let stop = AtomicBool::new(false);
+            let Event::Parts(found) = read(Browser::Chrome, &ticked, local.as_deref(), &dir.join(SCRATCH), &stop)
+            else {
                 panic!("no browser is not an unclear profile")
             };
             assert_eq!(found.bookmarks.map(|r| r.map(|v| v.len())), Some(Ok(0)));
@@ -601,14 +1024,84 @@ mod tests {
 
     #[test]
     fn an_unclear_profile_is_not_guessed() {
-        let local = std::env::temp_dir().join(format!("taser-import-unclear-{}", std::process::id()));
+        let local = scratch_dir("unclear");
         let data = Browser::Chrome.user_data(&local);
         for profile in ["Default", "Profile 1"] {
             std::fs::create_dir_all(data.join(profile)).unwrap();
         }
+        let stop = AtomicBool::new(false);
         let ticked = want(Some(Browser::Chrome), true, 1);
-        let found = read(Browser::Chrome, ticked, Some(&local), &local.join(SCRATCH));
-        assert!(matches!(found, Found::NoProfile(Browser::Chrome)), "{found:?}");
+        let found = read(Browser::Chrome, &ticked, Some(&local), &local.join(SCRATCH), &stop);
+        assert!(matches!(found, Event::NoProfile(Browser::Chrome)), "{found:?}");
+        // With only a list read before left to do, no profile is needed.
+        let listed =
+            Import { bookmarks: false, history: false, pending: Some(vec![pending(1, "One")]), ..ticked.clone() };
+        let found = read(Browser::Chrome, &listed, Some(&local), &local.join(SCRATCH), &stop);
+        assert!(matches!(found, Event::Parts(_)), "{found:?}");
         remove(&local);
+    }
+
+    #[test]
+    fn a_later_start_installs_from_the_list_it_kept_not_the_browsers() {
+        let local = scratch_dir("listed");
+        let profile = Browser::Chrome.user_data(&local).join("Default");
+        std::fs::create_dir_all(&profile).unwrap();
+        let entry = r#"{"location":1,"from_webstore":true,"manifest":{"name":"n"}}"#;
+        let prefs = format!(r#"{{"extensions":{{"settings":{{"{}":{entry},"{}":{entry}}}}}}}"#, id(1), id(2));
+        std::fs::write(profile.join("Secure Preferences"), prefs).unwrap();
+        let stop = AtomicBool::new(false);
+        let ids = |want: &Import| {
+            let Event::Parts(found) = read(Browser::Chrome, want, Some(&local), &local.join(SCRATCH), &stop) else {
+                panic!("one profile is not unclear")
+            };
+            found.extensions.unwrap().unwrap().iter().map(|e| e.id().to_owned()).collect::<Vec<_>>()
+        };
+        let first = Import { bookmarks: false, history: false, ..want(Some(Browser::Chrome), true, 1) };
+        assert_eq!(ids(&first), [id(1), id(2)]);
+        // One of the two was installed and then removed by the user.
+        let later = Import { pending: Some(vec![pending(2, "n")]), ..first.clone() };
+        assert_eq!(ids(&later), [id(2)]);
+        let none = Import { pending: Some(Vec::new()), ..first };
+        assert_eq!(ids(&none), Vec::<String>::new());
+        remove(&local);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_in_the_place_of_the_copy_folder_is_removed_not_used() {
+        let dir = scratch_dir("link");
+        let (outside, scratch, profile) = (dir.join("outside"), dir.join(SCRATCH), dir.join("profile"));
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::create_dir_all(&profile).unwrap();
+        std::fs::write(outside.join("keep.txt"), "mine").unwrap();
+        let link = || {
+            let made = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(&scratch)
+                .arg(&outside)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        };
+        link();
+        let got = visits(&profile, &scratch, &AtomicBool::new(false));
+        assert_eq!(got.map(|v| v.len()), Ok(0), "no History file");
+        assert!(crate::extensions::is_plain_folder(&scratch), "made anew");
+        remove(&scratch);
+        link();
+        remove(&scratch);
+        assert!(!scratch.exists());
+        assert!(outside.join("keep.txt").exists(), "what the link pointed to is left");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stopping_cuts_the_wait_for_a_second_try_short() {
+        let began = Instant::now();
+        assert!(!pause(Duration::from_secs(60), &AtomicBool::new(true)));
+        assert!(began.elapsed() < Duration::from_secs(30));
+        assert!(pause(Duration::from_millis(1), &AtomicBool::new(false)));
     }
 }

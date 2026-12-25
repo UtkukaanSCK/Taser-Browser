@@ -44,7 +44,10 @@ names of the profile folders); `Bookmarks` and
 `AccountBookmarks`; `Preferences` and `Secure Preferences` (which extensions);
 `History` with `History-wal` or `History-journal`. It only reads them: history
 is copied into `import-tmp` in Taser's data folder, only the copy is opened as
-a database, and it is deleted afterwards (or at the next start). Taser never
+a database, and it is deleted afterwards (also when history is cleared, at
+quit, by the uninstaller, and at the next start). The ids and names of the
+extensions still to install are kept in `settings.json` until the import is
+over. Taser never
 opens `Login Data`, `Cookies` or `Web Data`, so no password, cookie, sign-in,
 saved form or payment card is read; browsers tie those to themselves, and
 getting round that is what password stealers do. What is read is treated as

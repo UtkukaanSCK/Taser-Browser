@@ -855,6 +855,8 @@ fn set_enabled_as(app: &mut App, op: Op, id: &str, on: bool) {
 /// This is the user's removal: a removed uBOL is never installed again by
 /// the first run (`firstrun::on_removed`).
 pub fn remove(app: &mut App, id: &str) -> Op {
+    // Nor may an import from another browser bring it back.
+    crate::import::on_removed(app, id);
     let op = app.extensions.start_op();
     remove_as(app, op, id);
     op

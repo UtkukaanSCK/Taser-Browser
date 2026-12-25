@@ -61,6 +61,16 @@ const RETITLE_WINDOW: u64 = 30;
 /// visit however long it runs.
 const REPEAT_WINDOW: u64 = 10;
 
+/// What `History::import` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Imported {
+    Added(usize),
+    /// Everything was cleared in this run: nothing is brought back.
+    Cleared,
+    /// There are new addresses, and no room for them beside what is there.
+    Full,
+}
+
 /// Kinds of line (`Visit::k`).
 pub const VISIT_USER: u8 = 0;
 pub const VISIT_AUTO: u8 = 1;
@@ -787,6 +797,12 @@ pub struct History {
     deleted: Vec<(u64, String)>,
     /// Visits from this time on were cleared before the load was merged.
     cleared_since: Option<u64>,
+    /// Addresses the user deleted in this run, which `import` must not bring
+    /// back.
+    gone: HashSet<String>,
+    /// The earliest time the user cleared from in this run (`clear_since`):
+    /// `import` brings nothing from then on.
+    gone_since: Option<u64>,
     /// The last look at the file could not read it: it may hold visits this
     /// run does not know of. Nothing is written until a later look can
     /// (`loaded` stays false), except by a clear of everything.
@@ -1126,18 +1142,19 @@ impl History {
     }
 
     /// Adds visits brought over from another browser (`import`) and says how
-    /// many. Only addresses history does not have are taken, so doing it
+    /// that went. Only addresses history does not have are taken, so doing it
     /// twice adds nothing; the newest first, as many as fit beside what is
     /// there without pushing any of it out. They are put in by their time.
-    /// Nothing is added after a clear of everything this run. `Err` gives
-    /// them back: the file is not read yet, so what it holds is not known.
-    pub fn import(&mut self, mut visits: Vec<Visit>) -> Result<usize, Vec<Visit>> {
+    /// What the user deleted or cleared in this run is not brought back, and
+    /// after a clear of everything nothing is. `Err` gives them back: the file
+    /// is not read yet, so what it holds is not known.
+    pub fn import(&mut self, mut visits: Vec<Visit>) -> Result<Imported, Vec<Visit>> {
         self.poll();
         if !self.loaded {
             return Err(visits);
         }
         if self.cleared.is_some() {
-            return Ok(0);
+            return Ok(Imported::Cleared);
         }
         let now = now_secs();
         let room = COMPACT_TO.saturating_sub(self.visits.len());
@@ -1145,17 +1162,19 @@ impl History {
         let mut bytes = COMPACT_BYTES.saturating_sub(unwritten.saturating_add(self.file_bytes as usize));
         let mut seen = HashSet::new();
         let mut new = Vec::new();
+        let mut full = false;
         visits.sort_by_key(|v| std::cmp::Reverse(v.ts));
         for v in visits {
-            if new.len() >= room {
-                break;
-            }
             let Some(v) = clean(v, now) else { continue };
+            if self.gone.contains(&v.u) || self.gone_since.is_some_and(|since| v.ts >= since) {
+                continue;
+            }
             if self.index.map.contains_key(&v.u) || !seen.insert(v.u.clone()) {
                 continue;
             }
             let len = line(&v).len();
-            if len > bytes {
+            if new.len() >= room || len > bytes {
+                full = true;
                 break;
             }
             bytes -= len;
@@ -1163,7 +1182,7 @@ impl History {
         }
         let added = new.len();
         if added == 0 {
-            return Ok(0);
+            return Ok(if full { Imported::Full } else { Imported::Added(0) });
         }
         new.reverse(); // oldest first, as `visits` is
         let mut new = new.into_iter().peekable();
@@ -1180,7 +1199,7 @@ impl History {
         // Lists and suggestions that are open lack them.
         self.merged = true;
         self.rewrite();
-        Ok(added)
+        Ok(Imported::Added(added))
     }
 
     /// Forgets that this run cleared everything: an earlier suite's clear must
@@ -1188,6 +1207,8 @@ impl History {
     #[cfg(feature = "selftest")]
     pub fn forget_clear(&mut self) {
         self.cleared = None;
+        self.gone.clear();
+        self.gone_since = None;
     }
 
     /// Whether the last look at the file could not read it.
@@ -1233,6 +1254,7 @@ impl History {
         let url = normalize(url);
         self.preload();
         self.generation += 1;
+        self.gone.insert(url.clone());
         // The rows, not the index: a title line whose visit was compacted away
         // is not in the index, and dropping it moves `pending` too.
         let known = self.visits.iter().any(|v| v.u == url);
@@ -1277,6 +1299,7 @@ impl History {
     pub fn clear_since(&mut self, start: u64) -> bool {
         self.preload();
         self.generation += 1;
+        self.gone_since = Some(self.gone_since.map_or(start, |since| since.min(start)));
         // The page last seen may be recorded again at once.
         self.chain = None;
         let before = self.visits.len();
@@ -1630,7 +1653,7 @@ mod tests {
             visit("https://old.example/", "The same again", 400),
             visit("file:///C:/secret", "Not a web page", 600),
         ];
-        assert_eq!(h.import(new.clone()), Ok(2));
+        assert_eq!(h.import(new.clone()), Ok(Imported::Added(2)));
         let (list, total) = h.list("");
         assert_eq!(total, 3);
         let got: Vec<_> = list.iter().map(|e| (e.u.as_str(), e.t.as_str())).collect();
@@ -1639,13 +1662,44 @@ mod tests {
             [("https://new.example/", "Newest"), ("https://have.example/", "Mine"), ("https://old.example/", "Oldest")],
             "newest first; what was there is left alone"
         );
-        assert_eq!(h.import(new), Ok(0), "twice adds nothing");
+        assert_eq!(h.import(new), Ok(Imported::Added(0)), "twice adds nothing");
         assert!(h.flush_now(Duration::from_secs(5)));
         let (kept, _) = load_file(&dir.join(FILE));
         assert_eq!(kept.iter().map(|v| v.ts).collect::<Vec<_>>(), [500, 1_000, 2_000], "in time order on disk");
         h.clear();
-        assert_eq!(h.import(vec![visit("https://late.example/", "", 10)]), Ok(0), "cleared this run");
+        assert_eq!(h.import(vec![visit("https://late.example/", "", 10)]), Ok(Imported::Cleared));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_deleted_or_cleared_is_not_imported() {
+        let (dir, mut h) = loading("import-gone", &[visit("https://have.example/", "", 100)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        // One address deleted (whether history had it or not), then the time
+        // from 5,000 on cleared, and a later clear of less.
+        h.delete_url("https://deleted.example/#part");
+        h.clear_since(5_000);
+        h.clear_since(9_000);
+        let new = vec![
+            visit("https://deleted.example/", "", 200),
+            visit("https://recent.example/", "", 5_000),
+            visit("https://kept.example/", "", 4_999),
+        ];
+        assert_eq!(h.import(new), Ok(Imported::Added(1)));
+        let (list, _) = h.list("");
+        let got: Vec<_> = list.iter().map(|e| e.u.as_str()).collect();
+        assert_eq!(got, ["https://kept.example/", "https://have.example/"]);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_full_history_says_it_took_nothing() {
+        let have = vec![visit("https://have.example/", "", 100)];
+        let index = Index::build(&have);
+        let mut h =
+            History { loaded: true, visits: have, index, file_bytes: COMPACT_BYTES as u64, ..History::default() };
+        assert_eq!(h.import(vec![visit("https://have.example/", "", 1)]), Ok(Imported::Added(0)), "nothing new");
+        assert_eq!(h.import(vec![visit("https://new.example/", "", 1)]), Ok(Imported::Full));
     }
 
     #[test]

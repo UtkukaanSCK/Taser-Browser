@@ -105,7 +105,7 @@ pub enum UserEvent {
     HistoryLoaded,
     /// What was read from the browser things are brought over from
     /// (`import`).
-    Import(Box<crate::import::Found>),
+    Import(Box<crate::import::Event>),
     /// The bookmarks file has been read in the background (see `bookmarks`).
     BookmarksLoaded,
     /// The site icons file has been read in the background (see `siteicons`).
@@ -1462,6 +1462,8 @@ impl App {
     /// file work is queued behind each one's load, as `History::clear` and
     /// `SiteIcons::clear` have it.
     pub fn clear_history(&mut self, since: Option<u64>) -> bool {
+        // An import under way must not bring history back.
+        crate::import::on_history_cleared(self);
         self.icons.clear();
         match since {
             Some(start) => self.history.clear_since(start),
@@ -1695,7 +1697,7 @@ impl App {
             UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
             // An import may be waiting for the file (`import::pump`).
             UserEvent::HistoryLoaded => crate::import::pump(self),
-            UserEvent::Import(found) => crate::import::on_found(self, *found),
+            UserEvent::Import(event) => crate::import::on_event(self, *event),
             UserEvent::ContainerCleared(id, ok) => crate::containers::cleared(self, id, ok),
             UserEvent::PasswordsDeleted(ok) => crate::settings::on_passwords_deleted(self, ok),
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),

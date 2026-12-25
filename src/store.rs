@@ -362,17 +362,18 @@ impl<T: Stored> Store<T> {
     /// Saves `value` in the background (see `flush`).
     pub fn save(&mut self, value: &T) {
         let Some(bytes) = self.encode(value) else { return };
-        let (path, state) = (self.path.clone(), self.written.clone());
-        match writer() {
-            Some(tx) => {
-                if let Err(mpsc::SendError(Msg::Write { path, bytes, state })) =
-                    tx.send(Msg::Write { path, bytes, state })
-                {
-                    write_or_log(&path, &bytes, &state);
-                }
-            }
-            None => write_or_log(&path, &bytes, &state),
-        }
+        send_write(self.path.clone(), bytes, self.written.clone(), Vec::new());
+    }
+
+    /// `save`, then `done` with whether the file now holds `value` (or a
+    /// newer one saved after it): for what must not be acted on unless a later
+    /// start can know of it. Written even if the same bytes were already;
+    /// `done` runs on the writer thread, or here when there is nothing to wait
+    /// for.
+    pub fn save_then(&mut self, value: &T, done: impl FnOnce(bool) + Send + 'static) {
+        lock(&self.written).queued = None;
+        let Some(bytes) = self.encode(value) else { return done(false) };
+        send_write(self.path.clone(), bytes, self.written.clone(), vec![Box::new(done)]);
     }
 
     /// Saves `value` right away on this thread.
@@ -407,14 +408,44 @@ impl<T: Stored> Store<T> {
     }
 }
 
-fn write_or_log(path: &Path, bytes: &[u8], state: &Shared) {
-    if let Err(e) = write_tracked(path, bytes, state) {
-        log!("cannot write {}: {e}", path.display());
+/// Who is told whether a write landed (`save_then`).
+type Done = Box<dyn FnOnce(bool) + Send>;
+
+/// One write on its way to the disk.
+struct Queued {
+    path: PathBuf,
+    bytes: Vec<u8>,
+    state: Shared,
+    done: Vec<Done>,
+}
+
+impl Queued {
+    fn run(self) {
+        let written = write_tracked(&self.path, &self.bytes, &self.state);
+        if let Err(e) = &written {
+            log!("cannot write {}: {e}", self.path.display());
+        }
+        for done in self.done {
+            done(written.is_ok());
+        }
+    }
+}
+
+/// Hands a write to the writer thread, or makes it here if there is none.
+fn send_write(path: PathBuf, bytes: Vec<u8>, state: Shared, done: Vec<Done>) {
+    let write = Queued { path, bytes, state, done };
+    match writer() {
+        Some(tx) => {
+            if let Err(mpsc::SendError(Msg::Write(write))) = tx.send(Msg::Write(write)) {
+                write.run();
+            }
+        }
+        None => write.run(),
     }
 }
 
 enum Msg {
-    Write { path: PathBuf, bytes: Vec<u8>, state: Shared },
+    Write(Queued),
     Flush(mpsc::Sender<()>),
 }
 
@@ -432,19 +463,23 @@ fn writer() -> Option<&'static mpsc::Sender<Msg>> {
 fn run_writer(rx: mpsc::Receiver<Msg>) {
     while let Ok(first) = rx.recv() {
         // Everything queued meanwhile: only the newest bytes per file count.
-        let mut writes: Vec<(PathBuf, Vec<u8>, Shared)> = Vec::new();
+        let mut writes: Vec<Queued> = Vec::new();
         let mut flushes = Vec::new();
         for msg in std::iter::once(first).chain(rx.try_iter()) {
             match msg {
-                Msg::Write { path, bytes, state } => match writes.iter_mut().find(|w| w.0 == path) {
-                    Some(w) => *w = (path, bytes, state),
-                    None => writes.push((path, bytes, state)),
+                Msg::Write(mut write) => match writes.iter_mut().find(|w| w.path == write.path) {
+                    // Who waits for the older bytes is told of the newer ones.
+                    Some(older) => {
+                        write.done.append(&mut older.done);
+                        *older = write;
+                    }
+                    None => writes.push(write),
                 },
                 Msg::Flush(done) => flushes.push(done),
             }
         }
-        for (path, bytes, state) in writes {
-            write_or_log(&path, &bytes, &state);
+        for write in writes {
+            write.run();
         }
         for done in flushes {
             let _ = done.send(());
@@ -606,6 +641,35 @@ pub mod tests {
         s.load();
         s.wipe_with(&demo(&[])).unwrap();
         assert_eq!(read(&file), r#"{"v":2,"items":["new"]}"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_save_that_is_waited_for_says_whether_it_landed() {
+        let dir = temp_dir("save-then");
+        let mut s = Store::<Demo>::new(&dir);
+        let ask = |s: &mut Store<Demo>, value: &Demo| {
+            let (tx, rx) = mpsc::channel();
+            s.save_then(value, move |ok| {
+                let _ = tx.send(ok);
+            });
+            rx.recv_timeout(Duration::from_secs(10))
+        };
+        assert_eq!(ask(&mut s, &demo(&["a"])), Ok(true));
+        // The same bytes again are written again: the answer is about the disk.
+        std::fs::remove_file(dir.join("demo.json")).unwrap();
+        assert_eq!(ask(&mut s, &demo(&["a"])), Ok(true));
+        assert!(dir.join("demo.json").exists());
+        // A folder in the file's place: the write fails and says so.
+        std::fs::remove_file(dir.join("demo.json")).unwrap();
+        std::fs::create_dir(dir.join("demo.json")).unwrap();
+        assert_eq!(ask(&mut s, &demo(&["b"])), Ok(false));
+        // A newer version's file is never written, and that is a no.
+        std::fs::remove_dir(dir.join("demo.json")).unwrap();
+        std::fs::write(dir.join("demo.json"), r#"{"v":2,"items":["new"]}"#).unwrap();
+        let mut newer = Store::<Demo>::new(&dir);
+        newer.load();
+        assert_eq!(ask(&mut newer, &demo(&["c"])), Ok(false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

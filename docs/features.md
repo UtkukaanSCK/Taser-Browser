@@ -853,14 +853,20 @@ again (run Setup to choose again).
   already bookmarked and for the 10,000-bookmark limit.
 - **History**: the newest web addresses, one entry each with the time of the
   last visit, up to what Taser keeps (40,000). Addresses history has already
-  are left alone. Nothing is added if all history was cleared in that run.
+  are left alone. An address you delete from history during the import is not
+  brought back, nor is anything from a time you cleared; after such a delete
+  or clear (also the one at quit), a later start brings no history.
   Taser copies `History` (with its `-wal` or `-journal`) into `import-tmp` in
-  its data folder, reads the copy with Windows' own SQLite and deletes it; a
-  copy a closed or crashed start left is deleted at the next start.
+  its data folder, reads the copy with Windows' own SQLite and deletes it. The
+  copy also goes when history is cleared, when Taser quits and when it is
+  uninstalled with the data kept; one a crash left is deleted at the next
+  start. A link or junction in the folder's place is refused.
 - **Extensions** that were installed from the Chrome Web Store by the user and
   are switched on: each is downloaded from the store again and installed as
   from the Extensions page (signature checked), one after another, at most
-  100, those Taser has already left out. Nothing is copied from the other
+  100, those Taser has already left out. The ids come from `Preferences` and
+  `Secure Preferences`; once the latter lists extensions, only those count,
+  and one that either file blocks is left out. Nothing is copied from the other
   browser's folder. Setup's ticked box stands for the install question, so
   they get the access to pages they ask for without it, and limits set on
   that access in the other browser are not carried over. Built-in, unpacked,
@@ -871,21 +877,29 @@ Not brought over: passwords, cookies and sign-ins (their files are not
 opened), and the extensions' own settings and data.
 
 **What it says.** At the end a line under the tab strip stays for ten
-seconds, for example "Imported from Google Chrome: 12 bookmarks, 340 history
-entries, 3 extensions. Not brought over: Some Extension. Could not be read:
-history. Taser tries again at its next start." (only the parts that apply),
-"Nothing new to import from Google Chrome.", or "Nothing was imported from
-Google Chrome: it is not clear which of its profiles to use." It is not
-shown if a private window is in front. The names of the extensions that
-failed (up to ten) are also kept for the Extensions page's "last error"
-line.
+seconds. What did not come over is said first, for example "2 extensions not
+installed (see Extensions). Could not be read: history. Taser tries again at
+its next start. Imported from Google Chrome: 12 bookmarks, 340 history
+entries, 3 extensions." (only the parts that apply). It also says when history
+was full, when you cleared it, when `settings.json` could not be saved and
+when Taser gave up after three starts; else "Nothing new to import from Google
+Chrome.", or "Nothing was imported from Google Chrome: it is not clear which
+of its profiles to use." While a private window is in front it waits until a
+normal one is. The names of the extensions that failed (up to ten, then how
+many more) are kept for the Extensions page's "last error" line.
 
 **If it does not finish.** Each part's mark in `settings.json` is cleared
 when that part is done. When Taser is closed or crashes before that, the next
 start does the parts still marked again; bookmarks, history and extensions
 already there are not added twice. A part is also kept for the next start
 when it may go better then (the history file is held by another program, the
-store is not reached). After three starts Taser gives it up.
+store is not reached).
+
+The extensions still to install are written into `settings.json` after the
+first read, and later starts work from that list: the other browser's is not
+read again, so an extension you removed, or said no to, stays out. If the
+file cannot be saved, no more extensions are installed. After three starts
+Taser gives the import up and says so.
 
 ## Reader view
 

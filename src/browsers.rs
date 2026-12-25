@@ -49,6 +49,11 @@ impl Browser {
     }
 }
 
+/// The folder in Taser's data folder that another browser's history is copied
+/// to while it is read (`import`). It holds history while it exists, so the
+/// uninstaller removes it even when the data is kept.
+pub const IMPORT_COPY: &str = "import-tmp";
+
 /// Where the browsers keep their data: `%LOCALAPPDATA%`. A self-test build
 /// looks under its own folder instead, and never at the real browsers.
 pub fn local_app_data() -> Option<PathBuf> {

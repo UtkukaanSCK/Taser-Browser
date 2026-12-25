@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1513;
+const EXPECTED_CHECKS: u32 = 1516;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1026;
+const FINAL_STEP: u32 = 1029;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -116,7 +116,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "browser-import", first: 1023, last: 1026, needs_overlay: false, checks: 13 },
+    Suite { name: "browser-import", first: 1023, last: 1029, needs_overlay: false, checks: 16 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1378,8 +1378,11 @@ const DELAYS: &[u64] = &[
     300, // 1022 check the cookie is gone (gate: the page is shown)
     300, // 1023 a made-up Chrome profile and a fake store; import from it (gate: one tab, answered)
     300, // 1024 check what came over and what the message says; import again (gate: the import is over)
-    300, // 1025 check nothing came twice; a new tab, the second for the finale (gate: over, answered)
-    900, // 1026 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1025 check nothing came twice; import again with one the store cannot give (gate: over, answered)
+    300, // 1026 check it is kept for the next start; remove what was installed (gate: the import is over)
+    300, // 1027 import again, as the next start would (gate: removed)
+    300, // 1028 check the removed one stays away; a history clear; a new tab for the finale (gate: over)
+    900, // 1029 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12152,7 +12155,7 @@ fn run(app: &mut App, n: u32) {
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
-        1023..=1025 => browser_import_step(app, n),
+        1023..=1028 => browser_import_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25047,7 +25050,8 @@ fn clear_range_step(app: &mut App, n: u32) {
 // A made-up Chrome profile under the self-test's own `Browsers` folder, where
 // `browsers::local_app_data` points in this build (never a real browser's),
 // and the fake store. Of its four extensions one installs, one is given
-// another's package, one is switched off and one was loaded unpacked.
+// another's package, one is switched off and one was loaded unpacked. A second
+// profile adds one the store fails on, for the next start's retry.
 
 const IMPORT_A: &str = "https://xb-other-a.example/";
 const IMPORT_B: &str = "https://xb-other-b.example/";
@@ -25057,6 +25061,8 @@ const IMPORT_SEEN: &str = "https://xb-other-seen.example/";
 const IMPORT_REFUSED: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const IMPORT_OFF: &str = "cccccccccccccccccccccccccccccccc";
 const IMPORT_UNPACKED: &str = "dddddddddddddddddddddddddddddddd";
+/// Named by the second profile only; the store answers with an error.
+const IMPORT_LATER: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
 thread_local! {
     /// The id of the package the fake store serves, and the made-up history.
@@ -25068,9 +25074,10 @@ fn import_profile() -> Option<PathBuf> {
     Some(crate::browsers::Browser::Chrome.user_data(&local).join("Profile 1"))
 }
 
-/// Writes the made-up profile and has the fake store serve one package. The
-/// id of that package.
-fn plant_browser_profile() -> std::io::Result<String> {
+/// Writes the made-up profile and has the fake store serve one package, under
+/// a new id each time. With `later`, the profile also names one the store
+/// fails on. The id of the package.
+fn plant_browser_profile(later: bool) -> std::io::Result<String> {
     use crate::crx::testpkg::{TestKey, crx, stored, zip};
     use serde_json::json;
     let profile = import_profile().ok_or_else(|| std::io::Error::other("no folder"))?;
@@ -25100,15 +25107,17 @@ fn plant_browser_profile() -> std::io::Result<String> {
         crx(&zip(&[stored("manifest.json", manifest)]), &[&key]),
     );
     let entry = |name: &str, location: u8, state: u8| json!({"location": location, "state": state, "from_webstore": true, "manifest": {"name": name}});
-    put(
-        profile.join("Preferences"),
-        json!({"extensions": {"settings": {
-            id.as_str(): entry("XB Brought", 1, 1),
-            IMPORT_REFUSED: entry("XB Refused", 1, 1),
-            IMPORT_OFF: entry("XB Off", 1, 0),
-            IMPORT_UNPACKED: entry("XB Unpacked", 4, 1),
-        }}}),
-    )?;
+    let mut settings = json!({
+        id.as_str(): entry("XB Brought", 1, 1),
+        IMPORT_REFUSED: entry("XB Refused", 1, 1),
+        IMPORT_OFF: entry("XB Off", 1, 0),
+        IMPORT_UNPACKED: entry("XB Unpacked", 4, 1),
+    });
+    if later {
+        settings[IMPORT_LATER] = entry("XB Later", 1, 1);
+        crate::webstore::fake::refuse(&format!("x=id%3D{IMPORT_LATER}%26"), 500);
+    }
+    put(profile.join("Preferences"), json!({"extensions": {"settings": settings}}))?;
 
     // An hour ago, in Chromium's microseconds since 1601.
     let seen = (crate::history::now_secs().saturating_sub(3600) + 11_644_473_600) * 1_000_000;
@@ -25132,6 +25141,7 @@ fn start_import(app: &mut App) {
         history: true,
         extensions: true,
         tries: 0,
+        pending: None,
     });
     crate::import::run_again(app);
 }
@@ -25141,11 +25151,28 @@ fn import_asked(id: &str) -> usize {
     crate::webstore::fake::asked().iter().filter(|u| u.contains(&format!("x=id%3D{id}%26"))).count()
 }
 
+/// The extensions the import still has to install.
+fn import_left(app: &App) -> Vec<&str> {
+    app.settings.value.import.pending.iter().flatten().map(|e| e.id()).collect()
+}
+
+/// The id of the package the fake store serves.
+fn imported() -> String {
+    IMPORTED.with(|i| i.borrow().0.clone())
+}
+
 fn browser_import_gate(n: u32) -> Option<Gate> {
     Some(match n {
         1023 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
         // The answer is removed once every part is done, and the result said.
         1024 | 1025 => Gate::app(|app| app.settings.value.import.from.is_none() && answered()),
+        1026 => Gate::app(|app| import_left(app) == [IMPORT_LATER] && !crate::import::running(app)),
+        1027 => Gate::app(|app| !app.extensions.has_record(&imported()) && idle(app)),
+        1028 => Gate::app(|app| {
+            import_asked(IMPORT_LATER) as i64 > recall("import-later-asked")
+                && !crate::import::running(app)
+                && answered()
+        }),
         _ => return None,
     })
 }
@@ -25156,7 +25183,7 @@ fn browser_import_step(app: &mut App, n: u32) {
         1023 => {
             close_extra_tabs(app);
             app.history.forget_clear();
-            match plant_browser_profile() {
+            match plant_browser_profile(false) {
                 Ok(id) => {
                     let history = import_profile().and_then(|p| std::fs::read(p.join("History")).ok());
                     IMPORTED.with(|i| *i.borrow_mut() = (id, history.unwrap_or_default()));
@@ -25194,7 +25221,7 @@ fn browser_import_step(app: &mut App, n: u32) {
                 let said = r.contains("Google Chrome")
                     && r.contains(&crate::i18n::plural("import.bookmarks", 2, &[]))
                     && r.contains(&crate::i18n::plural("import.extensions", 1, &[]))
-                    && r.contains("XB Refused");
+                    && r.contains(&crate::i18n::plural("import.failed", 1, &[]));
                 check("import-says-what-came", said, &r);
             });
             let copy = crate::store::data_dir().map(|d| d.join(crate::import::SCRATCH_FOLDER));
@@ -25209,12 +25236,49 @@ fn browser_import_step(app: &mut App, n: u32) {
             start_import(app);
         }
         1025 => {
-            let id = IMPORTED.with(|i| i.borrow().0.clone());
+            let id = imported();
             let now = (app.bookmarks.items().len() as i64, app.history.list("").1 as i64);
             let before = (recall("import-bookmarks"), recall("import-history"));
             check("import-again-adds-nothing", now == before, format!("{before:?} -> {now:?}"));
             let asked = import_asked(&id) as i64;
             check("import-again-installs-nothing-twice", asked == recall("import-asked"), asked);
+            match plant_browser_profile(true) {
+                Ok(id) => {
+                    IMPORTED.with(|i| i.borrow_mut().0 = id);
+                    start_import(app);
+                }
+                Err(e) => log(&format!("INFO the made-up profile was not written: {e}")),
+            }
+        }
+        1026 => {
+            let id = imported();
+            let kept = import_left(app) == [IMPORT_LATER] && app.settings.value.import.from.is_some();
+            let installed = app.extensions.has_record(&id);
+            check("import-keeps-what-failed-for-the-next-start", kept && installed, format!("{kept}, {installed}"));
+            remember("import-brought-asked", import_asked(&id) as i64);
+            remember("import-later-asked", import_asked(IMPORT_LATER) as i64);
+            // The user takes it out again before the next start.
+            crate::extensions::remove(app, &id);
+        }
+        1027 => crate::import::run_again(app),
+        1028 => {
+            let id = imported();
+            let asked = import_asked(&id) as i64 - recall("import-brought-asked");
+            let back = app.extensions.has_record(&id);
+            let left = import_left(app);
+            check(
+                "import-retry-leaves-what-was-removed",
+                !back && asked == 0 && left == [IMPORT_LATER],
+                format!("{back}, {asked}, {left:?}"),
+            );
+            let copy = crate::store::data_dir().map(|d| d.join(crate::import::SCRATCH_FOLDER));
+            let planted = copy
+                .as_ref()
+                .is_some_and(|c| std::fs::create_dir_all(c).is_ok() && std::fs::write(c.join("History"), b"x").is_ok());
+            app.clear_history(Some(crate::history::now_secs()));
+            let gone = copy.as_ref().is_some_and(|c| !c.exists());
+            check("import-copy-goes-with-a-history-clear", planted && gone, format!("{planted}, {gone}"));
+            app.settings.set_import(Default::default());
             // The finale's second tab.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }

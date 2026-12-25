@@ -137,7 +137,7 @@ impl Failure {
 }
 
 /// Longest `LastError::message` kept, in characters.
-const MAX_ERROR_TEXT: usize = 300;
+pub(crate) const MAX_ERROR_TEXT: usize = 300;
 
 /// The last install that failed after its question was gone, so nobody saw
 /// why (`finish`). Kept in `extensions.json` (`ExtFile::last_error`, one
@@ -1478,6 +1478,12 @@ pub mod fake {
     type Answer = (String, u16, Vec<u8>);
     static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
     static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static REFUSED: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
+
+    /// URLs holding `part` get `status`, whatever `serve` says of them.
+    pub fn refuse(part: &str, status: u16) {
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((part.to_owned(), status));
+    }
 
     /// URLs starting with `prefix` get `status` and `body` (the latest
     /// `serve` for a prefix wins); any other URL fails as offline.
@@ -1491,6 +1497,7 @@ pub mod fake {
     pub fn clear() {
         ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// The URLs asked for since the last `clear`, in order.
@@ -1504,6 +1511,10 @@ pub mod fake {
             return Err(crate::net::NetError::Cancelled.to_string());
         }
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(url.to_owned());
+        let refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(_, status)) = refused.iter().find(|(part, _)| url.contains(part.as_str())) {
+            return Ok(crate::net::Response { final_url: url.to_owned(), status, body: Vec::new() });
+        }
         let answers = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, status, body) =
             answers.iter().find(|(p, ..)| url.starts_with(p.as_str())).ok_or("fake store: offline")?;

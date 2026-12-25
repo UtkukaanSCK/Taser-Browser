@@ -495,7 +495,7 @@ pub struct Settings {
 
 /// The `import` object of settings.json: asked for on Setup's import page,
 /// worked off by `src/import.rs`. The default asks for nothing.
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 #[serde(default)]
 pub struct Import {
     #[serde(deserialize_with = "lenient_default")]
@@ -510,6 +510,63 @@ pub struct Import {
     /// never ends is given up.
     #[serde(deserialize_with = "lenient_default")]
     pub tries: u8,
+    /// The extensions still to be installed, kept from the first read of the
+    /// other browser's list: a later start installs from this and never reads
+    /// the list again, so what was removed since does not come back. None
+    /// until the list has been read.
+    #[serde(deserialize_with = "lenient_pending", skip_serializing_if = "Option::is_none")]
+    pub pending: Option<Vec<PendingExtension>>,
+}
+
+/// Extensions kept in `Import::pending`, at most (Taser installs no more from
+/// another browser).
+pub const MAX_PENDING: usize = 100;
+/// Characters of a pending extension's name that are kept (`PAGE_NAMES` in
+/// `import` shows no more).
+const MAX_PENDING_NAME: usize = 60;
+
+/// One extension of `Import::pending`: its id, checked, and a name fit to show.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PendingExtension {
+    id: String,
+    name: String,
+}
+
+impl PendingExtension {
+    /// None unless `id` has the form of an extension id. The name is cleaned
+    /// and cut; the id stands for an empty one.
+    pub fn new(id: &str, name: &str) -> Option<Self> {
+        if !crate::crx::is_extension_id(id) {
+            return None;
+        }
+        let name: String = crate::webstore::clean_name(name).chars().take(MAX_PENDING_NAME).collect();
+        let name = if name.is_empty() { id.to_owned() } else { name };
+        Some(Self { id: id.to_owned(), name })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// A list that is there but is not sound keeps its good entries, or none: it
+/// stays a list, so the other browser is never read again because of it.
+fn lenient_pending<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<PendingExtension>>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let items = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    let text =
+        |item: &serde_json::Value, key: &str| item.get(key).and_then(serde_json::Value::as_str).map(str::to_owned);
+    Ok(Some(
+        items
+            .iter()
+            .filter_map(|item| PendingExtension::new(&text(item, "id")?, &text(item, "name").unwrap_or_default()))
+            .take(MAX_PENDING)
+            .collect(),
+    ))
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -990,6 +1047,17 @@ impl State {
         if self.value.import != import {
             self.value.import = import;
             self.save();
+        }
+    }
+
+    /// `set_import`, then `done` with whether settings.json holds it, on
+    /// another thread (`Store::save_then`): nothing is installed or read that
+    /// a later start would not know of.
+    pub fn set_import_then(&mut self, import: Import, done: impl FnOnce(bool) + Send + 'static) {
+        self.value.import = import;
+        match &mut self.store {
+            Some(store) => store.save_then(&self.value, done),
+            None => done(false),
         }
     }
 
@@ -2434,7 +2502,14 @@ mod tests {
     fn the_import_answer_is_read_leniently_and_kept() {
         let s =
             read(r#"{"v":1,"import":{"from":"edge","bookmarks":true,"history":false,"extensions":true,"tries":2}}"#);
-        let want = Import { from: Some(Browser::Edge), bookmarks: true, history: false, extensions: true, tries: 2 };
+        let want = Import {
+            from: Some(Browser::Edge),
+            bookmarks: true,
+            history: false,
+            extensions: true,
+            tries: 2,
+            pending: None,
+        };
         assert_eq!(s.import, want);
         assert_eq!(read(&serde_json::to_string(&s).unwrap()).import, want, "kept when Taser saves");
         assert_eq!(read(r#"{"v":1}"#).import, Import::default(), "a file without it imports nothing");
@@ -2446,6 +2521,32 @@ mod tests {
         }
         let s = read(r#"{"import":{"from":"..\\x","bookmarks":"yes","history":1,"extensions":[],"tries":999}}"#);
         assert_eq!(s.import, Import::default(), "an unknown browser or value asks for nothing");
+    }
+
+    #[test]
+    fn the_extensions_still_to_install_are_bounded_and_stay_a_list() {
+        let id = |n: usize| {
+            let letter = |v: usize| char::from(b'a' + (v % 16) as u8);
+            std::iter::repeat_n('a', 30).chain([letter(n / 16), letter(n)]).collect::<String>()
+        };
+        let one = PendingExtension::new(&id(1), "  One\u{202e} \n two ").unwrap();
+        assert_eq!((one.id(), one.name()), (id(1).as_str(), "One two"));
+        assert_eq!(PendingExtension::new(&id(2), "").unwrap().name(), id(2));
+        assert_eq!(PendingExtension::new(&id(3), &"x".repeat(500)).unwrap().name().chars().count(), MAX_PENDING_NAME);
+        assert!(PendingExtension::new("../../evil", "Path").is_none());
+        let pending =
+            |list: &str| read(&format!(r#"{{"import":{{"from":"chrome","pending":{list}}}}}"#)).import.pending;
+        let many: Vec<String> = (0..MAX_PENDING + 5).map(|n| format!(r#"{{"id":"{}","name":"x"}}"#, id(n))).collect();
+        assert_eq!(pending(&format!("[{}]", many.join(","))).map(|l| l.len()), Some(MAX_PENDING));
+        let mixed = format!(r#"[7,{{"id":"../x","name":"y"}},{{"id":"{}"}}]"#, id(4));
+        assert_eq!(pending(&mixed), Some(vec![PendingExtension::new(&id(4), "").unwrap()]));
+        for bad in ["null", "true", r#""all""#, "{}"] {
+            assert_eq!(pending(bad), Some(Vec::new()), "{bad}: read once already, never again");
+        }
+        assert_eq!(read(r#"{"import":{"from":"chrome"}}"#).import.pending, None, "not read yet");
+        let kept = Import { from: Some(Browser::Chrome), pending: Some(vec![one]), ..Import::default() };
+        let written = serde_json::to_string(&Settings { import: kept.clone(), ..Settings::default() }).unwrap();
+        assert_eq!(read(&written).import, kept);
     }
 
     #[test]

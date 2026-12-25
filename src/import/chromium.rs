@@ -269,12 +269,16 @@ fn unix_secs(webkit: &str) -> u64 {
 ///
 /// Either preferences file may hold `extensions.settings`; an id in both is
 /// merged field by field, `Secure Preferences` (the one Chromium protects on
-/// Windows) winning, except that a block recorded in either file stands. A
+/// Windows) winning, except that a block recorded in either file stands. When
+/// the protected file lists any extension, only the ids it lists are taken:
+/// the other file is one any program can write to, and may not add one. A
 /// file that is there but cannot be read is an error: it may be the one that
 /// says an extension is switched off.
 pub fn extensions(profile: &Path) -> Result<Vec<Extension>, Error> {
     let mut merged: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut blocked: HashSet<String> = HashSet::new();
+    // The ids of the protected file, once it lists any.
+    let mut protected: Option<HashSet<String>> = None;
     let mut found = false;
     for file in ["Preferences", "Secure Preferences"] {
         let mut prefs = match read_json(&profile.join(file), MAX_PREFS_BYTES) {
@@ -286,6 +290,9 @@ pub fn extensions(profile: &Path) -> Result<Vec<Extension>, Error> {
         let Some(Value::Object(settings)) = prefs.pointer_mut("/extensions/settings").map(Value::take) else {
             continue;
         };
+        if file == "Secure Preferences" && !settings.is_empty() {
+            protected = Some(settings.keys().cloned().collect());
+        }
         for (id, entry) in settings {
             if let Value::Object(entry) = entry
                 && is_extension_id(&id)
@@ -304,6 +311,7 @@ pub fn extensions(profile: &Path) -> Result<Vec<Extension>, Error> {
     }
     Ok(merged
         .into_iter()
+        .filter(|(id, _)| protected.as_ref().is_none_or(|ids| ids.contains(id)))
         .filter(|(id, entry)| !blocked.contains(id) && is_wanted(entry))
         .filter_map(|(id, entry)| Some(Extension { id, name: name_of(&entry)? }))
         .take(extensions::MAX_ITEMS)
@@ -908,10 +916,30 @@ mod tests {
                 // Secure Preferences wins over the other file's `state` 0.
                 (id(1).as_str(), "Ext"),
                 (id(3).as_str(), ""),
-                (id(4).as_str(), "Four"),
+                // Not id 4: only the protected file's ids count.
                 (id(6).as_str(), long.as_str()),
             ]
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn chromium_the_protected_file_alone_names_the_extensions() {
+        let dir = folder("protected");
+        put(&dir, "Preferences", &prefs(&json!({ id(1): entry(json!({})), id(2): entry(json!({})) })));
+        let ids = |dir: &Path| extensions(dir).map(|list| list.into_iter().map(|e| e.id).collect::<Vec<_>>());
+        // Without a list there (no file, none in it, an empty one), the other
+        // file's stands.
+        assert_eq!(ids(&dir), Ok(vec![id(1), id(2)]));
+        for empty in [json!({}), prefs(&json!({})), prefs(&json!(7))] {
+            put(&dir, "Secure Preferences", &empty);
+            assert_eq!(ids(&dir), Ok(vec![id(1), id(2)]), "{empty}");
+        }
+        put(&dir, "Secure Preferences", &prefs(&json!({ id(2): entry(json!({})) })));
+        assert_eq!(ids(&dir), Ok(vec![id(2)]));
+        // A block the other file records still stands.
+        put(&dir, "Preferences", &prefs(&json!({ id(2): { "blacklist_state": 1 } })));
+        assert_eq!(ids(&dir), Ok(Vec::new()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

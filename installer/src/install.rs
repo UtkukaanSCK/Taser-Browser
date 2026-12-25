@@ -17,6 +17,7 @@
 //! profile stay, the answers start from what settings.json says.
 
 use crate::autostart;
+use crate::browsers;
 use crate::choices::{self, Choices, Merge};
 use crate::i18n;
 use crate::paths::Paths;
@@ -380,16 +381,39 @@ pub fn uninstall(paths: &Paths, delete_data: bool) -> Removal {
             left.push(i18n::tf("removal.left-registry", &[("reason", &e.to_string())]));
         }
     }
-    if delete_data && let Some(profile) = paths.profile.as_deref() {
-        if is_profile_folder(profile) {
-            if let Err(e) = remove_dir_retrying(profile) {
-                note(&mut left, profile, e);
-            }
-        } else {
-            left.push(i18n::tf("removal.left-not-profile", &[("path", &profile.display().to_string())]));
-        }
+    if let Some(profile) = paths.profile.as_deref() {
+        remove_data(profile, delete_data, &mut left);
     }
     Removal { left, entry_gone }
+}
+
+/// The data folder `profile`: all of it with `delete_data`. A kept one still
+/// loses the copy of another browser's history that a cut-short import leaves.
+fn remove_data(profile: &Path, delete_data: bool, left: &mut Vec<String>) {
+    if !is_profile_folder(profile) {
+        if delete_data {
+            left.push(i18n::tf("removal.left-not-profile", &[("path", &profile.display().to_string())]));
+        }
+        return;
+    }
+    let copy = profile.join(browsers::IMPORT_COPY);
+    let (what, removed) =
+        if delete_data { (profile, remove_dir_retrying(profile)) } else { (copy.as_path(), remove_copy(&copy)) };
+    if let Err(e) = removed {
+        left.push(format!("{}: {e}", what.display()));
+    }
+}
+
+/// Removes the history copy's folder. A link or junction in its place goes
+/// itself, never what it points at.
+fn remove_copy(copy: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(copy) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+        Ok(meta) if meta.file_type().is_symlink() => std::fs::remove_dir(copy).or_else(|_| remove_file(copy)),
+        Ok(meta) if meta.is_dir() => remove_dir_retrying(copy),
+        Ok(_) => remove_file(copy),
+    }
 }
 
 /// Removes a folder and everything in it; a missing one is fine. Retries
@@ -437,6 +461,33 @@ mod tests {
         import.set_import(Some(crate::browsers::Browser::Chrome));
         assert_eq!(unsaved(&import, kept.clone()).collect::<Vec<_>>(), [kept, Note::ImportKept]);
         assert_eq!(serde_json::to_value(Note::ImportKept).unwrap(), serde_json::json!({"code": "import-kept"}));
+    }
+
+    #[test]
+    fn a_kept_data_folder_still_loses_the_history_copy() {
+        let case = std::env::temp_dir().join(format!("taser-setup-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&case);
+        let profile = case.join(if cfg!(feature = "selftest") { "profile" } else { "Taser" });
+        let copy = profile.join(browsers::IMPORT_COPY);
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::write(copy.join("History"), b"x").unwrap();
+        std::fs::write(profile.join("history.jsonl"), b"x").unwrap();
+        let mut left = Vec::new();
+        remove_data(&profile, false, &mut left);
+        assert!(left.is_empty(), "{left:?}");
+        assert!(!copy.exists() && profile.join("history.jsonl").exists());
+
+        // A junction in its place: the folder it points at stays whole.
+        let elsewhere = case.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("kept"), b"x").unwrap();
+        let made =
+            std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&copy).arg(&elsewhere).output().unwrap();
+        assert!(made.status.success(), "{made:?}");
+        remove_data(&profile, false, &mut left);
+        assert!(left.is_empty(), "{left:?}");
+        assert!(std::fs::symlink_metadata(&copy).is_err() && elsewhere.join("kept").exists());
+        std::fs::remove_dir_all(&case).unwrap();
     }
 
     #[test]
