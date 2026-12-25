@@ -935,6 +935,48 @@ when the private window closes. It is saved straight to that folder also with
 "Always ask where to save files" on: that setting is for downloads. Taser's own
 settings page cannot be captured.
 
+**Full-page screenshot** ("Full-page screenshot" in the menu; no shortcut)
+saves all of the active page, from its top to its end, not only the part on
+screen; with the reader view up, all of the reader. Names, folder, `.part` file
+and message are those of the screenshot above. The engine draws it through the
+DevTools protocol (`captureBeyondViewport`): the page is not scrolled and no
+script is put in it. It is the picture of the tab it was asked on, also when
+another tab is on top by the time it is drawn. Limits:
+
+- At most 16384 pixels wide or high and 48 million pixels in all, counted in
+  the picture's own pixels, so less of a page fits at a higher display scaling
+  or page zoom. A larger page is cut at the bottom or the right, and the
+  message says that only part was saved. A picture over 64 MiB is not saved.
+- The picture has what the page has when it is drawn: images or blocks that a
+  page loads only as you scroll may be missing. Scroll through the page first.
+- A bar fixed to the window is in the picture once, where it is on screen: on a
+  page scrolled part way down, that is part way down the picture.
+- A page that scrolls inside a box of its own (many web apps) gives only what
+  is on screen.
+- Opening the reader view hides the page: a picture of it that is still being
+  drawn is given up after 20 seconds, and the message says so.
+- The page can tell: it sees its window change size while it is drawn, and
+  once more after, when it gets its scrollbar back.
+- If the tab goes to another document while it is drawn, nothing is saved and
+  the message says it could not be saved. A change of address within the
+  document (`pushState`) is not seen.
+- One at a time in a tab: asking again meanwhile only says that one is still
+  being taken.
+- A page that does not answer within 20 s is given up: the message says the
+  screenshot could not be saved, and nothing is saved even if the answer comes
+  later. Until it comes, or the tab is closed, the tab takes no other one.
+- The picture follows its tab. A tab that is not on screen when it is ready
+  (another tab on top, a minimized window, the reader view over the page) has
+  its scrollbar back when it is next shown. For a tab moved to another window
+  meanwhile, the message is in the window you asked in, or if that one has
+  closed, in the tab's.
+- Closing the tab, leaving the reader view while the reader is being captured
+  (moving the tab to another window leaves it too), or a page that crashes ends
+  the capture: the message says it could not be saved.
+- A tab you leave stays drawn under the one on top until its picture is ready.
+  Turning on or widening the tab column meanwhile leaves that page over part
+  of the column, for 20 seconds at most.
+
 ## Menu, downloads and settings
 
 The interface is shown in English or Turkish. The text is kept in one table per
@@ -957,7 +999,7 @@ The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, pin or unpin the active tab, the reader view (see "Reader view"
 below), find, zoom (−, +, reset),
-print, picture in picture, screenshot, history, bookmarks, downloads, settings, "Extensions" (see
+print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information

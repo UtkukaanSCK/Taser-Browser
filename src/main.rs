@@ -24,6 +24,7 @@ mod exit_clear;
 mod ext_ui;
 mod extensions;
 mod firstrun;
+mod full_page;
 mod history;
 mod i18n;
 mod instance;
