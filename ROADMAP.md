@@ -169,6 +169,7 @@ The unticked tasks below did not make 0.5.0 and stay open for a later release.
 - [x] A list of recently closed tabs, and a question before several tabs are closed.
 - [x] Put unused tabs to sleep.
 - [x] A reader view, picture in picture and page screenshots.
+- [x] Bookmark folders, a search engine of your own, and saving passwords through WebView2 (off by default).
 - [ ] Go through `docs/v0.6-manual-checklist.md` on a Windows PC.
 
 ## Later

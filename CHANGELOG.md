@@ -25,6 +25,10 @@ type, and a sign-in pop-up can answer the page that opened it.
   brings the whole window back, with its tabs, their order, pins, groups and
   containers, until you quit Taser. Private windows are never kept. The list
   holds at most 2,000 tabs in all, the oldest entries making room.
+- Folders in the bookmark list (Ctrl+Shift+O): open and close them, make new
+  ones, rename and delete them. Deleting one that is not empty asks first and
+  says how many bookmarks go with it. The bookmark editor (Ctrl+D) moves a
+  bookmark to another folder.
 - "Make Taser the default" under "Startup" in the settings: it opens Windows'
   Default apps settings at Taser, where you choose. Not offered for a portable
   copy, which Windows does not know.
