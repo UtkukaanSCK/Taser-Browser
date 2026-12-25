@@ -181,6 +181,8 @@ impl Wizard {
 
     /// With the browsers that can be imported from.
     pub fn with_browsers(mut self, browsers: Vec<Browser>) -> Self {
+        // With none there is no question, and so no answer to write.
+        self.choices.import_asked = !browsers.is_empty();
         self.browsers = browsers;
         self
     }
@@ -400,6 +402,8 @@ mod tests {
         assert_eq!(v["steps"], 6);
         assert_eq!(v["browsers"], serde_json::json!(["edge"]));
         assert!(v["choices"]["import"].is_null(), "Don't import is the default");
+        assert!(w.choices.import_asked, "the default is an answer too");
+        assert!(!wizard().with_browsers(Vec::new()).choices.import_asked);
         for page in [Page::Engine, Page::Look, Page::Privacy, Page::Import] {
             assert_eq!(w.apply(Cmd::Next), Effect::Redraw);
             assert_eq!(w.page, page);

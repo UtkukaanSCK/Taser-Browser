@@ -48,8 +48,10 @@ The answers go into `settings.json` (`engine`, `startup`, `appearance`,
 `bookmarks`, `history` and `extensions`); every other setting in an existing file
 stays as it is (a search engine of your own, added in Taser's settings, stays
 chosen through an update unless you pick another here; Setup cannot add one), and a file Setup cannot read is left alone. The import
-question is not filled in from that file: every run of Setup starts at
-"Don't import", which also takes back an import Taser has not finished. When
+question is not filled in from that file: each time Setup asks it, it starts
+at "Don't import", which also takes back an import Taser has not finished. A
+quiet install, and a Setup that finds no browser to ask about, keep the
+`import` entry that is there. When
 the answers are not saved and a browser was picked, the last page says that
 nothing will be imported. When the
 answers are not saved that way and the uBlock Origin Lite box was cleared,
@@ -110,7 +112,7 @@ language; uninstall removes them whatever language wrote them.
 | Command | Does |
 | --- | --- |
 | `taser-setup.exe` | the wizard |
-| `taser-setup.exe --quiet [--engine=duckduckgo\|google\|bing]` | installs with no window; answers from an existing `settings.json`, else the defaults |
+| `taser-setup.exe --quiet [--engine=duckduckgo\|google\|bing]` | installs with no window; answers from an existing `settings.json`, else the defaults; an unfinished import stays as it is |
 | `uninstall.exe [--uninstall] [--quiet] [--delete-data]` | removes Taser (never installs); `--quiet` asks nothing and keeps the data unless `--delete-data` is given |
 
 Exit codes: 0 done, 1 cancelled, 2 unknown command line, 3 Taser is open

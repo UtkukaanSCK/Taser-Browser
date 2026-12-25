@@ -54,6 +54,11 @@ pub struct Choices {
     pub import_bookmarks: bool,
     pub import_history: bool,
     pub import_extensions: bool,
+    /// The import question was put to the user, so the answer replaces an
+    /// unfinished one. Otherwise (a quiet install, or no browser found)
+    /// settings.json keeps its own.
+    #[serde(skip)]
+    pub import_asked: bool,
 }
 
 impl Default for Choices {
@@ -72,6 +77,7 @@ impl Default for Choices {
             import_bookmarks: false,
             import_history: false,
             import_extensions: false,
+            import_asked: false,
         }
     }
 }
@@ -91,6 +97,7 @@ impl Choices {
             self.import_extensions = from.is_some();
         }
         self.import = from;
+        self.import_asked = true;
     }
 
     /// The `import` value of settings.json (Taser's `settings::Import`), or
@@ -206,10 +213,12 @@ pub fn merge(existing: Option<&[u8]>, c: &Choices) -> Merge {
     obj.insert("tracking".into(), c.tracking.into());
     obj.insert("first_run_ublock".into(), c.ublock.into());
     // Set or taken out: the latest answer wins over one Taser has not done.
-    match c.import_value() {
-        Some(v) => obj.insert("import".into(), v),
-        None => obj.remove("import"),
-    };
+    if c.import_asked {
+        match c.import_value() {
+            Some(v) => obj.insert("import".into(), v),
+            None => obj.remove("import"),
+        };
+    }
     match serde_json::to_vec(&Value::Object(obj)) {
         Ok(bytes) if bytes.len() <= SETTINGS_MAX_BYTES => Merge::Write(bytes),
         _ => Merge::Keep("too large"),
@@ -283,6 +292,10 @@ mod tests {
         let again = Choices::default().with_settings(Some(&old));
         assert_eq!(again.import, None, "an update does not import again");
         let v = written(merge(Some(&old), &again));
+        assert_eq!(v["import"]["from"], "chrome", "a quiet install keeps one Taser has not done");
+        let mut no = again.clone();
+        no.set_import(None);
+        let v = written(merge(Some(&old), &no));
         assert!(v.get("import").is_none(), "Don't import takes it out");
 
         c.import_bookmarks = false;

@@ -49,6 +49,7 @@
 
   "import.title": "Diğer tarayıcınızdakileri getirin",
   "import.legend": "Nereden aktarılsın",
+  "import.what": "Neler aktarılsın",
   "import.none": "Hiçbir şey aktarma",
   "import.browser.chrome": "Google Chrome",
   "import.browser.edge": "Microsoft Edge",
@@ -56,7 +57,7 @@
   "import.bookmarks": "Yer imleri",
   "import.history": "Geçmiş",
   "import.extensions": "Uzantılar",
-  "import.extensions-hint": "Chrome Web Mağazası'ndan eklediğiniz uzantılar mağazadan yeniden indirilir. Her biri için ayrıca sorulmaz; diğer tarayıcıdaki gibi, istedikleri sayfa erişimini alırlar. Orada onlara koyduğunuz kısıtlamalar aktarılmaz.",
+  "import.extensions-hint": "Chrome Web Store'dan yeniden indirilir. Her biri için ayrıca sorulmaz; diğer tarayıcıdaki gibi, istedikleri sayfa erişimini alırlar. Orada onlara koyduğunuz kısıtlamalar aktarılmaz.",
   "import.not-brought": "Taser aktarımı bir sonraki açılışında yapar. Parolalar, çerezler ve açık oturumlar ile uzantıların kendi ayarları aktarılmaz.",
   "shortcuts.title": "Taser nerede görünsün?",
   "shortcuts.desktop": "Masaüstünde kısayol",
