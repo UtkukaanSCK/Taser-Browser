@@ -231,6 +231,10 @@
   #site-info::before {
     left: -5px;
   }
+  /* A container's name sits right before it, with a tooltip of its own. */
+  #container-chip:not([hidden]) + #security #site-info::before {
+    left: 0;
+  }
   #bm-star::before {
     right: -6px;
   }

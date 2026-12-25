@@ -25052,15 +25052,16 @@ const TABS_AT_REST_JS: &str = "(() => { const all = [...document.querySelectorAl
   return `ids=${all.map((t) => t.dataset.id)};sliding=${all.filter((t) => t.getAnimations().length).length};\
 held=${all.filter((t) => t.style.translate || 'dragging' in t.dataset).length}`; })()";
 
-/// Presses 3 px above and below every shown toolbar button and above the site
-/// button in the address box; what a press got instead, if not the button.
+/// Presses 3 px above and 2 px below every shown toolbar button and the site
+/// button in the address box; what a press got instead, if not the button. The
+/// window's top 3 px stay the edge that resizes it.
 /// The middle of the address box must still be the address.
 const BESIDE_BUTTONS_JS: &str = "(() => { \
   const shown = (b) => b.getBoundingClientRect().width > 0; \
   const all = [...document.querySelectorAll('.nav'), document.getElementById('site-info')].filter(shown); \
   const got = (x, y) => document.elementFromPoint(x, y); \
   const bad = all.filter((b) => { const r = b.getBoundingClientRect(), x = r.left + r.width / 2; \
-    return [r.top - 3, r.bottom + 2].some((y) => got(x, y)?.closest('button') !== b); }).map((b) => b.id); \
+    return [Math.max(r.top - 3, 3.5), r.bottom + 2].some((y) => got(x, y)?.closest('button') !== b); }).map((b) => b.id); \
   const a = document.getElementById('address').getBoundingClientRect(); \
   const text = got(a.left + a.width / 2, a.top + a.height / 2)?.id; \
   return `buttons=${all.length};bad=${bad};text=${text}`; })()";
@@ -25108,7 +25109,9 @@ slides=${{next.getAnimations().length}};jump=${{left(next) - was}}`; \
                 check("a-held-tab-follows-the-pointer", held, &r);
                 // It has changed places, and is still seen where it was.
                 let slid = field(&r, "slides") == "1" && num(&r, "jump").abs() < 2.0;
-                let ok = field(&r, "after") == "true" && (slid || field(&r, "still") == "true");
+                // Less motion asked for (or an unseen strip): nothing slides.
+                let as_asked = if field(&r, "still") == "true" { field(&r, "slides") == "0" } else { slid };
+                let ok = field(&r, "after") == "true" && as_asked;
                 check("a-passed-tab-slides-to-its-place", ok, &r);
             });
         }

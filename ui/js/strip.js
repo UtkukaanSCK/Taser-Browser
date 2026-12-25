@@ -417,6 +417,28 @@
       slides.get(drag.el)?.cancel();
       tabsEl.setPointerCapture(e.pointerId);
     }
+    track();
+    // Near an edge, scroll toward it.
+    const r = tabsEl.getBoundingClientRect();
+    if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
+    else if (at > r[a.end] - 16) tabsEl[a.scroll] += 8;
+    hold();
+  });
+  // The list can scroll under a pointer that holds still (the wheel): the tab
+  // it holds changes places as it would under a moving one.
+  tabsEl.addEventListener(
+    "scroll",
+    () => {
+      if (!drag?.moved || !items().includes(drag.el)) return;
+      track();
+      hold();
+    },
+    { passive: true },
+  );
+  // Gives the dragged tab the place and the group it has under the pointer.
+  function track() {
+    const { size } = axis();
+    const at = drag.now;
     const focused = document.activeElement;
     // A moved element loses keyboard focus; give it back.
     if (follow(at) && focused && focused !== document.activeElement && focused.isConnected) {
@@ -424,18 +446,11 @@
     }
     // Beyond the tab's own end, and more than half its length away from the
     // press: a small slip from a press near that edge leaves no group.
-    const length = drag.el[a.size];
+    const length = drag.el[size];
     drag.past = at > placeOf(drag.el) + length && at - drag.at > length / 2;
     // Leaving a group can take no swap, so this is done on every move.
     paintDragged();
-    // Near an edge, scroll toward it.
-    const r = tabsEl.getBoundingClientRect();
-    if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
-    else if (at > r[a.end] - 16) tabsEl[a.scroll] += 8;
-    hold();
-  });
-  // The list can scroll under a pointer that holds still (the wheel).
-  tabsEl.addEventListener("scroll", hold, { passive: true });
+  }
   // Paints the dragged tab where the pointer has it, no further than the first
   // and the last place it could be dropped at.
   function hold() {
