@@ -153,6 +153,9 @@ type, and a sign-in pop-up can answer the page that opened it.
 - Measuring an open extension popup and writing Taser's error page no longer
   count as a click on the page, which it could use to do what only a click
   allows.
+- A history file that another program kept open while Taser started could be
+  replaced later by the visits of that run alone, losing the older ones. Taser
+  now asks for it again and writes nothing to it before it was read.
 - A download folder on a sleeping or disconnected drive no longer freezes the
   browser while Windows looks for it, at start, when a private or container tab
   is opened, or on "Apply" in the settings. Until the drive has answered,
