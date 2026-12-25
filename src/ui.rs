@@ -594,7 +594,7 @@ mod tests {
         assert!(ipc_command(ui, "launch-open", true).is_some(), "the overlay answers the question");
         assert_eq!(ipc_command(ui, "launch-open", false), None, "the strip does not");
         assert_eq!(ipc_command("https://example.com/", "launch-open", true), None);
-        for answer in ["ext-yes", "ext-no", "ext-press"] {
+        for answer in ["ext-yes", "ext-no", "ext-lapse", "ext-press"] {
             assert!(matches!(ipc_command(ui, answer, true), Some(UiCommand::Store(_))), "{answer}");
             assert_eq!(ipc_command(ui, answer, false), None, "the strip does not answer: {answer}");
             assert_eq!(ipc_command("https://chromewebstore.google.com/", answer, true), None);

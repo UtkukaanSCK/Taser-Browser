@@ -888,9 +888,9 @@
   -webkit-line-clamp: 2;
   white-space: normal;
   overflow-wrap: anywhere;
-  /* Two 14px lines, and room below the second for the tails of g, y and ş. */
-  line-height: 14px;
-  padding-block: 2px;
+  /* Two 16px lines fill the 32px: no padding, where a third line would show. */
+  line-height: 16px;
+  padding-block: 0;
   text-align: center;
 }
 #strip[data-side] ~ #fs-notice[data-bar]:has(> #fs-notice-site:empty) {

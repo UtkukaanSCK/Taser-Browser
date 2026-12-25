@@ -270,8 +270,8 @@ impl Session {
     /// The user said no to `id`, or removed it: this import does not install
     /// it, now or at a later start.
     ///
-    /// Not said for a `Failure::Cancelled` result alone: a store question left
-    /// behind by a switch of tabs ends that way too (`on_refused`).
+    /// Not said for a `Failure::Cancelled` result alone: a store question
+    /// closed without an answer ends that way too (`on_refused`).
     fn decline(&mut self, want: &mut Import, id: &str) {
         if self.declined.len() < MAX_DECLINED {
             self.declined.insert(id.to_owned());
@@ -678,8 +678,11 @@ fn on_parts(app: &mut App, found: Parts) {
     match found.bookmarks {
         Some(Ok(items)) => {
             let proxy = app.proxy().clone();
-            run.bookmarks = Some(app.bookmarks.import_then(items, move |ok| {
-                let _ = proxy.send_event(UserEvent::Import(Box::new(Event::BookmarksKept(ok))));
+            run.bookmarks = Some(app.bookmarks.import_then(items, move || {
+                let proxy = proxy.clone();
+                Box::new(move |ok| {
+                    let _ = proxy.send_event(UserEvent::Import(Box::new(Event::BookmarksKept(ok))));
+                })
             }));
             app.each_window(crate::overlay::refresh);
             crate::newtab::refresh(app);
@@ -735,8 +738,16 @@ fn unread(app: &mut App, report: &mut Report, part: Part, why: ReadError) {
 }
 
 fn on_bookmarks_kept(app: &mut App, ok: bool) {
-    let Some(run) = app.import.run.as_mut() else { return };
-    let Some(added) = run.bookmarks.take() else { return };
+    if ok {
+        app.bookmarks.import_kept();
+    }
+    let Some((run, added)) = app.import.run.as_mut().and_then(|r| r.bookmarks.take().map(|n| (r, n))) else {
+        // A later save, after the first one failed: they are on disk now.
+        if ok {
+            done(app, Part::Bookmarks);
+        }
+        return;
+    };
     if ok {
         run.report.bookmarks = added;
     }
@@ -859,7 +870,7 @@ pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failur
     app.settings.set_import(want);
 }
 
-/// The user said no to the store's question about `id` (`webstore::finish`).
+/// The user said no to the store's question about `id` (`webstore::on_user_no`).
 pub fn on_refused(app: &mut App, id: &str) {
     on_removed(app, id);
 }

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1518;
+const EXPECTED_CHECKS: u32 = 1520;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1032;
+const FINAL_STEP: u32 = 1034;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -116,7 +116,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "browser-import", first: 1023, last: 1032, needs_overlay: false, checks: 18 },
+    Suite { name: "browser-import", first: 1023, last: 1034, needs_overlay: false, checks: 20 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1385,7 +1385,9 @@ const DELAYS: &[u64] = &[
     600, // 1029 the copy goes with a clear; a read of history is held
     400, // 1030 history cleared while it is being read (gate: the copy is there)
     900, // 1031 nothing of it came (gate: the import is over)
-    900, // 1032 close one tab; last tab close quits (gate: restored, two tabs)
+    600, // 1032 the question ends unanswered: still to install (gate: the store is free)
+    600, // 1033 the question turned down: not installed (gate: the store is free)
+    900, // 1034 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12158,7 +12160,7 @@ fn run(app: &mut App, n: u32) {
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
-        1023..=1031 => browser_import_step(app, n),
+        1023..=1033 => browser_import_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25164,6 +25166,12 @@ fn imported() -> String {
     IMPORTED.with(|i| i.borrow().0.clone())
 }
 
+/// Asks to install `id` as the strip's button does; whether the question is up.
+fn ask_to_install(app: &mut App, id: &str) -> bool {
+    crate::webstore::install_from_store(app, id, true);
+    app.win().overlay.mode == Mode::Store && app.webstore.busy_with() == Some(id)
+}
+
 fn browser_import_gate(n: u32) -> Option<Gate> {
     Some(match n {
         1023 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
@@ -25180,6 +25188,7 @@ fn browser_import_gate(n: u32) -> Option<Gate> {
         // The read of history is held: its copy folder is there meanwhile.
         1030 => Gate::app(|_| import_copy().is_some_and(|c| c.exists())),
         1031 => Gate::app(|app| !crate::import::running(app) && answered()),
+        1032 | 1033 => Gate::app(|app| crate::webstore::idle(app) && idle(app) && answered()),
         _ => return None,
     })
 }
@@ -25326,6 +25335,46 @@ fn browser_import_step(app: &mut App, n: u32) {
             });
             // The finale's second tab.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        // The store's question about one still to install, closed as a move of
+        // the window or Alt+Tab close it, then as its page's timeout does.
+        1032 => {
+            app.settings.set_import(crate::settings::Import {
+                from: Some(crate::browsers::Browser::Chrome),
+                extensions: true,
+                pending: Some(
+                    [IMPORT_REFUSED, IMPORT_LATER]
+                        .into_iter()
+                        .filter_map(|id| crate::settings::PendingExtension::new(id, "XB"))
+                        .collect(),
+                ),
+                ..Default::default()
+            });
+            let first = ask_to_install(app, IMPORT_REFUSED);
+            crate::overlay::dismiss(app);
+            let second = ask_to_install(app, IMPORT_LATER);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Store(crate::webstore::StoreCmd::Lapse)));
+            let left = import_left(app);
+            check(
+                "import-keeps-an-extension-whose-question-went-unanswered",
+                first && second && left == [IMPORT_REFUSED, IMPORT_LATER] && app.webstore.busy_with().is_none(),
+                format!("{first}, {second}, {left:?}"),
+            );
+        }
+        1033 => {
+            let first = ask_to_install(app, IMPORT_REFUSED);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Store(crate::webstore::StoreCmd::No)));
+            let second = ask_to_install(app, IMPORT_LATER);
+            if let Some(esc) = UiCommand::parse("ov-esc") {
+                app.handle(UserEvent::Ui(WinId::FIRST, esc));
+            }
+            let left = import_left(app);
+            check(
+                "import-drops-an-extension-turned-down",
+                first && second && left.is_empty() && app.webstore.busy_with().is_none(),
+                format!("{first}, {second}, {left:?}"),
+            );
+            app.settings.set_import(Default::default());
         }
         _ => {}
     }

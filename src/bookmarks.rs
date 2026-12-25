@@ -262,12 +262,18 @@ enum View {
     List,
 }
 
+/// Told, on the writer thread, whether a save reached the file.
+type Saved = Box<dyn FnOnce(bool) + Send>;
+
 /// What `preload`'s thread hands back.
 type Loading = (Store<BookmarkFile>, Vec<Bookmark>, Listed);
 
 #[derive(Default)]
 pub struct Bookmarks {
     store: Option<Store<BookmarkFile>>,
+    /// While an import's bookmarks are not known to be on disk: what each
+    /// save of the file is to call with how it went (`import_then`).
+    import_saved: Option<Box<dyn Fn() -> Saved>>,
     file: BookmarkFile,
     urls: HashSet<String>,
     /// What the items take on disk, the file's frame not counted (see `BUDGET`).
@@ -430,8 +436,10 @@ impl Bookmarks {
     }
 
     fn save(&mut self) {
-        if let Some(store) = &mut self.store {
-            store.save(&self.file);
+        let Some(store) = &mut self.store else { return };
+        match &self.import_saved {
+            Some(saved) => store.save_then(&self.file, saved()),
+            None => store.save(&self.file),
         }
     }
 
@@ -472,15 +480,23 @@ impl Bookmarks {
         (added, skipped)
     }
 
-    /// `import`, then `written` with whether the file holds what was added
-    /// (at once when nothing was), on another thread. The number added.
-    pub fn import_then(&mut self, items: Vec<Bookmark>, written: impl FnOnce(bool) + Send + 'static) -> usize {
+    /// `import`, then what `saved` makes is told whether the file holds what
+    /// was added (at once when nothing was), on another thread; so is that of
+    /// every later save, until `import_kept`. The number added.
+    pub fn import_then(&mut self, items: Vec<Bookmark>, saved: impl Fn() -> Saved + 'static) -> usize {
         let (added, _) = self.take_in(items);
-        match &mut self.store {
-            Some(store) if added > 0 => store.save_then(&self.file, written),
-            _ => written(added == 0),
+        if added > 0 && self.store.is_some() {
+            self.import_saved = Some(Box::new(saved));
+            self.save();
+        } else {
+            saved()(added == 0);
         }
         added
+    }
+
+    /// The file holds what `import_then` added: nothing more to tell.
+    pub fn import_kept(&mut self) {
+        self.import_saved = None;
     }
 
     /// `import`'s work in memory.
@@ -1326,12 +1342,41 @@ mod tests {
     }
 
     #[test]
+    fn a_later_save_says_that_a_failed_import_is_on_disk_after_all() {
+        let dir = temp_dir("bm-import-later");
+        let mut b = Bookmarks::new(Some(&dir));
+        b.ensure_loaded();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // A folder where the file goes: it cannot be written.
+        let path = dir.join("bookmarks.json");
+        std::fs::create_dir_all(&path).unwrap();
+        b.import_then(vec![bm("https://a.example/", "A", 1)], move || {
+            let tx = tx.clone();
+            Box::new(move |ok| {
+                let _ = tx.send(ok);
+            })
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(false));
+        std::fs::remove_dir(&path).unwrap();
+        assert!(b.add("https://b.example/", "B"));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+        b.import_kept();
+        assert!(b.remove("https://b.example/"));
+        assert!(crate::store::flush(Duration::from_secs(10)));
+        assert!(rx.try_recv().is_err(), "nothing more to tell");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn an_import_says_whether_it_reached_the_file() {
         let dir = temp_dir("bm-import-written");
         let ask = |b: &mut Bookmarks, url: &str| {
             let (tx, rx) = std::sync::mpsc::channel();
-            let added = b.import_then(vec![bm(url, "T", 1)], move |ok| {
-                let _ = tx.send(ok);
+            let added = b.import_then(vec![bm(url, "T", 1)], move || {
+                let tx = tx.clone();
+                Box::new(move |ok| {
+                    let _ = tx.send(ok);
+                })
             });
             (added, rx.recv_timeout(Duration::from_secs(10)))
         };

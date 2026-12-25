@@ -893,7 +893,9 @@ normal one is. The names of the extensions that failed (up to ten, then how
 many more) are kept for the Extensions page's "last error" line.
 
 **If it does not finish.** Each part's mark in `settings.json` is cleared
-when that part is done: for bookmarks and history, once their file is written.
+when that part is done: for bookmarks and history, once their file is written
+(bookmarks that could not be saved count as written once a later save of the
+file, after any change to your bookmarks, takes them along).
 When Taser is closed or crashes before that, the next start does the parts
 still marked again; bookmarks, history and extensions already there are not
 added twice. A part is also kept for the next start when it may go better then
@@ -904,8 +906,9 @@ is given up, and the message says so.
 The extensions still to install are written into `settings.json` as soon as
 they are read, before bookmarks and history, and later starts work from that
 list: the other browser's is not read again, so an extension you removed, or
-said no to in the Web Store's question, stays out (a question that goes
-because you switched tabs is not a no). If `settings.json` cannot be saved, no
+said no to in the Web Store's question (its Cancel button or Esc), stays out;
+a question that closes any other way (another tab or window, the window moved,
+its time run out) is not a no. If `settings.json` cannot be saved, no
 more extensions are installed; a removal or a no is written with its next
 save that works, at the latest tried again as Taser quits.
 

@@ -338,20 +338,23 @@ pub enum StoreCmd {
     Button,
     /// "Add" / "Remove".
     Yes,
-    /// "Cancel", "Close", the page's own timeout, or the question lost focus.
+    /// "Cancel" or "Close", pressed (Esc comes as `ov-esc`).
     No,
+    /// The page's own timeout, or the question lost focus: no answer.
+    Lapse,
     /// A press inside the question that came too early.
     Press,
 }
 
 impl StoreCmd {
-    pub const NAMES: [&'static str; 4] = ["ext-store", "ext-yes", "ext-no", "ext-press"];
+    pub const NAMES: [&'static str; 5] = ["ext-store", "ext-yes", "ext-no", "ext-lapse", "ext-press"];
 
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "ext-store" => Some(Self::Button),
             "ext-yes" => Some(Self::Yes),
             "ext-no" => Some(Self::No),
+            "ext-lapse" => Some(Self::Lapse),
             "ext-press" => Some(Self::Press),
             _ => None,
         }
@@ -991,15 +994,7 @@ fn finish(app: &mut App, job: Job, result: Result<String, Failure>) {
                 crate::overlay::dismiss(app);
             }
         }
-        Err(Failure::Cancelled) => {
-            // A "no" to the store's question: an import under way does not
-            // install it over that. A question left behind by a switch of
-            // tabs, which also ends here, is not a "no".
-            let left = job.tab.is_some() && app.win().tabs.active() != job.tab;
-            if job.action == Action::Install && job.confirm && job.offered.is_none() && !left {
-                crate::import::on_refused(app, &job.id);
-            }
-        }
+        Err(Failure::Cancelled) => {}
         Err(f) => {
             log!("extension {} not installed: {f:?}", job.id);
             // Asked over the Extensions page: not said in the question, whose
@@ -1374,6 +1369,18 @@ pub fn on_question_shown(app: &mut App) {
     }
 }
 
+/// The user said no to the question, with its button or Esc: an import under
+/// way does not install that extension over it. Nothing else that closes the
+/// question is taken for a "no".
+pub fn on_user_no(app: &mut App) {
+    let Some(job) = app.webstore.job.as_ref() else { return };
+    let asked = matches!(job.stage, Stage::Fetching | Stage::Asking { .. });
+    if asked && job.action == Action::Install && job.confirm && job.offered.is_none() {
+        let id = job.id.clone();
+        crate::import::on_refused(app, &id);
+    }
+}
+
 /// The overlay stopped showing the question, whatever the reason. Before
 /// the user said yes, that is "no"; after it, the job goes on unseen.
 pub fn on_question_closed(app: &mut App) {
@@ -1422,7 +1429,11 @@ pub fn on_command(app: &mut App, cmd: StoreCmd) {
                 job.guard = Some(now);
             }
         }
-        StoreCmd::No => crate::overlay::dismiss(app),
+        StoreCmd::No => {
+            on_user_no(app);
+            crate::overlay::dismiss(app);
+        }
+        StoreCmd::Lapse => crate::overlay::dismiss(app),
         StoreCmd::Yes => yes(app, now),
     }
 }
