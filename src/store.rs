@@ -238,8 +238,13 @@ struct Written {
     /// Bytes of the last successful write.
     last: Option<Vec<u8>>,
     /// Bytes of the last write handed out (queued or written), to skip
-    /// identical ones; back to `last` when that write fails.
+    /// identical ones; `last` again once that write has ended.
     queued: Option<Vec<u8>>,
+    /// The number of the last write handed out: only its end says what
+    /// `queued` should be, an older one may carry the same bytes.
+    number: u64,
+    /// The last write that ended did not reach the disk.
+    failed: bool,
     /// Copy the file to `.bak` before the first successful write of this run
     /// (only when it was read back fine, so a good `.bak` is never replaced
     /// by junk).
@@ -255,21 +260,21 @@ fn lock(state: &Shared) -> std::sync::MutexGuard<'_, Written> {
 /// Writes `bytes` (with the backup still pending, if any) and records it
 /// only once it is on disk; a failed write is retried by the next save,
 /// even with the same bytes.
-fn write_tracked(path: &Path, bytes: &[u8], state: &Shared) -> std::io::Result<()> {
+fn write_tracked(path: &Path, number: u64, bytes: &[u8], state: &Shared) -> std::io::Result<()> {
     let backup = lock(state).backup_pending;
-    if let Err(e) = write_atomic(path, bytes, backup) {
-        let mut s = lock(state);
-        // Unless something newer is queued already, the next save compares
-        // against what really is on disk.
-        if s.queued.as_deref() == Some(bytes) {
-            s.queued = s.last.clone();
-        }
-        return Err(e);
-    }
+    let written = write_atomic(path, bytes, backup);
     let mut s = lock(state);
-    s.last = Some(bytes.to_vec());
-    s.backup_pending = false;
-    Ok(())
+    s.failed = written.is_err();
+    if written.is_ok() {
+        s.last = Some(bytes.to_vec());
+        s.backup_pending = false;
+    }
+    // Unless something newer is on its way, the next save compares against
+    // what really is on disk.
+    if s.number == number {
+        s.queued = s.last.clone();
+    }
+    written
 }
 
 /// One stored file.
@@ -332,9 +337,16 @@ impl<T: Stored> Store<T> {
         }
     }
 
-    /// The bytes to write for `value`, or None when nothing should be
-    /// written (read-only, unchanged, too large, not serializable).
-    fn encode(&self, value: &T) -> Option<Vec<u8>> {
+    /// Whether the last write did not reach the disk: what is there may be
+    /// older than what was last saved, until a save succeeds.
+    pub fn behind(&self) -> bool {
+        lock(&self.written).failed
+    }
+
+    /// The bytes to write for `value` and the number of that write, or None
+    /// when nothing should be written (read-only, unchanged, too large, not
+    /// serializable).
+    fn encode(&self, value: &T) -> Option<(u64, Vec<u8>)> {
         if self.read_only {
             return None;
         }
@@ -356,13 +368,14 @@ impl<T: Stored> Store<T> {
             return None;
         }
         s.queued = Some(bytes.clone());
-        Some(bytes)
+        s.number = s.number.wrapping_add(1);
+        Some((s.number, bytes))
     }
 
     /// Saves `value` in the background (see `flush`).
     pub fn save(&mut self, value: &T) {
-        let Some(bytes) = self.encode(value) else { return };
-        send_write(self.path.clone(), bytes, self.written.clone(), Vec::new());
+        let Some((number, bytes)) = self.encode(value) else { return };
+        send_write(self.path.clone(), number, bytes, self.written.clone(), Vec::new());
     }
 
     /// `save`, then `done` with whether the file now holds `value` (or a
@@ -372,15 +385,15 @@ impl<T: Stored> Store<T> {
     /// for.
     pub fn save_then(&mut self, value: &T, done: impl FnOnce(bool) + Send + 'static) {
         lock(&self.written).queued = None;
-        let Some(bytes) = self.encode(value) else { return done(false) };
-        send_write(self.path.clone(), bytes, self.written.clone(), vec![Box::new(done)]);
+        let Some((number, bytes)) = self.encode(value) else { return done(false) };
+        send_write(self.path.clone(), number, bytes, self.written.clone(), vec![Box::new(done)]);
     }
 
     /// Saves `value` right away on this thread.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn save_now(&mut self, value: &T) -> std::io::Result<()> {
         match self.encode(value) {
-            Some(bytes) => write_tracked(&self.path, &bytes, &self.written),
+            Some((number, bytes)) => write_tracked(&self.path, number, &bytes, &self.written),
             None => Ok(()),
         }
     }
@@ -400,7 +413,7 @@ impl<T: Stored> Store<T> {
         flush(WIPE_WAIT);
         lock(&self.written).backup_pending = false;
         let written = match self.encode(value) {
-            Some(bytes) => write_tracked(&self.path, &bytes, &self.written),
+            Some((number, bytes)) => write_tracked(&self.path, number, &bytes, &self.written),
             None => Ok(()),
         };
         remove_copies(&self.path);
@@ -414,6 +427,7 @@ type Done = Box<dyn FnOnce(bool) + Send>;
 /// One write on its way to the disk.
 struct Queued {
     path: PathBuf,
+    number: u64,
     bytes: Vec<u8>,
     state: Shared,
     done: Vec<Done>,
@@ -421,7 +435,7 @@ struct Queued {
 
 impl Queued {
     fn run(self) {
-        let written = write_tracked(&self.path, &self.bytes, &self.state);
+        let written = write_tracked(&self.path, self.number, &self.bytes, &self.state);
         if let Err(e) = &written {
             log!("cannot write {}: {e}", self.path.display());
         }
@@ -432,8 +446,8 @@ impl Queued {
 }
 
 /// Hands a write to the writer thread, or makes it here if there is none.
-fn send_write(path: PathBuf, bytes: Vec<u8>, state: Shared, done: Vec<Done>) {
-    let write = Queued { path, bytes, state, done };
+fn send_write(path: PathBuf, number: u64, bytes: Vec<u8>, state: Shared, done: Vec<Done>) {
+    let write = Queued { path, number, bytes, state, done };
     match writer() {
         Some(tx) => {
             if let Err(mpsc::SendError(Msg::Write(write))) = tx.send(Msg::Write(write)) {
@@ -791,6 +805,29 @@ pub mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// What the writer meets when it coalesces: a write that fails while a
+    /// newer one with the same bytes is still to come.
+    #[test]
+    fn a_write_that_lands_after_an_identical_one_failed_is_known_to_be_on_disk() {
+        let dir = temp_dir("same-after-failure");
+        let file = dir.join("demo.json");
+        let mut s = Store::<Demo>::new(&dir);
+        s.save_now(&demo(&["old"])).unwrap();
+        let first = s.encode(&demo(&["new"])).unwrap();
+        s.encode(&demo(&["between"])).unwrap();
+        let newest = s.encode(&demo(&["new"])).unwrap();
+        std::fs::create_dir(dir.join("demo.json.tmp")).unwrap();
+        assert!(write_tracked(&file, first.0, &first.1, &s.written).is_err());
+        assert!(s.behind());
+        std::fs::remove_dir(dir.join("demo.json.tmp")).unwrap();
+        write_tracked(&file, newest.0, &newest.1, &s.written).unwrap();
+        assert!(!s.behind());
+        // Back to the old value: the file holds the new one, so it is written.
+        s.save_now(&demo(&["old"])).unwrap();
+        assert_eq!(read(&file), r#"{"v":1,"items":["old"]}"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_backup_stays_pending_until_a_save_lands() {
         let dir = temp_dir("pending");
@@ -828,11 +865,11 @@ pub mod tests {
         let a = Demo { items: vec!["a".into()] };
         store.save_now(&x).unwrap();
         // A is handed to the writer but has not landed yet.
-        let queued_a = store.encode(&a).expect("A differs from X");
+        let (a_number, queued_a) = store.encode(&a).expect("A differs from X");
         // Back to X: not on disk once A lands, so it must be written too.
-        let back_to_x = store.encode(&x).expect("X differs from the queued A");
-        write_tracked(&store.path, &queued_a, &store.written).unwrap();
-        write_tracked(&store.path, &back_to_x, &store.written).unwrap();
+        let (x_number, back_to_x) = store.encode(&x).expect("X differs from the queued A");
+        write_tracked(&store.path, a_number, &queued_a, &store.written).unwrap();
+        write_tracked(&store.path, x_number, &back_to_x, &store.written).unwrap();
         assert_eq!(store.load().value.items, ["x"]);
         assert!(store.encode(&x).is_none(), "X again: already queued and written");
         let _ = std::fs::remove_dir_all(&dir);

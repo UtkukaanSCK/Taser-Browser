@@ -1042,9 +1042,13 @@ impl State {
         }
     }
 
-    /// Records how far the import has got.
+    /// Records how far the import has got. While the last write failed it is
+    /// written even if unchanged: a later start must not act on the file's
+    /// older answer (install again what was removed, bring back history that
+    /// was cleared).
     pub fn set_import(&mut self, import: Import) {
-        if self.value.import != import {
+        let behind = self.store.as_ref().is_some_and(Store::behind);
+        if self.value.import != import || behind {
             self.value.import = import;
             self.save();
         }
@@ -2040,6 +2044,37 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A removal or a "no" the disk did not take: the same answer set again
+    /// is written.
+    #[test]
+    fn an_import_answer_the_disk_did_not_take_is_written_again() {
+        let dir = crate::store::tests::temp_dir("import-behind");
+        let file = dir.join("settings.json");
+        let block = dir.join("settings.json.tmp");
+        let mut state = State { store: Some(Store::new(&dir)), ..State::default() };
+        let pending = |ids: &[&str]| Import {
+            from: Some(crate::browsers::Browser::Chrome),
+            extensions: true,
+            pending: Some(ids.iter().filter_map(|id| PendingExtension::new(id, "X")).collect()),
+            ..Import::default()
+        };
+        let (kept, removed) = ("a".repeat(32), "b".repeat(32));
+        let on_disk = || std::fs::read_to_string(&file).unwrap();
+        state.set_import(pending(&[&kept, &removed]));
+        assert!(crate::store::flush(std::time::Duration::from_secs(5)));
+        assert!(on_disk().contains(&removed));
+        // A folder where the temp file goes makes the write fail.
+        std::fs::create_dir(&block).unwrap();
+        state.set_import(pending(&[&kept]));
+        assert!(crate::store::flush(std::time::Duration::from_secs(5)));
+        assert!(on_disk().contains(&removed), "the write failed");
+        std::fs::remove_dir(&block).unwrap();
+        state.set_import(pending(&[&kept]));
+        assert!(crate::store::flush(std::time::Duration::from_secs(5)));
+        assert!(!on_disk().contains(&removed), "nothing changed in memory, but the disk was behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn read(json: &str) -> Settings {
         let mut s: Settings = serde_json::from_str(json).unwrap();
