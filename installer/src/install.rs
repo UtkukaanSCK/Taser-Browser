@@ -69,12 +69,17 @@ pub enum Note {
     /// (after `SettingsKept` or `SettingsFailed`), so Taser's first start
     /// may still install it.
     UblockKept,
+    /// The import answer was not saved with the rest, so Taser brings
+    /// nothing over.
+    ImportKept,
 }
 
-/// The notes for a settings.json that did not take the answers: `note`, and
-/// `Note::UblockKept` when the user had said no to uBlock Origin Lite.
+/// The notes for a settings.json that did not take the answers: `note`,
+/// `Note::UblockKept` when the user had said no to uBlock Origin Lite and
+/// `Note::ImportKept` when something was to be imported.
 fn unsaved(c: &Choices, note: Note) -> impl Iterator<Item = Note> {
-    std::iter::once(note).chain((!c.ublock).then_some(Note::UblockKept))
+    let import = c.import.is_some() && (c.import_bookmarks || c.import_history || c.import_extensions);
+    std::iter::once(note).chain((!c.ublock).then_some(Note::UblockKept)).chain(import.then_some(Note::ImportKept))
 }
 
 pub fn uninstall_key() -> String {
@@ -422,8 +427,16 @@ mod tests {
         assert_eq!(unsaved(&no, kept.clone()).collect::<Vec<_>>(), [kept.clone(), Note::UblockKept]);
         let failed = Note::SettingsFailed("C:\\x: denied".into());
         assert_eq!(unsaved(&no, failed.clone()).collect::<Vec<_>>(), [failed, Note::UblockKept]);
-        assert_eq!(unsaved(&Choices::default(), kept.clone()).collect::<Vec<_>>(), [kept], "ticked: nothing was lost");
+        assert_eq!(
+            unsaved(&Choices::default(), kept.clone()).collect::<Vec<_>>(),
+            std::slice::from_ref(&kept),
+            "ticked: nothing was lost"
+        );
         assert_eq!(serde_json::to_value(Note::UblockKept).unwrap(), serde_json::json!({"code": "ublock-kept"}));
+        let mut import = Choices::default();
+        import.set_import(Some(crate::browsers::Browser::Chrome));
+        assert_eq!(unsaved(&import, kept.clone()).collect::<Vec<_>>(), [kept, Note::ImportKept]);
+        assert_eq!(serde_json::to_value(Note::ImportKept).unwrap(), serde_json::json!({"code": "import-kept"}));
     }
 
     #[test]
