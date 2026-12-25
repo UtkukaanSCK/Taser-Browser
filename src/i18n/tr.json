@@ -251,6 +251,8 @@
   "menu.title": "Ana menü",
   "menu.new-tab": "Yeni sekme",
   "menu.containers": "Kapsayıcıda yeni sekme",
+  "menu.back-list": "Geri dönülebilecek sayfalar",
+  "menu.forward-list": "İleri gidilebilecek sayfalar",
   "menu.containers-manage": "Kapsayıcıları yönet",
   "menu.new-window": "Yeni pencere",
   "menu.new-private-window": "Yeni gizli pencere",

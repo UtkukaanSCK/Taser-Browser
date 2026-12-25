@@ -84,6 +84,8 @@ pub enum UserEvent {
     Pip(WinId, crate::pip::Outcome),
     /// Where a screenshot is, or `None` if there is none (`screenshot`).
     Screenshot(WinId, Option<crate::screenshot::Saved>),
+    /// The tab history a window's Back or Forward list asked for.
+    NavHistory(WinId, crate::nav_list::Answer),
     /// A full-page screenshot's picture has come, or its time is up
     /// (`full_page`, which finds the tab's window itself).
     FullPage(crate::full_page::Event),
@@ -159,7 +161,8 @@ fn route(event: &UserEvent) -> Route {
         UserEvent::Ui(win, _)
         | UserEvent::NoticeTimeout(win, _)
         | UserEvent::Pip(win, _)
-        | UserEvent::Screenshot(win, _) => Route::Win(*win),
+        | UserEvent::Screenshot(win, _)
+        | UserEvent::NavHistory(win, _) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
@@ -1668,6 +1671,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
+            UserEvent::NavHistory(_, answer) => crate::nav_list::on_answer(self, answer),
             UserEvent::FullPage(event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the

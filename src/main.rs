@@ -30,6 +30,7 @@ mod i18n;
 mod instance;
 mod menu;
 mod native;
+mod nav_list;
 mod net;
 mod newtab;
 mod overlay;

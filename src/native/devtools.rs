@@ -1,5 +1,5 @@
 //! DevTools protocol calls made by the host (`pip`, `page_tools`, `popup`,
-//! `error_page`, `edit_menu`). The protocol reaches what `ExecuteScript`
+//! `error_page`, `edit_menu`, `nav_list`). The protocol reaches what `ExecuteScript`
 //! cannot: a script world of Taser's
 //! own, where the page's scripts cannot replace what is called, and a script
 //! run with or without a user gesture, as asked (`ExecuteScript` always has

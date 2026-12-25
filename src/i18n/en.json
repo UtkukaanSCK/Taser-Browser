@@ -251,6 +251,8 @@
   "menu.title": "Main menu",
   "menu.new-tab": "New tab",
   "menu.containers": "New tab in container",
+  "menu.back-list": "Pages to go back to",
+  "menu.forward-list": "Pages to go forward to",
   "menu.containers-manage": "Manage containers",
   "menu.new-window": "New window",
   "menu.new-private-window": "New private window",

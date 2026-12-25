@@ -147,6 +147,11 @@
   <p id="c-note" class="h-12 px-3 py-2 text-xs leading-4 text-muted">{{containers.no-extensions}}</p>
 </section>
 
+<!-- The Back and Forward buttons' lists (menu.js, src/nav_list.rs): 32px rows,
+     one per page, added by the script, which also names the list for its side.
+     It has a name from the start, which overlay.js looks for on load. -->
+<section id="nav-menu" role="menu" aria-label="{{menu.back-list}}" class="h-full overflow-y-auto py-1" hidden></section>
+
 <!-- A tab's context menu (menu.js, src/strip.rs). Sized in strip.rs: 232px
      wide, 32px rows; an item that would do nothing is hidden: a pinned tab has
      no close item (it is unpinned first) and no group items, a window's only

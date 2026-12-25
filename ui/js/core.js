@@ -199,6 +199,13 @@ const ui = {
     const px = (n) => Math.max(0, Math.round(n));
     send("menu-containers:" + (ui.side ? `${px(box.right)}:${px(box.top)}` : px(box.left)));
   });
+  // The same on Back and Forward: the tab's pages on that side (nav_list.rs).
+  for (const [button, command] of [[back, "menu-back:"], [fwd, "menu-forward:"]]) {
+    button.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      send(command + Math.max(0, Math.round(button.getBoundingClientRect().left)));
+    });
+  }
   $("home").addEventListener("click", () => send("home"));
   menuBtn.addEventListener("click", () => send("menu-toggle"));
   downloadsBtn.addEventListener("click", () => send("menu-pick:downloads"));
@@ -312,10 +319,10 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of four names Rust
+     *  keyboard goes back to that button. `which` is one of six names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
-      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab" }[which];
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
     },

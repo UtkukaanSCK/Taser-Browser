@@ -273,6 +273,9 @@ pub enum Opener {
     Site,
     /// The new tab button: the container list.
     NewTab,
+    /// The Back and Forward buttons: the tab's history (`nav_list`).
+    Back,
+    Forward,
 }
 
 impl Opener {
@@ -283,6 +286,8 @@ impl Opener {
             Self::Extensions => "extensions",
             Self::Site => "site",
             Self::NewTab => "new-tab",
+            Self::Back => "back",
+            Self::Forward => "forward",
         }
     }
 }
@@ -330,6 +335,9 @@ pub struct Overlay {
     pub menu_tab: Option<crate::tabs::TabId>,
     /// The group whose menu is up (`Mode::GroupMenu`).
     pub menu_group: Option<crate::tabs::GroupId>,
+    /// The Back or Forward list asked for or up, and how many were asked for.
+    pub nav: Option<crate::nav_list::NavList>,
+    pub nav_asks: u32,
     /// The strip button that opened the page up, if one did: Esc gives the
     /// keyboard back to it (`OverlayCmd::Esc`). Dropped when the overlay closes
     /// and when a menu item hands the page over to another (⋮ > History): that
@@ -773,6 +781,7 @@ fn reset(app: &mut App, hide: bool) {
     let was = std::mem::take(&mut o.mode);
     o.pending = None;
     o.sel = None;
+    o.nav = None;
     // (Hidden: nothing is up, or a handed-over webview waits for its next
     // page, which must still find `handed`; a `close` before that show
     // leaves it as it is.)
@@ -847,11 +856,12 @@ pub fn on_window_unfocused(app: &mut App) {
 /// next use.
 pub fn on_ui_failed(app: &mut App) {
     dismiss(app);
-    let first_show = app.win().overlay.first_show;
+    // (The count goes on, so that an answer still on its way fits no new ask.)
+    let (first_show, nav_asks) = (app.win().overlay.first_show, app.win().overlay.nav_asks);
     if let Some(view) = app.win_mut().overlay.view.take() {
         let _ = view.set_visible(false);
     }
-    app.win_mut().overlay = Overlay { first_show, ..Overlay::default() };
+    app.win_mut().overlay = Overlay { first_show, nav_asks, ..Overlay::default() };
 }
 
 /// Ctrl+H: opens the history list, or closes it.

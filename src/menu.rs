@@ -10,6 +10,7 @@ use crate::app::{App, UI_HEIGHT};
 use crate::commands::Shortcut;
 use crate::containers::ContainerId;
 use crate::native;
+use crate::nav_list;
 use crate::overlay::{self, Mode};
 use crate::page_tools::{self, PageKey};
 use crate::strip::MenuAt;
@@ -110,12 +111,20 @@ pub enum MenuCmd {
     Containers(MenuAt),
     /// A new tab in this container.
     NewTabIn(ContainerId),
+    /// The Back or Forward button's context menu: the tab's history on that
+    /// side, with its left edge at `x` as above (`nav_list`).
+    NavList(nav_list::Side, u16),
+    /// Row `.0` of that list.
+    NavPick(usize),
 }
 
 impl MenuCmd {
-    pub const NAMES: &[&str] = &["menu-toggle", "menu-pick", "menu-containers", "menu-container"];
+    pub const NAMES: &[&str] =
+        &["menu-toggle", "menu-pick", "menu-containers", "menu-container", "menu-back", "menu-forward", "menu-nav"];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
+        // (`parse` alone would take a "+" too.)
+        let number = |a: &str| a.bytes().all(|b| b.is_ascii_digit()).then(|| a.parse::<u16>().ok()).flatten();
         match (name, arg) {
             ("menu-toggle", None) => Some(Self::Toggle),
             ("menu-pick", Some(a)) => Item::from_name(a).map(Self::Pick),
@@ -123,6 +132,11 @@ impl MenuCmd {
                 MenuAt::parse(a).map(Self::Containers)
             }
             ("menu-container", Some(a)) => ContainerId::parse(a).map(Self::NewTabIn),
+            ("menu-back", Some(a)) => number(a).map(|x| Self::NavList(nav_list::Side::Back, x)),
+            ("menu-forward", Some(a)) => number(a).map(|x| Self::NavList(nav_list::Side::Forward, x)),
+            ("menu-nav", Some(a)) => {
+                number(a).map(usize::from).filter(|row| *row < nav_list::ROWS_MAX).map(Self::NavPick)
+            }
             _ => None,
         }
     }
@@ -145,6 +159,8 @@ pub fn on_command(app: &mut App, cmd: MenuCmd) {
                 app.new_blank_tab_in(Some(id));
             }
         }
+        MenuCmd::NavList(side, x) => nav_list::ask(app, side, x),
+        MenuCmd::NavPick(row) => nav_list::pick(app, row),
     }
 }
 
@@ -433,6 +449,21 @@ mod tests {
         // In the column it opens at the button's height while there is room.
         let tall = LogicalSize::new(1200.0, 800.0);
         assert_eq!(parts(containers_rect(tall, Some(214.0), Some(300.0), 4)).1, 300.0);
+    }
+
+    #[test]
+    fn a_history_list_is_asked_for_by_place_and_picked_by_row() {
+        use nav_list::Side;
+        assert_eq!(MenuCmd::parse("menu-back", Some("6")), Some(MenuCmd::NavList(Side::Back, 6)));
+        assert_eq!(MenuCmd::parse("menu-forward", Some("38")), Some(MenuCmd::NavList(Side::Forward, 38)));
+        assert_eq!(MenuCmd::parse("menu-nav", Some("0")), Some(MenuCmd::NavPick(0)));
+        assert_eq!(MenuCmd::parse("menu-nav", Some("14")), Some(MenuCmd::NavPick(14)));
+        assert_eq!(MenuCmd::parse("menu-nav", Some("15")), None);
+        for name in ["menu-back", "menu-forward", "menu-nav"] {
+            for bad in [None, Some(""), Some("-1"), Some("+1"), Some("1.5"), Some("1:2"), Some(" 1"), Some("65536")] {
+                assert_eq!(MenuCmd::parse(name, bad), None, "{name} {bad:?}");
+            }
+        }
     }
 
     #[test]
