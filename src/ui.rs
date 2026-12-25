@@ -4,6 +4,7 @@
 use crate::app::UserEvent;
 use crate::commands::{ReaderCmd, UiCommand};
 use crate::native::Proxy;
+use crate::overlay::OverlayCmd;
 use crate::settings::SettingsCmd;
 use crate::tabs::TabId;
 use crate::win::WinId;
@@ -168,8 +169,9 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
         UiCommand::Launch(_) | UiCommand::CloseAsk(_) | UiCommand::Update(_) => overlay,
         UiCommand::Store(c) => overlay == c.is_answer(),
         UiCommand::Ext(x) => overlay || x.strip_may_send(),
-        // The tab column's grip and button are in the strip.
-        UiCommand::Side(_) => !overlay,
+        // The tab column's grip and button are in the strip, and so is the
+        // address bar's Alt+Enter, with the list closed or open.
+        UiCommand::Side(_) | UiCommand::NavigateTab(_) | UiCommand::Overlay(OverlayCmd::EnterTab(_)) => !overlay,
         _ => true,
     })
 }
@@ -289,6 +291,8 @@ fn ui_builder<'a>(
         // them, and it reloads into the same article. Its profile is in
         // memory only, as it shows private pages too.
         let reader = matches!(surface, Surface::Reader(_));
+        // The other UI webviews get theirs once built: the edit menu of
+        // their text boxes (`edit_menu`).
         let builder = builder
             .with_browser_accelerator_keys(reader)
             .with_default_context_menus(reader || cfg!(debug_assertions))
@@ -324,6 +328,15 @@ fn browser_args() -> String {
     }
 }
 
+/// Gives a UI webview Taser's menu on its text boxes (`native::edit_menu`).
+/// Without it the webview keeps its menus off, as built.
+#[cfg(windows)]
+fn edit_menu(view: &WebView, boxes: crate::native::Boxes) {
+    if let Err(e) = crate::native::attach_edit_menu(view, boxes) {
+        log!("no edit menu: {e}");
+    }
+}
+
 /// The strip of window `win`. With no `environment` (the first window's)
 /// this creates the one every webview of the program shares; a later
 /// window's strip is made in that one.
@@ -348,7 +361,10 @@ pub fn build(
             None => builder.with_additional_browser_args(browser_args()).with_browser_extensions_enabled(true),
         }
     };
-    builder.build_as_child(window)
+    let view = builder.build_as_child(window)?;
+    #[cfg(windows)]
+    edit_menu(&view, crate::native::Boxes::AddressBar);
+    Ok(view)
 }
 
 /// The overlay webview of window `win`: the UI's settings on its own page,
@@ -370,7 +386,10 @@ pub fn build_overlay(
         use wry::WebViewBuilderExtWindows;
         builder.with_environment(environment.clone())
     };
-    builder.build_as_child(window)
+    let view = builder.build_as_child(window)?;
+    #[cfg(windows)]
+    edit_menu(&view, crate::native::Boxes::Plain);
+    Ok(view)
 }
 
 /// Where and how a new settings webview starts.
@@ -401,7 +420,10 @@ pub fn build_settings(
         use wry::WebViewBuilderExtWindows;
         builder.with_environment(environment.clone())
     };
-    builder.build_as_child(window)
+    let view = builder.build_as_child(window)?;
+    #[cfg(windows)]
+    edit_menu(&view, crate::native::Boxes::Plain);
+    Ok(view)
 }
 
 /// The webview of tab `tab`'s reader view, made hidden (`reader` puts it
@@ -580,6 +602,13 @@ mod tests {
         assert!(matches!(ipc_command(ui, "ext-store", false), Some(UiCommand::Store(_))), "the strip's button");
         assert_eq!(ipc_command(ui, "ext-store", true), None, "not from the overlay");
         assert_eq!(ipc_command(ui, "ext-yes:1", true), None, "no argument");
+        assert!(matches!(ipc_command(ui, "navigate-tab:a", false), Some(UiCommand::NavigateTab(_))));
+        assert_eq!(ipc_command(ui, "navigate-tab:a", true), None, "the strip's alone");
+        assert!(matches!(
+            ipc_command(ui, "suggest-enter-tab:a", false),
+            Some(UiCommand::Overlay(OverlayCmd::EnterTab(_)))
+        ));
+        assert_eq!(ipc_command(ui, "suggest-enter-tab:a", true), None, "the strip's alone");
         for body in ["side-width:300", "side-collapse"] {
             assert!(matches!(ipc_command(ui, body, false), Some(UiCommand::Side(_))), "{body}");
             assert_eq!(ipc_command(ui, body, true), None, "the strip's alone: {body}");

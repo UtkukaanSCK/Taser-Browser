@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 mod groups;
 #[cfg(test)]
 pub use groups::MAX_GROUP_NAME;
+pub use groups::is_unseen;
 pub use groups::{GroupColor, GroupId, GroupName, TabGroup};
 
 /// Most open tabs the address bar offers to switch to.
@@ -18,6 +19,15 @@ pub const MAX_TAB_SUGGESTIONS: usize = 3;
 pub const MAX_TABS_SEARCHED: usize = 1000;
 
 pub type TabId = u32;
+
+/// The side of a tab the items that close several tabs act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Beside {
+    /// "Close other tabs".
+    Others,
+    /// "Close tabs to the right".
+    After,
+}
 
 /// Hands out tab ids: one counter for the whole browser, not one per window,
 /// so an id never names two tabs and a tab moved between windows keeps its
@@ -189,6 +199,12 @@ impl Tab {
     /// which no page holds, so it may be shown there.
     pub fn address(&self) -> &str {
         self.pending.as_deref().unwrap_or(&self.url)
+    }
+
+    /// False for an address too long to keep whole: what is kept of it is cut
+    /// (`url::cap_url`), another address, so it is never loaded again.
+    pub fn address_is_whole(&self) -> bool {
+        self.address().len() <= crate::url::MAX_URL_LEN
     }
 
     /// The title when it is of `address`, else none: what is kept with that
@@ -507,6 +523,12 @@ impl Tabs {
         Some(tab)
     }
 
+    /// Whether `tab`, of another window, may come here: a window has one
+    /// settings tab.
+    pub fn takes(&self, tab: &Tab) -> bool {
+        tab.is_web() || self.settings_tab().is_none()
+    }
+
     /// Puts a tab from another window's list (`take`) at the end of this one, or
     /// at the end of the pinned tabs if it is pinned, and makes it active.
     /// It keeps its id, so the per-tab state kept by id stays valid, and
@@ -582,6 +604,40 @@ impl Tabs {
         tab.opener = None;
         let to = self.pinned_count();
         self.tabs.insert(to, tab);
+        self.settle_groups();
+        true
+    }
+
+    /// The tabs that closing `side` of tab `anchor` closes, in strip order:
+    /// every one there that is not pinned, those in a collapsed group among
+    /// them. None for a tab that is not here.
+    pub fn beside(&self, anchor: TabId, side: Beside) -> Vec<TabId> {
+        let Some(at) = self.index_of(anchor) else { return Vec::new() };
+        let after = match side {
+            Beside::Others => 0,
+            Beside::After => at + 1,
+        };
+        self.tabs.iter().skip(after).filter(|t| t.id != anchor && !t.pinned).map(|t| t.id).collect()
+    }
+
+    /// Of `asked` (what `beside` gave when the user was asked), the tabs still
+    /// to close: here and not pinned, in strip order. None once `anchor` has
+    /// left.
+    pub fn still_beside(&self, anchor: TabId, asked: &[TabId]) -> Vec<TabId> {
+        let mut ids = self.beside(anchor, Beside::Others);
+        ids.retain(|id| asked.contains(id));
+        ids
+    }
+
+    /// Puts tab `copy` right after tab `original`, where a duplicate belongs:
+    /// pinned if the original is, and in its group if it is in one. False,
+    /// and nothing changes, unless both are here and differ.
+    pub fn place_after(&mut self, copy: TabId, original: TabId) -> bool {
+        let Some(from) = self.index_of(copy).filter(|_| copy != original) else { return false };
+        let Some((pinned, group)) = self.get(original).map(|t| (t.pinned, t.group)) else { return false };
+        let tab = self.tabs.remove(from);
+        let at = self.index_of(original).map_or(self.tabs.len(), |i| i + 1);
+        self.tabs.insert(at, Tab { pinned, group, opener: None, ..tab });
         self.settle_groups();
         true
     }
@@ -812,6 +868,48 @@ impl Tabs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cut_address_is_never_taken_for_the_whole_one() {
+        let mut t = Tabs::new();
+        let id = t.add(crate::url::BLANK, Placement::End);
+        let at_cap = format!("https://e.test/{}", "a".repeat(crate::url::MAX_URL_LEN - 15));
+        let whole = |t: &mut Tabs, url: String| {
+            let tab = t.get_mut(id).expect("just added");
+            tab.set_url(url);
+            tab.address_is_whole()
+        };
+        assert!(t.get(id).expect("just added").address_is_whole(), "a blank tab is as good as any");
+        assert!(whole(&mut t, at_cap.clone()));
+        assert!(!whole(&mut t, crate::url::cap_url(&format!("{at_cap}{}", "b".repeat(50_000)))));
+    }
+
+    #[test]
+    fn a_window_takes_no_second_settings_tab() {
+        let mut here = Tabs::new();
+        let mut there = Tabs::new();
+        let web = here.add("https://a.test/", Placement::End);
+        let settings = here.add(crate::url::SETTINGS_URL, Placement::End);
+        let may = |there: &Tabs, id| there.takes(here.get(id).expect("just added"));
+        assert!(may(&there, web) && may(&there, settings));
+        there.add(crate::url::SETTINGS_URL, Placement::End);
+        assert!(may(&there, web) && !may(&there, settings));
+    }
+
+    #[test]
+    fn closing_after_the_question_takes_only_what_was_asked_about() {
+        let mut t = Tabs::new();
+        let ids: Vec<TabId> = (0..4).map(|_| t.add("https://a.test/", Placement::End)).collect();
+        let asked = t.beside(ids[0], Beside::Others);
+        assert_eq!(asked, ids[1..]);
+        // Meanwhile: one is pinned, one closes, one opens.
+        t.set_pinned(ids[1], true);
+        t.close(ids[2]);
+        t.add("https://b.test/", Placement::End);
+        assert_eq!(t.still_beside(ids[0], &asked), [ids[3]]);
+        t.close(ids[0]);
+        assert!(t.still_beside(ids[0], &asked).is_empty(), "the anchor is gone");
+    }
 
     #[test]
     fn ids_count_up_from_one_and_never_repeat() {

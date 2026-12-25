@@ -58,10 +58,16 @@ pub struct ClearKinds {
     pub cache: bool,
     /// WebView2's own browsing history (Taser keeps its own, `history`).
     pub history: bool,
+    /// The passwords WebView2 saved: only ever cleared when asked for by name.
+    pub passwords: bool,
 }
 
 impl ClearKinds {
-    pub const ALL: Self = Self { site_data: true, cache: true, history: true };
+    const NONE: Self = Self { site_data: false, cache: false, history: false, passwords: false };
+    /// "Clear browsing data": everything but the saved passwords.
+    pub const ALL: Self = Self { site_data: true, cache: true, history: true, passwords: false };
+    /// "Delete all saved passwords", and nothing else.
+    pub const PASSWORDS: Self = Self { passwords: true, ..Self::NONE };
 }
 
 mod audio;
@@ -70,6 +76,8 @@ mod content;
 mod devtools;
 mod dialog;
 mod download;
+#[cfg(windows)]
+mod edit_menu;
 mod error_page;
 mod extensions;
 mod favicon;
@@ -90,6 +98,8 @@ pub use content::*;
 pub use devtools::*;
 pub use dialog::*;
 pub use download::*;
+#[cfg(windows)]
+pub use edit_menu::*;
 pub use error_page::*;
 pub use extensions::*;
 pub use favicon::*;
@@ -425,10 +435,11 @@ mod imp {
 
     /// Clears `what` of the profile: cookies and DOM storage
     /// (ALL_DOM_STORAGE: local storage, IndexedDB, Web SQL, cache storage,
-    /// file systems), the disk cache, WebView2's own browsing history.
+    /// file systems), the disk cache, WebView2's own browsing history, the
+    /// saved passwords.
     /// `done(true)` once that succeeded, or at once if nothing is chosen;
-    /// `done(false)` if it failed or could not start. Passwords, autofill and
-    /// download history are kept.
+    /// `done(false)` if it failed or could not start. Autofill and download
+    /// history are kept.
     ///
     /// Named kinds, not ALL_SITE: Microsoft may add new kinds to ALL_SITE
     /// later, and the extensions' own storage (uBOL's settings and rules)
@@ -492,6 +503,9 @@ mod imp {
         }
         if what.history {
             bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0;
+        }
+        if what.passwords {
+            bits |= COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0;
         }
         COREWEBVIEW2_BROWSING_DATA_KINDS(bits)
     }
@@ -586,7 +600,7 @@ mod imp {
 
         #[test]
         fn clears_only_the_named_kinds() {
-            let none = ClearKinds { site_data: false, cache: false, history: false };
+            let none = ClearKinds::NONE;
             assert_eq!(data_kinds(none).0, 0, "nothing chosen asks for nothing");
             let all = data_kinds(ClearKinds::ALL).0;
             let named = COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_DOM_STORAGE.0
@@ -605,6 +619,9 @@ mod imp {
             assert_eq!(history, COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0);
             let site = data_kinds(ClearKinds { site_data: true, ..none }).0;
             assert_eq!(site & (COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0 | history), 0, "site data only");
+            let passwords = data_kinds(ClearKinds::PASSWORDS).0;
+            assert_eq!(passwords, COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0, "passwords only");
+            assert_eq!(all & passwords, 0, "clearing browsing data keeps the passwords");
         }
 
         fn wry_error(hr: u32) -> wry::Error {

@@ -147,6 +147,7 @@ The unticked tasks below did not make 0.5.0 and stay open for a later release.
 
 **Candidate work:**
 - [x] Keep bookmark folders on import and export.
+- [x] Show bookmark folders: make, rename, delete and choose them.
 - [x] Private window: a profile that is never written to disk (to investigate with WebView2's in-private mode).
 - [x] Build multiple windows in four stages, the first after PRs #78 (Turkish) and #76 (downloads) merge: see `docs/v0.5-design.md`. The fourth stage is the private window.
 - [x] Build the private window (#29), after multiple windows (#36): Ctrl+Shift+N and the menu open a window whose tabs are in memory only; see `docs/v0.5-design.md`, "Status" of the private window.
@@ -216,7 +217,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - A bundled Chromium or any engine other than the system WebView.
 - Telemetry, analytics or crash upload.
 - Accounts or sync.
-- A built-in password manager.
+- A password manager of Taser's own: a list, import, export or sync of passwords. Offering to save them through WebView2 is a setting, off by default (decided 24 Dec 2026).
 - DevTools in release builds: they would expose the UI webview's IPC.
 - Linux builds for now: the crate is Windows-only, and only macOS was looked into (`docs/macos-design.md`).
 - A paid tier, sponsorship or donations.

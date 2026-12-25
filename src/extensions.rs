@@ -145,12 +145,16 @@ fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Entry>, D::Erro
     Ok(raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
 }
 
+/// A character that changes the order the text around it is shown in.
+pub fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 /// Text as kept: no control characters, no bidi marks, embeddings,
 /// overrides or isolates (a name that turns the text around it), at most
 /// `MAX_TEXT` characters.
 pub fn clean_text(s: &str) -> String {
-    let bidi = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-    s.chars().filter(|&c| !c.is_control() && !bidi(c)).take(MAX_TEXT).collect::<String>().trim().to_string()
+    s.chars().filter(|&c| !c.is_control() && !is_bidi_control(c)).take(MAX_TEXT).collect::<String>().trim().to_string()
 }
 
 /// An absolute folder path without `.`/`..` parts or control characters.

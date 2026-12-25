@@ -61,6 +61,11 @@
   <p id="bm-url" class="truncate text-[12px] text-muted"></p>
   <input id="bm-title" type="text" maxlength="512" spellcheck="false" autocomplete="off" aria-label="{{bookmarks.name}}"
     class="field w-full">
+  <fieldset id="bm-folders" hidden>
+    <legend class="text-[12px] text-muted">{{bookmarks.folder}}</legend>
+    <div id="bm-folder-rows" class="max-h-28 overflow-y-auto"></div>
+  </fieldset>
+  <p id="bm-edit-error" role="alert" class="text-[12px] text-danger empty:hidden"></p>
   <div class="mt-auto flex justify-end gap-2">
     <button id="bm-remove" type="button" class="btn btn-secondary">{{common.remove}}</button>
     <button id="bm-done" type="button" class="btn btn-primary">{{bookmarks.done}}</button>
@@ -75,6 +80,14 @@
       placeholder="{{bookmarks.search}}" aria-label="{{bookmarks.search}}"
       class="field ml-auto w-56">
   </header>
+  <!-- A folder's name, or whether to delete one (folders.rs). -->
+  <div id="bm-ask" role="group" aria-labelledby="bm-ask-text" class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5" hidden>
+    <label id="bm-ask-text" for="bm-folder-name" class="w-full leading-snug break-words"></label>
+    <input id="bm-folder-name" type="text" maxlength="128" spellcheck="false" autocomplete="off" class="field flex-1">
+    <button id="bm-ask-ok" type="button" aria-describedby="bm-ask-text" class="btn ml-auto"></button>
+    <button id="bm-ask-cancel" type="button" aria-describedby="bm-ask-text" class="btn btn-secondary">{{common.cancel}}</button>
+    <p id="bm-ask-error" role="alert" class="w-full text-danger empty:hidden"></p>
+  </div>
   <ul id="bm-rows" aria-label="{{bookmarks.title}}" class="min-h-0 flex-1 overflow-y-auto py-1"></ul>
   <div role="status" class="contents">
     <p id="bm-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{bookmarks.empty}}</p>
@@ -84,6 +97,7 @@
        dialogs are Rust's; the note is a code and counts from Rust. -->
   <footer class="flex items-center gap-2 border-t border-line px-4 py-2.5">
     <p id="bm-note" role="status" class="min-w-0 flex-1 truncate text-muted"></p>
+    <button id="bm-folder-new" type="button" class="btn btn-secondary">{{bookmarks.folder.new}}</button>
     <button id="bm-import" type="button" class="btn btn-secondary"
       title="{{bookmarks.import.tip}}">{{bookmarks.import}}</button>
     <button id="bm-export" type="button" class="btn btn-secondary"
@@ -91,7 +105,7 @@
   </footer>
 </section>
 
-<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 548, or 580 with
+<!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 612, or 644 with
      the update row): 32px rows, a 36px zoom row, two separators. The zoom row
      is one stop for ↑/↓: ←/→ zoom, Enter resets; the − and + buttons are for
      the mouse. The update row is first and there only while Rust knows of a
@@ -114,6 +128,7 @@
   <button type="button" role="menuitem" data-item="print" data-stop class="mi">{{menu.print}}<kbd>Ctrl+P</kbd></button>
   <button type="button" role="menuitem" data-item="pip" data-stop class="mi">{{menu.pip}}<kbd>Ctrl+Shift+Y</kbd></button>
   <button type="button" role="menuitem" data-item="screenshot" data-stop class="mi">{{menu.screenshot}}<kbd>Ctrl+Shift+S</kbd></button>
+  <button type="button" role="menuitem" data-item="full-page-screenshot" data-stop class="mi">{{menu.screenshot-full}}</button>
   <button type="button" role="menuitem" data-item="history" data-stop class="mi">{{menu.history}}<kbd>Ctrl+H</kbd></button>
   <button type="button" role="menuitem" data-item="bookmarks" data-stop class="mi">{{menu.bookmarks}}<kbd>Ctrl+Shift+O</kbd></button>
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">{{menu.downloads}}<kbd>Ctrl+J</kbd></button>
@@ -133,17 +148,23 @@
 </section>
 
 <!-- A tab's context menu (menu.js, src/strip.rs). Sized in strip.rs: 232px
-     wide, 32px rows; a pinned tab has no close item (it is unpinned first) and
-     no group items, and a window's only tab has no move item. The window's
-     other tab groups are a row each, built by menu.js. -->
+     wide, 32px rows; an item that would do nothing is hidden: a pinned tab has
+     no close item (it is unpinned first) and no group items, a window's only
+     tab no move and no "close other tabs". The window's other tab groups are a
+     row each, built by menu.js. -->
 <section id="tab-menu" role="menu" aria-label="{{menu.tab}}" class="h-full overflow-y-auto py-1" hidden>
   <button id="t-pin" type="button" role="menuitem" class="mi">{{menu.pin}}</button>
   <button id="t-mute" type="button" role="menuitem" class="mi">{{strip.tab-mute}}</button>
+  <button id="t-reload" type="button" role="menuitem" class="mi">{{strip.reload}}</button>
+  <button id="t-duplicate" type="button" role="menuitem" class="mi">{{menu.tab-duplicate}}</button>
   <button id="t-group-new" type="button" role="menuitem" class="mi">{{menu.tab-new-group}}</button>
   <div id="t-group-add" role="none"></div>
   <button id="t-group-remove" type="button" role="menuitem" class="mi">{{menu.tab-remove-group}}</button>
   <button id="t-window" type="button" role="menuitem" class="mi">{{menu.tab-move-window}}</button>
+  <div id="t-window-add" role="none"></div>
   <button id="t-close" type="button" role="menuitem" class="mi">{{menu.tab-close}}<kbd>Ctrl+W</kbd></button>
+  <button id="t-close-others" type="button" role="menuitem" class="mi">{{menu.tab-close-others}}</button>
+  <button id="t-close-right" type="button" role="menuitem" class="mi">{{menu.tab-close-right}}</button>
 </section>
 
 <!-- A tab group's menu (menu.js, src/tab_groups.rs): its name, its colour and

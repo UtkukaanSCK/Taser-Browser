@@ -14,6 +14,38 @@ type, and a sign-in pop-up can answer the page that opened it.
 
 ### Added
 
+- More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other
+  tabs" and "Close tabs to the right". Pinned tabs stay open. Tabs closed
+  together are one entry in "Recently closed", so one Ctrl+Shift+T brings them
+  all back.
+- "Move to window" on a tab's right-click menu moves the tab to another open
+  window, private tabs between private windows only, without loading its page
+  again. A window left with no tabs is closed.
+- A window you close is one entry in "Recently closed": Ctrl+Shift+T or a click
+  brings the whole window back, with its tabs, their order, pins, groups and
+  containers, until you quit Taser. Private windows are never kept. The list
+  holds at most 2,000 tabs in all, the oldest entries making room.
+- "Make Taser the default" under "Startup" in the settings: it opens Windows'
+  Default apps settings at Taser, where you choose. Not offered for a portable
+  copy, which Windows does not know.
+- Search keywords in the address bar: `@g`, `@b` or `@d`, a space and your
+  words search Google, Bing or DuckDuckGo just once.
+- A search engine of your own: a name and an `https` address with `%s` where
+  the words go, set under "Search" in the settings. It can be the default, and
+  `@c` searches with it.
+- A right-click menu in Taser's own text boxes (the address bar, the history
+  and bookmark searches and names, the settings): Cut, Copy, Paste and Select
+  all, and "Paste and go" in the address bar. The Menu key and Shift+F10 open
+  it too.
+- Open a history entry or an address suggestion in a new tab: Ctrl+click or a
+  middle click opens it behind the tab you are on, and Alt+Enter in the address
+  bar opens what you typed in a new tab. From a container tab, Alt+Enter stays
+  in its container.
+- More of the keys other browsers have: Alt+D and F6 go to the address bar,
+  Ctrl+K and Ctrl+E go there to search (text after "?" is searched for),
+  Ctrl+F5 and Ctrl+Shift+R reload without the cache, and Ctrl+Shift+Delete
+  opens the privacy settings, where browsing data is cleared. Sites that use
+  Ctrl+K or Ctrl+E themselves no longer get those keys.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.
@@ -44,7 +76,9 @@ type, and a sign-in pop-up can answer the page that opened it.
   another address cannot be reached; Taser says so.
 - A screenshot from the menu or with Ctrl+Shift+S: the visible part of the
   page is saved as a PNG in your download folder, never over a file that is
-  there, and Taser says where it went.
+  there, and Taser says where it went. "Full-page screenshot" in the menu saves
+  the whole page, also the part you would have to scroll to; of a page too large
+  for one picture it saves the first part and says so.
 - "Open Taser when Windows starts", a switch under "Startup" in the
   settings, off until you turn it on. It says when Windows has turned the
   entry off, and uninstalling removes it.
@@ -76,6 +110,11 @@ type, and a sign-in pop-up can answer the page that opened it.
   turns it off.
 - A default zoom in the settings, for every page you have not zoomed yourself.
   Ctrl+0 goes back to it.
+- "Offer to save passwords" in the settings, off until you turn it on: WebView2
+  offers to save the password you sign in to a site with and fills it in later,
+  never in a private window; each container has its own. WebView2 cannot show a
+  list of them or delete just one, so "Delete all saved passwords" beside it
+  deletes them all.
 - "Always ask where to save files" in the settings: each download opens the
   Windows Save dialog. Off by default.
 - `taser.log` now notes when WebView2's GPU process exits, with the reason

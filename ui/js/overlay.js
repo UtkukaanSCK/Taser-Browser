@@ -119,7 +119,12 @@
     duckduckgo: (text) => xbT("suggest.search-duckduckgo", { text }),
     google: (text) => xbT("suggest.search-google", { text }),
     bing: (text) => xbT("suggest.search-bing", { text }),
+    // The name is what the user typed in the settings: text only, like the rest.
+    custom: (text, name) => xbT("suggest.search-custom", { text, name }),
   };
+
+  /** Picks row `i`; `tab`: into a new tab behind the one shown. */
+  const openRow = (gen, i, tab) => send(`ov-open:${gen}:${i}:${tab ? "t" : "s"}`);
 
   function suggestRow(gen, i) {
     const row = el("li", "flex h-[30px] items-center gap-2 px-3 hover:bg-hover data-[sel]:bg-hover data-[sel]:outline-2 data-[sel]:-outline-offset-2 data-[sel]:outline-accent");
@@ -127,9 +132,10 @@
     row.setAttribute("aria-selected", "false");
     // The address input keeps focus: a pick is reported on press.
     row.addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
+      // The left button, or the middle one for a new tab.
+      if (e.button !== 0 && e.button !== 1) return;
       e.preventDefault();
-      send(`ov-open:${gen}:${i}`);
+      openRow(gen, i, e.button === 1 || e.ctrlKey);
     });
     return row;
   }
@@ -159,7 +165,7 @@
       const row = suggestRow(gen, items.length);
       row.setAttribute("data-search", "");
       const text = str(search.t);
-      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text) : xbT("suggest.search-status", { text });
+      const label = Object.hasOwn(SEARCH_TEXT, search.e) ? SEARCH_TEXT[search.e](text, str(search.n)) : xbT("suggest.search-status", { text });
       row.append(searchGlyph(), el("span", "min-w-0 flex-1 truncate", label));
       rows.push(row);
     }
@@ -228,13 +234,31 @@
     return del;
   }
 
-  /** A recently closed tab: a click brings it back as Ctrl+Shift+T would,
-      its × forgets it. */
+  /** The words of a row that brings back more than one tab: what it says, and
+      what its two buttons are called. Each names its key in the call itself:
+      i18n.rs checks the places there. */
+  const tabsRow = {
+    many: (n) => xbT("history.closed-tabs", { n }),
+    reopen: (n, name) => xbT("history.reopen-tabs", { n, name }),
+    forget: (n, name) => xbT("history.row-forget-tabs", { n, name }),
+  };
+  const windowRow = {
+    many: (n) => xbT.plural("history.closed-window", n),
+    reopen: (n, name) => xbT.plural("history.reopen-window", n, { name }),
+    forget: (n, name) => xbT.plural("history.row-forget-window", n, { name }),
+  };
+
+  /** A recently closed tab; several closed together (`n` of them, named by
+      the first); or a closed window (`w`, `n` tabs, named by its shown one).
+      A click brings the entry back as Ctrl+Shift+T would, its × forgets it. */
   function closedRow(it, gen, i) {
     const row = el("li", "group flex items-center gap-1 pr-3 hover:bg-hover");
     const url = str(it && it.u);
     const title = str(it && it.t);
-    const open = openButton(siteIcon(it), url, title);
+    const n = num(it && it.n);
+    const words = it && it.w === true ? windowRow : n > 1 ? tabsRow : null;
+    const many = words ? words.many(n) : "";
+    const open = many ? openButton(siteIcon(it), title || url, many) : openButton(siteIcon(it), url, title);
     // Its container is said in words, on the row and in the buttons' names.
     const c = Array.isArray(it && it.c) ? it.c : null;
     const container = c ? str(c[0]) : "";
@@ -246,9 +270,12 @@
       mark.append(el("span", "truncate", container));
       open.append(mark);
     }
-    open.setAttribute("aria-label", xbT("history.reopen", { name }));
+    open.setAttribute("aria-label", words ? words.reopen(n, name) : xbT("history.reopen", { name }));
     open.addEventListener("click", () => send(`ov-reopen:${gen}:${i}`));
-    const forget = removeButton(`ov-forget:${gen}:${i}`, name, xbT("history.row-forget", { name }), xbT("history.row-forget.tip"));
+    const label = words ? words.forget(n, name) : xbT("history.row-forget", { name });
+    // Asked about by name, the shown tab's and how many go with it.
+    const asked = many ? `${name} (${many})` : name;
+    const forget = removeButton(`ov-forget:${gen}:${i}`, asked, label, xbT("history.row-forget.tip"));
     row.append(open, forget);
     return row;
   }
@@ -258,7 +285,18 @@
     const url = str(it && it.u);
     const title = str(it && it.t);
     const open = openButton(el("span", "w-28 shrink-0 text-muted tabular-nums", when(it && it.ts)), url, title);
-    open.addEventListener("click", () => send(`ov-open:${gen}:${i}`));
+    open.addEventListener("click", (e) => openRow(gen, i, e.ctrlKey));
+    // Middle click and Ctrl+Enter: a new tab, as on a bookmark.
+    open.addEventListener("auxclick", (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      openRow(gen, i, true);
+    });
+    open.addEventListener("keydown", (e) => {
+      if (e.isComposing || e.repeat || e.key !== "Enter" || !e.ctrlKey) return;
+      e.preventDefault();
+      openRow(gen, i, true);
+    });
     const name = title || url;
     const del = removeButton(`ov-delete:${gen}:${i}`, name, xbT("history.row-delete", { name }), xbT("history.row-delete.tip"));
     row.append(open, del);
@@ -410,6 +448,10 @@
       title = xbT("close-ask.group.title");
       body = xbT.plural("close-ask.group.body", tabs);
       yes = xbT("common.close");
+    } else if (data && data.kind === "tabs") {
+      title = xbT("close-ask.tabs.title");
+      body = xbT.plural("close-ask.tabs.body", tabs);
+      yes = xbT("common.close");
     } else {
       title = xbT("close-ask.window.title");
       body = xbT.plural("close-ask.window.body", tabs);
@@ -476,7 +518,7 @@
     if (e.key === "Enter") {
       e.preventDefault();
       // Not a repeat: the focus lands here when the last row under an × goes.
-      if (!e.repeat && list.querySelector("button[data-open]")) send(`ov-open:${gen}:0`);
+      if (!e.repeat && list.querySelector("button[data-open]")) openRow(gen, 0, e.ctrlKey);
     } else if (e.key === "ArrowDown") {
       const first = openers()[0];
       if (first) {

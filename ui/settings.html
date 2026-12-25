@@ -71,14 +71,35 @@
 
         <section data-section="search" aria-labelledby="sec-search" class="flex flex-col gap-5" hidden>
           <h2 id="sec-search" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.search}}</h2>
-          <fieldset data-setting>
+          <fieldset data-setting aria-describedby="s-engine-hint">
             <legend class="set-title">{{settings.engine}}</legend>
             <div class="set-card">
               <label class="set-row"><input type="radio" name="s-engine" value="duckduckgo" class="radio">DuckDuckGo</label>
               <label class="set-row"><input type="radio" name="s-engine" value="google" class="radio">Google</label>
               <label class="set-row"><input type="radio" name="s-engine" value="bing" class="radio">Bing</label>
+              <label id="s-engine-custom-row" class="set-row" hidden><input type="radio" name="s-engine" value="custom" class="radio"><span id="s-engine-custom-name" class="break-all"></span></label>
             </div>
+            <p id="s-engine-hint" class="set-hint px-1 pt-2">{{settings.engine.keywords}}</p>
           </fieldset>
+          <div data-setting>
+            <h3 id="s-custom-title" class="set-title">{{settings.custom.title}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <label for="s-custom-name" class="w-20 shrink-0">{{settings.custom.name}}</label>
+                <input id="s-custom-name" type="text" maxlength="32" spellcheck="false" autocomplete="off" class="field flex-1">
+              </div>
+              <div class="set-row">
+                <label for="s-custom-url" class="w-20 shrink-0">{{settings.custom.url}}</label>
+                <input id="s-custom-url" type="text" maxlength="2048" spellcheck="false" autocomplete="off" placeholder="{{settings.custom.placeholder}}"
+                  aria-describedby="s-custom-hint" class="field flex-1">
+              </div>
+              <div class="set-row justify-end gap-2">
+                <button id="s-custom-remove" type="button" aria-labelledby="s-custom-remove s-custom-title" class="btn btn-secondary" hidden>{{common.delete}}</button>
+                <button id="s-custom-save" type="button" aria-labelledby="s-custom-save s-custom-title" class="btn btn-secondary">{{common.apply}}</button>
+              </div>
+            </div>
+            <p id="s-custom-hint" class="set-hint px-1 pt-2">{{settings.custom.hint}}</p>
+          </div>
         </section>
 
         <section data-section="startup" aria-labelledby="sec-startup" class="flex flex-col gap-5" hidden>
@@ -112,6 +133,17 @@
                   <p id="s-signin-note" class="set-hint break-all" hidden></p>
                 </div>
                 <input id="s-signin" type="checkbox" role="switch" aria-describedby="s-signin-note" class="switch">
+              </div>
+            </div>
+          </div>
+          <div data-setting>
+            <h3 class="set-title">{{settings.default.title}}</h3>
+            <div class="set-card">
+              <div class="set-row">
+                <div class="set-text">
+                  <p id="s-default-note" tabindex="-1" class="set-hint break-all"></p>
+                </div>
+                <button id="s-default" type="button" aria-describedby="s-default-note" class="btn btn-secondary" hidden>{{settings.default.open}}</button>
               </div>
             </div>
           </div>
@@ -209,6 +241,23 @@
                   <p id="s-autofill-hint" class="set-hint">{{settings.autofill.hint}}</p>
                 </div>
                 <input id="s-autofill" type="checkbox" role="switch" aria-describedby="s-autofill-hint" class="switch">
+              </div>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-passwords">{{settings.passwords}}</label>
+                  <p id="s-passwords-hint" class="set-hint">{{settings.passwords.hint}}</p>
+                </div>
+                <input id="s-passwords" type="checkbox" role="switch" aria-describedby="s-passwords-hint" class="switch">
+              </div>
+              <div class="set-row">
+                <div id="s-pw-actions" class="flex">
+                  <button id="s-pw-delete" type="button" class="btn btn-secondary">{{settings.passwords.delete}}</button>
+                </div>
+                <div id="s-pw-confirm" class="flex flex-1 flex-wrap items-center gap-2" hidden>
+                  <span id="s-pw-confirm-text" class="mr-auto leading-snug">{{settings.passwords.confirm}}</span>
+                  <button id="s-pw-yes" type="button" aria-describedby="s-pw-confirm-text" class="btn btn-danger">{{common.delete}}</button>
+                  <button id="s-pw-no" type="button" aria-describedby="s-pw-confirm-text" class="btn btn-secondary">{{common.cancel}}</button>
+                </div>
               </div>
             </div>
           </div>
