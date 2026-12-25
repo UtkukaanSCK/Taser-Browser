@@ -443,19 +443,30 @@ mod imp {
     ///
     /// Named kinds, not ALL_SITE: Microsoft may add new kinds to ALL_SITE
     /// later, and the extensions' own storage (uBOL's settings and rules)
-    /// must survive a clear.
-    pub fn clear_browsing_data_of(view: &WebView, what: ClearKinds, done: impl FnOnce(bool) + 'static) {
-        clear_kinds(view, data_kinds(what), done);
+    /// must survive a clear. With `since` (seconds since the epoch), only what
+    /// WebView2 dates from then on.
+    pub fn clear_browsing_data_of(
+        view: &WebView,
+        what: ClearKinds,
+        since: Option<u64>,
+        done: impl FnOnce(bool) + 'static,
+    ) {
+        clear_kinds(view, data_kinds(what), since, done);
     }
 
     /// Clears all of a profile that is about to be deleted: ALL_PROFILE, what
     /// "should be wiped to make it look like a new profile". Only for a
     /// deleted container's: it has no extensions whose storage must stay.
     pub fn clear_whole_profile(view: &WebView, done: impl FnOnce(bool) + 'static) {
-        clear_kinds(view, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, done);
+        clear_kinds(view, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_PROFILE, None, done);
     }
 
-    fn clear_kinds(view: &WebView, kinds: COREWEBVIEW2_BROWSING_DATA_KINDS, done: impl FnOnce(bool) + 'static) {
+    fn clear_kinds(
+        view: &WebView,
+        kinds: COREWEBVIEW2_BROWSING_DATA_KINDS,
+        since: Option<u64>,
+        done: impl FnOnce(bool) + 'static,
+    ) {
         use std::{cell::Cell, rc::Rc};
         use windows::core::Interface;
         if kinds.0 == 0 {
@@ -464,22 +475,23 @@ mod imp {
         }
         let done = Rc::new(Cell::new(Some(done)));
         let later = done.clone();
+        let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
+            if let Some(done) = later.take() {
+                done(r.is_ok());
+            }
+            Ok(())
+        }));
         // SAFETY: UI thread, owned interfaces and handlers (module docs).
         let started = unsafe {
             view.webview()
                 .cast::<ICoreWebView2_13>()
                 .and_then(|w| w.Profile())
                 .and_then(|p| p.cast::<ICoreWebView2Profile2>())
-                .and_then(|p| {
-                    p.ClearBrowsingData(
-                        kinds,
-                        &ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
-                            if let Some(done) = later.take() {
-                                done(r.is_ok());
-                            }
-                            Ok(())
-                        })),
-                    )
+                .and_then(|p| match since {
+                    None => p.ClearBrowsingData(kinds, &handler),
+                    // To the end of the year 9999, not to now: what was dated
+                    // before the clock was set back goes too.
+                    Some(start) => p.ClearBrowsingDataInTimeRange(kinds, start as f64, 253_402_300_799.0, &handler),
                 })
         };
         if let Err(e) = started {
@@ -715,7 +727,7 @@ mod imp {
     pub fn clear_whole_profile(_: &WebView, done: impl FnOnce(bool) + 'static) {
         done(false);
     }
-    pub fn clear_browsing_data_of(_: &WebView, _: ClearKinds, done: impl FnOnce(bool) + 'static) {
+    pub fn clear_browsing_data_of(_: &WebView, _: ClearKinds, _: Option<u64>, done: impl FnOnce(bool) + 'static) {
         done(false);
     }
     pub fn pump_until(_: std::time::Duration, done: &dyn Fn() -> bool) -> bool {

@@ -792,11 +792,11 @@ mod tests {
         assert_eq!(settings_command(&ui, "st-ready"), Some(SettingsCmd::Ready));
         assert!(matches!(settings_command(&ui, "st-section:privacy"), Some(SettingsCmd::Section(_))));
         assert!(matches!(settings_command(&ui, "st-engine:google"), Some(SettingsCmd::Engine(_))));
-        assert_eq!(settings_command(&ui, "st-clear"), Some(SettingsCmd::ClearData));
+        assert!(matches!(settings_command(&ui, "st-clear:all"), Some(SettingsCmd::ClearData(_))));
         // The strip's and the overlay's pages are of the same origin, and are not heard either.
         for origin in [page("index.html"), page("overlay.html"), "xb://ui/index.html".to_string(), page("")] {
             assert_eq!(settings_command(&origin, "st-ready"), None, "{origin}");
-            assert_eq!(settings_command(&origin, "st-clear"), None, "{origin}");
+            assert_eq!(settings_command(&origin, "st-clear:all"), None, "{origin}");
         }
         // Only our own page speaks on it; a page that was navigated away is not heard.
         for origin in
@@ -820,7 +820,9 @@ mod tests {
             assert_eq!(settings_command(&ui, body), None, "{body}");
         }
         // And the strip's and the overlay's channel carries no settings command.
-        for body in ["st-ready", "st-clear", "st-section:privacy", "st-engine:google", "st-home:", "st-folder:C:\\x"] {
+        for body in
+            ["st-ready", "st-clear:all", "st-section:privacy", "st-engine:google", "st-home:", "st-folder:C:\\x"]
+        {
             for overlay in [false, true] {
                 assert_eq!(ipc_command(&ui, body, overlay), None, "{body} {overlay}");
             }

@@ -46,6 +46,7 @@
   const status = $("s-status");
   // Buttons that ask to be sure in their own row before they send `cmd`.
   const ask = (actions, open, row, yes, no, cmd, busy) => ({ actions: $(actions), open: $(open), row: $(row), yes: $(yes), no: $(no), cmd, busy });
+  const clearRanges = [...document.querySelectorAll("input[name=s-clear-range]")];
   const clearAsk = ask("s-actions", "s-clear", "s-confirm", "s-yes", "s-no", "st-clear", xbT("browsing-data.clearing"));
   const passwordsAsk = ask("s-pw-actions", "s-pw-delete", "s-pw-confirm", "s-pw-yes", "s-pw-no", "st-delpasswords", xbT("settings.passwords.deleting"));
 
@@ -463,7 +464,7 @@
 
   /** "Clear browsing data" has finished (`ok`: all of it). */
   function cleared(ok) {
-    status.textContent = ok === true ? xbT("browsing-data.cleared") : xbT("browsing-data.cleared-partly");
+    status.textContent = ok === true ? xbT("browsing-data.cleared-range") : xbT("browsing-data.cleared-range-partly");
   }
 
   for (const b of navItems) {
@@ -623,12 +624,16 @@
     q.open.addEventListener("click", () => {
       q.actions.hidden = true;
       q.row.hidden = false;
-      q.no.focus();
+      if (q !== clearAsk) return q.no.focus();
+      // Asked anew each time: all of it, and the keyboard where the time is picked.
+      const all = clearRanges.find((r) => r.value === "all");
+      all.checked = true;
+      all.focus();
     });
     q.yes.addEventListener("click", () => {
       hideConfirm(q);
       status.textContent = q.busy;
-      send(q.cmd);
+      send(q === clearAsk ? q.cmd + ":" + clearRanges.find((r) => r.checked).value : q.cmd);
       q.open.focus();
     });
     q.no.addEventListener("click", () => {
