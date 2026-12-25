@@ -1,5 +1,6 @@
 //! Screenshot (Ctrl+Shift+S and the menu): the part of the active page on
 //! screen (its reader view while that is up), as a PNG in the download folder.
+//! The whole page's (`full_page`, the menu) is saved the same way.
 //!
 //! `native::capture_visible` takes it, a thread writes it, never over a file
 //! that is there, and the window says where it went. Nothing else records it:
@@ -17,12 +18,15 @@ use crate::app::{App, UserEvent};
 use crate::i18n;
 use crate::native::{self, LocalTime};
 use crate::page_tools;
+use crate::settings::DownloadDirs;
+use crate::win::WinId;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use tao::event_loop::EventLoopProxy;
 
 /// Names tried for one second's screenshots before giving up.
 const NAME_TRIES: u32 = 100;
@@ -46,44 +50,65 @@ pub enum Kept {
     Part(PathBuf),
 }
 
+/// A screenshot that was saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub kept: Kept,
+    /// Not all of the page: it was too large (`full_page`).
+    pub cut: bool,
+}
+
 /// Saves what the active tab shows.
 pub fn take(app: &mut App) {
     let folders = crate::settings::download_dir_in_effect(app);
     let Some(view) = app.shown_page() else {
         return page_tools::say(app, i18n::t("screenshot.not-a-page"));
     };
-    let stem = stem(native::local_time());
+    let stem = new_stem();
     let (proxy, win) = (app.proxy().clone(), app.win_id());
-    native::capture_visible(view, move |png| {
-        let Some(png) = png else {
-            let _ = proxy.send_event(UserEvent::Screenshot(win, None));
-            return;
-        };
-        // The write is off the UI thread. The thread ends with its one file;
-        // nothing of Taser's own is written there.
-        let done = proxy.clone();
-        let (written, writer) = mpsc::channel::<()>();
-        let spawned = std::thread::Builder::new().name("xb-screenshot".into()).spawn(move || {
-            // Here, not on the UI thread: finding out whether the chosen
-            // folder is there can wait for a sleeping or unplugged drive.
-            let saved = folders
-                .pick()
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "there is no download folder"))
-                .and_then(|folder| save(Path::new(&folder), &stem, &png))
-                .map_err(|e| log!("cannot save the screenshot: {e}"))
-                .ok();
-            drop(written);
-            let _ = done.send_event(UserEvent::Screenshot(win, saved));
-        });
-        if let Err(e) = spawned {
-            log!("cannot save the screenshot: {e}");
-            let _ = proxy.send_event(UserEvent::Screenshot(win, None));
-            return;
-        }
-        let mut writers = WRITERS.lock().unwrap_or_else(PoisonError::into_inner);
-        writers.retain(|w| w.try_recv() != Err(TryRecvError::Disconnected));
-        writers.push(writer);
+    native::capture_visible(view, move |png| write(proxy, win, folders, stem, false, move || png));
+}
+
+/// Saves the PNG `picture` gives as a new screenshot, on a thread of its own,
+/// and tells window `win` where it is, or that there is none. `cut`: it is not
+/// all of the page.
+pub(crate) fn write(
+    proxy: EventLoopProxy<UserEvent>,
+    win: WinId,
+    folders: DownloadDirs,
+    stem: String,
+    cut: bool,
+    picture: impl FnOnce() -> Option<Vec<u8>> + Send + 'static,
+) {
+    // The thread ends with its one file; nothing of Taser's own is written
+    // there.
+    let done = proxy.clone();
+    let (written, writer) = mpsc::channel::<()>();
+    let spawned = std::thread::Builder::new().name("xb-screenshot".into()).spawn(move || {
+        // All of it here, not on the UI thread: a large picture takes a while
+        // to read, and finding out whether the chosen folder is there can wait
+        // for a sleeping or unplugged drive.
+        let saved = picture()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "there is no picture"))
+            .and_then(|png| {
+                let folder = folders.pick();
+                let folder =
+                    folder.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "there is no download folder"))?;
+                save(Path::new(&folder), &stem, &png)
+            })
+            .map_err(|e| log!("cannot save the screenshot: {e}"))
+            .ok();
+        drop(written);
+        let _ = done.send_event(UserEvent::Screenshot(win, saved.map(|kept| Saved { kept, cut })));
     });
+    if let Err(e) = spawned {
+        log!("cannot save the screenshot: {e}");
+        let _ = proxy.send_event(UserEvent::Screenshot(win, None));
+        return;
+    }
+    let mut writers = WRITERS.lock().unwrap_or_else(PoisonError::into_inner);
+    writers.retain(|w| w.try_recv() != Err(TryRecvError::Disconnected));
+    writers.push(writer);
 }
 
 /// Waits, at most `timeout`, for the screenshots being written. False if one
@@ -102,24 +127,28 @@ fn all_done(writers: &[Receiver<()>], timeout: Duration) -> bool {
 }
 
 /// Tells the user where the screenshot is, or that there is none.
-pub fn on_saved(app: &mut App, saved: Option<Kept>) {
+pub fn on_saved(app: &mut App, saved: Option<Saved>) {
     page_tools::say(app, &said(saved.as_ref()));
 }
 
-/// The line about `kept`, with the file's name and folder as plain text.
-fn said(kept: Option<&Kept>) -> String {
-    let parts =
-        |p: &Path| Some((p.file_name()?.to_string_lossy().into_owned(), p.parent()?.to_string_lossy().into_owned()));
-    let line = match kept {
-        Some(Kept::Named(path)) => {
-            parts(path).map(|(name, folder)| i18n::tf("screenshot.saved", &[("name", &name), ("folder", &folder)]))
-        }
-        Some(Kept::Part(path)) => {
-            parts(path).map(|(name, folder)| i18n::tf("screenshot.kept", &[("name", &name), ("folder", &folder)]))
-        }
-        None => None,
-    };
+/// The line about `saved`, with the file's name and folder as plain text.
+fn said(saved: Option<&Saved>) -> String {
+    let line = saved.and_then(|saved| {
+        let (Kept::Named(path) | Kept::Part(path)) = &saved.kept;
+        let (name, folder) = (path.file_name()?.to_string_lossy(), path.parent()?.to_string_lossy());
+        Some(match (&saved.kept, saved.cut) {
+            (Kept::Named(_), false) => i18n::tf("screenshot.saved", &[("name", &name), ("folder", &folder)]),
+            (Kept::Named(_), true) => i18n::tf("screenshot.saved-cut", &[("name", &name), ("folder", &folder)]),
+            (Kept::Part(_), false) => i18n::tf("screenshot.kept", &[("name", &name), ("folder", &folder)]),
+            (Kept::Part(_), true) => i18n::tf("screenshot.kept-cut", &[("name", &name), ("folder", &folder)]),
+        })
+    });
     line.unwrap_or_else(|| i18n::t("screenshot.failed").to_owned())
+}
+
+/// The name, without `.png`, of a screenshot taken now.
+pub(crate) fn new_stem() -> String {
+    stem(native::local_time())
 }
 
 fn stem(t: LocalTime) -> String {
@@ -390,9 +419,13 @@ mod tests {
     fn the_line_names_the_file_that_holds_the_picture() {
         let folder = Path::new("shots &amp; more");
         let name = "shot.png.part";
-        let line = said(Some(&Kept::Part(folder.join(name))));
-        assert!(line.contains(name) && line.contains("shots &amp; more"), "{line}");
-        assert_ne!(line, said(Some(&Kept::Named(folder.join(name)))), "not the line of a saved picture");
+        let line = |kept: fn(PathBuf) -> Kept, cut| said(Some(&Saved { kept: kept(folder.join(name)), cut }));
+        let lines =
+            [line(Kept::Named, false), line(Kept::Named, true), line(Kept::Part, false), line(Kept::Part, true)];
+        for (i, line) in lines.iter().enumerate() {
+            assert!(line.contains(name) && line.contains("shots &amp; more"), "{line}");
+            assert!(!lines[..i].contains(line), "each says something else: {line}");
+        }
     }
 
     #[test]

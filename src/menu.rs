@@ -17,7 +17,7 @@ use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 580.0;
+const MENU_H: f64 = 612.0;
 /// The container list: its rows, the note under them and the rest (paddings,
 /// border, divider); must match overlay.html.
 const ROW_H: f64 = 32.0;
@@ -55,6 +55,7 @@ pub enum Item {
     PictureInPicture,
     /// A PNG of what the page shows, as Ctrl+Shift+S does.
     Screenshot,
+    FullPageScreenshot,
     History,
     Bookmarks,
     Downloads,
@@ -65,7 +66,7 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 21] = [
+    const ALL: [(&'static str, Item); 22] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("containers", Item::Containers),
@@ -81,6 +82,7 @@ impl Item {
         ("print", Item::Print),
         ("pip", Item::PictureInPicture),
         ("screenshot", Item::Screenshot),
+        ("full-page-screenshot", Item::FullPageScreenshot),
         ("history", Item::History),
         ("bookmarks", Item::Bookmarks),
         ("downloads", Item::Downloads),
@@ -266,7 +268,8 @@ fn hands_over(item: Item, update_offered: bool) -> bool {
         | Item::ZoomReset
         | Item::Print
         | Item::PictureInPicture
-        | Item::Screenshot => false,
+        | Item::Screenshot
+        | Item::FullPageScreenshot => false,
     }
 }
 
@@ -333,6 +336,10 @@ pub fn pick(app: &mut App, item: Item) {
             app.focus_after_switch();
             app.on_shortcut(Shortcut::Screenshot);
         }
+        Item::FullPageScreenshot => {
+            app.focus_after_switch();
+            crate::full_page::take(app);
+        }
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
         Item::Downloads => crate::downloads::open(app),
@@ -392,6 +399,7 @@ mod tests {
             Item::Print,
             Item::PictureInPicture,
             Item::Screenshot,
+            Item::FullPageScreenshot,
         ] {
             assert!(!hands_over(item, true), "{item:?}");
         }
@@ -437,9 +445,9 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 580.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 612.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 612.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 644.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));

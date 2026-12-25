@@ -908,6 +908,13 @@
    the text pointer, unlike the rest of the browser's pages. reader.js builds
    the elements under .article. */
 @layer components {
+  /* The reader's page scrolls as a whole, not a box in it, so that all of the
+     article can be printed and captured (full_page.rs). */
+  html:has(.reader),
+  body:has(> .reader) {
+    height: auto;
+    overflow: visible;
+  }
   .reader {
     cursor: auto;
     user-select: text;
@@ -955,16 +962,9 @@
   }
 }
 
-/* Printing the reader view: all of the article, not the screenful, and in
-   the light theme's colours (backgrounds are not printed). Unlayered, so
-   it wins over the rules and utilities above. */
+/* Printing the reader view: in the light theme's colours (backgrounds are not
+   printed). Unlayered, so it wins over the rules and utilities above. */
 @media print {
-  html,
-  body,
-  .reader {
-    height: auto;
-    overflow: visible;
-  }
   body {
     --color-ink: #000000;
     --color-muted: #474747;

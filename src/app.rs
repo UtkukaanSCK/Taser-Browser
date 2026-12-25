@@ -80,7 +80,10 @@ pub enum UserEvent {
     /// What became of a press of the picture-in-picture shortcut (`pip`).
     Pip(WinId, crate::pip::Outcome),
     /// Where a screenshot is, or `None` if there is none (`screenshot`).
-    Screenshot(WinId, Option<crate::screenshot::Kept>),
+    Screenshot(WinId, Option<crate::screenshot::Saved>),
+    /// A full-page screenshot's picture has come, or its time is up
+    /// (`full_page`, which finds the tab's window itself).
+    FullPage(crate::full_page::Event),
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
     FolderLooked { look: u64, dir: String, there: bool },
@@ -172,7 +175,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::Update(_)
         | UserEvent::SiteList(_)
         | UserEvent::ContainerCleared(_, _)
-        | UserEvent::FolderLooked { .. } => Route::Profile,
+        | UserEvent::FolderLooked { .. }
+        | UserEvent::FullPage(_) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
     }
@@ -326,6 +330,8 @@ pub struct App {
     pub views_unfocused: bool,
     /// Certificate errors, crashed tabs, external launches (see `policy`).
     pub policy: crate::policy::State,
+    /// Full-page screenshots under way (`full_page`).
+    pub full_pages: crate::full_page::Captures,
     /// extensions.json and the content profile's extensions (see `extensions`).
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
@@ -464,6 +470,7 @@ impl App {
             containers: Default::default(),
             views_unfocused: false,
             policy: Default::default(),
+            full_pages: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
             ext_ui: Default::default(),
@@ -621,6 +628,7 @@ impl App {
             self.closed.remember_window(&self.wins.current().tabs, placement);
         }
         for &tab in &tabs {
+            crate::full_page::forget_view(self, tab, None);
             crate::privacy::forget(tab);
             native::forget_gpc(tab);
             page_tools::forget_tab(tab);
@@ -1250,6 +1258,7 @@ impl App {
         if !self.win_mut().tabs.close(id) {
             return;
         }
+        crate::full_page::forget_view(self, id, None);
         crate::privacy::forget(id);
         native::forget_gpc(id);
         page_tools::forget_tab(id);
@@ -1343,10 +1352,14 @@ impl App {
         crate::ext_ui::sync_button(self);
     }
 
-    /// Hides views that were left visible behind the active one.
+    /// Hides views that were left visible behind the active one. One whose
+    /// full-page screenshot is being drawn waits: the engine draws no hidden
+    /// view.
     pub fn hide_stale(&mut self) {
         for id in std::mem::take(&mut self.win_mut().to_hide) {
-            if Some(id) != self.win().shown
+            if self.full_pages.is_drawing(id) {
+                self.win_mut().to_hide.push(id);
+            } else if Some(id) != self.win().shown
                 && let Some(v) = self.shown_view(id)
             {
                 let _ = v.set_visible(false);
@@ -1507,6 +1520,7 @@ impl App {
             self.focus_after_switch();
         }
         self.hide_stale();
+        crate::full_page::restore_owed(self);
     }
 
     /// Tells the current window's strip its tab column (`xb.side`: its width,
@@ -1595,6 +1609,10 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
+                // One that only hangs may still answer: that has a time limit.
+                if failure == Failure::RendererExited {
+                    crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
+                }
                 crate::policy::on_page_failed(self, id, failure);
             }
             // The page under the reader view is not what failed.
@@ -1645,6 +1663,7 @@ impl App {
             UserEvent::NoticeTimeout(_, generation) => page_tools::on_notice_timeout(self, generation),
             UserEvent::Pip(_, outcome) => crate::pip::on_outcome(self, outcome),
             UserEvent::Screenshot(_, saved) => crate::screenshot::on_saved(self, saved),
+            UserEvent::FullPage(event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.

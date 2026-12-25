@@ -87,10 +87,16 @@ mod imp {
         /// called at most once, on the UI thread (never, if WebView2 drops
         /// the call with its webview).
         pub fn call(&self, method: &str, params: &str, done: impl FnOnce(Option<String>) + 'static) {
+            self.call_up_to(REPLY_MAX, method, params, done);
+        }
+
+        /// `call`, taking a reply of at most `max` bytes: a picture
+        /// (`full_page`) is far longer than anything else asked for.
+        pub fn call_up_to(&self, max: usize, method: &str, params: &str, done: impl FnOnce(Option<String>) + 'static) {
             let (cell, finish) = once(done);
             let (name, params) = (HSTRING::from(method), HSTRING::from(params));
             let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, json| {
-                finish(result.ok().map(|()| json).filter(|j| j.len() <= REPLY_MAX));
+                finish(result.ok().map(|()| json).filter(|j| j.len() <= max));
                 Ok(())
             }));
             // SAFETY: UI thread, owned interfaces and handlers (module docs);
@@ -119,6 +125,10 @@ mod imp {
 
     impl DevTools {
         pub fn call(&self, _: &str, _: &str, done: impl FnOnce(Option<String>) + 'static) {
+            done(None);
+        }
+
+        pub fn call_up_to(&self, _: usize, _: &str, _: &str, done: impl FnOnce(Option<String>) + 'static) {
             done(None);
         }
     }
