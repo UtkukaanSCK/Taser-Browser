@@ -203,7 +203,7 @@ Ordered by how many users a theme reaches, how sure we are it is wanted, and how
 - A bundled Chromium or any engine other than the system WebView.
 - Telemetry, analytics or crash upload.
 - Accounts or sync.
-- A built-in password manager.
+- A password manager of Taser's own: a list, import, export or sync of passwords. Offering to save them through WebView2 is a setting, off by default (decided 24 Dec 2026).
 - DevTools in release builds: they would expose the UI webview's IPC.
 - Linux builds for now: the crate is Windows-only, and only macOS was looked into (`docs/macos-design.md`).
 - A paid tier, sponsorship or donations.

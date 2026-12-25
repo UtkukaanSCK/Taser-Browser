@@ -169,10 +169,39 @@ Known limits, left as they are:
   memory, or a fault in native code (WebView2's own, or Windows') ends Taser
   without a line about it: the log then stops after its last ordinary line.
 
+## Saved passwords
+
+"Offer to save passwords", under "Forms and passwords" in the settings, is off
+by default. While it is on, WebView2 (not Taser) offers to save the name and
+password you sign in to a site with, and fills them in there later. Taser
+never sees them.
+
+- They are kept in the WebView2 profile of the tab, on this PC. Microsoft
+  documents Edge's store as encrypted with a key that Windows protects for your
+  user account: another program running as you can still read it.
+- **Containers** each have saved passwords of their own, as they have their
+  own cookies. The switch is one for all of them. Deleting a container deletes
+  its passwords.
+- **Private windows** never offer to save a password, whatever the switch
+  says, and have none to fill in.
+- "Delete all saved passwords" (asked first) deletes them in the normal profile
+  and in every container. "Clear browsing data", now or at quit, keeps them.
+  A private window's settings page has no such button.
+
+Known limits, left as they are:
+
+- WebView2 can neither list the saved passwords nor delete one of them, and
+  does not open Edge's own page for them
+  ([WebView2Feedback #5786](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5786)):
+  Taser can only delete them all.
+- Turning the switch off stops new offers. WebView2 still fills in what is
+  already saved until it is deleted.
+- They are not synced, imported or exported.
+
 ## Containers
 
 A container tab runs in a WebView2 profile of its own, so its cookies, site
-data, cache, HTTP sign-ins and site permissions are not shared with other
+data, cache, HTTP sign-ins, saved passwords and site permissions are not shared with other
 containers or with tabs outside containers (how they are used is in
 [features.md](features.md#containers)). The three switches under "Privacy",
 tracking prevention and "Clear browsing data" (now and at quit) reach every
@@ -192,7 +221,7 @@ What it does not do:
   are not in it. If the `.bak` is lost too, only the four starting containers
   come back, with whatever their profiles still hold. Either way the data of a
   container that is no longer in the list stays on disk: no tab reaches it,
-  and "Clear browsing data" does not clear it.
+  and neither "Clear browsing data" nor "Delete all saved passwords" clears it.
 
 ## Private window
 
@@ -219,7 +248,7 @@ What it does and does not do, so the name is not taken for more:
   clears the normal profile. The window's place is not saved either.
 - No extensions run there (they live in the normal profile), so a private page
   meets no extension's code, and there is no Web Store install from it.
-- Autofill and password saving are off.
+- Autofill and password saving are off, whatever the settings say.
 - A link, Ctrl+click or pop-up from a private tab opens a private tab in the
   same window; nothing a private page asks for opens in a normal window. A
   pop-up is made by Taser in the same InPrivate profile as the page that
