@@ -157,6 +157,27 @@ tab strip, as Ctrl+Tab does with the setting off.
   it, and so does doing both while a restored tab the walk reached is still
   being made: the next press then goes one tab further.
 
+## Back and Forward lists
+
+A right click on the Back or Forward button, or Shift+F10 or the Menu key with
+the focus on it, lists the pages of this tab on that side: the nearest first,
+at most 15, each by its title (its address when it has none). A click or Enter
+goes straight to that page; Esc, or a click elsewhere, closes the list. In the
+reader view, Back's first row is the page under it.
+
+The list is WebView2's own history of the tab, read when you ask for it.
+Nothing of it is saved, so a private window has it too, and it is empty after
+a restart (see "Session, window and single instance").
+
+Known limits, left as they are:
+
+- Chromium's Back button skips pages that sent you on without a click. The list
+  shows them, so a row may be one that Back passes over.
+- Rows are text only, without the sites' icons, and the list does not scroll
+  further back than its 15 rows.
+- When a tab's history holds megabytes of addresses (a page can do that on
+  purpose), it is not read and no list opens. The buttons themselves still work.
+
 ## Text boxes
 
 A right click, the Menu key or Shift+F10 in one of Taser's own text boxes

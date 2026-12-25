@@ -39,6 +39,8 @@ version's section into its GitHub release.
   Ctrl+F5 and Ctrl+Shift+R reload without the cache, and Ctrl+Shift+Delete
   opens the privacy settings, where browsing data is cleared. Sites that use
   Ctrl+K or Ctrl+E themselves no longer get those keys.
+- Right click the Back or Forward button (or press Shift+F10 or the Menu key on
+  it) for a list of the pages on that side of this tab, and go straight to one.
 - "Recently closed" at the top of the history list (Ctrl+H): the last tabs you
   closed, by title and address; click one to bring back that tab, or its × to
   take it off the list. A tab of a container says which, and comes back in it.

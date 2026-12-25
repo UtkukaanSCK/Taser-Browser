@@ -1,6 +1,6 @@
 "use strict";
-// The main menu, a tab's context menu and a tab group's menu in the overlay
-// webview. Rust decides when one is shown and where (xbm.show, xbm.tab,
+// The main menu, a tab's context menu, a tab group's menu and the Back and
+// Forward lists in the overlay webview. Rust decides when one is shown and where (xbm.show, xbm.tab,
 // xbg.show); this page draws it, moves the highlight with the keys and reports
 // the choice. Esc is the overlay's own (overlay.js: "ov-esc").
 (() => {
@@ -15,6 +15,7 @@
   // The keyboard stops, in order: the update row is one only while it shows,
   // and a greyed row is none.
   const stops = () => [...menu.querySelectorAll("[data-stop]")].filter((b) => !b.hidden && !b.disabled);
+  const navMenu = document.getElementById("nav-menu");
   const tabMenu = document.getElementById("tab-menu");
   const tabPin = document.getElementById("t-pin");
   const tabClose = document.getElementById("t-close");
@@ -242,6 +243,33 @@
 
   walk(containerMenu, containerItems);
 
+  // The Back (`back`) or Forward button's list: `list` is [{ t: title, u: address }]
+  // from Rust, nearest page first (nav_list.rs). Both are the sites': text only.
+  // A row is picked by its number.
+  function nav(back, list) {
+    const rows = (Array.isArray(list) ? list : []).map(({ t, u }, i) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "mi";
+      row.setAttribute("role", "menuitem");
+      row.title = u && u !== t ? t + "\n" + u : t;
+      const text = document.createElement("span");
+      text.className = "min-w-0 truncate";
+      text.textContent = t;
+      row.append(text);
+      row.addEventListener("click", () => send("menu-nav:" + i));
+      return row;
+    });
+    if (rows.length === 0) return;
+    navMenu.replaceChildren(...rows);
+    navMenu.setAttribute("aria-label", back ? xbT("menu.back-list") : xbT("menu.forward-list"));
+    hide();
+    navMenu.hidden = false;
+    rows[0].focus();
+  }
+
+  walk(navMenu, () => [...navMenu.querySelectorAll("button")]);
+
   // A tab group's menu: `view` is { id, name, color } from Rust
   // (tab_groups.rs). Each change goes to Rust as it is made.
   let groupId = null;
@@ -304,17 +332,19 @@
 
   // Focus moved elsewhere (the strip, the page): the menu closes.
   window.addEventListener("blur", () => {
-    if (visible() || !tabMenu.hidden || !containerMenu.hidden || !groupMenu.hidden) send("ov-close");
+    if (visible() || !tabMenu.hidden || !containerMenu.hidden || !navMenu.hidden || !groupMenu.hidden) send("ov-close");
   });
   document.addEventListener("xb-clear", () => {
     hide();
     tabMenu.hidden = true;
     containerMenu.hidden = true;
+    navMenu.hidden = true;
+    navMenu.replaceChildren();
     tabId = null;
     groupMenu.hidden = true;
     groupId = null;
   });
 
-  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers });
+  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers, nav });
   window.xbg = Object.freeze({ show: showGroup, color: checkColor });
 })();
