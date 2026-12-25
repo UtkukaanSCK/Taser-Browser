@@ -103,6 +103,9 @@ pub enum UserEvent {
     OpenFromOtherInstance(Option<String>),
     /// The history file has been read in the background (see `history`).
     HistoryLoaded,
+    /// What was read from the browser things are brought over from
+    /// (`import`).
+    Import(Box<crate::import::Found>),
     /// The bookmarks file has been read in the background (see `bookmarks`).
     BookmarksLoaded,
     /// The site icons file has been read in the background (see `siteicons`).
@@ -173,6 +176,7 @@ fn route(event: &UserEvent) -> Route {
         UserEvent::OpenFromOtherInstance(_)
         | UserEvent::ExtTimeout(_)
         | UserEvent::HistoryLoaded
+        | UserEvent::Import(_)
         | UserEvent::BookmarksLoaded
         | UserEvent::IconsLoaded
         | UserEvent::Download(_)
@@ -343,6 +347,8 @@ pub struct App {
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
     pub webstore: crate::webstore::State,
+    /// What this start is bringing over from another browser.
+    pub import: crate::import::Session,
     /// The Extensions page: the operations under way and its status line
     /// (see `ext_ui`).
     pub ext_ui: crate::ext_ui::ExtUi,
@@ -480,6 +486,7 @@ impl App {
             full_pages: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
+            import: Default::default(),
             ext_ui: Default::default(),
             update: Default::default(),
             quit: false,
@@ -1685,7 +1692,10 @@ impl App {
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
-            UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
+            UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
+            // An import may be waiting for the file (`import::pump`).
+            UserEvent::HistoryLoaded => crate::import::pump(self),
+            UserEvent::Import(found) => crate::import::on_found(self, *found),
             UserEvent::ContainerCleared(id, ok) => crate::containers::cleared(self, id, ok),
             UserEvent::PasswordsDeleted(ok) => crate::settings::on_passwords_deleted(self, ok),
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
@@ -1693,6 +1703,7 @@ impl App {
             UserEvent::Extension(ev) => {
                 crate::extensions::on_event(self, ev);
                 crate::webstore::after_extension_event(self);
+                crate::import::pump(self);
                 crate::ext_ui::on_changed(self);
             }
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),

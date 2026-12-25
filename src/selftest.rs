@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1502;
+const EXPECTED_CHECKS: u32 = 1513;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1023;
+const FINAL_STEP: u32 = 1026;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -115,7 +115,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "full-page", first: 980, last: 993, needs_overlay: true, checks: 12 },
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
-    Suite { name: "clear-range", first: 1015, last: 1023, needs_overlay: false, checks: 11 },
+    Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
+    Suite { name: "browser-import", first: 1023, last: 1026, needs_overlay: false, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1374,8 +1375,11 @@ const DELAYS: &[u64] = &[
     300, // 1019 check the question's ranges; clear the last hour (gate: the section is shown)
     300, // 1020 check the message and the history (gate: cleared, its message)
     300, // 1021 back to the page (gate: answered)
-    300, // 1022 check the cookie is gone; a new tab, the second for the finale (gate: the page is shown)
-    900, // 1023 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1022 check the cookie is gone (gate: the page is shown)
+    300, // 1023 a made-up Chrome profile and a fake store; import from it (gate: one tab, answered)
+    300, // 1024 check what came over and what the message says; import again (gate: the import is over)
+    300, // 1025 check nothing came twice; a new tab, the second for the finale (gate: over, answered)
+    900, // 1026 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4071,6 +4075,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| passwords_gate(n))
                 .or_else(|| back_forward_gate(n))
                 .or_else(|| clear_range_gate(n))
+                .or_else(|| browser_import_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12147,6 +12152,7 @@ fn run(app: &mut App, n: u32) {
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
+        1023..=1025 => browser_import_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25032,6 +25038,183 @@ fn clear_range_step(app: &mut App, n: u32) {
             page_eval(app, "clear-hour-takes-a-new-cookie", "document.cookie", |r| {
                 check("clear-hour-takes-a-new-cookie", !r.contains("xbrange"), &r);
             });
+        }
+        _ => {}
+    }
+}
+
+// ---- Another browser's things (suite `browser-import`) ----
+// A made-up Chrome profile under the self-test's own `Browsers` folder, where
+// `browsers::local_app_data` points in this build (never a real browser's),
+// and the fake store. Of its four extensions one installs, one is given
+// another's package, one is switched off and one was loaded unpacked.
+
+const IMPORT_A: &str = "https://xb-other-a.example/";
+const IMPORT_B: &str = "https://xb-other-b.example/";
+const IMPORT_SEEN: &str = "https://xb-other-seen.example/";
+/// Ids the profile names: one the store's package is not of, one switched
+/// off, one unpacked.
+const IMPORT_REFUSED: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const IMPORT_OFF: &str = "cccccccccccccccccccccccccccccccc";
+const IMPORT_UNPACKED: &str = "dddddddddddddddddddddddddddddddd";
+
+thread_local! {
+    /// The id of the package the fake store serves, and the made-up history.
+    static IMPORTED: std::cell::RefCell<(String, Vec<u8>)> = const { std::cell::RefCell::new((String::new(), Vec::new())) };
+}
+
+fn import_profile() -> Option<PathBuf> {
+    let local = crate::browsers::local_app_data()?;
+    Some(crate::browsers::Browser::Chrome.user_data(&local).join("Profile 1"))
+}
+
+/// Writes the made-up profile and has the fake store serve one package. The
+/// id of that package.
+fn plant_browser_profile() -> std::io::Result<String> {
+    use crate::crx::testpkg::{TestKey, crx, stored, zip};
+    use serde_json::json;
+    let profile = import_profile().ok_or_else(|| std::io::Error::other("no folder"))?;
+    let user_data = profile.parent().ok_or_else(|| std::io::Error::other("no folder"))?;
+    let _ = std::fs::remove_dir_all(user_data);
+    std::fs::create_dir_all(&profile)?;
+    let put = |path: PathBuf, v: serde_json::Value| std::fs::write(path, v.to_string());
+    put(user_data.join("Local State"), json!({"profile": {"last_used": "Profile 1"}}))?;
+    let link = |name: &str, url: &str| json!({"type": "url", "name": name, "url": url});
+    let folder =
+        |name: &str, children: serde_json::Value| json!({"type": "folder", "name": name, "children": children});
+    put(
+        profile.join("Bookmarks"),
+        json!({"roots": {
+            "bookmark_bar": folder("Bookmarks bar", json!([link("A", IMPORT_A), link("S", "javascript:alert(1)")])),
+            "other": folder("Other bookmarks", json!([link("B", IMPORT_B)])),
+        }}),
+    )?;
+
+    let key = TestKey::rsa();
+    let id = key.id();
+    let manifest = br#"{"manifest_version":3,"name":"XB Brought","version":"1.0","permissions":["storage"]}"#;
+    crate::webstore::fake::clear();
+    crate::webstore::fake::serve(
+        &format!("{STORE_URL}?response=redirect"),
+        200,
+        crx(&zip(&[stored("manifest.json", manifest)]), &[&key]),
+    );
+    let entry = |name: &str, location: u8, state: u8| json!({"location": location, "state": state, "from_webstore": true, "manifest": {"name": name}});
+    put(
+        profile.join("Preferences"),
+        json!({"extensions": {"settings": {
+            id.as_str(): entry("XB Brought", 1, 1),
+            IMPORT_REFUSED: entry("XB Refused", 1, 1),
+            IMPORT_OFF: entry("XB Off", 1, 0),
+            IMPORT_UNPACKED: entry("XB Unpacked", 4, 1),
+        }}}),
+    )?;
+
+    // An hour ago, in Chromium's microseconds since 1601.
+    let seen = (crate::history::now_secs().saturating_sub(3600) + 11_644_473_600) * 1_000_000;
+    let sql = format!(
+        "CREATE TABLE urls(id INTEGER PRIMARY KEY, url LONGVARCHAR, title LONGVARCHAR, \
+         last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0); \
+         INSERT INTO urls(url, title, last_visit_time) VALUES('{IMPORT_SEEN}', 'Seen elsewhere', {seen});"
+    );
+    let sql = std::ffi::CString::new(sql).map_err(std::io::Error::other)?;
+    if !crate::import::write_history(&profile.join("History"), &sql) {
+        return Err(std::io::Error::other("no history database"));
+    }
+    Ok(id)
+}
+
+/// Ticks everything and starts the import, as a start after Setup does.
+fn start_import(app: &mut App) {
+    app.settings.set_import(crate::settings::Import {
+        from: Some(crate::browsers::Browser::Chrome),
+        bookmarks: true,
+        history: true,
+        extensions: true,
+        tries: 0,
+    });
+    crate::import::run_again(app);
+}
+
+/// How often the store was asked for `id`.
+fn import_asked(id: &str) -> usize {
+    crate::webstore::fake::asked().iter().filter(|u| u.contains(&format!("x=id%3D{id}%26"))).count()
+}
+
+fn browser_import_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1023 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        // The answer is removed once every part is done, and the result said.
+        1024 | 1025 => Gate::app(|app| app.settings.value.import.from.is_none() && answered()),
+        _ => return None,
+    })
+}
+
+fn browser_import_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1023 => {
+            close_extra_tabs(app);
+            app.history.forget_clear();
+            match plant_browser_profile() {
+                Ok(id) => {
+                    let history = import_profile().and_then(|p| std::fs::read(p.join("History")).ok());
+                    IMPORTED.with(|i| *i.borrow_mut() = (id, history.unwrap_or_default()));
+                    start_import(app);
+                }
+                Err(e) => log(&format!("INFO the made-up profile was not written: {e}")),
+            }
+        }
+        1024 => {
+            let (id, history) = IMPORTED.with(|i| i.borrow().clone());
+            let folder_of =
+                |app: &App, url: &str| app.bookmarks.items().iter().find(|b| b.url == url).map(|b| b.folder.join("/"));
+            let (a, b) = (folder_of(app, IMPORT_A), folder_of(app, IMPORT_B));
+            check(
+                "import-brings-bookmarks-with-their-folders",
+                a.as_deref() == Some("Bookmarks bar") && b.as_deref() == Some(""),
+                format!("{a:?}, {b:?}"),
+            );
+            let scripts = app.bookmarks.items().iter().filter(|b| b.url.starts_with("javascript:")).count();
+            check("import-leaves-script-bookmarks-out", scripts == 0, scripts);
+            let visits = app.history.list(IMPORT_SEEN).1;
+            check("import-brings-history", visits == 1, visits);
+            let records = app.extensions.records();
+            let on = records.iter().any(|e| e.id == id && e.enabled);
+            check("import-installs-from-the-store-without-asking", on, format!("{id}: {}", records.len()));
+            let message = app.extensions.last_error().map(|e| e.message.clone()).unwrap_or_default();
+            check(
+                "import-refuses-another-extensions-package",
+                !app.extensions.has_record(IMPORT_REFUSED) && message.contains("XB Refused"),
+                &message,
+            );
+            let other = import_asked(IMPORT_OFF) + import_asked(IMPORT_UNPACKED);
+            check("import-leaves-switched-off-and-unpacked-alone", other == 0, other);
+            ui_eval(app, "import-says-what-came", MESSAGE_JS, |r| {
+                let said = r.contains("Google Chrome")
+                    && r.contains(&crate::i18n::plural("import.bookmarks", 2, &[]))
+                    && r.contains(&crate::i18n::plural("import.extensions", 1, &[]))
+                    && r.contains("XB Refused");
+                check("import-says-what-came", said, &r);
+            });
+            let copy = crate::store::data_dir().map(|d| d.join(crate::import::SCRATCH_FOLDER));
+            check("import-removes-its-copy", copy.as_ref().is_some_and(|c| !c.exists()), format!("{copy:?}"));
+            let profile = import_profile().unwrap_or_default();
+            let files = std::fs::read_dir(&profile).map_or(0, |d| d.count());
+            let same = std::fs::read(profile.join("History")).is_ok_and(|now| now == history);
+            check("import-leaves-the-other-browser-as-it-was", files == 3 && same, format!("{files} files, {same}"));
+            remember("import-bookmarks", app.bookmarks.items().len() as i64);
+            remember("import-history", app.history.list("").1 as i64);
+            remember("import-asked", import_asked(&id) as i64);
+            start_import(app);
+        }
+        1025 => {
+            let id = IMPORTED.with(|i| i.borrow().0.clone());
+            let now = (app.bookmarks.items().len() as i64, app.history.list("").1 as i64);
+            let before = (recall("import-bookmarks"), recall("import-history"));
+            check("import-again-adds-nothing", now == before, format!("{before:?} -> {now:?}"));
+            let asked = import_asked(&id) as i64;
+            check("import-again-installs-nothing-twice", asked == recall("import-asked"), asked);
             // The finale's second tab.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
@@ -25204,8 +25387,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("clear-range,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1015..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("browser-import,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1023..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

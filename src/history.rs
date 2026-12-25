@@ -24,7 +24,7 @@
 
 use crate::store;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1125,6 +1125,76 @@ impl History {
         self.send(Io::Rewrite(bytes));
     }
 
+    /// Adds visits brought over from another browser (`import`) and says how
+    /// many. Only addresses history does not have are taken, so doing it
+    /// twice adds nothing; the newest first, as many as fit beside what is
+    /// there without pushing any of it out. They are put in by their time.
+    /// Nothing is added after a clear of everything this run. `Err` gives
+    /// them back: the file is not read yet, so what it holds is not known.
+    pub fn import(&mut self, mut visits: Vec<Visit>) -> Result<usize, Vec<Visit>> {
+        self.poll();
+        if !self.loaded {
+            return Err(visits);
+        }
+        if self.cleared.is_some() {
+            return Ok(0);
+        }
+        let now = now_secs();
+        let room = COMPACT_TO.saturating_sub(self.visits.len());
+        let unwritten = encode(&self.visits[self.pending..]).len();
+        let mut bytes = COMPACT_BYTES.saturating_sub(unwritten.saturating_add(self.file_bytes as usize));
+        let mut seen = HashSet::new();
+        let mut new = Vec::new();
+        visits.sort_by_key(|v| std::cmp::Reverse(v.ts));
+        for v in visits {
+            if new.len() >= room {
+                break;
+            }
+            let Some(v) = clean(v, now) else { continue };
+            if self.index.map.contains_key(&v.u) || !seen.insert(v.u.clone()) {
+                continue;
+            }
+            let len = line(&v).len();
+            if len > bytes {
+                break;
+            }
+            bytes -= len;
+            new.push(v);
+        }
+        let added = new.len();
+        if added == 0 {
+            return Ok(0);
+        }
+        new.reverse(); // oldest first, as `visits` is
+        let mut new = new.into_iter().peekable();
+        let mut merged = Vec::with_capacity(self.visits.len() + added);
+        for old in std::mem::take(&mut self.visits) {
+            while let Some(v) = new.next_if(|v| v.ts < old.ts) {
+                merged.push(v);
+            }
+            merged.push(old);
+        }
+        merged.extend(new);
+        self.visits = merged;
+        self.index = Index::build(&self.visits);
+        // Lists and suggestions that are open lack them.
+        self.merged = true;
+        self.rewrite();
+        Ok(added)
+    }
+
+    /// Forgets that this run cleared everything: an earlier suite's clear must
+    /// not decide what the self-test's import steps find.
+    #[cfg(feature = "selftest")]
+    pub fn forget_clear(&mut self) {
+        self.cleared = None;
+    }
+
+    /// Whether the last look at the file could not read it.
+    pub fn is_unreadable(&self) -> bool {
+        self.unread && !self.loaded
+    }
+
     /// Writes what is buffered and waits (at most `timeout`, the load
     /// included) until it is on disk. False on timeout, or if the file cannot
     /// be read. With nothing to write it never starts (or waits for) the
@@ -1547,6 +1617,43 @@ mod tests {
         // The own host is found even after the list is full.
         assert_eq!(urls(&h.top_sites(2)), ["https://www.d.com/", "https://youtube.com/"]);
         assert_eq!(h.top_sites(2)[1].t, "YouTube");
+    }
+
+    #[test]
+    fn imported_visits_fill_in_by_time_and_only_once() {
+        let (dir, mut h) = loading("import", &[visit("https://have.example/", "Mine", 1_000)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        let new = vec![
+            visit("https://new.example/", "Newest", 2_000),
+            visit("https://have.example/", "Theirs", 3_000),
+            visit("https://old.example/#part", "Oldest", 500),
+            visit("https://old.example/", "The same again", 400),
+            visit("file:///C:/secret", "Not a web page", 600),
+        ];
+        assert_eq!(h.import(new.clone()), Ok(2));
+        let (list, total) = h.list("");
+        assert_eq!(total, 3);
+        let got: Vec<_> = list.iter().map(|e| (e.u.as_str(), e.t.as_str())).collect();
+        assert_eq!(
+            got,
+            [("https://new.example/", "Newest"), ("https://have.example/", "Mine"), ("https://old.example/", "Oldest")],
+            "newest first; what was there is left alone"
+        );
+        assert_eq!(h.import(new), Ok(0), "twice adds nothing");
+        assert!(h.flush_now(Duration::from_secs(5)));
+        let (kept, _) = load_file(&dir.join(FILE));
+        assert_eq!(kept.iter().map(|v| v.ts).collect::<Vec<_>>(), [500, 1_000, 2_000], "in time order on disk");
+        h.clear();
+        assert_eq!(h.import(vec![visit("https://late.example/", "", 10)]), Ok(0), "cleared this run");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn nothing_is_imported_before_the_file_is_read() {
+        let dir = std::env::temp_dir().join(format!("taser-history-import-early-{}", std::process::id()));
+        let mut h = History::new(Some(&dir));
+        let visits = vec![visit("https://a.example/", "", 1)];
+        assert_eq!(h.import(visits.clone()), Err(visits), "given back to try later");
     }
 
     #[test]

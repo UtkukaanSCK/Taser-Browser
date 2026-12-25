@@ -668,7 +668,7 @@ fn is_invisible(c: char) -> bool {
 
 /// A name as the question shows it: no control or invisible characters,
 /// runs of white space as one space, at most `MAX_NAME_CHARS` characters.
-fn clean_name(s: &str) -> String {
+pub(crate) fn clean_name(s: &str) -> String {
     let kept: String = s.chars().filter(|c| !c.is_control() && !is_invisible(*c)).collect();
     let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = joined.chars().take(MAX_NAME_CHARS).collect();
@@ -897,7 +897,20 @@ fn job_progress(app: &mut App) {
 /// one retry after a busy answer), removals and stale downloads directly.
 fn job_ended(app: &mut App) {
     next_update(app);
+    crate::import::pump(app);
     run_pending_check(app);
+}
+
+/// Whether an install asked for now would be taken up: none is under way,
+/// there is a webview and a folder for it, and the start-up work on
+/// extensions is over.
+pub fn idle(app: &App) -> bool {
+    app.webstore.job.is_none()
+        && app.webstore.fetching.load(Ordering::Relaxed) < MAX_FETCHES
+        && app.content_view().is_some()
+        && app.extensions.root().is_some()
+        && app.extensions.settled()
+        && app.extensions.first_run.run != crate::firstrun::Run::Installing
 }
 
 /// Deletes a version folder this job unpacked, after a failed add, off the
@@ -1032,6 +1045,7 @@ pub fn on_installed(app: &mut App, id: &str, result: &Result<String, Failure>) {
     }
     // First-run uBOL waits on every install's result, not only its own.
     crate::firstrun::on_install_result(app, id, result.clone());
+    crate::import::on_install_result(app, id, result);
     // Then the next update, or a check the timer asked for, if first-run
     // did not start an install.
     job_ended(app);

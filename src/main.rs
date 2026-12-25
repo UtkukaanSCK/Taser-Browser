@@ -12,6 +12,9 @@ mod app;
 mod autostart;
 mod bookmarks;
 mod bookmarks_html;
+// Setup uses the rest of it (`installer/`).
+#[allow(dead_code)]
+mod browsers;
 mod close_ask;
 mod commands;
 mod containers;
@@ -27,6 +30,7 @@ mod firstrun;
 mod full_page;
 mod history;
 mod i18n;
+mod import;
 mod instance;
 mod menu;
 mod native;

@@ -46,6 +46,7 @@
 
 use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd, UserEvent};
 use crate::autostart;
+use crate::browsers::Browser;
 use crate::containers::{self, ContainerCmd};
 use crate::default_browser;
 use crate::i18n::{self, Language};
@@ -486,6 +487,29 @@ pub struct Settings {
     /// The column folded to its icons.
     #[serde(deserialize_with = "lenient_off")]
     pub side_collapsed: bool,
+    /// What is still to be brought from another browser (`import`). Setup
+    /// writes it; Taser takes each part off once it is done.
+    #[serde(deserialize_with = "lenient_default")]
+    pub import: Import,
+}
+
+/// The `import` object of settings.json: asked for on Setup's import page,
+/// worked off by `src/import.rs`. The default asks for nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Import {
+    #[serde(deserialize_with = "lenient_default")]
+    pub from: Option<Browser>,
+    #[serde(deserialize_with = "lenient_off")]
+    pub bookmarks: bool,
+    #[serde(deserialize_with = "lenient_off")]
+    pub history: bool,
+    #[serde(deserialize_with = "lenient_off")]
+    pub extensions: bool,
+    /// Starts that have worked on it, counted before the work, so one that
+    /// never ends is given up.
+    #[serde(deserialize_with = "lenient_default")]
+    pub tries: u8,
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -544,6 +568,7 @@ impl Default for Settings {
             vertical_tabs: false,
             side_width: SIDE_WIDTH,
             side_collapsed: false,
+            import: Import::default(),
         }
     }
 }
@@ -957,6 +982,14 @@ impl State {
     fn save(&mut self) {
         if let Some(s) = &mut self.store {
             s.save(&self.value);
+        }
+    }
+
+    /// Records how far the import has got.
+    pub fn set_import(&mut self, import: Import) {
+        if self.value.import != import {
+            self.value.import = import;
+            self.save();
         }
     }
 
@@ -2395,6 +2428,24 @@ mod tests {
             assert_eq!(s.page_offers(false), (autofill, save_passwords));
             assert_eq!(s.page_offers(true), (false, false), "whatever the settings say");
         }
+    }
+
+    #[test]
+    fn the_import_answer_is_read_leniently_and_kept() {
+        let s =
+            read(r#"{"v":1,"import":{"from":"edge","bookmarks":true,"history":false,"extensions":true,"tries":2}}"#);
+        let want = Import { from: Some(Browser::Edge), bookmarks: true, history: false, extensions: true, tries: 2 };
+        assert_eq!(s.import, want);
+        assert_eq!(read(&serde_json::to_string(&s).unwrap()).import, want, "kept when Taser saves");
+        assert_eq!(read(r#"{"v":1}"#).import, Import::default(), "a file without it imports nothing");
+        // As Setup writes it: no count yet.
+        assert_eq!(read(r#"{"import":{"from":"chrome","bookmarks":true}}"#).import.tries, 0);
+        for bad in [r#""chrome""#, "true", "null", "7", "{}"] {
+            let s = read(&format!(r#"{{"import":{bad},"engine":"bing"}}"#));
+            assert!(s.import == Import::default() && s.engine == Engine::Bing, "{bad}");
+        }
+        let s = read(r#"{"import":{"from":"..\\x","bookmarks":"yes","history":1,"extensions":[],"tries":999}}"#);
+        assert_eq!(s.import, Import::default(), "an unknown browser or value asks for nothing");
     }
 
     #[test]
