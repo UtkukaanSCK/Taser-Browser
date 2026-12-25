@@ -189,6 +189,51 @@
   .nav {
     @apply flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-125 hover:bg-hover disabled:opacity-35 disabled:hover:bg-transparent;
   }
+  /* A click a few pixels beside a strip button is the button's: its hit area
+     (::before, part of the button as on a tab's close button) runs over the
+     bar's full height and half the gap to a neighbour. Nothing else is under
+     it: not a tab, not the address text. */
+  .nav,
+  .arrow,
+  .reach {
+    position: relative;
+  }
+  .nav::before,
+  .arrow::before,
+  .reach::before {
+    content: "";
+    position: absolute;
+    inset: -4px -1px;
+  }
+  /* The outer ends of the rows have more free room. */
+  #back::before {
+    left: -6px;
+  }
+  #menu-btn::before {
+    right: -6px;
+  }
+  #home::before {
+    right: -6px;
+  }
+  #side-toggle::before {
+    inset-inline: -8px -4px;
+  }
+  #new-tab::before {
+    inset-inline: -2px -6px;
+  }
+  .arrow::before {
+    inset-inline: 0;
+  }
+  /* The address box's buttons: up to its edge, clear of the address text. */
+  .reach::before {
+    inset: -3px -2px;
+  }
+  #site-info::before {
+    left: -5px;
+  }
+  #bm-star::before {
+    right: -6px;
+  }
   /* Window caption button (full tab bar height, Windows' width). */
   .win {
     @apply flex h-full w-[46px] items-center justify-center transition-colors duration-125 hover:bg-hover;
@@ -247,7 +292,7 @@
     margin-block: -3px;
   }
   .mi {
-    @apply flex h-8 w-full items-center gap-2 px-3 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
+    @apply mx-1 flex h-8 w-[calc(100%-8px)] items-center gap-2 rounded-md px-2 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
   }
   .mi kbd {
     @apply ml-auto font-sans text-[12px] text-muted;
@@ -542,6 +587,12 @@
     right: -6px;
     background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--color-toolbar) 8px);
   }
+  /* The tab under the pointer passes over the others: an unselected one, which
+     has no fill of its own, needs one so theirs do not show through. */
+  .tab[data-dragging] .tab-body {
+    background: var(--color-toolbar);
+    color: var(--color-ink);
+  }
   .tab[aria-selected="true"] .title {
     font-weight: 500;
   }
@@ -591,8 +642,15 @@
      the button 24px, centred on the body's line, 6px each way), a little
      left of it and to the body's edge on the right. It is part of the button:
      a hover or click up there is the button's. */
-  .tab .close {
+  .tab .close,
+  .tab .audio {
     position: relative;
+  }
+  /* The speaker's: the tab body's height, and up to the close button's. */
+  .tab .audio::before {
+    content: "";
+    position: absolute;
+    inset: -6px -2px -6px -4px;
   }
   .tab .close::before {
     content: "";
@@ -796,6 +854,9 @@
   height: 32px;
   margin: 2px 6px 0;
   padding-left: 8px;
+}
+#strip[data-side] #new-tab::before {
+  inset: -2px -6px;
 }
 #strip[data-side] #side-title {
   display: block;
