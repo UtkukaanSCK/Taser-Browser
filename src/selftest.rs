@@ -25998,6 +25998,7 @@ mod tests {
                 "full-page",
                 "back-forward",
                 "smooth-tabs",
+                "theme",
             ]
         );
     }
@@ -26066,8 +26067,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("browser-import,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1029..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("theme,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1040..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
