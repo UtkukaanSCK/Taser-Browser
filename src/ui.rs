@@ -84,8 +84,17 @@ pub fn is_ui_url(url: &str) -> bool {
 /// the API itself has no switch (it is not a Blink runtime feature, so
 /// `--disable-blink-features=KeyboardLock` does nothing), and content tabs
 /// remove it with a script instead (`page_tools::NO_KEYBOARD_LOCK`).
+///
+/// `ParallelDownloading` fetches one large file over several connections;
+/// without it the runtime uses one. Tried with runtime 159.0.4402.78 over
+/// HTTP/1.1: a file of 50 MiB or more is split into three requests when the
+/// server takes ranges and names the file's version, and the feature's
+/// parameters changed nothing, so none are passed. Only the last
+/// `--enable-features` of a command line counts, so another feature to turn
+/// on goes into this list.
 #[cfg(windows)]
-pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,SystemKeyboardLock";
+pub const BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,SystemKeyboardLock --enable-features=ParallelDownloading";
 
 /// The WebView2 profile of the UI strip and the overlay. Content tabs use the
 /// default profile, the only one extensions are ever added to: an extension
@@ -667,6 +676,14 @@ mod tests {
         assert!(!BROWSER_ARGS.contains("SmartScreen"));
         assert!(!BROWSER_ARGS.contains("autoplay"));
         assert!(BROWSER_ARGS.contains("SystemKeyboardLock"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn browser_args_turn_parallel_downloading_on() {
+        let enabled: Vec<_> = BROWSER_ARGS.split(' ').filter_map(|a| a.strip_prefix("--enable-features=")).collect();
+        // One list: a second switch would replace the first.
+        assert_eq!(enabled, ["ParallelDownloading"]);
     }
 
     #[test]

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1507;
+const EXPECTED_CHECKS: u32 = 1512;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1027;
+const FINAL_STEP: u32 = 1029;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -116,7 +116,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "smooth-tabs", first: 1023, last: 1027, needs_overlay: true, checks: 7 },
+    Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
+    Suite { name: "parallel-download", first: 1027, last: 1029, needs_overlay: false, checks: 7 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1380,7 +1381,9 @@ const DELAYS: &[u64] = &[
     300, // 1024 drag the first tab past the second (gate: three tabs drawn)
     300, // 1025 check it came to rest; press beside the buttons; open the menu (gate: moved, nothing slides)
     300, // 1026 check the menu's corners; two tabs stay for the finale (gate: the menu is shown)
-    900, // 1027 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1027 own start: one tab; download a large file from a server that takes ranges (gate: one window, answered)
+    300, // 1028 check the requests and the file; a new tab, the second for the finale (gate: the download ended)
+    900, // 1029 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4077,6 +4080,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| back_forward_gate(n))
                 .or_else(|| clear_range_gate(n))
                 .or_else(|| smooth_tabs_gate(n))
+                .or_else(|| parallel_download_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12154,6 +12158,7 @@ fn run(app: &mut App, n: u32) {
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
         1023..=1026 => smooth_tabs_step(app, n),
+        1027..=1028 => parallel_download_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25151,6 +25156,204 @@ slides=${{next.getAnimations().length}};jump=${{left(next) - was}}`; \
     }
 }
 
+// ---- A download over several connections (suite `parallel-download`) ----
+
+/// The name and size of the file `serve_ranged_attachment` serves. The
+/// runtime splits a download only from 50 MiB (`ui::BROWSER_ARGS`).
+const RANGED_NAME: &str = "xb-ranged.bin";
+const RANGED_LEN: u64 = 52 * 1024 * 1024;
+const RANGED_ETAG: &str = "\"xb-ranged\"";
+/// What one connection of that server sends in a second.
+const RANGED_RATE: u64 = 4 * 1024 * 1024;
+
+/// The requests for that file: those being answered now, the most there were
+/// at once, those for a range, and those of them without its `If-Match`.
+static RANGED_OPEN: AtomicU32 = AtomicU32::new(0);
+static RANGED_PEAK: AtomicU32 = AtomicU32::new(0);
+static RANGED_ASKED: AtomicU32 = AtomicU32::new(0);
+static RANGED_BLIND: AtomicU32 = AtomicU32::new(0);
+/// Whether one request was sent that file from its first byte to its last:
+/// then what arrived need not have been joined from parts.
+static RANGED_WHOLE: AtomicBool = AtomicBool::new(false);
+
+/// The byte at offset `at` of that file: a part written to the wrong place
+/// does not pass for the right one.
+fn ranged_byte(at: u64) -> u8 {
+    (at.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8
+}
+
+/// A local server on 127.0.0.1 that serves a large file as an attachment,
+/// answers `Range: bytes=N-` and `bytes=N-M`, and sends `RANGED_RATE` on each
+/// connection, so most of the file is still to come when the browser splits
+/// the download. Nothing is fetched from the internet. Returns its port.
+fn serve_ranged_attachment() -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read as _;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+        let mut head = [0u8; 8192];
+        let mut len = 0;
+        // A spare connection that sends nothing, or a head over the buffer,
+        // gets nothing.
+        while !head[..len].windows(4).any(|w| w == b"\r\n\r\n") {
+            match stream.read(&mut head[len..]) {
+                Ok(n) if n > 0 => len += n,
+                _ => return,
+            }
+        }
+        let head = String::from_utf8_lossy(&head[..len]);
+        let header = |name: &str| {
+            head.lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.trim())
+        };
+        let range = header("range").and_then(|v| v.strip_prefix("bytes=")).and_then(|v| v.split_once('-'));
+        let last = RANGED_LEN - 1;
+        let (from, to) = match range {
+            Some((from, to)) => {
+                let from = from.parse().map_or(0, |n: u64| n.min(last));
+                (from, to.parse().map_or(last, |n: u64| n.clamp(from, last)))
+            }
+            None => (0, last),
+        };
+        if range.is_some() {
+            RANGED_ASKED.fetch_add(1, Ordering::SeqCst);
+            if header("if-match") != Some(RANGED_ETAG) {
+                RANGED_BLIND.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let status = match range {
+            Some(_) => format!("206 Partial Content\r\nContent-Range: bytes {from}-{to}/{RANGED_LEN}"),
+            None => "200 OK".to_string(),
+        };
+        RANGED_PEAK.fetch_max(RANGED_OPEN.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        let answered = write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"{RANGED_NAME}\"\r\nAccept-Ranges: bytes\r\n\
+             ETag: {RANGED_ETAG}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            to - from + 1
+        );
+        let began = std::time::Instant::now();
+        let mut chunk = vec![0u8; 64 * 1024];
+        let mut at = from;
+        // The browser closes a connection once the next one's part begins.
+        while answered.is_ok() && at <= to {
+            let n = (to - at + 1).min(chunk.len() as u64);
+            for (byte, i) in chunk.iter_mut().zip(at..at + n) {
+                *byte = ranged_byte(i);
+            }
+            // Noted before the last write: the browser cannot have the whole
+            // file from here before this is.
+            if from == 0 && at + n == RANGED_LEN {
+                RANGED_WHOLE.store(true, Ordering::SeqCst);
+            }
+            if stream.write_all(&chunk[..n as usize]).is_err() {
+                break;
+            }
+            at += n;
+            let due = Duration::from_millis((at - from) * 1000 / RANGED_RATE);
+            std::thread::sleep(due.saturating_sub(began.elapsed()));
+        }
+        RANGED_OPEN.fetch_sub(1, Ordering::SeqCst);
+    });
+    Ok(port)
+}
+
+/// Whether the file at `path` is the one `serve_ranged_attachment` serves.
+fn is_ranged_file(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path)?;
+    if file.metadata()?.len() != RANGED_LEN {
+        return Ok(false);
+    }
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut at = 0;
+    loop {
+        let n = file.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(at == RANGED_LEN);
+        }
+        if chunk[..n].iter().zip(at..).any(|(&byte, i)| byte != ranged_byte(i)) {
+            return Ok(false);
+        }
+        at += n as u64;
+    }
+}
+
+fn parallel_download_gate(n: u32) -> Option<Gate> {
+    use crate::downloads::RowState;
+    Some(match n {
+        1027 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        1028 => Gate::app(|app| {
+            dl_row(app, RANGED_NAME).is_some_and(|r| !matches!(r.state, RowState::Running | RowState::Paused))
+        }),
+        _ => return None,
+    })
+}
+
+fn parallel_download_step(app: &mut App, n: u32) {
+    use crate::downloads::RowState;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1027 => {
+            close_extra_tabs(app);
+            let folder = dir().join("dl");
+            let _ = std::fs::create_dir_all(&folder);
+            // An earlier run's file would give this one another name.
+            let _ = std::fs::remove_file(folder.join(RANGED_NAME));
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            let port = serve_ranged_attachment();
+            check("ranged-download-server-started", port.is_ok(), format!("{port:?}"));
+            if let Ok(port) = port {
+                let url = format!("http://127.0.0.1:{port}/{RANGED_NAME}");
+                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+            }
+        }
+        1028 => {
+            let asked = RANGED_ASKED.load(Ordering::SeqCst);
+            let (peak, blind) = (RANGED_PEAK.load(Ordering::SeqCst), RANGED_BLIND.load(Ordering::SeqCst));
+            check(
+                "a-large-download-is-fetched-over-several-connections",
+                asked > 0 && peak > 1,
+                format!("{asked} range requests, {peak} requests open at once"),
+            );
+            check(
+                "every-range-request-names-the-version-it-continues",
+                asked > 0 && blind == 0,
+                format!("{blind} of {asked} without the file's If-Match"),
+            );
+            let row = dl_row(app, RANGED_NAME);
+            let told = row.map(|r| (r.state, r.received, r.total));
+            let path = row.and_then(|r| r.path.clone());
+            let sent_whole = RANGED_WHOLE.load(Ordering::SeqCst);
+            check(
+                "a-split-download-is-joined-from-its-connections",
+                told.is_some_and(|(state, ..)| state == RowState::Done) && !sent_whole,
+                format!("{told:?}, one request was sent the whole file: {sent_whole}"),
+            );
+            let whole = path.as_deref().map(is_ranged_file);
+            let len = RANGED_LEN as i64;
+            check(
+                "a-download-over-several-connections-arrives-whole",
+                told == Some((RowState::Done, len, len)) && matches!(whole, Some(Ok(true))),
+                format!("{told:?}, file {whole:?}"),
+            );
+            if let Some(path) = path {
+                let _ = std::fs::remove_file(path);
+            }
+            // The finale's second tab.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -25317,8 +25520,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("smooth-tabs,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1023..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("parallel-download,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1027..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
