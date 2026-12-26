@@ -14,6 +14,11 @@ version's section into its GitHub release.
   Chrome Web Store, downloaded from the store again. It is off unless you pick
   a browser. Passwords, cookies and sign-ins are not brought over.
 
+### Fixed
+
+- A site with no icon could get the icon of the site before it on the new tab
+  page, now and then, when its page loaded very quickly.
+
 ## [0.6.0] - 2026-12-26
 
 Tabs in a column on the left, tab groups, containers that keep two accounts of
