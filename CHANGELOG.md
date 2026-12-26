@@ -13,6 +13,9 @@ version's section into its GitHub release.
   could not be written (a full disk, a file held by another program). It now
   says so only once the files are written, and clearing at quit that fails
   this way is tried again at the next start.
+- "Delete all history" said "History deleted." before the file was written. It
+  now says it once it is, and says so when the history list could not delete
+  something from the disk.
 
 ## [0.6.0] - 2026-12-26
 

@@ -114,6 +114,9 @@ pub enum OverlayCmd {
     ClearData,
     /// Internal: ClearBrowsingData finished (true: it succeeded). Never parsed.
     DataCleared(bool),
+    /// Internal: a delete in the history list is on disk (true), or could not
+    /// be written. Never parsed.
+    HistoryDeleted(bool),
 }
 
 impl OverlayCmd {
@@ -1285,6 +1288,13 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 // Nor may Ctrl+Shift+T bring back the address just deleted.
                 app.closed.forget(&url);
                 render_history(app, true);
+                // The row is gone from the list: only a failure is said.
+                let tell = history_deleted(app);
+                app.history.on_written(Answer::new(move |ok| {
+                    if !ok {
+                        tell(false);
+                    }
+                }));
             }
         }
         OverlayCmd::DeleteAll => {
@@ -1293,6 +1303,10 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
+                // Said to be deleted once both files are written.
+                let [history, icons] = Answer::new(history_deleted(app)).split();
+                app.history.on_written(history);
+                app.icons.on_written(icons);
             }
         }
         // The row names a tab, not a place in the stack (another window may
@@ -1333,6 +1347,21 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 let _ = view.evaluate_script(&format!("xbo.cleared({ok})"));
             }
         }
+        OverlayCmd::HistoryDeleted(ok) => {
+            if let Some(view) = &app.win().overlay.view {
+                let _ = view.evaluate_script(&format!("xbo.deleted({ok})"));
+            }
+        }
+    }
+}
+
+/// Sends the window's history list the outcome of a delete it asked for, from
+/// whichever thread learns it.
+fn history_deleted(app: &App) -> impl FnOnce(bool) + Send + 'static {
+    let proxy = app.proxy().clone();
+    let win = app.win_id();
+    move |ok| {
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::HistoryDeleted(ok))));
     }
 }
 

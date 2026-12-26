@@ -688,6 +688,9 @@ file are written and WebView2 has answered; if a write fails (a full disk, a
 file held by another program) it says that some of the data could not be
 cleared. The history file is then written again with the next visit or at
 quit, the icon file with the next new icon; neither is owed to the next start.
+"Delete all history" likewise says "History deleted." only once both files are
+written, and otherwise that not all of the history could be deleted from the
+disk; a single row's × says nothing unless its write fails.
 In the list, ↓ from the search box goes to the first row and ↑/↓ move between
 rows (↑ from the first goes back to the search box); Enter in the search box
 opens the first visit. After a row is deleted the focus goes to the row that took
