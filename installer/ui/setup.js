@@ -18,7 +18,12 @@
     ["start-menu", "start-menu", "start_menu"],
     ["register", "register", "register"],
     ["ublock", "ublock", "ublock"],
+    ["import-bookmarks", "import-bookmarks", "import_bookmarks"],
+    ["import-history", "import-history", "import_history"],
+    ["import-extensions", "import-extensions", "import_extensions"],
   ].map(([id, cmd, key]) => ({ el: $(id), cmd, key }));
+  // "Don't import" and one radio for each browser Setup found.
+  const sources = [...document.querySelectorAll('input[name="import"]')];
   const launch = $("launch");
   const buttons = {
     cancel: $("cancel"),
@@ -61,6 +66,7 @@
     engine: ["cancel", "back", "next"],
     look: ["cancel", "back", "next"],
     privacy: ["cancel", "back", "next"],
+    import: ["cancel", "back", "next"],
     shortcuts: ["cancel", "back", "install"],
     installing: [],
     done: ["finish"],
@@ -85,6 +91,12 @@
     $("engine-custom").hidden = v.choices.engine !== "custom";
     $("startup-home").hidden = v.choices.startup !== "home";
     for (const s of switches) s.el.checked = !!v.choices[s.key];
+    const from = v.choices.import || "none";
+    for (const input of sources) input.checked = input.value === from;
+    for (const row of document.querySelectorAll("[data-browser]")) {
+      row.hidden = !(v.browsers || []).includes(row.dataset.browser);
+    }
+    $("import-what").hidden = from === "none";
 
     $("installing-title").textContent = v.upgrade ? xbT("installing.title-update") : xbT("installing.title");
     $("progress").max = v.progress_steps;
@@ -128,6 +140,7 @@
       return xbT("note.settings-kept", { detail });
     }
     if (n.code === "ublock-kept") return xbT("note.ublock-kept");
+    if (n.code === "import-kept") return xbT("note.import-kept");
     const detail = n.detail || xbT("note.no-detail");
     if (n.code === "settings-failed") return xbT("note.settings-failed", { detail });
     return xbT("note.shortcut", { detail });
@@ -147,6 +160,11 @@
         if (input.checked) send(`${g.name}:${input.value}`);
       });
     }
+  }
+  for (const input of sources) {
+    input.addEventListener("change", () => {
+      if (input.checked) send(`import:${input.value}`);
+    });
   }
   for (const s of switches) {
     s.el.addEventListener("change", () => send(`${s.cmd}:${s.el.checked ? 1 : 0}`));

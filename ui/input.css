@@ -950,6 +950,23 @@
 #strip[data-side]:has(~ #fs-notice[data-bar]:not([hidden])) #side-title {
   visibility: hidden;
 }
+/* Taser's own messages (no site before them) take a second line, in the same
+   height, before any of them is cut short. */
+#fs-notice-site:empty + #fs-notice-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  /* Two 16px lines fill the 32px: no padding, where a third line would show. */
+  line-height: 16px;
+  padding-block: 0;
+  text-align: center;
+}
+#strip[data-side] ~ #fs-notice[data-bar]:has(> #fs-notice-site:empty) {
+  top: 2px;
+  height: 32px;
+}
 /* What the narrow-tab and pinned-tab rules above mark !important has to be
    answered in their layer. */
 @layer components {

@@ -6,7 +6,7 @@ for what you are changing first, and update it in the same change.
 | Page | What it covers |
 | --- | --- |
 | [install.md](install.md) | Setup's questions, updating, uninstalling, Setup's command line and exit codes |
-| [features.md](features.md) | keyboard navigation and pinned tabs, sleeping tabs, fullscreen, session and window, single instance, history and suggestions, clearing data, bookmark folders, import and export, data files, picture in picture and screenshots, menu, downloads and settings |
+| [features.md](features.md) | keyboard navigation and pinned tabs, sleeping tabs, fullscreen, session and window, single instance, history and suggestions, clearing data, bookmark folders, import and export, importing from another browser, data files, picture in picture and screenshots, menu, downloads and settings |
 | [privacy-and-security.md](privacy-and-security.md) | HTTPS-only, tracking parameters, Global Privacy Control, the security indicator, the site information panel, external applications, error pages |
 | [extensions.md](extensions.md) | Chrome extensions: first-run uBlock Origin Lite, installing, the Extensions page, popups, updates, network, licence |
 | [development.md](development.md) | build and run, checks, releasing, the self-tests, startup timing, icon and pictures, interface text and its languages, the file layout |
@@ -31,6 +31,7 @@ checks a script cannot do. They are kept as they were written.
 | [v0.5-manual-checklist.md](v0.5-manual-checklist.md) | v0.5 manual test checklist |
 | [v0.6-design.md](v0.6-design.md) | v0.6 design notes: sleeping tabs, and Ctrl+Tab in order of use; the question before closing several tabs, the default zoom, asking where to save a download; picture in picture and screenshots; the reader view; opening at sign-in; site permissions in the settings |
 | [v0.6-manual-checklist.md](v0.6-manual-checklist.md) | v0.6 manual test checklist |
+| [v0.7-manual-checklist.md](v0.7-manual-checklist.md) | v0.7 manual test checklist |
 | [macos-design.md](macos-design.md) | a macOS build on WKWebView (#81): what builds today, what in `src/native/` is WebView2-only, the cost of CI on macOS, the staged plan |
 | [signing.md](signing.md) | code signing for Windows (#32): SignPath Foundation's terms against Taser, Azure Artifact Signing and Certum compared, a sketch of signed releases, drafts for the application |
 

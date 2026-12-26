@@ -569,7 +569,7 @@ fn show_notice(app: &mut App, page: bool) {
     crate::tabs::push_json_str(&mut js, &rest);
     js.push(')');
     let _ = app.win().ui.evaluate_script(&js);
-    put_up(app, Band::Fullscreen);
+    put_up(app, Band::Fullscreen, NOTICE_TIME);
     focus_page(app);
 }
 
@@ -578,6 +578,12 @@ fn show_notice(app: &mut App, page: bool) {
 /// over the top of the page. Keyboard focus stays where it is. It waits while
 /// the fullscreen notice is up.
 pub fn say(app: &mut App, text: &str) {
+    say_for(app, text, NOTICE_TIME);
+}
+
+/// `say`, on screen for `time`: for a line that takes longer to read. One
+/// that waits out the fullscreen notice is up for `NOTICE_TIME`.
+pub fn say_for(app: &mut App, text: &str, time: std::time::Duration) {
     if app.win_mut().fullscreen.hold(text) {
         return;
     }
@@ -586,7 +592,7 @@ pub fn say(app: &mut App, text: &str) {
     crate::tabs::push_json_str(&mut js, text);
     js.push_str(if full { ")" } else { ",true)" });
     let _ = app.win().ui.evaluate_script(&js);
-    put_up(app, Band::Message);
+    put_up(app, Band::Message, time);
 }
 
 /// Says the message that waited, once the fullscreen notice is gone.
@@ -628,7 +634,7 @@ pub fn on_side_changed(app: &mut App) {
 
 /// Puts the notice whose text the UI webview just got on screen, and starts
 /// its timer.
-fn put_up(app: &mut App, band: Band) {
+fn put_up(app: &mut App, band: Band, time: std::time::Duration) {
     app.win_mut().fullscreen.notice = Some(band);
     app.win_mut().fullscreen.notice_gen = app.win().fullscreen.notice_gen.wrapping_add(1);
     app.layout();
@@ -638,7 +644,7 @@ fn put_up(app: &mut App, band: Band) {
     let proxy = app.proxy().clone();
     let win = app.win_id();
     std::thread::spawn(move || {
-        std::thread::sleep(NOTICE_TIME);
+        std::thread::sleep(time);
         let _ = proxy.send_event(UserEvent::NoticeTimeout(win, generation));
     });
 }

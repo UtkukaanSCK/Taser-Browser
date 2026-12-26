@@ -855,6 +855,8 @@ fn set_enabled_as(app: &mut App, op: Op, id: &str, on: bool) {
 /// This is the user's removal: a removed uBOL is never installed again by
 /// the first run (`firstrun::on_removed`).
 pub fn remove(app: &mut App, id: &str) -> Op {
+    // Nor may an import from another browser bring it back.
+    crate::import::on_removed(app, id);
     let op = app.extensions.start_op();
     remove_as(app, op, id);
     op
@@ -885,6 +887,7 @@ pub fn on_view_created(app: &mut App) {
         on_ui_ready(app);
     }
     crate::firstrun::on_view_created(app);
+    crate::import::pump(app);
 }
 
 /// The start-up reconcile, once the UI is up and a content tab exists (else
@@ -932,6 +935,7 @@ pub fn on_event(app: &mut App, ev: Event) {
             log!("cannot list extensions: {e}");
             app.extensions.reconcile = Reconcile::Done;
             crate::firstrun::on_reconcile_done(app);
+            crate::import::on_reconcile_done(app);
         }
         Event::Listed(Ok(all)) => {
             let x = &mut app.extensions;
@@ -962,6 +966,7 @@ pub fn on_event(app: &mut App, ev: Event) {
                 set_enabled_as(app, 0, &id, false);
             }
             crate::firstrun::on_reconcile_done(app);
+            crate::import::on_reconcile_done(app);
         }
         Event::Added { op, result: Err(e), .. } => app.extensions.finish(op, Err(e)),
         Event::Added { op, dir, source, enabled, manifest, expect, result: Ok(info) } => {
