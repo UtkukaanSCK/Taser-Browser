@@ -492,8 +492,13 @@ characters, zoom 25–500 %, and at most 500 tabs (the rest are dropped).
 Only one Taser runs per profile. Starting it again, with or without an
 address, hands the address (web URLs and search text only) to the running
 window, which opens it in a new tab and comes to the front; the second process
-then exits. It hands over only to a window whose process is the same
-`taser.exe`, run by the same user at no lower integrity level; the
+then exits. The running Taser can be another copy of the program (a portable
+one, while links from other programs start the installed one). It hands over
+only to a window whose process is the same `taser.exe`, or the process and
+program that `running.json` in the profile names, run by the same user at no
+lower integrity level. A copy from before that file existed is not known this
+way: a start of another copy then ends in the "already running" message, or,
+beside an elevated one, starts anyway as below. The
 instance lock is open to the current user only, and not at all to that user's
 lower-integrity processes. If the lock exists but was not made by Taser
 (another owner, or an integrity label below Medium) or cannot be opened at
@@ -982,6 +987,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | --- | --- | --- |
 | `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
 | `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
+| `running.json` | the running Taser's process id (`pid`) and program path (`exe`), by which another copy of Taser finds it; file at most 128 KiB | at start; left behind at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |

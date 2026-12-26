@@ -14,7 +14,13 @@
 //! another program could create a window of that class first. A second start
 //! sends its address, and grants foreground rights, only to a window whose
 //! process runs this same exe, as the same user, at no lower integrity
-//! (`trusted_pid`). The mutex grants access to the current user only.
+//! (`examine`). The mutex grants access to the current user only.
+//!
+//! The running Taser can be another copy of the program on the same profile
+//! (links go to the installed one while a portable one runs). It is known by
+//! `RECORD`, where the first instance writes its process id and exe: only
+//! programs that can write to the profile folder can name a copy there, and
+//! the user and integrity checks stay the same for it.
 
 use crate::url::{self, Resolved};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -267,11 +273,12 @@ mod imp {
 
     /// What a window's process turned out to be.
     enum Examined {
-        /// Taser itself: the same exe as this one, run by the same user,
-        /// at an integrity level no lower than ours. Opened, so its id
+        /// Taser itself: the same exe as this one, or the copy the profile
+        /// names as running (see `RECORD`), run by the same user, at an
+        /// integrity level no lower than ours. Opened, so its id
         /// cannot be reused while the handle is held.
         Verified(Owned),
-        /// Our exe, but its token is closed to us: an elevated Taser,
+        /// Our exe (or the recorded copy), but its token is closed to us: an elevated Taser,
         /// seen from a normal start, or a lower process that shut its token
         /// (a Low one may do that to a copy of our exe it started). Never
         /// handed anything; evidence only with proof, see `counts_as_seen`.
@@ -298,7 +305,54 @@ mod imp {
         }
     }
 
-    fn examine(pid: u32) -> Examined {
+    /// The file in the data folder that says which process is the running
+    /// Taser. Left behind at exit: the id and the exe must both still match.
+    const RECORD: &str = "running.json";
+    /// Largest record read.
+    const MAX_RECORD: u64 = 128 * 1024;
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Record {
+        v: u64,
+        pid: u32,
+        exe: std::path::PathBuf,
+    }
+
+    /// Writes `RECORD` for this process.
+    fn record_self(dir: &std::path::Path) -> std::io::Result<()> {
+        // SAFETY: the pseudo handle of this process is always valid.
+        let exe = image_path(unsafe { GetCurrentProcess() }).ok_or_else(std::io::Error::last_os_error)?;
+        let record = Record { v: crate::store::VERSION, pid: std::process::id(), exe };
+        crate::store::write_atomic(&dir.join(RECORD), &serde_json::to_vec(&record)?, false)
+    }
+
+    /// Whether `RECORD` names process `pid`, running `image`, as the running
+    /// Taser. Missing, too large or malformed: no. The path in the file is only
+    /// compared as text, never opened: it could name another computer.
+    fn recorded(dir: &std::path::Path, pid: u32, image: &std::path::Path) -> bool {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        let read = std::fs::File::open(dir.join(RECORD)).and_then(|f| f.take(MAX_RECORD + 1).read_to_end(&mut bytes));
+        if read.is_err() || bytes.len() as u64 > MAX_RECORD {
+            return false;
+        }
+        serde_json::from_slice::<Record>(&bytes)
+            .is_ok_and(|r| r.v == crate::store::VERSION && r.pid == pid && lower(&r.exe) == lower(image))
+    }
+
+    fn lower(path: &std::path::Path) -> String {
+        path.to_string_lossy().to_lowercase()
+    }
+
+    /// Self-test: whether the profile in `dir` names this process as running.
+    #[cfg(feature = "selftest")]
+    pub fn probe_recorded(dir: &std::path::Path) -> bool {
+        // SAFETY: the pseudo handle of this process is always valid.
+        image_path(unsafe { GetCurrentProcess() }).is_some_and(|p| recorded(dir, std::process::id(), &p))
+    }
+
+    /// What process `pid` is to a start on the profile in `dir`.
+    fn examine(dir: &std::path::Path, pid: u32) -> Examined {
         if pid == 0 {
             return Examined::Other;
         }
@@ -309,7 +363,7 @@ mod imp {
             return Examined::Other;
         };
         let process = Owned(process);
-        if !image_path(process.0).is_some_and(|p| same_file(&p, &exe)) {
+        if !image_path(process.0).is_some_and(|p| same_file(&p, &exe) || recorded(dir, pid, &p)) {
             return Examined::Other;
         }
         match identity(process.0) {
@@ -321,8 +375,8 @@ mod imp {
 
     /// Process `pid`, opened, if it is Taser itself (see `Examined`).
     #[cfg(any(test, feature = "selftest"))]
-    fn verified(pid: u32) -> Option<Owned> {
-        match examine(pid) {
+    fn verified(dir: &std::path::Path, pid: u32) -> Option<Owned> {
+        match examine(dir, pid) {
             Examined::Verified(process) => Some(process),
             _ => None,
         }
@@ -330,8 +384,8 @@ mod imp {
 
     /// Whether process `pid` is Taser itself (see `verified`).
     #[cfg(test)]
-    fn trusted_pid(pid: u32) -> bool {
-        verified(pid).is_some()
+    fn trusted_pid(dir: &std::path::Path, pid: u32) -> bool {
+        verified(dir, pid).is_some()
     }
 
     fn image_path(process: HANDLE) -> Option<std::path::PathBuf> {
@@ -654,7 +708,7 @@ mod imp {
             };
             let (state, why) = mutex_state(existing.as_ref());
             let check = |hwnd: HWND, pid: u32| {
-                let examined = examine(pid);
+                let examined = examine(dir, pid);
                 let probe = || {
                     if seen.get() || probed.borrow().contains(&pid) {
                         return false;
@@ -777,6 +831,14 @@ mod imp {
             )?;
             WINDOW.set(Some(window));
         }
+        // Off this thread, as a slow disk must not hold up the start; another
+        // copy that looks before it is written looks again.
+        let dir = dir.to_path_buf();
+        std::thread::spawn(move || {
+            if let Err(e) = record_self(&dir) {
+                log!("other copies of Taser cannot reach this one: {e}");
+            }
+        });
         Ok(())
     }
 
@@ -839,7 +901,7 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn send_to_self(dir: &std::path::Path, kind: usize, bytes: &[u8]) -> Option<usize> {
         let (_, class) = names(dir);
-        send(find(&class, verified)?.0, kind, bytes)
+        send(find(&class, |pid| verified(dir, pid))?.0, kind, bytes)
     }
 
     /// Self-test: the process id the search accepts for this profile's IPC
@@ -847,7 +909,8 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn probe_find(dir: &std::path::Path) -> (Option<u32>, Option<u32>) {
         let (_, class) = names(dir);
-        (find(&class, verified).map(|(_, pid, _)| pid), find(&class, |_| None::<()>).map(|(_, pid, _)| pid))
+        let ours = find(&class, |pid| verified(dir, pid)).map(|(_, pid, _)| pid);
+        (ours, find(&class, |_| None::<()>).map(|(_, pid, _)| pid))
     }
 
     /// Self-test: whether the UIPI probe finds this profile's IPC window
@@ -855,7 +918,7 @@ mod imp {
     #[cfg(feature = "selftest")]
     pub fn probe_blocks_self(dir: &std::path::Path) -> Option<bool> {
         let (_, class) = names(dir);
-        Some(uipi_blocks(find(&class, verified)?.0))
+        Some(uipi_blocks(find(&class, |pid| verified(dir, pid))?.0))
     }
 
     #[cfg(test)]
@@ -866,10 +929,139 @@ mod imp {
 
         #[test]
         fn own_process_is_trusted_others_are_not() {
-            assert!(trusted_pid(unsafe { GetCurrentProcessId() }));
-            assert!(!trusted_pid(0), "idle process");
-            assert!(!trusted_pid(4), "System: not our exe");
-            assert!(!trusted_pid(u32::MAX), "no such process");
+            let dir = test_profile("trust");
+            assert!(trusted_pid(&dir, unsafe { GetCurrentProcessId() }));
+            assert!(!trusted_pid(&dir, 0), "idle process");
+            assert!(!trusted_pid(&dir, 4), "System: not our exe");
+            assert!(!trusted_pid(&dir, u32::MAX), "no such process");
+        }
+
+        /// The profile a copy started by `OtherCopy` runs on.
+        const COPY_DIR: &str = "TASER_TEST_OTHER_COPY";
+        const COPY_URL: &str = "https://example.com/from-another-app";
+
+        /// A copy of this test program at another path, running
+        /// `plays_the_other_copy` until dropped, which removes its folder.
+        struct OtherCopy {
+            child: std::process::Child,
+            exe: std::path::PathBuf,
+        }
+
+        impl OtherCopy {
+            fn run(dir: &std::path::Path) -> Self {
+                use std::io::BufRead;
+                let exe = dir.join("other-taser.exe");
+                std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+                let mut child = std::process::Command::new(&exe)
+                    .args(["plays_the_other_copy", "--ignored", "--nocapture"])
+                    .env(COPY_DIR, dir)
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .unwrap();
+                let out = std::io::BufReader::new(child.stdout.take().unwrap());
+                let ready = out.lines().map_while(Result::ok).any(|l| l.contains("other copy ready"));
+                let copy = Self { child, exe };
+                assert!(ready, "the copy runs");
+                copy
+            }
+
+            fn record(&self, dir: &std::path::Path, pid: u32, exe: &std::path::Path) {
+                let record = Record { v: crate::store::VERSION, pid, exe: exe.to_path_buf() };
+                std::fs::write(dir.join(RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
+            }
+        }
+
+        impl Drop for OtherCopy {
+            fn drop(&mut self) {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                if let Some(dir) = self.exe.parent() {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+            }
+        }
+
+        unsafe extern "system" fn taking_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+            if msg == WM_COPYDATA {
+                // SAFETY: as in `on_copydata`.
+                let data = unsafe { &*(lparam.0 as *const COPYDATASTRUCT) };
+                if data.lpData.is_null() {
+                    return LRESULT(0);
+                }
+                // SAFETY: as in `on_copydata`.
+                let bytes = unsafe { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) };
+                let taken = decode_payload(data.dwData, bytes) == Ok(Some(COPY_URL.to_owned()));
+                return LRESULT(taken as isize);
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+
+        #[test]
+        #[ignore = "the other process of the tests below"]
+        fn plays_the_other_copy() {
+            use windows::Win32::UI::WindowsAndMessaging::{DispatchMessageW, GetMessageW, MSG};
+            let Some(dir) = std::env::var_os(COPY_DIR).map(std::path::PathBuf::from) else { return };
+            let (mutex, class) = names(&dir);
+            let _held = Owned(create_mutex(&mutex).unwrap().0);
+            windows_with_proc(&class, 1, taking_proc);
+            println!("other copy ready");
+            // If the parent dies without ending this process, its pipe closes.
+            std::thread::spawn(|| {
+                let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
+                std::process::exit(0);
+            });
+            let mut msg = MSG::default();
+            // SAFETY: `msg` outlives each call.
+            while unsafe { GetMessageW(&mut msg, None, 0, 0) }.as_bool() {
+                unsafe { DispatchMessageW(&msg) };
+            }
+        }
+
+        #[test]
+        fn a_start_hands_over_to_another_copy_the_profile_names() {
+            let dir = crate::store::tests::temp_dir("ipc-other-copy");
+            let copy = OtherCopy::run(&dir);
+            let start = || start_within(&dir, Some(COPY_URL), Duration::from_millis(500), Duration::from_millis(500));
+            assert!(matches!(start(), Start::Unreachable), "nothing says that program is Taser");
+            copy.record(&dir, copy.child.id(), &copy.exe);
+            assert!(matches!(start(), Start::HandedOver));
+        }
+
+        #[test]
+        fn only_the_recorded_process_and_exe_are_trusted() {
+            let dir = crate::store::tests::temp_dir("ipc-record");
+            let copy = OtherCopy::run(&dir);
+            let pid = copy.child.id();
+            assert!(!trusted_pid(&dir, pid), "no record");
+            copy.record(&dir, pid, &copy.exe);
+            assert!(trusted_pid(&dir, pid));
+            copy.record(&dir, pid + 4, &copy.exe);
+            assert!(!trusted_pid(&dir, pid), "another process");
+            copy.record(&dir, pid, &dir.join("someone-else.exe"));
+            assert!(!trusted_pid(&dir, pid), "another program, the id used again");
+            let good = serde_json::json!({ "v": 1, "pid": pid, "exe": copy.exe }).to_string();
+            for (bad, why) in [
+                (String::new(), "empty"),
+                ("[]".to_owned(), "not a record"),
+                (good.replace("\"v\":1", "\"v\":2"), "a newer version"),
+                (good.clone() + &" ".repeat(MAX_RECORD as usize), "too large"),
+            ] {
+                std::fs::write(dir.join(RECORD), bad).unwrap();
+                assert!(!trusted_pid(&dir, pid), "{why}");
+            }
+            std::fs::write(dir.join(RECORD), good).unwrap();
+            assert!(trusted_pid(&dir, pid));
+        }
+
+        #[test]
+        fn the_running_instance_records_itself() {
+            let dir = crate::store::tests::temp_dir("ipc-record-self");
+            let (pid, exe) = (std::process::id(), std::env::current_exe().unwrap());
+            assert!(!recorded(&dir, pid, &exe));
+            record_self(&dir).unwrap();
+            assert!(recorded(&dir, pid, &exe));
+            let _ = std::fs::remove_dir_all(&dir);
         }
 
         unsafe extern "system" fn plain_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -879,10 +1071,16 @@ mod imp {
         /// Registers `class` and creates `n` message-only windows of it on
         /// this thread (they go when the test thread ends).
         fn windows_of_class(class: &HSTRING, n: usize) -> Vec<HWND> {
+            windows_with_proc(class, n, plain_proc)
+        }
+
+        type Proc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+
+        fn windows_with_proc(class: &HSTRING, n: usize, proc: Proc) -> Vec<HWND> {
             unsafe {
                 let instance = GetModuleHandleW(None).unwrap();
                 let wc = WNDCLASSW {
-                    lpfnWndProc: Some(plain_proc),
+                    lpfnWndProc: Some(proc),
                     hInstance: instance.into(),
                     lpszClassName: PCWSTR(class.as_ptr()),
                     ..Default::default()
@@ -919,7 +1117,8 @@ mod imp {
             let class = test_class("skip");
             windows_of_class(&class, 2);
             let me = unsafe { GetCurrentProcessId() };
-            assert_eq!(find(&class, verified).map(|(_, pid, _)| pid), Some(me));
+            let dir = test_profile("skip");
+            assert_eq!(find(&class, |pid| verified(&dir, pid)).map(|(_, pid, _)| pid), Some(me));
             assert_eq!(find(&class, |_| None::<()>).map(|(_, pid, _)| pid), None, "never an unverified one");
             // The first window's process refused, the next one's taken.
             let first = find(&class, |_| Some(())).unwrap().0;
