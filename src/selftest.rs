@@ -4987,8 +4987,8 @@ fn run(app: &mut App, n: u32) {
             check("extra-tabs-closed", app.win().tabs.len() == 1, app.win().tabs.len());
             let t1 = app.win().tabs.active().unwrap();
             remember("t1", t1 as i64);
-            // A tab after the opener, so "placed right after the opener" differs
-            // from "appended at the end".
+            // A tab after the opener, so "at the end" differs from "right after
+            // the opener".
             press(app, vk::T, CTRL);
             remember("b1", app.win().tabs.active().unwrap() as i64);
             app.activate(t1);
@@ -5049,12 +5049,12 @@ fn run(app: &mut App, n: u32) {
             );
             check("window-open-tab-has-requested-url", active_url(app).contains("from=window-open"), active_url(app));
             check(
-                "window-open-tab-placed-after-opener",
+                "window-open-tab-placed-at-the-end",
                 order.len() == 3
                     && order[0] == t1
-                    && Some(order[1]) == app.win().tabs.active()
-                    && order[2] == recall("b1") as TabId,
-                format!("{order:?} active {:?} (want [{t1}, new, {}])", app.win().tabs.active(), recall("b1")),
+                    && order[1] == recall("b1") as TabId
+                    && Some(order[2]) == app.win().tabs.active(),
+                format!("{order:?} active {:?} (want [{t1}, {}, new])", app.win().tabs.active(), recall("b1")),
             );
             check("window-open-tab-active-and-visible", only_active_visible(app), "visibility mismatch");
             close_extra_tabs(app);
@@ -16273,8 +16273,8 @@ fn popups_step(app: &mut App, n: u32) {
             let Some(tab) = app.win().tabs.active() else { return };
             remember("pop-opener", i64::from(tab));
             // A tab to the right of the opener, so that the order is opener,
-            // window, other: closing the window must return to the opener,
-            // not to the tab on its right.
+            // other, window: closing the window must return to the opener,
+            // not to the tab next to it.
             press(app, vk::T, CTRL);
             remember("pop-other", app.win().tabs.active().map_or(0, i64::from));
             app.activate(tab);
@@ -16358,7 +16358,7 @@ fn popups_step(app: &mut App, n: u32) {
                 app.win().tabs.to_json(),
             );
             // The page that was in front when the window opened is in front
-            // again, not the tab on its right (order: opener, window, other).
+            // again, not the tab next to it (order: opener, other, window).
             let other = recall("pop-other") as TabId;
             check(
                 "popup-closing-itself-returns-to-its-opener",
