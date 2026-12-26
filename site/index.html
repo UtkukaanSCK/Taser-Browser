@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Taser, an open source browser written in Rust</title>
+<meta name="description" content="Taser is a light, open source browser for Windows, written in Rust, with tab groups, a tab column, containers, clean links and a reader view.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Taser, an open source browser written in Rust">
+<meta property="og:description" content="A light, open source browser for Windows, written in Rust, with tab groups, a tab column, containers, clean links and a reader view.">
+<link rel="icon" href="taser.ico">
+<!-- The app's own stylesheet; site.css only adds the page around the window. -->
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="site.css">
+<script src="site.js" defer></script>
+</head>
+<body class="text-ink font-sans">
+<svg hidden>
+  <symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></symbol>
+  <symbol id="train" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#b3261e" stroke="none"/><path stroke="#fff" d="M5 4.5h6v5.5H5zM5 7.5h6M5.5 12.5l1-2m4 2-1-2"/></symbol>
+  <symbol id="bed" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#1a5fd0" stroke="none"/><path stroke="#fff" d="M3.5 5v6.5M3.5 9.5h9v2M12.5 9.5V8H7v1.5"/></symbol>
+  <symbol id="board" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#18682f" stroke="none"/><path stroke="#fff" d="M5 4.5v7M8 4.5v4M11 4.5v5.5"/></symbol>
+  <symbol id="note" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#8a5b00" stroke="none"/><path stroke="#fff" d="M4.5 5.5h7M4.5 8h7M4.5 10.5h4"/></symbol>
+  <symbol id="mail" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#7b2fbf" stroke="none"/><path stroke="#fff" d="M3.5 5h9v6h-9zM3.5 5.5 8 8.5l4.5-3"/></symbol>
+  <symbol id="boot" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#00696e" stroke="none"/><path stroke="#fff" d="M5.5 4v7.5h6.5V10L8.5 8.5V4z"/></symbol>
+  <symbol id="kettle" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#a8145a" stroke="none"/><path stroke="#fff" d="M5 11.5h6L10 6H6zM6.5 4h3M10.5 7.5h1.5v2"/></symbol>
+</svg>
+
+<a class="skip btn btn-primary" href="#main">Skip to the page</a>
+
+<header class="top">
+  <a class="name" href="#main"><img src="icon.png" alt="" width="28" height="28">Taser</a>
+  <a class="link" href="https://github.com/UtkukaanSCK/Taser-Browser">Source code</a>
+</header>
+
+<main id="main" tabindex="-1">
+<div class="story">
+
+  <!-- A picture of the app, drawn with the strip's own markup (ui/index.html).
+       site.js moves it from state to state; the steps beside it say in words
+       what it shows, so it is hidden from screen readers. -->
+  <div class="pin">
+  <div id="window" class="bg-frame" data-page="trains" aria-hidden="true" inert>
+    <div id="strip" class="relative flex h-[76px] flex-col text-[13px] leading-none">
+      <div id="tabbar" class="flex h-9 min-w-0 shrink-0 items-stretch pl-2">
+        <span id="side-toggle" class="nav mr-1.5 size-7 self-center" hidden><svg viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zM6 3.5v9"/></svg></span>
+        <div id="tabs" class="group/tabs flex h-full min-w-[130px] flex-1 items-center overflow-hidden pr-8">
+          <div id="tablist" class="relative flex h-full min-w-0 flex-[0_1_auto] items-end px-1.5">
+            <span class="chip" id="g-trip" data-color="blue" hidden><span class="truncate">Vienna</span></span>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-trains" data-icon data-group="blue" aria-selected="true"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#train"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Night trains</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-hotels" data-icon data-group="blue" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#bed"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Hotels</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
+            <span class="chip" id="g-project" data-color="green" hidden><span class="truncate">Project</span></span>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-board" data-icon data-group="green" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#board"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Board</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-notes" data-icon data-group="green" aria-selected="false"><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#note"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Meeting notes</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div><span class="gline"></span></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-mail-a" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#mail"/></svg></span><span class="ctn-mark flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-semibold leading-none" data-color="blue"><span class="ctn-name max-w-16 truncate @max-[150px]:hidden">Personal</span><span class="ctn-letter hidden @max-[150px]:inline">P</span></span><span class="title min-w-0 flex-1 truncate leading-normal">Mail</span></div></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-mail-b" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#mail"/></svg></span><span class="ctn-mark flex h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-semibold leading-none" data-color="orange"><span class="ctn-name max-w-16 truncate @max-[150px]:hidden">Work</span><span class="ctn-letter hidden @max-[150px]:inline">W</span></span><span class="title min-w-0 flex-1 truncate leading-normal">Mail</span></div></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-shop" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#boot"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Winter boots</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div></div>
+            <div class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] aria-selected:z-[1]" role="tab" id="t-kettle" data-icon aria-selected="false" hidden><div class="tab-body"><span class="fav size-4 shrink-0 items-center justify-center"><svg class="icon size-4"><use href="#kettle"/></svg></span><span class="title min-w-0 flex-1 truncate leading-normal">Quiet kettles</span><span class="close size-6 shrink-0 items-center justify-center text-muted"><svg class="size-3.5"><use href="#x"/></svg></span></div></div>
+          </div>
+          <span id="new-tab" class="nav ml-0.5 size-7 shrink-0"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></span>
+        </div>
+        <span id="side-title" class="hidden min-w-0 flex-1 self-center truncate px-2 leading-normal">Night trains</span>
+        <div class="caption flex h-full shrink-0">
+          <span class="win"><svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></span>
+          <span class="win"><svg viewBox="0 0 16 16"><path d="M3.5 3.5h9v9h-9z"/></svg></span>
+          <span class="win"><svg><use href="#x"/></svg></span>
+        </div>
+      </div>
+      <div id="toolbar" class="relative flex h-10 min-w-0 shrink-0 items-center gap-0.5 border-b border-line bg-toolbar px-1.5">
+        <span class="nav"><svg viewBox="0 0 16 16"><path d="M13 8H3.5M7.5 4 3.5 8l4 4"/></svg></span>
+        <span class="nav wide"><svg viewBox="0 0 16 16"><path d="M3 8h9.5M8.5 4l4 4-4 4"/></svg></span>
+        <span class="nav wide"><svg viewBox="0 0 16 16"><path d="M12.5 8a4.5 4.5 0 1 1-1.3-3.2M12.5 3v2.5H10"/></svg></span>
+        <div id="address-box" class="mx-1.5 flex h-[30px] min-w-25 flex-1 items-center rounded-lg border border-transparent bg-field px-2.5">
+          <span id="container-chip" hidden class="ctn-mark -ml-1.5 mr-1.5 flex h-6 max-w-32 shrink-0 items-center rounded-md px-2 text-[11px] font-semibold"><span id="container-name" class="truncate leading-normal"></span></span>
+          <svg class="mr-1.5 size-3.5 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M4.5 7.5h7V13h-7zM6 7.5v-2a2 2 0 0 1 4 0v2"/></svg>
+          <span class="address text-[13.5px]"><span id="line"><span id="address">https://rail.example/night</span><span id="typed"></span><span id="rest"></span><span id="tail">&amp;utm_source=mail&amp;fbclid=IwAR2x</span></span></span>
+        </div>
+        <span class="nav"><svg viewBox="0 0 16 16"><path d="M8 3.5v.01M8 8v.01M8 12.5v.01"/></svg></span>
+      </div>
+    </div>
+
+    <ul id="suggest" class="rounded-lg border border-line bg-surface py-1 text-[13px]">
+      <li class="flex h-[30px] items-center gap-2 px-3 bg-hover"><svg class="icon size-4 shrink-0"><use href="#kettle"/></svg><span class="truncate"><b class="font-semibold">te</b>a.example/kettle</span><span class="end truncate text-muted">Quiet kettles</span></li>
+      <li class="flex h-[30px] items-center gap-2 px-3"><svg class="icon size-4 shrink-0"><use href="#board"/></svg><span class="truncate"><b class="font-semibold">te</b>am.example/board</span><span class="end truncate text-muted">Board</span></li>
+      <li class="flex h-[30px] items-center gap-2 px-3"><svg class="icon size-4 shrink-0"><use href="#boot"/></svg><span class="truncate"><b class="font-semibold">te</b>nts.example/winter</span><span class="end truncate text-muted">Winter tents</span></li>
+    </ul>
+
+    <div id="pages" class="bg-surface text-[14px]">
+      <div class="page" data-for="trains">
+        <p class="h">Night trains</p>
+        <ul class="rows">
+          <li><b>19:42</b><span>Vienna to Zurich</span><span class="end text-muted">11 h</span></li>
+          <li><b>20:10</b><span>Vienna to Venice</span><span class="end text-muted">12 h</span></li>
+          <li><b>21:25</b><span>Vienna to Berlin</span><span class="end text-muted">12 h</span></li>
+          <li><b>22:50</b><span>Vienna to Warsaw</span><span class="end text-muted">8 h</span></li>
+          <li><b>23:15</b><span>Vienna to Split</span><span class="end text-muted">13 h</span></li>
+        </ul>
+      </div>
+      <div class="page" data-for="mail-a">
+        <p class="h">Inbox</p>
+        <ul class="rows">
+          <li><b>Mira</b><span>Lunch on Sunday?</span></li>
+          <li><b>Library</b><span>Your books are due</span></li>
+          <li><b>Jonas</b><span>Photos from the lake</span></li>
+          <li><b>Choir</b><span>New songs for spring</span></li>
+        </ul>
+      </div>
+      <div class="page" data-for="mail-b">
+        <p class="h">Inbox</p>
+        <ul class="rows">
+          <li><b>Team</b><span>Stand-up moved to 10:00</span></li>
+          <li><b>Accounts</b><span>Invoice 118 approved</span></li>
+          <li><b>Lena</b><span>Notes from the review</span></li>
+          <li><b>Omar</b><span>Room change on Thursday</span></li>
+        </ul>
+      </div>
+      <div class="page" data-for="shop">
+        <p class="h">Winter boots</p>
+        <div class="shop"><svg class="bg-recess text-muted" viewBox="0 0 64 64"><path d="M20 12h15v18l12 5c4 2 5 5 5 10H20zM20 45v6h32v-6M29 19h6M29 25h6"/></svg><p>Waterproof leather, warm lining.<br><span class="text-muted">Sizes 36 to 47</span></p></div>
+      </div>
+      <div class="page" data-for="kettle">
+        <div class="chrome"><p class="bar"><span>Shop</span><span>Videos</span><span>Sign in</span></p></div>
+        <div class="story-text">
+          <p class="h">Why a kettle goes quiet before it boils</p>
+          <p>The first bubbles form at the hot bottom and collapse in the cooler water above. Each collapse makes a small click, and together they hiss.</p>
+          <p>Once all the water is hot, the bubbles reach the surface whole, and the hiss fades.</p>
+        </div>
+        <div class="chrome side"><p class="bg-field">Advertisement</p><p class="bg-field">Get our newsletter</p></div>
+      </div>
+    </div>
+  </div>
+  </div>
+
+  <div class="steps">
+    <section class="step" data-states="start">
+      <div>
+        <h1>An open source browser, written in Rust</h1>
+        <p>Taser is a light, free browser for Windows. It keeps your tabs in order, your accounts apart and tracking codes off your links.</p>
+        <p class="actions"><a class="btn btn-primary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">Download Taser</a></p>
+        <p class="note text-muted">For PCs with an Intel or AMD processor. <a href="#download">ARM and other details</a></p>
+      </div>
+    </section>
+    <section class="step" data-states="groups fold">
+      <div>
+        <h2>Keep related tabs together</h2>
+        <p>Give a set of tabs a name and a colour. Click the name to fold the group away, and again to bring it back.</p>
+      </div>
+    </section>
+    <section class="step" data-states="column">
+      <div>
+        <h2>Move your tabs to the side</h2>
+        <p>In a column, many tabs fit and their names stay readable. You switch it on in the settings.</p>
+      </div>
+    </section>
+    <section class="step" data-states="personal work">
+      <div>
+        <h2>Two accounts, side by side</h2>
+        <p>A container has its own cookies and sign-ins. Open the same site in Personal and in Work, and stay signed in to both.</p>
+      </div>
+    </section>
+    <section class="step" data-states="tail clean">
+      <div>
+        <h2>Links without the tail</h2>
+        <p>Many links carry codes that tell a site where you came from. Taser removes the known ones before the page loads.</p>
+      </div>
+    </section>
+    <section class="step" data-states="ask typing">
+      <div>
+        <h2>Two letters are enough</h2>
+        <p>The address bar finishes addresses you have visited and lists the rest below. Nothing goes to a search engine while you type.</p>
+      </div>
+    </section>
+    <section class="step" data-states="article reader">
+      <div>
+        <h2>Just the article</h2>
+        <p>Reader view shows the text of a page and leaves out everything around it. Press Esc to go back.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<section class="plain" id="source">
+  <div>
+    <h2>Written in Rust, open to everyone</h2>
+    <p>Taser's own logic, from its tabs and history to cleaning links, is written in Rust, and anyone can read it.</p>
+    <p class="actions"><a class="btn btn-secondary" href="https://github.com/UtkukaanSCK/Taser-Browser">Read the source code</a></p>
+  </div>
+  <div>
+    <figure class="code">
+      <pre tabindex="0" role="region" aria-label="Rust source code"><code><!-- rust: is_tracking --></code></pre>
+      <figcaption class="text-muted">This is how Taser spots a tracking code in a link, copied from <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/src/url_clean.rs">src/url_clean.rs</a>.</figcaption>
+    </figure>
+    <dl class="list">
+      <div><dt>Fewer memory bugs</dt><dd>Rust checks how a program uses memory before it runs, which rules out common causes of crashes and security holes. Calls into Windows fall outside that check, and the code marks each one.</dd></div>
+      <div><dt>Yours to change</dt><dd>The MIT licence lets you use, change and share the code. <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/CONTRIBUTING.md">How to contribute</a></dd></div>
+      <div><dt>Built from public code</dt><dd>GitHub builds each release from the code you see, and <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/install.md">you can check that your download came from there</a>.</dd></div>
+      <div><dt>What is not ours</dt><dd>Microsoft WebView2, the engine of Edge, loads and draws web pages and keeps their cookies and your saved passwords. It is not open source.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="plain" id="more">
+  <h2>Also built in</h2>
+  <div>
+  <dl class="list">
+    <div><dt>Sleeping tabs</dt><dd>Tabs you leave alone stop running after 30 minutes, unless they play sound or download a file. Open one and it is where you left it.</dd></div>
+    <div><dt>Reopen closed tabs</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> brings back the last tab you closed.</dd></div>
+    <div><dt>Clear recent data</dt><dd>Remove the history, cookies and cached files of the last hour, day, week or four weeks. You may be signed out of sites.</dd></div>
+    <div><dt>Search keywords</dt><dd>Type <kbd>@g</kbd>, <kbd>@b</kbd> or <kbd>@d</kbd> and a space to search with Google, Bing or DuckDuckGo just this once.</dd></div>
+    <div><dt>Private window</dt><dd>It keeps no history, and its cookies go when the last private window closes.</dd></div>
+    <div><dt>Extensions</dt><dd>Install Manifest V3 extensions from the Chrome Web Store. They do not run in containers or private windows.</dd></div>
+    <div><dt>Bookmarks</dt><dd>Bring them over from Chrome, Edge or Firefox with an exported file.</dd></div>
+    <div><dt>Screenshots</dt><dd>Save the part you see or the full page.</dd></div>
+    <div><dt>Picture in picture</dt><dd>A video stays on top while you do something else.</dd></div>
+  </dl>
+  <p><a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/features.md">See all features</a></p>
+  </div>
+</section>
+
+<section class="plain" id="download">
+  <div class="get">
+    <img src="icon.png" alt="" width="96" height="96">
+    <h2>Download Taser</h2>
+    <p>Setup needs no administrator rights and installs Taser for your Windows account only.</p>
+    <p class="actions">
+      <a class="btn btn-primary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">Download for Intel and AMD</a>
+      <a class="btn btn-secondary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup-arm64.exe">Download for ARM</a>
+    </p>
+  </div>
+  <div class="know">
+    <div>
+      <h3>If Windows shows a warning</h3>
+      <p>Setup does not carry a paid signing certificate, so SmartScreen may say "Windows protected your PC". Choose "More info", then "Run anyway". You can check the file first: <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/install.md">how to check the download</a>.</p>
+    </div>
+    <div>
+      <h3>What it needs</h3>
+      <p>Windows with the Microsoft Edge WebView2 Runtime. Windows 11 already has it; elsewhere Setup offers Microsoft's download.</p>
+    </div>
+    <div>
+      <h3>On an ARM PC</h3>
+      <p>The ARM version passes our automatic tests, but has not been tried on an ARM PC yet.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <p class="text-muted">Taser is written in Rust and free under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
+</footer>
+</body>
+</html>
