@@ -22,6 +22,9 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- Opening a link from another program said "Taser is already open" when the
+  Taser in use was another copy than the installed one (a portable one, say).
+  The link now opens in the one in use, once both copies have this fix.
 - A site with no icon could get the icon of the site before it on the new tab
   page, now and then, when its page loaded very quickly.
 - "Clear browsing data" could say the history was cleared although its file
