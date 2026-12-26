@@ -72,6 +72,10 @@ jobs:
         run: |
           python -X utf8 build/make_notices.py
           git diff --exit-code -- THIRD-PARTY-NOTICES.txt
+      # It shows a function from src/ and stops when that is gone.
+      - name: The website builds
+        shell: bash
+        run: python site/build.py
       # The Tailwind CLI named in docs/development.md, checked against the
       # SHA-256 GitHub lists for that release asset.
       - name: ui/dist/app.css is up to date
