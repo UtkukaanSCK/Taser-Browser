@@ -1,0 +1,732 @@
+//! What the user chose for the new tab page: its background, the parts it
+//! shows, the rows of tiles and their own shortcuts (`newtab` in
+//! settings.json), the commands of the settings page that change them, and
+//! the picture kept for the background (`newtab_picture`), which is picked,
+//! read and removed on threads of their own.
+
+use crate::app::{App, UserEvent};
+use crate::newtab_picture::{self as picture, Problem};
+use crate::settings::{MAX_HOME, home_address, lenient_default, lenient_off, lenient_on, render_all};
+use crate::tabs::TabId;
+use serde::{Deserialize, Serialize};
+
+/// The user's own shortcuts at most.
+pub const MAX_SHORTCUTS: usize = 20;
+/// Characters of a shortcut's title at most.
+pub const MAX_TITLE: usize = 64;
+/// Bytes of a shortcut's address at most. With the count and the title it
+/// keeps them well within settings.json's size limit.
+pub const MAX_ADDRESS: usize = 512;
+
+/// What is behind the page.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Background {
+    /// The theme's page colour.
+    #[default]
+    Theme,
+    /// `NewTabSettings::colour`.
+    Colour,
+    /// The picture kept in the profile; without one, as `Theme`.
+    Picture,
+}
+
+impl Background {
+    pub const ALL: [Self; 3] = [Self::Theme, Self::Colour, Self::Picture];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Theme => "theme",
+            Self::Colour => "colour",
+            Self::Picture => "picture",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.id() == id)
+    }
+}
+
+/// An opaque colour, written `#rrggbb` and nothing else.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(into = "String", try_from = "String")]
+pub struct Colour([u8; 3]);
+
+impl Colour {
+    pub fn parse(text: &str) -> Option<Self> {
+        let digits = text.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
+        Some(Self([r, g, b]))
+    }
+
+    pub fn rgb(self) -> [u8; 3] {
+        self.0
+    }
+}
+
+impl Default for Colour {
+    fn default() -> Self {
+        Self([0x5b, 0x7a, 0x99])
+    }
+}
+
+impl std::fmt::Display for Colour {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [r, g, b] = self.0;
+        write!(f, "#{r:02x}{g:02x}{b:02x}")
+    }
+}
+
+impl From<Colour> for String {
+    fn from(colour: Colour) -> String {
+        colour.to_string()
+    }
+}
+
+impl TryFrom<String> for Colour {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::parse(&text).ok_or("not a colour")
+    }
+}
+
+/// The rows of tiles each list of sites and bookmarks has.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(into = "u8", try_from = "u8")]
+pub enum Rows {
+    One,
+    #[default]
+    Two,
+    Three,
+}
+
+impl Rows {
+    pub fn from_number(n: u8) -> Option<Self> {
+        match n {
+            1 => Some(Self::One),
+            2 => Some(Self::Two),
+            3 => Some(Self::Three),
+            _ => None,
+        }
+    }
+
+    pub fn number(self) -> u8 {
+        match self {
+            Self::One => 1,
+            Self::Two => 2,
+            Self::Three => 3,
+        }
+    }
+
+    /// Tiles per list: five fit a row of the page's width, and two rows are
+    /// eight (five and three), as the page has had them.
+    pub fn tiles(self) -> usize {
+        match self {
+            Self::One => 5,
+            Self::Two => 8,
+            Self::Three => 15,
+        }
+    }
+}
+
+impl From<Rows> for u8 {
+    fn from(rows: Rows) -> u8 {
+        rows.number()
+    }
+}
+
+impl TryFrom<u8> for Rows {
+    type Error = &'static str;
+
+    fn try_from(n: u8) -> Result<Self, Self::Error> {
+        Self::from_number(n).ok_or("not a number of rows")
+    }
+}
+
+/// A part of the page that can be hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Name,
+    Clock,
+    Search,
+    Sites,
+    Bookmarks,
+}
+
+impl Part {
+    pub const ALL: [Self; 5] = [Self::Name, Self::Clock, Self::Search, Self::Sites, Self::Bookmarks];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Clock => "clock",
+            Self::Search => "search",
+            Self::Sites => "sites",
+            Self::Bookmarks => "bookmarks",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.id() == id)
+    }
+}
+
+/// A shortcut the user made: a web address and what it is called.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+pub struct OwnShortcut {
+    /// Empty: the page names it after its site.
+    title: String,
+    url: String,
+}
+
+impl OwnShortcut {
+    /// `address` is read as the address bar reads it, and kept only if it
+    /// is a web page's; `title` is trimmed, cleared of control characters
+    /// and cut to `MAX_TITLE`.
+    pub fn new(title: &str, address: &str) -> Option<Self> {
+        let url = home_address(address).filter(|u| u.len() <= MAX_ADDRESS && !u.chars().any(char::is_control))?;
+        let title: String = title.trim().chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
+        Some(Self { title: title.trim_end().to_string(), url })
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+}
+
+/// The `newtab` object of settings.json. The default is the page as it was
+/// before there was a choice.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(default)]
+pub struct NewTabSettings {
+    #[serde(deserialize_with = "lenient_default")]
+    pub background: Background,
+    #[serde(deserialize_with = "lenient_default")]
+    pub colour: Colour,
+    /// The wordmark.
+    #[serde(deserialize_with = "lenient_on")]
+    pub name: bool,
+    #[serde(deserialize_with = "lenient_off")]
+    pub clock: bool,
+    #[serde(deserialize_with = "lenient_on")]
+    pub search: bool,
+    /// The most visited sites.
+    #[serde(deserialize_with = "lenient_on")]
+    pub sites: bool,
+    #[serde(deserialize_with = "lenient_on")]
+    pub bookmarks: bool,
+    #[serde(deserialize_with = "lenient_default")]
+    pub rows: Rows,
+    #[serde(deserialize_with = "lenient_shortcuts")]
+    pub shortcuts: Vec<OwnShortcut>,
+}
+
+impl Default for NewTabSettings {
+    fn default() -> Self {
+        Self {
+            background: Background::default(),
+            colour: Colour::default(),
+            name: true,
+            clock: false,
+            search: true,
+            sites: true,
+            bookmarks: true,
+            rows: Rows::default(),
+            shortcuts: Vec::new(),
+        }
+    }
+}
+
+/// Each shortcut that reads as one, up to `MAX_SHORTCUTS`: a bad one costs
+/// only itself.
+fn lenient_shortcuts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<OwnShortcut>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    let one = |v: &serde_json::Value| {
+        let text = |key| v.get(key).and_then(serde_json::Value::as_str);
+        OwnShortcut::new(text("title").unwrap_or_default(), text("url")?)
+    };
+    Ok(value.as_array().map_or_else(Vec::new, |all| all.iter().filter_map(one).take(MAX_SHORTCUTS).collect()))
+}
+
+impl NewTabSettings {
+    fn part(&mut self, part: Part) -> &mut bool {
+        match part {
+            Part::Name => &mut self.name,
+            Part::Clock => &mut self.clock,
+            Part::Search => &mut self.search,
+            Part::Sites => &mut self.sites,
+            Part::Bookmarks => &mut self.bookmarks,
+        }
+    }
+
+    /// The colour a blank tab starts in, when the page has one of its own.
+    pub fn blank_colour(&self) -> Option<(u8, u8, u8, u8)> {
+        let [r, g, b] = self.colour.rgb();
+        (self.background == Background::Colour).then_some((r, g, b, 0xff))
+    }
+}
+
+/// A command of the settings page's "New tab page" section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewTabCmd {
+    Background(Background),
+    /// A colour was picked: it is the background from now.
+    Colour(Colour),
+    Show(Part, bool),
+    Rows(Rows),
+    /// Open the dialog that picks the picture.
+    Pick,
+    RemovePicture,
+    /// A shortcut as typed; checked when it is taken (`OwnShortcut::new`).
+    Add {
+        title: String,
+        address: String,
+    },
+    Edit {
+        index: usize,
+        title: String,
+        address: String,
+    },
+    /// One place up (`up`) or down.
+    Move {
+        index: usize,
+        up: bool,
+    },
+    Delete(usize),
+    /// The background, the parts and the rows as they started. The user's
+    /// shortcuts and the kept picture stay.
+    Reset,
+}
+
+/// A position in the list of shortcuts, written as plain digits.
+fn index(text: &str) -> Option<usize> {
+    if text.is_empty() || text.len() > 2 || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|&i| i < MAX_SHORTCUTS)
+}
+
+/// "title\naddress", each no longer than the fields of the page allow.
+fn typed(text: &str) -> Option<(String, String)> {
+    let (title, address) = text.split_once('\n')?;
+    let fits = title.chars().count() <= MAX_TITLE * 2 && address.chars().count() <= MAX_HOME;
+    fits.then(|| (title.to_string(), address.to_string()))
+}
+
+impl NewTabCmd {
+    /// The message `name` (`st-nt…`), with its argument if it has one.
+    /// Anything unknown, malformed or too long is None.
+    pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
+        let Some(arg) = arg else {
+            return match name {
+                "st-ntpick" => Some(Self::Pick),
+                "st-ntnopic" => Some(Self::RemovePicture),
+                "st-ntreset" => Some(Self::Reset),
+                _ => None,
+            };
+        };
+        Some(match name {
+            "st-ntbg" => Self::Background(Background::from_id(arg)?),
+            "st-ntcolor" => Self::Colour(Colour::parse(arg)?),
+            "st-ntshow" => {
+                let (part, on) = arg.split_once(':')?;
+                let on = match on {
+                    "1" => true,
+                    "0" => false,
+                    _ => return None,
+                };
+                Self::Show(Part::from_id(part)?, on)
+            }
+            "st-ntrows" => Self::Rows(match arg {
+                "1" => Rows::One,
+                "2" => Rows::Two,
+                "3" => Rows::Three,
+                _ => return None,
+            }),
+            "st-ntadd" => {
+                let (title, address) = typed(arg)?;
+                Self::Add { title, address }
+            }
+            "st-ntedit" => {
+                let (at, rest) = arg.split_once('\n')?;
+                let (title, address) = typed(rest)?;
+                Self::Edit { index: index(at)?, title, address }
+            }
+            "st-ntmove" => {
+                let (at, way) = arg.split_once(':')?;
+                let up = match way {
+                    "up" => true,
+                    "down" => false,
+                    _ => return None,
+                };
+                Self::Move { index: index(at)?, up }
+            }
+            "st-ntdel" => Self::Delete(index(arg)?),
+            _ => return None,
+        })
+    }
+}
+
+/// The kept picture as the page draws it: a `data:` URL, which no log shows.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DataUrl(String);
+
+impl std::fmt::Debug for DataUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "DataUrl({} bytes)", self.0.len())
+    }
+}
+
+/// What is known of the picture while the browser runs.
+#[derive(Default)]
+pub struct State {
+    picture: Option<DataUrl>,
+    /// A dialog is open, or a picture is being read or removed: one at a
+    /// time.
+    busy: bool,
+    /// A picture was picked or removed in this run, so the read at startup,
+    /// if it ends later, is out of date.
+    changed: bool,
+}
+
+impl State {
+    pub fn picture(&self) -> Option<&str> {
+        self.picture.as_ref().map(|p| p.0.as_str())
+    }
+}
+
+/// What a thread of the picture's has to say.
+#[derive(Debug)]
+pub enum PictureEvent {
+    /// The copy kept by an earlier run, if there is one.
+    Loaded(Option<DataUrl>),
+    /// The dialog of settings tab `tab` closed: None if nothing was picked.
+    Picked { tab: TabId, outcome: Option<Result<DataUrl, Problem>> },
+    /// The copy was deleted, or could not be.
+    Removed { tab: TabId, ok: bool },
+}
+
+/// Runs `work` on a thread of its own and sends what it gives to the event
+/// loop. The thread ends with that. False when none could be started.
+fn spawn(app: &App, work: impl FnOnce() -> PictureEvent + Send + 'static) -> bool {
+    let proxy = app.proxy().clone();
+    std::thread::Builder::new()
+        .name("xb-newtab-picture".into())
+        .spawn(move || {
+            let _ = proxy.send_event(UserEvent::NewTabPicture(work()));
+        })
+        .inspect_err(|e| log!("cannot start a thread for the new tab picture: {e}"))
+        .is_ok()
+}
+
+/// Reads the copy an earlier run kept, off the UI thread.
+pub fn load(app: &App) {
+    let Some(dir) = crate::store::data_dir() else { return };
+    spawn(app, move || PictureEvent::Loaded(picture::load(&dir).map(DataUrl)));
+}
+
+/// The status a problem is told to the settings page with.
+fn status(problem: Problem) -> &'static str {
+    match problem {
+        Problem::NotAPicture => "nt-picture-bad",
+        Problem::TooLarge => "nt-picture-large",
+        Problem::NotSaved => "nt-picture-failed",
+    }
+}
+
+fn pick(app: &mut App, tab: TabId) -> &'static str {
+    let state = &app.settings.new_tab;
+    if state.busy {
+        return "";
+    }
+    let Some(dir) = crate::store::data_dir() else { return status(Problem::NotSaved) };
+    let owner = crate::native::owner_handle(&app.win().window);
+    let started = spawn(app, move || {
+        let outcome = crate::native::pick_file(owner, crate::native::FileDialog::OpenPicture)
+            .map(|path| picture::keep(&path, &dir).map(DataUrl));
+        PictureEvent::Picked { tab, outcome }
+    });
+    app.settings.new_tab.busy = started;
+    if started { "" } else { status(Problem::NotSaved) }
+}
+
+fn remove_picture(app: &mut App, tab: TabId) -> &'static str {
+    if app.settings.new_tab.busy {
+        return "";
+    }
+    let Some(dir) = crate::store::data_dir() else { return "nt-remove-failed" };
+    let started = spawn(app, move || {
+        let ok = picture::remove(&dir).inspect_err(|e| log!("cannot delete the new tab picture: {e}")).is_ok();
+        PictureEvent::Removed { tab, ok }
+    });
+    app.settings.new_tab.busy = started;
+    if started { "" } else { "nt-remove-failed" }
+}
+
+/// Saves the settings and writes them into the blank tabs.
+fn keep_choice(app: &mut App) {
+    app.settings.save();
+    crate::newtab::refresh(app);
+}
+
+/// Carries out a command of settings tab `tab` and gives the status to tell
+/// that page.
+pub fn on_command(app: &mut App, tab: TabId, cmd: NewTabCmd) -> &'static str {
+    let has_picture = app.settings.new_tab.picture.is_some();
+    let choice = &mut app.settings.value.newtab;
+    match cmd {
+        NewTabCmd::Background(Background::Picture) if !has_picture => return "",
+        NewTabCmd::Background(background) => choice.background = background,
+        NewTabCmd::Colour(colour) => {
+            choice.colour = colour;
+            choice.background = Background::Colour;
+        }
+        NewTabCmd::Show(part, on) => *choice.part(part) = on,
+        NewTabCmd::Rows(rows) => choice.rows = rows,
+        NewTabCmd::Pick => return pick(app, tab),
+        NewTabCmd::RemovePicture => return remove_picture(app, tab),
+        NewTabCmd::Add { title, address } => {
+            if choice.shortcuts.len() >= MAX_SHORTCUTS {
+                return "nt-full";
+            }
+            let Some(shortcut) = OwnShortcut::new(&title, &address) else { return "nt-address-bad" };
+            choice.shortcuts.push(shortcut);
+        }
+        NewTabCmd::Edit { index, title, address } => {
+            let Some(old) = choice.shortcuts.get_mut(index) else { return "" };
+            let Some(new) = OwnShortcut::new(&title, &address) else { return "nt-address-bad" };
+            *old = new;
+        }
+        NewTabCmd::Move { index, up } => {
+            let other = if up { index.checked_sub(1) } else { index.checked_add(1) };
+            let len = choice.shortcuts.len();
+            let Some(other) = other.filter(|&o| o < len && index < len) else { return "" };
+            choice.shortcuts.swap(index, other);
+        }
+        NewTabCmd::Delete(index) => {
+            if index >= choice.shortcuts.len() {
+                return "";
+            }
+            choice.shortcuts.remove(index);
+        }
+        NewTabCmd::Reset => {
+            let shortcuts = std::mem::take(&mut choice.shortcuts);
+            *choice = NewTabSettings { shortcuts, ..NewTabSettings::default() };
+        }
+    }
+    keep_choice(app);
+    ""
+}
+
+/// A thread of the picture's is done.
+pub fn on_picture(app: &mut App, event: PictureEvent) {
+    // (No tab: nothing is told, the settings tabs are only drawn again.)
+    let nobody = 0;
+    match event {
+        PictureEvent::Loaded(url) => {
+            if app.settings.new_tab.changed || url.is_none() {
+                return;
+            }
+            app.settings.new_tab.picture = url;
+            crate::newtab::refresh(app);
+            render_all(app, nobody, "");
+        }
+        PictureEvent::Picked { tab, outcome } => {
+            app.settings.new_tab.busy = false;
+            let status = match outcome {
+                None => "",
+                Some(Err(problem)) => status(problem),
+                Some(Ok(url)) => {
+                    app.settings.new_tab.picture = Some(url);
+                    app.settings.new_tab.changed = true;
+                    app.settings.value.newtab.background = Background::Picture;
+                    keep_choice(app);
+                    ""
+                }
+            };
+            render_all(app, tab, status);
+        }
+        PictureEvent::Removed { tab, ok } => {
+            app.settings.new_tab.busy = false;
+            if ok {
+                app.settings.new_tab.picture = None;
+                app.settings.new_tab.changed = true;
+                if app.settings.value.newtab.background == Background::Picture {
+                    app.settings.value.newtab.background = Background::Theme;
+                }
+                keep_choice(app);
+            }
+            render_all(app, tab, if ok { "" } else { "nt-remove-failed" });
+        }
+    }
+}
+
+/// What the settings page is told of the new tab page.
+#[derive(Serialize)]
+pub struct View<'a> {
+    background: &'static str,
+    colour: String,
+    has_picture: bool,
+    /// A dialog is open or a picture is being read: its buttons wait.
+    busy: bool,
+    name: bool,
+    clock: bool,
+    search: bool,
+    sites: bool,
+    bookmarks: bool,
+    rows: u8,
+    shortcuts: &'a [OwnShortcut],
+    max_shortcuts: usize,
+}
+
+pub fn view<'a>(choice: &'a NewTabSettings, state: &State) -> View<'a> {
+    View {
+        background: choice.background.id(),
+        colour: choice.colour.to_string(),
+        has_picture: state.picture.is_some(),
+        busy: state.busy,
+        name: choice.name,
+        clock: choice.clock,
+        search: choice.search,
+        sites: choice.sites,
+        bookmarks: choice.bookmarks,
+        rows: choice.rows.number(),
+        shortcuts: &choice.shortcuts,
+        max_shortcuts: MAX_SHORTCUTS,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::{Settings, SettingsCmd};
+
+    fn read(json: &str) -> NewTabSettings {
+        serde_json::from_str::<Settings>(json).unwrap().newtab
+    }
+
+    #[test]
+    fn a_file_without_the_object_or_with_nonsense_reads_as_the_page_it_was() {
+        let plain = NewTabSettings::default();
+        assert_eq!(read("{}"), plain);
+        for bad in [r#"{"newtab":null}"#, r#"{"newtab":7}"#, r#"{"newtab":"picture"}"#, r#"{"newtab":[]}"#] {
+            assert_eq!(read(bad), plain, "{bad}");
+        }
+        let nonsense = r##"{"newtab":{"background":"video","colour":"red","name":"no","clock":1,
+            "search":null,"sites":{},"bookmarks":[],"rows":9,"shortcuts":"x"}}"##;
+        assert_eq!(read(nonsense), plain);
+    }
+
+    #[test]
+    fn a_bad_field_or_shortcut_costs_only_itself() {
+        let json = r##"{"newtab":{"background":"colour","colour":"#102030","clock":true,"rows":3,"name":"?",
+            "shortcuts":[{"title":"A","url":"https://a.test/"},{"title":"B","url":"javascript:alert(1)"},
+            {"url":"http://c.test/x"},{"title":5},7,{"title":"D","url":"file:///c:/x"}]}}"##;
+        let got = read(json);
+        assert_eq!(
+            (got.background, got.colour.to_string(), got.rows),
+            (Background::Colour, "#102030".into(), Rows::Three)
+        );
+        assert!(got.clock && got.name);
+        let kept: Vec<(&str, &str)> = got.shortcuts.iter().map(|s| (s.title(), s.url())).collect();
+        assert_eq!(kept, [("A", "https://a.test/"), ("", "http://c.test/x")]);
+        // What is written is read back.
+        let settings = Settings { newtab: got.clone(), ..Settings::default() };
+        assert_eq!(read(&serde_json::to_string(&settings).unwrap()), got);
+    }
+
+    #[test]
+    fn shortcuts_are_capped_in_number_title_and_address() {
+        let many: Vec<String> = (0..50).map(|i| format!(r#"{{"url":"https://s{i}.test/"}}"#)).collect();
+        assert_eq!(
+            read(&format!(r#"{{"newtab":{{"shortcuts":[{}]}}}}"#, many.join(","))).shortcuts.len(),
+            MAX_SHORTCUTS
+        );
+        let long = OwnShortcut::new(&"ğ".repeat(200), "example.com").unwrap();
+        assert_eq!(long.title().chars().count(), MAX_TITLE);
+        assert_eq!(long.url(), "https://example.com");
+        assert_eq!(OwnShortcut::new("  a\u{0}b\n ", "https://a.test/").unwrap().title(), "ab");
+        assert!(OwnShortcut::new("t", &format!("https://a.test/{}", "a".repeat(MAX_ADDRESS))).is_none());
+        for bad in ["", "two words", "about:blank", "javascript:alert(1)", "data:text/html,x", "file:///c:/x"] {
+            assert!(OwnShortcut::new("t", bad).is_none(), "{bad}");
+        }
+    }
+
+    /// The fullest list adds little enough that settings.json, with all else
+    /// it can hold, stays under its limit.
+    #[test]
+    fn the_fullest_list_of_shortcuts_stays_small() {
+        let address = format!("https://a.test/?{}", "q".repeat(MAX_ADDRESS - 16));
+        let one = OwnShortcut::new(&"\"".repeat(MAX_TITLE), &address).unwrap();
+        assert_eq!(one.url().len(), MAX_ADDRESS);
+        let full = NewTabSettings { shortcuts: vec![one; MAX_SHORTCUTS], ..NewTabSettings::default() };
+        assert!(serde_json::to_string(&full).unwrap().len() < 16 * 1024);
+        let wide = OwnShortcut::new(&"\u{1F600}".repeat(MAX_TITLE), &address).unwrap();
+        let full = NewTabSettings { shortcuts: vec![wide; MAX_SHORTCUTS], ..NewTabSettings::default() };
+        assert!(serde_json::to_string(&full).unwrap().len() < 20 * 1024);
+    }
+
+    #[test]
+    fn a_colour_is_six_hex_digits() {
+        assert_eq!(Colour::parse("#0aF9ff").map(|c| c.to_string()), Some("#0af9ff".into()));
+        for bad in ["", "#", "#12345", "#1234567", "123456", "#12345g", "#+12345", "red", "#fff", "#éééé"] {
+            assert_eq!(Colour::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn only_well_formed_commands_are_read() {
+        let parse = |m: &str| SettingsCmd::parse_message(m);
+        let cmd = |c| Some(SettingsCmd::NewTab(c));
+        assert_eq!(parse("st-ntbg:picture"), cmd(NewTabCmd::Background(Background::Picture)));
+        assert_eq!(parse("st-ntcolor:#000000"), cmd(NewTabCmd::Colour(Colour([0; 3]))));
+        assert_eq!(parse("st-ntshow:clock:1"), cmd(NewTabCmd::Show(Part::Clock, true)));
+        assert_eq!(parse("st-ntrows:3"), cmd(NewTabCmd::Rows(Rows::Three)));
+        assert_eq!(parse("st-ntpick"), cmd(NewTabCmd::Pick));
+        assert_eq!(parse("st-ntnopic"), cmd(NewTabCmd::RemovePicture));
+        assert_eq!(parse("st-ntreset"), cmd(NewTabCmd::Reset));
+        assert_eq!(parse("st-ntadd:A\nhttps://a.test/"), {
+            cmd(NewTabCmd::Add { title: "A".into(), address: "https://a.test/".into() })
+        });
+        assert_eq!(parse("st-ntedit:19\n\na.test"), {
+            cmd(NewTabCmd::Edit { index: 19, title: String::new(), address: "a.test".into() })
+        });
+        assert_eq!(parse("st-ntmove:2:up"), cmd(NewTabCmd::Move { index: 2, up: true }));
+        assert_eq!(parse("st-ntdel:0"), cmd(NewTabCmd::Delete(0)));
+        let long_title = format!("st-ntadd:{}\na.test", "t".repeat(MAX_TITLE * 2 + 1));
+        let long_address = format!("st-ntadd:t\n{}", "a".repeat(MAX_HOME + 1));
+        for bad in [
+            "st-ntbg",
+            "st-ntbg:video",
+            r"st-ntpick:C:\x.png",
+            "st-ntnopic:1",
+            "st-ntcolor:red",
+            "st-ntshow:clock",
+            "st-ntshow:clock:2",
+            "st-ntshow:all:1",
+            "st-ntrows:0",
+            "st-ntrows:4",
+            "st-ntadd:no new line",
+            "st-ntedit:20\nt\na.test",
+            "st-ntedit:-1\nt\na.test",
+            "st-ntedit:+1\nt\na.test",
+            "st-ntedit:1\nt",
+            "st-ntmove:1:left",
+            "st-ntdel:100",
+            "st-ntdel:",
+            "st-ntother:1",
+            long_title.as_str(),
+            long_address.as_str(),
+        ] {
+            assert_eq!(parse(bad), None, "{bad}");
+        }
+    }
+}

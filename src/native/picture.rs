@@ -1,0 +1,201 @@
+//! Reading a picked picture with Windows' own codecs (the Windows Imaging
+//! Component) and writing it back as a JPEG, for the new tab page's
+//! background (`newtab_picture`, which checks the file before it comes here).
+//!
+//! These run on a worker thread, never the UI one, and each call joins that
+//! thread to COM and leaves it again.
+
+use crate::newtab_picture::{Bgr, Kind, Problem};
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use crate::newtab_picture::{fit, within_limits};
+    use windows::Win32::Foundation::{E_FAIL, E_OUTOFMEMORY};
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng, GUID_ContainerFormatWebp,
+        GUID_VendorMicrosoftBuiltIn, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource,
+        IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
+        WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    };
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IStream,
+        STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
+    };
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+    use windows::core::{Error, Interface, Result};
+
+    /// This thread's membership of COM, left when dropped.
+    struct Apartment(bool);
+
+    impl Apartment {
+        fn join() -> Self {
+            // SAFETY: no reserved pointer. A thread already in another kind
+            // of apartment keeps it (an error, and nothing to leave).
+            let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+            Self(joined.is_ok())
+        }
+    }
+
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: balances the CoInitializeEx of `join` (S_FALSE
+                // included), on the same thread: the value stays in the
+                // function that made it, which declares it before any COM
+                // object is made, so it is dropped after all of them.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    fn factory() -> Result<IWICImagingFactory> {
+        // SAFETY: an in-process class of Windows'; no outer object.
+        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
+    }
+
+    /// The picture in `bytes`, which `newtab_picture::check` said is a
+    /// `kind`, on white, no side over `max_side`.
+    pub fn decode_picture(bytes: &[u8], kind: Kind, max_side: u32) -> std::result::Result<Bgr, Problem> {
+        let _com = Apartment::join();
+        read(bytes, kind, max_side).unwrap_or_else(|e| {
+            log!("Windows cannot read the picked picture: {e}");
+            Err(Problem::NotAPicture)
+        })
+    }
+
+    fn read(bytes: &[u8], kind: Kind, max_side: u32) -> Result<std::result::Result<Bgr, Problem>> {
+        let factory = factory()?;
+        // SAFETY: the stream takes its own copy of `bytes`.
+        let stream = unsafe { SHCreateMemStream(Some(bytes)) }.ok_or_else(|| Error::from(E_OUTOFMEMORY))?;
+        // Only the codec of the type the bytes were checked as: the decoder
+        // is made for that container, not guessed from the data.
+        let container = match kind {
+            Kind::Png => GUID_ContainerFormatPng,
+            Kind::Jpeg => GUID_ContainerFormatJpeg,
+            Kind::Webp => GUID_ContainerFormatWebp,
+        };
+        // SAFETY: owned interfaces on this thread; the GUIDs and the two out
+        // parameters are locals or statics of the types the calls take.
+        let (frame, width, height) = unsafe {
+            let decoder = factory.CreateDecoder(&container, &GUID_VendorMicrosoftBuiltIn)?;
+            decoder.Initialize(&stream, WICDecodeMetadataCacheOnDemand)?;
+            let frame = decoder.GetFrame(0)?;
+            let (mut width, mut height) = (0, 0);
+            frame.GetSize(&mut width, &mut height)?;
+            (frame, width, height)
+        };
+        // Again, on what the codec is about to decode.
+        if let Err(problem) = within_limits(width, height) {
+            return Ok(Err(problem));
+        }
+        let (to_width, to_height) = fit(width, height, max_side);
+        // (Both at most `max_side`, a few thousand: no overflow.)
+        let stride = to_width.saturating_mul(4);
+        let mut premultiplied = vec![0u8; (stride as usize).saturating_mul(to_height as usize)];
+        // SAFETY: owned interfaces on this thread; the pixel format is a
+        // static; `CopyPixels` is told the buffer's length by the slice and
+        // fails if the whole picture at `stride` does not fit in it.
+        unsafe {
+            let converter = factory.CreateFormatConverter()?;
+            converter.Initialize(
+                &frame,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )?;
+            let source: IWICBitmapSource = if (to_width, to_height) == (width, height) {
+                converter.cast()?
+            } else {
+                let scaler = factory.CreateBitmapScaler()?;
+                scaler.Initialize(&converter, to_width, to_height, WICBitmapInterpolationModeFant)?;
+                scaler.cast()?
+            };
+            source.CopyPixels(std::ptr::null(), stride, &mut premultiplied)?;
+        }
+        // Over white: with the colour already multiplied by the alpha, the
+        // white that shows through is what the alpha leaves.
+        let mut pixels = Vec::with_capacity(premultiplied.len() / 4 * 3);
+        for &[b, g, r, a] in premultiplied.as_chunks::<4>().0 {
+            let white = 255 - a;
+            pixels.extend_from_slice(&[b.saturating_add(white), g.saturating_add(white), r.saturating_add(white)]);
+        }
+        Ok(Bgr::new(to_width, to_height, pixels).ok_or(Problem::NotAPicture))
+    }
+
+    /// `picture` as a JPEG.
+    pub fn encode_jpeg(picture: &Bgr) -> std::result::Result<Vec<u8>, Problem> {
+        let _com = Apartment::join();
+        write(picture).map_err(|e| {
+            log!("Windows cannot write the new tab picture: {e}");
+            Problem::NotSaved
+        })
+    }
+
+    fn write(picture: &Bgr) -> Result<Vec<u8>> {
+        let factory = factory()?;
+        // SAFETY: an empty stream of its own, which grows as it is written.
+        let stream = unsafe { SHCreateMemStream(None) }.ok_or_else(|| Error::from(E_OUTOFMEMORY))?;
+        // SAFETY: owned interfaces on this thread; every out parameter is a
+        // local of the type written; `WritePixels` is told the buffer's
+        // length by the slice, which `Bgr` holds to three bytes a pixel.
+        unsafe {
+            let encoder = factory.CreateEncoder(&GUID_ContainerFormatJpeg, std::ptr::null())?;
+            encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
+            let (mut frame, mut options) = (None, None);
+            encoder.CreateNewFrame(&mut frame, &mut options)?;
+            let frame = frame.ok_or_else(|| Error::from(E_FAIL))?;
+            frame.Initialize(options.as_ref())?;
+            frame.SetSize(picture.width(), picture.height())?;
+            let mut format = GUID_WICPixelFormat24bppBGR;
+            frame.SetPixelFormat(&mut format)?;
+            // The encoder answers with what it will take.
+            if format != GUID_WICPixelFormat24bppBGR {
+                return Err(Error::from(E_FAIL));
+            }
+            frame.WritePixels(picture.height(), picture.width().saturating_mul(3), picture.pixels())?;
+            frame.Commit()?;
+            encoder.Commit()?;
+        }
+        contents(&stream)
+    }
+
+    /// Everything written to the memory stream `stream`.
+    fn contents(stream: &IStream) -> Result<Vec<u8>> {
+        let mut stat = STATSTG::default();
+        // SAFETY: an owned stream on this thread; `stat` is a local of the
+        // type written, and STATFLAG_NONAME leaves no string to free.
+        unsafe {
+            stream.Stat(&mut stat, STATFLAG_NONAME)?;
+            stream.Seek(0, STREAM_SEEK_SET, None)?;
+        }
+        // (At most a few megabytes: `picture` is at most 2560 a side.)
+        let length = u32::try_from(stat.cbSize).map_err(|_| Error::from(E_FAIL))?;
+        let mut bytes = vec![0u8; length as usize];
+        let mut read = 0u32;
+        // SAFETY: `bytes` has room for the `length` bytes asked for and
+        // `read` is a local; both outlive the call.
+        unsafe { stream.Read(bytes.as_mut_ptr().cast(), length, Some(&mut read)).ok()? };
+        if read != length {
+            return Err(Error::from(E_FAIL));
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use super::*;
+
+    pub fn decode_picture(_: &[u8], _: Kind, _: u32) -> std::result::Result<Bgr, Problem> {
+        Err(Problem::NotAPicture)
+    }
+
+    pub fn encode_jpeg(_: &Bgr) -> std::result::Result<Vec<u8>, Problem> {
+        Err(Problem::NotSaved)
+    }
+}
+
+pub use imp::*;
