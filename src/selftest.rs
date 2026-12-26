@@ -25915,9 +25915,9 @@ mod tests {
     #[test]
     fn a_text_left_in_the_other_language_is_found() {
         use crate::i18n::Language::{English, Turkish};
-        assert_eq!(left_over(&["Back (Alt+Left)", "Geri"], STRIP_KEYS, English, Turkish), ["strip.back.tip"]);
-        assert_eq!(left_over(&["Geri (Alt+Sol ok)", "Yeni sekme"], STRIP_KEYS, English, Turkish), Vec::<String>::new());
-        assert_eq!(left_over(&["Geri (Alt+Sol ok)"], STRIP_KEYS, Turkish, English), ["strip.back.tip"]);
+        assert_eq!(left_over(&["Back", "Geri"], STRIP_KEYS, English, Turkish), ["strip.back"]);
+        assert_eq!(left_over(&["Geri", "Yeni sekme"], STRIP_KEYS, English, Turkish), Vec::<String>::new());
+        assert_eq!(left_over(&["Geri"], STRIP_KEYS, Turkish, English), ["strip.back"]);
         let path = r"Enter the full path, for example C:\Users\ad\Downloads.";
         assert!(left_over(&[path], OVERLAY_KEYS, English, Turkish).is_empty(), "a part of a text is not a text");
         assert_eq!(texts_of("a=1;texts=x\u{1}y;z"), ["x", "y;z"]);

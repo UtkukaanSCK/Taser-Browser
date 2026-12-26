@@ -468,14 +468,14 @@ impl Action {
             Self::NewTab => i18n::t("menu.new-tab"),
             Self::NewWindow => i18n::t("menu.new-window"),
             Self::PrivateWindow => i18n::t("menu.new-private-window"),
-            Self::CloseTab => i18n::t("shortcuts.name.close-tab"),
+            Self::CloseTab => i18n::t("strip.tab-close"),
             Self::ReopenTab => i18n::t("shortcuts.name.reopen-tab"),
             Self::Quit => i18n::t("menu.exit"),
             Self::Address => i18n::t("shortcuts.name.address"),
             Self::Search => i18n::t("shortcuts.name.search"),
-            Self::Back => i18n::t("shortcuts.name.back"),
-            Self::Forward => i18n::t("shortcuts.name.forward"),
-            Self::Reload => i18n::t("shortcuts.name.reload"),
+            Self::Back => i18n::t("strip.back"),
+            Self::Forward => i18n::t("strip.forward"),
+            Self::Reload => i18n::t("strip.reload"),
             Self::HardReload => i18n::t("shortcuts.name.hard-reload"),
             Self::NextTab => i18n::t("shortcuts.name.next-tab"),
             Self::PrevTab => i18n::t("shortcuts.name.prev-tab"),
@@ -645,6 +645,20 @@ impl Keymap {
         self.keys(action).first().map(|c| c.label())
     }
 
+    /// Each action's first keys, by id, for the tooltips and menus of the
+    /// interface; and "find" and "print", the web view's own keys, while no
+    /// action has taken them.
+    pub fn labels(&self) -> BTreeMap<&'static str, String> {
+        let mut labels: BTreeMap<_, _> =
+            Action::ALL.into_iter().filter_map(|a| Some((a.id(), self.first_label(a)?))).collect();
+        for (name, chord) in [("find", ctrl(vk::F)), ("print", ctrl(P))] {
+            if self.chosen(chord).is_none() {
+                labels.insert(name, chord.label());
+            }
+        }
+        labels
+    }
+
     /// Whether `action` differs from how Taser comes: its own keys were
     /// changed, or another action took one of them.
     pub fn changed(&self, action: Action) -> bool {
@@ -799,6 +813,13 @@ pub fn publish(map: &Keymap) {
 /// The map key presses go by.
 pub fn current() -> Keymap {
     ACTIVE.with_borrow(Keymap::clone)
+}
+
+/// The script that tells a page of the interface the keys in use:
+/// `<object>.keys({...})`, `Keymap::labels`.
+pub fn keys_js(object: &str) -> String {
+    let labels = ACTIVE.with_borrow(Keymap::labels);
+    format!("{object}.keys({})", serde_json::to_string(&labels).unwrap_or_else(|_| "{}".into()))
 }
 
 /// `Keymap::shortcut` of the map in use.

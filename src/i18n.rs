@@ -2,7 +2,7 @@
 //!
 //! A table is a flat JSON object of `key -> text` (`src/i18n/<language>.json`,
 //! embedded with `include_str!`). Keys are lower-case words joined by `.` and
-//! `-`, named for what the text is (`strip.new-tab.tip`), never for its
+//! `-`, named for what the text is (`strip.reload-page.tip`), never for its
 //! English wording. English is complete; another language may leave a key
 //! out and gets the English text for it. Rust is the one place that decides
 //! the language and holds the text:
@@ -440,8 +440,8 @@ mod tests {
     #[test]
     fn a_page_gets_its_text_escaped() {
         assert_eq!(
-            render_page(r#"<a title="{{strip.back.tip}}">{{common.cancel}}</a>"#),
-            r#"<a title="Back (Alt+Left)">Cancel</a>"#
+            render_page(r#"<a title="{{strip.back}}">{{common.cancel}}</a>"#),
+            r#"<a title="Back">Cancel</a>"#
         );
         assert_eq!(escape("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;'");
         assert_eq!(render_page("{{ not a key }} {{Bad}} {{"), "{{ not a key }} {{Bad}} {{");
@@ -911,6 +911,21 @@ mod tests {
             "downloads.size.kb",
             "downloads.size.mb",
             "downloads.size.gb",
+            // Key names as keyboards print them, in both languages.
+            "common.tip-keys",
+            "keys.ctrl",
+            "keys.alt",
+            "keys.shift",
+            "keys.tab",
+            "keys.enter",
+            "keys.backspace",
+            "keys.page-up",
+            "keys.page-down",
+            "keys.end",
+            "keys.home",
+            "keys.insert",
+            "keys.delete",
+            "keys.numpad",
         ];
         let en = table(Language::DEFAULT);
         for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
@@ -971,8 +986,8 @@ mod tests {
         assert_eq!(t("strip.new-tab"), "Yeni sekme");
         assert_eq!(tf("strip.zoom", &[("zoom", "150")]), "Yakınlaştırmayı sıfırla (%150)");
         assert_eq!(
-            render_page(r#"<b title="{{strip.back.tip}}">{{common.cancel}}</b>"#),
-            r#"<b title="Geri (Alt+Sol ok)">İptal</b>"#
+            render_page(r#"<b title="{{strip.back}}">{{common.cancel}}</b>"#),
+            r#"<b title="Geri">İptal</b>"#
         );
         assert!(script().contains("\"common.cancel\":\"İptal\""));
         set_current(Language::English);

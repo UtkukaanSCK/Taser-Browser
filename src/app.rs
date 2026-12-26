@@ -1531,7 +1531,8 @@ impl App {
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
-                "xb.render({},{},{},{});{};{}",
+                "{};xb.render({},{},{},{});{};{}",
+                crate::keymap::keys_js("xb"),
                 self.win().tabs.render_json(),
                 self.win().window.is_maximized(),
                 self.settings.value.default_zoom.percent(),

@@ -241,7 +241,11 @@ fn toggle_from(app: &mut App, strip: bool) {
     let pinned = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.pinned());
     let private = app.win().private;
     let reader = reader_row(app);
-    let js = format!("xbm.show({},{pinned},{update},{private},'{reader}')", active_zoom(app));
+    let js = format!(
+        "{};xbm.show({},{pinned},{update},{private},'{reader}')",
+        crate::keymap::keys_js("xbm"),
+        active_zoom(app)
+    );
     overlay::show(app, Mode::Menu, js, bounds);
 }
 
