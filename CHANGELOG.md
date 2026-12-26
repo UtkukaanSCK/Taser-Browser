@@ -5,7 +5,7 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
-## [0.6.0] - 2026-12-24
+## [0.6.0] - 2026-12-26
 
 Tabs in a column on the left, tab groups, containers that keep two accounts of
 one site apart, a list of recently closed tabs, a reader view, picture in
