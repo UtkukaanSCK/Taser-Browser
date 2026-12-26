@@ -1105,6 +1105,31 @@ downloaded script gets Windows's security question first).
   window (a program's, or "Show download window" on the page) still lists what
   the profile has downloaded before.
 
+**Several connections.** A file of 50 MiB or more is fetched over three
+connections at once, each taking its own part (Chromium's parallel
+downloading, always on: there is no setting, and `ui::BROWSER_ARGS` turns it
+on). The parts after the first are range requests that carry the file's
+`If-Match` and `If-Unmodified-Since`. Pause, resume, cancel and the progress in
+the list cover all of them as one download. Known limits, seen with runtime
+159.0.4402.78 against a local HTTP/1.1 server:
+
+- A smaller file uses one connection.
+- So does a server that ignores ranges or answers the extra requests with 200,
+  429, 503 or 412: they are asked, then dropped, and the first connection
+  brings the whole file.
+- A file without a `Content-Length`, one with neither a `Last-Modified` nor a
+  strong `ETag`, and the answer to a form sent with `POST` are not split.
+- When the server cut the extra connections part way, the file still arrived
+  whole, but the browser asked for it from the start again.
+- A server that ignores `If-Match` and `If-Unmodified-Since` and serves a
+  different file to the later requests leaves a file mixed from both, shown as
+  done. Nothing in Taser can see it.
+- Chromium's current main source (`download_job_factory.cc`,
+  `download_features.cc`) allows splitting a download over HTTP/2 and HTTP/3
+  too, which most sites use over https, with `UseParallelRequestsForHTTP2`
+  and `UseParallelRequestsForQUIC` on by default. Neither has been tried in
+  WebView2.
+
 **Asking where to save** ("Always ask where to save files", a setting under
 "Downloads", off by default). With it on, each download waits, and the system's
 Save dialog opens over its window, starting in the download folder with the

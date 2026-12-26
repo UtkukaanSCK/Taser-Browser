@@ -5,6 +5,11 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- A large download (50 MiB or more) is fetched over several connections at
+  once when the server allows it.
+
 ### Fixed
 
 - A site with no icon could get the icon of the site before it on the new tab
