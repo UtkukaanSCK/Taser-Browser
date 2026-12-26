@@ -464,7 +464,7 @@
   "settings.shortcuts.reset-all": "Tüm kısayolları sıfırla",
   "settings.shortcuts.off": "Kapalı",
   "settings.shortcuts.press": "Yeni tuşlara basın. Esc iptal eder.",
-  "settings.shortcuts.taken": "Bu tuşlar zaten şunu yapıyor: {action}",
+  "settings.shortcuts.taken": "{keys} zaten şunu yapıyor: {action}",
   "settings.shortcuts.take": "Bu tuşları burada kullan",
   "settings.shortcuts.why-modifier": "Ctrl, Alt veya bir işlev tuşu kullanın.",
   "settings.shortcuts.why-typing": "Bu tuşlar yazmak için gerekli.",

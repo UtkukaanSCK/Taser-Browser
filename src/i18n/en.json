@@ -464,7 +464,7 @@
   "settings.shortcuts.reset-all": "Reset all shortcuts",
   "settings.shortcuts.off": "Off",
   "settings.shortcuts.press": "Press the new keys. Esc cancels.",
-  "settings.shortcuts.taken": "These keys already do this: {action}",
+  "settings.shortcuts.taken": "{keys} already does this: {action}",
   "settings.shortcuts.take": "Use them here instead",
   "settings.shortcuts.why-modifier": "Use Ctrl, Alt or a function key.",
   "settings.shortcuts.why-typing": "These keys are needed for typing.",
