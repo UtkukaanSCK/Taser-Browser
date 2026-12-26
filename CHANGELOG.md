@@ -127,6 +127,13 @@ version's section into its GitHub release.
 - The buttons of the tab bar, the toolbar and the address box also take a click
   a few pixels beside them.
 
+### Changed
+
+- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
+  user agent has no "Edg" token and the client hints name "Taser". Shared and
+  service workers still see Edge, and so can a frame of another site just
+  after it starts ("What sites see" in docs/privacy-and-security.md).
+
 ### Fixed
 
 - A history file that another program kept open while Taser started could be

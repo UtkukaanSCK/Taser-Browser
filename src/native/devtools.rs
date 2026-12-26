@@ -1,9 +1,9 @@
 //! DevTools protocol calls made by the host (`pip`, `page_tools`, `popup`,
-//! `error_page`, `edit_menu`, `nav_list`). The protocol reaches what `ExecuteScript`
-//! cannot: a script world of Taser's
-//! own, where the page's scripts cannot replace what is called, and a script
-//! run with or without a user gesture, as asked (`ExecuteScript` always has
-//! one). Elsewhere (no WebView2) every call fails.
+//! `identity`, `error_page`, `edit_menu`, `nav_list`). The protocol reaches
+//! what `ExecuteScript` cannot: a script world of Taser's own, where the
+//! page's scripts cannot replace what is called, and a script run with or
+//! without a user gesture, as asked (`ExecuteScript` always has one).
+//! Elsewhere (no WebView2) every call fails.
 //!
 //! Self-test checks: `pip-shortcut-puts-the-video-in-picture-in-picture`,
 //! `leaving-page-fullscreen-lends-no-gesture`,
@@ -36,7 +36,7 @@ const VALUE_MAX: usize = 64 * 1024;
 
 /// The value in a `Runtime.evaluate` reply; `None` for a thrown one, or one
 /// too long.
-fn value(reply: &str) -> Option<Value> {
+pub(super) fn value(reply: &str) -> Option<Value> {
     if reply.len() > VALUE_MAX {
         return None;
     }

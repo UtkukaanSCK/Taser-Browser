@@ -27,6 +27,8 @@ mod firstrun;
 mod full_page;
 mod history;
 mod i18n;
+#[cfg_attr(not(windows), expect(dead_code, reason = "only WebView2 webviews are given it"))]
+mod identity;
 mod instance;
 mod menu;
 mod native;

@@ -291,6 +291,9 @@ pub struct App {
     #[cfg(windows)]
     pub(crate) environment: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment,
     pub(crate) context: WebContext,
+    /// What content views are told the browser is (see `identity`).
+    #[cfg(windows)]
+    pub(crate) identity: native::BrowserIdentity,
     /// Ctrl+Shift+T stack (see `strip`).
     pub closed: ClosedTabs,
     proxy: Proxy,
@@ -444,9 +447,16 @@ impl App {
             native::attach_accelerators(&ui, Origin::Win(WinId::FIRST), &proxy)?;
             native::attach_process_failed(&ui, Origin::Win(WinId::FIRST), &proxy)?;
         }
+        #[cfg(windows)]
+        let environment = wry::WebViewExtWindows::environment(&ui);
+        // Asked now, so the answer is there when the first page loads.
+        #[cfg(windows)]
+        let identity = native::BrowserIdentity::ask(&window, &mut context, &environment);
         Ok(Self {
             #[cfg(windows)]
-            environment: wry::WebViewExtWindows::environment(&ui),
+            environment,
+            #[cfg(windows)]
+            identity,
             wins: Windows::new(Win::new(window, ui)),
             tab_ids: TabIds::default(),
             #[cfg(feature = "selftest")]
@@ -1156,6 +1166,9 @@ impl App {
                     .ok_or_else(|| wry::Error::Io(std::io::Error::other("WebView2 did not take the new window"))),
             }
         };
+        // Before the first navigation, which `setup` starts.
+        #[cfg(windows)]
+        self.identity.apply(&view);
         // No half-wired tab: without its events it would never update.
         setup(&view)?;
         if private {

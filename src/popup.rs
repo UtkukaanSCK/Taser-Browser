@@ -231,6 +231,9 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     // The switches are the profile's, and may have changed with no page of it
     // open to take the change (`settings::apply_page_offers`).
     let (autofill, passwords) = app.settings.value.page_offers(false);
+    // An extension's page talks to sites too.
+    #[cfg(windows)]
+    app.identity.apply(&view);
     let ready = native::harden_content(&view).is_ok()
         && native::apply_content_settings(&view, autofill, passwords).is_ok()
         && native::attach_popup_policy(&view).is_ok()
