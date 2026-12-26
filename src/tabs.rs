@@ -106,7 +106,8 @@ pub struct Tab {
     pub loading: bool,
     pub can_back: bool,
     pub can_forward: bool,
-    /// The tab whose page opened this one (for placing later popups).
+    /// The tab whose page opened this one (for its group, and to
+    /// go back to when this one closes itself).
     pub opener: Option<TabId>,
     /// The page's favicon as a validated `data:image/png;base64,` URL.
     pub favicon: Option<String>,
@@ -258,9 +259,9 @@ pub struct Tabs {
 pub enum Placement {
     /// Ctrl+T / "+" button: at the end.
     End,
-    /// Opened from a page: after its opener and the tabs it already opened,
-    /// so popups A then B line up as opener, A, B (as in Chrome).
-    After(TabId),
+    /// Opened by this tab's page: at the end too, or at the end of the
+    /// opener's group, which it joins.
+    OpenedBy(TabId),
     /// At this index (clamped to the end): a reopened tab goes back where it was.
     At(usize),
 }
@@ -369,7 +370,7 @@ impl Tabs {
             can_back: false,
             can_forward: false,
             opener: match placement {
-                Placement::After(opener) => Some(opener),
+                Placement::OpenedBy(opener) => Some(opener),
                 Placement::End | Placement::At(_) => None,
             },
             favicon: None,
@@ -393,19 +394,11 @@ impl Tabs {
             container: None,
         };
         let at = match placement {
-            Placement::End => self.tabs.len(),
+            Placement::End | Placement::OpenedBy(_) => self.tabs.len(),
             Placement::At(i) => i.min(self.tabs.len()),
-            Placement::After(opener) => match self.index_of(opener) {
-                // After the last tab this opener already opened, else right after it.
-                Some(i) => {
-                    let last_sibling = self.tabs[i + 1..].iter().rposition(|t| t.opener == Some(opener));
-                    i + 1 + last_sibling.map_or(0, |j| j + 1)
-                }
-                None => self.tabs.len(),
-            },
         };
         // A new tab is never pinned: it goes after the pinned ones (a
-        // pinned tab's popups, a tab reopened where a pinned one now is).
+        // tab reopened where a pinned one now is).
         let mut at = at.max(self.pinned_count());
         // A tab opened from a grouped one joins the group, within it; any
         // other one goes past a group it would have split.
@@ -557,8 +550,8 @@ impl Tabs {
     /// (see `dropped_into`). False, and nothing changes, for an unknown tab, a
     /// position past the end or across the pinned tabs' end (they stay among
     /// themselves), or when neither the place nor the group would change. A
-    /// moved tab forgets its opener: the user placed it, so later popups no
-    /// longer line up after it.
+    /// moved tab forgets its opener: the user placed it, so it is a
+    /// tab of its own from then on.
     pub fn move_to(&mut self, id: TabId, to: usize, group: Option<GroupId>) -> bool {
         let Some(from) = self.index_of(id) else { return false };
         if to >= self.tabs.len() || !self.group(from).contains(&to) {
@@ -1093,14 +1086,14 @@ mod tests {
     }
 
     #[test]
-    fn placement_after_opener() {
+    fn a_tab_a_page_opens_goes_to_the_end() {
         let mut t = Tabs::new();
         let a = t.add("a", Placement::End);
         let b = t.add("b", Placement::End);
-        let c = t.add("c", Placement::After(a));
-        assert_eq!(order(&t), vec![a, c, b]);
-        let d = t.add("d", Placement::After(999));
-        assert_eq!(order(&t), vec![a, c, b, d], "unknown opener appends");
+        let c = t.add("c", Placement::OpenedBy(a));
+        assert_eq!(order(&t), vec![a, b, c]);
+        let d = t.add("d", Placement::OpenedBy(999));
+        assert_eq!(order(&t), vec![a, b, c, d], "an unknown opener too");
     }
 
     #[test]
@@ -1108,24 +1101,14 @@ mod tests {
         let mut t = Tabs::new();
         let o = t.add("o", Placement::End);
         let x = t.add("x", Placement::End);
-        let a = t.add("a", Placement::After(o));
-        let b = t.add("b", Placement::After(o));
-        assert_eq!(order(&t), vec![o, a, b, x], "A then B, not B then A");
-        let c = t.add("c", Placement::After(o));
-        assert_eq!(order(&t), vec![o, a, b, c, x]);
-        // A popup of a popup goes right after its own opener.
-        let a1 = t.add("a1", Placement::After(a));
-        assert_eq!(order(&t), vec![o, a, a1, b, c, x]);
-        // The opener's next popup still goes after its last one.
-        let d = t.add("d", Placement::After(o));
-        assert_eq!(order(&t), vec![o, a, a1, b, c, d, x]);
-        // Closing the opener's popups: placement falls back to right after it.
-        for id in [a, a1, b, c, d] {
-            t.close(id);
-        }
-        let e = t.add("e", Placement::After(o));
-        assert_eq!(order(&t), vec![o, e, x]);
-        assert_eq!(t.get(e).unwrap().opener, Some(o));
+        let a = t.add("a", Placement::OpenedBy(o));
+        let b = t.add("b", Placement::OpenedBy(o));
+        assert_eq!(order(&t), vec![o, x, a, b], "A then B, not B then A");
+        // A popup of a popup too.
+        let a1 = t.add("a1", Placement::OpenedBy(a));
+        assert_eq!(order(&t), vec![o, x, a, b, a1]);
+        assert_eq!(t.get(a1).unwrap().opener, Some(a));
+        assert_eq!(t.get(b).unwrap().opener, Some(o));
         assert_eq!(t.get(x).unwrap().opener, None);
     }
 
@@ -1218,7 +1201,9 @@ mod tests {
         let mut t = Tabs::new();
         let a = t.add("a", Placement::End);
         let b = t.add("b", Placement::End);
-        let c = t.add("c", Placement::After(a));
+        let c = t.add("c", Placement::OpenedBy(a));
+        assert_eq!(order(&t), vec![a, b, c]);
+        assert!(t.move_to(c, 1, None));
         assert_eq!(order(&t), vec![a, c, b]);
         assert!(t.move_to(a, 2, None));
         assert_eq!(order(&t), vec![c, b, a], "to the end");
@@ -1333,7 +1318,7 @@ mod tests {
         let a = t.add("a", Placement::End);
         let b = t.add("b", Placement::End);
         let c = t.add("c", Placement::End);
-        let d = t.add("d", Placement::After(c));
+        let d = t.add("d", Placement::OpenedBy(c));
         t.activate(c);
         assert_eq!(t.pinned_count(), 0);
         assert!(t.set_pinned(c, true));
@@ -1377,15 +1362,15 @@ mod tests {
         t.set_pinned(b, true);
         let x = t.add("x", Placement::At(0));
         assert_eq!(order(&t), vec![a, b, x], "a reopened tab never lands among them");
-        // A pinned tab's popups line up right after the pinned ones.
-        let p1 = t.add("p1", Placement::After(a));
-        let p2 = t.add("p2", Placement::After(a));
-        assert_eq!(order(&t), vec![a, b, p1, p2, x]);
+        // So does what a pinned tab's page opens, at the end.
+        let p1 = t.add("p1", Placement::OpenedBy(a));
+        let p2 = t.add("p2", Placement::OpenedBy(a));
+        assert_eq!(order(&t), vec![a, b, x, p1, p2]);
         assert_eq!(pinned(&t), vec![a, b], "and are not pinned");
         assert!(t.to_json().contains(r#""id":1,"url":"a","title":"","loading":false,"back":false,"fwd":false,"audio":false,"muted":false,"zoom":100,"pinned":true}"#));
         // Closing a pinned tab (the app's own closes) keeps the order.
         assert!(t.close(a));
-        assert_eq!((order(&t), t.pinned_count()), (vec![b, p1, p2, x], 1));
+        assert_eq!((order(&t), t.pinned_count()), (vec![b, x, p1, p2], 1));
     }
 
     #[test]

@@ -103,8 +103,8 @@ the number, and its expanded state the rest.
   (see "Containers"; a group may hold tabs of several). Closing a group of two tabs or more asks first (see "Ask before
   closing several tabs"). When the group holds every tab of the window, the
   window stays, with a new tab.
-- A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
-  + do not. A tab dragged to just after an open group's chip, or between two of
+- A tab that a grouped tab's page opens joins the group, at its end;
+  Ctrl+T and the strip's + do not. A tab dragged to just after an open group's chip, or between two of
   its tabs, is in the group; dragged away, it leaves. A group's last tab leaves
   it when dragged past the group's end, also at the end of the strip or column.
   Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
@@ -385,9 +385,9 @@ that window still ran for a tab closed earlier is dropped with it. A tab of a
 normal window is never offered a private one, nor the other way round.
 
 **Windows a page opens.** A page's `window.open` or a link with
-`target="_blank"` opens a tab right after the page's own tab (Ctrl+click and
-middle click open it behind), when the user asked for it with a click or a key
-press and the address is `http` or `https` of at most 8 KiB. The tab is the
+`target="_blank"` opens a tab at the end of the strip, or at the end of the page's
+tab group (Ctrl+click and middle click open it behind), when the user asked for
+it with a click or a key press and the address is `http` or `https` of at most 8 KiB. The tab is the
 window the page asked for, not an unrelated tab: `window.open` returns it, and
 the new page has `window.opener`, so `postMessage`, `closed` and `close()`
 work between the two, which a pop-up that reports back to its page needs, a

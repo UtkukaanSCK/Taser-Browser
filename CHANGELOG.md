@@ -14,6 +14,12 @@ version's section into its GitHub release.
   Chrome Web Store, downloaded from the store again. It is off unless you pick
   a browser. Passwords, cookies and sign-ins are not brought over.
 
+### Changed
+
+- A tab that a page opens (a link in a new tab, a pop-up) goes to the end of
+  the strip, like Ctrl+T, and no longer right after the page's own tab. In a
+  tab group it goes to the end of the group.
+
 ### Fixed
 
 - A site with no icon could get the icon of the site before it on the new tab
