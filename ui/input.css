@@ -798,6 +798,11 @@
   scrollbar-width: thin;
   scrollbar-color: var(--color-edge) transparent;
 }
+/* The held tab changes places while the list scrolls: without this Chromium
+   scrolls back by the row that moved, against the wheel. */
+#tablist:has(> [data-dragging]) {
+  overflow-anchor: none;
+}
 /* A tab is a row: no feet, no reach into the toolbar. */
 #strip[data-side] .tab {
   flex: none;
