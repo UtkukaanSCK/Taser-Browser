@@ -35,12 +35,16 @@
     tail: { ...shop, color: "red" },
     clean: { ...shop, color: "green" },
     ask: shop,
-    typing: { ...shop, url: "", typed: ["te", "a.example/kettle"], color: "purple" },
+    typing: { ...shop, url: "", typed: ["te", "a.example"], color: "purple" },
     article: { ...read, color: "pink" },
     reader: read,
   };
 
   const parts = [...list.children, $("new-tab"), article, ...document.querySelectorAll(".rows .end")];
+
+  // Where the address is too long for its box, the tail is what to look at.
+  const box = $("line").parentElement;
+  const fit = () => win.style.setProperty("--over", `${Math.max(0, box.scrollWidth - box.clientWidth)}px`);
 
   function draw(name) {
     const s = STATES[name];
@@ -63,9 +67,7 @@
     $("address").textContent = s.url;
     $("typed").textContent = s.typed ? s.typed[0] : "";
     $("rest").textContent = s.typed ? s.typed[1] : "";
-    // Where the address is too long for its box, the tail is what to look at.
-    const box = $("line").parentElement;
-    win.style.setProperty("--over", `${Math.max(0, box.scrollWidth - box.clientWidth)}px`);
+    fit();
     const chip = $("container-chip");
     chip.hidden = !s.container;
     if (s.container) {
@@ -132,17 +134,23 @@
     const h = win.offsetHeight;
     const top = (innerHeight - h) / 2;
     const left = pin.offsetLeft + pin.offsetParent.getBoundingClientRect().left;
-    const s = CLOSE[state] || 1;
+    let s = CLOSE[state] || 1;
+    // The address and its tail have to stay on the screen.
+    if (state === "tail" || state === "clean") {
+      const frame = win.getBoundingClientRect();
+      const right = ((box.getBoundingClientRect().right - frame.left) * w) / frame.width;
+      s = Math.max(1, Math.min(s, (root.clientWidth - 16 - left) / right));
+    }
     // A close-up starts higher up, so its page still fills the screen below.
     let to = { x: 0, y: s === 1 ? 0 : -Math.min(top * 0.5, (h * (s - 1)) / 2), s, ink: 1 };
 
     // First screen: a large window under the headline.
     const head = steps[0].firstElementChild.getBoundingClientRect();
-    const full = Math.min(innerWidth - 40, 1312) / w;
+    const full = Math.min(root.clientWidth - 40, 1312) / w;
     const under = head.height + steps[0].getBoundingClientRect().top + scrollY + parseFloat(getComputedStyle(steps[0]).paddingTop) + 40;
     const t = smooth(clamp(scrollY / (innerHeight * 0.85)));
     if (t < 1) {
-      const hero = { x: (innerWidth - w * full) / 2 - left, y: under - top, s: full };
+      const hero = { x: (root.clientWidth - w * full) / 2 - left, y: under - top, s: full };
       to = { x: mix(hero.x, to.x, t), y: mix(hero.y, to.y, t), s: mix(hero.s, to.s, t), ink: 1 };
     }
 
@@ -215,7 +223,11 @@
     if (!queued) queued = !!requestAnimationFrame(update);
   };
   addEventListener("scroll", queue, { passive: true });
-  addEventListener("resize", queue);
+  addEventListener("resize", () => {
+    fit();
+    queue();
+  });
+  still.addEventListener("change", queue);
   update(performance.now());
   // One opening: the other tabs of the first screen come in.
   setTimeout(() => {

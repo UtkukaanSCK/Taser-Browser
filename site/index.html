@@ -6,11 +6,11 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="light dark">
-<title>Taser, a light browser for Windows</title>
-<meta name="description" content="Taser is a light, open source browser for Windows with tab groups, a tab column, containers, clean links and a reader view.">
+<title>Taser, an open source browser written in Rust</title>
+<meta name="description" content="Taser is a light, open source browser for Windows, written in Rust, with tab groups, a tab column, containers, clean links and a reader view.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Taser, a light browser for Windows">
-<meta property="og:description" content="A light, open source browser for Windows with tab groups, a tab column, containers, clean links and a reader view.">
+<meta property="og:title" content="Taser, an open source browser written in Rust">
+<meta property="og:description" content="A light, open source browser for Windows, written in Rust, with tab groups, a tab column, containers, clean links and a reader view.">
 <link rel="icon" href="taser.ico">
 <!-- The app's own stylesheet; site.css only adds the page around the window. -->
 <link rel="stylesheet" href="app.css">
@@ -137,8 +137,8 @@
   <div class="steps">
     <section class="step" data-states="start">
       <div>
-        <h1>A light browser for Windows</h1>
-        <p>Taser keeps your tabs in order, your accounts apart and tracking codes off your links. It is free and open source.</p>
+        <h1>An open source browser, written in Rust</h1>
+        <p>Taser is a light, free browser for Windows. It keeps your tabs in order, your accounts apart and tracking codes off your links.</p>
         <p class="actions"><a class="btn btn-primary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">Download Taser</a></p>
         <p class="note text-muted">For PCs with an Intel or AMD processor. <a href="#download">ARM and other details</a></p>
       </div>
@@ -182,16 +182,36 @@
   </div>
 </div>
 
+<section class="plain" id="source">
+  <div>
+    <h2>Written in Rust, open to everyone</h2>
+    <p>What Taser does with your tabs, downloads and data is decided in Rust code that anyone can read.</p>
+    <p class="actions"><a class="btn btn-secondary" href="https://github.com/UtkukaanSCK/Taser-Browser">Read the source code</a></p>
+  </div>
+  <div>
+    <figure class="code">
+      <pre tabindex="0" role="region" aria-label="Rust source code"><code><!-- rust: is_tracking --></code></pre>
+      <figcaption class="text-muted">This is how Taser spots a tracking code in a link, copied from <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/src/url_clean.rs">src/url_clean.rs</a>.</figcaption>
+    </figure>
+    <dl class="list">
+      <div><dt>Fewer memory bugs</dt><dd>Rust checks how a program uses memory before it runs, which rules out common causes of crashes and security holes. Calls into Windows fall outside that check, and the code marks each one.</dd></div>
+      <div><dt>Yours to change</dt><dd>The MIT licence lets you use, change and share the code. <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/CONTRIBUTING.md">How to contribute</a></dd></div>
+      <div><dt>Built from public code</dt><dd>GitHub builds each release from the code you see, and <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/install.md">you can check that your download came from there</a>.</dd></div>
+      <div><dt>What is not ours</dt><dd>Web pages are drawn by Microsoft WebView2, the engine of Edge. It is not open source.</dd></div>
+    </dl>
+  </div>
+</section>
+
 <section class="plain" id="more">
   <h2>Also built in</h2>
   <div>
   <dl class="list">
-    <div><dt>Sleeping tabs</dt><dd>Tabs you leave alone stop running after 30 minutes. Open one and it is where you left it.</dd></div>
+    <div><dt>Sleeping tabs</dt><dd>Tabs you leave alone stop running after 30 minutes, unless they play sound or download a file. Open one and it is where you left it.</dd></div>
     <div><dt>Reopen closed tabs</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> brings back the last tab you closed.</dd></div>
-    <div><dt>Clear recent data</dt><dd>Remove the last hour, day or week, and keep what is older.</dd></div>
+    <div><dt>Clear recent data</dt><dd>Remove the history of the last hour, day or week, and keep the older pages.</dd></div>
     <div><dt>Search keywords</dt><dd>Type <kbd>@g</kbd>, <kbd>@b</kbd> or <kbd>@d</kbd> and a space to search with Google, Bing or DuckDuckGo just this once.</dd></div>
     <div><dt>Private window</dt><dd>It keeps no history, and its cookies go when the last private window closes.</dd></div>
-    <div><dt>Extensions</dt><dd>Install Manifest V3 extensions from the Chrome Web Store.</dd></div>
+    <div><dt>Extensions</dt><dd>Install Manifest V3 extensions from the Chrome Web Store. They do not run in containers or private windows.</dd></div>
     <div><dt>Bookmarks</dt><dd>Bring them over from Chrome, Edge or Firefox with an exported file.</dd></div>
     <div><dt>Screenshots</dt><dd>Save the part you see or the full page.</dd></div>
     <div><dt>Picture in picture</dt><dd>A video stays on top while you do something else.</dd></div>
@@ -228,7 +248,7 @@
 </main>
 
 <footer class="foot">
-  <p class="text-muted">Taser is free software under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
+  <p class="text-muted">Taser is written in Rust and free under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
 </footer>
 </body>
 </html>

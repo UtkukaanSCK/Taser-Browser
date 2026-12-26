@@ -334,6 +334,7 @@ main {
   width: min(100%, 13rem);
   height: auto;
   border-radius: var(--radius-lg);
+  background: var(--color-recess);
 }
 
 /* An article among its site's menu and boxes; reader view takes them away. */
@@ -412,6 +413,27 @@ main {
   gap: 2.5rem clamp(2rem, 4vw, 4rem);
   margin-bottom: 3rem;
 }
+#source .list {
+  margin-bottom: 0;
+}
+.code {
+  margin: 0 0 3rem;
+}
+.code pre {
+  overflow-x: auto;
+  padding: 1.25rem;
+  border-radius: var(--radius-xl);
+  background: var(--color-recess);
+  font: 0.8rem/1.75 var(--font-mono);
+}
+.code pre:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.code figcaption {
+  margin-top: 0.75rem;
+  font-size: 1rem;
+}
 .get img {
   margin-bottom: 1.5rem;
 }
@@ -450,6 +472,11 @@ main {
 @media (width < 1024px) {
   :root {
     --side: 132px;
+  }
+  /* Down to .pin, so that no step shows through around the window. */
+  main,
+  .story {
+    background: inherit;
   }
   .story {
     display: block;
