@@ -206,7 +206,7 @@ pub enum PageEvent {
     /// The page's icon as a checked PNG `data:` URL (see `native::png_data_url`);
     /// None while a new document has none yet. `site` is the site (see
     /// `history::site_of`) of the page WebView2 gave the icon for: the key the
-    /// icon is kept under for the new tab page (see `siteicons`). Empty with no icon.
+    /// icon is kept under for the new tab page (see `siteicons`). Empty with no icon, or if it may be another site's.
     Favicon {
         icon: Option<String>,
         site: String,
