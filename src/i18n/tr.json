@@ -173,7 +173,7 @@
   "history.delete-all": "Tüm geçmişi sil",
   "history.confirm-delete-all": "Tüm geçmiş silinsin mi?",
   "history.deleted": "Geçmiş silindi.",
-  "history.delete-failed": "Geçmişin tamamı diskten silinemedi.",
+  "history.delete-failed": "Geçmişin bir kısmı diskten silinemedi.",
   "history.row-delete.tip": "Bu adresi geçmişten sil",
   "history.row-delete": "Geçmişten sil: {name}",
 

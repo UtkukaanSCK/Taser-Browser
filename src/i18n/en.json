@@ -173,7 +173,7 @@
   "history.delete-all": "Delete all history",
   "history.confirm-delete-all": "Delete all history?",
   "history.deleted": "History deleted.",
-  "history.delete-failed": "Not all of the history could be deleted from the disk.",
+  "history.delete-failed": "Some of the history could not be deleted from the disk.",
   "history.row-delete.tip": "Delete this address from history",
   "history.row-delete": "Delete from history: {name}",
 
