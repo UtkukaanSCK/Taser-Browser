@@ -482,6 +482,7 @@ mod tests {
             "ov-close:1",
             "ov-cleared:1",
             "ov-data-cleared",
+            "ov-history-deleted",
             "menu-toggle:1",
             "menu-pick",
             "menu-pick:",
