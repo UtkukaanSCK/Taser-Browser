@@ -37,6 +37,8 @@ mod native;
 mod nav_list;
 mod net;
 mod newtab;
+mod newtab_look;
+mod newtab_picture;
 mod overlay;
 mod page_tools;
 mod pip;
@@ -298,6 +300,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     app.containers = containers::Containers::open(dir);
     app.extensions = extensions::Extensions::open(dir);
     app.update = update::State::open(dir);
+    newtab_look::load(&app);
     session::track_window(&mut app);
     timing::mark("ui-webview-created");
 

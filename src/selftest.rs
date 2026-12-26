@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1531;
+const EXPECTED_CHECKS: u32 = 1538;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1040;
+const FINAL_STEP: u32 = 1049;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -118,7 +118,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
     Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
     Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 5 },
-    Suite { name: "browser-import", first: 1029, last: 1040, needs_overlay: false, checks: 20 },
+    Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
+    Suite { name: "newtab-look", first: 1040, last: 1049, needs_overlay: false, checks: 9 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -236,6 +237,7 @@ pub fn prepare_profile(profile: Option<&std::path::Path>) {
         "update.json",
         "containers.json",
         "bookmark-folders.json",
+        crate::newtab_picture::FILE_NAME,
     ] {
         for suffix in ["", ".bak", ".tmp", ".bak.tmp", ".corrupt", ".bak.corrupt"] {
             let _ = std::fs::remove_file(profile.join(format!("{name}{suffix}")));
@@ -1395,7 +1397,16 @@ const DELAYS: &[u64] = &[
     900, // 1037 nothing of it came (gate: the import is over)
     600, // 1038 the question ends unanswered: still to install (gate: the store is free)
     600, // 1039 the question turned down: not installed (gate: the store is free)
-    900, // 1040 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1040 own start: one tab and a new tab page (gate: one window, answered)
+    300, // 1041 add a shortcut, show the clock, pick a colour in settings (gate: the page is drawn)
+    300, // 1042 check the settings draw what was chosen (gate: the row, the clock and the colour)
+    300, // 1043 close the settings, back to the new tab page (gate: answered)
+    300, // 1044 check the page; pick a made-up picture without the dialog (gate: the page shows the choices)
+    300, // 1045 check the picture and the kept copy; remove it in settings (gate: the image is decoded)
+    300, // 1046 check the copy is gone; back to default, remove the shortcut (gate: the picture is gone)
+    300, // 1047 check the defaults; back to the new tab page (gate: the list is empty)
+    300, // 1048 check the page is plain again (gate: no picture, no panel)
+    900, // 1049 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -1422,7 +1433,7 @@ const NEWTAB_LOOK_JS: &str = "(() => { const q = document.getElementById('xb-q')
     const tile = document.querySelector('#xb-sites a.tile'), li = document.querySelector('#xb-sites li'); \
     const label = document.querySelector('#xb-sites .label'); \
     const glass = document.querySelector('#xb-search > svg'); \
-    return 'word=' + (document.querySelector('#xb-newtab > h1') || {}).textContent \
+    return 'word=' + (document.querySelector('#xb-newtab h1') || {}).textContent \
     + ';pill=' + (box.height === 46 && parseFloat(cs(q, 'borderTopLeftRadius')) >= 23) \
     + ';glass=' + (!!glass && glass.getAttribute('aria-hidden') === 'true') \
     + ';centred=' + (Math.abs((box.left + box.right) / 2 - mid) <= 2) \
@@ -4071,6 +4082,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| download_list_gate(n))
                 .or_else(|| private_gate(n))
                 .or_else(|| newtab_gate(n))
+                .or_else(|| newtab_look_gate(n))
                 .or_else(|| popups_gate(n))
                 .or_else(|| tab_hit_gate(n))
                 .or_else(|| address_bar_gate(n))
@@ -12176,6 +12188,7 @@ fn run(app: &mut App, n: u32) {
         1023..=1026 => smooth_tabs_step(app, n),
         1027..=1028 => parallel_download_step(app, n),
         1029..=1039 => browser_import_step(app, n),
+        1040..=1048 => newtab_look_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17188,7 +17201,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "10"
+                        && field(&r, "items") == "11"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -25492,6 +25505,228 @@ fn ask_to_install(app: &mut App, id: &str) -> bool {
     app.win().overlay.mode == Mode::Store && app.webstore.busy_with() == Some(id)
 }
 
+// ---- The new tab page's look (suite `newtab-look`) ----
+// Steps 1040 to 1048; the finale follows them. Own shortcuts, the clock, a
+// colour and a picture, chosen in the settings page as a user does (the
+// picture's file dialog, which no script can drive, is stood in for), then
+// removed. The suite starts from one tab of its own making and ends with that
+// tab and a new tab page.
+
+/// Adds a shortcut, turns the clock on and picks a colour, with the settings
+/// page's own controls.
+const NT_SETTINGS_ADD_JS: &str = "(() => { const g = (id) => document.getElementById(id); \
+    g('s-ntadd-title').value = 'Ornek'; g('s-ntadd-address').value = 'https://example.org/own'; \
+    g('s-ntadd').click(); document.querySelector('input[name=s-ntshow][value=clock]').click(); \
+    const c = g('s-ntcolour'); c.value = '#102030'; c.dispatchEvent(new Event('change')); })()";
+
+/// The settings page's new tab section: the shortcut rows, the first one's
+/// boxes, the clock switch, the colour, the chosen background and whether a
+/// picture can be removed.
+const NT_SETTINGS_JS: &str = "(() => { const g = (id) => document.getElementById(id); \
+    const row = document.querySelector('#s-ntlist li'); \
+    const v = (act) => (row ? row.querySelector('input[data-act=' + act + ']').value : ''); \
+    const bg = document.querySelector('input[name=s-ntbg]:checked'); \
+    const clock = document.querySelector('input[name=s-ntshow][value=clock]'); \
+    return ['rows=' + document.querySelectorAll('#s-ntlist li').length, 'title=' + v('title'), \
+      'url=' + v('address'), 'clock=' + !!(clock && clock.checked), 'colour=' + g('s-ntcolour').value, \
+      'bg=' + (bg ? bg.value : ''), 'remove=' + !g('s-ntnopic').hidden].join(';'); })()";
+
+const NT_REMOVE_PICTURE_JS: &str =
+    "(() => { const b = document.getElementById('s-ntnopic'); if (!b.hidden) b.click(); })()";
+
+/// Back to default (which keeps the shortcuts), then the shortcut's own
+/// remove button.
+const NT_BACK_JS: &str = "(() => { document.getElementById('s-ntreset').click(); \
+    const r = document.querySelector('#s-ntlist button[data-act=remove]'); if (r) r.click(); })()";
+
+/// What the new tab page shows of the user's choices. `main`: it is written;
+/// `width` is the decoded picture's, 0 while there is none.
+const NT_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id), m = g('xb-newtab'); \
+    const a = document.querySelector('#xb-own a.tile'), c = g('xb-clock'), b = g('xb-bg'), p = g('xb-panel'); \
+    const bg = (e) => (e ? getComputedStyle(e).backgroundColor : ''); \
+    const src = (b && b.getAttribute('src')) || ''; \
+    return ['main=' + !!m, 'own=' + (a ? a.href : ''), 'label=' + (a ? a.querySelector('.label').textContent : ''), \
+      'clock=' + (!!c && !c.hidden && /[0-9]/.test(c.textContent)), 'body=' + bg(document.body), \
+      'framed=' + (!!m && m.classList.contains('framed')), 'panel=' + bg(p), 'img=' + (!!b && !b.hidden), \
+      'jpeg=' + src.startsWith('data:image/jpeg;base64,'), \
+      'width=' + (b && !b.hidden && b.complete ? b.naturalWidth : 0)].join(';'); })()";
+
+/// The made-up picture the suite picks: wider than the kept copy may be.
+const NT_SOURCE: &str = "xb-selftest-newtab-source.jpg";
+
+/// Writes `NT_SOURCE`, 3200 by 1800, a gradient with noise (so it is not a
+/// trivially small file).
+fn write_newtab_source() -> Option<PathBuf> {
+    let (width, height) = (3200u32, 1800u32);
+    let mut noise = 0x2545_f491u32;
+    let mut pixels = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            noise ^= noise << 13;
+            noise ^= noise >> 17;
+            noise ^= noise << 5;
+            let n = (noise % 32) as u8;
+            pixels.extend_from_slice(&[(x / 16) as u8, (y / 8) as u8, 96 + n]);
+        }
+    }
+    let picture = crate::newtab_picture::Bgr::new(width, height, pixels)?;
+    let bytes = crate::native::encode_jpeg(&picture).ok()?;
+    let path = dir().join(NT_SOURCE);
+    std::fs::write(&path, bytes).ok()?;
+    Some(path)
+}
+
+fn newtab_look_gate(n: u32) -> Option<Gate> {
+    use crate::newtab_look::{Background, NewTabSettings};
+    Some(match n {
+        1040 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1041 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
+            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "main") == "true")),
+        1042 => Gate::app(|app| settings_shows(app) && answered()).and(in_settings(
+            || NT_SETTINGS_JS.to_string(),
+            |r| field(r, "rows") == "1" && field(r, "clock") == "true" && field(r, "bg") == "colour",
+        )),
+        1043 => Gate::app(|_| answered()),
+        1044 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
+            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "clock") == "true" && field(r, "framed") == "true")),
+        1045 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
+            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "width") != "0")),
+        1046 => Gate::app(|app| {
+            app.settings.new_tab.picture().is_none()
+                && app.settings.value.newtab.background == Background::Theme
+                && answered()
+        }),
+        1047 => Gate::app(|app| app.settings.value.newtab == NewTabSettings::default() && answered())
+            .and(in_settings(|| NT_SETTINGS_JS.to_string(), |r| field(r, "rows") == "0")),
+        1048 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()).and(in_page(
+            || NT_PAGE_JS.to_string(),
+            |r| field(r, "main") == "true" && field(r, "img") == "false" && field(r, "framed") == "false",
+        )),
+        _ => return None,
+    })
+}
+
+fn newtab_look_step(app: &mut App, n: u32) {
+    use crate::newtab_look::{Background, NewTabSettings};
+    use crate::settings::Section;
+    app.wins.select(WinId::FIRST);
+    let copy = crate::store::data_dir().map(|d| d.join(crate::newtab_picture::FILE_NAME));
+    match n {
+        1040 => {
+            app.foreground = None;
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            remember("newtab-look-tab", app.win().tabs.active().map_or(-1, i64::from));
+        }
+        1041 => open_settings_then(app, Some(Section::NewTab), NT_SETTINGS_ADD_JS),
+        1042 => {
+            settings_eval(app, "newtab-look-settings", NT_SETTINGS_JS, |r| {
+                check(
+                    "newtab-settings-draw-what-was-chosen",
+                    field(&r, "title") == "Ornek"
+                        && field(&r, "url") == "https://example.org/own"
+                        && field(&r, "colour") == "#102030"
+                        && field(&r, "remove") == "false",
+                    &r,
+                );
+            });
+        }
+        1043 => {
+            close_settings(app);
+            app.activate(recalled_tab("newtab-look-tab"));
+        }
+        1044 => {
+            page_eval(app, "newtab-look-page", NT_PAGE_JS, |r| {
+                check(
+                    "newtab-page-shows-the-own-shortcut-the-clock-and-the-colour",
+                    field(&r, "own") == "https://example.org/own"
+                        && field(&r, "label") == "Ornek"
+                        && field(&r, "body") == "rgb(16, 32, 48)"
+                        && field(&r, "panel").starts_with("rgb(")
+                        && field(&r, "img") == "false",
+                    &r,
+                );
+            });
+            match write_newtab_source() {
+                Some(path) => {
+                    let tab = recalled_tab("newtab-look-tab");
+                    crate::newtab_look::pick_without_a_dialog(app, tab, path);
+                }
+                None => log("INFO the made-up picture was not written"),
+            }
+        }
+        1045 => {
+            page_eval(app, "newtab-look-picture", NT_PAGE_JS, |r| {
+                check(
+                    "newtab-page-shows-the-picked-picture",
+                    field(&r, "jpeg") == "true"
+                        && field(&r, "width") == "2560"
+                        && field(&r, "framed") == "true"
+                        && field(&r, "panel").starts_with("rgb("),
+                    &r,
+                );
+            });
+            // The settings file is written on the writer's thread; the choice
+            // was saved a step and the image's decoding ago.
+            let saved = crate::store::data_dir()
+                .and_then(|d| std::fs::read_to_string(d.join("settings.json")).ok())
+                .unwrap_or_default();
+            let kept = copy.as_ref().and_then(|c| std::fs::metadata(c).ok()).map(|m| m.len());
+            check(
+                "newtab-picture-copy-is-in-the-profile-and-the-source-is-not-recorded",
+                kept.is_some_and(|len| len > 0) && saved.contains("\"picture\"") && !saved.contains(NT_SOURCE),
+                format!("copy of {kept:?} bytes, settings {saved}"),
+            );
+            // How long a new tab page takes with the picture in its script:
+            // for the log, not a check (a runner's speed is not Taser's).
+            let tab = recalled_tab("newtab-look-tab");
+            let url_len = app.settings.new_tab.picture().map_or(0, str::len);
+            let started = std::time::Instant::now();
+            let sent = crate::newtab::fill(app, tab, move |_| {
+                let ms = started.elapsed().as_millis();
+                log(&format!("INFO new tab page with a picture URL of {url_len} bytes filled in {ms} ms"));
+            });
+            if !sent {
+                log("INFO the page was not filled again to time it");
+            }
+            let _ = std::fs::remove_file(dir().join(NT_SOURCE));
+            open_settings_then(app, Some(Section::NewTab), NT_REMOVE_PICTURE_JS);
+        }
+        1046 => {
+            check(
+                "newtab-remove-picture-deletes-the-copy",
+                copy.as_ref().is_some_and(|c| !c.exists()),
+                format!("{copy:?}"),
+            );
+            settings_js(app, NT_BACK_JS);
+        }
+        1047 => {
+            let choice = &app.settings.value.newtab;
+            check(
+                "newtab-back-to-default-and-remove-restore-the-defaults",
+                *choice == NewTabSettings::default() && choice.background == Background::Theme,
+                format!("{choice:?}"),
+            );
+            close_settings(app);
+            app.activate(recalled_tab("newtab-look-tab"));
+        }
+        1048 => {
+            page_eval(app, "newtab-look-plain", NT_PAGE_JS, |r| {
+                check(
+                    "newtab-page-is-plain-again-afterwards",
+                    field(&r, "own").is_empty()
+                        && field(&r, "clock") == "false"
+                        && field(&r, "jpeg") == "false"
+                        && field(&r, "body") != "rgb(16, 32, 48)",
+                    &r,
+                );
+            });
+        }
+        _ => {}
+    }
+}
+
 fn browser_import_gate(n: u32) -> Option<Gate> {
     Some(match n {
         1029 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
@@ -25866,8 +26101,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("browser-import,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1029..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("newtab-look,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1040..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

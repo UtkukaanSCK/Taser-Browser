@@ -37,6 +37,9 @@ windows = { version = "0.62.2", features = [
   # GetUserDefaultUILanguage: the language setting's "same as Windows".
   "Win32_Globalization",
   "Win32_Graphics_Gdi",
+  # The new tab page's background picture is read and written by Windows' own
+  # codecs (src/native/picture.rs); the encoder's option bag is the second.
+  "Win32_Graphics_Imaging",
   "Win32_Networking_WinHttp",
   "Win32_Security",
   "Win32_Security_Authorization",
@@ -44,6 +47,7 @@ windows = { version = "0.62.2", features = [
   # GetShortPathNameW: the user's folder in its 8.3 form, hidden in the log.
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
   "Win32_System_DataExchange",
   "Win32_System_LibraryLoader",
   # The "open Taser when Windows starts" value (src/autostart.rs).

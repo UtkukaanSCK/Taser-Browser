@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into forty-three suites, runs of consecutive steps that each start right after a step
+into forty-four suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027) and `browser-import`'s (1029) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029) and `newtab-look`'s (1040) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -360,7 +360,8 @@ sum of the `checks`, which a unit test keeps.
 | `clear-range` | 1015-1022 | "Clear browsing data" for a part of the time, on a loopback page: a clear of what is newer than now keeping the page's cookie; the question in the settings listing its five ranges with all time chosen and focused, also after another choice was cancelled; the last hour taking the cookie and a visit of now, in memory and in the file, and keeping a visit two hours old, with the message that says so | 9 | not measured |
 | `smooth-tabs` | 1023-1026 | with three tabs: a dragged tab under the pointer, and the one it passes sliding to its place from where it was seen (not with reduced motion); nothing left of the drag once it is dropped; a press 3 px above or below a toolbar button being the button's, and the address box's middle still the address; the menu's four corners cut and its edges between them whole; two tabs left for the next suite | 5 | not measured |
 | `parallel-download` | 1027-1028 | a 52 MiB download from a loopback server that takes range requests and sends each connection slowly: range requests arriving while the first is still being sent, each naming the file's version, no request sent the whole file, and the file on disk the same as the one served; two tabs left for the next suite | 5 | not measured |
-| `browser-import` | 1029-1040 | importing from another browser, from a made-up Chrome profile under `<XB_SELFTEST_DIR>\Browsers` (where a self-test build looks for other browsers) and the fake store: bookmarks with their folders and without a script link, history, an extension installed without a question, a package of another id refused and named, a switched-off and an unpacked one left alone, the message, the history copy deleted and the made-up profile untouched; a second run adding nothing; an extension the store fails on kept for the next start, which leaves one removed in between alone; the history copy going with a history clear, also after a start that only tidies up; a clear while the other browser's history is being read, which brings none of it; an extension still to install kept when the question about it closes unanswered, and dropped on Cancel or Esc; then the last tab closes | 20 | not measured |
+| `browser-import` | 1029-1039 | importing from another browser, from a made-up Chrome profile under `<XB_SELFTEST_DIR>\Browsers` (where a self-test build looks for other browsers) and the fake store: bookmarks with their folders and without a script link, history, an extension installed without a question, a package of another id refused and named, a switched-off and an unpacked one left alone, the message, the history copy deleted and the made-up profile untouched; a second run adding nothing; an extension the store fails on kept for the next start, which leaves one removed in between alone; the history copy going with a history clear, also after a start that only tidies up; a clear while the other browser's history is being read, which brings none of it; an extension still to install kept when the question about it closes unanswered, and dropped on Cancel or Esc | 18 | not measured |
+| `newtab-look` | 1040-1049 | the new tab page's look, from one tab and a new tab page: a shortcut of your own, the clock and a colour chosen with the settings page's controls and shown by the page; a made-up picture picked without the file dialog, scaled, kept in the profile without its source being recorded, and shown; "Remove picture", "Back to default" and the shortcut's remove button restoring the defaults; then the last tab closes | 9 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -973,7 +974,8 @@ language is a table, a `Language` variant and its cases in
 | `src/native/error_page.rs` | writes Taser's error page into a tab whose load failed |
 | `src/native/privacy.rs` | Global Privacy Control in a tab: the `Sec-GPC` request hook and the `navigator` script |
 | `src/native/tools.rs` | settings- and menu-driven WebView2 calls: autofill, password saving, download folder, tracking prevention, Find, Print |
-| `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export, a download's path), on a thread of their own |
+| `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export, a download's path, the new tab page's picture), on a thread of their own |
+| `src/native/picture.rs` | decoding the new tab page's picture and writing its JPEG copy, with Windows' imaging component (WIC) |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`); clearing every profile, container ones included |
 | `src/containers.rs` | containers: `containers.json`, the settings tab's commands (`ContainerCmd`), deleting one and its profile |
@@ -993,6 +995,8 @@ language is a table, a `Language` variant and its cases in
 | `src/sleep.rs` | sleeping tabs: which tab may sleep, suspending it when its time comes, waking it |
 | `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, saving passwords, download folder (with its checks), default zoom, the close and save questions' switches, tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
 | `src/newtab.rs` | the new tab page written into blank tabs: wordmark, pill search box, most visited sites and bookmarks as round shortcuts, each with its site icon (`siteicons`) or a letter |
+| `src/newtab_look.rs` | the new tab page's choices: the `newtab` settings, the `st-nt*` commands of the settings tab, your own shortcuts, the thread that picks, reads and removes the picture |
+| `src/newtab_picture.rs` | the picture as untrusted input: its kind and size from its headers, the caps, the kept copy |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
 | `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |

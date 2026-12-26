@@ -86,6 +86,20 @@
   const addName = $("s-cadd-name");
   const addColor = $("s-cadd-color");
   const addButton = $("s-cadd");
+  // The new tab page.
+  const ntBackgrounds = [...document.querySelectorAll('input[name="s-ntbg"]')];
+  const ntColour = $("s-ntcolour");
+  const ntPick = $("s-ntpick");
+  const ntRemovePicture = $("s-ntnopic");
+  const ntShows = [...document.querySelectorAll('input[name="s-ntshow"]')];
+  const ntRows = $("s-ntrows");
+  const ntList = $("s-ntlist");
+  const ntTitle = $("s-ntadd-title");
+  const ntAddress = $("s-ntadd-address");
+  const ntAdd = $("s-ntadd");
+  // The shortcut's button the keyboard goes to once Rust has moved or removed
+  // one: its row and what it does.
+  let ntFocus = null;
 
   const MESSAGES = {
     "folder-ok": xbT("settings.msg.folder-ok"),
@@ -114,6 +128,13 @@
     "container-deleting": xbT("settings.msg.container-deleting"),
     "container-delete-later": xbT("settings.msg.container-delete-later"),
     "container-delete-full": xbT("settings.msg.container-delete-full"),
+    "nt-added": xbT("settings.msg.nt-added"),
+    "nt-full": xbT("settings.msg.nt-full"),
+    "nt-address-bad": xbT("settings.msg.home-bad"),
+    "nt-picture-bad": xbT("settings.msg.nt-picture-bad"),
+    "nt-picture-large": xbT("settings.msg.nt-picture-large"),
+    "nt-picture-failed": xbT("settings.msg.nt-picture-failed"),
+    "nt-remove-failed": xbT("settings.msg.nt-remove-failed"),
   };
   // What became of one site's permissions or data.
   const SITE_MESSAGES = {
@@ -380,6 +401,91 @@
     if (Object.hasOwn(SITE_MESSAGES, code)) status.textContent = SITE_MESSAGES[code](str(origin));
   }
 
+  /** One of the user's own shortcuts, by its place in the list. Its name and
+   *  address are the profile's text, put in boxes and labels only. */
+  function shortcutRow(at) {
+    const row = element("li", "set-row flex-wrap gap-2");
+    row.dataset.at = String(at);
+    const n = String(at + 1);
+    for (const [act, size, length, label] of [
+      ["title", "w-40", 64, xbT("settings.newtab.name-of", { n })],
+      ["address", "flex-1", 512, xbT("settings.newtab.address-of", { n })],
+    ]) {
+      const box = element("input", "field " + size);
+      box.type = "text";
+      box.maxLength = length;
+      box.spellcheck = false;
+      box.autocomplete = "off";
+      box.dataset.act = act;
+      box.setAttribute("aria-label", label);
+      row.append(box);
+    }
+    const actions = element("div", "flex w-full justify-end gap-2");
+    for (const [act, label] of [["up", xbT("settings.newtab.up")], ["down", xbT("settings.newtab.down")], ["remove", xbT("common.remove")]]) {
+      const b = element("button", "btn btn-secondary", label);
+      b.type = "button";
+      b.dataset.act = act;
+      actions.append(b);
+    }
+    row.append(actions);
+    return row;
+  }
+
+  function drawShortcut(row, shortcut, at, count, refused) {
+    const title = str(shortcut.title);
+    const url = str(shortcut.url);
+    for (const [act, value] of [["title", title], ["address", url]]) {
+      const box = button(row, act);
+      // What is being typed stays until it is sent, and what was refused
+      // stays to be mended.
+      if (!refused && (document.activeElement !== box || box.value === box.defaultValue || box.dataset.sent)) box.value = value;
+      box.defaultValue = value;
+      delete box.dataset.sent;
+    }
+    const name = title || url;
+    button(row, "up").setAttribute("aria-label", xbT("settings.newtab.up-of", { name }));
+    button(row, "down").setAttribute("aria-label", xbT("settings.newtab.down-of", { name }));
+    button(row, "remove").setAttribute("aria-label", xbT("settings.newtab.remove-of", { name }));
+    // The ends stay in reach of the keyboard: Rust ignores a move past them.
+    button(row, "up").setAttribute("aria-disabled", String(at === 0));
+    button(row, "down").setAttribute("aria-disabled", String(at === count - 1));
+  }
+
+  /** The new tab page's choices. */
+  function showNewTab(data, code, keep) {
+    const d = data && typeof data === "object" ? data : {};
+    const picture = d.has_picture === true;
+    for (const r of ntBackgrounds) {
+      r.checked = r.value === d.background;
+      if (r.value === "picture") r.disabled = !picture;
+    }
+    ntColour.value = str(d.colour);
+    // `aria-disabled`, so the keyboard is not thrown off a button meanwhile.
+    for (const b of [ntPick, ntRemovePicture]) b.setAttribute("aria-disabled", String(d.busy === true));
+    if (!picture && document.activeElement === ntRemovePicture) ntPick.focus();
+    ntRemovePicture.hidden = !picture;
+    for (const s of ntShows) s.checked = d[s.value] === true;
+    ntRows.value = String(d.rows);
+    const list = Array.isArray(d.shortcuts) ? d.shortcuts.filter((s) => s && typeof s === "object") : [];
+    // Rows are kept from one drawing to the next, with what is typed in them.
+    while (ntList.children.length > list.length) ntList.lastElementChild.remove();
+    while (ntList.children.length < list.length) ntList.append(shortcutRow(ntList.children.length));
+    const refused = keep && code === "nt-address-bad";
+    list.forEach((s, at) => drawShortcut(ntList.children[at], s, at, list.length, refused));
+    ntList.hidden = list.length === 0;
+    $("s-ntempty").hidden = list.length > 0;
+    ntAdd.setAttribute("aria-disabled", String(list.length >= d.max_shortcuts));
+    if (code === "nt-added") {
+      ntTitle.value = "";
+      ntAddress.value = "";
+    }
+    if (ntFocus) {
+      const row = ntList.children[Math.min(ntFocus.at, list.length - 1)];
+      (row ? button(row, ntFocus.act) : ntTitle).focus();
+      ntFocus = null;
+    }
+  }
+
   /** The user's own engine: its radio and "Delete" are there only while there
    *  is one. What is being typed in its two boxes stays, unless the change was
    *  their own. */
@@ -409,6 +515,7 @@
     showDefault(str(d.default_browser), str(d.default_other));
     showSites(d.sites);
     showContainers(d.containers);
+    showNewTab(d.newtab, str(d.status), keep);
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
     recent.checked = d.ctrl_tab_recent === true;
     vertical.checked = d.vertical_tabs === true;
@@ -575,6 +682,53 @@
       addContainer();
     }
   });
+  for (const r of ntBackgrounds) r.addEventListener("change", () => r.checked && send("st-ntbg:" + r.value));
+  ntColour.addEventListener("change", () => send("st-ntcolor:" + ntColour.value));
+  const free = (b) => b.getAttribute("aria-disabled") !== "true";
+  ntPick.addEventListener("click", () => free(ntPick) && send("st-ntpick"));
+  ntRemovePicture.addEventListener("click", () => free(ntRemovePicture) && send("st-ntnopic"));
+  for (const s of ntShows) s.addEventListener("change", () => send("st-ntshow:" + s.value + ":" + (s.checked ? "1" : "0")));
+  ntRows.addEventListener("change", () => send("st-ntrows:" + ntRows.value));
+  $("s-ntreset").addEventListener("click", () => send("st-ntreset"));
+  // A line break (which no box can hold) keeps the two apart.
+  const addShortcut = () => {
+    const address = ntAddress.value.trim();
+    if (!address) ntAddress.focus();
+    else send("st-ntadd:" + ntTitle.value.trim() + "\n" + address);
+  };
+  ntAdd.addEventListener("click", addShortcut);
+  for (const box of [ntTitle, ntAddress]) {
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        addShortcut();
+      }
+    });
+  }
+  ntList.addEventListener("change", (e) => {
+    const row = e.target instanceof Element ? e.target.closest("li") : null;
+    if (!row) return;
+    const title = button(row, "title");
+    const address = button(row, "address");
+    title.dataset.sent = "1";
+    address.dataset.sent = "1";
+    send("st-ntedit:" + row.dataset.at + "\n" + title.value.trim() + "\n" + address.value.trim());
+  });
+  ntList.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button") : null;
+    const row = b && b.closest("li");
+    if (!row || !free(b)) return;
+    const at = Number(row.dataset.at);
+    const act = b.dataset.act;
+    if (act === "remove") {
+      ntFocus = { at, act };
+      send("st-ntdel:" + at);
+    } else {
+      ntFocus = { at: act === "up" ? at - 1 : at + 1, act };
+      send("st-ntmove:" + at + ":" + act);
+    }
+  });
+
   // Shown again (another tab or window was in front): what Windows and the
   // profile hold may have changed meanwhile, so it is asked for anew. (No
   // section is named: Rust may have chosen another since the last drawing.)

@@ -82,6 +82,7 @@ mod error_page;
 mod extensions;
 mod favicon;
 mod fullscreen;
+mod picture;
 #[cfg(all(windows, feature = "selftest"))]
 pub mod pixels;
 mod policy;
@@ -104,6 +105,7 @@ pub use error_page::*;
 pub use extensions::*;
 pub use favicon::*;
 pub use fullscreen::*;
+pub use picture::*;
 pub use policy::*;
 pub use popup::*;
 pub use privacy::*;
