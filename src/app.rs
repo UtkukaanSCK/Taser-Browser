@@ -387,22 +387,22 @@ pub struct NewWindow {
     pub url: Option<String>,
 }
 
-/// Palette background, so nothing flashes white in dark mode before first paint.
+/// Palette background (the frame's color, `theme`), so nothing flashes white
+/// in dark mode before first paint.
 pub fn background(theme: Theme) -> (u8, u8, u8, u8) {
-    match theme {
-        Theme::Dark => (0x11, 0x11, 0x11, 0xff),
-        _ => (0xe2, 0xe2, 0xe2, 0xff),
-    }
+    palette(theme).frame.rgba()
+}
+
+/// The colors in use, in the window's light or dark.
+fn palette(theme: Theme) -> crate::theme::Palette {
+    crate::theme::current().palette(matches!(theme, Theme::Dark))
 }
 
 /// The new tab page's background (`--page` in `newtab`'s style). A blank
 /// tab's webview starts with it, so the tab does not show WebView2's white
 /// before that page is written in (`App::create_view`).
 pub fn blank_background(theme: Theme) -> (u8, u8, u8, u8) {
-    match theme {
-        Theme::Dark => (0x26, 0x26, 0x26, 0xff),
-        _ => (0xf1, 0xf1, 0xf1, 0xff),
-    }
+    palette(theme).toolbar.rgba()
 }
 
 /// WebView2's own default background: what a page that sets none is drawn on.

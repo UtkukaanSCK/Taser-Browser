@@ -72,6 +72,15 @@
   --radius-xl: 0.75rem;
 }
 
+/* The shapes outside that scale. For square or round corners `theme.css`
+   (src/theme.rs) restates these and the scale. */
+:root {
+  --tab-radius: 10px;
+  --tab-foot: 8px;
+  --side-tab-radius: 8px;
+  --panel-radius: 10px;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --color-frame: #111111;
@@ -534,6 +543,20 @@
     @apply text-[12px] leading-snug text-muted;
   }
 
+  /* The theme colors: a radio, a dot of the color and its name. `--dot` is set
+     by settings.js; the neutral theme has none. */
+  .theme-choice {
+    @apply inline-flex min-h-6 items-center gap-1.5;
+  }
+  .theme-dot {
+    @apply h-3.5 w-3.5 flex-none rounded-full border border-edge;
+    background: var(--dot, #808080);
+    forced-color-adjust: none;
+  }
+  .theme-pick {
+    @apply h-7 w-10 flex-none cursor-pointer rounded-lg border border-edge bg-surface p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+  }
+
   /* A tab's visible part. An inactive tab is a pill that stops 4px short
      of the toolbar and shows only on hover; the active one reaches down into
      the toolbar with its color, square at the foot, with an outward curve
@@ -548,7 +571,7 @@
     /* Clips what is too wide for a narrow tab (as overflow: hidden did), but
        lets the close button's hit area reach 4px above and below the body. */
     clip-path: inset(-4px 0);
-    border-radius: 10px;
+    border-radius: var(--tab-radius);
     padding-inline: 10px 6px;
     color: var(--color-muted);
     transition:
@@ -562,7 +585,7 @@
   .tab[aria-selected="true"] .tab-body {
     bottom: 0;
     padding-bottom: 4px;
-    border-radius: 10px 10px 0 0;
+    border-radius: var(--tab-radius) var(--tab-radius) 0 0;
     background: var(--color-toolbar);
     color: var(--color-ink);
     /* A 2px grey bar along the top: the selected tab is told by more than
@@ -579,17 +602,17 @@
     content: "";
     position: absolute;
     bottom: 0;
-    width: 8px;
-    height: 8px;
+    width: var(--tab-foot);
+    height: var(--tab-foot);
     pointer-events: none;
   }
   .tab[aria-selected="true"]::before {
-    left: -6px;
-    background: radial-gradient(circle at 0 0, transparent 7.5px, var(--color-toolbar) 8px);
+    left: calc(2px - var(--tab-foot));
+    background: radial-gradient(circle at 0 0, transparent calc(var(--tab-foot) - 0.5px), var(--color-toolbar) var(--tab-foot));
   }
   .tab[aria-selected="true"]::after {
-    right: -6px;
-    background: radial-gradient(circle at 100% 0, transparent 7.5px, var(--color-toolbar) 8px);
+    right: calc(2px - var(--tab-foot));
+    background: radial-gradient(circle at 100% 0, transparent calc(var(--tab-foot) - 0.5px), var(--color-toolbar) var(--tab-foot));
   }
   /* The tab under the pointer passes over the others: an unselected one, which
      has no fill of its own, needs one so theirs do not show through. */
@@ -819,7 +842,7 @@
   justify-content: flex-start;
   gap: 8px;
   padding: 0 4px 0 8px;
-  border-radius: 8px;
+  border-radius: var(--side-tab-radius);
 }
 /* The selected tab's grey bar is at its left edge here. */
 #strip[data-side] .tab[aria-selected="true"] .tab-body {

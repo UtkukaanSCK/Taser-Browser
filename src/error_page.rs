@@ -98,7 +98,8 @@ pub fn texts(kind: Kind) -> (&'static str, &'static str) {
 const MAX_SHOWN_URL: usize = 1000;
 
 /// The page's look: the colors and type of `ui/input.css`, light and dark,
-/// on the toolbar's color like the new tab page.
+/// on the toolbar's color like the new tab page. A theme color or other
+/// corners come after it (`theme::Look::error_css`).
 const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --field: #e2e2e2; --ink: #000000; \
   --muted: #474747; --edge: #777777; --hover: rgb(0 0 0 / 0.05); --accent: #1b1b1b; --accent-hover: #303030; --on-accent: #ffffff; } \
   @media (prefers-color-scheme: dark) { :root { --page: #262626; --field: #1b1b1b; --ink: #ffffff; \
@@ -184,7 +185,7 @@ fn page(title: &str, text: &str, url: &str, open: Option<(&str, &str)>) -> Strin
          document.body.append(main); \
          document.title = {title}; \
          return 'shown'; }})()",
-        css = lit(CSS),
+        css = lit(&format!("{CSS}{}", crate::theme::current().error_css())),
         lang = lit(i18n::t("meta.lang")),
         retry = lit(i18n::t("error.retry")),
         title = lit(title),

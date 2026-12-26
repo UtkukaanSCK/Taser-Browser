@@ -25,6 +25,10 @@
 //!   `exit_clear_cache` (all on by default; see `exit_clear`).
 //! - `appearance`: light or dark for the window, the UI and what sites are
 //!   told (system, light or dark; default system, which follows Windows).
+//! - `theme`, `theme_color`, `corners`: the colour the interface is tinted
+//!   with (`default`, a ready one or `custom`), the own colour as `#rrggbb`,
+//!   and square, normal or round corners (`theme`; default `default` and
+//!   `normal`).
 //! - `language`: the interface language (`system`, `en` or `tr`; default
 //!   `system`, which is Turkish when Windows is shown in Turkish and English
 //!   otherwise). A change applies at once: `i18n` switches, and the strip and
@@ -55,6 +59,7 @@ use crate::search::{self, CustomEngine, Search};
 use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
+use crate::theme::{self, Corners, Look, Rgb, ThemeId};
 use crate::win::Win;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -68,6 +73,9 @@ pub const MAX_DIR: usize = 1024;
 
 /// Longest home address kept or accepted (characters).
 pub const MAX_HOME: usize = 2048;
+
+/// Longest text read as a color (`#rrggbb`).
+const MAX_COLOUR: usize = 7;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -453,6 +461,14 @@ pub struct Settings {
     pub exit_clear_cache: bool,
     #[serde(deserialize_with = "lenient_default")]
     pub appearance: Appearance,
+    /// The colour the interface is tinted with (`theme`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub theme: ThemeId,
+    /// The own colour, kept while a ready theme is chosen.
+    #[serde(deserialize_with = "lenient_default")]
+    pub theme_color: Rgb,
+    #[serde(deserialize_with = "lenient_default")]
+    pub corners: Corners,
     #[serde(deserialize_with = "lenient_default")]
     pub language: LanguageChoice,
     /// The daily check for a new version (`update`).
@@ -614,6 +630,9 @@ impl Default for Settings {
             exit_clear_cookies: true,
             exit_clear_cache: true,
             appearance: Appearance::default(),
+            theme: ThemeId::default(),
+            theme_color: Rgb::default(),
+            corners: Corners::default(),
             language: LanguageChoice::default(),
             update_check: true,
             first_run_ublock: true,
@@ -635,6 +654,11 @@ impl Settings {
     /// forms, and offer to save passwords. A private window's never do either.
     pub fn page_offers(&self, private: bool) -> (bool, bool) {
         (self.autofill && !private, self.save_passwords && !private)
+    }
+
+    /// The theme colour and corners, as `theme` draws them.
+    pub fn look(&self) -> Look {
+        Look { theme: self.theme, own: self.theme_color, corners: self.corners }
     }
 }
 
@@ -1014,6 +1038,7 @@ impl State {
         }
         search::set(loaded.value.search());
         set_appearance(loaded.value.appearance);
+        theme::set(loaded.value.look());
         set_language(loaded.value.language);
         set_privacy(&loaded.value);
         Self {
@@ -1142,6 +1167,29 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
         log!("appearance not set");
     }
     ok
+}
+
+/// Takes the theme colour and the corners to every window at once: the native
+/// backgrounds, the pages of `xb://ui` that are up (a page loaded from now on
+/// gets them as `theme.css`) and the blank new tabs. Nothing reloads; an error
+/// page already shown keeps its colours until it is loaded again.
+fn apply_look(app: &mut App) {
+    let look = app.settings.value.look();
+    theme::set(look);
+    let js = look.restyle_script();
+    app.each_window(|app| {
+        app.on_theme(app.win().window.theme());
+        let win = app.win();
+        let settings_pages =
+            win.views.iter().filter(|(id, _)| win.tabs.get(*id).is_some_and(|t| !t.is_web())).map(|(_, v)| v);
+        let readers = win.readers.iter().filter_map(|(id, _)| crate::reader::view(app, *id));
+        for view in std::iter::once(&win.ui).chain(win.overlay.view()).chain(settings_pages).chain(readers) {
+            if let Err(e) = view.evaluate_script(&js) {
+                log!("the theme was not applied to a view: {e}");
+            }
+        }
+    });
+    crate::newtab::refresh(app);
 }
 
 /// Sets the preferred colour scheme of `view`'s profile.
@@ -1356,6 +1404,12 @@ struct View<'a> {
     exit_cookies: bool,
     exit_cache: bool,
     appearance: &'a str,
+    theme: &'a str,
+    /// The own colour as `#rrggbb`.
+    theme_color: String,
+    corners: &'a str,
+    /// The ready themes' colours, for the dots beside their names.
+    swatches: Vec<(&'a str, String)>,
     language: &'a str,
     updates: bool,
     sleep_tabs: &'a str,
@@ -1423,6 +1477,10 @@ fn view_script(
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
         appearance: s.value.appearance.id(),
+        theme: s.value.theme.id(),
+        theme_color: s.value.theme_color.hex(),
+        corners: s.value.corners.id(),
+        swatches: ThemeId::ALL.iter().filter_map(|t| Some((t.id(), t.preset()?.hex()))).collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
@@ -1661,6 +1719,14 @@ pub enum SettingsCmd {
     ExitCache(bool),
     /// "Appearance".
     Appearance(Appearance),
+    /// "Theme color": a ready one, or the own colour.
+    Theme(ThemeId),
+    /// The own colour, which chooses it too; None for text that is no colour.
+    ThemeColour(Option<Rgb>),
+    /// "Corners".
+    Corners(Corners),
+    /// The theme colour and the corners "Back to default" (not light or dark).
+    ThemeReset,
     /// "Language": the interface language, at once.
     Language(LanguageChoice),
     /// "Check for new versions once a day".
@@ -1719,6 +1785,10 @@ impl SettingsCmd {
         "st-exitcookies",
         "st-exitcache",
         "st-appearance",
+        "st-theme",
+        "st-themecolor",
+        "st-corners",
+        "st-themereset",
         "st-language",
         "st-updates",
         "st-sleep",
@@ -1763,6 +1833,7 @@ impl SettingsCmd {
                 "st-shown" => Some(Self::Shown),
                 "st-default" => Some(Self::DefaultBrowser),
                 "st-customremove" => Some(Self::CustomEngineRemove),
+                "st-themereset" => Some(Self::ThemeReset),
                 _ => None,
             };
         };
@@ -1789,6 +1860,10 @@ impl SettingsCmd {
             ("st-exitcookies", a) => Self::ExitCookies(switch(a)?),
             ("st-exitcache", a) => Self::ExitCache(switch(a)?),
             ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
+            ("st-theme", a) => Self::Theme(ThemeId::from_id(a)?),
+            // No longer than the field it is typed in.
+            ("st-themecolor", a) if a.len() <= MAX_COLOUR => Self::ThemeColour(Rgb::parse(a)),
+            ("st-corners", a) => Self::Corners(Corners::from_id(a)?),
             ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
             ("st-sleep", a) => Self::SleepTabs(Sleep::from_id(a)?),
@@ -2001,6 +2076,26 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             if !apply_appearance(app) {
                 status = "appearance-failed";
             }
+        }
+        SettingsCmd::Theme(id) => {
+            app.settings.value.theme = id;
+            apply_look(app);
+        }
+        SettingsCmd::ThemeColour(Some(colour)) => {
+            app.settings.value.theme_color = colour;
+            app.settings.value.theme = ThemeId::Custom;
+            apply_look(app);
+        }
+        SettingsCmd::ThemeColour(None) => status = "theme-color-bad",
+        SettingsCmd::Corners(corners) => {
+            app.settings.value.corners = corners;
+            apply_look(app);
+        }
+        SettingsCmd::ThemeReset => {
+            let default = Look::DEFAULT;
+            let settings = &mut app.settings.value;
+            (settings.theme, settings.theme_color, settings.corners) = (default.theme, default.own, default.corners);
+            apply_look(app);
         }
         // Kept like the others; when the language in use is another one, the
         // pages that drew their text in the old one are loaded again below.
