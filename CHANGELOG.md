@@ -168,6 +168,8 @@ version's section into its GitHub release.
   information panel names that address and "Delete this site's data" deletes
   what it stored. It used to delete the data of the address without the dot,
   which the browser keeps apart, and leave the page's own.
+- A site with no icon could get the icon of the site before it on the new tab
+  page, now and then, when its page loaded very quickly.
 
 ## [0.5.0] - 2026-12-15
 
