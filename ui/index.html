@@ -108,14 +108,14 @@
            class="group/sec -ml-1.5 mr-1.5 flex h-6 max-w-[60%] shrink-0 items-center gap-1 text-[12px] text-muted">
         <button id="site-info" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="{{strip.site-info}}"
                 aria-describedby="security-status"
-                class="flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 hover:bg-hover hover:text-ink disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-hover">
+                class="reach flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 hover:bg-hover hover:text-ink disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-hover">
           <svg aria-hidden="true" class="hidden size-3.5 shrink-0 group-data-[state=secure]/sec:block" viewBox="0 0 16 16"><path d="M4.5 7.5h7V13h-7zM6 7.5v-2a2 2 0 0 1 4 0v2"/></svg>
           <svg aria-hidden="true" class="hidden size-3.5 shrink-0 group-data-[state=taser]/sec:block" viewBox="0 0 16 16"><path d="M2.5 3.5h11v9h-11zM2.5 6.5h11"/></svg>
           <svg aria-hidden="true" class="size-3.5 shrink-0 group-data-[state=cert]/sec:text-danger group-data-[state=crashed]/sec:text-danger group-data-[state=secure]/sec:hidden group-data-[state=taser]/sec:hidden" viewBox="0 0 16 16"><path d="M8 2.5 14 13H2zM8 6.5v3M8 11.25v.01"/></svg>
           <span id="security-text" aria-hidden="true" class="min-w-0 truncate text-ink empty:hidden"></span>
         </button>
         <button id="security-reload" type="button" hidden title="{{strip.reload-page.tip}}"
-                class="h-6 shrink-0 rounded-md px-1.5 text-ink underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">{{strip.reload}}</button>
+                class="reach h-6 shrink-0 rounded-md px-1.5 text-ink underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">{{strip.reload}}</button>
       </div>
       <!-- Outside the mark, so it is still there to say that a mark went away. -->
       <span id="security-status" role="status" aria-live="polite" class="sr-only"></span>
@@ -130,20 +130,20 @@
              class="h-full w-full min-w-0 bg-transparent text-[13.5px] text-ink outline-none select-text placeholder:text-muted">
       <!-- Page zoom other than 100% (core.js); a click resets it. -->
       <button id="zoom" hidden tabindex="-1"
-              class="ml-1 flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] tabular-nums text-muted hover:bg-hover hover:text-ink">
+              class="reach ml-1 flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] tabular-nums text-muted hover:bg-hover hover:text-ink">
         <svg class="size-3" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>
         <span id="zoom-level"></span>
       </button>
       <!-- On a Chrome Web Store detail page (webstore.js): add its extension,
            or remove it if Taser has it. Rust asks before either. -->
       <button id="ext-store" type="button" hidden
-              class="ml-1 flex h-6 shrink-0 items-center gap-1 rounded-md bg-accent px-2 text-[11px] font-medium text-on-accent hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent aria-busy:opacity-60">
+              class="reach ml-1 flex h-6 shrink-0 items-center gap-1 rounded-md bg-accent px-2 text-[11px] font-medium text-on-accent hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent aria-busy:opacity-60">
         <svg aria-hidden="true" class="size-3 shrink-0" viewBox="0 0 16 16"><path d="M6 2.5h3V4a1 1 0 0 0 2 0V2.5h2.5V6H12a1 1 0 0 0 0 2h1.5v5.5H10V12a1 1 0 0 0-2 0v1.5H2.5V10H4a1 1 0 0 0 0-2H2.5V4.5H6z"/></svg>
         <span id="ext-store-text"></span>
       </button>
       <!-- Bookmark star (bookmarks.js): filled while the page is bookmarked. -->
       <button id="bm-star" type="button" disabled aria-label="{{strip.bookmark}}" aria-pressed="false" title="{{strip.bookmark.tip}}"
-              class="group -mr-1 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-35 disabled:hover:bg-transparent aria-pressed:text-accent-text">
+              class="reach group -mr-1 ml-1 flex size-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-35 disabled:hover:bg-transparent aria-pressed:text-accent-text">
         <svg class="size-4 group-aria-pressed:fill-current" viewBox="0 0 16 16"><path d="M8 1.5l1.95 4.1 4.55.6-3.3 3.15.8 4.45L8 11.55 3.99 13.8l.8-4.45L1.5 6.2l4.55-.6z"/></svg>
       </button>
     </div>
@@ -199,7 +199,7 @@
      close button is 24px with a 14px glyph; its hit area (.close::before in
      input.css) runs the bar's whole height. -->
 <template id="tab-tpl">
-  <div role="tab" tabindex="-1" aria-selected="false" class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] outline-none data-[dragging]:z-10 data-[dragging]:opacity-85 aria-selected:z-[1]">
+  <div role="tab" tabindex="-1" aria-selected="false" class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] outline-none data-[dragging]:z-10 aria-selected:z-[1]">
     <div class="tab-body group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-accent @max-[52px]:justify-center @max-[52px]:gap-0 @max-[52px]:px-0">
       <span class="fav size-4 shrink-0 items-center justify-center">
         <span class="dot size-1.5 rounded-full bg-accent"></span>
