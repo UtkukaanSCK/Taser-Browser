@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1530;
+const EXPECTED_CHECKS: u32 = 1531;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1040;
@@ -79,7 +79,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "navigation", first: 0, last: 20, needs_overlay: false, checks: 40 },
     Suite { name: "tabs", first: 21, last: 87, needs_overlay: false, checks: 190 },
     Suite { name: "page-tools", first: 88, last: 136, needs_overlay: false, checks: 90 },
-    Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 38 },
+    Suite { name: "session", first: 137, last: 144, needs_overlay: false, checks: 39 },
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 104 },
@@ -7034,6 +7034,9 @@ fn run(app: &mut App, n: u32) {
                 crate::store::data_dir().map(|d| crate::instance::probe_find(&d)).unwrap_or_default();
             check("ipc-own-window-verified", trusted == Some(std::process::id()), format!("{trusted:?}"));
             check("ipc-unverified-window-skipped", unverified.is_none(), format!("{unverified:?}"));
+            // Another copy of Taser would know this one by its record.
+            let recorded = crate::store::data_dir().is_some_and(|d| crate::instance::probe_recorded(&d));
+            check("ipc-running-copy-recorded", recorded, "running.json");
             // The UIPI probe a normal start sends an elevated Taser's
             // window gets through to one at our own level.
             let blocked = crate::store::data_dir().and_then(|d| crate::instance::probe_blocks_self(&d));
