@@ -27,6 +27,7 @@
     <nav aria-label="{{settings.nav}}" class="flex-none overflow-x-auto border-b border-line bg-surface p-2 sm:w-56 sm:overflow-y-auto sm:border-r sm:border-b-0">
       <ul class="flex gap-1 sm:flex-col">
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="appearance" class="nav-item">{{settings.nav.appearance}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="newtab" class="nav-item">{{settings.nav.newtab}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="search" class="nav-item">{{settings.nav.search}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="startup" class="nav-item">{{settings.nav.startup}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="tabs" class="nav-item">{{settings.nav.tabs}}</button></li>
@@ -64,6 +65,69 @@
                   <p id="s-zoom-hint" class="set-hint">{{settings.zoom.default.hint}}</p>
                 </div>
                 <select id="s-zoom" aria-describedby="s-zoom-hint" class="field"></select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section data-section="newtab" aria-labelledby="sec-newtab" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-newtab" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.newtab}}</h2>
+          <fieldset data-setting aria-describedby="s-ntbg-hint">
+            <legend class="set-title">{{settings.newtab.background}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-ntbg" value="theme" class="radio">{{settings.newtab.theme}}</label>
+              <div class="set-row justify-between">
+                <label class="flex flex-1 items-center gap-3"><input type="radio" name="s-ntbg" value="colour" class="radio">{{settings.newtab.colour}}</label>
+                <input id="s-ntcolour" type="color" aria-label="{{settings.newtab.colour-pick}}" class="h-7 w-12 shrink-0 rounded-lg border border-edge bg-surface px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+              </div>
+              <div class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="radio" name="s-ntbg" value="picture" class="radio">{{settings.newtab.picture}}</label>
+                <button id="s-ntpick" type="button" class="btn btn-secondary">{{settings.newtab.choose}}</button>
+                <button id="s-ntnopic" type="button" class="btn btn-secondary" hidden>{{settings.newtab.remove-picture}}</button>
+              </div>
+            </div>
+            <p id="s-ntbg-hint" class="set-hint px-1 pt-2">{{settings.newtab.picture.hint}}</p>
+          </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.newtab.show}}</legend>
+            <div class="set-card">
+              <label class="set-row justify-between">{{settings.newtab.name}}<input type="checkbox" role="switch" name="s-ntshow" value="name" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.clock}}<input type="checkbox" role="switch" name="s-ntshow" value="clock" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.search}}<input type="checkbox" role="switch" name="s-ntshow" value="search" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.sites}}<input type="checkbox" role="switch" name="s-ntshow" value="sites" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.bookmarks}}<input type="checkbox" role="switch" name="s-ntshow" value="bookmarks" class="switch"></label>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-ntrows">{{settings.newtab.rows}}</label>
+                  <p id="s-ntrows-hint" class="set-hint">{{settings.newtab.rows.hint}}</p>
+                </div>
+                <select id="s-ntrows" aria-describedby="s-ntrows-hint" class="field">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                </select>
+              </div>
+            </div>
+          </fieldset>
+          <div data-setting>
+            <h3 id="s-ntlist-title" class="set-title">{{settings.newtab.shortcuts}}</h3>
+            <ul id="s-ntlist" aria-labelledby="s-ntlist-title" class="set-card mb-2" hidden></ul>
+            <p id="s-ntempty" class="set-hint px-1 pb-2" hidden>{{settings.newtab.shortcuts.empty}}</p>
+            <div class="set-card">
+              <div class="set-row flex-wrap gap-2">
+                <input id="s-ntadd-title" type="text" maxlength="64" spellcheck="false" autocomplete="off"
+                  aria-label="{{settings.newtab.title}}" placeholder="{{settings.newtab.title}}" class="field w-40">
+                <input id="s-ntadd-address" type="text" maxlength="512" spellcheck="false" autocomplete="off"
+                  aria-label="{{settings.newtab.address}}" placeholder="{{settings.newtab.address}}" class="field flex-1">
+                <button id="s-ntadd" type="button" class="btn btn-secondary">{{settings.newtab.add}}</button>
+              </div>
+            </div>
+          </div>
+          <div data-setting>
+            <div class="set-card">
+              <div class="set-row justify-between">
+                <p id="s-ntreset-hint" class="set-hint">{{settings.newtab.reset.hint}}</p>
+                <button id="s-ntreset" type="button" aria-describedby="s-ntreset-hint" class="btn btn-secondary">{{settings.newtab.reset}}</button>
               </div>
             </div>
           </div>

@@ -482,6 +482,7 @@ fn keep_choice(app: &mut App) {
 pub fn on_command(app: &mut App, tab: TabId, cmd: NewTabCmd) -> &'static str {
     let has_picture = app.settings.new_tab.picture.is_some();
     let choice = &mut app.settings.value.newtab;
+    let mut done = "";
     match cmd {
         NewTabCmd::Background(Background::Picture) if !has_picture => return "",
         NewTabCmd::Background(background) => choice.background = background,
@@ -499,6 +500,7 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: NewTabCmd) -> &'static str {
             }
             let Some(shortcut) = OwnShortcut::new(&title, &address) else { return "nt-address-bad" };
             choice.shortcuts.push(shortcut);
+            done = "nt-added";
         }
         NewTabCmd::Edit { index, title, address } => {
             let Some(old) = choice.shortcuts.get_mut(index) else { return "" };
@@ -523,7 +525,7 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: NewTabCmd) -> &'static str {
         }
     }
     keep_choice(app);
-    ""
+    done
 }
 
 /// A thread of the picture's is done.

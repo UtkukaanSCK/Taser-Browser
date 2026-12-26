@@ -199,3 +199,30 @@ mod imp {
 }
 
 pub use imp::*;
+
+#[cfg(test)]
+#[cfg(windows)]
+mod tests {
+    use super::*;
+    use crate::newtab_picture::tests::real_png;
+
+    /// A clear pixel shows white, not black, in a JPEG.
+    #[test]
+    fn transparency_is_put_on_white() {
+        let picture = decode_picture(&real_png(4, 4, [0, 0, 0, 0]), Kind::Png, 2560).unwrap();
+        assert_eq!((picture.width(), picture.height()), (4, 4));
+        assert!(picture.pixels().iter().all(|&b| b == 255));
+    }
+
+    /// A 1x1 lossless WebP. Windows has its WebP decoder as a component of
+    /// its own, which a server may lack: then the file is refused.
+    #[test]
+    fn a_webp_is_decoded_or_refused() {
+        let webp: &[u8] = b"RIFF\x1a\0\0\0WEBPVP8L\x0d\0\0\0\x2f\0\0\0\x10\x07\x10\x11\x11\x88\x88\xfe\x07\0";
+        assert!(crate::newtab_picture::check(webp).is_ok());
+        match decode_picture(webp, Kind::Webp, 2560) {
+            Ok(picture) => assert_eq!((picture.width(), picture.height()), (1, 1)),
+            Err(problem) => assert_eq!(problem, Problem::NotAPicture),
+        }
+    }
+}

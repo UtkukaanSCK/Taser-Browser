@@ -670,22 +670,15 @@ pub mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A clear pixel shows white, not black, in a JPEG.
-    #[cfg(windows)]
-    #[test]
-    fn transparency_is_put_on_white() {
-        let picture = crate::native::decode_picture(&real_png(4, 4, [0, 0, 0, 0]), Kind::Png, 2560).unwrap();
-        assert!(picture.pixels().iter().all(|&b| b == 255));
-    }
-
-    /// A header that passes over data the codec cannot read is refused, and
-    /// nothing is written.
+    /// A whole header over data the codec cannot read is refused, and nothing
+    /// is written. (Windows' PNG codec shows what it can of damaged data
+    /// rather than refusing it, so a PNG is not among these.)
     #[cfg(windows)]
     #[test]
     fn a_file_the_codec_cannot_read_leaves_nothing_behind() {
         let dir = temp_dir("newtab-picture-bad");
         let source = dir.join("picked.png");
-        for bytes in [png_of(8, 8, b"tEXt"), jpeg_of(8, 8, None), webp_of(&[(b"VP8L", lossless(8, 8))])] {
+        for bytes in [jpeg_of(8, 8, None), webp_of(&[(b"VP8L", lossless(8, 8))])] {
             std::fs::write(&source, bytes).unwrap();
             assert_eq!(keep(&source, &dir), Err(Problem::NotAPicture));
         }

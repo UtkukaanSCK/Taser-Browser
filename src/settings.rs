@@ -2882,6 +2882,7 @@ mod tests {
             ids,
             [
                 "appearance",
+                "newtab",
                 "search",
                 "startup",
                 "tabs",

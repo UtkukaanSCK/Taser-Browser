@@ -82,9 +82,9 @@ mod error_page;
 mod extensions;
 mod favicon;
 mod fullscreen;
+mod picture;
 #[cfg(all(windows, feature = "selftest"))]
 pub mod pixels;
-mod picture;
 mod policy;
 mod popup;
 mod privacy;

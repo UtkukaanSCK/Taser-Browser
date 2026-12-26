@@ -443,7 +443,13 @@ mod tests {
             site: site.into(),
             icon: icon.map(str::to_string),
         };
-        let js = script("https://duckduckgo.com/?q=", &[tile("a.com", Some(png))], &[tile("b.org", None)], false, &Look::default());
+        let js = script(
+            "https://duckduckgo.com/?q=",
+            &[tile("a.com", Some(png))],
+            &[tile("b.org", None)],
+            false,
+            &Look::default(),
+        );
         // Escaped like every other string: inside the JSON the script holds.
         let lists = format!(
             r#""sites":[["https://a.com/","a.com","a.com","{png}"]],"marks":[["https://b.org/","b.org","b.org",null]]"#
