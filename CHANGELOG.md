@@ -10,6 +10,11 @@ version's section into its GitHub release.
 - A large download (50 MiB or more) is fetched over several connections at
   once when the server allows it.
 
+### Fixed
+
+- A site with no icon could get the icon of the site before it on the new tab
+  page, now and then, when its page loaded very quickly.
+
 ## [0.6.0] - 2026-12-26
 
 Tabs in a column on the left, tab groups, containers that keep two accounts of

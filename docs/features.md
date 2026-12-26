@@ -1324,8 +1324,12 @@ the PNG the tab strip draws too, kept by site in `site-icons.json` (see
 you have not opened since this was added shows its letter, and drawing the
 page still loads nothing. An icon larger than 16 KiB as a PNG is shown in
 the tab strip (which takes up to 32 KiB) but not kept, so its site's tile
-keeps the letter. Known limit: a pure white logo on the light theme's grey
-has low contrast; it is not corrected. The icons go to the page as `data:`
+keeps the letter. An icon with the same address as on the site just before
+it in the tab is not kept either: it may be left over from that site. Known
+limits: of two sites that share one icon address, opened one right after the
+other in a tab, only the first gets it, until the second is opened in a new
+tab or after a page with another icon or none; a pure white logo on the
+light theme's grey has low contrast, which is not corrected. The icons go to the page as `data:`
 images with the lists (the blank document has no content policy that would
 refuse them) and are drawn as `<img>` elements with no alternative text, as
 the label already names the site; the bookmarks' tiles use the same icons,
