@@ -15,6 +15,7 @@ body {
   overflow: visible;
 }
 html {
+  background: var(--color-toolbar);
   -webkit-text-size-adjust: 100%;
 }
 body {
@@ -23,6 +24,9 @@ body {
   font-size: 1.0625rem;
   line-height: 1.55;
   overflow-wrap: break-word;
+  /* Each scene has the colour of its group or container, thinly. */
+  background: color-mix(in oklab, var(--color-toolbar) 88%, var(--group, var(--ctn, var(--color-toolbar))));
+  transition: background-color 700ms;
 }
 
 h1,
@@ -128,14 +132,18 @@ a:focus-visible {
   text-underline-offset: 0.2em;
 }
 
-/* The story: the window stays, the steps pass beside it. */
+/* The story: the window stays, the steps pass beside it. The window may be
+   shown larger than its place, so what sticks out is cut at the page's edge. */
+main {
+  overflow-x: clip;
+}
 .story {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
   gap: clamp(2rem, 5vw, 5rem);
 }
 .pin {
-  --h: min(31rem, 100vh - 4rem);
+  --h: min(33rem, 100vh - 4rem);
   position: sticky;
   z-index: 1;
   top: calc((100vh - var(--h)) / 2);
@@ -152,6 +160,35 @@ a:focus-visible {
 }
 .step:first-child {
   min-height: calc(100vh - 9rem);
+}
+
+/* With the camera (site.js, wide screens with motion): the first screen is the
+   headline over a large window, and after the last step there is room to move
+   into the page the window shows. */
+.camera .steps {
+  padding-bottom: 95vh;
+}
+.camera .step:first-child {
+  align-items: flex-start;
+  min-height: 125vh;
+  padding-top: clamp(1rem, 6vh, 4rem);
+}
+.camera .step:first-child > div {
+  flex: none;
+  width: min(100vw - 2.5rem, 82rem);
+}
+.camera h1 {
+  font-size: clamp(3rem, 1rem + 5vw, 5.5rem);
+  letter-spacing: -0.035em;
+}
+.camera h1 + p {
+  margin-top: 1.75rem;
+}
+.camera #window {
+  transform-origin: 0 0;
+}
+.camera #pages > * {
+  filter: opacity(var(--ink, 1));
 }
 
 /* The window. Being its own containing block, it also holds the tab column,
@@ -209,6 +246,32 @@ a:focus-visible {
 }
 #window:not([data-state="tail"]) #tail {
   clip-path: inset(0 100% 0 0);
+  opacity: 0;
+}
+
+/* Two letters typed, and the rest the address bar adds, selected. */
+#rest {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+[data-state="typing"] #address-box {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+#suggest {
+  position: absolute;
+  z-index: 2;
+  top: 72px;
+  right: 2.75rem;
+  left: 6.75rem;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  transition: opacity 160ms, clip-path var(--move) var(--ease);
+}
+#suggest .end {
+  margin-left: auto;
+}
+#window:not([data-state="typing"]) #suggest {
+  clip-path: inset(0 0 100% 0);
   opacity: 0;
 }
 
@@ -324,15 +387,41 @@ a:focus-visible {
   right: 0;
 }
 
+/* After the story the reader is inside the page the window showed. */
+.plain,
+.foot {
+  position: relative;
+  z-index: 2;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 100vmax var(--color-surface);
+  clip-path: inset(0 -100vmax);
+}
+.plain,
+.foot {
+  margin-top: -1px;
+}
 .plain {
-  padding-block: clamp(4rem, 10vh, 7rem);
-  border-top: 1px solid var(--color-line);
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  gap: 2.5rem clamp(2rem, 5vw, 5rem);
+  padding-block: clamp(4rem, 14vh, 9rem);
 }
 .list {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-  gap: 2rem clamp(2rem, 4vw, 4rem);
-  margin-block: 2.5rem;
+  gap: 2.5rem clamp(2rem, 4vw, 4rem);
+  margin-bottom: 3rem;
+}
+.get img {
+  margin-bottom: 1.5rem;
+}
+.know {
+  display: grid;
+  gap: 2rem;
+  align-content: end;
+}
+.know h3 {
+  margin: 0 0 0.25rem;
 }
 .list dt {
   font-weight: 600;
@@ -350,6 +439,10 @@ a:focus-visible {
 }
 .foot {
   padding-block: 2rem;
+}
+.foot p {
+  max-width: none;
+  padding-top: 1.5rem;
   border-top: 1px solid var(--color-line);
 }
 
@@ -361,7 +454,17 @@ a:focus-visible {
   .story {
     display: block;
   }
+  .plain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #suggest {
+    right: 0.5rem;
+    left: 2.5rem;
+  }
   .pin {
+    margin-inline: -1.25rem;
+    padding-inline: 1.25rem;
+    background: inherit;
     --h: clamp(17rem, 46svh, 26rem);
     top: 0;
     padding-block: 0.5rem 1rem;
@@ -419,8 +522,10 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body,
   #pages,
   #line,
+  #suggest,
   #tail {
     transition: none;
   }

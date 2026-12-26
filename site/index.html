@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="site.css">
 <script src="site.js" defer></script>
 </head>
-<body class="bg-toolbar text-ink font-sans">
+<body class="text-ink font-sans">
 <svg hidden>
   <symbol id="x" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></symbol>
   <symbol id="train" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="#b3261e" stroke="none"/><path stroke="#fff" d="M5 4.5h6v5.5H5zM5 7.5h6M5.5 12.5l1-2m4 2-1-2"/></symbol>
@@ -42,7 +42,7 @@
   <!-- A picture of the app, drawn with the strip's own markup (ui/index.html).
        site.js moves it from state to state; the steps beside it say in words
        what it shows, so it is hidden from screen readers. -->
-  <div class="pin bg-toolbar">
+  <div class="pin">
   <div id="window" class="bg-frame" data-page="trains" aria-hidden="true" inert>
     <div id="strip" class="relative flex h-[76px] flex-col text-[13px] leading-none">
       <div id="tabbar" class="flex h-9 min-w-0 shrink-0 items-stretch pl-2">
@@ -76,11 +76,17 @@
         <div id="address-box" class="mx-1.5 flex h-[30px] min-w-25 flex-1 items-center rounded-lg border border-transparent bg-field px-2.5">
           <span id="container-chip" hidden class="ctn-mark -ml-1.5 mr-1.5 flex h-6 max-w-32 shrink-0 items-center rounded-md px-2 text-[11px] font-semibold"><span id="container-name" class="truncate leading-normal"></span></span>
           <svg class="mr-1.5 size-3.5 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M4.5 7.5h7V13h-7zM6 7.5v-2a2 2 0 0 1 4 0v2"/></svg>
-          <span class="address text-[13.5px]"><span id="line"><span id="address">https://rail.example/night</span><span id="tail">&amp;utm_source=mail&amp;fbclid=IwAR2x</span></span></span>
+          <span class="address text-[13.5px]"><span id="line"><span id="address">https://rail.example/night</span><span id="typed"></span><span id="rest"></span><span id="tail">&amp;utm_source=mail&amp;fbclid=IwAR2x</span></span></span>
         </div>
         <span class="nav"><svg viewBox="0 0 16 16"><path d="M8 3.5v.01M8 8v.01M8 12.5v.01"/></svg></span>
       </div>
     </div>
+
+    <ul id="suggest" class="rounded-lg border border-line bg-surface py-1 text-[13px]">
+      <li class="flex h-[30px] items-center gap-2 px-3 bg-hover"><svg class="icon size-4 shrink-0"><use href="#kettle"/></svg><span class="truncate"><b class="font-semibold">te</b>a.example/kettle</span><span class="end truncate text-muted">Quiet kettles</span></li>
+      <li class="flex h-[30px] items-center gap-2 px-3"><svg class="icon size-4 shrink-0"><use href="#board"/></svg><span class="truncate"><b class="font-semibold">te</b>am.example/board</span><span class="end truncate text-muted">Board</span></li>
+      <li class="flex h-[30px] items-center gap-2 px-3"><svg class="icon size-4 shrink-0"><use href="#boot"/></svg><span class="truncate"><b class="font-semibold">te</b>nts.example/winter</span><span class="end truncate text-muted">Winter tents</span></li>
+    </ul>
 
     <div id="pages" class="bg-surface text-[14px]">
       <div class="page" data-for="trains">
@@ -161,6 +167,12 @@
         <p>Many links carry codes that tell a site where you came from. Taser removes the known ones before the page loads.</p>
       </div>
     </section>
+    <section class="step" data-states="ask typing">
+      <div>
+        <h2>Two letters are enough</h2>
+        <p>The address bar finishes addresses you have visited and lists the rest below. Nothing goes to a search engine while you type.</p>
+      </div>
+    </section>
     <section class="step" data-states="article reader">
       <div>
         <h2>Just the article</h2>
@@ -172,11 +184,12 @@
 
 <section class="plain" id="more">
   <h2>Also built in</h2>
+  <div>
   <dl class="list">
     <div><dt>Sleeping tabs</dt><dd>Tabs you leave alone stop running after 30 minutes. Open one and it is where you left it.</dd></div>
     <div><dt>Reopen closed tabs</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>T</kbd> brings back the last tab you closed.</dd></div>
     <div><dt>Clear recent data</dt><dd>Remove the last hour, day or week, and keep what is older.</dd></div>
-    <div><dt>Address suggestions</dt><dd>Pages you visited and tabs you have open. Nothing goes to a search engine while you type.</dd></div>
+    <div><dt>Search keywords</dt><dd>Type <kbd>@g</kbd>, <kbd>@b</kbd> or <kbd>@d</kbd> and a space to search with Google, Bing or DuckDuckGo just this once.</dd></div>
     <div><dt>Private window</dt><dd>It keeps no history, and its cookies go when the last private window closes.</dd></div>
     <div><dt>Extensions</dt><dd>Install Manifest V3 extensions from the Chrome Web Store.</dd></div>
     <div><dt>Bookmarks</dt><dd>Bring them over from Chrome, Edge or Firefox with an exported file.</dd></div>
@@ -184,25 +197,38 @@
     <div><dt>Picture in picture</dt><dd>A video stays on top while you do something else.</dd></div>
   </dl>
   <p><a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/features.md">See all features</a></p>
+  </div>
 </section>
 
 <section class="plain" id="download">
-  <h2>Download Taser</h2>
-  <p>Setup needs no administrator rights and installs Taser for your Windows account only.</p>
-  <p class="actions">
-    <a class="btn btn-primary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">Download for Intel and AMD</a>
-    <a class="btn btn-secondary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup-arm64.exe">Download for ARM</a>
-  </p>
-  <p class="note text-muted">The ARM version passes our automatic tests, but has not been tried on an ARM PC yet.</p>
-  <h3>If Windows shows a warning</h3>
-  <p>Setup does not carry a paid signing certificate, so SmartScreen may say "Windows protected your PC". Choose "More info", then "Run anyway". You can check the file first: <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/install.md">how to check the download</a>.</p>
-  <h3>What it needs</h3>
-  <p>Windows with the Microsoft Edge WebView2 Runtime. Windows 11 already has it; elsewhere Setup offers Microsoft's download.</p>
+  <div class="get">
+    <img src="icon.png" alt="" width="96" height="96">
+    <h2>Download Taser</h2>
+    <p>Setup needs no administrator rights and installs Taser for your Windows account only.</p>
+    <p class="actions">
+      <a class="btn btn-primary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup.exe">Download for Intel and AMD</a>
+      <a class="btn btn-secondary" href="https://github.com/UtkukaanSCK/Taser-Browser/releases/latest/download/taser-setup-arm64.exe">Download for ARM</a>
+    </p>
+  </div>
+  <div class="know">
+    <div>
+      <h3>If Windows shows a warning</h3>
+      <p>Setup does not carry a paid signing certificate, so SmartScreen may say "Windows protected your PC". Choose "More info", then "Run anyway". You can check the file first: <a href="https://github.com/UtkukaanSCK/Taser-Browser/blob/master/docs/install.md">how to check the download</a>.</p>
+    </div>
+    <div>
+      <h3>What it needs</h3>
+      <p>Windows with the Microsoft Edge WebView2 Runtime. Windows 11 already has it; elsewhere Setup offers Microsoft's download.</p>
+    </div>
+    <div>
+      <h3>On an ARM PC</h3>
+      <p>The ARM version passes our automatic tests, but has not been tried on an ARM PC yet.</p>
+    </div>
+  </div>
 </section>
 </main>
 
-<footer class="foot text-muted">
-  <p>Taser is free software under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
+<footer class="foot">
+  <p class="text-muted">Taser is free software under the MIT licence. <a href="https://github.com/UtkukaanSCK/Taser-Browser/issues">Report a problem</a></p>
 </footer>
 </body>
 </html>
