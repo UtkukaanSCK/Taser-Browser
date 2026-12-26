@@ -534,10 +534,10 @@ mod tests {
     fn a_page_opens_into_its_group_and_a_new_tab_does_not() {
         let (mut t, id) = tabs(3);
         let g = group(&mut t, 1000, &[id[0], id[1]]);
-        let popup = t.add("about:blank", Placement::After(id[0]));
+        let popup = t.add("about:blank", Placement::OpenedBy(id[0]));
         assert_eq!(t.get(popup).expect("tab").group(), Some(g));
-        let second = t.add("about:blank", Placement::After(id[0]));
-        assert_eq!(order(&t), [id[0], popup, second, id[1], id[2]]);
+        let second = t.add("about:blank", Placement::OpenedBy(id[0]));
+        assert_eq!(order(&t), [id[0], id[1], popup, second, id[2]], "at the end of the group");
         let end = t.add("about:blank", Placement::End);
         assert_eq!(t.get(end).expect("tab").group(), None);
         let into = t.add("about:blank", Placement::At(1));
@@ -792,7 +792,7 @@ mod tests {
                 9 => drop(t.move_to(tab, to, (next(2) == 0).then_some(g))),
                 10 => drop(t.step(tab, next(2) == 0)),
                 11 if t.len() > 1 => drop(t.close(tab)),
-                12 if t.len() < 12 => drop(t.add("about:blank", Placement::After(other))),
+                12 if t.len() < 12 => drop(t.add("about:blank", Placement::OpenedBy(other))),
                 13 if t.len() < 12 => drop(t.add("about:blank", Placement::At(to))),
                 14 if t.len() < 12 => {
                     let back = t.add("about:blank", Placement::At(to));

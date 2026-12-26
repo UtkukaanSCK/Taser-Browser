@@ -983,7 +983,7 @@ impl App {
             t.container = container.filter(|_| !private && t.is_web());
             t.user_nav_next = true;
             // Not a tab a page opened.
-            t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::After(_));
+            t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::OpenedBy(_));
         }
         if let Err(e) = self.create_view(id, activate, window) {
             self.win_mut().tabs.close(id);
@@ -1679,7 +1679,7 @@ impl App {
                 if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
                     // In the opener's container: its page stays in its session.
                     let container = self.win().tabs.get(opener).and_then(|t| t.container);
-                    let _ = self.open_tab_in(&url, Placement::After(opener), !background, container, window);
+                    let _ = self.open_tab_in(&url, Placement::OpenedBy(opener), !background, container, window);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();
                     }
@@ -1964,7 +1964,7 @@ impl App {
             // The page's own window.close(): not something to reopen. A window
             // the user is looking at that closes itself (a finished sign-in)
             // gives the screen back to the page that opened it, not to the
-            // tab on its right.
+            // tab next to it.
             let back_to = self
                 .win()
                 .tabs
