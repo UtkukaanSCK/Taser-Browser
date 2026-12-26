@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1531;
+const EXPECTED_CHECKS: u32 = 1542;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1040;
+const FINAL_STEP: u32 = 1050;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -118,7 +118,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
     Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
     Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 5 },
-    Suite { name: "browser-import", first: 1029, last: 1040, needs_overlay: false, checks: 20 },
+    Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
+    Suite { name: "shortcuts", first: 1040, last: 1050, needs_overlay: false, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1395,7 +1396,17 @@ const DELAYS: &[u64] = &[
     900, // 1037 nothing of it came (gate: the import is over)
     600, // 1038 the question ends unanswered: still to install (gate: the store is free)
     600, // 1039 the question turned down: not installed (gate: the store is free)
-    900, // 1040 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1040 own start: two tabs, then the settings tab at its shortcuts (gate: one window, answered)
+    300, // 1041 check the list and the tooltips; Change on "New tab" (gate: the rows are drawn)
+    300, // 1042 check the wait is announced; press AltGr+H (gate: keys are waited for)
+    300, // 1043 check AltGr is refused; press Ctrl+N (gate: the refusal is shown)
+    300, // 1044 check who has the keys is named; take them (gate: the question is shown)
+    300, // 1045 check the keys and tooltips follow; turn the menu off (gate: the strip says Ctrl+N)
+    300, // 1046 check the menu keeps its keys; reset all (gate: the refusal is shown)
+    300, // 1047 check the defaults are back; Change again (gate: the strip says Ctrl+T)
+    300, // 1048 go to another tab while keys are waited for (gate: keys are waited for)
+    300, // 1049 check the wait has ended (gate: another tab is shown)
+    900, // 1050 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4094,6 +4105,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| smooth_tabs_gate(n))
                 .or_else(|| parallel_download_gate(n))
                 .or_else(|| browser_import_gate(n))
+                .or_else(|| shortcuts_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12176,6 +12188,7 @@ fn run(app: &mut App, n: u32) {
         1023..=1026 => smooth_tabs_step(app, n),
         1027..=1028 => parallel_download_step(app, n),
         1029..=1039 => browser_import_step(app, n),
+        1040..=1049 => shortcuts_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25700,6 +25713,202 @@ fn browser_import_step(app: &mut App, n: u32) {
     }
 }
 
+/// The row of `action` on the settings page's list of shortcuts.
+fn key_row(action: &str) -> String {
+    format!("#s-keys li[data-id=\"{action}\"]")
+}
+
+/// Presses `selector`'s button as a click with the keyboard on it does. The
+/// page stops waiting for keys when the keyboard goes elsewhere, so it has
+/// to be in the row that was asked.
+fn press_button(app: &App, selector: &str) {
+    settings_js(app, &format!("(() => {{ const b = document.querySelector('{selector}'); b.focus(); b.click(); }})()"));
+}
+
+/// The settings tab is waiting for the keys of a shortcut.
+fn waiting_for_keys(app: &App) -> bool {
+    app.win().tabs.settings_tab().is_some_and(|id| crate::keymap::capturing(Origin::Tab(id)))
+}
+
+/// Keys pressed in the settings tab while a shortcut is waited for, as the
+/// native key handler sends them.
+fn press_for_capture(app: &mut App, vk: u32, mods: Mods) {
+    let Some(id) = app.win().tabs.settings_tab() else {
+        return check("settings-tab-exists", false, "no settings tab");
+    };
+    app.handle(UserEvent::KeyCaptured(Origin::Tab(id), crate::keymap::Chord { vk, mods }));
+}
+
+const NEW_TAB_TITLE_JS: &str = "document.getElementById('new-tab').title";
+
+/// What the row of "New tab" asks or answers while it is being changed.
+const KEY_SAY_JS: &str = "document.querySelector('#s-keys li[data-id=\"new-tab\"] [data-part=\"say\"]').textContent";
+
+fn shortcuts_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1040 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1041 => Gate::app(|app| settings_shows(app) && idle(app))
+            .and(in_settings(|| "String(document.querySelectorAll('#s-keys li').length)".to_string(), |r| r != "0")),
+        1042 | 1048 => Gate::app(|app| waiting_for_keys(app) && answered()),
+        1043 => Gate::script(in_settings(
+            || KEY_SAY_JS.to_string(),
+            |r| r == crate::i18n::t("settings.shortcuts.why-typing"),
+        )),
+        1044 => Gate::script(in_settings(
+            || {
+                "String(!!document.querySelector('#s-keys li[data-id=\"new-tab\"] [data-act=\"take\"]:not([hidden])'))"
+                    .to_string()
+            },
+            |r| r == "true",
+        )),
+        1045 => Gate::script(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+N"))),
+        1046 => Gate::script(in_settings(
+            || SETTINGS_STATUS_JS.to_string(),
+            |r| r == crate::i18n::t("settings.shortcuts.why-menu"),
+        )),
+        1047 => Gate::app(|app| app.settings.value.shortcuts.is_default())
+            .and(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+T"))),
+        1049 => Gate::app(|app| app.win().tabs.active() != app.win().tabs.settings_tab() && answered()),
+        _ => return None,
+    })
+}
+
+/// Changing keyboard shortcuts in the settings tab. Ends with the defaults
+/// back and two web tabs for the finale.
+fn shortcuts_step(app: &mut App, n: u32) {
+    use crate::keymap::Action;
+    use crate::settings::Section;
+    app.wins.select(WinId::FIRST);
+    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let alt = Mods { alt: true, ..Mods::default() };
+    let new_tab = key_row("new-tab");
+    match n {
+        1040 => {
+            close_settings(app);
+            close_extra_tabs(app);
+            press(app, vk::T, ctrl);
+            crate::settings::open(app, Some(Section::Shortcuts));
+        }
+        1041 => {
+            let want = format!("{}|Ctrl+T|Ctrl+R, F5|false", Action::ALL.len());
+            settings_eval(
+                app,
+                "shortcuts-page-lists-every-action-with-its-keys",
+                "(() => { const l = document.getElementById('s-keys'); \
+                 const k = (id) => l.querySelector('li[data-id=\"' + id + '\"] [data-part=\"keys\"]').textContent; \
+                 return [l.children.length, k('new-tab'), k('reload'), l.closest('[data-section]').hidden].join('|'); })()",
+                move |r| check("shortcuts-page-lists-every-action-with-its-keys", r == want, r),
+            );
+            let want = format!("{} (Ctrl+T)", crate::i18n::t("strip.new-tab"));
+            ui_eval(app, "shortcuts-tooltips-show-the-default-keys", NEW_TAB_TITLE_JS, move |r| {
+                check("shortcuts-tooltips-show-the-default-keys", r == want, r);
+            });
+            press_button(app, &format!("{new_tab} [data-act=\"change\"]"));
+        }
+        1042 => {
+            let press_them = crate::i18n::t("settings.shortcuts.press");
+            let want = format!("{press_them}|{press_them}");
+            settings_eval(
+                app,
+                "shortcuts-the-wait-for-keys-is-announced",
+                &format!("[{KEY_SAY_JS}, document.getElementById('s-keys-live').textContent].join('|')"),
+                move |r| check("shortcuts-the-wait-for-keys-is-announced", r == want, r),
+            );
+            press_for_capture(app, u32::from(b'H'), Mods { ctrl: true, alt: true, ..Mods::default() });
+        }
+        1043 => {
+            let run = Shortcut::from_key(u32::from(b'H'), Mods { ctrl: true, alt: true, ..Mods::default() });
+            let (ok, got) = (waiting_for_keys(app) && run.is_none(), format!("{}, {run:?}", waiting_for_keys(app)));
+            let want = crate::i18n::t("settings.shortcuts.why-typing");
+            settings_eval(app, "shortcuts-alt-gr-is-refused-and-does-nothing", KEY_SAY_JS, move |r| {
+                check("shortcuts-alt-gr-is-refused-and-does-nothing", ok && r == want, format!("{got}, {r}"));
+            });
+            press_for_capture(app, vk::N, ctrl);
+        }
+        1044 => {
+            let taken = crate::i18n::tf(
+                "settings.shortcuts.taken",
+                &[("keys", "Ctrl+N"), ("action", crate::i18n::t("menu.new-window"))],
+            );
+            let want = format!("{taken}|cancel");
+            let ended = !waiting_for_keys(app);
+            settings_eval(
+                app,
+                "shortcuts-a-conflict-names-who-has-the-keys",
+                &format!("[{KEY_SAY_JS}, document.activeElement.dataset.act].join('|')"),
+                move |r| {
+                    check("shortcuts-a-conflict-names-who-has-the-keys", ended && r == want, format!("{ended}, {r}"))
+                },
+            );
+            settings_click(app, &format!("{new_tab} [data-act=\"take\"]"));
+        }
+        1045 => {
+            let (n_runs, t_runs) = (Shortcut::from_key(vk::N, ctrl), Shortcut::from_key(vk::T, ctrl));
+            check(
+                "shortcuts-taken-keys-run-the-new-action",
+                n_runs == Some(Shortcut::NewTab) && t_runs.is_none(),
+                format!("{n_runs:?}, {t_runs:?}"),
+            );
+            let want = format!("{} (Ctrl+N)", crate::i18n::t("strip.new-tab"));
+            ui_eval(app, "shortcuts-tooltips-follow-the-keys", NEW_TAB_TITLE_JS, move |r| {
+                check("shortcuts-tooltips-follow-the-keys", r == want, r);
+            });
+            let said = crate::i18n::tf(
+                "settings.shortcuts.said-set",
+                &[("name", crate::i18n::t("menu.new-tab")), ("keys", "Ctrl+N")],
+            );
+            let want = format!("Ctrl+N|{}|{said}", crate::i18n::t("settings.shortcuts.off"));
+            settings_eval(
+                app,
+                "shortcuts-page-says-what-changed",
+                "(() => { const k = (id) => document.querySelector('#s-keys li[data-id=\"' + id + '\"] [data-part=\"keys\"]').textContent; \
+                 return [k('new-tab'), k('new-window'), document.getElementById('s-status').textContent].join('|'); })()",
+                move |r| check("shortcuts-page-says-what-changed", r == want, r),
+            );
+            press_button(app, &format!("{} [data-act=\"off\"]", key_row("menu")));
+        }
+        1046 => {
+            let menu = Shortcut::from_key(vk::F, alt);
+            let want = crate::i18n::t("settings.shortcuts.why-menu");
+            settings_eval(app, "shortcuts-the-main-menu-keeps-its-keys", SETTINGS_STATUS_JS, move |r| {
+                check(
+                    "shortcuts-the-main-menu-keeps-its-keys",
+                    menu == Some(Shortcut::Menu) && r == want,
+                    format!("{menu:?}, {r}"),
+                );
+            });
+            press_button(app, "#s-keys-reset");
+        }
+        1047 => {
+            let (t_runs, n_runs) = (Shortcut::from_key(vk::T, ctrl), Shortcut::from_key(vk::N, ctrl));
+            let ok = t_runs == Some(Shortcut::NewTab) && n_runs == Some(Shortcut::NewWindow);
+            let want = format!("Ctrl+T|Ctrl+N|{}", crate::i18n::t("settings.shortcuts.said-reset-all"));
+            settings_eval(
+                app,
+                "shortcuts-reset-all-brings-the-defaults-back",
+                "(() => { const k = (id) => document.querySelector('#s-keys li[data-id=\"' + id + '\"] [data-part=\"keys\"]').textContent; \
+                 return [k('new-tab'), k('new-window'), document.getElementById('s-status').textContent].join('|'); })()",
+                move |r| {
+                    check(
+                        "shortcuts-reset-all-brings-the-defaults-back",
+                        ok && r == want,
+                        format!("{t_runs:?}, {n_runs:?}, {r}"),
+                    );
+                },
+            );
+            press_button(app, &format!("{new_tab} [data-act=\"change\"]"));
+        }
+        1048 => {
+            let first = app.win().tabs.ids().next();
+            if let Some(first) = first {
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::Activate(first)));
+            }
+        }
+        1049 => check("shortcuts-leaving-the-tab-ends-the-wait", !waiting_for_keys(app), "still waiting"),
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -25866,8 +26075,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("browser-import,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1029..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("shortcuts,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1040..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

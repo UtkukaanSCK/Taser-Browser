@@ -439,10 +439,7 @@ mod tests {
 
     #[test]
     fn a_page_gets_its_text_escaped() {
-        assert_eq!(
-            render_page(r#"<a title="{{strip.back}}">{{common.cancel}}</a>"#),
-            r#"<a title="Back">Cancel</a>"#
-        );
+        assert_eq!(render_page(r#"<a title="{{strip.back}}">{{common.cancel}}</a>"#), r#"<a title="Back">Cancel</a>"#);
         assert_eq!(escape("a<b>&\"'"), "a&lt;b&gt;&amp;&quot;'");
         assert_eq!(render_page("{{ not a key }} {{Bad}} {{"), "{{ not a key }} {{Bad}} {{");
         assert_eq!(render_page("{{no.such}}"), "no.such");
@@ -985,10 +982,7 @@ mod tests {
         assert_eq!(current(), Language::Turkish);
         assert_eq!(t("strip.new-tab"), "Yeni sekme");
         assert_eq!(tf("strip.zoom", &[("zoom", "150")]), "Yakınlaştırmayı sıfırla (%150)");
-        assert_eq!(
-            render_page(r#"<b title="{{strip.back}}">{{common.cancel}}</b>"#),
-            r#"<b title="Geri">İptal</b>"#
-        );
+        assert_eq!(render_page(r#"<b title="{{strip.back}}">{{common.cancel}}</b>"#), r#"<b title="Geri">İptal</b>"#);
         assert!(script().contains("\"common.cancel\":\"İptal\""));
         set_current(Language::English);
         assert_eq!(t("strip.new-tab"), "New tab");
