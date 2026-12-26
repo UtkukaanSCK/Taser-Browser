@@ -147,7 +147,7 @@
   "browsing-data.cleared": "History, cookies, site data and the cache were cleared.",
   "browsing-data.cleared-range": "History, cookies, site data and the cache of the chosen time were cleared.",
   "browsing-data.cleared-range-partly": "Some of the data of the chosen time could not be cleared.",
-  "browsing-data.cleared-partly": "History was deleted; cookies and the cache could not be cleared.",
+  "browsing-data.cleared-partly": "Some of the browsing data could not be cleared.",
 
   "history.title": "History",
   "history.search": "Search history",
@@ -173,6 +173,7 @@
   "history.delete-all": "Delete all history",
   "history.confirm-delete-all": "Delete all history?",
   "history.deleted": "History deleted.",
+  "history.delete-failed": "Some of the history could not be deleted from the disk.",
   "history.row-delete.tip": "Delete this address from history",
   "history.row-delete": "Delete from history: {name}",
 
