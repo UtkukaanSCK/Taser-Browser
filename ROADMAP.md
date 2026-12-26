@@ -4,7 +4,7 @@ This page says what Taser is working towards and why, from the 0.3.0 release onw
 Each theme names an outcome first; the tasks under it are candidates, not promises.
 To propose a change, open an issue and say which outcome it serves.
 
-Last reviewed: 15 Dec 2026
+Last reviewed: 24 Dec 2026
 
 ## Principles
 
@@ -156,6 +156,21 @@ The unticked tasks below did not make 0.5.0 and stay open for a later release.
 - [x] A downloads list of Taser's own, beyond the WebView2 flyout (to investigate).
 - [x] Probe a downloaded `.exe` and a file SmartScreen flags with the flyout hidden, before the list is built: WebView2 does wait for a decision the list cannot give, for an unknown or flagged `.exe`, `.msi` or `.dll`, and no API shows the verdict (`docs/v0.5-design.md`, "A downloads list of Taser's own (#31)", "Probe 3").
 - [x] Build the downloads list in the overlay (#31): the flyout stays shown (`Handled` false) for program, installer, library and script types; the list joins a download's retries, and a closed tab's downloads show as not followed (`docs/v0.5-design.md`, "Status" of the downloads list).
+
+## 0.6 (0.6.0)
+
+### Many tabs and several accounts stay in order
+
+**Outcome:** users can keep many tabs, and two accounts of one site, open without losing track of them.
+
+**Candidate work:**
+- [x] Tab groups, and tabs in a column on the left.
+- [x] Containers: tabs with their own cookies and sign-ins.
+- [x] A list of recently closed tabs, and a question before several tabs are closed.
+- [x] Put unused tabs to sleep.
+- [x] A reader view, picture in picture and page screenshots.
+- [x] Bookmark folders, a search engine of your own, and saving passwords through WebView2 (off by default).
+- [ ] Go through `docs/v0.6-manual-checklist.md` on a Windows PC.
 
 ## Later
 
