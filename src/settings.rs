@@ -2702,7 +2702,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false}"#,
+            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round"}"##,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(s.save_passwords);
@@ -2718,6 +2718,7 @@ mod tests {
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (false, true, false));
         assert_eq!(s.tracking, Tracking::Strict);
         assert_eq!(s.download_dir, "C:\\Users\\x\\Downloads");
+        assert_eq!(s.look(), Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), corners: Corners::Round });
         let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(again, s);
     }
@@ -2726,7 +2727,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no"}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -2763,6 +2764,10 @@ mod tests {
             assert_eq!((s.language, s.engine), (LanguageChoice::System, Engine::Bing), "{bad}");
         }
         assert_eq!(read(r#"{"language":"en"}"#).language, LanguageChoice::English);
+        for bad in [r##""#36f""##, r##""#3366ff00""##, r#""3366ff""#, "3368447", "null", "[51,102,255]", "{}"] {
+            let s = read(&format!(r#"{{"theme_color":{bad},"theme":"teal","corners":"square"}}"#));
+            assert_eq!(s.look(), Look { theme: ThemeId::Teal, corners: Corners::Square, ..Look::DEFAULT }, "{bad}");
+        }
     }
 
     #[test]
@@ -2878,6 +2883,14 @@ mod tests {
         assert_eq!(p("st-exithistory", Some("0")), Some(SettingsCmd::ExitHistory(false)));
         assert_eq!(p("st-exitcookies", Some("1")), Some(SettingsCmd::ExitCookies(true)));
         assert_eq!(p("st-exitcache", Some("0")), Some(SettingsCmd::ExitCache(false)));
+        for theme in ThemeId::ALL {
+            assert_eq!(p("st-theme", Some(theme.id())), Some(SettingsCmd::Theme(theme)));
+        }
+        for corners in Corners::ALL {
+            assert_eq!(p("st-corners", Some(corners.id())), Some(SettingsCmd::Corners(corners)));
+        }
+        assert_eq!(p("st-themecolor", Some("#3366ff")), Some(SettingsCmd::ThemeColour(Some(Rgb([0x33, 0x66, 0xff])))));
+        assert_eq!(p("st-themereset", None), Some(SettingsCmd::ThemeReset));
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
         assert_eq!(p("st-language", Some("system")), Some(SettingsCmd::Language(LanguageChoice::System)));
         assert_eq!(p("st-language", Some("en")), Some(SettingsCmd::Language(LanguageChoice::English)));
@@ -2915,6 +2928,13 @@ mod tests {
             ("st-exitcookies", Some("2")),
             ("st-exitcache", Some("01")),
             ("st-theme", Some("dark")),
+            ("st-theme", Some("Blue")),
+            ("st-theme", Some("")),
+            ("st-theme", None),
+            ("st-themecolor", None),
+            ("st-corners", Some("rounded")),
+            ("st-corners", None),
+            ("st-themereset", Some("")),
             ("st-appearance", None),
             ("st-appearance", Some("")),
             ("st-appearance", Some("auto")),
@@ -2931,8 +2951,13 @@ mod tests {
         }
         assert_eq!(p("st-folder", Some(&"a".repeat(MAX_DIR + 1))), None);
         for n in SettingsCmd::NAMES {
-            assert!(p(n, Some("x")).is_none() || *n == "st-folder" || *n == "st-home", "{n}");
+            // A folder, an address and a color code are typed text: what they
+            // hold is judged (and the page told) when they are handled.
+            let typed = ["st-folder", "st-home", "st-themecolor"];
+            assert!(p(n, Some("x")).is_none() || typed.contains(n), "{n}");
         }
+        assert_eq!(p("st-themecolor", Some("x")), Some(SettingsCmd::ThemeColour(None)));
+        assert_eq!(p("st-themecolor", Some("#3366ff0")), None, "longer than the field");
     }
 
     #[test]
