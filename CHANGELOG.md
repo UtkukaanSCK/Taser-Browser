@@ -7,10 +7,22 @@ version's section into its GitHub release.
 
 ### Added
 
+- A large download (50 MiB or more) is fetched over several connections at
+  once when the server allows it.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
   one is on the PC: bookmarks, history, and the extensions you added from the
   Chrome Web Store, downloaded from the store again. It is off unless you pick
   a browser. Passwords, cookies and sign-ins are not brought over.
+
+## [0.6.0] - 2026-12-26
+
+Tabs in a column on the left, tab groups, containers that keep two accounts of
+one site apart, a list of recently closed tabs, a reader view, picture in
+picture and screenshots; unused tabs sleep, the address bar completes what you
+type, and a sign-in pop-up can answer the page that opened it.
+
+### Added
+
 - More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other
   tabs" and "Close tabs to the right". Pinned tabs stay open. Tabs closed
   together are one entry in "Recently closed", so one Ctrl+Shift+T brings them
@@ -22,6 +34,10 @@ version's section into its GitHub release.
   brings the whole window back, with its tabs, their order, pins, groups and
   containers, until you quit Taser. Private windows are never kept. The list
   holds at most 2,000 tabs in all, the oldest entries making room.
+- Folders in the bookmark list (Ctrl+Shift+O): open and close them, make new
+  ones, rename and delete them. Deleting one that is not empty asks first and
+  says how many bookmarks go with it. The bookmark editor (Ctrl+D) moves a
+  bookmark to another folder.
 - "Make Taser the default" under "Startup" in the settings: it opens Windows'
   Default apps settings at Taser, where you choose. Not offered for a portable
   copy, which Windows does not know.
@@ -125,9 +141,32 @@ version's section into its GitHub release.
   restarting.
 - "Clear browsing data" in the settings asks how far back to go: the last hour,
   24 hours, 7 days, 4 weeks or all time.
+- Tabs move smoothly: a tab you drag stays under the pointer and the others
+  slide out of its way. Nothing slides when Windows is set to reduce motion.
+- The menu and the panels have round corners, and so have their rows.
+- The buttons of the tab bar, the toolbar and the address box also take a click
+  a few pixels beside them.
+
+### Changed
+
+- The settings open in a tab of their own (`taser://settings`), with an address
+  for each section, instead of a panel over the page. The tab can be reloaded,
+  kept open beside a page, and comes back with your session.
+- A new look for the tab strip, menus and panels, new tab page, error pages and
+  Setup's dark theme: the grey "Neutral" theme of the Astryx design system,
+  with clearer borders.
+- A tab's close button is larger, and its click area reaches the top of the tab
+  bar, so in a maximized window a click at the very top of the screen hits it.
 
 ### Fixed
 
+- The address bar no longer names a page before it has opened: while an address
+  Taser cleaned of tracking codes or moved to `https` was loading, and in a
+  window a page had just opened, it showed the new address over the old or a
+  blank page.
+- Measuring an open extension popup and writing Taser's error page no longer
+  count as a click on the page, which it could use to do what only a click
+  allows.
 - A history file that another program kept open while Taser started could be
   replaced later by the visits of that run alone, losing the older ones. Taser
   now asks for it again and writes nothing to it before it was read.

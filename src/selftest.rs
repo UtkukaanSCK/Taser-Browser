@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1520;
+const EXPECTED_CHECKS: u32 = 1530;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1034;
+const FINAL_STEP: u32 = 1040;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -116,7 +116,9 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "browser-import", first: 1023, last: 1034, needs_overlay: false, checks: 20 },
+    Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
+    Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 5 },
+    Suite { name: "browser-import", first: 1029, last: 1040, needs_overlay: false, checks: 20 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1376,18 +1378,24 @@ const DELAYS: &[u64] = &[
     300, // 1020 check the message and the history (gate: cleared, its message)
     300, // 1021 back to the page (gate: answered)
     300, // 1022 check the cookie is gone (gate: the page is shown)
-    300, // 1023 a made-up Chrome profile and a fake store; import from it (gate: one tab, answered)
-    300, // 1024 check what came over and what the message says; import again (gate: the import is over)
-    300, // 1025 check nothing came twice; import again with one the store cannot give (gate: over, answered)
-    300, // 1026 check it is kept for the next start; remove what was installed (gate: the import is over)
-    300, // 1027 import again, as the next start would (gate: removed)
-    300, // 1028 check the removed one stays away; a history clear; a new tab for the finale (gate: over)
-    600, // 1029 the copy goes with a clear; a read of history is held
-    400, // 1030 history cleared while it is being read (gate: the copy is there)
-    900, // 1031 nothing of it came (gate: the import is over)
-    600, // 1032 the question ends unanswered: still to install (gate: the store is free)
-    600, // 1033 the question turned down: not installed (gate: the store is free)
-    900, // 1034 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1023 only the first tab stays, two more open (gate: idle)
+    300, // 1024 drag the first tab past the second (gate: three tabs drawn)
+    300, // 1025 check it came to rest; press beside the buttons; open the menu (gate: moved, nothing slides)
+    300, // 1026 check the menu's corners; two tabs stay for the finale (gate: the menu is shown)
+    300, // 1027 own start: one tab; download a large file from a server that takes ranges (gate: one window, answered)
+    300, // 1028 check the requests and the file; a new tab, the second for the finale (gate: the download ended)
+    300, // 1029 a made-up Chrome profile and a fake store; import from it (gate: one tab, answered)
+    300, // 1030 check what came over and what the message says; import again (gate: the import is over)
+    300, // 1031 check nothing came twice; import again with one the store cannot give (gate: over, answered)
+    300, // 1032 check it is kept for the next start; remove what was installed (gate: the import is over)
+    300, // 1033 import again, as the next start would (gate: removed)
+    300, // 1034 check the removed one stays away; a history clear; a new tab for the finale (gate: over)
+    600, // 1035 the copy goes with a clear; a read of history is held
+    400, // 1036 history cleared while it is being read (gate: the copy is there)
+    900, // 1037 nothing of it came (gate: the import is over)
+    600, // 1038 the question ends unanswered: still to install (gate: the store is free)
+    600, // 1039 the question turned down: not installed (gate: the store is free)
+    900, // 1040 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4083,6 +4091,8 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| passwords_gate(n))
                 .or_else(|| back_forward_gate(n))
                 .or_else(|| clear_range_gate(n))
+                .or_else(|| smooth_tabs_gate(n))
+                .or_else(|| parallel_download_gate(n))
                 .or_else(|| browser_import_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
@@ -12160,7 +12170,9 @@ fn run(app: &mut App, n: u32) {
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
-        1023..=1033 => browser_import_step(app, n),
+        1023..=1026 => smooth_tabs_step(app, n),
+        1027..=1028 => parallel_download_step(app, n),
+        1029..=1039 => browser_import_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25051,6 +25063,311 @@ fn clear_range_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Tabs that slide, wider click areas, round corners (suite `smooth-tabs`) ----
+
+/// The tabs as the strip has them: their ids, how many still slide, and what
+/// a drag leaves behind (the paint offset and its mark).
+const TABS_AT_REST_JS: &str = "(() => { const all = [...document.querySelectorAll('#tablist [role=tab]')]; \
+  return `ids=${all.map((t) => t.dataset.id)};sliding=${all.filter((t) => t.getAnimations().length).length};\
+held=${all.filter((t) => t.style.translate || 'dragging' in t.dataset).length}`; })()";
+
+/// Presses 3 px above and 2 px below every shown toolbar button and the site
+/// button in the address box; what a press got instead, if not the button. The
+/// window's top 3 px stay the edge that resizes it.
+/// The middle of the address box must still be the address.
+const BESIDE_BUTTONS_JS: &str = "(() => { \
+  const shown = (b) => b.getBoundingClientRect().width > 0; \
+  const all = [...document.querySelectorAll('.nav'), document.getElementById('site-info')].filter(shown); \
+  const got = (x, y) => document.elementFromPoint(x, y); \
+  const bad = all.filter((b) => { const r = b.getBoundingClientRect(), x = r.left + r.width / 2; \
+    return [Math.max(r.top - 3, 3.5), r.bottom + 2].some((y) => got(x, y)?.closest('button') !== b); }).map((b) => b.id); \
+  const a = document.getElementById('address').getBoundingClientRect(); \
+  const text = got(a.left + a.width / 2, a.top + a.height / 2)?.id; \
+  return `buttons=${all.length};bad=${bad};text=${text}`; })()";
+
+fn smooth_tabs_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1023 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        1024 => Gate::app(|app| app.win().tabs.len() == 3 && laid_out_now(app) && idle(app))
+            .and(in_ui(|| TABS_AT_REST_JS.to_string(), |r| field(r, "ids").split(',').count() == 3)),
+        1025 => Gate::app(|app| answered() && app.win().tabs.ids().nth(1) == Some(recalled_tab("smooth-tab")))
+            .and(in_ui(|| TABS_AT_REST_JS.to_string(), |r| field(r, "sliding") == "0")),
+        1026 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        _ => return None,
+    })
+}
+
+fn smooth_tabs_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1023 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        1024 => {
+            let first = app.win().tabs.ids().next().unwrap_or_default();
+            remember("smooth-tab", first as i64);
+            // All in one go, so that what is read is what the drag itself did.
+            let js = format!(
+                "(() => {{ const el = document.querySelector('#tablist [data-id=\"{first}\"]'); \
+                 const next = el.nextElementSibling, left = (of) => of.getBoundingClientRect().left; \
+                 const from = left(el), at = from + el.offsetWidth / 2, by = left(next) - from + 10; \
+                 const was = left(next); \
+                 const send = (type, clientX) => el.dispatchEvent(new PointerEvent(type, \
+                 {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, clientX }})); \
+                 send('pointerdown', at); send('pointermove', at + 30); const near = left(el) - from; \
+                 send('pointermove', at + by); const far = left(el) - from - by; \
+                 const still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden; \
+                 const out = `near=${{near}};far=${{far}};after=${{next.nextElementSibling === el}};still=${{still}};\
+slides=${{next.getAnimations().length}};jump=${{left(next) - was}}`; \
+                 send('pointerup', at + by); return out; }})()"
+            );
+            ui_eval(app, "a-held-tab-follows-the-pointer", &js, |r| {
+                let held = (num(&r, "near") - 30.0).abs() < 1.0 && num(&r, "far").abs() < 1.0;
+                check("a-held-tab-follows-the-pointer", held, &r);
+                // It has changed places, and is still seen where it was.
+                let slid = field(&r, "slides") == "1" && num(&r, "jump").abs() < 2.0;
+                // Less motion asked for (or an unseen strip): nothing slides.
+                let as_asked = if field(&r, "still") == "true" { field(&r, "slides") == "0" } else { slid };
+                let ok = field(&r, "after") == "true" && as_asked;
+                check("a-passed-tab-slides-to-its-place", ok, &r);
+            });
+        }
+        1025 => {
+            let ids = app.win().tabs.ids().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+            ui_eval(app, "a-dropped-tab-comes-to-rest", TABS_AT_REST_JS, move |r| {
+                check("a-dropped-tab-comes-to-rest", field(&r, "ids") == ids && field(&r, "held") == "0", &r);
+            });
+            ui_eval(app, "a-press-beside-a-button-is-its-own", BESIDE_BUTTONS_JS, |r| {
+                let ok = num(&r, "buttons") >= 5.0 && field(&r, "bad").is_empty() && field(&r, "text") == "address";
+                check("a-press-beside-a-button-is-its-own", ok, &r);
+            });
+            ui_js(app, "document.getElementById('menu-btn').click()");
+        }
+        1026 => {
+            let w = app.win();
+            let seen = w.overlay.view().and_then(|v| {
+                let host = pixels::host(v).ok()?;
+                let r = Px::of(w, v);
+                let on = |x, y| pixels::child_at(&w.window, x, y) == host;
+                let (x, y) = r.center();
+                let corners =
+                    [(r.left, r.top), (r.right - 1, r.top), (r.left, r.bottom - 1), (r.right - 1, r.bottom - 1)];
+                let edges = [(x, r.top), (x, r.bottom - 1), (r.left, y), (r.right - 1, y), (x, y)];
+                Some((corners.map(|(x, y)| on(x, y)), edges.map(|(x, y)| on(x, y))))
+            });
+            // The page is under a corner, and gets the mouse there; the menu
+            // reaches its edges between them.
+            check("the-menus-corners-are-cut", seen == Some(([false; 4], [true; 5])), format!("{seen:?}"));
+            crate::overlay::close(app);
+            // Two tabs stay for the finale.
+            if let Some(last) = app.win().tabs.ids().last() {
+                app.close_tab(last, true);
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---- A download over several connections (suite `parallel-download`) ----
+
+/// The name and size of the file `serve_ranged_attachment` serves. The
+/// runtime splits a download only from 50 MiB (`ui::BROWSER_ARGS`).
+const RANGED_NAME: &str = "xb-ranged.bin";
+const RANGED_LEN: u64 = 52 * 1024 * 1024;
+const RANGED_ETAG: &str = "\"xb-ranged\"";
+/// What one connection of that server sends in a second.
+const RANGED_RATE: u64 = 4 * 1024 * 1024;
+
+/// The requests for that file: those being answered now, the most there were
+/// at once, those for a range, and those of them without its `If-Match`.
+static RANGED_OPEN: AtomicU32 = AtomicU32::new(0);
+static RANGED_PEAK: AtomicU32 = AtomicU32::new(0);
+static RANGED_ASKED: AtomicU32 = AtomicU32::new(0);
+static RANGED_BLIND: AtomicU32 = AtomicU32::new(0);
+/// Whether one request was sent that file from its first byte to its last:
+/// then what arrived need not have been joined from parts.
+static RANGED_WHOLE: AtomicBool = AtomicBool::new(false);
+
+/// The byte at offset `at` of that file: a part written to the wrong place
+/// does not pass for the right one.
+fn ranged_byte(at: u64) -> u8 {
+    (at.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 56) as u8
+}
+
+/// A local server on 127.0.0.1 that serves a large file as an attachment,
+/// answers `Range: bytes=N-` and `bytes=N-M`, and sends `RANGED_RATE` on each
+/// connection, so most of the file is still to come when the browser splits
+/// the download. Nothing is fetched from the internet. Returns its port.
+fn serve_ranged_attachment() -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read as _;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+        let mut head = [0u8; 8192];
+        let mut len = 0;
+        // A spare connection that sends nothing, or a head over the buffer,
+        // gets nothing.
+        while !head[..len].windows(4).any(|w| w == b"\r\n\r\n") {
+            match stream.read(&mut head[len..]) {
+                Ok(n) if n > 0 => len += n,
+                _ => return,
+            }
+        }
+        let head = String::from_utf8_lossy(&head[..len]);
+        let header = |name: &str| {
+            head.lines()
+                .filter_map(|l| l.split_once(':'))
+                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                .map(|(_, v)| v.trim())
+        };
+        let range = header("range").and_then(|v| v.strip_prefix("bytes=")).and_then(|v| v.split_once('-'));
+        let last = RANGED_LEN - 1;
+        let (from, to) = match range {
+            Some((from, to)) => {
+                let from = from.parse().map_or(0, |n: u64| n.min(last));
+                (from, to.parse().map_or(last, |n: u64| n.clamp(from, last)))
+            }
+            None => (0, last),
+        };
+        if range.is_some() {
+            RANGED_ASKED.fetch_add(1, Ordering::SeqCst);
+            if header("if-match") != Some(RANGED_ETAG) {
+                RANGED_BLIND.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        let status = match range {
+            Some(_) => format!("206 Partial Content\r\nContent-Range: bytes {from}-{to}/{RANGED_LEN}"),
+            None => "200 OK".to_string(),
+        };
+        RANGED_PEAK.fetch_max(RANGED_OPEN.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+        let answered = write!(
+            stream,
+            "HTTP/1.1 {status}\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"{RANGED_NAME}\"\r\nAccept-Ranges: bytes\r\n\
+             ETag: {RANGED_ETAG}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            to - from + 1
+        );
+        let began = std::time::Instant::now();
+        let mut chunk = vec![0u8; 64 * 1024];
+        let mut at = from;
+        // The browser closes a connection once the next one's part begins.
+        while answered.is_ok() && at <= to {
+            let n = (to - at + 1).min(chunk.len() as u64);
+            for (byte, i) in chunk.iter_mut().zip(at..at + n) {
+                *byte = ranged_byte(i);
+            }
+            // Noted before the last write: the browser cannot have the whole
+            // file from here before this is.
+            if from == 0 && at + n == RANGED_LEN {
+                RANGED_WHOLE.store(true, Ordering::SeqCst);
+            }
+            if stream.write_all(&chunk[..n as usize]).is_err() {
+                break;
+            }
+            at += n;
+            let due = Duration::from_millis((at - from) * 1000 / RANGED_RATE);
+            std::thread::sleep(due.saturating_sub(began.elapsed()));
+        }
+        RANGED_OPEN.fetch_sub(1, Ordering::SeqCst);
+    });
+    Ok(port)
+}
+
+/// Whether the file at `path` is the one `serve_ranged_attachment` serves.
+fn is_ranged_file(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path)?;
+    if file.metadata()?.len() != RANGED_LEN {
+        return Ok(false);
+    }
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut at = 0;
+    loop {
+        let n = file.read(&mut chunk)?;
+        if n == 0 {
+            return Ok(at == RANGED_LEN);
+        }
+        if chunk[..n].iter().zip(at..).any(|(&byte, i)| byte != ranged_byte(i)) {
+            return Ok(false);
+        }
+        at += n as u64;
+    }
+}
+
+fn parallel_download_gate(n: u32) -> Option<Gate> {
+    use crate::downloads::RowState;
+    Some(match n {
+        1027 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        1028 => Gate::app(|app| {
+            dl_row(app, RANGED_NAME).is_some_and(|r| !matches!(r.state, RowState::Running | RowState::Paused))
+        }),
+        _ => return None,
+    })
+}
+
+fn parallel_download_step(app: &mut App, n: u32) {
+    use crate::downloads::RowState;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1027 => {
+            close_extra_tabs(app);
+            let folder = dir().join("dl");
+            let _ = std::fs::create_dir_all(&folder);
+            // An earlier run's file would give this one another name.
+            let _ = std::fs::remove_file(folder.join(RANGED_NAME));
+            if let Some(view) = app.content_view() {
+                crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            let port = serve_ranged_attachment();
+            check("ranged-download-server-started", port.is_ok(), format!("{port:?}"));
+            if let Ok(port) = port {
+                let url = format!("http://127.0.0.1:{port}/{RANGED_NAME}");
+                app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
+            }
+        }
+        1028 => {
+            let asked = RANGED_ASKED.load(Ordering::SeqCst);
+            let (peak, blind) = (RANGED_PEAK.load(Ordering::SeqCst), RANGED_BLIND.load(Ordering::SeqCst));
+            check(
+                "a-large-download-is-fetched-over-several-connections",
+                asked > 0 && peak > 1,
+                format!("{asked} range requests, {peak} requests open at once"),
+            );
+            check(
+                "every-range-request-names-the-version-it-continues",
+                asked > 0 && blind == 0,
+                format!("{blind} of {asked} without the file's If-Match"),
+            );
+            let row = dl_row(app, RANGED_NAME);
+            let told = row.map(|r| (r.state, r.received, r.total));
+            let path = row.and_then(|r| r.path.clone());
+            let sent_whole = RANGED_WHOLE.load(Ordering::SeqCst);
+            check(
+                "a-split-download-is-joined-from-its-connections",
+                told.is_some_and(|(state, ..)| state == RowState::Done) && !sent_whole,
+                format!("{told:?}, one request was sent the whole file: {sent_whole}"),
+            );
+            let whole = path.as_deref().map(is_ranged_file);
+            let len = RANGED_LEN as i64;
+            check(
+                "a-download-over-several-connections-arrives-whole",
+                told == Some((RowState::Done, len, len)) && matches!(whole, Some(Ok(true))),
+                format!("{told:?}, file {whole:?}"),
+            );
+            if let Some(path) = path {
+                let _ = std::fs::remove_file(path);
+            }
+            // The finale's second tab.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 // ---- Another browser's things (suite `browser-import`) ----
 // A made-up Chrome profile under the self-test's own `Browsers` folder, where
 // `browsers::local_app_data` points in this build (never a real browser's),
@@ -25174,21 +25491,21 @@ fn ask_to_install(app: &mut App, id: &str) -> bool {
 
 fn browser_import_gate(n: u32) -> Option<Gate> {
     Some(match n {
-        1023 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1029 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
         // The answer is removed once every part is done, and the result said.
-        1024 | 1025 => Gate::app(|app| app.settings.value.import.from.is_none() && answered()),
-        1026 => Gate::app(|app| import_left(app) == [IMPORT_LATER] && !crate::import::running(app)),
-        1027 => Gate::app(|app| !app.extensions.has_record(&imported()) && idle(app)),
-        1028 => Gate::app(|app| {
+        1030 | 1031 => Gate::app(|app| app.settings.value.import.from.is_none() && answered()),
+        1032 => Gate::app(|app| import_left(app) == [IMPORT_LATER] && !crate::import::running(app)),
+        1033 => Gate::app(|app| !app.extensions.has_record(&imported()) && idle(app)),
+        1034 => Gate::app(|app| {
             import_asked(IMPORT_LATER) as i64 > recall("import-later-asked")
                 && !crate::import::running(app)
                 && answered()
         }),
-        1029 => Gate::app(|app| !crate::import::running(app)),
+        1035 => Gate::app(|app| !crate::import::running(app)),
         // The read of history is held: its copy folder is there meanwhile.
-        1030 => Gate::app(|_| import_copy().is_some_and(|c| c.exists())),
-        1031 => Gate::app(|app| !crate::import::running(app) && answered()),
-        1032 | 1033 => Gate::app(|app| crate::webstore::idle(app) && idle(app) && answered()),
+        1036 => Gate::app(|_| import_copy().is_some_and(|c| c.exists())),
+        1037 => Gate::app(|app| !crate::import::running(app) && answered()),
+        1038 | 1039 => Gate::app(|app| crate::webstore::idle(app) && idle(app) && answered()),
         _ => return None,
     })
 }
@@ -25201,7 +25518,7 @@ fn import_copy() -> Option<PathBuf> {
 fn browser_import_step(app: &mut App, n: u32) {
     app.wins.select(WinId::FIRST);
     match n {
-        1023 => {
+        1029 => {
             close_extra_tabs(app);
             app.history.forget_clear();
             match plant_browser_profile(false) {
@@ -25213,7 +25530,7 @@ fn browser_import_step(app: &mut App, n: u32) {
                 Err(e) => log(&format!("INFO the made-up profile was not written: {e}")),
             }
         }
-        1024 => {
+        1030 => {
             let (id, history) = IMPORTED.with(|i| i.borrow().clone());
             let folder_of =
                 |app: &App, url: &str| app.bookmarks.items().iter().find(|b| b.url == url).map(|b| b.folder.join("/"));
@@ -25256,7 +25573,7 @@ fn browser_import_step(app: &mut App, n: u32) {
             remember("import-asked", import_asked(&id) as i64);
             start_import(app);
         }
-        1025 => {
+        1031 => {
             let id = imported();
             let now = (app.bookmarks.items().len() as i64, app.history.list("").1 as i64);
             let before = (recall("import-bookmarks"), recall("import-history"));
@@ -25271,7 +25588,7 @@ fn browser_import_step(app: &mut App, n: u32) {
                 Err(e) => log(&format!("INFO the made-up profile was not written: {e}")),
             }
         }
-        1026 => {
+        1032 => {
             let id = imported();
             let kept = import_left(app) == [IMPORT_LATER] && app.settings.value.import.from.is_some();
             let installed = app.extensions.has_record(&id);
@@ -25281,8 +25598,8 @@ fn browser_import_step(app: &mut App, n: u32) {
             // The user takes it out again before the next start.
             crate::extensions::remove(app, &id);
         }
-        1027 => crate::import::run_again(app),
-        1028 => {
+        1033 => crate::import::run_again(app),
+        1034 => {
             let id = imported();
             let asked = import_asked(&id) as i64 - recall("import-brought-asked");
             let back = app.extensions.has_record(&id);
@@ -25296,7 +25613,7 @@ fn browser_import_step(app: &mut App, n: u32) {
             app.settings.set_import(Default::default());
             crate::import::run_again(app);
         }
-        1029 => {
+        1035 => {
             let copy = import_copy();
             let planted = copy
                 .as_ref()
@@ -25316,12 +25633,12 @@ fn browser_import_step(app: &mut App, n: u32) {
             });
             crate::import::run_again(app);
         }
-        1030 => {
+        1036 => {
             remember("import-cleared-while-reading", i64::from(crate::import::running(app)));
             // Only from now on: what was read is older, and would still come.
             app.clear_history(Some(crate::history::now_secs()));
         }
-        1031 => {
+        1037 => {
             let reading = recall("import-cleared-while-reading") == 1;
             let copy = import_copy().is_some_and(|c| c.exists());
             let visits = app.history.list(IMPORT_SEEN).1;
@@ -25338,7 +25655,7 @@ fn browser_import_step(app: &mut App, n: u32) {
         }
         // The store's question about one still to install, closed as a move of
         // the window or Alt+Tab close it, then as its page's timeout does.
-        1032 => {
+        1038 => {
             app.settings.set_import(crate::settings::Import {
                 from: Some(crate::browsers::Browser::Chrome),
                 extensions: true,
@@ -25361,7 +25678,7 @@ fn browser_import_step(app: &mut App, n: u32) {
                 format!("{first}, {second}, {left:?}"),
             );
         }
-        1033 => {
+        1039 => {
             let first = ask_to_install(app, IMPORT_REFUSED);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Store(crate::webstore::StoreCmd::No)));
             let second = ask_to_install(app, IMPORT_LATER);
@@ -25477,6 +25794,7 @@ mod tests {
                 "tab-actions",
                 "full-page",
                 "back-forward",
+                "smooth-tabs",
             ]
         );
     }
@@ -25546,7 +25864,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("browser-import,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1023..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1029..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
