@@ -5694,7 +5694,7 @@ fn run(app: &mut App, n: u32) {
                 t.loading = true;
             }
             if let Some(v) = app.view(id) {
-                cdp(v, "Page.crash", "{}");
+                cdp_after_scripts(v, "Page.crash", "{}");
             }
         }
         67 => {
@@ -13456,6 +13456,33 @@ fn cdp(v: &wry::WebView, method: &str, params: &str) {
             &HSTRING::from(params),
             &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
         );
+    }
+}
+
+/// `cdp`, sent once the scripts started before it have answered. A protocol
+/// call does not wait for them by itself: a `Page.crash` right after an `eval`
+/// can end the renderer before the script has run.
+fn cdp_after_scripts(v: &wry::WebView, method: &'static str, params: &'static str) {
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, ExecuteScriptCompletedHandler};
+    use windows::core::HSTRING;
+    let wv = v.webview();
+    let target = wv.clone();
+    let send = ExecuteScriptCompletedHandler::create(Box::new(move |_, _| {
+        // SAFETY: a COM call on the UI thread, where WebView2 runs this handler,
+        // on a webview the handler holds a reference to; the strings live
+        // through the call.
+        unsafe {
+            target.CallDevToolsProtocolMethod(
+                &HSTRING::from(method),
+                &HSTRING::from(params),
+                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+            )
+        }
+    }));
+    // SAFETY: as above. When it fails nothing is sent, and the step that
+    // checks what the call did fails.
+    unsafe {
+        let _ = wv.ExecuteScript(&HSTRING::from("0"), &send);
     }
 }
 
