@@ -30,13 +30,14 @@
 
   // The names along the axis the list runs on. `feet`: the room the active
   // tab's feet take at each side (the column's rows have none).
-  const ROW = { offset: "offsetLeft", size: "offsetWidth", extent: "scrollWidth", view: "clientWidth", scroll: "scrollLeft", pointer: "clientX", start: "left", end: "right", length: "width", feet: 6 };
-  const COLUMN = { offset: "offsetTop", size: "offsetHeight", extent: "scrollHeight", view: "clientHeight", scroll: "scrollTop", pointer: "clientY", start: "top", end: "bottom", length: "height", feet: 0 };
+  const ROW = { offset: "offsetLeft", size: "offsetWidth", extent: "scrollWidth", view: "clientWidth", scroll: "scrollLeft", pointer: "clientX", start: "left", end: "right", feet: 6 };
+  const COLUMN = { offset: "offsetTop", size: "offsetHeight", extent: "scrollHeight", view: "clientHeight", scroll: "scrollTop", pointer: "clientY", start: "top", end: "bottom", feet: 0 };
   const axis = () => (ui.side ? COLUMN : ROW);
 
-  /** Drag in progress: { el, id, from, was, at, pointer, moved, past };
-      `was` is the tab's group as the drag began, `at` where the pointer was
-      then, `past` whether it has since been dragged out of the tab's own end. */
+  /** Drag in progress: { el, id, from, was, at, now, grab, pointer, moved,
+      past }; `was` is the tab's group as the drag began, `at` where the
+      pointer was then, `now` where it is, `grab` how far into the tab it took
+      hold, `past` whether it has since been dragged out of the tab's own end. */
   let drag = null;
   const DRAG_START = 5;
 
@@ -343,6 +344,39 @@
     },
     { passive: false },
   );
+  // Where the list and what is in it lie along the axis, in the window. Taken
+  // from the layout, not from what is painted: a tab that is still sliding, or
+  // held by the pointer, is painted away from its place.
+  const listStart = () => tabsEl.getBoundingClientRect()[axis().start] - tabsEl[axis().scroll];
+  const placeOf = (el) => listStart() + el[axis().offset];
+
+  // Tabs that change places slide there. `painted()` before the change says
+  // where each one is seen, `slide()` after it takes them from there to their
+  // new places. Nothing slides for who asked for less motion, or unseen.
+  const SLIDE = { duration: 180, easing: "cubic-bezier(0.2, 0, 0, 1)" };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  /** Element -> its slide under way. */
+  const slides = new WeakMap();
+  const along = (px) => (ui.side ? `0 ${px}px` : `${px}px 0`);
+  function painted() {
+    const { start } = axis();
+    return new Map(items().map((el) => [el, el.getBoundingClientRect()[start]]));
+  }
+  function slide(before) {
+    const still = calm.matches || document.hidden;
+    // All measured first: the slides started below would not change a place,
+    // but each read after one would lay the list out again.
+    const origin = listStart();
+    const { offset } = axis();
+    const moves = items().map((el) => [el, before.has(el) ? before.get(el) - origin - el[offset] : 0]);
+    for (const [el, by] of moves) {
+      // The held tab is where the pointer has it.
+      if (drag?.moved && el === drag.el) continue;
+      slides.get(el)?.cancel();
+      if (!still && Math.abs(by) >= 1) slides.set(el, el.animate({ translate: [along(by), along(0)] }, SLIDE));
+    }
+  }
+
   function refit() {
     fit();
     const sel = tabsEl.querySelector('[aria-selected="true"]');
@@ -357,7 +391,8 @@
   };
 
   // Dragging a tab: past a few pixels it follows the pointer and the other
-  // tabs make room (the element itself is moved in the DOM); on release the
+  // tabs slide to make room (the element itself is moved in the DOM, and
+  // painted where the pointer holds it); on release it slides into place and the
   // new position and group go to Rust, whose next state confirms or undoes
   // them. Escape, a cancelled pointer or lost capture put the old order back.
   tabsEl.addEventListener("pointerdown", (e) => {
@@ -367,18 +402,43 @@
     // A drag whose release never arrived is stale: this press replaces it.
     if (drag) stopDrag(false);
     const was = el.dataset.group || null;
-    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at: e[axis().pointer], pointer: e.pointerId, moved: false, past: false };
+    const at = e[axis().pointer];
+    drag = { el, id: el.dataset.id, from: tabIndex(el), was, at, now: at, grab: at - placeOf(el), pointer: e.pointerId, moved: false, past: false };
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag || e.pointerId !== drag.pointer) return;
     const a = axis();
     const at = e[a.pointer];
+    drag.now = at;
     if (!drag.moved) {
       if (Math.abs(at - drag.at) < DRAG_START) return;
       drag.moved = true;
       drag.el.setAttribute("data-dragging", "");
+      slides.get(drag.el)?.cancel();
       tabsEl.setPointerCapture(e.pointerId);
     }
+    track();
+    // Near an edge, scroll toward it.
+    const r = tabsEl.getBoundingClientRect();
+    if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
+    else if (at > r[a.end] - 16) tabsEl[a.scroll] += 8;
+    hold();
+  });
+  // The list can scroll under a pointer that holds still (the wheel): the tab
+  // it holds changes places as it would under a moving one.
+  tabsEl.addEventListener(
+    "scroll",
+    () => {
+      if (!drag?.moved || !items().includes(drag.el)) return;
+      track();
+      hold();
+    },
+    { passive: true },
+  );
+  // Gives the dragged tab the place and the group it has under the pointer.
+  function track() {
+    const { size } = axis();
+    const at = drag.now;
     const focused = document.activeElement;
     // A moved element loses keyboard focus; give it back.
     if (follow(at) && focused && focused !== document.activeElement && focused.isConnected) {
@@ -386,15 +446,26 @@
     }
     // Beyond the tab's own end, and more than half its length away from the
     // press: a small slip from a press near that edge leaves no group.
-    const box = drag.el.getBoundingClientRect();
-    drag.past = at > box[a.end] && at - drag.at > box[a.length] / 2;
+    const length = drag.el[size];
+    drag.past = at > placeOf(drag.el) + length && at - drag.at > length / 2;
     // Leaving a group can take no swap, so this is done on every move.
     paintDragged();
-    // Near an edge, scroll toward it.
-    const r = tabsEl.getBoundingClientRect();
-    if (at < r[a.start] + 16) tabsEl[a.scroll] -= 8;
-    else if (at > r[a.end] - 16) tabsEl[a.scroll] += 8;
-  });
+  }
+  // Paints the dragged tab where the pointer has it, no further than the first
+  // and the last place it could be dropped at.
+  function hold() {
+    if (!drag?.moved || !drag.el.isConnected) return;
+    const { el } = drag;
+    const { offset, size } = axis();
+    const reach = items().filter((of) => pinned(of) === pinned(el));
+    // A tab whose group was just collapsed is not on screen.
+    if (!reach.includes(el)) return;
+    const last = reach[reach.length - 1];
+    const min = reach[0][offset] - el[offset];
+    const max = last[offset] + last[size] - el[size] - el[offset];
+    const by = drag.now - drag.grab - placeOf(el);
+    el.style.translate = along(Math.max(min, Math.min(max, by)));
+  }
   // Swaps the dragged tab with a neighbour once the pointer passes its middle:
   // the tab or chip shown at that side, measured each time, since chips and
   // tabs differ in size. A collapsed group goes by its chip, its hidden tabs
@@ -402,22 +473,20 @@
   function follow(pointer) {
     const el = drag.el;
     const a = axis();
-    const middle = (of) => {
-      const b = of.getBoundingClientRect();
-      return b[a.start] + b[a.length] / 2;
-    };
+    const middle = (of) => placeOf(of) + of[a.size] / 2;
     const stays = (of) => !of || pinned(of) !== pinned(el);
-    let moved = false;
+    let before = null;
     for (let at = shownBefore(el); !stays(at) && pointer < middle(at); at = shownBefore(el)) {
+      before ??= painted();
       tabsEl.insertBefore(el, at);
-      moved = true;
     }
     for (let at = shownAfter(el); !stays(at) && pointer > middle(at); at = shownAfter(el)) {
       // After it and what it hides.
+      before ??= painted();
       tabsEl.insertBefore(el, shownAfter(at));
-      moved = true;
     }
-    return moved;
+    if (before) slide(before);
+    return before !== null;
   }
   // The group the dragged tab is meant to be in where it stands: right after
   // an open group's chip or between two of a group's tabs. At its own group's
@@ -455,10 +524,13 @@
     }
     const to = tabIndex(d.el);
     const group = dropGroup();
+    const before = painted();
     drag = null;
     d.el.removeAttribute("data-dragging");
+    d.el.style.translate = "";
     if (drop && to >= 0 && (to !== d.from || group !== d.was)) send(`move:${d.id}:${to}` + (group ? ":" + group : ""));
     else ui.renderTabs();
+    slide(before);
     if (tabsEl.hasPointerCapture(d.pointer)) tabsEl.releasePointerCapture(d.pointer);
   }
   const endDrag = (e, drop) => {
@@ -517,11 +589,16 @@
     // The one tab stop: the active tab (or the first tab while none is active).
     const stop = seen.has(state.active) ? state.active : state.tabs[0]?.id;
     let prev = null;
+    let before = null;
     // Keep DOM order equal to state order without touching nodes already in
     // place. While a tab is being dragged the user's order stands.
     const place = (el) => {
       const want = prev ? prev.nextSibling : tabsEl.firstChild;
-      if (want !== el && (!drag || !drag.moved || !el.isConnected)) tabsEl.insertBefore(el, want);
+      if (want !== el && (!drag || !drag.moved || !el.isConnected)) {
+        // A tab moved by a key or the menu slides too; new ones just appear.
+        if (el.isConnected) before ??= painted();
+        tabsEl.insertBefore(el, want);
+      }
       prev = el;
     };
     let last;
@@ -578,6 +655,8 @@
       if (to && to !== document.activeElement) to.focus({ preventScroll: true });
     }
     fit();
+    if (before) slide(before);
+    hold();
     // Bring the active tab into view when it changes or tabs come and go.
     if (state.active !== shown.active || state.tabs.length !== shown.count) {
       const sel = nodes.get(state.active);

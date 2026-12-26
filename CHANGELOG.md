@@ -121,6 +121,11 @@ version's section into its GitHub release.
   restarting.
 - "Clear browsing data" in the settings asks how far back to go: the last hour,
   24 hours, 7 days, 4 weeks or all time.
+- Tabs move smoothly: a tab you drag stays under the pointer and the others
+  slide out of its way. Nothing slides when Windows is set to reduce motion.
+- The menu and the panels have round corners, and so have their rows.
+- The buttons of the tab bar, the toolbar and the address box also take a click
+  a few pixels beside them.
 
 ### Changed
 

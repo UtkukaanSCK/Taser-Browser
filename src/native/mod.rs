@@ -319,6 +319,35 @@ mod imp {
         }
     }
 
+    /// Cuts the corners of the webview's host window at its present size to
+    /// `radius` (physical pixels): what is behind shows there, and gets the
+    /// mouse. A failure leaves the window as it was.
+    pub fn round(view: &WebView, radius: i32) {
+        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, DeleteObject, SetWindowRgn};
+        use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
+        let across = radius.saturating_mul(2);
+        // SAFETY: UI thread, owned interfaces, out parameters that are locals
+        // (module docs). The region is ours until `SetWindowRgn` takes it;
+        // when that fails it is still ours, selected nowhere, and is deleted
+        // once.
+        unsafe {
+            let mut host = windows::Win32::Foundation::HWND::default();
+            let mut size = windows::Win32::Foundation::RECT::default();
+            if view.controller().ParentWindow(&mut host).is_err()
+                || host.is_invalid()
+                || GetClientRect(host, &mut size).is_err()
+            {
+                return;
+            }
+            // The region leaves out its right and bottom edges.
+            let region =
+                CreateRoundRectRgn(0, 0, size.right.saturating_add(1), size.bottom.saturating_add(1), across, across);
+            if !region.is_invalid() && SetWindowRgn(host, Some(region), true) == 0 {
+                let _ = DeleteObject(region.into());
+            }
+        }
+    }
+
     /// Whether, and why, another WebView2 browser process holds the
     /// user-data folder: locked while it shuts down
     /// (HRESULT_FROM_WIN32(ERROR_BUSY)), or running with other environment
@@ -705,6 +734,7 @@ mod imp {
     }
     pub fn raise(_: &WebView) {}
     pub fn lower(_: &WebView) {}
+    pub fn round(_: &WebView, _: i32) {}
     pub fn reparent(_: &WebView, _: &tao::window::Window) -> wry::Result<()> {
         Ok(())
     }
