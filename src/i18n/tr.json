@@ -147,7 +147,7 @@
   "browsing-data.cleared": "Geçmiş, çerezler, site verileri ve önbellek temizlendi.",
   "browsing-data.cleared-range": "Seçilen zaman aralığına ait geçmiş, çerezler, site verileri ve önbellek temizlendi.",
   "browsing-data.cleared-range-partly": "Seçilen zaman aralığına ait verilerin bir kısmı temizlenemedi.",
-  "browsing-data.cleared-partly": "Geçmiş silindi; çerezler ve önbellek temizlenemedi.",
+  "browsing-data.cleared-partly": "Tarama verilerinin bir kısmı temizlenemedi.",
 
   "history.title": "Geçmiş",
   "history.search": "Geçmişte ara",

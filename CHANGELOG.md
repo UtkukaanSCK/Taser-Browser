@@ -9,6 +9,10 @@ version's section into its GitHub release.
 
 - A site with no icon could get the icon of the site before it on the new tab
   page, now and then, when its page loaded very quickly.
+- "Clear browsing data" could say the history was cleared although its file
+  could not be written (a full disk, a file held by another program). It now
+  says so only once the files are written, and clearing at quit that fails
+  this way is tried again at the next start.
 
 ## [0.6.0] - 2026-12-26
 

@@ -683,6 +683,11 @@ each time it opens. A shorter range removes the visits, cookies, site data and
 cache of that time; the recently closed tabs and the new tab page's icons carry
 no time, so any range forgets all of them. "Delete all history" and clearing
 at quit are always all time.
+"Clear browsing data" says it is done only once the history file and the icon
+file are written and WebView2 has answered; if a write fails (a full disk, a
+file held by another program) it says that some of the data could not be
+cleared. The history file is then written again with the next visit or at
+quit, the icon file with the next new icon; neither is owed to the next start.
 In the list, ↓ from the search box goes to the first row and ↑/↓ move between
 rows (↑ from the first goes back to the search box); Enter in the search box
 opens the first visit. After a row is deleted the focus goes to the row that took
@@ -741,8 +746,8 @@ site data, as above; sites sign you out) and "Cache" (the disk cache).
 Extensions with their own storage and on/off state, bookmarks, settings, saved
 passwords, autofill and the download list are kept. The clear runs after the
 window is hidden and waits at most about 5 s for each part (the history file,
-then WebView2); what does not finish in time is logged and cleared
-at the next start.
+then WebView2); what does not finish in time, or cannot be written, is logged
+and cleared at the next start.
 
 While the switch is on, `exit-clear.json` says what a quit would still owe.
 A start that finds it owing something (Taser crashed, was ended from Task

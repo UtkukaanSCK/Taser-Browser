@@ -31,7 +31,7 @@
 //!   Nothing on the UI thread waits for the file except the exit flush.
 
 use crate::native::{PNG_DATA_PREFIX, png_data_url};
-use crate::store::{self, Store, Stored};
+use crate::store::{Answer, Store, Stored};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -63,8 +63,6 @@ const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const CHURN_EVERY: Duration = Duration::from_secs(60);
 /// Sites remembered as seen in this run, at most (then the memory restarts).
 const MAX_SEEN: usize = 1000;
-/// How long the file thread waits for the store's writer, for a flush.
-const WRITER_WAIT: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------ file
 
@@ -183,7 +181,7 @@ enum Job {
     /// Write an empty file, and leave no copy of what it replaces (`.bak`...).
     Wipe,
     /// Say so when everything before is on disk.
-    Flush(mpsc::Sender<()>),
+    Flush(Answer),
 }
 
 /// How far memory is from the file, least to most.
@@ -443,8 +441,9 @@ impl SiteIcons {
     }
 
     /// Writes what is not written yet and waits (at most `timeout`, the read
-    /// included) until it is on disk. False on timeout. With nothing to write
-    /// it never starts (or waits for) the read.
+    /// included) until it is on disk. False on timeout, or if the last write
+    /// or a wipe failed. With nothing to write it never starts (or waits for)
+    /// the read.
     pub fn flush_now(&mut self, timeout: Duration) -> bool {
         let start = Instant::now();
         self.poll();
@@ -454,13 +453,36 @@ impl SiteIcons {
             }
             self.write_pending(Instant::now());
         }
-        let Some(jobs) = &self.jobs else { return true };
         let (done_tx, done_rx) = mpsc::channel();
-        if jobs.send(Job::Flush(done_tx)).is_err() {
-            return false;
-        }
-        done_rx.recv_timeout(timeout.saturating_sub(start.elapsed())).is_ok()
+        self.on_written(Answer::new(move |ok| {
+            // The waiter may have given up.
+            let _ = done_tx.send(ok);
+        }));
+        done_rx.recv_timeout(timeout.saturating_sub(start.elapsed())) == Ok(true)
     }
+
+    /// Gives `answer`, without waiting, whether what the file was handed so
+    /// far (a wipe included) is on disk.
+    pub fn on_written(&self, answer: Answer) {
+        match &self.jobs {
+            // A thread that is gone drops the job and the answer with it: no.
+            Some(_) => self.send(Job::Flush(answer)),
+            // Never started, or no folder: nothing was to be written. Else no
+            // thread could start, and the file is as it was.
+            None => answer.send(!self.started || self.dir.is_none()),
+        }
+    }
+}
+
+/// What the icon file holds, as far as the file thread's writes went.
+#[derive(Clone, Copy, PartialEq)]
+enum OnDisk {
+    Current,
+    /// The last write failed.
+    Stale,
+    /// A wipe did not get through: the file or a copy of it may still hold
+    /// what was cleared. The next write is a wipe too.
+    NotWiped,
 }
 
 /// The file thread: reads the file and hands the icons over, then writes
@@ -472,6 +494,7 @@ fn work(dir: &Path, jobs: &mpsc::Receiver<Job>, loaded: &mpsc::Sender<Vec<Arc<Ic
     if let Some(wake) = wake {
         wake();
     }
+    let mut on_disk = OnDisk::Current;
     while let Ok(first) = jobs.recv() {
         // Everything queued meanwhile: a write is dropped when a later write
         // or wipe replaces it, and a flush is answered after all of it.
@@ -480,23 +503,34 @@ fn work(dir: &Path, jobs: &mpsc::Receiver<Job>, loaded: &mpsc::Sender<Vec<Arc<Ic
         let mut flushes = Vec::new();
         for (i, job) in batch.into_iter().enumerate() {
             match job {
+                // Written on this thread, so that a failure is known here.
                 Job::Write(icons) if Some(i) == last => {
-                    file.save(&IconFile { icons: icons.iter().map(|i| (**i).clone()).collect() });
+                    let new = IconFile { icons: icons.iter().map(|i| (**i).clone()).collect() };
+                    let owed = on_disk == OnDisk::NotWiped;
+                    let written = if owed { file.wipe_with(&new) } else { file.save_now(&new) };
+                    on_disk = match written {
+                        Ok(()) => OnDisk::Current,
+                        Err(e) => {
+                            log!("cannot write {FILE}: {e}");
+                            if owed { OnDisk::NotWiped } else { OnDisk::Stale }
+                        }
+                    };
                 }
                 Job::Write(_) => {}
                 Job::Wipe => {
-                    if let Err(e) = file.wipe_with(&IconFile::default()) {
-                        log!("cannot empty {FILE}: {e}");
-                    }
+                    on_disk = match file.wipe_with(&IconFile::default()) {
+                        Ok(()) => OnDisk::Current,
+                        Err(e) => {
+                            log!("cannot empty {FILE}: {e}");
+                            OnDisk::NotWiped
+                        }
+                    };
                 }
-                Job::Flush(done) => flushes.push(done),
+                Job::Flush(answer) => flushes.push(answer),
             }
         }
-        if !flushes.is_empty() {
-            store::flush(WRITER_WAIT);
-            for done in flushes {
-                let _ = done.send(());
-            }
+        for answer in flushes {
+            answer.send(on_disk == OnDisk::Current);
         }
     }
 }
@@ -504,6 +538,7 @@ fn work(dir: &Path, jobs: &mpsc::Receiver<Job>, loaded: &mpsc::Sender<Vec<Arc<Ic
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store;
     use crate::store::tests::temp_dir;
 
     /// A PNG of `len` bytes: signature and header of a 16 x 16 image, then
@@ -861,6 +896,53 @@ mod tests {
         assert!(icons.flush_now(Duration::from_secs(5)));
         assert_eq!(load(&dir).0, [good("later.com", 3)]);
         assert!(!copy(".bak").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_wipe_or_write_is_not_on_disk_until_one_gets_through() {
+        let dir = temp_dir("icons-wipe-fails");
+        std::fs::write(dir.join(FILE), file_of(&[good("old.com", 1)])).unwrap();
+        let mut icons = SiteIcons::new(Some(&dir));
+        assert!(icons.wait_loaded(Duration::from_secs(5)));
+        // A folder where the temporary file goes: nothing can be written.
+        let tmp = dir.join(format!("{FILE}.tmp"));
+        std::fs::create_dir(&tmp).unwrap();
+        icons.clear();
+        assert!(!icons.flush_now(Duration::from_secs(5)));
+        assert_eq!(load(&dir).0, [good("old.com", 1)], "the old icons are still on disk");
+        std::fs::remove_dir(&tmp).unwrap();
+        // Nothing new was handed over, so nothing was tried again.
+        assert!(!icons.flush_now(Duration::from_secs(5)));
+        icons.record(false, "new.com", &url(40, 2));
+        assert!(icons.flush_now(Duration::from_secs(5)));
+        assert_eq!(load(&dir).0, [good("new.com", 2)]);
+        // An ordinary write that fails counts too.
+        std::fs::create_dir(&tmp).unwrap();
+        icons.record(false, "more.com", &url(40, 3));
+        assert!(!icons.flush_now(Duration::from_secs(5)));
+        std::fs::remove_dir(&tmp).unwrap();
+        icons.record(false, "last.com", &url(40, 4));
+        assert!(icons.flush_now(Duration::from_secs(5)));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The file itself is emptied, but a copy of it cannot be deleted (here a
+    /// folder has its name): a later write must not pass for the wipe.
+    #[test]
+    fn a_wipe_that_leaves_a_copy_is_not_done_until_the_copy_is_gone() {
+        let dir = temp_dir("icons-wipe-copy");
+        let mut icons = SiteIcons::new(Some(&dir));
+        assert!(icons.wait_loaded(Duration::from_secs(5)));
+        let copy = dir.join(format!("{FILE}.bak"));
+        std::fs::create_dir(&copy).unwrap();
+        icons.clear();
+        assert!(!icons.flush_now(Duration::from_secs(5)));
+        icons.record(false, "new.com", &url(40, 2));
+        assert!(!icons.flush_now(Duration::from_secs(5)));
+        std::fs::remove_dir(&copy).unwrap();
+        icons.record(false, "more.com", &url(40, 3));
+        assert!(icons.flush_now(Duration::from_secs(5)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

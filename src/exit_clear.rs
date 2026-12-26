@@ -5,8 +5,8 @@
 //! leaves them for the next start, which clears them before any tab loads.
 //! That is what the marker file, `exit-clear.json`, is for: while the
 //! setting is on it names the kinds still owed, and a clear that finished
-//! takes them off again. A missing marker with the setting on counts as
-//! owing everything chosen.
+//! (for history: the files are written) takes them off again. A missing
+//! marker with the setting on counts as owing everything chosen.
 //!
 //! Clearing never touches the extensions' own storage or their on/off state,
 //! saved passwords, bookmarks, settings, the window's place or the download list (see
@@ -23,8 +23,11 @@
 
 use crate::app::App;
 use crate::containers::ContainerId;
+use crate::history::History;
+use crate::session::Persist;
 use crate::settings::Settings;
 use crate::site_list::Reply;
+use crate::siteicons::SiteIcons;
 use crate::store::{self, Store, Stored};
 use crate::tabs::Rest;
 use serde::{Deserialize, Serialize};
@@ -141,6 +144,13 @@ impl Marker {
         }
     }
 
+    /// After the quit's clear: what did not finish (`left`) is what stays
+    /// owed.
+    fn settle(&mut self, left: Kinds) {
+        self.left = left;
+        self.arm(Kinds::default());
+    }
+
     #[cfg(feature = "selftest")]
     pub fn path(&self) -> Option<&Path> {
         self.store.as_ref().map(|s| s.path())
@@ -154,19 +164,24 @@ pub fn run(app: &mut App, what: Kinds, wait: Duration) -> Kinds {
     if what.history {
         app.closed.clear();
         app.clear_history(None);
-        // Both files are written (and both are tried: no `||` short cut).
-        let history = app.history.flush_now(wait);
-        let icons = app.icons.flush_now(wait);
-        // The open tabs are history too; `session.json.bak` holds the last run's.
-        let session = app.persist.wipe_session();
-        if !(history && icons && session) {
-            failed.history = true;
-        }
+        failed = write_cleared(&mut app.history, &mut app.icons, &mut app.persist, wait);
     }
     if (what.cookies || what.cache || what.history) && !clear_profiles(app, what.native(), wait) {
         failed = failed.union(what);
     }
     failed
+}
+
+/// The files' part of clearing history, after `App::clear_history`: history is
+/// still owed unless the history and icon files and the session are all on
+/// disk without it.
+fn write_cleared(history: &mut History, icons: &mut SiteIcons, persist: &mut Persist, wait: Duration) -> Kinds {
+    // Both files are written (and both are tried: no `||` short cut).
+    let history = history.flush_now(wait);
+    let icons = icons.flush_now(wait);
+    // The open tabs are history too; `session.json.bak` holds the last run's.
+    let session = persist.wipe_session();
+    Kinds { history: !(history && icons && session), ..Kinds::default() }
 }
 
 /// WebView2's part, waiting at most about `wait` for all profiles together.
@@ -346,9 +361,7 @@ pub fn clear_for_quit(app: &mut App, want: Kinds) -> Kinds {
     if failed.any() {
         log!("browsing data not cleared at quit ({}); cleared at the next start", failed.names());
     }
-    let m = &mut app.settings.exit_marker;
-    m.left = failed;
-    m.arm(Kinds::default());
+    app.settings.exit_marker.settle(failed);
     if !store::flush(MARKER_FLUSH) {
         log!("{} not written at quit; the next start clears again", Kinds::NAME);
     }
@@ -447,6 +460,42 @@ mod tests {
         m.arm(Kinds::default());
         assert!(store::flush(Duration::from_secs(5)));
         assert_eq!(Marker::open(Some(&dir)).found, Some(Kinds::default()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clear_whose_files_were_not_written_stays_owed() {
+        let dir = store::tests::temp_dir("exit-clear-owed");
+        let wait = Duration::from_secs(5);
+        let owed_on_disk = || {
+            assert!(store::flush(wait));
+            Marker::open(Some(&dir)).found
+        };
+        let mut history = History::new(Some(&dir));
+        history.preload();
+        history.record("https://a.com/", "A", true);
+        assert!(history.flush_now(wait));
+        let mut icons = SiteIcons::new(Some(&dir));
+        icons.preload();
+        let mut persist = Persist::default();
+        let mut marker = Marker::open(Some(&dir));
+        let history_owed = Kinds { history: true, ..Kinds::default() };
+
+        // A folder where each file's temporary file goes: neither is written.
+        for name in [crate::history::FILE, crate::siteicons::FILE] {
+            let tmp = dir.join(format!("{name}.tmp"));
+            std::fs::create_dir(&tmp).unwrap();
+            history.clear();
+            icons.clear();
+            marker.settle(write_cleared(&mut history, &mut icons, &mut persist, wait));
+            assert_eq!(owed_on_disk(), Some(history_owed), "{name} could not be written");
+            std::fs::remove_dir(&tmp).unwrap();
+        }
+
+        history.clear();
+        icons.clear();
+        marker.settle(write_cleared(&mut history, &mut icons, &mut persist, wait));
+        assert_eq!(owed_on_disk(), Some(Kinds::default()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

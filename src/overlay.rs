@@ -17,6 +17,7 @@ use crate::history::Entry;
 use crate::native;
 use crate::search::{CustomEngine, Search};
 use crate::settings::Engine;
+use crate::store::Answer;
 use crate::strip::{Closed, ClosedKey, ClosedTabs};
 use crate::tabs::TabId;
 use crate::ui;
@@ -1375,14 +1376,20 @@ pub fn clear_data(app: &mut App, range: crate::settings::ClearRange) {
     app.closed.clear();
     let proxy = app.proxy().clone();
     let win = app.win_id();
-    let done = move |ok| {
+    // Told once the two files are written and WebView2 has answered, so that
+    // nothing is called cleared while the disk still has it.
+    let done = Answer::new(move |ok| {
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok && history))));
-    };
+    });
+    let [history_file, icons_file, profiles] = done.split();
+    app.history.on_written(history_file);
+    app.icons.on_written(icons_file);
     // The pages' profiles (the default one and the containers'), never the
     // UI's own (`ui::UI_PROFILE`). Where a profile has no page open, a hidden
     // blank one is made for it and kept until the answer comes
     // (`settings::on_cleared`).
-    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, since, done);
+    app.settings.scratch =
+        crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, since, move |ok| profiles.send(ok));
 }
 
 #[cfg(test)]

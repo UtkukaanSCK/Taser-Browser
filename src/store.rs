@@ -24,8 +24,8 @@ use serde::de::DeserializeOwned;
 use std::io::Write;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
 /// The format version written into every file.
@@ -217,8 +217,10 @@ const WIPE_WAIT: Duration = Duration::from_secs(2);
 
 /// Deletes the copies a store keeps next to `path`: `.bak`, `.bak.tmp`, `.tmp`,
 /// `.corrupt` and `.bak.corrupt`. A missing one is fine; one that cannot be
-/// deleted is logged (not by name).
-pub fn remove_copies(path: &Path) {
+/// deleted is logged (not by name), the rest are still tried, and an error is
+/// returned.
+pub fn remove_copies(path: &Path) -> std::io::Result<()> {
+    let mut result = Ok(());
     for suffix in [".bak", ".bak.tmp", ".tmp", ".corrupt", ".bak.corrupt"] {
         let copy = sibling(path, suffix);
         if let Err(e) = std::fs::remove_file(&copy)
@@ -228,6 +230,57 @@ pub fn remove_copies(path: &Path) {
                 "cannot delete a copy of {}{suffix}: {e}",
                 path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
             );
+            result = Err(e);
+        }
+    }
+    result
+}
+
+/// Waits for one answer to "is it done, and on disk?", from whichever thread
+/// has it. Dropped unanswered (the thread it was sent to is gone), it says no.
+pub struct Answer(Option<Box<dyn FnOnce(bool) + Send>>);
+
+impl Answer {
+    pub fn new(told: impl FnOnce(bool) + Send + 'static) -> Self {
+        Self(Some(Box::new(told)))
+    }
+
+    pub fn send(mut self, ok: bool) {
+        if let Some(told) = self.0.take() {
+            told(ok);
+        }
+    }
+
+    /// `N` answers in place of this one: it is given when all of them are,
+    /// yes only if every one was.
+    pub fn split<const N: usize>(self) -> [Answer; N] {
+        struct All {
+            ok: AtomicBool,
+            /// Behind a `Mutex` only to be `Sync`: taken by `drop` alone.
+            then: Mutex<Option<Answer>>,
+        }
+        impl Drop for All {
+            fn drop(&mut self) {
+                if let Some(then) = self.then.get_mut().unwrap_or_else(PoisonError::into_inner).take() {
+                    then.send(*self.ok.get_mut());
+                }
+            }
+        }
+        // The last share to go drops `All`; `Arc` orders that after the rest.
+        let all = Arc::new(All { ok: AtomicBool::new(true), then: Mutex::new(Some(self)) });
+        std::array::from_fn(|_| {
+            let all = all.clone();
+            Answer::new(move |ok| {
+                all.ok.fetch_and(ok, Ordering::Relaxed);
+            })
+        })
+    }
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        if let Some(told) = self.0.take() {
+            told(false);
         }
     }
 }
@@ -376,7 +429,6 @@ impl<T: Stored> Store<T> {
     }
 
     /// Saves `value` right away on this thread.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn save_now(&mut self, value: &T) -> std::io::Result<()> {
         match self.encode(value) {
             Some(bytes) => write_tracked(&self.path, &bytes, &self.written),
@@ -390,7 +442,8 @@ impl<T: Stored> Store<T> {
     /// and every copy the store keeps of it (`.bak`, `.bak.tmp`, `.tmp`,
     /// `.corrupt`, `.bak.corrupt`) is deleted. Saves after it make no `.bak`
     /// either until the next run has read the file. A file from a newer
-    /// version is left alone, as for any save.
+    /// version is left alone, as for any save. An error: the file could not be
+    /// written, or a copy of it could not be deleted.
     pub fn wipe_with(&mut self, value: &T) -> std::io::Result<()> {
         if self.read_only {
             return Ok(());
@@ -402,8 +455,8 @@ impl<T: Stored> Store<T> {
             Some(bytes) => write_tracked(&self.path, &bytes, &self.written),
             None => Ok(()),
         };
-        remove_copies(&self.path);
-        written
+        let removed = remove_copies(&self.path);
+        written.and(removed)
     }
 }
 
@@ -595,6 +648,24 @@ pub mod tests {
         assert_eq!(read(&file), r#"{"v":1,"items":[]}"#);
         assert!(!dir.join("demo.json.bak").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_split_answer_is_yes_only_if_every_part_was() {
+        for (parts, want) in
+            [([Some(true), Some(true)], true), ([Some(false), Some(true)], false), ([Some(true), None], false)]
+        {
+            let (tx, rx) = mpsc::channel();
+            let shares: [Answer; 2] = Answer::new(move |ok| tx.send(ok).unwrap()).split();
+            for (share, said) in shares.into_iter().zip(parts) {
+                assert!(rx.try_recv().is_err(), "not before the last part");
+                match said {
+                    Some(ok) => share.send(ok),
+                    None => drop(share),
+                }
+            }
+            assert_eq!(rx.try_recv(), Ok(want), "{parts:?}");
+        }
     }
 
     #[test]

@@ -22,7 +22,7 @@
 //!   `rank`, by match kind, frequency and recency. The address bar's inline
 //!   completion is taken from the same ranked rows (`completion`).
 
-use crate::store;
+use crate::store::{self, Answer};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -725,12 +725,15 @@ enum Io {
     Load(mpsc::Sender<Loaded>),
     Append(Vec<u8>),
     Rewrite(Vec<u8>),
-    Flush(mpsc::Sender<()>),
+    Flush(Answer),
 }
 
 /// Does one piece of file work; a failed write sets `failed`, so the next
-/// write replaces the whole file instead of appending to a torn one.
-fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
+/// write replaces the whole file instead of appending to a torn one. It also
+/// sets `behind`, which only this function writes and which a `Flush` answers
+/// from: only a whole rewrite that gets through clears it, never an append.
+fn run_io(path: &Path, io: Io, failed: &AtomicBool, behind: &AtomicBool) {
+    let rewrite = matches!(io, Io::Rewrite(_));
     let result = match io {
         Io::Load(done) => {
             let _ = done.send(load(path, now_secs()));
@@ -740,14 +743,19 @@ fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
             std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(&bytes))
         }
         Io::Rewrite(bytes) => store::write_atomic(path, &bytes, false),
-        Io::Flush(done) => {
-            let _ = done.send(());
+        Io::Flush(answer) => {
+            answer.send(!behind.load(Ordering::Relaxed));
             Ok(())
         }
     };
-    if let Err(e) = result {
-        failed.store(true, Ordering::Relaxed);
-        log!("cannot write {}: {e}", path.display());
+    match result {
+        Ok(()) if rewrite => behind.store(false, Ordering::Relaxed),
+        Ok(()) => {}
+        Err(e) => {
+            failed.store(true, Ordering::Relaxed);
+            behind.store(true, Ordering::Relaxed);
+            log!("cannot write {}: {e}", path.display());
+        }
     }
 }
 
@@ -793,6 +801,10 @@ pub struct History {
     unread: bool,
     /// A write failed: the next one rewrites the whole file.
     write_failed: Arc<AtomicBool>,
+    /// The file may not hold what it was last given (`run_io`).
+    behind: Arc<AtomicBool>,
+    /// Asked by `on_written` while a clear or delete waits for the load.
+    awaiting: Vec<Answer>,
     /// Oldest first; `visits[pending..]` are not in the file yet.
     visits: Vec<Visit>,
     pending: usize,
@@ -867,6 +879,7 @@ impl History {
         let thread_path = path.clone();
         let waker = self.waker.take();
         let failed = self.write_failed.clone();
+        let behind = self.behind.clone();
         let spawned = std::thread::Builder::new().name("xb-history".into()).spawn(move || {
             let _ = loaded_tx.send(load(&thread_path, now_secs()));
             if let Some(wake) = &waker {
@@ -874,7 +887,7 @@ impl History {
             }
             while let Ok(io) = rx.recv() {
                 let load = matches!(io, Io::Load(_));
-                run_io(&thread_path, io, &failed);
+                run_io(&thread_path, io, &failed, &behind);
                 if let (true, Some(wake)) = (load, &waker) {
                     wake();
                 }
@@ -949,6 +962,8 @@ impl History {
                 log!("cannot read {FILE}, asking again every {} s: {why}", RETRY_LOAD.as_secs());
             }
             self.due = Some(Instant::now() + RETRY_LOAD);
+            // The file still has what was cleared: no.
+            self.awaiting.clear();
             return;
         }
         self.loaded = true;
@@ -959,6 +974,7 @@ impl History {
             // Cleared meanwhile: that rewrite already replaced the file
             // (queued behind the load); the old visits stay gone.
             self.deleted.clear();
+            self.answer_awaiting();
             return;
         }
         if std::mem::take(&mut self.unread) {
@@ -985,6 +1001,30 @@ impl History {
             // The file still has the deleted visits.
             self.rewrite();
         }
+        self.answer_awaiting();
+    }
+
+    /// Asks the file for the answers that waited for the load, behind
+    /// whatever the merge wrote.
+    fn answer_awaiting(&mut self) {
+        for answer in std::mem::take(&mut self.awaiting) {
+            self.send(Io::Flush(answer));
+        }
+    }
+
+    /// Gives `answer`, without waiting, whether what the file was to hold so
+    /// far (a clear included) is on disk.
+    pub fn on_written(&mut self, answer: Answer) {
+        self.poll();
+        if !self.loaded && (self.cleared_since.is_some() || !self.deleted.is_empty()) {
+            // Nothing is written for these until the load is merged. A file
+            // that cannot be read keeps them: the answer, dropped, says no.
+            if !self.unread {
+                self.awaiting.push(answer);
+            }
+            return;
+        }
+        self.send(Io::Flush(answer));
     }
 
     fn send(&self, io: Io) {
@@ -996,9 +1036,9 @@ impl History {
             None => io,
         };
         if let Some(path) = &self.path {
-            run_io(path, io, &self.write_failed);
-        } else if let Io::Flush(done) = io {
-            let _ = done.send(());
+            run_io(path, io, &self.write_failed, &self.behind);
+        } else if let Io::Flush(answer) = io {
+            answer.send(true);
         }
     }
 
@@ -1126,9 +1166,9 @@ impl History {
     }
 
     /// Writes what is buffered and waits (at most `timeout`, the load
-    /// included) until it is on disk. False on timeout, or if the file cannot
-    /// be read. With nothing to write it never starts (or waits for) the
-    /// load.
+    /// included) until it is on disk. False on timeout, if the file cannot be
+    /// read, or if a write failed and no rewrite has replaced the file since.
+    /// With nothing to write it never starts (or waits for) the load.
     pub fn flush_now(&mut self, timeout: Duration) -> bool {
         let start = Instant::now();
         self.poll();
@@ -1148,12 +1188,12 @@ impl History {
         if self.loaded {
             self.write_pending();
         }
-        if self.tx.is_none() {
-            return true;
-        }
         let (done_tx, done_rx) = mpsc::channel();
-        self.send(Io::Flush(done_tx));
-        done_rx.recv_timeout(timeout.saturating_sub(start.elapsed())).is_ok()
+        self.send(Io::Flush(Answer::new(move |ok| {
+            // The waiter may have given up.
+            let _ = done_tx.send(ok);
+        })));
+        done_rx.recv_timeout(timeout.saturating_sub(start.elapsed())) == Ok(true)
     }
 
     /// Removes every visit to `url` (never waits for the load: the file's
@@ -1902,6 +1942,86 @@ mod tests {
         assert!(h.clear_since(200));
         assert!(h.flush_now(Duration::from_secs(5)));
         assert_eq!(urls_of(&h.reload()), ["https://a.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder where the temporary file goes: every rewrite fails and the
+    /// file stays as it was. Returns it, to take it away again.
+    fn block_rewrites(h: &History) -> PathBuf {
+        let tmp = store::sibling(h.path.as_ref().unwrap(), ".tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        tmp
+    }
+
+    /// Asks `on_written` and gives the channel its answer comes on.
+    fn ask_written(h: &mut History) -> mpsc::Receiver<bool> {
+        let (tx, rx) = mpsc::channel();
+        h.on_written(Answer::new(move |ok| tx.send(ok).unwrap()));
+        rx
+    }
+
+    #[test]
+    fn a_failed_clear_is_not_on_disk_until_a_rewrite_gets_through() {
+        let (dir, mut h) = loading("history-clear-fails", &[visit("https://a.com/", "A", 100)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        let tmp = block_rewrites(&h);
+        h.clear();
+        assert_eq!(ask_written(&mut h).recv_timeout(Duration::from_secs(5)), Ok(false));
+        assert!(!h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://a.com/"], "the old history is still on disk");
+        std::fs::remove_dir(tmp).unwrap();
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert!(h.reload().is_empty());
+        assert_eq!(ask_written(&mut h).recv_timeout(Duration::from_secs(5)), Ok(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_append_does_not_hide_a_failed_clear() {
+        let dir = temp_dir("history-append-after-fail");
+        let path = dir.join(FILE);
+        std::fs::write(&path, encode(&[visit("https://a.com/", "A", 100)])).unwrap();
+        let (failed, behind) = (AtomicBool::new(false), AtomicBool::new(false));
+        let io = |io| run_io(&path, io, &failed, &behind);
+        let written = || {
+            let (tx, rx) = mpsc::channel();
+            io(Io::Flush(Answer::new(move |ok| tx.send(ok).unwrap())));
+            rx.recv().unwrap()
+        };
+        let tmp = store::sibling(&path, ".tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        io(Io::Rewrite(Vec::new()));
+        io(Io::Append(encode(&[visit("https://b.com/", "B", 200)])));
+        assert!(!written());
+        std::fs::remove_dir(&tmp).unwrap();
+        io(Io::Rewrite(Vec::new()));
+        assert!(written());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_range_clear_before_the_load_answers_after_its_rewrite() {
+        let visits = [visit("https://a.com/", "A", 100), visit("https://b.com/", "B", 300)];
+        for blocked in [false, true] {
+            let (dir, mut h) = loading(&format!("history-clear-early-{blocked}"), &visits);
+            if blocked {
+                block_rewrites(&h);
+            }
+            h.clear_since(200);
+            let answer = ask_written(&mut h);
+            assert!(h.wait_loaded(Duration::from_secs(5)));
+            assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(!blocked));
+            let kept: &[&str] = if blocked { &["https://a.com/", "https://b.com/"] } else { &["https://a.com/"] };
+            assert_eq!(urls_of(&h.reload()), kept);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_range_clear_of_an_unread_file_is_not_on_disk() {
+        let (dir, mut h) = unread("history-unread-answer");
+        h.clear_since(200);
+        assert_eq!(ask_written(&mut h).recv_timeout(Duration::from_secs(5)), Ok(false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
