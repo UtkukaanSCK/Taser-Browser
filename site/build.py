@@ -38,15 +38,23 @@ def rust_function(match):
     return html.escape(found[0])
 
 
+def page():
+    """index.html with the real code in its one placeholder."""
+    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
+        text, count = re.subn(r"<!-- rust: (\w+) -->", rust_function, f.read())
+    if count != 1:
+        raise SystemExit(f"site/index.html has {count} code placeholders, not 1")
+    return text
+
+
 def main():
+    text = page()  # before the old build is removed: this is what can fail
     shutil.rmtree(DIST, ignore_errors=True)
     os.makedirs(DIST, exist_ok=True)
     for name in ("site.css", "site.js"):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(DIST, name))
-    with open(os.path.join(HERE, "index.html"), encoding="utf-8") as f:
-        page = re.sub(r"<!-- rust: (\w+) -->", rust_function, f.read())
     with open(os.path.join(DIST, "index.html"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(page)
+        f.write(text)
     shutil.copyfile(os.path.join(ROOT, "ui", "dist", "app.css"), os.path.join(DIST, "app.css"))
     shutil.copyfile(ICO, os.path.join(DIST, "taser.ico"))
     with open(os.path.join(DIST, "icon.png"), "wb") as f:

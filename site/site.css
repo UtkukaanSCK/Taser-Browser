@@ -421,6 +421,7 @@ main {
 }
 .code pre {
   overflow-x: auto;
+  white-space: pre-wrap;
   padding: 1.25rem;
   border-radius: var(--radius-xl);
   background: var(--color-recess);
