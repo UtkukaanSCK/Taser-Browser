@@ -137,7 +137,7 @@ impl Failure {
 }
 
 /// Longest `LastError::message` kept, in characters.
-const MAX_ERROR_TEXT: usize = 300;
+pub(crate) const MAX_ERROR_TEXT: usize = 300;
 
 /// The last install that failed after its question was gone, so nobody saw
 /// why (`finish`). Kept in `extensions.json` (`ExtFile::last_error`, one
@@ -338,20 +338,23 @@ pub enum StoreCmd {
     Button,
     /// "Add" / "Remove".
     Yes,
-    /// "Cancel", "Close", the page's own timeout, or the question lost focus.
+    /// "Cancel" or "Close", pressed (Esc comes as `ov-esc`).
     No,
+    /// The page's own timeout, or the question lost focus: no answer.
+    Lapse,
     /// A press inside the question that came too early.
     Press,
 }
 
 impl StoreCmd {
-    pub const NAMES: [&'static str; 4] = ["ext-store", "ext-yes", "ext-no", "ext-press"];
+    pub const NAMES: [&'static str; 5] = ["ext-store", "ext-yes", "ext-no", "ext-lapse", "ext-press"];
 
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "ext-store" => Some(Self::Button),
             "ext-yes" => Some(Self::Yes),
             "ext-no" => Some(Self::No),
+            "ext-lapse" => Some(Self::Lapse),
             "ext-press" => Some(Self::Press),
             _ => None,
         }
@@ -668,7 +671,7 @@ fn is_invisible(c: char) -> bool {
 
 /// A name as the question shows it: no control or invisible characters,
 /// runs of white space as one space, at most `MAX_NAME_CHARS` characters.
-fn clean_name(s: &str) -> String {
+pub(crate) fn clean_name(s: &str) -> String {
     let kept: String = s.chars().filter(|c| !c.is_control() && !is_invisible(*c)).collect();
     let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = joined.chars().take(MAX_NAME_CHARS).collect();
@@ -897,7 +900,20 @@ fn job_progress(app: &mut App) {
 /// one retry after a busy answer), removals and stale downloads directly.
 fn job_ended(app: &mut App) {
     next_update(app);
+    crate::import::pump(app);
     run_pending_check(app);
+}
+
+/// Whether an install asked for now would be taken up: none is under way,
+/// there is a webview and a folder for it, and the start-up work on
+/// extensions is over.
+pub fn idle(app: &App) -> bool {
+    app.webstore.job.is_none()
+        && app.webstore.fetching.load(Ordering::Relaxed) < MAX_FETCHES
+        && app.content_view().is_some()
+        && app.extensions.root().is_some()
+        && app.extensions.settled()
+        && app.extensions.first_run.run != crate::firstrun::Run::Installing
 }
 
 /// Deletes a version folder this job unpacked, after a failed add, off the
@@ -1032,6 +1048,7 @@ pub fn on_installed(app: &mut App, id: &str, result: &Result<String, Failure>) {
     }
     // First-run uBOL waits on every install's result, not only its own.
     crate::firstrun::on_install_result(app, id, result.clone());
+    crate::import::on_install_result(app, id, result);
     // Then the next update, or a check the timer asked for, if first-run
     // did not start an install.
     job_ended(app);
@@ -1352,6 +1369,18 @@ pub fn on_question_shown(app: &mut App) {
     }
 }
 
+/// The user said no to the question, with its button or Esc: an import under
+/// way does not install that extension over it. Nothing else that closes the
+/// question is taken for a "no".
+pub fn on_user_no(app: &mut App) {
+    let Some(job) = app.webstore.job.as_ref() else { return };
+    let asked = matches!(job.stage, Stage::Fetching | Stage::Asking { .. });
+    if asked && job.action == Action::Install && job.confirm && job.offered.is_none() {
+        let id = job.id.clone();
+        crate::import::on_refused(app, &id);
+    }
+}
+
 /// The overlay stopped showing the question, whatever the reason. Before
 /// the user said yes, that is "no"; after it, the job goes on unseen.
 pub fn on_question_closed(app: &mut App) {
@@ -1400,7 +1429,11 @@ pub fn on_command(app: &mut App, cmd: StoreCmd) {
                 job.guard = Some(now);
             }
         }
-        StoreCmd::No => crate::overlay::dismiss(app),
+        StoreCmd::No => {
+            on_user_no(app);
+            crate::overlay::dismiss(app);
+        }
+        StoreCmd::Lapse => crate::overlay::dismiss(app),
         StoreCmd::Yes => yes(app, now),
     }
 }
@@ -1464,6 +1497,12 @@ pub mod fake {
     type Answer = (String, u16, Vec<u8>);
     static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
     static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static REFUSED: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
+
+    /// URLs holding `part` get `status`, whatever `serve` says of them.
+    pub fn refuse(part: &str, status: u16) {
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((part.to_owned(), status));
+    }
 
     /// URLs starting with `prefix` get `status` and `body` (the latest
     /// `serve` for a prefix wins); any other URL fails as offline.
@@ -1477,6 +1516,7 @@ pub mod fake {
     pub fn clear() {
         ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// The URLs asked for since the last `clear`, in order.
@@ -1490,6 +1530,10 @@ pub mod fake {
             return Err(crate::net::NetError::Cancelled.to_string());
         }
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(url.to_owned());
+        let refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(_, status)) = refused.iter().find(|(part, _)| url.contains(part.as_str())) {
+            return Ok(crate::net::Response { final_url: url.to_owned(), status, body: Vec::new() });
+        }
         let answers = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, status, body) =
             answers.iter().find(|(p, ..)| url.starts_with(p.as_str())).ok_or("fake store: offline")?;

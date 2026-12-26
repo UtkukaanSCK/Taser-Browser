@@ -1,16 +1,20 @@
 //! What the wizard asks, and how the answers reach Taser: five keys of its
 //! settings.json (`engine`, `startup`, `appearance`, `tracking` and the
 //! boolean `first_run_ublock`), with the same ids taser's src/settings.rs
-//! reads.
+//! reads, and `import` when there is something to bring from another
+//! browser.
 //!
-//! - No file yet: one is written with `"v": 1` and those five keys; every
-//!   other setting reads as its default in Taser.
-//! - A `"v": 1` file: the five keys are set, everything else is kept as it
+//! - No file yet: one is written with `"v": 1` and those keys; every other
+//!   setting reads as its default in Taser.
+//! - A `"v": 1` file: those keys are set, everything else is kept as it
 //!   is (unknown keys too), and the old file goes to `.bak` first.
+//! - `import` is never read back: each run of Setup starts at "Don't import",
+//!   and that answer takes the key out again.
 //! - A file Taser would not use as is (newer version, bad JSON, no or zero
 //!   `"v"`, over the size limit) is left alone: Taser has its own rules for
 //!   those, and setup never decides for it.
 
+use crate::browsers::Browser;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -44,6 +48,17 @@ pub struct Choices {
     /// Listed among Windows' browsers (Default apps), so it can be made the
     /// default one.
     pub register: bool,
+    /// The browser Taser brings things from the next time it starts; None is
+    /// "Don't import".
+    pub import: Option<Browser>,
+    pub import_bookmarks: bool,
+    pub import_history: bool,
+    pub import_extensions: bool,
+    /// The import question was put to the user, so the answer replaces an
+    /// unfinished one. Otherwise (a quiet install, or no browser found)
+    /// settings.json keeps its own.
+    #[serde(skip)]
+    pub import_asked: bool,
 }
 
 impl Default for Choices {
@@ -58,6 +73,11 @@ impl Default for Choices {
             desktop: true,
             start_menu: true,
             register: true,
+            import: None,
+            import_bookmarks: false,
+            import_history: false,
+            import_extensions: false,
+            import_asked: false,
         }
     }
 }
@@ -68,6 +88,33 @@ pub fn pick(ids: &[&'static str], id: &str) -> Option<&'static str> {
 }
 
 impl Choices {
+    /// Picks where to import from. A browser picked after "Don't import" has
+    /// every box ticked; "Don't import" clears them.
+    pub fn set_import(&mut self, from: Option<Browser>) {
+        if self.import.is_none() || from.is_none() {
+            self.import_bookmarks = from.is_some();
+            self.import_history = from.is_some();
+            self.import_extensions = from.is_some();
+        }
+        self.import = from;
+        self.import_asked = true;
+    }
+
+    /// The `import` value of settings.json (Taser's `settings::Import`), or
+    /// None when there is nothing to bring.
+    fn import_value(&self) -> Option<Value> {
+        let from = self.import?;
+        let any = self.import_bookmarks || self.import_history || self.import_extensions;
+        any.then(|| {
+            serde_json::json!({
+                "from": from.id(),
+                "bookmarks": self.import_bookmarks,
+                "history": self.import_history,
+                "extensions": self.import_extensions,
+            })
+        })
+    }
+
     /// Defaults, with what the settings.json at `path` already holds (see
     /// `with_settings`); a file bigger than settings.json may be counts as
     /// none. Both the wizard and a quiet install start here, so an update
@@ -165,6 +212,13 @@ pub fn merge(existing: Option<&[u8]>, c: &Choices) -> Merge {
     obj.insert("appearance".into(), c.appearance.into());
     obj.insert("tracking".into(), c.tracking.into());
     obj.insert("first_run_ublock".into(), c.ublock.into());
+    // Set or taken out: the latest answer wins over one Taser has not done.
+    if c.import_asked {
+        match c.import_value() {
+            Some(v) => obj.insert("import".into(), v),
+            None => obj.remove("import"),
+        };
+    }
     match serde_json::to_vec(&Value::Object(obj)) {
         Ok(bytes) if bytes.len() <= SETTINGS_MAX_BYTES => Merge::Write(bytes),
         _ => Merge::Keep("too large"),
@@ -206,6 +260,48 @@ mod tests {
         }
         let v = written(merge(Some(br#"{"v":1,"first_run_ublock":false}"#), &Choices::default()));
         assert_eq!(v["first_run_ublock"], true);
+    }
+
+    #[test]
+    fn importing_is_off_until_chosen_and_a_browser_ticks_every_box() {
+        let mut c = Choices::default();
+        assert_eq!((c.import, c.import_bookmarks, c.import_history, c.import_extensions), (None, false, false, false));
+        c.set_import(Some(Browser::Chrome));
+        assert!(c.import_bookmarks && c.import_history && c.import_extensions);
+        c.import_history = false;
+        c.set_import(Some(Browser::Edge));
+        assert!(!c.import_history && c.import_bookmarks, "another browser keeps the boxes");
+        c.set_import(None);
+        assert!(!c.import_bookmarks && !c.import_history && !c.import_extensions);
+        c.set_import(Some(Browser::Brave));
+        assert!(c.import_history, "ticked again");
+    }
+
+    #[test]
+    fn the_import_answer_is_written_and_never_read_back() {
+        let mut c = Choices::default();
+        c.set_import(Some(Browser::Chrome));
+        c.import_extensions = false;
+        let v = written(merge(None, &c));
+        assert_eq!(
+            v["import"],
+            serde_json::json!({"from": "chrome", "bookmarks": true, "history": true, "extensions": false})
+        );
+
+        let old = serde_json::to_vec(&v).unwrap();
+        let again = Choices::default().with_settings(Some(&old));
+        assert_eq!(again.import, None, "an update does not import again");
+        let v = written(merge(Some(&old), &again));
+        assert_eq!(v["import"]["from"], "chrome", "a quiet install keeps one Taser has not done");
+        let mut no = again.clone();
+        no.set_import(None);
+        let v = written(merge(Some(&old), &no));
+        assert!(v.get("import").is_none(), "Don't import takes it out");
+
+        c.import_bookmarks = false;
+        c.import_history = false;
+        let v = written(merge(Some(&old), &c));
+        assert!(v.get("import").is_none(), "a browser with every box cleared is nothing to do");
     }
 
     #[test]

@@ -403,8 +403,8 @@ mod tests {
     #[test]
     fn a_table_that_is_english_in_disguise_is_found() {
         // Texts a translation may keep as they are (a name that is the same in
-        // both languages); none so far.
-        const SAME: &[&str] = &[];
+        // both languages): the browsers' product names.
+        const SAME: &[&str] = &["import.browser.brave", "import.browser.chrome", "import.browser.edge"];
         let en = table(Language::DEFAULT);
         for &lang in Language::ALL.iter().filter(|&&l| l != Language::DEFAULT) {
             let mut same: Vec<&str> = table(lang)

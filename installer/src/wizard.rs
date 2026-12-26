@@ -7,6 +7,7 @@
 //! same strict CSP as Taser's UI, may not leave that origin, and its
 //! WebView2 data lives in a temporary folder removed on exit.
 
+use crate::browsers;
 use crate::i18n;
 use crate::install::{self, Failure};
 use crate::page::{Cmd, Effect, Wizard};
@@ -155,7 +156,8 @@ pub fn run(paths: Paths) -> i32 {
         }
         Runtime::Unknown => log!("WebView2 Runtime version check failed, trying anyway: {version:?}"),
     }
-    let mut wizard = Wizard::new(install::current_choices(&paths), install::installed(&paths));
+    let browsers = browsers::local_app_data().map(|d| browsers::found(&d)).unwrap_or_default();
+    let mut wizard = Wizard::new(install::current_choices(&paths), install::installed(&paths)).with_browsers(browsers);
     let dir = paths.dir.display().to_string();
 
     let mut event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();

@@ -1261,6 +1261,9 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         // While it downloads, Esc is "Cancel"; else it closes the page.
         OverlayCmd::Esc if app.win().overlay.mode == Mode::Update => crate::update::page::on_esc(app),
         OverlayCmd::Esc => {
+            if app.win().overlay.mode == Mode::Store {
+                crate::webstore::on_user_no(app);
+            }
             // Back to the strip button that opened the page, if one did.
             let opener = app.win().overlay.opener;
             close(app);
@@ -1281,6 +1284,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 && let Some(url) = o.items.get(i).cloned()
             {
                 app.history.delete_url(&url);
+                crate::import::on_history_deleted(app);
                 // Nor may Ctrl+Shift+T bring back the address just deleted.
                 app.closed.forget(&url);
                 render_history(app, true);
