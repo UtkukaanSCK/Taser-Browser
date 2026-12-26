@@ -851,6 +851,88 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
 
+## Importing from another browser
+
+Setup can ask Taser to bring bookmarks, history and extensions over from
+Google Chrome, Microsoft Edge or Brave
+([install.md](install.md), `src/import.rs`). Taser does it at its next start,
+after that start's check of the installed extensions, with the other browser's
+files read on a thread of their own; the extension downloads also wait for the
+first-run install of uBlock Origin Lite. The browser stays usable meanwhile.
+
+The profile is the one that browser used last (`profile.last_used` in its
+`Local State`), if that names a folder there; else `Default`, if there is no
+`Profile <n>` folder beside it. Otherwise which profile is meant is unclear.
+At the first start nothing is imported then, the message below says so and the
+question is not asked again (run Setup to choose again). If that happens only
+at a later start, what still needs the profile is reported as not read, and
+the extensions listed before are still installed.
+
+- **Bookmarks** from `Bookmarks` and `AccountBookmarks`, with their folders
+  (the bookmarks bar and the mobile bookmarks as folders of those names,
+  "Other bookmarks" at the top level), `http`
+  and `https` only, under the limits of
+  ["Bookmark import and export"](#bookmark-import-and-export) for addresses
+  already bookmarked and for the 10,000-bookmark limit.
+- **History**: the newest web addresses, one entry each with the time of the
+  last visit, up to what Taser keeps (40,000). Addresses history has already
+  are left alone. An address you delete from history during the import is not
+  brought back, nor is anything from a time you cleared; after such a delete
+  or clear (also the one at quit), a later start brings no history.
+  Taser copies `History` (with its `-wal` or `-journal`) into `import-tmp` in
+  its data folder, reads the copy with Windows' own SQLite and deletes it. The
+  copy also goes when history is cleared, when Taser quits and when it is
+  uninstalled with the data kept; one a crash left is deleted at the next
+  start. A link or junction in the folder's place is refused.
+- **Extensions** that were installed from the Chrome Web Store by the user and
+  are switched on: each is downloaded from the store again and installed as
+  from the Extensions page (signature checked), one after another, at most
+  100, those Taser has already left out. The ids come from `Preferences` and
+  `Secure Preferences`; once the latter lists extensions, only those count,
+  and one that either file blocks is left out. Nothing is copied from the other
+  browser's folder. Setup's ticked box stands for the install question, so
+  they get the access to pages they ask for without it, and limits set on
+  that access in the other browser are not carried over. Built-in, unpacked,
+  policy-installed and blocklisted ones, themes and apps are not taken, nor
+  is one that only Edge's own store has.
+
+Not brought over: passwords, cookies and sign-ins (their files are not
+opened), and the extensions' own settings and data.
+
+**What it says.** At the end a message under the tab strip (over the tab's
+title with the tab column) stays for ten seconds, on two lines when it needs
+them. What did not come over is said first, for example "2 extensions not
+installed (see Extensions). Could not be read: history. Taser tries again at
+its next start. Imported from Google Chrome: 12 bookmarks, 340 history
+entries, 3 extensions." (only the parts that apply). It also says when history
+was full, when you cleared it, when the bookmarks or history file or
+`settings.json` could not be saved, and when Taser gave up after three starts;
+else "Nothing new to import from Google
+Chrome.", or "Nothing was imported from Google Chrome: it is not clear which
+of its profiles to use." While a private window is in front it waits until a
+normal one is. The names of the extensions that failed (up to ten, then how
+many more) are kept for the Extensions page's "last error" line.
+
+**If it does not finish.** Each part's mark in `settings.json` is cleared
+when that part is done: for bookmarks and history, once their file is written
+(bookmarks that could not be saved count as written once a later save of the
+file, after any change to your bookmarks, takes them along).
+When Taser is closed or crashes before that, the next start does the parts
+still marked again; bookmarks, history and extensions already there are not
+added twice. A part is also kept for the next start when it may go better then
+(the history file is held by another program, a file of Taser's cannot be
+written, the store is not reached). A part still not done at the third start
+is given up, and the message says so.
+
+The extensions still to install are written into `settings.json` as soon as
+they are read, before bookmarks and history, and later starts work from that
+list: the other browser's is not read again, so an extension you removed, or
+said no to in the Web Store's question (its Cancel button or Esc), stays out;
+a question that closes any other way (another tab or window, the window moved,
+its time run out) is not a no. If `settings.json` cannot be saved, no
+more extensions are installed; a removal or a no is written with its next
+save that works, at the latest tried again as Taser quits.
+
 ## Reader view
 
 Ctrl+Shift+U, or "Reader view" in the menu, shows the article of the active
@@ -905,7 +987,8 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
@@ -1112,6 +1195,31 @@ downloaded script gets Windows's security question first).
 - The list is kept in memory only: it ends with Taser. WebView2's own download
   window (a program's, or "Show download window" on the page) still lists what
   the profile has downloaded before.
+
+**Several connections.** A file of 50 MiB or more is fetched over three
+connections at once, each taking its own part (Chromium's parallel
+downloading, always on: there is no setting, and `ui::BROWSER_ARGS` turns it
+on). The parts after the first are range requests that carry the file's
+`If-Match` and `If-Unmodified-Since`. Pause, resume, cancel and the progress in
+the list cover all of them as one download. Known limits, seen with runtime
+159.0.4402.78 against a local HTTP/1.1 server:
+
+- A smaller file uses one connection.
+- So does a server that ignores ranges or answers the extra requests with 200,
+  429, 503 or 412: they are asked, then dropped, and the first connection
+  brings the whole file.
+- A file without a `Content-Length`, one with neither a `Last-Modified` nor a
+  strong `ETag`, and the answer to a form sent with `POST` are not split.
+- When the server cut the extra connections part way, the file still arrived
+  whole, but the browser asked for it from the start again.
+- A server that ignores `If-Match` and `If-Unmodified-Since` and serves a
+  different file to the later requests leaves a file mixed from both, shown as
+  done. Nothing in Taser can see it.
+- Chromium's current main source (`download_job_factory.cc`,
+  `download_features.cc`) allows splitting a download over HTTP/2 and HTTP/3
+  too, which most sites use over https, with `UseParallelRequestsForHTTP2`
+  and `UseParallelRequestsForQUIC` on by default. Neither has been tried in
+  WebView2.
 
 **Asking where to save** ("Always ask where to save files", a setting under
 "Downloads", off by default). With it on, each download waits, and the system's

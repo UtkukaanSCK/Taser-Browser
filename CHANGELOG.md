@@ -5,6 +5,15 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Added
+
+- A large download (50 MiB or more) is fetched over several connections at
+  once when the server allows it.
+- Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
+  one is on the PC: bookmarks, history, and the extensions you added from the
+  Chrome Web Store, downloaded from the store again. It is off unless you pick
+  a browser. Passwords, cookies and sign-ins are not brought over.
+
 ### Fixed
 
 - A site with no icon could get the icon of the site before it on the new tab
