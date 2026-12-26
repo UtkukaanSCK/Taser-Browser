@@ -5,6 +5,13 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
+### Changed
+
+- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
+  user agent has no "Edg" token and the client hints name "Taser". Shared and
+  service workers still see Edge ("What sites see" in
+  docs/privacy-and-security.md).
+
 ### Added
 
 - More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other

@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1502;
+const EXPECTED_CHECKS: u32 = 1504;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1023;
@@ -83,7 +83,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 104 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 132 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 134 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
@@ -10712,6 +10712,29 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "gpc-seen-by-pages", "`gpc=${navigator.globalPrivacyControl}`", |r| {
                 check("gpc-seen-by-pages", field(&r, "gpc") == "true", &r);
             });
+            // What the server was told the browser is, and what the page reads.
+            let sent = PRIVACY_IDENTITY.lock().unwrap().clone();
+            check(
+                "identity-headers-name-taser-not-edge",
+                sent.len() >= 2
+                    && sent.iter().all(|h| {
+                        h.contains("user-agent: mozilla/5.0 (")
+                            && h.contains("\"taser\"")
+                            && !h.contains(" edg/")
+                            && !h.contains("microsoft")
+                    }),
+                format!("{sent:?}"),
+            );
+            page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| {
+                check(
+                    "identity-seen-by-pages",
+                    field(&r, "edg") == "false"
+                        && field(&r, "taser") == "true"
+                        && field(&r, "chromium") == "true"
+                        && field(&r, "microsoft") == "false",
+                    &r,
+                );
+            });
             PRIVACY_HITS.lock().unwrap().clear();
             page_js(app, "location.href = '/gpc?utm_source=z&b=2&gclid=w';");
         }
@@ -12935,6 +12958,16 @@ fn privacy_hits() -> Vec<(String, bool)> {
     PRIVACY_HITS.lock().unwrap().clone()
 }
 
+/// The `User-Agent` and `Sec-CH-UA` lines, lowercased, of each request for
+/// the privacy steps' page and image.
+static PRIVACY_IDENTITY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// What a page reads about the browser's name. Booleans only: a brand list's
+/// filler entry may hold the `;` that `field` splits on.
+const IDENTITY_JS: &str = "(() => { const b = navigator.userAgentData.brands.map((e) => e.brand); \
+  return [`edg=${/Edg/.test(navigator.userAgent)}`, `taser=${b.includes('Taser')}`, `chromium=${b.includes('Chromium')}`, \
+  `microsoft=${b.some((n) => n.startsWith('Microsoft'))}`].join(';'); })()";
+
 /// A loopback page with an image, recording each request's headers.
 fn serve_privacy_page() -> std::io::Result<u16> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
@@ -12953,6 +12986,11 @@ fn serve_privacy_page() -> std::io::Result<u16> {
         let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
         let target = String::from_utf8_lossy(&buf).split(' ').nth(1).unwrap_or("").to_string();
         let gpc = head.lines().any(|l| l.trim() == "sec-gpc: 1");
+        if target.starts_with("/gpc") {
+            let named: Vec<_> =
+                head.lines().filter(|l| l.starts_with("user-agent:") || l.starts_with("sec-ch-ua:")).collect();
+            PRIVACY_IDENTITY.lock().unwrap().push(named.join(" "));
+        }
         PRIVACY_HITS.lock().unwrap().push((target.clone(), gpc));
         let (kind, body) = if target.starts_with("/gpc-img") {
             ("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")

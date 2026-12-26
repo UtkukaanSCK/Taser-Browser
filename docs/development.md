@@ -958,6 +958,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/content.rs` | content-tab hooks: URL, history, loading, the windows a page opens (held until the tab's webview is handed to the page, `NewWindowTicket`), close |
 | `src/native/favicon.rs` | tab favicons as checked, size-capped PNG `data:` URLs |
 | `src/native/devtools.rs` | one call of the DevTools protocol on a webview, its answer capped |
+| `src/native/identity.rs` | asks the engine what it is and tells web content Chromium and Taser: the user agent setting and the protocol's override, frames and dedicated workers included |
 | `src/native/edit_menu.rs` | the right-click menu of Taser's own text boxes (Cut, Copy, Paste, Paste and go, Select all) in place of WebView2's |
 | `src/native/capture.rs` | a PNG of what a webview shows (`CapturePreview`), read with a size cap, and the local time |
 | `src/native/pixels.rs` | self-test build only: what a window really shows (`PrintWindow`, screen pixels) and the order and hit test of its child windows |
@@ -1009,6 +1010,7 @@ language is a table, a `Language` variant and its cases in
 | `src/i18n.rs`, `src/i18n/en.json`, `src/i18n/tr.json` | the text tables (one JSON file per language, English the default; Turkish complete too), the language in use, lookup with English as the fallback, the `{{key}}` page fill, the script of strings for the pages; "Interface text" above |
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
+| `src/identity.rs` | what web content is told the browser is: the engine's answer checked and renamed (pure) |
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
 | `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
