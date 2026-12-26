@@ -65,25 +65,50 @@ fn push_base64(out: &mut String, bytes: &[u8]) {
     }
 }
 
+/// Whose icon a tab's icon URL is. For a moment after a new page opens
+/// WebView2 still gives the icon URL of the page before; a load that completes
+/// in that moment would put the old site's icon under the new site's name.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Default)]
+struct IconOwner {
+    url: String,
+    site: String,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl IconOwner {
+    /// WebView2 gives `url` as the icon of a page of `site`. True if the icon
+    /// may be remembered for `site`: the URL is a new one, or was this site's
+    /// already. One first seen on another site is either left over from it or
+    /// shared with it, which look the same here, so it is not remembered.
+    fn may_keep(&mut self, url: &str, site: &str) -> bool {
+        if self.url != url {
+            *self = Self { url: url.to_string(), site: site.to_string() };
+        }
+        self.site == site
+    }
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
     use crate::app::{PageEvent, UserEvent};
     use crate::native::capture::read_capped;
     use crate::url::is_web_url;
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::core::{BOOL, Interface, PWSTR};
     use wry::WebViewExtWindows;
 
-    /// The site (see `history::site_of`) of the page in `wv` if it has an
-    /// icon of its own: it is a web page and WebView2 has an icon URL for it
-    /// (FaviconUri is empty for about:blank and for pages that link no icon
-    /// and have no `/favicon.ico`). The icon's URL is only tested for
-    /// emptiness, never passed on.
-    fn own_icon_site(wv: &ICoreWebView2_15) -> Option<String> {
+    /// The site (see `history::site_of`) to remember the icon of the page in
+    /// `wv` for, if the page has one: it is a web page and WebView2 has an
+    /// icon URL for it (FaviconUri is empty for about:blank and for pages that
+    /// link no icon and have no `/favicon.ico`). Empty if the icon may be
+    /// another site's (see `IconOwner`). The icon's URL is only compared,
+    /// never passed on.
+    fn own_icon_site(wv: &ICoreWebView2_15, owner: &RefCell<IconOwner>) -> Option<String> {
         let read = |get: &dyn Fn(&mut PWSTR) -> windows::core::Result<()>| {
             let mut s = PWSTR::null();
             get(&mut s).map(|_| take_pwstr(s)).unwrap_or_default()
@@ -93,7 +118,9 @@ mod imp {
         let source = read(&|s| unsafe { wv.Source(s) });
         // SAFETY: as for Source just above.
         let icon = read(&|s| unsafe { wv.FaviconUri(s) });
-        (is_web_url(&source) && !icon.is_empty()).then(|| crate::history::site_of(&source).to_string())
+        let site = crate::history::site_of(&source);
+        let keep = owner.borrow_mut().may_keep(&icon, site);
+        (is_web_url(&source) && !icon.is_empty()).then(|| if keep { site.to_string() } else { String::new() })
     }
 
     /// Asks WebView2 for the current icon. Only the newest request's answer
@@ -104,11 +131,11 @@ mod imp {
     /// a site with no `/favicon.ico`) it answers with WebView2's generic
     /// placeholder, a valid PNG. That is not the page's icon, so a page
     /// without one of its own gets None and GetFavicon is not asked at all.
-    fn request(wv: &ICoreWebView2, tab: TabId, proxy: &Proxy, latest: &Rc<Cell<u64>>) {
+    fn request(wv: &ICoreWebView2, tab: TabId, proxy: &Proxy, latest: &Rc<Cell<u64>>, owner: &RefCell<IconOwner>) {
         let Ok(wv) = wv.cast::<ICoreWebView2_15>() else { return };
         let me = latest.get() + 1;
         latest.set(me);
-        let Some(site) = own_icon_site(&wv) else {
+        let Some(site) = own_icon_site(&wv, owner) else {
             let _ = proxy.send_event(UserEvent::Page(tab, PageEvent::Favicon { icon: None, site: String::new() }));
             return;
         };
@@ -140,26 +167,27 @@ mod imp {
         let wv = view.webview();
         let Ok(wv15) = wv.cast::<ICoreWebView2_15>() else { return Ok(()) };
         let latest = Rc::new(Cell::new(0u64));
+        let owner = Rc::new(RefCell::new(IconOwner::default()));
         let mut token = 0i64;
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
         // (module docs).
         unsafe {
-            let (p, l) = (proxy.clone(), latest.clone());
+            let (p, l, o) = (proxy.clone(), latest.clone(), owner.clone());
             wv15.add_FaviconChanged(
                 &FaviconChangedEventHandler::create(Box::new(move |wv, _| {
                     if let Some(wv) = wv {
-                        request(&wv, tab, &p, &l);
+                        request(&wv, tab, &p, &l, &o);
                     }
                     Ok(())
                 })),
                 &mut token,
             )?;
 
-            let (p, l) = (proxy.clone(), latest.clone());
+            let (p, l, o) = (proxy.clone(), latest.clone(), owner);
             wv.add_NavigationCompleted(
                 &NavigationCompletedEventHandler::create(Box::new(move |wv, _| {
                     if let Some(wv) = wv {
-                        request(&wv, tab, &p, &l);
+                        request(&wv, tab, &p, &l, &o);
                     }
                     Ok(())
                 })),
@@ -252,6 +280,21 @@ mod tests {
 
     fn png(len: usize) -> Vec<u8> {
         png_sized(len, 16, 16)
+    }
+
+    #[test]
+    fn an_icon_is_not_kept_for_the_site_after_its_own() {
+        let mut o = IconOwner::default();
+        let icon = "https://a.com/icon.png";
+        assert!(o.may_keep(icon, "a.com"));
+        assert!(o.may_keep(icon, "a.com"), "the site's next page");
+        // b.com has no icon; its load completes before WebView2 lets go of
+        // the last one.
+        assert!(!o.may_keep(icon, "b.com"));
+        assert!(!o.may_keep(icon, "b.com"), "asked again");
+        o.may_keep("", "b.com");
+        assert!(o.may_keep("https://c.com/icon.png", "c.com"), "a new icon");
+        assert!(o.may_keep(icon, "a.com"), "back on the first site");
     }
 
     #[test]
