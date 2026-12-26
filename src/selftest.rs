@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1507;
+const EXPECTED_CHECKS: u32 = 1512;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1025;
+const FINAL_STEP: u32 = 1029;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -116,7 +116,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "passwords", first: 994, last: 1003, needs_overlay: false, checks: 10 },
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
-    Suite { name: "parallel-download", first: 1023, last: 1025, needs_overlay: false, checks: 7 },
+    Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
+    Suite { name: "parallel-download", first: 1027, last: 1029, needs_overlay: false, checks: 7 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1376,9 +1377,13 @@ const DELAYS: &[u64] = &[
     300, // 1020 check the message and the history (gate: cleared, its message)
     300, // 1021 back to the page (gate: answered)
     300, // 1022 check the cookie is gone (gate: the page is shown)
-    300, // 1023 own start: one tab; download a large file from a server that takes ranges (gate: one window, answered)
-    300, // 1024 check the requests and the file; a new tab, the second for the finale (gate: the download ended)
-    900, // 1025 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1023 only the first tab stays, two more open (gate: idle)
+    300, // 1024 drag the first tab past the second (gate: three tabs drawn)
+    300, // 1025 check it came to rest; press beside the buttons; open the menu (gate: moved, nothing slides)
+    300, // 1026 check the menu's corners; two tabs stay for the finale (gate: the menu is shown)
+    300, // 1027 own start: one tab; download a large file from a server that takes ranges (gate: one window, answered)
+    300, // 1028 check the requests and the file; a new tab, the second for the finale (gate: the download ended)
+    900, // 1029 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4074,6 +4079,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| passwords_gate(n))
                 .or_else(|| back_forward_gate(n))
                 .or_else(|| clear_range_gate(n))
+                .or_else(|| smooth_tabs_gate(n))
                 .or_else(|| parallel_download_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
@@ -12151,7 +12157,8 @@ fn run(app: &mut App, n: u32) {
         994..=1003 => passwords_step(app, n),
         1004..=1014 => back_forward_step(app, n),
         1015..=1022 => clear_range_step(app, n),
-        1023..=1024 => parallel_download_step(app, n),
+        1023..=1026 => smooth_tabs_step(app, n),
+        1027..=1028 => parallel_download_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25042,6 +25049,113 @@ fn clear_range_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Tabs that slide, wider click areas, round corners (suite `smooth-tabs`) ----
+
+/// The tabs as the strip has them: their ids, how many still slide, and what
+/// a drag leaves behind (the paint offset and its mark).
+const TABS_AT_REST_JS: &str = "(() => { const all = [...document.querySelectorAll('#tablist [role=tab]')]; \
+  return `ids=${all.map((t) => t.dataset.id)};sliding=${all.filter((t) => t.getAnimations().length).length};\
+held=${all.filter((t) => t.style.translate || 'dragging' in t.dataset).length}`; })()";
+
+/// Presses 3 px above and 2 px below every shown toolbar button and the site
+/// button in the address box; what a press got instead, if not the button. The
+/// window's top 3 px stay the edge that resizes it.
+/// The middle of the address box must still be the address.
+const BESIDE_BUTTONS_JS: &str = "(() => { \
+  const shown = (b) => b.getBoundingClientRect().width > 0; \
+  const all = [...document.querySelectorAll('.nav'), document.getElementById('site-info')].filter(shown); \
+  const got = (x, y) => document.elementFromPoint(x, y); \
+  const bad = all.filter((b) => { const r = b.getBoundingClientRect(), x = r.left + r.width / 2; \
+    return [Math.max(r.top - 3, 3.5), r.bottom + 2].some((y) => got(x, y)?.closest('button') !== b); }).map((b) => b.id); \
+  const a = document.getElementById('address').getBoundingClientRect(); \
+  const text = got(a.left + a.width / 2, a.top + a.height / 2)?.id; \
+  return `buttons=${all.length};bad=${bad};text=${text}`; })()";
+
+fn smooth_tabs_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1023 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
+        1024 => Gate::app(|app| app.win().tabs.len() == 3 && laid_out_now(app) && idle(app))
+            .and(in_ui(|| TABS_AT_REST_JS.to_string(), |r| field(r, "ids").split(',').count() == 3)),
+        1025 => Gate::app(|app| answered() && app.win().tabs.ids().nth(1) == Some(recalled_tab("smooth-tab")))
+            .and(in_ui(|| TABS_AT_REST_JS.to_string(), |r| field(r, "sliding") == "0")),
+        1026 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        _ => return None,
+    })
+}
+
+fn smooth_tabs_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1023 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        1024 => {
+            let first = app.win().tabs.ids().next().unwrap_or_default();
+            remember("smooth-tab", first as i64);
+            // All in one go, so that what is read is what the drag itself did.
+            let js = format!(
+                "(() => {{ const el = document.querySelector('#tablist [data-id=\"{first}\"]'); \
+                 const next = el.nextElementSibling, left = (of) => of.getBoundingClientRect().left; \
+                 const from = left(el), at = from + el.offsetWidth / 2, by = left(next) - from + 10; \
+                 const was = left(next); \
+                 const send = (type, clientX) => el.dispatchEvent(new PointerEvent(type, \
+                 {{ button: 0, pointerId: 1, bubbles: true, cancelable: true, clientX }})); \
+                 send('pointerdown', at); send('pointermove', at + 30); const near = left(el) - from; \
+                 send('pointermove', at + by); const far = left(el) - from - by; \
+                 const still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden; \
+                 const out = `near=${{near}};far=${{far}};after=${{next.nextElementSibling === el}};still=${{still}};\
+slides=${{next.getAnimations().length}};jump=${{left(next) - was}}`; \
+                 send('pointerup', at + by); return out; }})()"
+            );
+            ui_eval(app, "a-held-tab-follows-the-pointer", &js, |r| {
+                let held = (num(&r, "near") - 30.0).abs() < 1.0 && num(&r, "far").abs() < 1.0;
+                check("a-held-tab-follows-the-pointer", held, &r);
+                // It has changed places, and is still seen where it was.
+                let slid = field(&r, "slides") == "1" && num(&r, "jump").abs() < 2.0;
+                // Less motion asked for (or an unseen strip): nothing slides.
+                let as_asked = if field(&r, "still") == "true" { field(&r, "slides") == "0" } else { slid };
+                let ok = field(&r, "after") == "true" && as_asked;
+                check("a-passed-tab-slides-to-its-place", ok, &r);
+            });
+        }
+        1025 => {
+            let ids = app.win().tabs.ids().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
+            ui_eval(app, "a-dropped-tab-comes-to-rest", TABS_AT_REST_JS, move |r| {
+                check("a-dropped-tab-comes-to-rest", field(&r, "ids") == ids && field(&r, "held") == "0", &r);
+            });
+            ui_eval(app, "a-press-beside-a-button-is-its-own", BESIDE_BUTTONS_JS, |r| {
+                let ok = num(&r, "buttons") >= 5.0 && field(&r, "bad").is_empty() && field(&r, "text") == "address";
+                check("a-press-beside-a-button-is-its-own", ok, &r);
+            });
+            ui_js(app, "document.getElementById('menu-btn').click()");
+        }
+        1026 => {
+            let w = app.win();
+            let seen = w.overlay.view().and_then(|v| {
+                let host = pixels::host(v).ok()?;
+                let r = Px::of(w, v);
+                let on = |x, y| pixels::child_at(&w.window, x, y) == host;
+                let (x, y) = r.center();
+                let corners =
+                    [(r.left, r.top), (r.right - 1, r.top), (r.left, r.bottom - 1), (r.right - 1, r.bottom - 1)];
+                let edges = [(x, r.top), (x, r.bottom - 1), (r.left, y), (r.right - 1, y), (x, y)];
+                Some((corners.map(|(x, y)| on(x, y)), edges.map(|(x, y)| on(x, y))))
+            });
+            // The page is under a corner, and gets the mouse there; the menu
+            // reaches its edges between them.
+            check("the-menus-corners-are-cut", seen == Some(([false; 4], [true; 5])), format!("{seen:?}"));
+            crate::overlay::close(app);
+            // Two tabs stay for the finale.
+            if let Some(last) = app.win().tabs.ids().last() {
+                app.close_tab(last, true);
+            }
+        }
+        _ => {}
+    }
+}
+
 // ---- A download over several connections (suite `parallel-download`) ----
 
 /// The name and size of the file `serve_ranged_attachment` serves. The
@@ -25173,8 +25287,8 @@ fn is_ranged_file(path: &std::path::Path) -> std::io::Result<bool> {
 fn parallel_download_gate(n: u32) -> Option<Gate> {
     use crate::downloads::RowState;
     Some(match n {
-        1023 => Gate::app(|app| app.wins.len() == 1 && answered()),
-        1024 => Gate::app(|app| {
+        1027 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        1028 => Gate::app(|app| {
             dl_row(app, RANGED_NAME).is_some_and(|r| !matches!(r.state, RowState::Running | RowState::Paused))
         }),
         _ => return None,
@@ -25185,7 +25299,7 @@ fn parallel_download_step(app: &mut App, n: u32) {
     use crate::downloads::RowState;
     app.wins.select(WinId::FIRST);
     match n {
-        1023 => {
+        1027 => {
             close_extra_tabs(app);
             let folder = dir().join("dl");
             let _ = std::fs::create_dir_all(&folder);
@@ -25201,7 +25315,7 @@ fn parallel_download_step(app: &mut App, n: u32) {
                 app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(url)));
             }
         }
-        1024 => {
+        1028 => {
             let asked = RANGED_ASKED.load(Ordering::SeqCst);
             let (peak, blind) = (RANGED_PEAK.load(Ordering::SeqCst), RANGED_BLIND.load(Ordering::SeqCst));
             check(
@@ -25337,6 +25451,7 @@ mod tests {
                 "tab-actions",
                 "full-page",
                 "back-forward",
+                "smooth-tabs",
             ]
         );
     }
@@ -25406,7 +25521,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("parallel-download,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1023..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1027..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
