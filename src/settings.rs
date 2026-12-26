@@ -50,8 +50,10 @@ use crate::browsers::Browser;
 use crate::containers::{self, ContainerCmd};
 use crate::default_browser;
 use crate::i18n::{self, Language};
+use crate::keymap::{self, Keymap};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::search::{self, CustomEngine, Search};
+use crate::shortcut_page::{self, KeyCmd, KeyEdit};
 use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
@@ -375,12 +377,14 @@ pub enum Section {
     /// "Site permissions" (`site_list`).
     Sites,
     Downloads,
+    /// "Keyboard shortcuts" (`shortcut_page`).
+    Shortcuts,
     Languages,
     About,
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 11] = [
         Section::Appearance,
         Section::Search,
         Section::Startup,
@@ -389,6 +393,7 @@ impl Section {
         Section::Privacy,
         Section::Sites,
         Section::Downloads,
+        Section::Shortcuts,
         Section::Languages,
         Section::About,
     ];
@@ -404,6 +409,7 @@ impl Section {
             Section::Privacy => "privacy",
             Section::Sites => "sites",
             Section::Downloads => "downloads",
+            Section::Shortcuts => "shortcuts",
             Section::Languages => "languages",
             Section::About => "about",
         }
@@ -491,6 +497,9 @@ pub struct Settings {
     /// writes it; Taser takes each part off once it is done.
     #[serde(deserialize_with = "lenient_default")]
     pub import: Import,
+    /// The user's own keyboard shortcuts, over the defaults (`keymap`).
+    #[serde(skip_serializing_if = "Keymap::is_default")]
+    pub shortcuts: Keymap,
 }
 
 /// The `import` object of settings.json: asked for on Setup's import page,
@@ -626,6 +635,7 @@ impl Default for Settings {
             side_width: SIDE_WIDTH,
             side_collapsed: false,
             import: Import::default(),
+            shortcuts: Keymap::default(),
         }
     }
 }
@@ -896,6 +906,8 @@ pub struct State {
     password_delete: Option<PasswordDelete>,
     /// The sites with saved permissions, as last read.
     pub sites: site_list::SiteList,
+    /// A change of keyboard shortcuts under way.
+    pub key_edit: KeyEdit,
 }
 
 /// A deletion of every saved password whose answer is awaited.
@@ -1016,6 +1028,7 @@ impl State {
         set_appearance(loaded.value.appearance);
         set_language(loaded.value.language);
         set_privacy(&loaded.value);
+        keymap::publish(&loaded.value.shortcuts);
         Self {
             value: loaded.value,
             store: Some(store),
@@ -1033,6 +1046,7 @@ impl State {
             scratch: Vec::new(),
             password_delete: None,
             sites: site_list::SiteList::default(),
+            key_edit: KeyEdit::default(),
         }
     }
 
@@ -1040,6 +1054,17 @@ impl State {
         if let Some(s) = &mut self.store {
             s.save(&self.value);
         }
+    }
+
+    /// Puts `map` in use and keeps it. False when it already was.
+    pub fn set_shortcuts(&mut self, map: Keymap) -> bool {
+        if self.value.shortcuts == map {
+            return false;
+        }
+        keymap::publish(&map);
+        self.value.shortcuts = map;
+        self.save();
+        true
     }
 
     /// Records how far the import has got. While the last write failed it is
@@ -1388,6 +1413,7 @@ struct View<'a> {
     sites: site_list::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
+    shortcuts: shortcut_page::View,
 }
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
@@ -1443,6 +1469,7 @@ fn view_script(
         default_other: default.other(),
         sites: s.sites.view(win.private),
         containers: (!win.private).then(|| app.containers.view()),
+        shortcuts: s.key_edit.view(&s.value.shortcuts, tab),
     };
     let json = serde_json::to_string(&view).ok()?;
     Some(format!("xbs.show({json},{keep})"))
@@ -1471,7 +1498,7 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
 /// Draws the settings in every settings tab of every window: a setting
 /// changed in one is seen in the others. `status` is told to tab `from`
 /// only, the one the user is working in.
-fn render_all(app: &App, from: TabId, status: &str) {
+pub(crate) fn render_all(app: &App, from: TabId, status: &str) {
     // The same for every page: read once.
     let default = default_browser::status();
     for (_, win) in app.wins.iter() {
@@ -1558,6 +1585,7 @@ pub fn open_at(app: &mut App, section: Option<Section>, place: Placement) {
 /// The page of settings tab `tab` has loaded (it said `st-ready`): draws it,
 /// at the section the tab is at.
 fn on_ready(app: &mut App, tab: TabId) {
+    app.settings.key_edit.forget(tab);
     let language = app.settings.language_notice.take_if(|t| *t == tab).is_some();
     render_tab(app, tab, false, if language { "language-ok" } else { "" });
     if let Some(section) = app.win().tabs.get(tab).and_then(|t| t.settings_section()) {
@@ -1698,6 +1726,8 @@ pub enum SettingsCmd {
     SiteClear(String),
     /// Add, rename, recolour or delete a container.
     Container(ContainerCmd),
+    /// "Keyboard shortcuts".
+    Key(KeyCmd),
 }
 
 impl SettingsCmd {
@@ -1740,6 +1770,13 @@ impl SettingsCmd {
         "st-cname",
         "st-ccolor",
         "st-cdel",
+        "st-keychange",
+        "st-keyoff",
+        "st-keyreset",
+        "st-keyresetall",
+        "st-keytake",
+        "st-keycancel",
+        "st-keyplain",
     ];
 
     /// The command a message from the settings page is: `name` or `name:arg`.
@@ -1756,6 +1793,9 @@ impl SettingsCmd {
     }
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
+        if KeyCmd::NAMES.contains(&name) {
+            return KeyCmd::parse(name, arg).map(Self::Key);
+        }
         let Some(arg) = arg else {
             return match name {
                 "st-ready" => Some(Self::Ready),
@@ -1856,6 +1896,10 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     }
     let mut status = "";
     let mut language_changed = false;
+    // Anything else the page asks ends a wait for keys.
+    if !matches!(cmd, SettingsCmd::Key(_)) {
+        app.settings.key_edit.cancel();
+    }
     let exit_changed = matches!(
         cmd,
         SettingsCmd::ExitClear(_)
@@ -1865,6 +1909,7 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     );
     match cmd {
         SettingsCmd::Ready => return on_ready(app, tab),
+        SettingsCmd::Key(cmd) => return shortcut_page::on_command(app, tab, cmd),
         SettingsCmd::Section(section) => {
             app.win_mut().tabs.set_section(tab, section);
             // (Not saved: where the page is is not a setting.)
