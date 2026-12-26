@@ -185,7 +185,6 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
          let main = d.getElementById('xb-newtab'); \
          if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip'; \
          if (!main) {{ \
-           const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); d.adoptedStyleSheets = [sheet]; \
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
            const input = make('input', {{ id: 'xb-q', type: 'search', autocomplete: 'off', spellcheck: false }}); \
@@ -204,6 +203,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
+         const sheet = d.adoptedStyleSheets[0] || new CSSStyleSheet(); sheet.replaceSync({css}); \
+         d.adoptedStyleSheets = [sheet]; \
          d.documentElement.lang = {lang}; const q = d.getElementById('xb-q'); \
          q.placeholder = {label}; q.setAttribute('aria-label', {label}); \
          d.getElementById('xb-search').dataset.search = data.search; \
@@ -229,7 +230,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
            make('p', {{ textContent: {note_t} }})] : [])); \
          list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap', {marks_h}, data.marks); \
          return 'shown'; }})()",
-        css = lit(CSS),
+        // Set on every run, so a theme color or corners chosen since take (`theme`).
+        css = lit(&format!("{CSS}{}", crate::theme::current().newtab_css())),
         product = lit(PRODUCT),
         lang = lit(i18n::t("meta.lang")),
         label = lit(i18n::t("newtab.search")),

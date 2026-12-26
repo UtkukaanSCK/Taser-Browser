@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>{{settings.title}}</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/theme.css">
 <script src="/js/strings.js" defer></script>
 <script src="/js/i18n.js" defer></script>
 <script src="/js/settings.js" defer></script>
@@ -55,6 +56,40 @@
             </div>
             <p class="set-hint px-1 pt-2">{{settings.appearance.hint}}</p>
           </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.theme}}</legend>
+            <div class="set-card">
+              <div class="set-row flex-wrap gap-x-4 gap-y-2">
+                <label class="theme-choice"><input type="radio" name="s-theme" value="default" class="radio"><span class="theme-dot" data-theme-dot="default" aria-hidden="true"></span>{{settings.theme.default}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="blue" class="radio"><span class="theme-dot" data-theme-dot="blue" aria-hidden="true"></span>{{settings.theme.blue}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="green" class="radio"><span class="theme-dot" data-theme-dot="green" aria-hidden="true"></span>{{settings.theme.green}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="teal" class="radio"><span class="theme-dot" data-theme-dot="teal" aria-hidden="true"></span>{{settings.theme.teal}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="purple" class="radio"><span class="theme-dot" data-theme-dot="purple" aria-hidden="true"></span>{{settings.theme.purple}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="pink" class="radio"><span class="theme-dot" data-theme-dot="pink" aria-hidden="true"></span>{{settings.theme.pink}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="red" class="radio"><span class="theme-dot" data-theme-dot="red" aria-hidden="true"></span>{{settings.theme.red}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="orange" class="radio"><span class="theme-dot" data-theme-dot="orange" aria-hidden="true"></span>{{settings.theme.orange}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="yellow" class="radio"><span class="theme-dot" data-theme-dot="yellow" aria-hidden="true"></span>{{settings.theme.yellow}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="custom" class="radio"><span class="theme-dot" data-theme-dot="custom" aria-hidden="true"></span>{{settings.theme.custom}}</label>
+              </div>
+              <div class="set-row flex-wrap">
+                <div class="set-text"><label for="s-theme-code">{{settings.theme.code}}</label></div>
+                <input id="s-theme-pick" type="color" aria-label="{{settings.theme.custom}}" class="theme-pick">
+                <input id="s-theme-code" type="text" maxlength="7" spellcheck="false" autocomplete="off" class="field w-24">
+              </div>
+            </div>
+          </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.corners}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-corners" value="square" class="radio">{{settings.corners.square}}</label>
+              <label class="set-row"><input type="radio" name="s-corners" value="normal" class="radio">{{settings.corners.normal}}</label>
+              <label class="set-row"><input type="radio" name="s-corners" value="round" class="radio">{{settings.corners.round}}</label>
+            </div>
+          </fieldset>
+          <div data-setting class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <p id="s-theme-reset-hint" class="set-hint">{{settings.theme.reset.hint}}</p>
+            <button id="s-theme-reset" type="button" aria-describedby="s-theme-reset-hint" class="btn btn-secondary">{{settings.theme.reset}}</button>
+          </div>
           <div data-setting>
             <h3 class="set-title">{{settings.zoom}}</h3>
             <div class="set-card">

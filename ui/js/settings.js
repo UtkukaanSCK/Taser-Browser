@@ -19,6 +19,11 @@
   const startups = [...document.querySelectorAll('input[name="s-startup"]')];
   const trackings = [...document.querySelectorAll('input[name="s-tracking"]')];
   const appearances = [...document.querySelectorAll('input[name="s-appearance"]')];
+  const themes = [...document.querySelectorAll('input[name="s-theme"]')];
+  const themeDots = [...document.querySelectorAll("[data-theme-dot]")];
+  const themePick = $("s-theme-pick");
+  const themeCode = $("s-theme-code");
+  const corners = [...document.querySelectorAll('input[name="s-corners"]')];
   const languages = [...document.querySelectorAll('input[name="s-language"]')];
   const sleeps = [...document.querySelectorAll('input[name="s-sleep"]')];
   // Off unless told on.
@@ -92,6 +97,7 @@
     "folder-reset": xbT("settings.msg.folder-reset"),
     "tracking-failed": xbT("settings.msg.tracking-failed"),
     "appearance-failed": xbT("settings.msg.appearance-failed"),
+    "theme-color-bad": xbT("settings.msg.theme-color-bad"),
     "language-ok": xbT("settings.msg.language-ok"),
     "folder-bad": xbT("settings.msg.folder-bad"),
     "home-ok": xbT("settings.msg.home-ok"),
@@ -394,6 +400,22 @@
     }
   }
 
+  /** The theme color, the own color and the corners. */
+  function showTheme(d, keep) {
+    for (const r of themes) r.checked = r.value === d.theme;
+    for (const r of corners) r.checked = r.value === d.corners;
+    const own = str(d.theme_color);
+    themePick.value = own;
+    // What is being typed stays (a bad code is there to be corrected).
+    if (!keep || document.activeElement !== themeCode) themeCode.value = own;
+    const colors = new Map(Array.isArray(d.swatches) ? d.swatches : []);
+    colors.set("custom", own);
+    for (const dot of themeDots) {
+      const color = colors.get(dot.dataset.themeDot);
+      if (color) dot.style.setProperty("--dot", str(color));
+    }
+  }
+
   /** `keep`: an update of the open page (do not move focus or reset the status). */
   function show(data, keep) {
     const d = data && typeof data === "object" ? data : {};
@@ -404,6 +426,7 @@
     for (const r of startups) r.checked = r.value === d.startup;
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
+    showTheme(d, keep);
     for (const r of languages) r.checked = r.value === d.language;
     showSignin(str(d.signin), str(d.signin_other));
     showDefault(str(d.default_browser), str(d.default_other));
@@ -506,6 +529,11 @@
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
+  for (const r of themes) r.addEventListener("change", () => r.checked && send("st-theme:" + r.value));
+  themePick.addEventListener("change", () => send("st-themecolor:" + themePick.value));
+  themeCode.addEventListener("change", () => send("st-themecolor:" + themeCode.value.trim()));
+  for (const r of corners) r.addEventListener("change", () => r.checked && send("st-corners:" + r.value));
+  $("s-theme-reset").addEventListener("click", () => send("st-themereset"));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
   signin.addEventListener("change", () => send("st-signin:" + (signin.checked ? "1" : "0")));
   makeDefault.addEventListener("click", () => send("st-default"));

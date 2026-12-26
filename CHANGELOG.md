@@ -7,6 +7,9 @@ version's section into its GitHub release.
 
 ### Added
 
+- A theme color and a corner shape under Settings, "Appearance": the default
+  grays, eight ready colors or your own, in light and dark, and square, normal
+  or round corners. Text stays readable with any color.
 - A large download (50 MiB or more) is fetched over several connections at
   once when the server allows it.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
