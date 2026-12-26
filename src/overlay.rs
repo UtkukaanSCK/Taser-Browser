@@ -538,6 +538,9 @@ fn ensure_view(app: &mut App) -> bool {
     true
 }
 
+/// The radius of the overlay's corners: that of `body` in `overlay.html`.
+pub(crate) const CORNER: f64 = 10.0;
+
 /// The window's outer position, inner size and scale factor.
 type Place = (Option<(i32, i32)>, (u32, u32), u64);
 
@@ -575,7 +578,8 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         app.win_mut().overlay.pending = Some((js, bounds));
         return;
     }
-    present(&mut app.win_mut().overlay, was, &js, bounds);
+    let scale = app.win().window.scale_factor();
+    present(&mut app.win_mut().overlay, was, &js, bounds, scale);
     presented(app);
 }
 
@@ -608,10 +612,11 @@ pub fn raise(app: &App) {
     }
 }
 
-fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect) {
+fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
     let Some(view) = &o.view else { return };
     let _ = view.evaluate_script(js);
     let _ = view.set_bounds(bounds);
+    native::round(view, (CORNER * scale).round() as i32);
     native::raise(view);
     if was == Mode::Hidden {
         let _ = view.set_visible(true);
@@ -1210,10 +1215,11 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::Ready => {
+            let scale = app.win().window.scale_factor();
             let o = &mut app.win_mut().overlay;
             o.ready = true;
             if let Some((js, bounds)) = o.pending.take() {
-                present(o, Mode::Hidden, &js, bounds);
+                present(o, Mode::Hidden, &js, bounds, scale);
                 presented(app);
             }
         }

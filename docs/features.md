@@ -48,7 +48,20 @@ strip, narrow, showing the page icon only; the title is the tooltip and the
 accessible name, which ends in "(pinned)". A pinned tab has no close button
 and Ctrl+W, middle-click, Delete and the close command leave it open: unpin it
 first. Moving a tab (Ctrl+Shift+PgUp/PgDn or dragging) keeps it on its side of
-the pinned tabs, and new tabs open after the pinned ones.
+the pinned tabs, and new tabs open after the pinned ones. A dragged tab stays
+under the pointer, no further than the places it can be dropped at, and the
+tabs it passes slide to their new places, as does any tab that is moved
+another way. With "reduce motion" set in Windows nothing slides; the dragged
+tab still follows the pointer.
+
+**Pressing beside a button.** The buttons of the tab bar, the toolbar and the
+address box also take a press a few pixels beside them: up to the bar's edge
+above and below, and up to half the gap to the next button at the sides. The
+window's own buttons are as they were.
+
+**Panels.** The menu and the other panels that open over the page have round
+corners. What is behind a corner shows there and gets the mouse. Windows cuts
+the corners without smoothing, and an extension's own popup stays square.
 
 **Reload, duplicate and closing several.** "Reload" loads that tab's page
 again, shown or not; it is offered for a web page that is there, so not for the
