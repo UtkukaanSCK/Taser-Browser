@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1504;
+const EXPECTED_CHECKS: u32 = 1508;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1023;
@@ -83,13 +83,13 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 104 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 134 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 137 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
-    Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
+    Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 49 },
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 28 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
@@ -3625,6 +3625,11 @@ fn settings_gate(n: u32) -> Option<Gate> {
         }),
         // The server was asked for the address as typed, and it has loaded.
         336 => Gate::app(|app| idle(app) && privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
+        // The frame and the worker of step 336 have said what they read.
+        337 => Gate::script(in_page(
+            || IDENTITY_TARGETS_SAID_JS.to_string(),
+            |r| ["frame", "worker"].iter().all(|k| !matches!(field(r, k), "undefined" | "<missing>")),
+        )),
         // The panel is up for the page's origin, drawn, and the button says so.
         338 => Gate::app(|app| {
             overlay_shows(app, Mode::SiteInfo)
@@ -10716,25 +10721,10 @@ fn run(app: &mut App, n: u32) {
             let sent = PRIVACY_IDENTITY.lock().unwrap().clone();
             check(
                 "identity-headers-name-taser-not-edge",
-                sent.len() >= 2
-                    && sent.iter().all(|h| {
-                        h.contains("user-agent: mozilla/5.0 (")
-                            && h.contains("\"taser\"")
-                            && !h.contains(" edg/")
-                            && !h.contains("microsoft")
-                    }),
+                sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
                 format!("{sent:?}"),
             );
-            page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| {
-                check(
-                    "identity-seen-by-pages",
-                    field(&r, "edg") == "false"
-                        && field(&r, "taser") == "true"
-                        && field(&r, "chromium") == "true"
-                        && field(&r, "microsoft") == "false",
-                    &r,
-                );
-            });
+            page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| check_identity("identity-seen-by-pages", &r));
             PRIVACY_HITS.lock().unwrap().clear();
             page_js(app, "location.href = '/gpc?utm_source=z&b=2&gclid=w';");
         }
@@ -10873,8 +10863,23 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "gpc-off-hidden-from-new-pages", "`gpc=${navigator.globalPrivacyControl}`", |r| {
                 check("gpc-off-hidden-from-new-pages", field(&r, "gpc") != "true", &r);
             });
+            // Each is a DevTools target of its own, given the identity apart.
+            page_js(app, IDENTITY_TARGETS_JS);
         }
         337 => {
+            page_eval(app, "identity-seen-by-a-cross-site-frame", IDENTITY_TARGETS_SAID_JS, |r| {
+                check("identity-seen-by-a-cross-site-frame", field(&r, "frame") == "taser", &r);
+            });
+            page_eval(app, "identity-seen-by-a-worker", IDENTITY_TARGETS_SAID_JS, |r| {
+                check("identity-seen-by-a-worker", field(&r, "worker") == "taser", &r);
+            });
+            let sent = PRIVACY_IDENTITY.lock().unwrap().clone();
+            let frame: Vec<_> = sent.iter().filter(|h| h.starts_with("/id-frame ")).collect();
+            check(
+                "identity-headers-of-a-cross-site-frame",
+                !frame.is_empty() && frame.iter().all(|h| names_taser(h)),
+                format!("{sent:?}"),
+            );
             // The site information panel, on the loopback page of the privacy
             // steps: something stored first, for the deletion to remove.
             page_js(app, "localStorage.setItem('xbsite', '1'); document.cookie = 'xbsite=1; max-age=3600; path=/';");
@@ -12958,8 +12963,8 @@ fn privacy_hits() -> Vec<(String, bool)> {
     PRIVACY_HITS.lock().unwrap().clone()
 }
 
-/// The `User-Agent` and `Sec-CH-UA` lines, lowercased, of each request for
-/// the privacy steps' page and image.
+/// The address, then the `User-Agent` and `Sec-CH-UA` lines, lowercased, of
+/// each request for the privacy steps' page, image and cross-site frame.
 static PRIVACY_IDENTITY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// What a page reads about the browser's name. Booleans only: a brand list's
@@ -12968,7 +12973,41 @@ const IDENTITY_JS: &str = "(() => { const b = navigator.userAgentData.brands.map
   return [`edg=${/Edg/.test(navigator.userAgent)}`, `taser=${b.includes('Taser')}`, `chromium=${b.includes('Chromium')}`, \
   `microsoft=${b.some((n) => n.startsWith('Microsoft'))}`].join(';'); })()";
 
-/// A loopback page with an image, recording each request's headers.
+/// Whether one of `PRIVACY_IDENTITY`'s requests named Taser and not Edge.
+fn names_taser(sent: &str) -> bool {
+    sent.contains("user-agent: mozilla/5.0 (")
+        && sent.contains("\"taser\"")
+        && !sent.contains(" edg/")
+        && !sent.contains("microsoft")
+}
+
+/// The check of what `IDENTITY_JS` answered.
+fn check_identity(name: &str, r: &str) {
+    let ok = field(r, "edg") == "false"
+        && field(r, "taser") == "true"
+        && field(r, "chromium") == "true"
+        && field(r, "microsoft") == "false";
+    check(name, ok, r);
+}
+
+/// Starts a worker and a frame of another site (`localhost` beside
+/// `127.0.0.1`), each telling the page its brands a moment after it starts.
+const IDENTITY_TARGETS_JS: &str = "(() => { const said = window.xbid = {}; \
+  const judge = (n) => n.includes('Taser') && n.includes('Chromium') && !n.some((b) => b.startsWith('Microsoft')) ? 'taser' : n.join('|'); \
+  const site = `http://localhost:${location.port}`; \
+  addEventListener('message', (e) => { if (e.origin === site) said.frame = judge(e.data); }); \
+  new Worker('/id-worker.js').onmessage = (e) => { said.worker = judge(e.data); }; \
+  const f = document.createElement('iframe'); f.src = `${site}/id-frame`; document.body.append(f); })()";
+
+const IDENTITY_TARGETS_SAID_JS: &str = "`frame=${window.xbid?.frame};worker=${window.xbid?.worker}`";
+
+const IDENTITY_FRAME: &str = "<!doctype html><script>setTimeout(() => \
+  parent.postMessage(navigator.userAgentData.brands.map((b) => b.brand), '*'), 300)</script>";
+
+const IDENTITY_WORKER: &str = "setTimeout(() => postMessage(navigator.userAgentData.brands.map((b) => b.brand)), 300)";
+
+/// A loopback page with an image, recording each request's headers; also the
+/// frame and the worker script the identity checks start.
 fn serve_privacy_page() -> std::io::Result<u16> {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     let port = listener.local_addr()?.port();
@@ -12986,14 +13025,18 @@ fn serve_privacy_page() -> std::io::Result<u16> {
         let head = String::from_utf8_lossy(&buf).to_ascii_lowercase();
         let target = String::from_utf8_lossy(&buf).split(' ').nth(1).unwrap_or("").to_string();
         let gpc = head.lines().any(|l| l.trim() == "sec-gpc: 1");
-        if target.starts_with("/gpc") {
+        if target.starts_with("/gpc") || target.starts_with("/id-frame") {
             let named: Vec<_> =
                 head.lines().filter(|l| l.starts_with("user-agent:") || l.starts_with("sec-ch-ua:")).collect();
-            PRIVACY_IDENTITY.lock().unwrap().push(named.join(" "));
+            PRIVACY_IDENTITY.lock().unwrap().push(format!("{target} {}", named.join(" ")));
         }
         PRIVACY_HITS.lock().unwrap().push((target.clone(), gpc));
         let (kind, body) = if target.starts_with("/gpc-img") {
             ("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")
+        } else if target.starts_with("/id-frame") {
+            ("text/html", IDENTITY_FRAME)
+        } else if target.starts_with("/id-worker.js") {
+            ("text/javascript", IDENTITY_WORKER)
         } else {
             ("text/html", "<!doctype html><title>Privacy</title><body>privacy<img src=\"/gpc-img\"></body>")
         };
@@ -15453,6 +15496,9 @@ fn private_window_step(app: &mut App, n: u32) {
         }
         480 => {
             let Some(p) = p else { return };
+            eval(view_in(app, p), "identity-seen-in-a-private-tab", IDENTITY_JS, |r| {
+                check_identity("identity-seen-in-a-private-tab", &r);
+            });
             let cookies = private_hits("/read?priv-marker");
             check(
                 "private-a-cookie-set-in-a-private-window-is-sent-back",

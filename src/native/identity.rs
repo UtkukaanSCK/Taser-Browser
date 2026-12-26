@@ -10,21 +10,26 @@
 //! to service workers) left pages waiting forever.
 //!
 //! What still says Microsoft Edge: shared and service workers, the request
-//! for the script of a worker started by a worker, and now and then a worker
-//! that asks before the override reaches it (docs/privacy-and-security.md).
+//! for the script of a worker started by a worker, and a frame of another
+//! site or a worker just after it starts, before the override reaches it:
+//! the `Sec-CH-UA` of what such a frame's HTML names, every time, and now
+//! and then what its first script reads (docs/privacy-and-security.md).
 //!
 //! The engine is asked what it is once a run, by a hidden page of Taser's own
 //! in the UI's profile. That page has no IPC handler, is served by us and
 //! reaches no network.
 //!
 //! Self-test checks: `identity-headers-name-taser-not-edge`,
-//! `identity-seen-by-pages`.
+//! `identity-seen-by-pages`, `identity-seen-by-a-cross-site-frame`,
+//! `identity-seen-by-a-worker`, `identity-headers-of-a-cross-site-frame`,
+//! `identity-seen-in-a-private-tab`.
 
 use crate::identity::{Identity, PROBE_JS, attached_session};
 use crate::native::DevTools;
 use crate::native::devtools::value;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
+use std::sync::Once;
 use std::time::{Duration, Instant};
 use tao::window::Window;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -166,23 +171,32 @@ fn ask_page(webview: ICoreWebView2, found: Answer) {
 }
 
 fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
+    // SAFETY: UI thread, owned interfaces (module docs of `native`).
+    let settings = unsafe { webview.Settings()?.cast::<ICoreWebView2Settings2>()? };
+    let mut own = PWSTR::null();
+    // SAFETY: UI thread, an owned interface; `own` is the out parameter.
+    unsafe { settings.UserAgent(&mut own)? };
+    let own = HSTRING::from(take_pwstr(own));
     let user_agent = HSTRING::from(identity.user_agent());
-    // SAFETY: UI thread, owned interfaces (module docs of `native`); the
-    // HSTRING outlives the call.
-    unsafe { webview.Settings()?.cast::<ICoreWebView2Settings2>()?.SetUserAgent(&user_agent)? };
+    // SAFETY: UI thread, an owned interface; the HSTRING outlives the call.
+    unsafe { settings.SetUserAgent(&user_agent)? };
     let tools = DevTools::of(webview.clone());
-    tools.call("Emulation.setUserAgentOverride", identity.params(), report("Emulation.setUserAgentOverride"));
+    let refused = Rc::new(Cell::new(false));
+    tools.call("Emulation.setUserAgentOverride", identity.params(), put_back(settings, own, refused.clone()));
     // Without sessions there is no override to give an attached target,
     // and attaching alone would make workers say Edge.
     webview.cast::<ICoreWebView2_11>()?;
     let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |sender, args| {
-        let (Some(webview), Some(args)) = (sender, args) else { return Ok(()) };
+        let (Some(webview), Some(args)) = (sender, args) else {
+            return Ok(());
+        };
         let mut event = PWSTR::null();
         // SAFETY: UI thread, the handler's own arguments; `event` is the
         // out parameter (module docs of `native`).
         unsafe { args.ParameterObjectAsJson(&mut event)? };
         let event = take_pwstr(event);
-        if event.len() <= EVENT_MAX
+        if !refused.get()
+            && event.len() <= EVENT_MAX
             && let Some(session) = attached_session(&event)
             && let Err(e) = set_in_session(&webview.cast()?, &session, identity.params())
         {
@@ -203,14 +217,46 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     Ok(())
 }
 
+/// For the reply to the root override. If it was refused, the engine's own
+/// user agent goes back: the new one alone would name Taser where
+/// `Sec-CH-UA` names Edge. A load already on its way keeps the new one.
+/// Frames and workers are then left alone too.
+fn put_back(
+    settings: ICoreWebView2Settings2,
+    own: HSTRING,
+    refused: Rc<Cell<bool>>,
+) -> impl FnOnce(Option<String>) + 'static {
+    move |reply| {
+        if reply.is_some() {
+            return;
+        }
+        refused.set(true);
+        // SAFETY: the reply comes on the UI thread, which owns `settings`;
+        // `own` lives in this closure.
+        match unsafe { settings.SetUserAgent(&own) } {
+            Ok(()) => log!("Emulation.setUserAgentOverride failed, pages see Microsoft Edge"),
+            Err(e) => {
+                log!("Emulation.setUserAgentOverride failed, and the user agent stays changed: {e}")
+            }
+        }
+    }
+}
+
 /// The override for an attached frame or worker, and for what it starts.
-/// `Network`'s, as a worker has no `Emulation`. A target can be gone by
-/// now, so the replies are not looked at.
+/// `Network`'s, as a worker has no `Emulation`. The first refused call of a
+/// run is logged: a target can simply be gone by now.
 fn set_in_session(webview: &ICoreWebView2_11, session: &str, params: &str) -> windows::core::Result<()> {
+    static REFUSED: Once = Once::new();
     let session = HSTRING::from(session);
-    for (method, params) in [("Network.setUserAgentOverride", params), ("Target.setAutoAttach", AUTO_ATTACH)] {
-        let (method, params) = (HSTRING::from(method), HSTRING::from(params));
-        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    for (name, params) in [("Network.setUserAgentOverride", params), ("Target.setAutoAttach", AUTO_ATTACH)] {
+        let (method, params) = (HSTRING::from(name), HSTRING::from(params));
+        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _| {
+            if let Err(e) = result {
+                // The code only: nothing of the page.
+                REFUSED.call_once(|| log!("{name} failed in a frame or worker: {:?}", e.code()));
+            }
+            Ok(())
+        }));
         // SAFETY: UI thread, owned interfaces and handlers (module docs of
         // `native`); the three HSTRINGs outlive the call.
         unsafe { webview.CallDevToolsProtocolMethodForSession(&session, &method, &params, &done)? };

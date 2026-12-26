@@ -181,7 +181,10 @@ and extensions' toolbar popups.
 
 Taser asks the engine what it is once a run, in a hidden page of its own
 that reaches no network. If the answer has a shape Taser does not know,
-the engine's identity is left as it was and `taser.log` says so.
+the engine's identity is left as it was and `taser.log` says so. If the
+engine refuses the override, its own `User-Agent` is put back. The first
+page of that tab may have left by then, without the `Edg/…` token but with
+Edge's `Sec-CH-UA`.
 
 Naming Taser tells a site which browser you use. Few people use it, so the
 name narrows down who you are more than Edge's did. It is not a disguise
@@ -195,9 +198,19 @@ Known limits, where a site still sees Microsoft Edge:
   workers are service workers (not measured).
 - The request for the script of a worker that another worker starts
   carries the `Edg/…` token in its `User-Agent`.
-- A worker that reads `navigator.userAgentData` the moment it starts may,
-  rarely, still see Edge: the override reaches it without holding it back,
-  since holding it back left pages loading forever.
+- A frame of another site, and a worker, just after it starts: the override
+  reaches it without holding it back, since holding it back left pages
+  loading forever. A worker that reads `navigator.userAgentData` at once
+  may, rarely, still see Edge.
+- For such a frame it is not rare. Measured on loopback with WebView2
+  159.0.4402.78 and 554 frame loads: the script and the image named in the
+  frame's HTML were asked for with Edge's `Sec-CH-UA` every time, and the
+  frame's first inline script read Edge in
+  `navigator.userAgentData.brands` in 87 of the 553 loads that reported
+  (about one in six), a `fetch` it made then carrying Edge's `Sec-CH-UA`
+  too. The frame's own request carried the new `Sec-CH-UA` every time, and
+  no request had the `Edg/…` token. 200 ms later every frame read Taser,
+  and what it then added was asked for as Taser (420 loads).
 - If the engine has not answered 3 seconds after Taser started, the tabs
   made until it does keep Edge's name until they are closed.
 

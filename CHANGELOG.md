@@ -5,13 +5,6 @@ version's section into its GitHub release.
 
 ## [Unreleased]
 
-### Changed
-
-- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
-  user agent has no "Edg" token and the client hints name "Taser". Shared and
-  service workers still see Edge ("What sites see" in
-  docs/privacy-and-security.md).
-
 ### Added
 
 - More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other
@@ -128,6 +121,13 @@ version's section into its GitHub release.
   restarting.
 - "Clear browsing data" in the settings asks how far back to go: the last hour,
   24 hours, 7 days, 4 weeks or all time.
+
+### Changed
+
+- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
+  user agent has no "Edg" token and the client hints name "Taser". Shared and
+  service workers still see Edge, and so can a frame of another site just
+  after it starts ("What sites see" in docs/privacy-and-security.md).
 
 ### Fixed
 
