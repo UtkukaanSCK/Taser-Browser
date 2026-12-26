@@ -993,7 +993,8 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour or picture, `colour` as `#rrggbb`, `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
 | `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
@@ -1389,8 +1390,10 @@ shows Taser's new tab page, one centred column a little above the middle
 of the window: the "Taser" wordmark (the product's name, not translated),
 a pill-shaped search box (46 px tall, a magnifier at its start, a soft
 shadow; it searches with the chosen engine, or goes to what looks like an
-address; it does not read the address bar's search keywords), below it the eight most visited sites (one shortcut per site)
-and the first eight bookmarks, in rows of round shortcuts, five to a row,
+address; it does not read the address bar's search keywords), below it your
+own shortcuts, the most visited sites (one shortcut per site) and the first
+bookmarks (eight of each unless the settings say otherwise, see "The new tab
+page's look"), in rows of round shortcuts, five to a row,
 each in a 112 px cell with its label on one line (cut with an ellipsis). The
 sites have no visible heading, the bookmarks a small one; both lists keep
 their heading for a screen reader ("Most visited", "Bookmarks"). Hovering
@@ -1438,6 +1441,44 @@ strip's home button, next to reload, goes to the home address set in settings
 ("Home page"; it takes what the address bar would go to, as long as that
 is a web address, not a search) or, with none, to the new tab page. "On
 startup: Open the home page" starts with it instead of the last session.
+
+**The new tab page's look.** The settings tab's "New tab" section says what
+the page shows; each default is the page as described above. "Background" is
+the theme's (the default), one colour, or a picture of your own. The name,
+the clock (hours and minutes; off by default), the search box, most visited
+and bookmarks are each shown or hidden. "Rows" is 1, 2 or 3 per list of
+sites and bookmarks: five, eight (the default) or fifteen shortcuts. Your own
+shortcuts, at most 20, come before the two lists: add, rename, change the
+address, move up or down, remove. An address is read as the home page's is
+and kept only when it is a web address of at most 512 bytes; a name is at
+most 64 characters, without control characters; without one the shortcut is
+named after its site. "Back to default" resets the background, the colour,
+what is shown and the rows, and keeps your shortcuts and the stored picture.
+Over a colour or a picture the page's content sits on an opaque panel of the
+theme's colour, so text keeps the contrast it has on the plain page. In a
+Windows contrast theme the picture is not shown. A private window's page
+follows the same look and records nothing.
+
+**The new tab page's picture.** "Choose picture…" opens the system's file
+dialog; the settings page never sends a path. PNG, JPEG and WebP are taken,
+told apart by their first bytes and not their name. Anything else (SVG and
+GIF included), an animated PNG or WebP and a file whose headers do not hold
+together is refused with a message. At most 25 MiB, 16,384 pixels a side and
+50 million pixels: checked in the headers before anything decodes it, and
+again on the size Windows' decoder reports. The decoding is Windows' own,
+off the UI thread; WebP needs Windows' WebP codec, and without it the file is
+refused. The picture is turned as a JPEG's EXIF orientation says, put on
+white where it is transparent, scaled to at most 2,560 pixels a side (1,920
+or 1,280 if the copy would be over 3 MiB) and kept as a JPEG,
+`newtab-background.jpg` in the profile. The original's path, its metadata
+and its colour profile are not kept. "Remove picture" deletes the copy, and
+goes back to the theme's background if the picture was shown. The copy goes
+to the page inside its script as a `data:` image, so the page still loads
+nothing. It is read once at startup, off the UI thread; a new tab opened
+before that shows the theme's background until it has been read. Known
+limits, left as they are: a PNG with damaged image data is shown as far as
+Windows' decoder reads it; a picture with a wide-gamut colour profile can
+look duller in the copy.
 
 A new tab is shown before its page is written in. Until then its webview shows
 the page's own background (#f1f1f1 light, #262626 dark), not WebView2's white,

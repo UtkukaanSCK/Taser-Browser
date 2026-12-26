@@ -8,6 +8,8 @@ use crate::app::{App, UserEvent};
 use crate::newtab_picture::{self as picture, Problem};
 use crate::settings::{MAX_HOME, home_address, lenient_default, lenient_off, lenient_on, render_all};
 use crate::tabs::TabId;
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 /// The user's own shortcuts at most.
@@ -443,19 +445,30 @@ fn status(problem: Problem) -> &'static str {
 }
 
 fn pick(app: &mut App, tab: TabId) -> &'static str {
-    let state = &app.settings.new_tab;
-    if state.busy {
+    let owner = crate::native::owner_handle(&app.win().window);
+    keep_chosen(app, tab, move || crate::native::pick_file(owner, crate::native::FileDialog::OpenPicture))
+}
+
+/// Asks `choose` for a file, off the UI thread, and keeps a copy of it. One
+/// such job runs at a time: a second is not started.
+fn keep_chosen(app: &mut App, tab: TabId, choose: impl FnOnce() -> Option<PathBuf> + Send + 'static) -> &'static str {
+    if app.settings.new_tab.busy {
         return "";
     }
     let Some(dir) = crate::store::data_dir() else { return status(Problem::NotSaved) };
-    let owner = crate::native::owner_handle(&app.win().window);
     let started = spawn(app, move || {
-        let outcome = crate::native::pick_file(owner, crate::native::FileDialog::OpenPicture)
-            .map(|path| picture::keep(&path, &dir).map(DataUrl));
+        let outcome = choose().map(|path| picture::keep(&path, &dir).map(DataUrl));
         PictureEvent::Picked { tab, outcome }
     });
     app.settings.new_tab.busy = started;
     if started { "" } else { status(Problem::NotSaved) }
+}
+
+/// The self-test stands in for the file dialog, which no script can drive:
+/// what follows the choice is what a user's choice goes through.
+#[cfg(feature = "selftest")]
+pub fn pick_without_a_dialog(app: &mut App, tab: TabId, path: PathBuf) {
+    let _ = keep_chosen(app, tab, move || Some(path));
 }
 
 fn remove_picture(app: &mut App, tab: TabId) -> &'static str {

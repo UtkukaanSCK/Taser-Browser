@@ -171,7 +171,7 @@ mod imp {
             stream.Stat(&mut stat, STATFLAG_NONAME)?;
             stream.Seek(0, STREAM_SEEK_SET, None)?;
         }
-        // (At most a few megabytes: `picture` is at most 2560 a side.)
+        // (A picture encoded here is at most a few megabytes.)
         let length = u32::try_from(stat.cbSize).map_err(|_| Error::from(E_FAIL))?;
         let mut bytes = vec![0u8; length as usize];
         let mut read = 0u32;
