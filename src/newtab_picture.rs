@@ -259,9 +259,12 @@ fn jpeg(bytes: &[u8]) -> Option<Header> {
                 let (width, height) = size?;
                 return Some(Header { kind: Kind::Jpeg, width, height, orientation });
             }
-            // A second start, the end before any scan, or the hierarchical
-            // kind, which has more than one frame.
-            0x00 | 0xD8 | 0xD9 | 0xDE | 0xDF => return None,
+            // A second start, the end before any scan, the hierarchical kind,
+            // which has more than one frame, and the reserved markers: a
+            // decoder that meets one where it looks for a restart goes on to
+            // the next marker rather than past its length, and so finds scans
+            // hidden in what would be skipped here.
+            0x00 | 0x02..=0xBF | 0xD8 | 0xD9 | 0xDE | 0xDF => return None,
             _ => {}
         }
         // The length counts its own two bytes.
@@ -673,6 +676,23 @@ pub mod tests {
         let end = late_frame.len() - 2;
         late_frame.splice(end..end, frame);
         assert_eq!(check(&late_frame), Err(Problem::NotAPicture));
+    }
+
+    /// Windows decodes the scans in such a marker's "segment", a thousand of
+    /// them for ten seconds, so none of them may be skipped over.
+    #[test]
+    fn a_reserved_marker_cannot_hide_scans() {
+        let scan = [0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 0x12];
+        let hidden = scan.repeat(MAX_JPEG_SCANS);
+        for marker in 0x02..=0xBF {
+            let mut jpeg = scanned(1);
+            jpeg.truncate(jpeg.len() - 2);
+            jpeg.extend_from_slice(&[0xFF, marker]);
+            jpeg.extend_from_slice(&u16::try_from(hidden.len() + 2).unwrap().to_be_bytes());
+            jpeg.extend_from_slice(&hidden);
+            jpeg.extend_from_slice(&[0xFF, 0xD9]);
+            assert_eq!(check(&jpeg), Err(Problem::NotAPicture), "FF {marker:02X}");
+        }
     }
 
     #[test]

@@ -25513,7 +25513,12 @@ fn ask_to_install(app: &mut App, id: &str) -> bool {
 // colour, a picture, one row and hidden parts, chosen in the settings page as a
 // user does (the picture's file dialog, which no script can drive, is stood in
 // for), then removed. The suite starts from one tab of its own making and ends
-// with that tab and a new tab page, and takes its bookmarks away again.
+// with that tab and a new tab page, and takes its bookmarks and its visit away
+// again.
+
+/// A visit of the suite's own, so that the page has a most visited site for
+/// "hidden" to take away.
+const NT_VISIT: &str = "https://example.net/newtab-visited";
 
 /// Adds a shortcut, turns the clock on and picks a colour, with the settings
 /// page's own controls.
@@ -25649,6 +25654,7 @@ fn newtab_look_step(app: &mut App, n: u32) {
             app.foreground = None;
             crate::overlay::close(app);
             close_extra_tabs(app);
+            app.history.record(NT_VISIT, "Ziyaret", true);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
             remember("newtab-look-tab", app.win().tabs.active().map_or(-1, i64::from));
         }
@@ -25677,7 +25683,8 @@ fn newtab_look_step(app: &mut App, n: u32) {
                         && field(&r, "label") == "Ornek"
                         && field(&r, "body") == "rgb(16, 32, 48)"
                         && field(&r, "panel").starts_with("rgb(")
-                        && field(&r, "img") == "false",
+                        && field(&r, "img") == "false"
+                        && field(&r, "sites") == "true",
                     &r,
                 );
             });
@@ -25776,6 +25783,7 @@ fn newtab_look_step(app: &mut App, n: u32) {
             for url in newtab_bookmarks() {
                 app.bookmarks.remove(&url);
             }
+            app.history.delete_url(NT_VISIT);
             close_settings(app);
             app.activate(recalled_tab("newtab-look-tab"));
         }

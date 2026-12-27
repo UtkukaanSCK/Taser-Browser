@@ -375,6 +375,12 @@ fn picture_number(app: &App) -> u32 {
     app.settings.new_tab.picture().filter(|_| shown).map_or(0, |(number, _)| number)
 }
 
+/// Whether a page holding picture number `held` already has the one it is to
+/// show (`number`, 0 for none), so that the script need not carry it again.
+fn has_the_picture(held: u32, number: u32) -> bool {
+    number != 0 && held == number
+}
+
 /// Fills tab `id` with the page if it is blank (its load just completed).
 /// `written` is called once WebView2 has finished with the script: with its
 /// answer, or with an empty string when the script threw (wry calls the
@@ -406,7 +412,7 @@ pub fn refresh(app: &App) {
         for id in w.tabs.ids() {
             let Some(tab) = w.tabs.get(id).filter(|t| shows_new_tab(t)) else { continue };
             let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) else { continue };
-            let held = number != 0 && tab.new_tab_picture.get() == number;
+            let held = has_the_picture(tab.new_tab_picture.get(), number);
             let [without, with] = &mut js[usize::from(w.private)];
             let script = if held { with } else { without };
             if view.evaluate_script(script.get_or_insert_with(|| app_script(app, w.private, held))).is_ok() {
@@ -436,6 +442,17 @@ mod tests {
         for bad in ["about:blank", "file:///C:/x", "chrome-extension://abc/p.html", "javascript:alert(1)", "xb://ui/"] {
             assert_eq!(Tile::new(bad, "t"), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_picture_the_page_has_is_not_sent_again() {
+        assert!(has_the_picture(3, 3), "the same number: not sent");
+        assert!(!has_the_picture(3, 4), "another picture: sent");
+        assert!(!has_the_picture(0, 3), "the page holds none: sent");
+        // Removed (or another background): there is nothing to hold back, and
+        // the page is told so, whatever it has.
+        assert!(!has_the_picture(3, 0));
+        assert!(!has_the_picture(0, 0));
     }
 
     #[test]
