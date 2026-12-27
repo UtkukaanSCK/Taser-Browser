@@ -190,6 +190,15 @@ mod imp {
                         if !status.WasKeyDown.as_bool() || sc.repeats() {
                             let _ = p.send_event(UserEvent::Shortcut(origin, sc));
                         }
+                    } else if keymap::freed(key, mods) {
+                        // The web view has actions of its own on some of
+                        // these (F5, Alt+Left): they are switched off too, or
+                        // turning a shortcut off would not. The page gets the
+                        // key; a runtime too old for that does not.
+                        match windows::core::Interface::cast::<ICoreWebView2AcceleratorKeyPressedEventArgs2>(&args) {
+                            Ok(args) => args.SetIsBrowserAcceleratorKeyEnabled(false)?,
+                            Err(_) => args.SetHandled(true)?,
+                        }
                     }
                     Ok(())
                 })),

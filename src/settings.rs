@@ -2899,6 +2899,7 @@ mod tests {
                 "privacy",
                 "sites",
                 "downloads",
+                "shortcuts",
                 "languages",
                 "about"
             ]

@@ -290,10 +290,10 @@
     }
     const changed = (...ids) => rows.some((r) => r.changed === true && ids.includes(r.id));
     const tabs = changed("cycle-tab", "cycle-tab-back", "next-tab", "prev-tab");
-    retext(document.querySelector('label[for="s-recent"]'), tabs ? xbT("settings.recent.other") : xbT("settings.recent"));
-    retext($("s-recent-hint"), tabs ? xbT("settings.recent.hint.other") : xbT("settings.recent.hint"));
+    retext(document.querySelector('label[for="s-recent"]'), tabs ? xbT("settings.recent.own-keys") : xbT("settings.recent"));
+    retext($("s-recent-hint"), tabs ? xbT("settings.recent.hint.own-keys") : xbT("settings.recent.hint"));
     const zoomed = changed("zoom-reset");
-    retext($("s-zoom-hint"), zoomed ? xbT("settings.zoom.default.hint.other") : xbT("settings.zoom.default.hint"));
+    retext($("s-zoom-hint"), zoomed ? xbT("settings.zoom.default.hint.own-keys") : xbT("settings.zoom.default.hint"));
   }
 
   function markSection() {

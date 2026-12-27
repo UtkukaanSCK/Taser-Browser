@@ -623,6 +623,12 @@ impl Keymap {
         }
     }
 
+    /// Whether these are keys of Taser as it comes that no action has now:
+    /// the user moved or turned off what they did.
+    pub fn freed(&self, vk: u32, mods: Mods) -> bool {
+        self.shortcut(vk, mods, false).is_none() && Shortcut::default_from_key(vk, mods, false).is_some()
+    }
+
     /// The keys to show for `action`, the first of them in tooltips. Empty
     /// when it has none.
     pub fn keys(&self, action: Action) -> Vec<Chord> {
@@ -663,11 +669,6 @@ impl Keymap {
     /// changed, or another action took one of them.
     pub fn changed(&self, action: Action) -> bool {
         self.0.contains_key(&action) || action.spec().main.iter().any(|&c| self.chosen(c).is_some())
-    }
-
-    /// Whether `action` was turned off, or lost every key to others.
-    pub fn is_off(&self, action: Action) -> bool {
-        self.keys(action).is_empty()
     }
 
     /// Who would lose `chord` if `action` took it.
@@ -810,11 +811,6 @@ pub fn publish(map: &Keymap) {
     ACTIVE.with_borrow_mut(|active| active.clone_from(map));
 }
 
-/// The map key presses go by.
-pub fn current() -> Keymap {
-    ACTIVE.with_borrow(Keymap::clone)
-}
-
 /// The script that tells a page of the interface the keys in use:
 /// `<object>.keys({...})`, `Keymap::labels`.
 pub fn keys_js(object: &str) -> String {
@@ -825,6 +821,11 @@ pub fn keys_js(object: &str) -> String {
 /// `Keymap::shortcut` of the map in use.
 pub fn lookup(vk: u32, mods: Mods, esc_exits: bool) -> Option<Shortcut> {
     ACTIVE.with_borrow(|map| map.shortcut(vk, mods, esc_exits))
+}
+
+/// `Keymap::freed` of the map in use.
+pub fn freed(vk: u32, mods: Mods) -> bool {
+    ACTIVE.with_borrow(|map| map.freed(vk, mods))
 }
 
 /// Starts (`Some`) or ends taking `origin`'s keys as a new shortcut instead of
@@ -848,6 +849,19 @@ mod tests {
     use super::*;
 
     const F: u32 = 0x46;
+
+    #[test]
+    fn keys_an_action_gave_up_are_freed_until_another_takes_them() {
+        const F5: u32 = 0x74;
+        let mut map = Keymap::default();
+        assert!(!map.freed(F5, Mods::default()));
+        assert_eq!(map.turn_off(Action::Reload), Ok(()));
+        assert!(map.freed(F5, Mods::default()));
+        assert_eq!(map.assign(Action::NewTab, key(F5)), Ok(()));
+        assert!(!map.freed(F5, Mods::default()));
+        // Keys that were never Taser's are not its to take from the web view.
+        assert!(!map.freed(F, Mods { ctrl: true, ..Mods::default() }));
+    }
 
     /// Every way of holding the three modifiers.
     fn every_mods() -> impl Iterator<Item = Mods> {
@@ -1022,11 +1036,11 @@ mod tests {
 
         assert_eq!(map.assign(Action::NewTab, ctrl(vk::H)), Ok(()));
         assert_eq!(map.shortcut(vk::H, ctrl(vk::H).mods, false), Some(Shortcut::NewTab));
-        assert!(map.is_off(Action::History) && map.changed(Action::History));
+        assert!(map.keys(Action::History).is_empty() && map.changed(Action::History));
 
         // Moved again: the one who had them by choice is left without keys.
         assert_eq!(map.assign(Action::CloseTab, ctrl(vk::H)), Ok(()));
-        assert!(map.is_off(Action::NewTab));
+        assert!(map.keys(Action::NewTab).is_empty());
         assert_eq!(map.holder(Action::NewTab, ctrl(vk::H)), Some(Holder::Action(Action::CloseTab)));
 
         // Back to the defaults takes History's keys from whoever has them.
@@ -1118,7 +1132,7 @@ mod tests {
         ] {
             let map = read(serde_json::json!({ "new-tab": bad, "reader": "off" }));
             assert!(!map.changed(Action::NewTab), "{bad}");
-            assert!(map.is_off(Action::Reader), "{bad}");
+            assert!(map.keys(Action::Reader).is_empty(), "{bad}");
         }
         // Two with the same keys: the first of the list keeps them.
         let map = read(serde_json::json!({ "close-tab": "ctrl+shift+65", "new-tab": "ctrl+shift+65" }));

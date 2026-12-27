@@ -7,6 +7,8 @@ version's section into its GitHub release.
 
 ### Added
 
+- Keyboard shortcuts can be changed or turned off, in Settings under
+  "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - A large download (50 MiB or more) is fetched over several connections at
   once when the server allows it.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
