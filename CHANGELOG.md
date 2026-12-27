@@ -9,12 +9,19 @@ version's section into its GitHub release.
 
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
+- A theme color and a corner shape under Settings, "Appearance": the default
+  grays, eight ready colors or your own, in light and dark, and square, normal
+  or round corners. Text stays readable with any color.
 - A large download (50 MiB or more) is fetched over several connections at
   once when the server allows it.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
   one is on the PC: bookmarks, history, and the extensions you added from the
   Chrome Web Store, downloaded from the store again. It is off unless you pick
   a browser. Passwords, cookies and sign-ins are not brought over.
+- The new tab page can be your own, in the settings tab's "New tab page" section: a
+  colour or a picture behind it, the name, clock, search box, most visited and
+  bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
+  you add yourself.
 
 ### Changed
 
@@ -24,6 +31,9 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A download that a site opens in a new tab stayed at 0 in the downloads list
+  and could not be cancelled, although the file arrived. It is now followed to
+  its end like any other.
 - Opening a link from another program said "Taser is already open" when the
   Taser in use was another copy than the installed one (a portable one, say).
   The link now opens in the one in use, once both copies have this fix.

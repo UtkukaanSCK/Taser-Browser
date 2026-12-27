@@ -1,6 +1,8 @@
-//! Taser's new tab page: a search box, the most visited sites and the
-//! first bookmarks, shown in every blank tab (Ctrl+T, the strip's "+", the
-//! home button with no home address set).
+//! Taser's new tab page: a search box, the user's own shortcuts, the most
+//! visited sites and the first bookmarks, shown in every blank tab (Ctrl+T,
+//! the strip's "+", the home button with no home address set). Which parts
+//! it shows, what is behind them and the user's shortcuts are the settings'
+//! (`newtab_look`).
 //!
 //! The tab stays at `about:blank`, so everything a blank tab does (the
 //! address bar empty and focused, the "New tab" label, a session that
@@ -24,14 +26,17 @@
 //! the page still loads nothing (no address is fetched, no service asked).
 //! The page is written into the tab's `about:blank`, which has no content
 //! policy of its own, so a `data:` image is allowed there (the self-test
-//! checks that the image decodes).
+//! checks that the image decodes). The background picture goes the same way,
+//! as a `data:image/jpeg;base64,` string of the copy Taser made of it
+//! (`newtab_picture`); over a picture or a colour of the user's own, the
+//! page's content sits on an opaque panel of the theme's, so it reads as it
+//! does on the plain page.
 
 use crate::app::App;
 use crate::i18n;
-use crate::tabs::{TabId, push_json_str};
-
-/// Tiles per list at most.
-pub const TILES: usize = 8;
+use crate::newtab_look::{Background, Colour};
+use crate::newtab_picture;
+use crate::tabs::{Tab, TabId, push_json_str};
 
 /// Characters of a tile's label at most.
 const MAX_LABEL: usize = 80;
@@ -58,6 +63,37 @@ impl Tile {
         let title = title.trim();
         let label = if title.is_empty() { site.clone() } else { title.chars().take(MAX_LABEL).collect() };
         Some(Tile { url: url.to_string(), label, site, icon: None })
+    }
+}
+
+/// What is behind the page's content.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Paint<'a> {
+    /// The theme's page colour.
+    #[default]
+    Theme,
+    Colour(Colour),
+    /// A `data:image/jpeg;base64,` URL.
+    Picture(&'a str),
+    /// The picture the page was sent before, which it keeps: it is megabytes,
+    /// and not sent again with every change of a list.
+    SamePicture,
+}
+
+/// What of the page is shown and how, apart from the lists (`newtab_look`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look<'a> {
+    pub name: bool,
+    pub clock: bool,
+    pub search: bool,
+    pub paint: Paint<'a>,
+    /// The user's own shortcuts.
+    pub own: &'a [Tile],
+}
+
+impl Default for Look<'_> {
+    fn default() -> Self {
+        Self { name: true, clock: false, search: true, paint: Paint::Theme, own: &[] }
     }
 }
 
@@ -120,7 +156,17 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --surface:
   .icon.pic { background: var(--tile); } \
   .icon img { width: 24px; height: 24px; object-fit: contain; } \
   .label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; \
-  line-height: 16px; }";
+  line-height: 16px; } \
+  [hidden] { display: none !important; } \
+  #xb-clock { display: block; margin: 0 0 28px; text-align: center; font-size: 40px; line-height: 1.1; \
+  font-variant-numeric: tabular-nums; } \
+  h1:has(+ #xb-clock:not([hidden])) { margin-bottom: 8px; } \
+  #xb-bg { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; \
+  pointer-events: none; } \
+  main.framed { padding-top: 10vh; } \
+  .framed #xb-panel { background: var(--page); border: 1px solid var(--line); border-radius: 20px; \
+  padding: 32px 16px 8px; box-shadow: var(--lift); } \
+  @media (forced-colors: active) { #xb-bg { display: none; } }";
 
 /// The wordmark above the search box. The product's name is not translated
 /// (the window title is "Taser" in every language).
@@ -154,8 +200,8 @@ fn push_tiles(out: &mut String, tiles: &[Tile]) {
     out.push(']');
 }
 
-/// The script that writes the page into a blank tab, or brings its lists
-/// up to date when it is there already. `search` is the search engine's
+/// The script that writes the page into a blank tab, or brings it up to
+/// date when it is there already. `search` is the search engine's
 /// address that the typed text is appended to, or put in place of its `%s`.
 /// Run in any other document it does nothing and returns `"skip"` (`"shown"`
 /// when it filled it).
@@ -168,7 +214,7 @@ fn push_tiles(out: &mut String, tiles: &[Tile]) {
 /// (a titled box, so the window is not marked by colour alone), and the
 /// caller gives it no most-visited sites: the history it would show is not
 /// the window's.
-pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> String {
+pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look: &Look) -> String {
     let mut data = String::from("{\"private\":");
     data.push_str(if private { "true" } else { "false" });
     data.push_str(",\"search\":");
@@ -177,6 +223,23 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
     push_tiles(&mut data, sites);
     data.push_str(",\"marks\":");
     push_tiles(&mut data, marks);
+    data.push_str(",\"own\":");
+    push_tiles(&mut data, look.own);
+    for (key, on) in [(",\"name\":", look.name), (",\"clock\":", look.clock), (",\"box\":", look.search)] {
+        data.push_str(key);
+        data.push_str(if on { "true" } else { "false" });
+    }
+    data.push_str(",\"colour\":");
+    match look.paint {
+        Paint::Colour(colour) => push_json_str(&mut data, &colour.to_string()),
+        Paint::Theme | Paint::Picture(_) | Paint::SamePicture => data.push_str("null"),
+    }
+    data.push_str(",\"picture\":");
+    match look.paint {
+        Paint::Picture(url) => push_json_str(&mut data, url),
+        Paint::SamePicture => data.push_str("true"),
+        Paint::Theme | Paint::Colour(_) => data.push_str("null"),
+    }
     data.push('}');
     format!(
         "(() => {{ if (location.href !== 'about:blank' || window.top !== window || self.origin !== 'null') return 'skip'; \
@@ -185,7 +248,6 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
          let main = d.getElementById('xb-newtab'); \
          if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip'; \
          if (!main) {{ \
-           const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); d.adoptedStyleSheets = [sheet]; \
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
            const input = make('input', {{ id: 'xb-q', type: 'search', autocomplete: 'off', spellcheck: false }}); \
@@ -199,11 +261,17 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
              location.href = /^https?:\\/\\/\\S+$/i.test(t) ? t \
                : /^[^\\s\\/?#@]+\\.[a-z][a-z0-9-]*(:\\d+)?([\\/?#]\\S*)?$/i.test(t) ? 'https://' + t \
                : ((s, q) => s.includes('%s') ? s.replace('%s', () => q) : s + q)(form.dataset.search, encodeURIComponent(t)); }}); \
-           main.append(make('h1', {{ textContent: {product} }}), form, make('section', {{ id: 'xb-note' }}), \
+           const back = make('img', {{ id: 'xb-bg', alt: '', hidden: true }}); back.setAttribute('aria-hidden', 'true'); \
+           const panel = make('div', {{ id: 'xb-panel' }}); \
+           panel.append(make('h1', {{ textContent: {product} }}), make('time', {{ id: 'xb-clock' }}), form, \
+             make('section', {{ id: 'xb-note' }}), make('section', {{ id: 'xb-own' }}), \
              make('section', {{ id: 'xb-sites' }}), make('section', {{ id: 'xb-marks' }})); \
+           main.append(back, panel); \
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
+         const sheet = d.xbSheet ??= new CSSStyleSheet(); sheet.replaceSync({css}); \
+         if (!d.adoptedStyleSheets.includes(sheet)) d.adoptedStyleSheets = [...d.adoptedStyleSheets, sheet]; \
          d.documentElement.lang = {lang}; const q = d.getElementById('xb-q'); \
          q.placeholder = {label}; q.setAttribute('aria-label', {label}); \
          d.getElementById('xb-search').dataset.search = data.search; \
@@ -227,38 +295,92 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
          const note = d.getElementById('xb-note'); note.hidden = !data.private; \
          note.replaceChildren(...(data.private ? [make('h2', {{ textContent: {note_h} }}), \
            make('p', {{ textContent: {note_t} }})] : [])); \
+         list('xb-own', 'sr', {own_h}, data.own); \
          list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap', {marks_h}, data.marks); \
+         const title = main.querySelector('h1'); title.hidden = !data.name; \
+         d.getElementById('xb-search').hidden = !data.box; \
+         const clock = d.getElementById('xb-clock'); clock.hidden = !data.clock; \
+         clearInterval(Number(clock.dataset.timer)); \
+         const tick = () => {{ const now = new Date(); \
+           clock.textContent = now.toLocaleTimeString(undefined, {{ hour: 'numeric', minute: '2-digit' }}); \
+           clock.dateTime = now.toTimeString().slice(0, 5); }}; \
+         if (data.clock) {{ tick(); clock.dataset.timer = String(setInterval(tick, 1000)); }} \
+         d.body.style.backgroundColor = data.colour || ''; \
+         const back = d.getElementById('xb-bg'); \
+         const picture = typeof data.picture === 'string' && data.picture.startsWith({jpeg}) ? data.picture : null; \
+         if (picture) {{ if (back.getAttribute('src') !== picture) back.src = picture; }} \
+         else if (data.picture !== true) back.removeAttribute('src'); \
+         back.hidden = !back.hasAttribute('src'); \
+         main.classList.toggle('framed', !!(back.hasAttribute('src') || data.colour)); \
+         d.getElementById('xb-panel').hidden = !(data.name || data.clock || data.box || data.private \
+           || data.own.length || data.sites.length || data.marks.length); \
          return 'shown'; }})()",
-        css = lit(CSS),
+        // Set on every run, so a theme color or corners chosen since take (`theme`).
+        css = lit(&format!("{CSS}{}", crate::theme::current().newtab_css())),
         product = lit(PRODUCT),
         lang = lit(i18n::t("meta.lang")),
         label = lit(i18n::t("newtab.search")),
+        own_h = lit(i18n::t("newtab.own-shortcuts")),
         sites_h = lit(i18n::t("newtab.most-visited")),
         marks_h = lit(i18n::t("newtab.bookmarks")),
         note_h = lit(i18n::t("newtab.private-title")),
         note_t = lit(i18n::t("newtab.private-note")),
+        jpeg = lit(newtab_picture::DATA_PREFIX),
     )
 }
 
-/// The page's script with the app's current lists and search engine. A
-/// private window's page has no most-visited sites (the history is not the
-/// window's to show); its bookmarks are the user's own, and shown. Both lists
-/// take their icons from the same cache, by site; a private window only reads
-/// it (`SiteIcons::record` is never given its icons).
-fn app_script(app: &App, private: bool) -> String {
+/// The page's script with the app's current lists, search engine and look.
+/// A private window's page has no most-visited sites (the history is not the
+/// window's to show); its bookmarks and shortcuts are the user's own, and
+/// shown. Each list takes its icons from the same cache, by site; a private
+/// window only reads it (`SiteIcons::record` is never given its icons). A
+/// list the settings hide is not sent at all. `held`: the page already has the
+/// picture that is to be shown.
+fn app_script(app: &App, private: bool, held: bool) -> String {
+    let choice = &app.settings.value.newtab;
     let icon = |site: &str, url: &str| app.icons.get(site).or_else(|| app.icons.get(&crate::history::group_of(url)));
     let tile = |url: &str, title: &str| Tile::new(url, title).map(|t| Tile { icon: icon(&t.site, url), ..t });
-    let sites: Vec<Tile> = if private {
+    let count = choice.rows.tiles();
+    let sites: Vec<Tile> = if private || !choice.sites {
         Vec::new()
     } else {
-        app.history.top_sites(TILES).iter().filter_map(|s| tile(&s.u, &s.t)).collect()
+        app.history.top_sites(count).iter().filter_map(|s| tile(&s.u, &s.t)).collect()
     };
-    let marks: Vec<Tile> = app.bookmarks.items().iter().filter_map(|b| tile(&b.url, &b.title)).take(TILES).collect();
-    script(crate::search::current().box_address(), &sites, &marks, private)
+    let marks: Vec<Tile> = if choice.bookmarks {
+        app.bookmarks.items().iter().filter_map(|b| tile(&b.url, &b.title)).take(count).collect()
+    } else {
+        Vec::new()
+    };
+    let own: Vec<Tile> = choice.shortcuts.iter().filter_map(|s| tile(s.url(), s.title())).collect();
+    let paint = match choice.background {
+        Background::Theme => Paint::Theme,
+        Background::Colour => Paint::Colour(choice.colour),
+        // Not read yet, or gone: the theme's.
+        Background::Picture => app
+            .settings
+            .new_tab
+            .picture()
+            .map_or(Paint::Theme, |(_, url)| if held { Paint::SamePicture } else { Paint::Picture(url) }),
+    };
+    let look = Look { name: choice.name, clock: choice.clock, search: choice.search, paint, own: &own };
+    script(crate::search::current().box_address(), &sites, &marks, private, &look)
 }
 
-fn is_blank(app: &App, id: TabId) -> bool {
-    app.win().tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK)
+fn shows_new_tab(tab: &Tab) -> bool {
+    tab.new_tab_page && tab.url == crate::url::BLANK
+}
+
+/// The number of the picture a page is to show now, 0 for none
+/// (`Tab::new_tab_picture`).
+fn picture_number(app: &App) -> u32 {
+    let shown = app.settings.value.newtab.background == Background::Picture;
+    app.settings.new_tab.picture().filter(|_| shown).map_or(0, |(number, _)| number)
+}
+
+/// Whether a page holding picture number `held` already has the one it is to
+/// show (`number`, 0 for none), so that the script need not carry it again.
+fn has_the_picture(held: u32, number: u32) -> bool {
+    number != 0 && held == number
 }
 
 /// Fills tab `id` with the page if it is blank (its load just completed).
@@ -269,26 +391,34 @@ fn is_blank(app: &App, id: TabId) -> bool {
 /// it). False when no script was sent: the tab is not a blank one of the
 /// app's, or has no webview.
 pub fn fill(app: &App, id: TabId, written: impl Fn(String) + Send + 'static) -> bool {
-    if !is_blank(app, id) {
-        return false;
+    let Some(tab) = app.win().tabs.get(id).filter(|t| shows_new_tab(t)) else { return false };
+    // (A new document: it has no picture, whatever the one before it had.)
+    let sent = app.view(id).is_some_and(|view| {
+        view.evaluate_script_with_callback(&app_script(app, app.win().private, false), written).is_ok()
+    });
+    if sent {
+        tab.new_tab_picture.set(picture_number(app));
     }
-    app.view(id)
-        .is_some_and(|view| view.evaluate_script_with_callback(&app_script(app, app.win().private), written).is_ok())
+    sent
 }
 
 /// Brings every blank tab's page, in every window, up to date (the history
-/// or bookmarks finished loading, the search engine changed).
+/// or bookmarks finished loading, the search engine or the page's settings
+/// changed).
 pub fn refresh(app: &App) {
-    let mut js: [Option<String>; 2] = [None, None];
+    // The scripts written so far: by private window or not, and by whether
+    // the page has the picture.
+    let mut js: [[Option<String>; 2]; 2] = Default::default();
+    let number = picture_number(app);
     for (_, w) in app.wins.iter() {
         for id in w.tabs.ids() {
-            let blank = w.tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK);
-            if !blank {
-                continue;
-            }
-            if let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) {
-                let _ =
-                    view.evaluate_script(js[usize::from(w.private)].get_or_insert_with(|| app_script(app, w.private)));
+            let Some(tab) = w.tabs.get(id).filter(|t| shows_new_tab(t)) else { continue };
+            let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) else { continue };
+            let held = has_the_picture(tab.new_tab_picture.get(), number);
+            let [without, with] = &mut js[usize::from(w.private)];
+            let script = if held { with } else { without };
+            if view.evaluate_script(script.get_or_insert_with(|| app_script(app, w.private, held))).is_ok() {
+                tab.new_tab_picture.set(number);
             }
         }
     }
@@ -297,6 +427,25 @@ pub fn refresh(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn square_corners_reach_every_rounded_part_of_the_page() {
+        use crate::theme::{Corners, Look};
+        let square = Look { corners: Corners::Square, ..Look::DEFAULT }.newtab_css();
+        let (named, rule) = square.split_once('{').expect("one rule");
+        assert_eq!(rule, "border-radius:0}");
+        let named: Vec<&str> = named.split(',').collect();
+        let mut rounded = 0;
+        for (head, body) in CSS.split('}').filter_map(|rule| rule.rsplit_once('{')) {
+            if body.contains("border-radius") {
+                // What is before the selector is the query it is inside.
+                let selector = head.rsplit('{').next().unwrap_or(head).trim();
+                assert!(named.contains(&selector), "{selector} stays round");
+                rounded += 1;
+            }
+        }
+        assert_eq!(rounded, named.len(), "a selector that rounds nothing");
+    }
 
     #[test]
     fn only_web_addresses_make_tiles() {
@@ -317,6 +466,17 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_the_page_has_is_not_sent_again() {
+        assert!(has_the_picture(3, 3), "the same number: not sent");
+        assert!(!has_the_picture(3, 4), "another picture: sent");
+        assert!(!has_the_picture(0, 3), "the page holds none: sent");
+        // Removed (or another background): there is nothing to hold back, and
+        // the page is told so, whatever it has.
+        assert!(!has_the_picture(3, 0));
+        assert!(!has_the_picture(0, 0));
+    }
+
+    #[test]
     fn the_script_fills_only_the_apps_own_blank_page_and_escapes_its_data() {
         let evil = Tile {
             url: "https://e.com/</script>\"".into(),
@@ -324,7 +484,7 @@ mod tests {
             site: "e.com".into(),
             icon: None,
         };
-        let js = script("https://duckduckgo.com/?q=", &[evil], &[], false);
+        let js = script("https://duckduckgo.com/?q=", &[evil], &[], false, &Look::default());
         assert!(js.starts_with(
             "(() => { if (location.href !== 'about:blank' || window.top !== window || self.origin !== 'null') return 'skip';"
         ));
@@ -345,7 +505,13 @@ mod tests {
             site: site.into(),
             icon: icon.map(str::to_string),
         };
-        let js = script("https://duckduckgo.com/?q=", &[tile("a.com", Some(png))], &[tile("b.org", None)], false);
+        let js = script(
+            "https://duckduckgo.com/?q=",
+            &[tile("a.com", Some(png))],
+            &[tile("b.org", None)],
+            false,
+            &Look::default(),
+        );
         // Escaped like every other string: inside the JSON the script holds.
         let lists = format!(
             r#""sites":[["https://a.com/","a.com","a.com","{png}"]],"marks":[["https://b.org/","b.org","b.org",null]]"#
@@ -358,7 +524,7 @@ mod tests {
         assert!(js.contains("img.addEventListener('error', letter)") && js.contains("} else letter();"));
         // An icon with a quote in it cannot leave its string.
         let hostile = tile("c.com", Some("data:image/png;base64,\"</script><img src=x onerror=y>"));
-        let js = script("https://duckduckgo.com/?q=", &[hostile], &[], false);
+        let js = script("https://duckduckgo.com/?q=", &[hostile], &[], false, &Look::default());
         assert!(!js.contains("</script>") && !js.contains("<img src=x"));
         // `<` is written as a unicode escape and the quote as `\"`.
         let escaped = format!(r#"base64,\"{lt}/script>{lt}img src=x onerror=y>"]]"#, lt = format!("{}u003c", '\\'));
@@ -371,7 +537,7 @@ mod tests {
 
     #[test]
     fn the_page_is_a_centred_column_with_a_wordmark_a_pill_box_and_round_tiles() {
-        let js = script("https://duckduckgo.com/?q=", &[], &[], false);
+        let js = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
         // The wordmark is the page's `h1`, the product's name as text.
         assert!(js.contains(r#"make('h1', { textContent: "Taser" })"#));
         // The magnifier is built with DOM APIs, hidden from a screen reader.
@@ -418,8 +584,8 @@ mod tests {
 
     #[test]
     fn a_private_window_page_says_what_is_kept_and_has_no_sites() {
-        let normal = script("https://duckduckgo.com/?q=", &[], &[], false);
-        let private = script("https://duckduckgo.com/?q=", &[], &[], true);
+        let normal = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
+        let private = script("https://duckduckgo.com/?q=", &[], &[], true, &Look::default());
         assert!(normal.contains("\"private\":false") && private.contains("\"private\":true"));
         // The text is in both: the page decides by the flag, and shows it only when set.
         let note = crate::i18n::t("newtab.private-note");
@@ -435,11 +601,39 @@ mod tests {
         // box's label and the page's language are not only set when the page
         // is made.
         crate::i18n::set_current(crate::i18n::Language::Turkish);
-        let js = script("https://duckduckgo.com/?q=", &[], &[], false);
+        let js = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
         let made = js.find("d.body.replaceChildren(main)").expect("the page is made");
         let label = js.find("q.placeholder = \"Arayın veya adres girin\"").expect("the label is set");
         assert!(label > made, "after the block that makes the page, so a page that is there gets it too");
         assert!(js.contains("d.documentElement.lang = \"tr\""));
         assert!(js.contains("\"En çok ziyaret edilenler\"") && js.contains("\"Yer imleri\""));
+    }
+
+    #[test]
+    fn the_look_goes_to_the_page_as_data() {
+        let plain = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
+        assert!(plain.contains(r#""own":[],"name":true,"clock":false,"box":true,"colour":null,"picture":null}"#));
+        let own = [Tile::new("https://own.test/a", "Own </script>").unwrap()];
+        let colour = Look {
+            name: false,
+            clock: true,
+            search: false,
+            paint: Paint::Colour(Colour::parse("#102030").unwrap()),
+            own: &own,
+        };
+        let js = script("https://duckduckgo.com/?q=", &[], &[], false, &colour);
+        assert!(js.contains(r##""name":false,"clock":true,"box":false,"colour":"#102030","picture":null}"##));
+        assert!(js.contains(r#""own":[["https://own.test/a","#));
+        let picture = Look { paint: Paint::Picture("data:image/jpeg;base64,AAAA"), ..Look::default() };
+        let js = script("https://duckduckgo.com/?q=", &[], &[], false, &picture);
+        assert!(js.contains(r#""colour":null,"picture":"data:image/jpeg;base64,AAAA"}"#));
+        // A page that has the picture is told to keep it, and sent no copy.
+        let same = Look { paint: Paint::SamePicture, ..Look::default() };
+        let kept = script("https://duckduckgo.com/?q=", &[], &[], false, &same);
+        assert!(kept.contains(r#""colour":null,"picture":true}"#));
+        // The page takes a picture only in the shape Taser makes it, and
+        // nothing of the look is written into its style sheet.
+        assert!(js.contains("data.picture.startsWith(\"data:image/jpeg;base64,\")"));
+        assert!(!CSS.contains("url("));
     }
 }
