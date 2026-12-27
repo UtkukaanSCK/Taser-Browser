@@ -834,6 +834,22 @@
 :root[data-compact] .reach::before {
   inset-block: -2px;
 }
+/* The scroll arrows and a tab's speaker are 20px wide at normal density, and
+   a group's chip with a narrow name can be. */
+:root[data-compact] .arrow {
+  width: 24px;
+}
+:root[data-compact] .chip {
+  justify-content: center;
+  min-width: 24px;
+}
+:root[data-compact] .tab .audio {
+  width: 24px;
+  height: 24px;
+}
+:root[data-compact] .tab .audio::before {
+  inset-block: -3px;
+}
 :root[data-compact] .tab-body {
   top: 3px;
 }
@@ -851,8 +867,9 @@
    applies without data-side. */
 #strip[data-side] #tabs {
   position: fixed;
-  /* Under the rows. */
-  top: var(--strip-h);
+  /* Under the toolbar, beside the bookmarks bar: the column must not move as
+     the bar comes and goes with a tab switch ("new tab page only"). */
+  top: calc(var(--tabs-h) + var(--toolbar-h));
   bottom: 0;
   left: 0;
   width: var(--side);
@@ -862,6 +879,9 @@
   align-items: stretch;
   padding: 4px 0 8px;
   border-right: 1px solid var(--color-line);
+}
+#strip[data-side] #bmbar {
+  margin-left: var(--side);
 }
 /* Room for the resize handle beside the list's scrollbar. */
 #strip[data-side]:not([data-collapsed]) #tabs {
@@ -965,7 +985,7 @@
    column and while it is folded. */
 #side-grip {
   position: fixed;
-  top: var(--strip-h);
+  top: calc(var(--tabs-h) + var(--toolbar-h));
   bottom: 0;
   left: calc(var(--side) - 6px);
   width: 6px;

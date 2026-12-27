@@ -849,8 +849,12 @@ which lists it in the order it has; the bar takes at most 100 items.
   list itself.
 - **Keyboard and screen readers.** The bar is one Tab stop; Left, Right, Home
   and End move along it. It is a toolbar named "Bookmarks bar", a folder is
-  read as "Folder: <name>". Esc from a list or menu the bar opened puts the
-  keyboard back on the bar.
+  read as "Folder: <name>", and a folder's button and "»" say whether their
+  list is open. Esc from a list or menu the bar opened puts the keyboard back
+  on the bar.
+- With the tab column the bar is beside it: the column starts under the
+  toolbar whether the bar shows or not, so that it never moves as the bar
+  comes and goes.
 
 A private window shows the same bookmarks, as its list does, with icons only
 from what normal browsing has already seen; nothing is fetched or recorded for
@@ -1307,7 +1311,8 @@ buttons go from 32 to 28 px, the address box from 30 to 28, and what is in the
 address box keeps its 24 px. Every click area stays at least 24 by 24 px. The
 page gets the room. The tab column's rows, menus and panels do not change. The
 choice reaches every window at once; a menu or panel open under the old rows is
-closed, a question stays.
+closed, a question stays. In a window too low for all of a question under the
+bookmarks bar, the question covers the bar.
 
 **Default zoom** (under "Appearance"; one of the zoom levels of Ctrl+plus and
 minus, 100% unless changed). A web tab with no zoom of its own has it, on

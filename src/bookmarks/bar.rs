@@ -44,8 +44,13 @@ pub struct BarState {
     shown: Vec<Pick>,
     /// The bookmark and icon revisions last looked at.
     seen: Option<(u64, u64)>,
-    /// The items last sent, to send them again only when they differ.
+    /// The items last sent, without their icons: new buttons are drawn only
+    /// when these differ.
     sent: String,
+    /// Their icons as last sent.
+    icons: Vec<Option<String>>,
+    /// The button the strip was last told has its list open.
+    expanded: Option<Target>,
 }
 
 impl BarState {
@@ -53,6 +58,7 @@ impl BarState {
     pub fn redraw(&mut self) {
         self.seen = None;
         self.sent.clear();
+        self.expanded = None;
     }
 }
 
@@ -296,7 +302,7 @@ struct BarItem<'a> {
     #[serde(flatten)]
     row: Row<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    i: Option<String>,
+    i: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -306,12 +312,21 @@ struct BarView<'a> {
     more: bool,
 }
 
-/// Sends the window's bar its items when they changed. Called at the end of
-/// every event-loop pass, after `sync_star`, which takes the loaded file.
+/// Brings the window's bar up to date. Called at the end of every event-loop
+/// pass, after `sync_star`, which takes the loaded file.
 pub fn sync(app: &mut App) {
     if !app.win().ui_ready || app.bookmarks.loading.is_some() || !app.bar_shown() {
         return;
     }
+    sync_items(app);
+    // After the items: new buttons do not know which list is open.
+    sync_expanded(app);
+}
+
+/// Sends the items when they changed: all of them for new buttons, else only
+/// the icons that differ, so that a site which keeps changing its icon does
+/// not replace a button between a press and its release.
+fn sync_items(app: &mut App) {
     let seen = (app.bookmarks.revision(), app.icons.revision());
     if app.win().bar.seen == Some(seen) {
         return;
@@ -319,19 +334,25 @@ pub fn sync(app: &mut App) {
     let b = &app.bookmarks;
     let (mut lines, total) = folders::lines(b.folders.paths(), &b.file.items, &HashSet::new(), None, &[]);
     lines.truncate(MAX_BAR);
-    let items: Vec<BarItem> = lines
+    let icons: Vec<Option<String>> = lines
         .iter()
-        .map(|line| {
-            let i = match *line {
-                Line::Link(x) => overlay::site_icon(app, &x.url),
-                Line::Folder { .. } => None,
-            };
-            BarItem { row: Row::new(line), i }
+        .map(|line| match *line {
+            Line::Link(x) => overlay::site_icon(app, &x.url),
+            Line::Folder { .. } => None,
         })
         .collect();
-    let view = BarView { items: &items, more: total > items.len() };
-    let Ok(json) = serde_json::to_string(&view) else { return };
-    if json != app.win().bar.sent {
+    let mut items: Vec<BarItem> = lines.iter().map(|line| BarItem { row: Row::new(line), i: None }).collect();
+    let more = total > items.len();
+    let Ok(bare) = serde_json::to_string(&BarView { items: &items, more }) else { return };
+    if bare == app.win().bar.sent {
+        if !send_icons(app, icons) {
+            return;
+        }
+    } else {
+        for (item, icon) in items.iter_mut().zip(&icons) {
+            item.i = icon.as_deref();
+        }
+        let Ok(json) = serde_json::to_string(&BarView { items: &items, more }) else { return };
         let shown = lines.iter().map(Pick::of).collect();
         let serial = app.win().bar.serial.wrapping_add(1);
         if app.win().ui.evaluate_script(&format!("xbBar.show({serial},{json})")).is_err() {
@@ -340,9 +361,50 @@ pub fn sync(app: &mut App) {
         let bar = &mut app.win_mut().bar;
         bar.serial = serial;
         bar.shown = shown;
-        bar.sent = json;
+        bar.sent = bare;
+        bar.icons = icons;
+        bar.expanded = None;
     }
     app.win_mut().bar.seen = Some(seen);
+}
+
+/// Changes the icons on the buttons that stay, if any differ. False when the
+/// strip did not take them.
+fn send_icons(app: &mut App, icons: Vec<Option<String>>) -> bool {
+    let bar = &app.win().bar;
+    let changes = changed(&bar.icons, &icons);
+    if changes.is_empty() {
+        return true;
+    }
+    let Ok(json) = serde_json::to_string(&changes) else { return false };
+    if app.win().ui.evaluate_script(&format!("xbBar.icons({},{json})", bar.serial)).is_err() {
+        return false;
+    }
+    app.win_mut().bar.icons = icons;
+    true
+}
+
+/// The places whose icon is not the one last sent, each with its icon now.
+fn changed<'a>(sent: &[Option<String>], now: &'a [Option<String>]) -> Vec<(usize, Option<&'a str>)> {
+    let pairs = sent.iter().zip(now).enumerate();
+    pairs.filter(|(_, (was, is))| was != is).map(|(i, (_, is))| (i, is.as_deref())).collect()
+}
+
+/// Tells the strip which button's list is open (`aria-expanded`), when that
+/// changed or the buttons are new.
+fn sync_expanded(app: &mut App) {
+    let open = if showing(app, View::List) { app.bookmarks.popups.scope.target() } else { None };
+    if open == app.win().bar.expanded {
+        return;
+    }
+    let at = match open {
+        None => "null".to_owned(),
+        Some(Target::More) => "\"more\"".to_owned(),
+        Some(Target::Item(i)) => i.to_string(),
+    };
+    if app.win().ui.evaluate_script(&format!("xbBar.expanded({at})")).is_ok() {
+        app.win_mut().bar.expanded = open;
+    }
 }
 
 // ---------------------------------------------------------------- popups
@@ -564,6 +626,14 @@ mod tests {
         for name in ["bm-bar-open", "bm-bar-folder", "bm-bar-more", "bm-bar-menu", "bm-bar-press", "bm-bar-do"] {
             assert!(BookmarkCmd::NAMES.contains(&name), "{name}");
         }
+    }
+
+    #[test]
+    fn only_the_icons_that_differ_are_sent_again() {
+        let icons = |list: &[&str]| list.iter().map(|i| (!i.is_empty()).then(|| (*i).to_owned())).collect::<Vec<_>>();
+        let sent = icons(&["a", "", "c", "d"]);
+        assert_eq!(changed(&sent, &sent), []);
+        assert_eq!(changed(&sent, &icons(&["a", "b", "c", ""])), [(1, Some("b")), (3, None)]);
     }
 
     #[test]

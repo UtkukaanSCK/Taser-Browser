@@ -660,10 +660,13 @@ fn launch_rect(size: LogicalSize<f64>, at: (f64, f64), top: TopRows) -> Rect {
     question_rect(size, at, (LAUNCH_W, LAUNCH_H), top)
 }
 
-/// A question of `w` × `h` placed as `launch_rect` says.
+/// A question of `w` × `h` placed as `launch_rect` says. In a window too low
+/// for all of it under the bookmarks bar, it covers the bar and starts at the
+/// toolbar's lower edge.
 fn question_rect(size: LogicalSize<f64>, at: (f64, f64), (w, h): (f64, f64), top: TopRows) -> Rect {
     let w = w.min(size.width - 16.0);
-    let top = top.height() + 4.0;
+    let under_bar = top.height() + 4.0;
+    let top = if size.height - under_bar - 8.0 < h { top.toolbar_bottom() + 4.0 } else { under_bar };
     let room = size.height - top - 8.0;
     let h = h.min(room);
     let free_x = (size.width - w).max(0.0);
@@ -1444,6 +1447,7 @@ pub fn clear_data(app: &mut App, range: crate::settings::ClearRange) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Density;
 
     #[test]
     fn only_pages_that_own_the_keyboard_are_handed_over() {
@@ -1739,6 +1743,21 @@ mod tests {
         let spots: Vec<_> = (0..8).map(|_| launch_spot()).collect();
         assert!(spots.iter().all(|&(x, y)| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)));
         assert!(spots.windows(2).any(|w| w[0] != w[1]));
+    }
+
+    #[test]
+    fn a_question_covers_the_bookmarks_bar_only_for_want_of_room() {
+        let y_and_height = |width, height, density| {
+            let size = LogicalSize::new(width, height);
+            let (_, y, _, h) = parts(launch_rect(size, (0.5, 0.0), TopRows::of(density, true)));
+            (y, h)
+        };
+        // The lowest window there can be (main.rs): from the toolbar down.
+        assert_eq!(y_and_height(570.0, 240.0, Density::Normal), (80.0, 152.0));
+        assert_eq!(y_and_height(570.0, 240.0, Density::Compact), (68.0, 164.0));
+        // All of it fits under the bar, to the pixel: it starts there.
+        assert_eq!(y_and_height(1200.0, 350.0, Density::Normal), (112.0, 230.0));
+        assert_eq!(y_and_height(1200.0, 349.0, Density::Normal), (80.0, 230.0));
     }
 
     /// A page says it is ready only once all its deferred scripts have run:

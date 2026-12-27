@@ -51,7 +51,9 @@
   function icon(data, folder) {
     if (str(data).startsWith("data:image/png;base64,")) {
       const img = document.createElement("img");
-      img.className = "size-4 shrink-0";
+      // Never the target of a press: the icon can change between a press
+      // and its release, and the button must get the click.
+      img.className = "pointer-events-none size-4 shrink-0";
       img.alt = "";
       img.draggable = false;
       img.src = data;
@@ -80,6 +82,7 @@
     if (folder) {
       b.setAttribute("aria-label", xbT("bookmarks.bar.folder", { name }));
       b.setAttribute("aria-haspopup", "dialog");
+      b.setAttribute("aria-expanded", "false");
       b.title = name;
       // A press while its list is open closes it (the list loses the focus
       // before the click lands): Rust needs to know the two belong together.
@@ -123,6 +126,23 @@
     }
   }
 
+  /** New icons for buttons that stay: [[i, data or null], ...]. */
+  function icons(serial, changes) {
+    if (serial !== gen || !Array.isArray(changes)) return;
+    for (const [i, data] of changes) {
+      const old = box.children[i]?.firstElementChild;
+      if (old) old.replaceWith(icon(data, false));
+    }
+  }
+
+  /** The button whose list is open: an item's place, "more" or none. */
+  function expanded(at) {
+    const open = at === "more" ? more : box.children[at];
+    for (const b of [...box.children, more]) {
+      if (b.hasAttribute("aria-haspopup")) b.setAttribute("aria-expanded", String(b === open));
+    }
+  }
+
   /** Back to the item the keyboard was on (a popup of the bar closed). */
   function focus() {
     const shown = buttons();
@@ -153,5 +173,5 @@
   // Also when the bar comes up: its size was none until then.
   new ResizeObserver(fit).observe(bar);
 
-  window.xbBar = Object.freeze({ show, focus });
+  window.xbBar = Object.freeze({ show, icons, expanded, focus });
 })();

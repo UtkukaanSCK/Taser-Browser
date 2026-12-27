@@ -178,9 +178,9 @@
     <div id="bm-items" class="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden"></div>
     <p id="bm-bar-empty" class="min-w-0 flex-1 truncate px-2 text-[12px] text-muted" hidden>{{bookmarks.bar.empty}}</p>
     <button id="bm-bar-more" type="button" class="bar-item min-w-6 justify-center" title="{{bookmarks.bar.more}}"
-            aria-label="{{bookmarks.bar.more}}" aria-haspopup="dialog" hidden><span aria-hidden="true">»</span></button>
-    <template id="bm-folder-glyph"><svg aria-hidden="true" class="size-4 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg></template>
-    <template id="bm-page-glyph"><svg aria-hidden="true" class="size-4 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"/></svg></template>
+            aria-label="{{bookmarks.bar.more}}" aria-haspopup="dialog" aria-expanded="false" hidden><span aria-hidden="true">»</span></button>
+    <template id="bm-folder-glyph"><svg aria-hidden="true" class="pointer-events-none size-4 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg></template>
+    <template id="bm-page-glyph"><svg aria-hidden="true" class="pointer-events-none size-4 shrink-0 text-muted" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"/></svg></template>
   </div>
 </div>
 
