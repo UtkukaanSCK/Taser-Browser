@@ -203,8 +203,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool) -> St
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
-         const sheet = d.adoptedStyleSheets[0] || new CSSStyleSheet(); sheet.replaceSync({css}); \
-         d.adoptedStyleSheets = [sheet]; \
+         const sheet = d.xbSheet ??= new CSSStyleSheet(); sheet.replaceSync({css}); \
+         if (!d.adoptedStyleSheets.includes(sheet)) d.adoptedStyleSheets = [...d.adoptedStyleSheets, sheet]; \
          d.documentElement.lang = {lang}; const q = d.getElementById('xb-q'); \
          q.placeholder = {label}; q.setAttribute('aria-label', {label}); \
          d.getElementById('xb-search').dataset.search = data.search; \

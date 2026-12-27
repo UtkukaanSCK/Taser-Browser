@@ -2091,10 +2091,10 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.value.corners = corners;
             apply_look(app);
         }
+        // The choices only: an own color stays, for "Custom" to go back to.
         SettingsCmd::ThemeReset => {
             let default = Look::DEFAULT;
-            let settings = &mut app.settings.value;
-            (settings.theme, settings.theme_color, settings.corners) = (default.theme, default.own, default.corners);
+            (app.settings.value.theme, app.settings.value.corners) = (default.theme, default.corners);
             apply_look(app);
         }
         // Kept like the others; when the language in use is another one, the

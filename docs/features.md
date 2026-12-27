@@ -1481,7 +1481,8 @@ every surface. Text therefore keeps 4.5:1 and control edges and the focus ring
 your own color leaves the surfaces gray. The danger red, the fullscreen
 notice, tab group colors and container colors do not change, and a private
 window keeps its own marks. "Corners" is square, normal or round. "Back to
-the default theme and corners" undoes both.
+default" goes back to the default theme and normal corners; your own color is
+kept.
 
 The choice reaches every window at once: the strip, menus and panels, the
 settings tab, the reader view, open new tab pages and the window's background,

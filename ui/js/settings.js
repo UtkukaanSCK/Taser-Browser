@@ -402,12 +402,14 @@
 
   /** The theme color, the own color and the corners. */
   function showTheme(d, keep) {
+    const refused = d.status === "theme-color-bad";
     for (const r of themes) r.checked = r.value === d.theme;
     for (const r of corners) r.checked = r.value === d.corners;
     const own = str(d.theme_color);
     themePick.value = own;
-    // What is being typed stays (a bad code is there to be corrected).
-    if (!keep || document.activeElement !== themeCode) themeCode.value = own;
+    // What is being typed stays, and so does a refused code, which is there
+    // to be corrected: Tab has already left the field when the answer comes.
+    if (!keep || (!refused && document.activeElement !== themeCode)) themeCode.value = own;
     const colors = new Map(Array.isArray(d.swatches) ? d.swatches : []);
     colors.set("custom", own);
     for (const dot of themeDots) {
