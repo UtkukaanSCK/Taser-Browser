@@ -165,8 +165,8 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 These are the keys Taser comes with. The keys of Taser's own actions can be
 changed or turned off in Settings, under "Keyboard shortcuts", and tooltips
 and menus then show the new ones. Find (Ctrl+F) and print (Ctrl+P) are
-WebView2's (their keys can be given to another action); Esc, Alt+Enter,
-Shift+F10, the Menu key and the mouse combinations cannot be changed.
+WebView2's (their keys can be given to another action); Esc, Enter with Ctrl
+or Alt, Shift+F10, the Menu key and the mouse combinations cannot be changed.
 
 | Keys | Action |
 | --- | --- |

@@ -80,6 +80,8 @@ pub enum Refusal {
     Tab,
     /// Esc stops and cancels things.
     Esc,
+    /// The address bar and the lists open in a new tab with it.
+    Enter,
     /// Windows acts on them.
     Windows,
     /// Not a key that can be bound.
@@ -96,6 +98,7 @@ impl Refusal {
             Self::Typing => "typing",
             Self::Tab => "tab",
             Self::Esc => "esc",
+            Self::Enter => "enter",
             Self::Windows => "windows",
             Self::Unusable => "unusable",
             Self::Menu => "menu",
@@ -136,6 +139,9 @@ impl Chord {
         }
         if vk == vk::TAB && !ctrl {
             return Err(Refusal::Tab);
+        }
+        if vk == ENTER && (ctrl || alt) {
+            return Err(Refusal::Enter);
         }
         // Alt+F4 closes the window, Alt+Space opens its menu, Shift+F10 is the
         // keyboard's right click.
@@ -718,26 +724,37 @@ impl Keymap {
         Ok(())
     }
 
-    /// Puts `action` back to its default keys. Actions that had been given
-    /// one of those go back to theirs, and are returned.
+    /// Puts `action` back to its default keys. An action that had been given
+    /// one of those goes back to its own, then whoever had one of that one's,
+    /// and so on: each returned here has its defaults again.
     pub fn reset(&mut self, action: Action) -> Vec<Action> {
         self.0.remove(&action);
-        let spec = action.spec();
-        let others: Vec<Action> = self
-            .0
-            .iter()
-            .filter(|(_, b)| matches!(b, Binding::Keys(c) if spec.main.contains(c) || spec.also.contains(c)))
-            .map(|(a, _)| *a)
-            .collect();
-        for other in &others {
-            self.0.remove(other);
+        let mut back = vec![action];
+        let mut next = 0;
+        loop {
+            while let Some(&done) = back.get(next) {
+                next += 1;
+                let spec = done.spec();
+                let holders: Vec<Action> = self
+                    .0
+                    .iter()
+                    .filter(|(_, b)| matches!(b, Binding::Keys(c) if spec.main.contains(c) || spec.also.contains(c)))
+                    .map(|(a, _)| *a)
+                    .collect();
+                for holder in holders {
+                    self.0.remove(&holder);
+                    back.push(holder);
+                }
+            }
+            // Whoever went back may have left the menu's keys with others.
+            if back.contains(&Action::Menu) || !self.keys(Action::Menu).is_empty() {
+                break;
+            }
+            self.0.remove(&Action::Menu);
+            back.push(Action::Menu);
         }
-        let mut also = others;
-        // Whoever went back may have left the menu's keys with others.
-        if self.keys(Action::Menu).is_empty() {
-            also.extend(self.reset(Action::Menu));
-        }
-        also
+        back.remove(0);
+        back
     }
 
     pub fn reset_all(&mut self) {
@@ -804,6 +821,23 @@ thread_local! {
     static ACTIVE: RefCell<Keymap> = RefCell::new(Keymap::default());
     /// The view whose next keys are being chosen as a shortcut.
     static CAPTURE: Cell<Option<Origin>> = const { Cell::new(None) };
+    /// The key last read as a new shortcut, until another press.
+    static READ: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// `vk` was just read as a new shortcut: while it stays down, its repeats are
+/// that same press.
+pub fn read_press(vk: u32) {
+    READ.set(Some(vk));
+}
+
+/// Whether this key-down is such a repeat, which runs nothing. `repeat`: the
+/// key was down already. Any fresh press ends it.
+pub fn still_read(vk: u32, repeat: bool) -> bool {
+    if !repeat {
+        READ.set(None);
+    }
+    READ.get() == Some(vk)
 }
 
 /// Makes `map` the one key presses go by.
@@ -863,6 +897,17 @@ mod tests {
         assert!(!map.freed(F, Mods { ctrl: true, ..Mods::default() }));
     }
 
+    #[test]
+    fn a_press_read_as_a_shortcut_does_not_repeat_into_it() {
+        const NEXT: u32 = 0x22;
+        assert!(!still_read(NEXT, true), "nothing was read");
+        read_press(NEXT);
+        assert!(still_read(NEXT, true) && still_read(NEXT, true), "held since it was read");
+        assert!(!still_read(F, true), "another key");
+        assert!(!still_read(NEXT, false), "pressed afresh");
+        assert!(!still_read(NEXT, true), "and held, it repeats as any other");
+    }
+
     /// Every way of holding the three modifiers.
     fn every_mods() -> impl Iterator<Item = Mods> {
         (0..8u8).map(|n| Mods { ctrl: n & 1 != 0, shift: n & 2 != 0, alt: n & 4 != 0 })
@@ -912,6 +957,19 @@ mod tests {
     }
 
     #[test]
+    fn a_reset_gives_keys_back_along_the_chain() {
+        const H: u32 = 0x48;
+        let mut map = Keymap::default();
+        assert_eq!(map.assign(Action::NewTab, ctrl(H)), Ok(()));
+        assert_eq!(map.assign(Action::History, ctrl(vk::W)), Ok(()));
+        assert_eq!(map.reset(Action::CloseTab), [Action::History, Action::NewTab]);
+        for action in [Action::CloseTab, Action::History, Action::NewTab] {
+            assert!(!map.changed(action), "{action:?}");
+        }
+        assert!(map.is_default());
+    }
+
+    #[test]
     fn refuses_what_types_or_belongs_to_windows() {
         let refused = [
             (key(0x41), Refusal::NeedsModifier),
@@ -938,6 +996,10 @@ mod tests {
             (alt(vk::TAB), Refusal::Tab),
             (key(0x1B), Refusal::Esc),
             (ctrl(0x1B), Refusal::Esc),
+            (alt(ENTER), Refusal::Enter),
+            (ctrl(ENTER), Refusal::Enter),
+            (ctrl_shift(ENTER), Refusal::Enter),
+            (chord(false, true, true, ENTER), Refusal::Enter),
             (alt(F4), Refusal::Windows),
             (alt(SPACE), Refusal::Windows),
             (shift(F10), Refusal::Windows),
@@ -960,7 +1022,6 @@ mod tests {
             ctrl(vk::TAB),
             ctrl_shift(vk::DELETE),
             ctrl(SPACE),
-            ctrl(ENTER),
         ] {
             assert_eq!(chord.check(), Ok(()), "{chord:?}");
         }

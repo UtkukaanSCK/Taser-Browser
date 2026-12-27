@@ -1642,6 +1642,8 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
+                // A settings page that was waiting for keys no longer is.
+                self.settings.key_edit.forget(id);
                 // One that only hangs may still answer: that has a time limit.
                 if failure == Failure::RendererExited {
                     crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));

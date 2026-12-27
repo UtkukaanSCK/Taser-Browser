@@ -169,6 +169,8 @@
   let keyEdit = null;
   /** The number of the last thing Rust said was done: each is told once. */
   let keySaid = 0;
+  /** The same for the last time keys were asked for. */
+  let keyAsked = 0;
 
   // Why keys were refused, by Rust's code.
   const KEY_REFUSALS = {
@@ -176,11 +178,18 @@
     typing: xbT("settings.shortcuts.why-typing"),
     tab: xbT("settings.shortcuts.why-tab"),
     esc: xbT("settings.shortcuts.why-esc"),
+    enter: xbT("settings.shortcuts.why-enter"),
     windows: xbT("settings.shortcuts.why-windows"),
     unusable: xbT("settings.shortcuts.why-unusable"),
     menu: xbT("settings.shortcuts.why-menu"),
   };
   const refusal = (code) => (Object.hasOwn(KEY_REFUSALS, code) ? KEY_REFUSALS[code] : "");
+
+  // In the same words twice running, a text still differs (by a space nobody
+  // sees), so that a screen reader reads it again.
+  function announce(el, text) {
+    el.textContent = el.textContent === text ? text + "\u00a0" : text;
+  }
 
   function keyRow(id) {
     const row = element("li", "set-row flex-wrap");
@@ -225,7 +234,8 @@
     button(row, "change").setAttribute("aria-label", xbT("settings.shortcuts.change-label", { name }));
     button(row, "off").setAttribute("aria-label", xbT("settings.shortcuts.turn-off-label", { name }));
     button(row, "reset").setAttribute("aria-label", xbT("settings.shortcuts.reset-label", { name }));
-    button(row, "off").hidden = !now;
+    // The main menu keeps a key: it is how settings is reached.
+    button(row, "off").hidden = !now || r.id === "menu";
     button(row, "reset").hidden = r.changed !== true;
     row.querySelector('[data-part="edit"]').hidden = !edit;
     const why = edit ? str(edit.why) : "";
@@ -243,6 +253,7 @@
     if (said.code === "set") return xbT("settings.shortcuts.said-set", { name, keys: str(said.keys) });
     if (said.code === "off") return xbT("settings.shortcuts.said-off", { name });
     if (said.code === "reset-all") return xbT("settings.shortcuts.said-reset-all");
+    if (said.code === "cancelled") return xbT("settings.shortcuts.said-cancelled", { name });
     if (said.code !== "reset") return refusal(str(said.code));
     const also = str(said.also);
     return also ? xbT("settings.shortcuts.said-reset-also", { name, also }) : xbT("settings.shortcuts.said-reset", { name });
@@ -283,7 +294,12 @@
       if (gone && keyList.contains(gone) && gone !== keyList) button(held.closest("li"), "change").focus();
     }
     const live = row ? row.querySelector('[data-part="say"]').textContent : "";
-    if (keyLive.textContent !== live) keyLive.textContent = live;
+    if (edit && edit.n !== keyAsked) {
+      keyAsked = edit.n;
+      announce(keyLive, live);
+    } else if (keyLive.textContent.trim() !== live) {
+      keyLive.textContent = live;
+    }
     if (d.said && d.said.n !== keySaid) {
       keySaid = d.said.n;
       status.textContent = keyNews(d.said);

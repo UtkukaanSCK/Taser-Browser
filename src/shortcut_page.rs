@@ -67,6 +67,7 @@ enum Said {
     Reset(Action, Vec<Action>),
     ResetAll,
     Refused(Action, Refusal),
+    Cancelled(Action),
 }
 
 /// Where a change of keys has got to.
@@ -76,6 +77,8 @@ pub struct KeyEdit {
     said: Option<(TabId, Said)>,
     /// Counts what was said, so that the page announces each thing once.
     serial: u32,
+    /// Counts the times keys were asked for, the same refusal again included.
+    asked: u32,
 }
 
 impl KeyEdit {
@@ -84,15 +87,40 @@ impl KeyEdit {
         self.said = Some((tab, said));
     }
 
-    /// Stops waiting for keys or for an answer.
-    pub fn cancel(&mut self) {
-        self.edit = Edit::Idle;
-        keymap::set_capture(None);
+    /// Waits for keys for `action` in the page of `tab`.
+    fn wait(&mut self, tab: TabId, action: Action, refused: Option<Refusal>) {
+        self.asked = self.asked.wrapping_add(1);
+        self.edit = Edit::Waiting { tab, action, refused };
+        keymap::set_capture(Some(Origin::Tab(tab)));
     }
 
-    /// The page of `tab` is new: nothing said before is for it.
-    pub fn forget(&mut self, tab: TabId) {
+    /// Stops waiting for keys or for an answer. Returns the tab whose page
+    /// was asking, if one was: it is to be drawn again.
+    pub fn cancel(&mut self) -> Option<TabId> {
+        keymap::set_capture(None);
+        match std::mem::take(&mut self.edit) {
+            Edit::Idle => None,
+            Edit::Waiting { tab, .. } | Edit::Conflict { tab, .. } => Some(tab),
+        }
+    }
+
+    /// The user of `tab`'s page gave the change up (Esc, or Cancel).
+    fn give_up(&mut self, tab: TabId) {
+        let action = match self.edit {
+            Edit::Waiting { tab: t, action, .. } | Edit::Conflict { tab: t, action, .. } if t == tab => Some(action),
+            Edit::Idle | Edit::Waiting { .. } | Edit::Conflict { .. } => None,
+        };
         self.cancel();
+        if let Some(action) = action {
+            self.say(tab, Said::Cancelled(action));
+        }
+    }
+
+    /// The page of `tab` is new, or gone: what it asked or was told is over.
+    pub fn forget(&mut self, tab: TabId) {
+        if matches!(self.edit, Edit::Waiting { tab: t, .. } | Edit::Conflict { tab: t, .. } if t == tab) {
+            self.cancel();
+        }
         if self.said.as_ref().is_some_and(|(t, _)| *t == tab) {
             self.said = None;
         }
@@ -114,6 +142,7 @@ impl KeyEdit {
                 id: action.id(),
                 name: action.name(),
                 why: refused.map_or("", Refusal::code),
+                n: self.asked,
                 keys: String::new(),
                 holder: String::new(),
             }),
@@ -121,6 +150,7 @@ impl KeyEdit {
                 id: action.id(),
                 name: action.name(),
                 why: "conflict",
+                n: self.asked,
                 keys: chord.label(),
                 holder: holder.name(),
             }),
@@ -133,6 +163,7 @@ impl KeyEdit {
                 Said::Reset(a, also) => ("reset", Some(*a), String::new(), &also[..]),
                 Said::ResetAll => ("reset-all", None, String::new(), &[][..]),
                 Said::Refused(a, why) => (why.code(), Some(*a), String::new(), &[][..]),
+                Said::Cancelled(a) => ("cancelled", Some(*a), String::new(), &[][..]),
             };
             SaidView {
                 n: self.serial,
@@ -171,6 +202,8 @@ struct Editing {
     name: String,
     /// Empty, "conflict", or why the last keys were refused.
     why: &'static str,
+    /// Which time of asking: the page announces each one.
+    n: u32,
     /// In a conflict, the keys and who has them.
     keys: String,
     holder: String,
@@ -192,15 +225,14 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: KeyCmd) {
     match cmd {
         KeyCmd::Change(action) => {
             state.said = None;
-            state.edit = Edit::Waiting { tab, action, refused: None };
-            keymap::set_capture(Some(Origin::Tab(tab)));
+            state.wait(tab, action, None);
         }
-        KeyCmd::Cancel => state.cancel(),
+        KeyCmd::Cancel => state.give_up(tab),
         KeyCmd::Plain(why) => {
-            if let Edit::Waiting { tab: t, refused, .. } = &mut state.edit
-                && *t == tab
+            if let Edit::Waiting { tab: t, action, .. } = state.edit
+                && t == tab
             {
-                *refused = Some(why);
+                state.wait(tab, action, Some(why));
             }
         }
         KeyCmd::TurnOff(action) => {
@@ -246,9 +278,9 @@ pub fn on_captured(app: &mut App, origin: Origin, chord: Chord) {
         return;
     }
     if chord == (Chord { vk: crate::page_tools::keys::ESCAPE, mods: Mods::default() }) {
-        state.cancel();
+        state.give_up(tab);
     } else if let Some(why) = map.refusal(action, chord) {
-        state.edit = Edit::Waiting { tab, action, refused: Some(why) };
+        state.wait(tab, action, Some(why));
     } else if let Some(holder) = map.holder(action, chord) {
         // The answer is given with the keys: they are keys again.
         state.cancel();
@@ -330,5 +362,33 @@ mod tests {
         state.forget(mine);
         let view = state.view(&map, mine);
         assert!(view.edit.is_none() && view.said.is_none());
+    }
+
+    #[test]
+    fn a_wait_that_is_ended_names_its_page_and_each_asking_is_counted() {
+        let mut state = KeyEdit::default();
+        let mut ids = crate::tabs::TabIds::default();
+        let (mine, other) = (ids.next(), ids.next());
+        let map = Keymap::default();
+        let asked = |state: &KeyEdit| state.view(&map, mine).edit.map(|e| e.n);
+        state.wait(mine, Action::NewTab, None);
+        state.wait(mine, Action::NewTab, Some(Refusal::Tab));
+        let first = asked(&state);
+        state.wait(mine, Action::NewTab, Some(Refusal::Tab));
+        assert_ne!(asked(&state), first, "the same refusal again is new");
+        state.forget(other);
+        assert!(asked(&state).is_some(), "another page's loading or crash");
+        assert!(keymap::capturing(Origin::Tab(mine)));
+        assert_eq!(state.cancel(), Some(mine));
+        assert_eq!(state.cancel(), None);
+        assert!(!keymap::capturing(Origin::Tab(mine)));
+        state.wait(mine, Action::NewTab, None);
+        state.forget(mine);
+        assert!(!keymap::capturing(Origin::Tab(mine)), "its own page's ends the wait");
+        state.wait(mine, Action::NewTab, None);
+        state.give_up(mine);
+        let view = state.view(&map, mine);
+        assert!(view.edit.is_none());
+        assert_eq!(view.said.map(|s| s.code), Some("cancelled"));
     }
 }

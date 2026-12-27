@@ -1779,6 +1779,13 @@ impl SettingsCmd {
         "st-keyplain",
     ];
 
+    /// Whether it ends a wait for new shortcut keys. The shortcut commands see
+    /// to that themselves, and a page drawn again (shown after Alt+Tab, or
+    /// loaded: `KeyEdit::forget`) does not.
+    fn ends_key_wait(&self) -> bool {
+        !matches!(self, Self::Key(_) | Self::Shown | Self::Ready)
+    }
+
     /// The command a message from the settings page is: `name` or `name:arg`.
     /// Anything unknown or malformed is None.
     pub fn parse_message(msg: &str) -> Option<Self> {
@@ -1896,9 +1903,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     }
     let mut status = "";
     let mut language_changed = false;
-    // Anything else the page asks ends a wait for keys.
-    if !matches!(cmd, SettingsCmd::Key(_)) {
-        app.settings.key_edit.cancel();
+    // Another tab's page may have been the one asking: it is drawn again.
+    if cmd.ends_key_wait()
+        && let Some(asking) = app.settings.key_edit.cancel()
+        && asking != tab
+    {
+        render_tab(app, asking, true, "");
     }
     let exit_changed = matches!(
         cmd,
@@ -2979,6 +2989,9 @@ mod tests {
         assert_eq!(m("st-signin:1"), Some(SettingsCmd::SignIn(true)));
         assert_eq!(m("st-signin:0"), Some(SettingsCmd::SignIn(false)));
         assert_eq!(m("st-shown"), Some(SettingsCmd::Shown));
+        // A question about shortcuts is still there after Alt+Tab and back.
+        assert!(!SettingsCmd::Shown.ends_key_wait() && !SettingsCmd::Ready.ends_key_wait());
+        assert!(SettingsCmd::Section(Section::About).ends_key_wait());
         assert_eq!(m("st-shown:"), None);
         assert_eq!(m("st-shown:sites"), None);
         // No argument: the address Windows is asked to open is never the page's.

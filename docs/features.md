@@ -24,8 +24,14 @@ keys has those alone, where some come with several.
 - Refused, with the reason said: Ctrl+Alt (AltGr); what text boxes need
   (Ctrl+A, C, X, Y and Delete, Ctrl+V and Z with or without Shift, Ctrl with
   Backspace, Insert, Home, End or an arrow, Alt with the number pad); Tab
-  without Ctrl; Esc; Alt+F4, Alt+Space and Shift+F10; a key alone or with
-  Shift.
+  without Ctrl; Esc; Enter with Ctrl or Alt (the address bar and the lists
+  open in a new tab with it); Alt+F4, Alt+Space and Shift+F10; a key alone or
+  with Shift.
+- Keys just chosen run nothing until they are pressed again, however long they
+  are held.
+- Known limit: "Switch tabs" goes further back through the tabs used last while
+  Ctrl or Alt is held. A function key alone has nothing to hold, so each press
+  is a walk of its own: pressed again, it goes back to the tab it came from.
 - Keys another action has (or Find or Print) are named with that action, and
   move only if you say so.
 - The main menu always keeps a key, so the settings can always be reached.
@@ -334,7 +340,8 @@ lists them); such a tab is asked again after the same time.
 
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
 Every entry shows a notice over the top centre for 3.5 s: the site's host (from
-the tab's URL, not from the page) and the way out. Known trade-offs:
+the tab's URL, not from the page) and the way out (Esc; for window fullscreen
+also the key "Full screen" has, if it has one). Known trade-offs:
 
 - For those 3.5 s the notice band (600x40 at the top centre) takes clicks
   there instead of the page.

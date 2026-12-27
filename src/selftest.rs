@@ -25762,10 +25762,7 @@ fn shortcuts_gate(n: u32) -> Option<Gate> {
             |r| r == "true",
         )),
         1045 => Gate::script(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+N"))),
-        1046 => Gate::script(in_settings(
-            || SETTINGS_STATUS_JS.to_string(),
-            |r| r == crate::i18n::t("settings.shortcuts.why-menu"),
-        )),
+        1046 => Gate::app(|_| answered()),
         1047 => Gate::app(|app| app.settings.value.shortcuts.is_default())
             .and(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+T"))),
         1049 => Gate::app(|app| app.win().tabs.active() != app.win().tabs.settings_tab() && answered()),
@@ -25817,8 +25814,8 @@ fn shortcuts_step(app: &mut App, n: u32) {
             press_for_capture(app, u32::from(b'H'), Mods { ctrl: true, alt: true, ..Mods::default() });
         }
         1043 => {
-            let run = Shortcut::from_key(u32::from(b'H'), Mods { ctrl: true, alt: true, ..Mods::default() });
-            let (ok, got) = (waiting_for_keys(app) && run.is_none(), format!("{}, {run:?}", waiting_for_keys(app)));
+            let (waits, unchanged) = (waiting_for_keys(app), app.settings.value.shortcuts.is_default());
+            let (ok, got) = (waits && unchanged, format!("waiting {waits}, unchanged {unchanged}"));
             let want = crate::i18n::t("settings.shortcuts.why-typing");
             settings_eval(app, "shortcuts-alt-gr-is-refused-and-does-nothing", KEY_SAY_JS, move |r| {
                 check("shortcuts-alt-gr-is-refused-and-does-nothing", ok && r == want, format!("{got}, {r}"));
@@ -25865,16 +25862,15 @@ fn shortcuts_step(app: &mut App, n: u32) {
                  return [k('new-tab'), k('new-window'), document.getElementById('s-status').textContent].join('|'); })()",
                 move |r| check("shortcuts-page-says-what-changed", r == want, r),
             );
-            press_button(app, &format!("{} [data-act=\"off\"]", key_row("menu")));
         }
         1046 => {
             let menu = Shortcut::from_key(vk::F, alt);
-            let want = crate::i18n::t("settings.shortcuts.why-menu");
-            settings_eval(app, "shortcuts-the-main-menu-keeps-its-keys", SETTINGS_STATUS_JS, move |r| {
+            let off = format!("String(document.querySelector('{} [data-act=\"off\"]').hidden)", key_row("menu"));
+            settings_eval(app, "shortcuts-the-main-menu-keeps-its-keys", &off, move |r| {
                 check(
                     "shortcuts-the-main-menu-keeps-its-keys",
-                    menu == Some(Shortcut::Menu) && r == want,
-                    format!("{menu:?}, {r}"),
+                    menu == Some(Shortcut::Menu) && r == "true",
+                    format!("{menu:?}, off button hidden: {r}"),
                 );
             });
             press_button(app, "#s-keys-reset");

@@ -176,10 +176,16 @@ mod imp {
                         if !keymap::is_modifier(key) {
                             args.SetHandled(true)?;
                             if !status.WasKeyDown.as_bool() {
+                                keymap::read_press(key);
                                 let chord = Chord { vk: key, mods };
                                 let _ = p.send_event(UserEvent::KeyCaptured(origin, chord));
                             }
                         }
+                        return Ok(());
+                    }
+                    // Keys just chosen and still held down do not run yet.
+                    if keymap::still_read(key, status.WasKeyDown.as_bool()) {
+                        args.SetHandled(true)?;
                         return Ok(());
                     }
                     let esc_exits = crate::page_tools::esc_exits_fullscreen(origin);

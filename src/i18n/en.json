@@ -470,6 +470,7 @@
   "settings.shortcuts.why-typing": "These keys are needed for typing.",
   "settings.shortcuts.why-tab": "Tab moves between controls. Use it with Ctrl.",
   "settings.shortcuts.why-esc": "Esc cannot be part of a shortcut.",
+  "settings.shortcuts.why-enter": "Enter with Ctrl or Alt opens things in a new tab.",
   "settings.shortcuts.why-windows": "Windows uses these keys.",
   "settings.shortcuts.why-unusable": "This key cannot be used.",
   "settings.shortcuts.why-menu": "The main menu needs a key, so that settings can always be reached.",
@@ -478,6 +479,7 @@
   "settings.shortcuts.said-reset": "{name} is back to its default.",
   "settings.shortcuts.said-reset-also": "{name} is back to its default, and so is: {also}.",
   "settings.shortcuts.said-reset-all": "All shortcuts are back to their defaults.",
+  "settings.shortcuts.said-cancelled": "{name}: nothing was changed.",
   "settings.search": "Search settings",
   "settings.search.none": "No settings match your search.",
   "settings.found.one": "{n} setting found",
@@ -722,7 +724,8 @@
   "newtab.private-title": "Private window",
   "newtab.private-note": "Pages you visit here are not added to your history. Cookies and site data are deleted when you close all private windows. Downloads and bookmarks you add are kept.",
 
-  "fullscreen.f11": "Full screen — press F11 or Esc to exit",
+  "fullscreen.key": "Full screen — press {key} or Esc to exit",
+  "fullscreen.esc": "Full screen — press Esc to exit",
   "fullscreen.page": "{site} is full screen — press Esc to exit",
   "fullscreen.page-unknown": "This page is full screen — press Esc to exit",
 
