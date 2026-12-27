@@ -25343,6 +25343,12 @@ fn parallel_download_gate(n: u32) -> Option<Gate> {
     Some(match n {
         1027 => Gate::app(|app| app.wins.len() == 1 && answered()),
         1028 => Gate::app(|app| {
+            // The empty tab went while its file was still coming.
+            if app.downloads.parked() == 1
+                && dl_row(app, NEW_WINDOW_NAME).is_some_and(|r| matches!(r.state, RowState::Running))
+            {
+                remember("pd-parked", 1);
+            }
             [RANGED_NAME, NEW_WINDOW_NAME]
                 .iter()
                 .all(|name| dl_row(app, name).is_some_and(|r| !matches!(r.state, RowState::Running | RowState::Paused)))
@@ -25366,6 +25372,7 @@ fn parallel_download_step(app: &mut App, n: u32) {
                 crate::native::set_download_folder(view, &folder.to_string_lossy());
             }
             // A page's click that opens a download in a new window.
+            remember("pd-parked", 0);
             let port = serve_new_window_attachment();
             check("new-window-download-server-started", port.is_ok(), format!("{port:?}"));
             if let (Ok(port), Some(view)) = (port, app.content_view()) {
@@ -25419,10 +25426,15 @@ fn parallel_download_step(app: &mut App, n: u32) {
             let on_disk = path.as_deref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
             let len = NEW_WINDOW_LEN as i64;
             let tabs = app.win().tabs.len();
+            // Its webview was kept for it while it ran, and let go after it.
+            let kept = (recall("pd-parked"), app.downloads.parked(), app.win().parked.len());
             check(
                 "a-download-in-a-new-window-is-followed-to-its-end",
-                told == Some((RowState::Done, len, len)) && on_disk == Some(len as u64) && tabs == 1,
-                format!("{told:?}, {on_disk:?} bytes on disk, {tabs} tabs"),
+                told == Some((RowState::Done, len, len))
+                    && on_disk == Some(len as u64)
+                    && tabs == 1
+                    && kept == (1, 0, 0),
+                format!("{told:?}, {on_disk:?} bytes on disk, {tabs} tabs, kept {kept:?}"),
             );
             if let Some(path) = path {
                 let _ = std::fs::remove_file(path);

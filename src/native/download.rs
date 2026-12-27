@@ -553,8 +553,9 @@ mod imp {
         controller: ICoreWebView2Controller,
     }
 
-    /// Whether tab `tab` has a download that is not over: running, paused,
-    /// or waiting for its path.
+    /// Whether tab `tab` has a download that is not complete: running, paused
+    /// or waiting for its path, or one that failed (moving the webview for
+    /// that does no harm: `close_tab` lets it go).
     fn has_unfinished(tab: u64) -> bool {
         // Cloned first: a call into WebView2 must not find `OPS` borrowed.
         let ops: Vec<_> =
@@ -586,20 +587,22 @@ mod imp {
         match msg {
             WM_DESTROY => {
                 // SAFETY: until WM_NCDESTROY, which comes after this returns,
-                // `data` is live (the contract above); only shared references
-                // are made of it, so a message sent from the calls below may
-                // come back here.
-                let hosted = unsafe { &*(data as *const Hosted) };
-                if has_unfinished(hosted.tab) {
+                // `data` is live (the contract above). Nothing of it is held
+                // over the calls below, which may send messages.
+                let (tab, controller) = unsafe {
+                    let hosted = &*(data as *const Hosted);
+                    (hosted.tab, hosted.controller.clone())
+                };
+                if has_unfinished(tab) {
                     // SAFETY: UI thread, owned interface; the parent is
                     // checked by Windows, and by WebView2, which refuses a
                     // window that is none.
                     let moved = unsafe {
                         let around = GetAncestor(hwnd, GA_PARENT);
-                        hosted.controller.SetIsVisible(false).and_then(|()| hosted.controller.SetParentWindow(around))
+                        controller.SetIsVisible(false).and_then(|()| controller.SetParentWindow(around))
                     };
                     if let Err(e) = moved {
-                        log!("tab {}: its download cannot be followed any more: {e}", hosted.tab);
+                        log!("tab {tab}: its download cannot be followed any more: {e}");
                     }
                 }
             }
