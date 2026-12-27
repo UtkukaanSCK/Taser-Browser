@@ -905,6 +905,7 @@ mod tests {
             "settings.language.en",
             "settings.language.tr",
             "settings.corners.normal",
+            "settings.density.normal",
             "settings.version",
             "extensions.switch",
             "downloads.action",

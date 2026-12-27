@@ -690,7 +690,8 @@
   .tab .close::before {
     content: "";
     position: absolute;
-    inset: -6px -6px -6px -2px;
+    /* The bar's whole height around a 24px button. */
+    inset: calc(12px - var(--tabs-h) / 2) -6px calc(12px - var(--tabs-h) / 2) -2px;
   }
   .tab .glyph {
     display: block;
@@ -791,6 +792,40 @@
   .tab[data-pinned] .fav {
     display: flex !important;
   }
+}
+
+/* Compact density (xb.rows): the rows are lower (--tabs-h, --toolbar-h) and
+   what is in them with them; every click area stays 24px or more. Unlayered,
+   so these win over the utilities in index.html; the tab column's rules
+   below win over these. */
+:root[data-compact] #toolbar .nav {
+  width: 28px;
+  height: 28px;
+}
+:root[data-compact] #toolbar .nav::before {
+  inset-block: -3px;
+}
+:root[data-compact] #tabbar .nav {
+  width: 24px;
+  height: 24px;
+}
+:root[data-compact] #tabbar .nav::before {
+  inset-block: -3px;
+}
+:root[data-compact] #address-box {
+  height: 28px;
+}
+:root[data-compact] .reach::before {
+  inset-block: -2px;
+}
+:root[data-compact] .tab-body {
+  top: 3px;
+}
+:root[data-compact] .tab[aria-selected="false"] .tab-body {
+  bottom: 3px;
+}
+:root[data-compact] .tab[aria-selected="true"] .tab-body {
+  padding-bottom: 3px;
 }
 
 /* The tab column (Settings > Tabs): core.js puts data-side on #strip and the

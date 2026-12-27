@@ -2,6 +2,8 @@
 //! them from the same numbers (`--tabs-h` and `--toolbar-h` in `input.css`).
 //! Whatever starts under them or hangs from them asks `App::top_rows`.
 
+use crate::settings::Density;
+
 /// The rows, in logical pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TopRows {
@@ -13,6 +15,15 @@ pub struct TopRows {
 
 impl TopRows {
     pub const NORMAL: TopRows = TopRows { tabs: 36.0, toolbar: 40.0 };
+    /// Lower, with every click area still 24px or more (`input.css`).
+    pub const COMPACT: TopRows = TopRows { tabs: 30.0, toolbar: 34.0 };
+
+    pub const fn of(density: Density) -> TopRows {
+        match density {
+            Density::Normal => TopRows::NORMAL,
+            Density::Compact => TopRows::COMPACT,
+        }
+    }
 
     /// The toolbar's lower edge: what hangs from one of its controls starts
     /// here, over whatever is under the toolbar.

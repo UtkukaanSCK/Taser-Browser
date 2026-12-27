@@ -86,6 +86,8 @@ pub struct Popup {
     /// Bumped at each open: a close event from an earlier popup is stale.
     generation: u32,
     placed: Option<Place>,
+    /// The rows it was opened under.
+    under: Option<TopRows>,
     /// The right edge it hangs from (logical px).
     anchor: f64,
     /// Its page's last measured size (CSS px); `None` until measured.
@@ -248,6 +250,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     app.win_mut().popup.view = Some(view);
     app.win_mut().popup.ext = Some(id.to_owned());
     app.win_mut().popup.placed = Some(place(app));
+    app.win_mut().popup.under = Some(app.top_rows());
     app.win_mut().popup.anchor = right;
     app.win_mut().popup.size = None;
     app.win_mut().popup.alive = Some(start_measuring(app.proxy().clone(), app.win_id(), generation));
@@ -332,6 +335,7 @@ pub fn close(app: &mut App, refocus: bool) {
     let p = &mut app.win_mut().popup;
     p.ext = None;
     p.placed = None;
+    p.under = None;
     p.size = None;
     if let Some(alive) = p.alive.take() {
         alive.store(false, Ordering::Relaxed);
@@ -389,6 +393,13 @@ pub fn extension(app: &App) -> Option<&str> {
 /// The window moved, was resized or rescaled.
 pub fn on_window_changed(app: &mut App) {
     if app.win().popup.view.is_some() && app.win().popup.placed != Some(place(app)) {
+        close(app, app.in_front());
+    }
+}
+
+/// The rows changed height: closes a popup opened under the old ones.
+pub fn on_rows_changed(app: &mut App) {
+    if app.win().popup.view.is_some() && app.win().popup.under != Some(app.top_rows()) {
         close(app, app.in_front());
     }
 }

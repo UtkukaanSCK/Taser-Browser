@@ -427,7 +427,7 @@ impl App {
                 None,
                 &proxy,
                 WinId::FIRST,
-                ui_rect(size, side, TopRows::NORMAL),
+                ui_rect(size, side, TopRows::of(settings.value.density)),
                 background(window.theme()),
             )
         };
@@ -592,6 +592,7 @@ impl App {
         let id = self.wins.next_id();
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let side = side_of(&self.settings.value, size.width);
+        let rows = self.top_rows();
         let ui = ui::build(
             &window,
             &mut self.context,
@@ -599,7 +600,7 @@ impl App {
             Some(&self.environment),
             &self.proxy,
             id,
-            ui_rect(size, side, TopRows::NORMAL),
+            ui_rect(size, side, rows),
             background(window.theme()),
         )?;
         crate::settings::give_appearance(&ui);
@@ -925,7 +926,7 @@ impl App {
     /// The current window's rows along the top: the one place their heights
     /// come from.
     pub fn top_rows(&self) -> TopRows {
-        TopRows::NORMAL
+        TopRows::of(self.settings.value.density)
     }
 
     /// Where the page goes: below the strip and beside the tab column, or the
@@ -1536,6 +1537,9 @@ impl App {
             // saves are skipped (see `store`).
             self.persist.changed();
         }
+        // Whether or not the strip is up: the page and the popups are placed
+        // from the rows too.
+        self.sync_rows();
         if self.win().ui_ready {
             self.send_side();
         }
@@ -1583,6 +1587,24 @@ impl App {
             && self.win().ui.evaluate_script(&format!("xb.side({width},{collapsed},{widest})")).is_ok()
         {
             self.win_mut().side_sent = Some(side);
+        }
+    }
+
+    /// Lays the current window out again when its rows have changed, closing
+    /// what hangs under the old ones, and tells the strip their heights.
+    fn sync_rows(&mut self) {
+        let rows = self.top_rows();
+        if self.win().laid_rows != Some(rows) {
+            crate::overlay::on_rows_changed(self);
+            crate::popup::on_rows_changed(self);
+            self.win_mut().laid_rows = Some(rows);
+            self.layout();
+        }
+        let compact = self.settings.value.density == crate::settings::Density::Compact;
+        if self.win().rows_sent != Some((rows, compact))
+            && self.win().ui.evaluate_script(&format!("xb.rows({},{},{compact})", rows.tabs, rows.toolbar)).is_ok()
+        {
+            self.win_mut().rows_sent = Some((rows, compact));
         }
     }
 
@@ -1780,6 +1802,7 @@ impl App {
                 self.win_mut().ui_ready = true;
                 // A strip just loaded knows nothing of the column.
                 self.win_mut().side_sent = None;
+                self.win_mut().rows_sent = None;
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
                 self.history.on_loaded(move || {

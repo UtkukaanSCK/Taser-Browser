@@ -24,6 +24,7 @@
   const themePick = $("s-theme-pick");
   const themeCode = $("s-theme-code");
   const corners = [...document.querySelectorAll('input[name="s-corners"]')];
+  const densities = [...document.querySelectorAll('input[name="s-density"]')];
   const languages = [...document.querySelectorAll('input[name="s-language"]')];
   const sleeps = [...document.querySelectorAll('input[name="s-sleep"]')];
   // Off unless told on.
@@ -539,6 +540,7 @@
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
     showTheme(d, keep);
+    for (const r of densities) r.checked = r.value === d.density;
     for (const r of languages) r.checked = r.value === d.language;
     showSignin(str(d.signin), str(d.signin_other));
     showDefault(str(d.default_browser), str(d.default_other));
@@ -646,6 +648,7 @@
   themePick.addEventListener("change", () => send("st-themecolor:" + themePick.value));
   themeCode.addEventListener("change", () => send("st-themecolor:" + themeCode.value.trim()));
   for (const r of corners) r.addEventListener("change", () => r.checked && send("st-corners:" + r.value));
+  for (const r of densities) r.addEventListener("change", () => r.checked && send("st-density:" + r.value));
   $("s-theme-reset").addEventListener("click", () => send("st-themereset"));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
   signin.addEventListener("change", () => send("st-signin:" + (signin.checked ? "1" : "0")));

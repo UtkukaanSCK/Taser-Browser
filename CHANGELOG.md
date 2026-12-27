@@ -7,6 +7,8 @@ version's section into its GitHub release.
 
 ### Added
 
+- A compact density under Settings, "Appearance": a lower tab bar and toolbar,
+  so the page gets more room. Click areas stay at least 24 by 24 px.
 - A theme color and a corner shape under Settings, "Appearance": the default
   grays, eight ready colors or your own, in light and dark, and square, normal
   or round corners. Text stays readable with any color.

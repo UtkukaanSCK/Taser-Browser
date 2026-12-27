@@ -242,6 +242,30 @@ impl Appearance {
     }
 }
 
+/// How high the rows along the top of a window are (`top_rows`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Normal,
+    Compact,
+}
+
+impl Density {
+    pub const ALL: [Density; 2] = [Density::Normal, Density::Compact];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Density::Normal => "normal",
+            Density::Compact => "compact",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|d| d.id() == id)
+    }
+}
+
 /// The language of the interface: Windows' own, or always one of ours
 /// (`i18n`). Each language is shown under its own name, never translated.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -475,6 +499,8 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_default")]
     pub corners: Corners,
     #[serde(deserialize_with = "lenient_default")]
+    pub density: Density,
+    #[serde(deserialize_with = "lenient_default")]
     pub language: LanguageChoice,
     /// The daily check for a new version (`update`).
     #[serde(rename = "updates", deserialize_with = "lenient_on")]
@@ -642,6 +668,7 @@ impl Default for Settings {
             theme: ThemeId::default(),
             theme_color: Rgb::default(),
             corners: Corners::default(),
+            density: Density::default(),
             language: LanguageChoice::default(),
             update_check: true,
             first_run_ublock: true,
@@ -1423,6 +1450,7 @@ struct View<'a> {
     /// The own colour as `#rrggbb`.
     theme_color: String,
     corners: &'a str,
+    density: &'a str,
     /// The ready themes' colours, for the dots beside their names.
     swatches: Vec<(&'a str, String)>,
     language: &'a str,
@@ -1496,6 +1524,7 @@ fn view_script(
         theme: s.value.theme.id(),
         theme_color: s.value.theme_color.hex(),
         corners: s.value.corners.id(),
+        density: s.value.density.id(),
         swatches: ThemeId::ALL.iter().filter_map(|t| Some((t.id(), t.preset()?.hex()))).collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
@@ -1742,6 +1771,8 @@ pub enum SettingsCmd {
     ThemeColour(Option<Rgb>),
     /// "Corners".
     Corners(Corners),
+    /// "Density".
+    Density(Density),
     /// The theme colour and the corners "Back to default" (not light or dark).
     ThemeReset,
     /// "Language": the interface language, at once.
@@ -1807,6 +1838,7 @@ impl SettingsCmd {
         "st-theme",
         "st-themecolor",
         "st-corners",
+        "st-density",
         "st-themereset",
         "st-language",
         "st-updates",
@@ -1894,6 +1926,7 @@ impl SettingsCmd {
             // No longer than the field it is typed in.
             ("st-themecolor", a) if a.chars().count() <= MAX_COLOUR => Self::ThemeColour(Rgb::parse(a)),
             ("st-corners", a) => Self::Corners(Corners::from_id(a)?),
+            ("st-density", a) => Self::Density(Density::from_id(a)?),
             ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
             ("st-sleep", a) => Self::SleepTabs(Sleep::from_id(a)?),
@@ -2128,6 +2161,8 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.value.corners = corners;
             apply_look(app);
         }
+        // Each window is laid out again at the end of the pass (`sync_rows`).
+        SettingsCmd::Density(density) => app.settings.value.density = density,
         // The choices only: an own color stays, for "Custom" to go back to.
         SettingsCmd::ThemeReset => {
             let default = Look::DEFAULT;
@@ -2782,7 +2817,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round"}"##,
+            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact"}"##,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(s.save_passwords);
@@ -2807,7 +2842,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -2969,6 +3004,9 @@ mod tests {
         for corners in Corners::ALL {
             assert_eq!(p("st-corners", Some(corners.id())), Some(SettingsCmd::Corners(corners)));
         }
+        for density in Density::ALL {
+            assert_eq!(p("st-density", Some(density.id())), Some(SettingsCmd::Density(density)));
+        }
         assert_eq!(p("st-themecolor", Some("#3366ff")), Some(SettingsCmd::ThemeColour(Some(Rgb([0x33, 0x66, 0xff])))));
         assert_eq!(p("st-themereset", None), Some(SettingsCmd::ThemeReset));
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
@@ -3014,6 +3052,9 @@ mod tests {
             ("st-themecolor", None),
             ("st-corners", Some("rounded")),
             ("st-corners", None),
+            ("st-density", Some("Compact")),
+            ("st-density", Some("")),
+            ("st-density", None),
             ("st-themereset", Some("")),
             ("st-appearance", None),
             ("st-appearance", Some("")),

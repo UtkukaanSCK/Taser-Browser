@@ -310,6 +310,14 @@ const ui = {
       else list.removeAttribute("aria-orientation");
       if (turned) ui.turned();
     },
+    /** The heights of the rows along the top (TopRows), which the page and
+     *  the popups are placed from, and whether they are the compact ones. */
+    rows(tabs, toolbar, compact) {
+      if (!Number.isFinite(tabs) || !Number.isFinite(toolbar)) return;
+      root.style.setProperty("--tabs-h", tabs + "px");
+      root.style.setProperty("--toolbar-h", toolbar + "px");
+      root.toggleAttribute("data-compact", compact === true);
+    },
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
       ui.focusTab(id);

@@ -329,6 +329,8 @@ pub struct Overlay {
     filter: String,
     /// The window's place (position, size, scale) when it was last shown.
     placed: Option<Place>,
+    /// The rows it was last shown under.
+    under: Option<TopRows>,
     /// Shown once the page is ready: script and bounds.
     pending: Option<(String, Rect)>,
     built_at: Option<Instant>,
@@ -562,6 +564,7 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         return;
     }
     app.win_mut().overlay.placed = Some(place(app));
+    app.win_mut().overlay.under = Some(app.top_rows());
     let was = app.win().overlay.mode;
     app.win_mut().overlay.mode = mode;
     if was == Mode::Launch && mode != Mode::Launch {
@@ -848,6 +851,15 @@ pub fn dismiss(app: &mut App) {
 /// after it.
 pub fn on_window_changed(app: &mut App) {
     if app.win().overlay.mode != Mode::Hidden && app.win().overlay.placed != Some(place(app)) {
+        dismiss(app);
+    }
+}
+
+/// The rows changed height: closes what was drawn under the old ones. A
+/// question stays where it is, as closing it would answer it.
+pub fn on_rows_changed(app: &mut App) {
+    let overlay = &app.win().overlay;
+    if overlay.mode != Mode::Hidden && !overlay.mode.asks() && overlay.under != Some(app.top_rows()) {
         dismiss(app);
     }
 }
