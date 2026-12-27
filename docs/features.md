@@ -1186,6 +1186,9 @@ downloaded script gets Windows's security question first).
   let go when the download is called stuck and its row shows "Not followed". (One
   held for a decision in WebView2's download window keeps it: the decision is
   made there.) Rows that had ended keep their buttons.
+- **A download that opens in a new tab** leaves that tab empty, and WebView2 has
+  it closed at once. Its webview is kept in the same way, so the row counts the
+  bytes and can be paused and cancelled.
 - **Programs and installers** keep WebView2's own download window, because
   WebView2 holds a file that SmartScreen does not know until it is decided there.
   Whether a file is one is decided by the last extension of the name WebView2
