@@ -25733,9 +25733,11 @@ const THEME_JS: &str = "(() => { const root = getComputedStyle(document.document
     + ';status=' + (status ? status.textContent : ''); \
     p.remove(); return out; })()";
 
-/// The page `r` came from (`THEME_JS`) is painted with the look in use.
-fn theme_painted(r: &str) -> bool {
-    let (red, green, blue, _) = crate::theme::current().palette(field(r, "dark") == "true").toolbar.rgba();
+/// The page `r` came from (`THEME_JS`) is painted with `look`. A step takes
+/// the look when it runs: its answers come later, when the next choice may
+/// already be in force.
+fn theme_painted(look: crate::theme::Look, r: &str) -> bool {
+    let (red, green, blue, _) = look.palette(field(r, "dark") == "true").toolbar.rgba();
     field(r, "page") == format!("rgb({red}, {green}, {blue})")
 }
 
@@ -25764,24 +25766,28 @@ fn theme_gate(n: u32) -> Option<Gate> {
     Some(match n {
         1040 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
         1041 => Gate::app(|app| app.settings.value.theme == ThemeId::Green && answered())
-            .and(settings(|r| field(r, "theme") == "green" && theme_painted(r))),
+            .and(settings(|r| field(r, "theme") == "green" && theme_painted(crate::theme::current(), r))),
         1042 => Gate::app(|_| answered())
             .and(settings(|r| field(r, "status") == crate::i18n::t("settings.msg.theme-color-bad"))),
         1043 => Gate::app(|app| app.settings.value.theme == ThemeId::Custom && answered())
-            .and(settings(|r| field(r, "theme") == "custom" && theme_painted(r))),
+            .and(settings(|r| field(r, "theme") == "custom" && theme_painted(crate::theme::current(), r))),
         1044 => Gate::app(|app| {
             active_url(app) == crate::url::BLANK
                 && app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.blank_tint)
         })
-        .and(in_page(|| THEME_JS.to_string(), |r| !field(r, "box").is_empty() && theme_painted(r))),
+        .and(in_page(
+            || THEME_JS.to_string(),
+            |r| !field(r, "box").is_empty() && theme_painted(crate::theme::current(), r),
+        )),
         1045 => Gate::app(|app| settings_shows(app) && answered())
-            .and(settings(|r| field(r, "theme") == "custom" && theme_painted(r))),
+            .and(settings(|r| field(r, "theme") == "custom" && theme_painted(crate::theme::current(), r))),
         1046 => Gate::app(|app| app.settings.value.corners == Corners::Square && answered())
             .and(settings(|r| field(r, "corners") == "square" && field(r, "md") == "0px")),
         1047 => Gate::app(|app| app.settings.value.corners == Corners::Round && answered())
             .and(settings(|r| field(r, "corners") == "round" && field(r, "panel") == "16px")),
-        1048 => Gate::app(|app| app.settings.value.look() == Look::DEFAULT && answered())
-            .and(settings(|r| field(r, "theme") == "default" && field(r, "panel") == "10px" && theme_painted(r))),
+        1048 => Gate::app(|app| app.settings.value.look() == Look::DEFAULT && answered()).and(settings(|r| {
+            field(r, "theme") == "default" && field(r, "panel") == "10px" && theme_painted(crate::theme::current(), r)
+        })),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
@@ -25810,11 +25816,11 @@ fn theme_step(app: &mut App, n: u32) {
                 crate::theme::current() == look && file.contains("\"theme\":\"green\""),
                 format!("{look:?} {file}"),
             );
-            settings_eval(app, "theme-restyles-the-settings-page", THEME_JS, |r| {
-                check("theme-restyles-the-settings-page", theme_painted(&r), &r);
+            settings_eval(app, "theme-restyles-the-settings-page", THEME_JS, move |r| {
+                check("theme-restyles-the-settings-page", theme_painted(look, &r), &r);
             });
-            ui_eval(app, "theme-restyles-the-strip", THEME_JS, |r| {
-                check("theme-restyles-the-strip", theme_painted(&r), &r);
+            ui_eval(app, "theme-restyles-the-strip", THEME_JS, move |r| {
+                check("theme-restyles-the-strip", theme_painted(look, &r), &r);
             });
             let strip = crate::native::default_background(&app.win().ui);
             let page = settings_view(app).and_then(crate::native::default_background);
@@ -25834,7 +25840,7 @@ fn theme_step(app: &mut App, n: u32) {
             settings_eval(app, "theme-takes-an-own-colour", THEME_JS, move |r| {
                 check(
                     "theme-takes-an-own-colour",
-                    Some(look.own) == Rgb::parse(THEME_OWN) && theme_painted(&r),
+                    Some(look.own) == Rgb::parse(THEME_OWN) && theme_painted(look, &r),
                     format!("{look:?} {r}"),
                 );
             });
@@ -25842,16 +25848,20 @@ fn theme_step(app: &mut App, n: u32) {
         }
         1044 => {
             remember("theme-newtab", app.win().tabs.active().map_or(-1, |id| id as i64));
-            page_eval(app, "theme-reaches-the-new-tab-page", THEME_JS, |r| {
-                check("theme-reaches-the-new-tab-page", theme_painted(&r), &r);
+            page_eval(app, "theme-reaches-the-new-tab-page", THEME_JS, move |r| {
+                check("theme-reaches-the-new-tab-page", theme_painted(look, &r), &r);
             });
             // A page loaded from now on has the colour from `/theme.css`.
             close_settings(app);
             open_settings_then(app, Some(crate::settings::Section::Appearance), "");
         }
         1045 => {
-            settings_eval(app, "theme-styles-a-page-loaded-afterwards", THEME_JS, |r| {
-                check("theme-styles-a-page-loaded-afterwards", field(&r, "linked") == "true" && theme_painted(&r), &r);
+            settings_eval(app, "theme-styles-a-page-loaded-afterwards", THEME_JS, move |r| {
+                check(
+                    "theme-styles-a-page-loaded-afterwards",
+                    field(&r, "linked") == "true" && theme_painted(look, &r),
+                    &r,
+                );
             });
             settings_click(app, "input[name=s-corners][value=square]");
         }
@@ -25861,8 +25871,8 @@ fn theme_step(app: &mut App, n: u32) {
                 let square = field(&r, "md") == "0px" && field(&r, "panel") == "0px";
                 check("theme-squares-the-corners", square && corner == 0.0, format!("{r} {corner}"));
             });
-            eval(theme_newtab(app), "theme-squares-the-open-new-tab-page", THEME_JS, |r| {
-                check("theme-squares-the-open-new-tab-page", field(&r, "box") == "0px" && theme_painted(&r), &r);
+            eval(theme_newtab(app), "theme-squares-the-open-new-tab-page", THEME_JS, move |r| {
+                check("theme-squares-the-open-new-tab-page", field(&r, "box") == "0px" && theme_painted(look, &r), &r);
             });
             settings_click(app, "input[name=s-corners][value=round]");
         }
@@ -25872,8 +25882,8 @@ fn theme_step(app: &mut App, n: u32) {
                 let round = field(&r, "panel") == "16px" && corner == Corners::Round.panel_radius();
                 check("theme-rounds-the-corners", round, format!("{r} {corner}"));
             });
-            overlay_eval(app, "theme-restyles-the-overlay", THEME_JS, |r| {
-                check("theme-restyles-the-overlay", field(&r, "panel") == "16px" && theme_painted(&r), &r);
+            overlay_eval(app, "theme-restyles-the-overlay", THEME_JS, move |r| {
+                check("theme-restyles-the-overlay", field(&r, "panel") == "16px" && theme_painted(look, &r), &r);
             });
             settings_click(app, "#s-theme-reset");
         }
@@ -25889,8 +25899,8 @@ fn theme_step(app: &mut App, n: u32) {
                     && strip == Some(crate::app::background(theme)),
                 format!("{look:?} {strip:?} {file}"),
             );
-            eval(theme_newtab(app), "theme-reset-reaches-the-open-pages", THEME_JS, |r| {
-                let neutral = theme_painted(&r) && !["", "0px"].contains(&field(&r, "box"));
+            eval(theme_newtab(app), "theme-reset-reaches-the-open-pages", THEME_JS, move |r| {
+                let neutral = theme_painted(look, &r) && !["", "0px"].contains(&field(&r, "box"));
                 check("theme-reset-reaches-the-open-pages", neutral, &r);
             });
             // The new tab page stays: the finale's second tab.
