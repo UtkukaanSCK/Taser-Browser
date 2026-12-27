@@ -133,6 +133,8 @@ pub struct Win {
     /// last told of, with whether they are the compact ones.
     pub laid_rows: Option<TopRows>,
     pub rows_sent: Option<(TopRows, bool)>,
+    /// The bookmarks bar's items (`bookmarks::bar`).
+    pub bar: crate::bookmarks::BarState,
 }
 
 impl Win {
@@ -184,6 +186,7 @@ impl Win {
             side_sent: None,
             laid_rows: None,
             rows_sent: None,
+            bar: Default::default(),
         }
     }
 }

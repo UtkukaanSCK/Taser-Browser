@@ -33,6 +33,7 @@ const READER_HTML: &str = include_str!("../ui/reader.html");
 const READER_JS: &str = include_str!("../ui/js/reader.js");
 const OVERLAY_JS: &str = include_str!("../ui/js/overlay.js");
 const BOOKMARKS_JS: &str = include_str!("../ui/js/bookmarks.js");
+const BAR_JS: &str = include_str!("../ui/js/bar.js");
 const MENU_JS: &str = include_str!("../ui/js/menu.js");
 const SETTINGS_JS: &str = include_str!("../ui/js/settings.js");
 const SECURITY_JS: &str = include_str!("../ui/js/security.js");
@@ -124,6 +125,7 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/js/suggest.js" => (SUGGEST_JS.into(), JS),
         "/js/overlay.js" => (OVERLAY_JS.into(), JS),
         "/js/bookmarks.js" => (BOOKMARKS_JS.into(), JS),
+        "/js/bar.js" => (BAR_JS.into(), JS),
         "/js/menu.js" => (MENU_JS.into(), JS),
         "/js/settings.js" => (SETTINGS_JS.into(), JS),
         "/js/security.js" => (SECURITY_JS.into(), JS),
@@ -699,6 +701,7 @@ mod tests {
         assert_eq!(get("/js/strip.js").status(), 200);
         assert_eq!(get("/js/suggest.js").status(), 200);
         assert_eq!(get("/js/bookmarks.js").status(), 200);
+        assert_eq!(get("/js/bar.js").status(), 200);
         assert_eq!(get("/js/overlay.js").status(), 200);
         assert_eq!(get("/js/menu.js").status(), 200);
         assert_eq!(get("/js/settings.js").status(), 200);

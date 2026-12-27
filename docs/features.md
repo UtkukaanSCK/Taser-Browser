@@ -818,11 +818,48 @@ save. Removing or moving a bookmark out of a folder lists that folder even
 when it still holds other bookmarks, and each one listed counts toward the
 1,000.
 
-**Not there.** Taser has no bookmarks bar, so there are no folder buttons in
-the window. No drag and drop, and no way to move a folder into another one.
+**Not there.** No drag and drop, and no way to move a folder into another one.
 The editor offers the first 200 folders (and always the bookmark's own). If
 the chosen folder cannot take the bookmark (the 4 MiB of `bookmarks.json`),
 the editor says there is no room and stays open.
+
+## Bookmarks bar
+
+A row under the toolbar with the top level of the bookmarks, in the list's
+order: the folders by name, then the bookmarks, newest first. Off unless
+chosen: under "Appearance", "Bookmarks bar" is Never (the default), Always or
+Only on the new tab page. Ctrl+Shift+B hides the bar where it shows and else
+sets Always (so it replaces "Only on the new tab page"). The choice reaches
+every window at once. With "Only on the new tab page" each window follows its
+own active tab: the bar goes as soon as the tab starts for another address, and
+the page is resized under it. Full screen hides it with the rest of the strip.
+
+Each item is a button with an icon (a bookmark's site icon once one has been
+seen) and its name, cut at 160 px. What does not fit is behind "»" at the end,
+which lists it in the order it has; the bar takes at most 100 items.
+
+- A bookmark opens in this tab; middle click, Ctrl+click or Ctrl+Enter in a
+  new one.
+- A folder opens the bookmark list on that folder, under its button: the same
+  rows, keys and row buttons as in Ctrl+Shift+O, without the search box and the
+  list's foot. A second press on the button closes it.
+- A right click (or Shift+F10, the Menu key) opens the item's menu: Open, Open
+  in new tab and Delete for a bookmark; Open, New folder, Rename and Delete for
+  a folder. Delete asks as it does in the list; New folder and Rename ask in the
+  list itself.
+- **Keyboard and screen readers.** The bar is one Tab stop; Left, Right, Home
+  and End move along it. It is a toolbar named "Bookmarks bar", a folder is
+  read as "Folder: <name>". Esc from a list or menu the bar opened puts the
+  keyboard back on the bar.
+
+A private window shows the same bookmarks, as its list does, with icons only
+from what normal browsing has already seen; nothing is fetched or recorded for
+the bar. Web pages cannot reach it.
+
+**Known limits.** No drag and drop: items cannot be reordered, and a page or a
+link cannot be dragged onto the bar (Ctrl+D adds). The overflow list shows what
+did not fit when it was opened. The empty part of the bar does not drag the
+window.
 
 ## Bookmark import and export
 
@@ -993,7 +1030,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour or picture, `colour` as `#rrggbb`, `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour or picture, `colour` as `#rrggbb`, `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
 | `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
 | `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
@@ -1261,7 +1298,7 @@ nothing for 30 seconds counts as not running until bytes arrive again, so a
 download that is dead, or whose server stays silent, does not keep the button
 showing "downloading". Settings (search engine, startup,
 home page, autofill, saving passwords, download folder, tracker blocking, the three privacy
-switches, clearing at quit, appearance, theme color, corners, density, language, the update check) are saved on each
+switches, clearing at quit, appearance, theme color, corners, density, the bookmarks bar, language, the update check) are saved on each
 change and take effect at once.
 
 **Density** (under "Appearance"): normal (the default) or compact. Compact

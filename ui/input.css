@@ -9,6 +9,7 @@
 @source "./js/reader.js";
 @source "./js/overlay.js";
 @source "./js/bookmarks.js";
+@source "./js/bar.js";
 @source "./js/menu.js";
 @source "./js/settings.js";
 @source "./js/webstore.js";
@@ -77,7 +78,9 @@
 :root {
   --tabs-h: 36px;
   --toolbar-h: 40px;
-  --strip-h: calc(var(--tabs-h) + var(--toolbar-h));
+  /* The bookmarks bar; 0 while it is hidden. */
+  --bar-h: 0px;
+  --strip-h: calc(var(--tabs-h) + var(--toolbar-h) + var(--bar-h));
 }
 
 /* The shapes outside that scale. For square or round corners `theme.css`
@@ -314,6 +317,11 @@
   }
   .mi {
     @apply mx-1 flex h-8 w-[calc(100%-8px)] items-center gap-2 rounded-md px-2 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+  /* A button of the bookmarks bar (index.html, bar.js): 24px high and, with
+     its icon and padding, at least as wide. */
+  .bar-item {
+    @apply flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent;
   }
   .mi kbd {
     @apply ml-auto font-sans text-[12px] text-muted;
@@ -794,10 +802,18 @@
   }
 }
 
+/* The bookmarks bar continues the toolbar: no line between them. */
+:root[data-bmbar] #toolbar {
+  border-bottom-color: transparent;
+}
+
 /* Compact density (xb.rows): the rows are lower (--tabs-h, --toolbar-h) and
    what is in them with them; every click area stays 24px or more. Unlayered,
    so these win over the utilities in index.html; the tab column's rules
    below win over these. */
+:root[data-compact] .bar-item {
+  gap: 4px;
+}
 :root[data-compact] #toolbar .nav {
   width: 28px;
   height: 28px;

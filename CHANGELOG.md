@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- A bookmarks bar under the toolbar (Settings, "Appearance", or Ctrl+Shift+B):
+  always, only on the new tab page, or never (the default). Folders open as a
+  list, what does not fit is behind "»", and a right click has the list's
+  actions. Items cannot be reordered by dragging.
 - A compact density under Settings, "Appearance": a lower tab bar and toolbar,
   so the page gets more room. Click areas stay at least 24 by 24 px.
 - A theme color and a corner shape under Settings, "Appearance": the default

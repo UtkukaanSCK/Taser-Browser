@@ -98,6 +98,14 @@
             <p id="s-theme-reset-hint" class="set-hint">{{settings.theme.reset.hint}}</p>
             <button id="s-theme-reset" type="button" aria-describedby="s-theme-reset-hint" class="btn btn-secondary">{{settings.theme.reset}}</button>
           </div>
+          <fieldset data-setting>
+            <legend class="set-title">{{bookmarks.bar}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-bmbar" value="never" class="radio">{{settings.bmbar.never}}</label>
+              <label class="set-row"><input type="radio" name="s-bmbar" value="always" class="radio">{{settings.bmbar.always}}</label>
+              <label class="set-row"><input type="radio" name="s-bmbar" value="newtab" class="radio">{{settings.bmbar.newtab}}</label>
+            </div>
+          </fieldset>
           <div data-setting>
             <h3 class="set-title">{{settings.zoom}}</h3>
             <div class="set-card">

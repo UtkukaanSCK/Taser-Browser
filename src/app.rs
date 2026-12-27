@@ -7,6 +7,7 @@ use crate::containers::ContainerId;
 use crate::i18n;
 use crate::native::{self, Proxy};
 use crate::page_tools;
+use crate::settings::BookmarksBar;
 use crate::strip::{self, ClosedTabs};
 use crate::tabs::{Placement, Rest, TabId, TabIds};
 use crate::top_rows::TopRows;
@@ -427,7 +428,13 @@ impl App {
                 None,
                 &proxy,
                 WinId::FIRST,
-                ui_rect(size, side, TopRows::of(settings.value.density)),
+                // No tab yet: a bar for the new tab page only comes with the
+                // first pass (`sync_rows`).
+                ui_rect(
+                    size,
+                    side,
+                    TopRows::of(settings.value.density, settings.value.bookmarks_bar == BookmarksBar::Always),
+                ),
                 background(window.theme()),
             )
         };
@@ -926,7 +933,19 @@ impl App {
     /// The current window's rows along the top: the one place their heights
     /// come from.
     pub fn top_rows(&self) -> TopRows {
-        TopRows::of(self.settings.value.density)
+        TopRows::of(self.settings.value.density, self.bar_shown())
+    }
+
+    /// Whether the current window has the bookmarks bar.
+    pub fn bar_shown(&self) -> bool {
+        match self.settings.value.bookmarks_bar {
+            BookmarksBar::Never => false,
+            BookmarksBar::Always => true,
+            BookmarksBar::NewTab => {
+                let tabs = &self.win().tabs;
+                tabs.active().and_then(|id| tabs.get(id)).is_some_and(crate::newtab::shows_new_tab)
+            }
+        }
     }
 
     /// Where the page goes: below the strip and beside the tab column, or the
@@ -1527,6 +1546,8 @@ impl App {
         }
         // (The star the same way: `bookmarks::sync_star` takes the file.)
         self.each_window(crate::bookmarks::sync_star);
+        // After `flush_window`: the page has the row before what goes in it.
+        self.each_window(crate::bookmarks::sync_bar);
     }
 
     /// `flush` for the current window.
@@ -1602,7 +1623,11 @@ impl App {
         }
         let compact = self.settings.value.density == crate::settings::Density::Compact;
         if self.win().rows_sent != Some((rows, compact))
-            && self.win().ui.evaluate_script(&format!("xb.rows({},{},{compact})", rows.tabs, rows.toolbar)).is_ok()
+            && self
+                .win()
+                .ui
+                .evaluate_script(&format!("xb.rows({},{},{},{compact})", rows.tabs, rows.toolbar, rows.bar))
+                .is_ok()
         {
             self.win_mut().rows_sent = Some((rows, compact));
         }
@@ -1803,6 +1828,7 @@ impl App {
                 // A strip just loaded knows nothing of the column.
                 self.win_mut().side_sent = None;
                 self.win_mut().rows_sent = None;
+                self.win_mut().bar.redraw();
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
                 self.history.on_loaded(move || {

@@ -1,0 +1,665 @@
+//! The bookmarks bar: the row under the toolbar with the bookmarks and the
+//! folders of the top level, in the list's order (`folders::lines`). Rust
+//! decides what is on it and `ui/js/bar.js` draws it. A folder and the
+//! overflow button open the bookmarks list on a part of the tree (`Scope`), a
+//! right click the item's menu (`View::BarMenu`).
+
+use super::folders::{self, Focus, Form, Line, Pick};
+use super::{Bookmarks, CLICK_WINDOW, Folder, PRESS_WINDOW, Row, View, finish, open_link, show_list, showing};
+use crate::app::App;
+use crate::overlay::{self, Mode, Opener, win_size};
+use crate::settings::BookmarksBar;
+use crate::top_rows::TopRows;
+use serde::Serialize;
+use std::collections::HashSet;
+use std::time::Instant;
+use tao::dpi::LogicalSize;
+use wry::Rect;
+
+/// Most items the bar gets; the rest are in the overflow list.
+const MAX_BAR: usize = 100;
+/// A list from the bar (logical px); its height follows its rows, up to
+/// `LIST_MAX_H`. The rows must fit what `ui/js/bookmarks.js` draws.
+const LIST_W: f64 = 360.0;
+const LIST_MAX_H: f64 = 480.0;
+const HEAD_H: f64 = 49.0;
+const FOLDER_ROW_H: f64 = 32.0;
+const LINK_ROW_H: f64 = 46.0;
+/// A bookmark without a title has one line.
+const BARE_ROW_H: f64 = 31.0;
+const ROWS_PAD: f64 = 8.0;
+const EMPTY_H: f64 = 72.0;
+const ASK_H: f64 = 110.0;
+/// The item menu; must fit overlay.html's `#bm-menu`.
+const MENU_W: f64 = 220.0;
+const MENU_ROW_H: f64 = 32.0;
+const MENU_PAD: f64 = 10.0;
+
+/// The bar of one window, as it was last sent to its strip.
+#[derive(Default)]
+pub struct BarState {
+    /// Bumped with every new set of items; commands name the set they saw.
+    serial: u32,
+    /// The items sent as `serial`.
+    shown: Vec<Pick>,
+    /// The bookmark and icon revisions last looked at.
+    seen: Option<(u64, u64)>,
+    /// The items last sent, to send them again only when they differ.
+    sent: String,
+}
+
+impl BarState {
+    /// The page knows no items (it was just loaded): they are sent again.
+    pub fn redraw(&mut self) {
+        self.seen = None;
+        self.sent.clear();
+    }
+}
+
+/// A button of the bar that opens a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// The folder at this place.
+    Item(usize),
+    /// The overflow button.
+    More,
+}
+
+/// The part of the tree the list shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) enum Scope {
+    /// All of it (Ctrl+Shift+O; the menu).
+    #[default]
+    All,
+    /// A folder of the bar, under its button at `x`.
+    Folder { from: Target, path: Folder, x: u16 },
+    /// What did not fit on the bar (`on_bar`: what did), under the overflow
+    /// button at `x`.
+    Rest { on_bar: Vec<Pick>, x: u16 },
+}
+
+/// A scope as the page gets it.
+#[derive(Serialize)]
+pub(super) struct ScopeView {
+    /// The folder's name; none: the overflow list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    f: Option<String>,
+    /// The folders above the list: the rows' indent starts after them.
+    base: usize,
+}
+
+impl Scope {
+    /// The folder the list starts in; empty: the top level.
+    pub(super) fn root(&self) -> &[String] {
+        match self {
+            Self::Folder { path, .. } => path,
+            Self::All | Self::Rest { .. } => &[],
+        }
+    }
+
+    /// The bar's button the list is open from.
+    fn target(&self) -> Option<Target> {
+        match self {
+            Self::All => None,
+            Self::Folder { from, .. } => Some(*from),
+            Self::Rest { .. } => Some(Target::More),
+        }
+    }
+
+    pub(super) fn view(&self) -> Option<ScopeView> {
+        match self {
+            Self::All => None,
+            Self::Folder { path, .. } => {
+                Some(ScopeView { f: Some(path.last().cloned().unwrap_or_default()), base: path.len() })
+            }
+            Self::Rest { .. } => Some(ScopeView { f: None, base: 0 }),
+        }
+    }
+
+    /// Takes out of the tree's `lines` what the bar shows itself: its items
+    /// and what is in them.
+    pub(super) fn drop_on_bar(&self, lines: &mut Vec<Line>, total: &mut usize) {
+        let Self::Rest { on_bar, .. } = self else { return };
+        let before = lines.len();
+        let mut out = false;
+        lines.retain(|line| {
+            let top = match *line {
+                Line::Folder { path, .. } => path.len() == 1,
+                Line::Link(b) => b.folder.is_empty(),
+            };
+            // What is under a top-level folder goes as the folder does.
+            if top {
+                out = on_bar.contains(&Pick::of(line));
+            }
+            !out
+        });
+        *total = total.saturating_sub(before - lines.len());
+    }
+}
+
+/// What the bar's popups show and remember (one set: a popup is open in one
+/// window at a time).
+#[derive(Default)]
+pub(super) struct Popups {
+    pub(super) scope: Scope,
+    menu: Option<Menu>,
+    /// When a list from the bar was last closed by losing the focus, and
+    /// which button's it was.
+    blurred: Option<(Target, Instant)>,
+    /// A button was pressed while its list was open (or just closed by that
+    /// press): its click closes the list instead of opening it.
+    press_closes: Option<(Target, Instant)>,
+}
+
+impl Popups {
+    /// The list is closing because it lost the focus.
+    pub(super) fn blurred(&mut self) {
+        if let Some(target) = self.scope.target() {
+            self.blurred = Some((target, Instant::now()));
+        }
+    }
+}
+
+/// The item the open menu is of: its place on the bar and its button's `x`.
+struct Menu {
+    pick: Pick,
+    i: usize,
+    x: u16,
+}
+
+// -------------------------------------------------------------- commands
+
+/// What the menu of an item does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Open,
+    NewTab,
+    Delete,
+    /// A new folder in this one.
+    NewIn,
+    Rename,
+}
+
+impl Action {
+    fn parse(code: &str) -> Option<Self> {
+        match code {
+            "o" => Some(Self::Open),
+            "t" => Some(Self::NewTab),
+            "d" => Some(Self::Delete),
+            "n" => Some(Self::NewIn),
+            "r" => Some(Self::Rename),
+            _ => None,
+        }
+    }
+}
+
+/// What the pages may ask about the bar (`bm-bar-…`). `serial` names the
+/// items the strip was drawn with (`Do`: the menu); `x`: the left edge of the
+/// button, in the strip's CSS px.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarCmd {
+    /// A bookmark; `tab`: in a new tab.
+    Open { serial: u32, i: usize, tab: bool },
+    /// A folder.
+    Folder { serial: u32, i: usize, x: u16 },
+    /// The overflow button; `first`: the items before it on the bar.
+    More { serial: u32, first: usize, x: u16 },
+    /// A right click (or the Menu key) on an item.
+    Menu { serial: u32, i: usize, x: u16 },
+    /// A folder or the overflow button was pressed (before its click).
+    Press(Target),
+    /// A choice of the menu.
+    Do { serial: u32, action: Action },
+}
+
+impl BarCmd {
+    pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
+        let index = |a: &str| a.parse::<usize>().ok().filter(|&i| i <= MAX_BAR);
+        if name == "bm-bar-press" {
+            let target = match arg {
+                None => Target::More,
+                Some(a) => Target::Item(index(a)?),
+            };
+            return Some(Self::Press(target));
+        }
+        let (serial, rest) = arg?.split_once(':')?;
+        let serial = serial.parse::<u32>().ok()?;
+        if name == "bm-bar-do" {
+            return Some(Self::Do { serial, action: Action::parse(rest)? });
+        }
+        let (i, last) = rest.split_once(':')?;
+        let i = index(i)?;
+        let x = || last.parse::<u16>().ok();
+        Some(match name {
+            "bm-bar-open" => {
+                let tab = match last {
+                    "t" => true,
+                    "s" => false,
+                    _ => return None,
+                };
+                Self::Open { serial, i, tab }
+            }
+            "bm-bar-folder" => Self::Folder { serial, i, x: x()? },
+            "bm-bar-more" => Self::More { serial, first: i, x: x()? },
+            "bm-bar-menu" => Self::Menu { serial, i, x: x()? },
+            _ => return None,
+        })
+    }
+}
+
+pub(super) fn on_command(app: &mut App, cmd: BarCmd) {
+    match cmd {
+        BarCmd::Open { serial, i, tab } => {
+            if let Some(Pick::Link(url)) = item(app, serial, i) {
+                open_link(app, &url, tab);
+            }
+        }
+        BarCmd::Folder { serial, i, x } => {
+            if let Some(Pick::Folder(path)) = item(app, serial, i) {
+                list_button(app, Scope::Folder { from: Target::Item(i), path, x });
+            }
+        }
+        BarCmd::More { serial, first, x } => {
+            if let Some(on_bar) = drawn(app, serial).and_then(|shown| shown.get(..first)) {
+                let on_bar = on_bar.to_vec();
+                list_button(app, Scope::Rest { on_bar, x });
+            }
+        }
+        BarCmd::Menu { serial, i, x } => open_menu(app, serial, i, x),
+        BarCmd::Press(target) => press(app, target),
+        BarCmd::Do { serial, action } => act(app, serial, action),
+    }
+}
+
+/// The items the strip was drawn with, if `serial` still names them and the
+/// bar is up.
+fn drawn(app: &App, serial: u32) -> Option<&[Pick]> {
+    let bar = &app.win().bar;
+    (bar.serial == serial && app.bar_shown()).then_some(&bar.shown[..])
+}
+
+fn item(app: &App, serial: u32, i: usize) -> Option<Pick> {
+    drawn(app, serial)?.get(i).cloned()
+}
+
+/// Ctrl+Shift+B: hides the bar where it shows, else shows it everywhere.
+pub(super) fn toggle(app: &mut App) {
+    let bar = if app.bar_shown() { BookmarksBar::Never } else { BookmarksBar::Always };
+    crate::settings::set_bookmarks_bar(app, bar);
+}
+
+// ------------------------------------------------------------------- bar
+
+/// One item as the page gets it: its row, and a bookmark's site icon.
+#[derive(Serialize)]
+struct BarItem<'a> {
+    #[serde(flatten)]
+    row: Row<'a>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    i: Option<String>,
+}
+
+#[derive(Serialize)]
+struct BarView<'a> {
+    items: &'a [BarItem<'a>],
+    /// There are more than these.
+    more: bool,
+}
+
+/// Sends the window's bar its items when they changed. Called at the end of
+/// every event-loop pass, after `sync_star`, which takes the loaded file.
+pub fn sync(app: &mut App) {
+    if !app.win().ui_ready || app.bookmarks.loading.is_some() || !app.bar_shown() {
+        return;
+    }
+    let seen = (app.bookmarks.revision(), app.icons.revision());
+    if app.win().bar.seen == Some(seen) {
+        return;
+    }
+    let b = &app.bookmarks;
+    let (mut lines, total) = folders::lines(b.folders.paths(), &b.file.items, &HashSet::new(), None, &[]);
+    lines.truncate(MAX_BAR);
+    let items: Vec<BarItem> = lines
+        .iter()
+        .map(|line| {
+            let i = match *line {
+                Line::Link(x) => overlay::site_icon(app, &x.url),
+                Line::Folder { .. } => None,
+            };
+            BarItem { row: Row::new(line), i }
+        })
+        .collect();
+    let view = BarView { items: &items, more: total > items.len() };
+    let Ok(json) = serde_json::to_string(&view) else { return };
+    if json != app.win().bar.sent {
+        let shown = lines.iter().map(Pick::of).collect();
+        let serial = app.win().bar.serial.wrapping_add(1);
+        if app.win().ui.evaluate_script(&format!("xbBar.show({serial},{json})")).is_err() {
+            return;
+        }
+        let bar = &mut app.win_mut().bar;
+        bar.serial = serial;
+        bar.shown = shown;
+        bar.sent = json;
+    }
+    app.win_mut().bar.seen = Some(seen);
+}
+
+// ---------------------------------------------------------------- popups
+
+fn showing_from(app: &App, target: Target) -> bool {
+    showing(app, View::List) && app.bookmarks.popups.scope.target() == Some(target)
+}
+
+fn press(app: &mut App, target: Target) {
+    let open = showing_from(app, target);
+    let popups = &mut app.bookmarks.popups;
+    let blurred = popups.blurred.take().is_some_and(|(t, at)| t == target && at.elapsed() < PRESS_WINDOW);
+    popups.press_closes = (blurred || open).then(|| (target, Instant::now()));
+}
+
+/// A folder's or the overflow button: opens its list; a press on the button
+/// of the open list closes it.
+fn list_button(app: &mut App, scope: Scope) {
+    let Some(target) = scope.target() else { return };
+    let closes = app.bookmarks.popups.press_closes.take();
+    if closes.is_some_and(|(t, at)| t == target && at.elapsed() < CLICK_WINDOW) {
+        if showing_from(app, target) {
+            finish(app);
+        }
+        return;
+    }
+    show_list(app, |b| b.popups.scope = scope);
+    from_bar(app);
+}
+
+/// Esc in the popup just shown puts the keyboard back on the bar.
+fn from_bar(app: &mut App) {
+    app.win_mut().overlay.opener = Some(Opener::Bar);
+}
+
+#[derive(Serialize)]
+struct MenuView<'a> {
+    serial: u32,
+    name: &'a str,
+    folder: bool,
+    /// A folder with nothing in it: it is deleted without the list's question.
+    empty: bool,
+}
+
+fn open_menu(app: &mut App, serial: u32, i: usize, x: u16) {
+    let Some(pick) = item(app, serial, i) else { return };
+    let b = &mut app.bookmarks;
+    b.ensure_loaded();
+    let serial = b.serial.wrapping_add(1);
+    let (name, folder, empty) = match &pick {
+        Pick::Link(url) => {
+            let title = b.title_of(url);
+            (if title.is_empty() { url.as_str() } else { title }, false, false)
+        }
+        Pick::Folder(path) => (path.last().map_or("", String::as_str), true, b.is_empty_folder(path)),
+    };
+    let Ok(json) = serde_json::to_string(&MenuView { serial, name, folder, empty }) else { return };
+    b.serial = serial;
+    b.view = View::BarMenu;
+    b.editing = None;
+    b.popups.menu = Some(Menu { pick, i, x });
+    // A bookmark: Open, in a new tab, Delete; a folder: Open, New folder,
+    // Rename, Delete.
+    let rows = if folder { 4.0 } else { 3.0 };
+    let bounds = hang(win_size(app), x, MENU_W, rows * MENU_ROW_H + MENU_PAD, app.top_rows());
+    if app.win().overlay.mode != Mode::Bookmarks {
+        overlay::close(app);
+    }
+    overlay::show(app, Mode::Bookmarks, format!("xbBm.menu({json})"), bounds);
+    from_bar(app);
+}
+
+fn act(app: &mut App, serial: u32, action: Action) {
+    if !showing(app, View::BarMenu) || serial != app.bookmarks.serial {
+        return;
+    }
+    let Some(Menu { pick, i, x }) = app.bookmarks.popups.menu.take() else { return };
+    match (pick, action) {
+        (Pick::Link(url), Action::Open) => open_link(app, &url, false),
+        (Pick::Link(url), Action::NewTab) => open_link(app, &url, true),
+        (Pick::Link(url), Action::Delete) => {
+            app.bookmarks.remove(&url);
+            finish(app);
+        }
+        (Pick::Folder(path), Action::Open) => {
+            // The list takes the menu's place: hiding between them would
+            // blur the page and close it again.
+            overlay::hand_over(app);
+            show_list(app, |b| b.popups.scope = Scope::Folder { from: Target::Item(i), path, x });
+            from_bar(app);
+        }
+        (Pick::Folder(path), Action::Delete) => {
+            if app.bookmarks.is_empty_folder(&path) {
+                app.bookmarks.delete_folder(&path);
+                finish(app);
+            } else {
+                let held = app.bookmarks.held_in(&path);
+                ask_in_list(app, Form::Delete(path, held));
+            }
+        }
+        (Pick::Folder(path), Action::NewIn) => ask_in_list(app, Form::New(path)),
+        (Pick::Folder(path), Action::Rename) => ask_in_list(app, Form::Rename(path)),
+        // The page offers none of these.
+        (Pick::Link(_), Action::NewIn | Action::Rename) | (Pick::Folder(_), Action::NewTab) => {}
+    }
+}
+
+/// The menu gives way to the whole list with `form` above it.
+fn ask_in_list(app: &mut App, form: Form) {
+    overlay::hand_over(app);
+    show_list(app, |b| b.ask_in_tree(form));
+    from_bar(app);
+}
+
+impl Bookmarks {
+    /// Asks `form` over the tree, with its folder's row in view (a new
+    /// folder's parent open).
+    fn ask_in_tree(&mut self, form: Form) {
+        let path = form.folder().clone();
+        let opened = if matches!(form, Form::New(_)) { path.len() } else { path.len().saturating_sub(1) };
+        for len in 1..=opened {
+            self.open.insert(path[..len].into());
+        }
+        self.focus = Some(Focus::Folder(path));
+        self.ask(form);
+    }
+}
+
+/// A popup under the bar at `x`, kept inside the window.
+fn hang(size: LogicalSize<f64>, x: u16, width: f64, height: f64, top: TopRows) -> Rect {
+    let width = width.min(size.width - 16.0).max(1.0);
+    let left = f64::from(x).min(size.width - width - 8.0).max(0.0);
+    let y = top.height() - 2.0;
+    overlay::rect(left, y, width, height.min((size.height - y - 8.0).max(1.0)))
+}
+
+/// How high a list from the bar wants to be.
+pub(super) fn list_height(rows: &[Row], asking: bool) -> f64 {
+    let body = if rows.is_empty() {
+        EMPTY_H
+    } else {
+        let rows: f64 = rows
+            .iter()
+            .map(|row| match row {
+                Row::Link { t: "", .. } => BARE_ROW_H,
+                Row::Link { .. } => LINK_ROW_H,
+                Row::Folder { .. } => FOLDER_ROW_H,
+            })
+            .sum();
+        rows + ROWS_PAD
+    };
+    let ask = if asking { ASK_H } else { 0.0 };
+    (HEAD_H + body + ask).min(LIST_MAX_H)
+}
+
+/// Where the list goes: the whole tree in the panel's place, a part of it
+/// under the bar's button.
+pub(super) fn list_rect(scope: &Scope, size: LogicalSize<f64>, height: f64, top: TopRows) -> Rect {
+    match scope {
+        Scope::All => overlay::panel_rect(size, top),
+        Scope::Folder { x, .. } | Scope::Rest { x, .. } => hang(size, *x, LIST_W, height, top),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bookmarks::{Bookmark, BookmarkCmd, BookmarkKey};
+    use crate::commands::Mods;
+    use crate::store::tests::temp_dir;
+
+    fn parse(name: &str, arg: Option<&str>) -> Option<BarCmd> {
+        match BookmarkCmd::parse(name, arg)? {
+            BookmarkCmd::Bar(cmd) => Some(cmd),
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_bar_commands_are_closed_and_bounded() {
+        use BarCmd::{Do, Folder, Menu, More, Open, Press};
+        for (name, arg, cmd) in [
+            ("bm-bar-open", Some("7:0:s"), Open { serial: 7, i: 0, tab: false }),
+            ("bm-bar-open", Some("7:99:t"), Open { serial: 7, i: 99, tab: true }),
+            ("bm-bar-folder", Some("1:2:300"), Folder { serial: 1, i: 2, x: 300 }),
+            ("bm-bar-more", Some("1:100:65535"), More { serial: 1, first: 100, x: 65535 }),
+            ("bm-bar-menu", Some("1:0:0"), Menu { serial: 1, i: 0, x: 0 }),
+            ("bm-bar-press", None, Press(Target::More)),
+            ("bm-bar-press", Some("4"), Press(Target::Item(4))),
+            ("bm-bar-do", Some("9:o"), Do { serial: 9, action: Action::Open }),
+            ("bm-bar-do", Some("9:t"), Do { serial: 9, action: Action::NewTab }),
+            ("bm-bar-do", Some("9:d"), Do { serial: 9, action: Action::Delete }),
+            ("bm-bar-do", Some("9:n"), Do { serial: 9, action: Action::NewIn }),
+            ("bm-bar-do", Some("9:r"), Do { serial: 9, action: Action::Rename }),
+        ] {
+            assert_eq!(parse(name, arg), Some(cmd), "{name} {arg:?}");
+        }
+        for (name, arg) in [
+            ("bm-bar-open", None),
+            ("bm-bar-open", Some("")),
+            ("bm-bar-open", Some("1:0")),
+            ("bm-bar-open", Some("1:0:x")),
+            ("bm-bar-open", Some("1:101:s")),
+            ("bm-bar-open", Some("-1:0:s")),
+            ("bm-bar-open", Some("4294967296:0:s")),
+            ("bm-bar-open", Some("1:0:s:s")),
+            ("bm-bar-folder", Some("1:0:65536")),
+            ("bm-bar-more", Some("1:101:0")),
+            ("bm-bar-menu", Some("1:0:-1")),
+            ("bm-bar-press", Some("")),
+            ("bm-bar-press", Some("101")),
+            ("bm-bar-do", Some("1")),
+            ("bm-bar-do", Some("1:x")),
+            ("bm-bar-do", Some("1:o:1")),
+            ("bm-bar-show", Some("1:0:0")),
+        ] {
+            assert_eq!(BookmarkCmd::parse(name, arg), None, "{name} {arg:?}");
+        }
+        for name in ["bm-bar-open", "bm-bar-folder", "bm-bar-more", "bm-bar-menu", "bm-bar-press", "bm-bar-do"] {
+            assert!(BookmarkCmd::NAMES.contains(&name), "{name}");
+        }
+    }
+
+    #[test]
+    fn ctrl_shift_b_is_the_bar_and_altgr_is_not() {
+        let m = Mods { ctrl: true, shift: true, alt: false };
+        assert_eq!(BookmarkKey::from_key(0x42, m), Some(BookmarkKey::Bar));
+        assert_eq!(BookmarkKey::from_key(0x42, Mods { alt: true, ..m }), None);
+        assert_eq!(BookmarkKey::from_key(0x42, Mods { shift: false, ..m }), None);
+    }
+
+    /// Folders "A" (with a bookmark and a folder "B") and "C", two bookmarks
+    /// at the top.
+    fn tree() -> Bookmarks {
+        let mut b = Bookmarks::new(Some(&temp_dir("bm-bar")));
+        let a = b.create_folder(&Folder::default(), "A").expect("a new name");
+        b.create_folder(&a, "B").expect("a new name");
+        b.create_folder(&Folder::default(), "C").expect("a new name");
+        for (url, added) in [("https://old.example/", 1), ("https://new.example/", 2), ("https://in.example/", 3)] {
+            let (kept, _) =
+                b.import(vec![Bookmark { url: url.into(), title: String::new(), added, folder: Folder::default() }]);
+            assert_eq!(kept, 1);
+        }
+        b.move_to("https://in.example/", &a).expect("room in A");
+        b
+    }
+
+    fn names(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| match *l {
+                Line::Folder { path, .. } => path.join("/"),
+                Line::Link(x) => x.url.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_folder_of_the_bar_lists_what_is_in_it() {
+        let b = tree();
+        let a: Folder = vec!["A".to_string()].into();
+        let (lines, total) = folders::lines(b.folders.paths(), b.items(), &HashSet::new(), None, &a);
+        assert_eq!(names(&lines), ["A/B", "https://in.example/"]);
+        assert_eq!(total, 2);
+    }
+
+    #[test]
+    fn the_overflow_list_leaves_out_what_the_bar_shows() {
+        let b = tree();
+        let open = HashSet::from([Folder::from(vec!["A".to_string()])]);
+        let (mut lines, mut total) = folders::lines(b.folders.paths(), b.items(), &open, None, &[]);
+        assert_eq!(
+            names(&lines),
+            ["A", "A/B", "https://in.example/", "C", "https://new.example/", "https://old.example/"]
+        );
+        // The bar shows the folder A and, further on, nothing but C.
+        let on_bar = vec![Pick::Folder(vec!["A".to_string()].into()), Pick::Folder(vec!["C".to_string()].into())];
+        Scope::Rest { on_bar, x: 0 }.drop_on_bar(&mut lines, &mut total);
+        assert_eq!(names(&lines), ["https://new.example/", "https://old.example/"]);
+        assert_eq!(total, 2);
+    }
+
+    #[test]
+    fn a_change_moves_the_revision() {
+        let mut b = tree();
+        let before = b.revision();
+        assert!(b.rename("https://new.example/", "New"));
+        let renamed = b.revision();
+        assert_ne!(renamed, before);
+        b.create_folder(&Folder::default(), "D").expect("a new name");
+        assert_ne!(b.revision(), renamed);
+    }
+
+    #[test]
+    fn popups_hang_under_the_bar_inside_the_window() {
+        let top = TopRows::of(crate::settings::Density::Normal, true);
+        let size = LogicalSize::new(800.0, 600.0);
+        let at = |x| {
+            let r = hang(size, x, LIST_W, 200.0, top);
+            (r.position.to_logical::<f64>(1.0), r.size.to_logical::<f64>(1.0))
+        };
+        let (pos, sz) = at(10);
+        assert_eq!((pos.x, pos.y, sz.width, sz.height), (10.0, top.height() - 2.0, LIST_W, 200.0));
+        assert_eq!(at(u16::MAX).0.x, 800.0 - LIST_W - 8.0, "kept inside at the right");
+        let narrow = hang(LogicalSize::new(100.0, 90.0), 50, LIST_W, 200.0, top);
+        let size = narrow.size.to_logical::<f64>(1.0);
+        assert!(size.width <= 100.0 && size.height >= 1.0, "{size:?}");
+    }
+
+    #[test]
+    fn a_list_is_as_high_as_its_rows() {
+        let none: [Row; 0] = [];
+        assert_eq!(list_height(&none, false), HEAD_H + EMPTY_H);
+        let rows = [Row::Link { u: "https://a.example/", t: "", p: &[] }, Row::Link { u: "u", t: "A", p: &[] }];
+        assert_eq!(list_height(&rows, false), HEAD_H + BARE_ROW_H + LINK_ROW_H + ROWS_PAD);
+        assert_eq!(list_height(&rows, true), HEAD_H + BARE_ROW_H + LINK_ROW_H + ROWS_PAD + ASK_H);
+        let many: Vec<Row> = (0..40).map(|_| Row::Link { u: "u", t: "t", p: &[] }).collect();
+        assert_eq!(list_height(&many, false), LIST_MAX_H);
+    }
+}

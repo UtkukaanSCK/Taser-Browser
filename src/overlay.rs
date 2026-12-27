@@ -281,6 +281,8 @@ pub enum Opener {
     /// The Back and Forward buttons: the tab's history (`nav_list`).
     Back,
     Forward,
+    /// An item of the bookmarks bar: its menu or list (`bookmarks::bar`).
+    Bar,
 }
 
 impl Opener {
@@ -293,6 +295,7 @@ impl Opener {
             Self::NewTab => "new-tab",
             Self::Back => "back",
             Self::Forward => "forward",
+            Self::Bar => "bar",
         }
     }
 }
@@ -1059,7 +1062,7 @@ fn search_row(search: &Search, text: &str) -> Option<TypedSearch> {
 /// tab page finds it (the site's own, else the registrable domain's): a
 /// `data:image/png;base64,` URL, which is all the overlay page puts in an
 /// image, so it is checked here once more.
-fn site_icon(app: &App, url: &str) -> Option<String> {
+pub(crate) fn site_icon(app: &App, url: &str) -> Option<String> {
     if !crate::url::is_web_url(url) {
         return None;
     }
