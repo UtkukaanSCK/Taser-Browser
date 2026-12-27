@@ -92,6 +92,8 @@ pub enum UserEvent {
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
     FolderLooked { look: u64, dir: String, there: bool },
+    /// A thread of the new tab page's picture is done (`newtab_look`).
+    NewTabPicture(crate::newtab_look::PictureEvent),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
     /// A tab's reader view: its extraction has answered, or its page said
@@ -187,6 +189,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::ContainerCleared(_, _)
         | UserEvent::PasswordsDeleted(_)
         | UserEvent::FolderLooked { .. }
+        | UserEvent::NewTabPicture(_)
         | UserEvent::FullPage(_) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
@@ -1053,7 +1056,10 @@ impl App {
         // so it starts on the page's own colour. White comes back once the
         // page is in (`PageEvent::BlankWritten`): a site that sets no background
         // of its own is drawn on white, as in any browser.
-        let tint = blank.then(|| blank_background(self.win().window.theme()));
+        let tint = blank.then(|| {
+            let own = self.settings.value.newtab.blank_colour();
+            own.unwrap_or_else(|| blank_background(self.win().window.theme()))
+        });
         // No `with_url`: the content settings below must be in place before
         // the first navigation starts, so `load_url` comes last.
         let builder = WebViewBuilder::new_with_web_context(&mut self.context);
@@ -1692,6 +1698,7 @@ impl App {
             UserEvent::NavHistory(_, answer) => crate::nav_list::on_answer(self, answer),
             UserEvent::FullPage(event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
+            UserEvent::NewTabPicture(event) => crate::newtab_look::on_picture(self, event),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
@@ -2475,7 +2482,7 @@ mod tests {
         // The colour a new tab's webview starts on is the one its page then
         // draws (`--page`), light and dark: the tab never changes colour as
         // the page goes in.
-        let js = crate::newtab::script("https://duckduckgo.com/?q=", &[], &[], false);
+        let js = crate::newtab::script("https://duckduckgo.com/?q=", &[], &[], false, &Default::default());
         let page = |(r, g, b, a): (u8, u8, u8, u8)| {
             assert_eq!(a, 0xff, "WebView2 takes no translucent background");
             format!("--page: #{r:02x}{g:02x}{b:02x};")

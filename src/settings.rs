@@ -50,6 +50,7 @@ use crate::browsers::Browser;
 use crate::containers::{self, ContainerCmd};
 use crate::default_browser;
 use crate::i18n::{self, Language};
+use crate::newtab_look::{self, NewTabCmd, NewTabSettings};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::search::{self, CustomEngine, Search};
 use crate::site_list;
@@ -366,6 +367,8 @@ impl ClearRange {
 pub enum Section {
     #[default]
     Appearance,
+    /// "New tab page" (`newtab_look`).
+    NewTab,
     Search,
     Startup,
     Tabs,
@@ -380,8 +383,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 11] = [
         Section::Appearance,
+        Section::NewTab,
         Section::Search,
         Section::Startup,
         Section::Tabs,
@@ -397,6 +401,7 @@ impl Section {
     pub fn id(self) -> &'static str {
         match self {
             Section::Appearance => "appearance",
+            Section::NewTab => "newtab",
             Section::Search => "search",
             Section::Startup => "startup",
             Section::Tabs => "tabs",
@@ -491,6 +496,10 @@ pub struct Settings {
     /// writes it; Taser takes each part off once it is done.
     #[serde(deserialize_with = "lenient_default")]
     pub import: Import,
+    /// How the new tab page looks and the user's shortcuts on it
+    /// (`newtab_look`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub newtab: NewTabSettings,
 }
 
 /// The `import` object of settings.json: asked for on Setup's import page,
@@ -579,7 +588,7 @@ where
 }
 
 /// Anything but a boolean reads as on (the default of every switch here).
-fn lenient_on<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn lenient_on<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_bool().unwrap_or(true))
 }
 
@@ -626,6 +635,7 @@ impl Default for Settings {
             side_width: SIDE_WIDTH,
             side_collapsed: false,
             import: Import::default(),
+            newtab: NewTabSettings::default(),
         }
     }
 }
@@ -763,7 +773,9 @@ fn os_downloads() -> Option<String> {
 
 impl Stored for Settings {
     const NAME: &'static str = "settings.json";
-    const MAX_BYTES: u64 = 64 * 1024;
+    // Room for every field at its longest at once: a file over this is
+    // neither written nor read.
+    const MAX_BYTES: u64 = 128 * 1024;
 
     fn sanitize(&mut self) {
         // A profile written with `C:/x` reads as `C:\x` and is saved so.
@@ -896,6 +908,8 @@ pub struct State {
     password_delete: Option<PasswordDelete>,
     /// The sites with saved permissions, as last read.
     pub sites: site_list::SiteList,
+    /// The new tab page's picture.
+    pub new_tab: newtab_look::State,
 }
 
 /// A deletion of every saved password whose answer is awaited.
@@ -1033,10 +1047,11 @@ impl State {
             scratch: Vec::new(),
             password_delete: None,
             sites: site_list::SiteList::default(),
+            new_tab: newtab_look::State::default(),
         }
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if let Some(s) = &mut self.store {
             s.save(&self.value);
         }
@@ -1386,6 +1401,7 @@ struct View<'a> {
     default_browser: &'a str,
     default_other: &'a str,
     sites: site_list::View<'a>,
+    newtab: newtab_look::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
 }
@@ -1442,6 +1458,7 @@ fn view_script(
         default_browser: default.id(),
         default_other: default.other(),
         sites: s.sites.view(win.private),
+        newtab: newtab_look::view(&s.value.newtab, &s.new_tab),
         containers: (!win.private).then(|| app.containers.view()),
     };
     let json = serde_json::to_string(&view).ok()?;
@@ -1471,7 +1488,7 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
 /// Draws the settings in every settings tab of every window: a setting
 /// changed in one is seen in the others. `status` is told to tab `from`
 /// only, the one the user is working in.
-fn render_all(app: &App, from: TabId, status: &str) {
+pub(crate) fn render_all(app: &App, from: TabId, status: &str) {
     // The same for every page: read once.
     let default = default_browser::status();
     for (_, win) in app.wins.iter() {
@@ -1698,6 +1715,8 @@ pub enum SettingsCmd {
     SiteClear(String),
     /// Add, rename, recolour or delete a container.
     Container(ContainerCmd),
+    /// The "New tab page" section.
+    NewTab(NewTabCmd),
 }
 
 impl SettingsCmd {
@@ -1740,6 +1759,17 @@ impl SettingsCmd {
         "st-cname",
         "st-ccolor",
         "st-cdel",
+        "st-ntbg",
+        "st-ntcolor",
+        "st-ntshow",
+        "st-ntrows",
+        "st-ntpick",
+        "st-ntnopic",
+        "st-ntadd",
+        "st-ntedit",
+        "st-ntmove",
+        "st-ntdel",
+        "st-ntreset",
     ];
 
     /// The command a message from the settings page is: `name` or `name:arg`.
@@ -1763,7 +1793,7 @@ impl SettingsCmd {
                 "st-shown" => Some(Self::Shown),
                 "st-default" => Some(Self::DefaultBrowser),
                 "st-customremove" => Some(Self::CustomEngineRemove),
-                _ => None,
+                _ => NewTabCmd::parse(name, None).map(Self::NewTab),
             };
         };
         Some(match (name, arg) {
@@ -1802,6 +1832,7 @@ impl SettingsCmd {
             ("st-sitereset", a) if site_list::is_site(a) => Self::SiteReset(a.to_string()),
             ("st-siteclear", a) if site_list::is_site(a) => Self::SiteClear(a.to_string()),
             ("st-cadd" | "st-cname" | "st-ccolor" | "st-cdel", a) => Self::Container(ContainerCmd::parse(name, a)?),
+            (name, a) if name.starts_with("st-nt") => Self::NewTab(NewTabCmd::parse(name, Some(a))?),
             _ => return None,
         })
     }
@@ -1897,6 +1928,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         SettingsCmd::Container(_) if app.win().private => return,
         SettingsCmd::Container(cmd) => {
             let status = containers::on_command(app, tab, cmd);
+            return render_all(app, tab, status);
+        }
+        // (Saved and drawn there; a private window's page has the section
+        // too, as it has the look.)
+        SettingsCmd::NewTab(cmd) => {
+            let status = newtab_look::on_command(app, tab, cmd);
             return render_all(app, tab, status);
         }
         // Not from a private window, whose page has no button for it (a
@@ -2476,6 +2513,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Every field at its longest at once, in the bytes it takes in JSON, is
+    /// still written and read back.
+    #[cfg(windows)]
+    #[test]
+    fn the_longest_settings_are_still_written_and_read() {
+        use crate::newtab_look::{MAX_ADDRESS, MAX_SHORTCUTS, MAX_TITLE, OwnShortcut};
+        use crate::search::{MAX_NAME, MAX_TEMPLATE};
+        // Four bytes each in UTF-8; a quote takes two in JSON.
+        let wide = |n: usize| "\u{1F600}".repeat(n);
+        let filled =
+            |start: &str, fill: &str, chars: usize| format!("{start}{}", fill.repeat(chars - start.chars().count()));
+        let address = filled("https://a.test/?q=", "\"", MAX_ADDRESS);
+        let shortcut = OwnShortcut::new(&wide(MAX_TITLE), &address).expect("the longest shortcut");
+        let template = filled("https://a.test/?q=%s", "\u{1F600}", MAX_TEMPLATE);
+        let id = |n: usize| {
+            format!("{}{}{}", "a".repeat(30), char::from(b'a' + (n / 16) as u8), char::from(b'a' + (n % 16) as u8))
+        };
+        let mut full = Settings {
+            engine: Engine::Custom,
+            custom_engine: Some(CustomEngine::new(&wide(MAX_NAME), &template).expect("the longest engine")),
+            download_dir: filled("C:\\", "\u{1F600}", MAX_DIR),
+            home: filled("https://a.test/?q=", "\u{1F600}", MAX_HOME),
+            import: Import {
+                from: Some(Browser::Chrome),
+                bookmarks: true,
+                history: true,
+                extensions: true,
+                tries: u8::MAX,
+                pending: Some((0..MAX_PENDING).filter_map(|n| PendingExtension::new(&id(n), &wide(60))).collect()),
+            },
+            ..Settings::default()
+        };
+        full.newtab.shortcuts = vec![shortcut; MAX_SHORTCUTS];
+
+        let dir = crate::store::tests::temp_dir("settings-longest");
+        Store::<Settings>::new(&dir).save_now(&full).expect("written");
+        let bytes = std::fs::metadata(dir.join(Settings::NAME)).expect("the file").len();
+        // Over the limit before the shortcuts, and within the one now.
+        assert!(bytes > 64 * 1024 && bytes <= Settings::MAX_BYTES, "{bytes} bytes");
+        assert_eq!(Store::<Settings>::new(&dir).load().value, full);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_folder_is_inside_another_by_windows_rules() {
         let root = r"C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup";
@@ -2847,6 +2927,7 @@ mod tests {
             ids,
             [
                 "appearance",
+                "newtab",
                 "search",
                 "startup",
                 "tabs",
