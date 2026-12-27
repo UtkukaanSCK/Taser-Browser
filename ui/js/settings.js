@@ -1008,6 +1008,7 @@
     const b = e.target instanceof Element ? e.target.closest("button") : null;
     const row = b && b.closest("li");
     if (!row) return;
+    pressed = null;
     // Emptied, so that the same answer twice is told twice.
     status.textContent = "";
     if (b.dataset.act === "take") send("st-keytake");
@@ -1026,9 +1027,29 @@
     }
   });
   // The keyboard moved on to something else: stop waiting for it.
-  document.addEventListener("focusin", (e) => {
+  const leave = (target) => {
     const row = keyEdit && keyUnits.get(keyEdit.id)?.el;
-    if (row && !row.contains(e.target)) send("st-keycancel");
+    if (row && !row.contains(target)) send("st-keycancel");
+  };
+  // Not at a press of the pointer on a button of the list: its click moves or
+  // ends the wait. Giving up at the press would redraw the list, and could
+  // move the button from under the pointer before the click.
+  let pressed = null;
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.button === 0 && e.target instanceof Element ? e.target.closest("button") : null;
+    pressed = b && keyList.contains(b) ? b : null;
+  });
+  // Released without a click (dragged off it): the keyboard has moved after all.
+  const released = () =>
+    setTimeout(() => {
+      if (!pressed) return;
+      pressed = null;
+      leave(document.activeElement);
+    });
+  document.addEventListener("pointerup", released);
+  document.addEventListener("pointercancel", released);
+  document.addEventListener("focusin", (e) => {
+    if (e.target !== pressed) leave(e.target);
   });
   keyResetAll.addEventListener("click", () => {
     if (keyResetAll.getAttribute("aria-disabled") === "true") return;

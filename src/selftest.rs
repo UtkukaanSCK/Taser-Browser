@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1576;
+const EXPECTED_CHECKS: u32 = 1578;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1073;
+const FINAL_STEP: u32 = 1076;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -121,7 +121,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
     Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 11 },
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 21 },
-    Suite { name: "shortcuts", first: 1063, last: 1073, needs_overlay: false, checks: 13 },
+    Suite { name: "shortcuts", first: 1063, last: 1076, needs_overlay: false, checks: 15 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1430,9 +1430,12 @@ const DELAYS: &[u64] = &[
     300, // 1068 check the keys and tooltips follow; turn the menu off (gate: the strip says Ctrl+N)
     300, // 1069 check the menu keeps its keys; reset all (gate: the refusal is shown)
     300, // 1070 check the defaults are back; Change again (gate: the strip says Ctrl+T)
-    300, // 1071 go to another tab while keys are waited for (gate: keys are waited for)
-    300, // 1072 check the wait has ended (gate: another tab is shown)
-    900, // 1073 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1071 press the pointer on another row's Change (gate: keys are waited for)
+    300, // 1072 check the wait held; let the click happen (gate: answered)
+    300, // 1073 check the wait moved to that row (gate: that row is open)
+    300, // 1074 go to another tab while keys are waited for (gate: keys are waited for)
+    300, // 1075 check the wait has ended (gate: another tab is shown)
+    900, // 1076 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12219,7 +12222,7 @@ fn run(app: &mut App, n: u32) {
         1029..=1039 => browser_import_step(app, n),
         1040..=1051 => newtab_look_step(app, n),
         1052..=1062 => theme_step(app, n),
-        1063..=1072 => shortcuts_step(app, n),
+        1063..=1075 => shortcuts_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -26396,6 +26399,23 @@ fn press_button(app: &App, selector: &str) {
     settings_js(app, &format!("(() => {{ const b = document.querySelector('{selector}'); b.focus(); b.click(); }})()"));
 }
 
+/// What the pointer going down on the "Change" button of `row` does: the
+/// event, then the focus. Events made by script: no input is sent.
+fn press_down_js(row: &str) -> String {
+    format!(
+        "(() => {{ const b = document.querySelector('{row} [data-act=\"change\"]'); \
+         b.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, button: 0 }})); b.focus(); }})()"
+    )
+}
+
+/// The pointer comes up on it again, and the click follows.
+fn release_js(row: &str) -> String {
+    format!(
+        "(() => {{ const b = document.querySelector('{row} [data-act=\"change\"]'); \
+         b.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, button: 0 }})); b.click(); }})()"
+    )
+}
+
 /// The settings tab is waiting for the keys of a shortcut.
 fn waiting_for_keys(app: &App) -> bool {
     app.win().tabs.settings_tab().is_some_and(|id| crate::keymap::capturing(Origin::Tab(id)))
@@ -26420,7 +26440,7 @@ fn shortcuts_gate(n: u32) -> Option<Gate> {
         1063 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
         1064 => Gate::app(|app| settings_shows(app) && idle(app))
             .and(in_settings(|| "String(document.querySelectorAll('#s-keys li').length)".to_string(), |r| r != "0")),
-        1065 | 1071 => Gate::app(|app| waiting_for_keys(app) && answered()),
+        1065 | 1071 | 1074 => Gate::app(|app| waiting_for_keys(app) && answered()),
         1066 => Gate::script(in_settings(
             || KEY_SAY_JS.to_string(),
             |r| r == crate::i18n::t("settings.shortcuts.why-typing"),
@@ -26433,10 +26453,15 @@ fn shortcuts_gate(n: u32) -> Option<Gate> {
             |r| r == "true",
         )),
         1068 => Gate::script(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+N"))),
-        1069 => Gate::app(|_| answered()),
+        1069 | 1072 => Gate::app(|_| answered()),
         1070 => Gate::app(|app| app.settings.value.shortcuts.is_default())
             .and(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+T"))),
-        1072 => Gate::app(|app| app.win().tabs.active() != app.win().tabs.settings_tab() && answered()),
+        // The other row has the wait.
+        1073 => Gate::script(in_settings(
+            || format!("String(!document.querySelector('{} [data-part=\"edit\"]').hidden)", key_row("reload")),
+            |r| r == "true",
+        )),
+        1075 => Gate::app(|app| app.win().tabs.active() != app.win().tabs.settings_tab() && answered()),
         _ => return None,
     })
 }
@@ -26565,13 +26590,40 @@ fn shortcuts_step(app: &mut App, n: u32) {
             );
             press_button(app, &format!("{new_tab} [data-act=\"change\"]"));
         }
-        1071 => {
+        // The pointer goes down on another row's button: the keyboard is there
+        // before the click is.
+        1071 => settings_js(app, &press_down_js(&key_row("reload"))),
+        1072 => {
+            let waits = waiting_for_keys(app);
+            let row = format!("String(!document.querySelector('{new_tab} [data-part=\"edit\"]').hidden)");
+            settings_eval(app, "shortcuts-a-press-on-another-row-keeps-the-wait", &row, move |r| {
+                check(
+                    "shortcuts-a-press-on-another-row-keeps-the-wait",
+                    waits && r == "true",
+                    format!("waiting {waits}, first row open {r}"),
+                );
+            });
+            settings_js(app, &release_js(&key_row("reload")));
+        }
+        1073 => {
+            let waits = waiting_for_keys(app);
+            let open = "(() => [...document.querySelectorAll('#s-keys li')] \
+                        .filter((li) => !li.querySelector('[data-part=\"edit\"]').hidden).map((li) => li.dataset.id).join())()";
+            settings_eval(app, "shortcuts-its-click-moves-the-wait", open, move |r| {
+                check(
+                    "shortcuts-its-click-moves-the-wait",
+                    waits && r == "reload",
+                    format!("waiting {waits}, open {r}"),
+                );
+            });
+        }
+        1074 => {
             let first = app.win().tabs.ids().next();
             if let Some(first) = first {
                 app.handle(UserEvent::Ui(app.win_id(), UiCommand::Activate(first)));
             }
         }
-        1072 => check("shortcuts-leaving-the-tab-ends-the-wait", !waiting_for_keys(app), "still waiting"),
+        1075 => check("shortcuts-leaving-the-tab-ends-the-wait", !waiting_for_keys(app), "still waiting"),
         _ => {}
     }
 }
