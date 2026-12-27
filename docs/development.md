@@ -359,7 +359,7 @@ sum of the `checks`, which a unit test keeps.
 | `back-forward` | 1004-1014 | the lists of the Back and Forward buttons, on three loopback pages opened one after the other: a right click on Back listing the two pages before, nearest first, with the list's name and the focus in it; its second row opening the first page; Forward's list after it, inside its window; a list closed before a row is chosen, or before the answer comes, doing nothing; Esc giving the focus back to the button; a new tab taking the list down | 15 | not measured |
 | `clear-range` | 1015-1022 | "Clear browsing data" for a part of the time, on a loopback page: a clear of what is newer than now keeping the page's cookie; the question in the settings listing its five ranges with all time chosen and focused, also after another choice was cancelled; the last hour taking the cookie and a visit of now, in memory and in the file, and keeping a visit two hours old, with the message that says so | 9 | not measured |
 | `smooth-tabs` | 1023-1026 | with three tabs: a dragged tab under the pointer, and the one it passes sliding to its place from where it was seen (not with reduced motion); nothing left of the drag once it is dropped; a press 3 px above or below a toolbar button being the button's, and the address box's middle still the address; the menu's four corners cut and its edges between them whole; two tabs left for the next suite | 5 | not measured |
-| `parallel-download` | 1027-1028 | a 52 MiB download from a loopback server that takes range requests and sends each connection slowly: range requests arriving while the first is still being sent, each naming the file's version, no request sent the whole file, and the file on disk the same as the one served; two tabs left for the next suite | 5 | not measured |
+| `parallel-download` | 1027-1028 | a 52 MiB download from a loopback server that takes range requests and sends each connection slowly: range requests arriving while the first is still being sent, each naming the file's version, no request sent the whole file, and the file on disk the same as the one served; a download a page opens in a new window, followed to its end after WebView2 closed that window; two tabs left for the next suite | 7 | not measured |
 | `browser-import` | 1029-1039 | importing from another browser, from a made-up Chrome profile under `<XB_SELFTEST_DIR>\Browsers` (where a self-test build looks for other browsers) and the fake store: bookmarks with their folders and without a script link, history, an extension installed without a question, a package of another id refused and named, a switched-off and an unpacked one left alone, the message, the history copy deleted and the made-up profile untouched; a second run adding nothing; an extension the store fails on kept for the next start, which leaves one removed in between alone; the history copy going with a history clear, also after a start that only tidies up; a clear while the other browser's history is being read, which brings none of it; an extension still to install kept when the question about it closes unanswered, and dropped on Cancel or Esc | 18 | not measured |
 | `newtab-look` | 1040-1052 | the new tab page's look, from one tab and a new tab page: a shortcut of your own, the clock and a colour chosen with the settings page's controls and shown by the page; a made-up picture picked without the file dialog, scaled, kept in the profile without its source being recorded, and shown; one row of tiles with the most visited sites, the name and the search box hidden, the picture still there; "Remove picture"; "Back to default" keeping the shortcut and its remove button restoring the defaults; then the last tab closes | 11 | not measured |
 
@@ -425,11 +425,10 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `browser-import`: see the
-`xb-selftest` skill for what to update. `browser-import` starts from one tab of
-the window (its first step closes what the suite before left), and its last step
-opens a second one for the finale, which closes both: a step added to it must
-leave one window with two tabs there.
+and ends a full run), so it joins the last suite, `newtab-look`: see the
+`xb-selftest` skill for what to update. `newtab-look`'s first step leaves one
+window with two tabs (one tab of the window and a new tab page), which the
+finale closes: a step added to it must leave them so.
 
 #### Test hosts
 

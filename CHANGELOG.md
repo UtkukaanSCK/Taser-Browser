@@ -26,6 +26,9 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A download that a site opens in a new tab stayed at 0 in the downloads list
+  and could not be cancelled, although the file arrived. It is now followed to
+  its end like any other.
 - Opening a link from another program said "Taser is already open" when the
   Taser in use was another copy than the installed one (a portable one, say).
   The link now opens in the one in use, once both copies have this fix.

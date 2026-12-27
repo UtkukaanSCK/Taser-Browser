@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1540;
+const EXPECTED_CHECKS: u32 = 1542;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1052;
@@ -117,7 +117,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "back-forward", first: 1004, last: 1014, needs_overlay: true, checks: 15 },
     Suite { name: "clear-range", first: 1015, last: 1022, needs_overlay: false, checks: 9 },
     Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
-    Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 5 },
+    Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 7 },
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
     Suite { name: "newtab-look", first: 1040, last: 1052, needs_overlay: false, checks: 11 },
 ];
@@ -1384,8 +1384,8 @@ const DELAYS: &[u64] = &[
     300, // 1024 drag the first tab past the second (gate: three tabs drawn)
     300, // 1025 check it came to rest; press beside the buttons; open the menu (gate: moved, nothing slides)
     300, // 1026 check the menu's corners; two tabs stay for the finale (gate: the menu is shown)
-    300, // 1027 own start: one tab; download a large file from a server that takes ranges (gate: one window, answered)
-    300, // 1028 check the requests and the file; a new tab, the second for the finale (gate: the download ended)
+    300, // 1027 own start: one tab; a download in a new window, a large one from a server that takes ranges (gate: one window, answered)
+    300, // 1028 check the requests and both files; a new tab, the second for the finale (gate: the downloads ended)
     300, // 1029 a made-up Chrome profile and a fake store; import from it (gate: one tab, answered)
     300, // 1030 check what came over and what the message says; import again (gate: the import is over)
     300, // 1031 check nothing came twice; import again with one the store cannot give (gate: over, answered)
@@ -25317,12 +25317,57 @@ fn is_ranged_file(path: &std::path::Path) -> std::io::Result<bool> {
     }
 }
 
+/// The name and size of the file `serve_new_window_attachment` serves.
+const NEW_WINDOW_NAME: &str = "xb-new-window.bin";
+const NEW_WINDOW_LEN: usize = 2 * 1024 * 1024;
+
+/// A local server that sends a small file as an attachment over some 1.6 s:
+/// WebView2 closes the empty window a download leaves within a fraction of
+/// that, so most of the file is still to come then. Returns its port.
+fn serve_new_window_attachment() -> std::io::Result<u16> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    serve_each(listener, |mut stream| {
+        use std::io::Read as _;
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+        // A spare connection that sends nothing gets nothing.
+        if !matches!(stream.read(&mut [0u8; 2048]), Ok(n) if n > 0) {
+            return;
+        }
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\
+             Content-Disposition: attachment; filename=\"{NEW_WINDOW_NAME}\"\r\n\
+             Content-Length: {NEW_WINDOW_LEN}\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(head.as_bytes()).is_err() {
+            return;
+        }
+        let chunk = [0x5a_u8; 32 * 1024];
+        for _ in 0..NEW_WINDOW_LEN / chunk.len() {
+            if stream.write_all(&chunk).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    });
+    Ok(port)
+}
+
 fn parallel_download_gate(n: u32) -> Option<Gate> {
     use crate::downloads::RowState;
     Some(match n {
         1027 => Gate::app(|app| app.wins.len() == 1 && answered()),
         1028 => Gate::app(|app| {
-            dl_row(app, RANGED_NAME).is_some_and(|r| !matches!(r.state, RowState::Running | RowState::Paused))
+            // The empty tab went while its file was still coming.
+            if app.downloads.parked() == 1
+                && dl_row(app, NEW_WINDOW_NAME).is_some_and(|r| matches!(r.state, RowState::Running))
+            {
+                remember("pd-parked", 1);
+            }
+            [RANGED_NAME, NEW_WINDOW_NAME]
+                .iter()
+                .all(|name| dl_row(app, name).is_some_and(|r| !matches!(r.state, RowState::Running | RowState::Paused)))
         }),
         _ => return None,
     })
@@ -25338,8 +25383,18 @@ fn parallel_download_step(app: &mut App, n: u32) {
             let _ = std::fs::create_dir_all(&folder);
             // An earlier run's file would give this one another name.
             let _ = std::fs::remove_file(folder.join(RANGED_NAME));
+            let _ = std::fs::remove_file(folder.join(NEW_WINDOW_NAME));
             if let Some(view) = app.content_view() {
                 crate::native::set_download_folder(view, &folder.to_string_lossy());
+            }
+            // A page's click that opens a download in a new window.
+            remember("pd-parked", 0);
+            let port = serve_new_window_attachment();
+            check("new-window-download-server-started", port.is_ok(), format!("{port:?}"));
+            if let (Ok(port), Some(view)) = (port, app.content_view()) {
+                let open = format!("window.open('http://127.0.0.1:{port}/{NEW_WINDOW_NAME}')");
+                let params = serde_json::json!({ "expression": open, "userGesture": true });
+                cdp(view, "Runtime.evaluate", &params.to_string());
             }
             let port = serve_ranged_attachment();
             check("ranged-download-server-started", port.is_ok(), format!("{port:?}"));
@@ -25376,6 +25431,26 @@ fn parallel_download_step(app: &mut App, n: u32) {
                 "a-download-over-several-connections-arrives-whole",
                 told == Some((RowState::Done, len, len)) && matches!(whole, Some(Ok(true))),
                 format!("{told:?}, file {whole:?}"),
+            );
+            if let Some(path) = path {
+                let _ = std::fs::remove_file(path);
+            }
+            // WebView2 closed the empty window while its file was still coming.
+            let row = dl_row(app, NEW_WINDOW_NAME);
+            let told = row.map(|r| (r.state, r.received, r.total));
+            let path = row.and_then(|r| r.path.clone());
+            let on_disk = path.as_deref().and_then(|p| std::fs::metadata(p).ok()).map(|m| m.len());
+            let len = NEW_WINDOW_LEN as i64;
+            let tabs = app.win().tabs.len();
+            // Its webview was kept for it while it ran, and let go after it.
+            let kept = (recall("pd-parked"), app.downloads.parked(), app.win().parked.len());
+            check(
+                "a-download-in-a-new-window-is-followed-to-its-end",
+                told == Some((RowState::Done, len, len))
+                    && on_disk == Some(len as u64)
+                    && tabs == 1
+                    && kept == (1, 0, 0),
+                format!("{told:?}, {on_disk:?} bytes on disk, {tabs} tabs, kept {kept:?}"),
             );
             if let Some(path) = path {
                 let _ = std::fs::remove_file(path);
