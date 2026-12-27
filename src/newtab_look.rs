@@ -18,7 +18,7 @@ pub const MAX_SHORTCUTS: usize = 20;
 pub const MAX_TITLE: usize = 64;
 /// Bytes of a shortcut's address at most. With the count and the title it
 /// keeps them well within settings.json's size limit.
-pub const MAX_ADDRESS: usize = 512;
+pub const MAX_ADDRESS: usize = 1024;
 
 /// What is behind the page.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -185,14 +185,40 @@ pub struct OwnShortcut {
     url: String,
 }
 
+/// Why a typed shortcut is not taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    NotAnAddress,
+    /// The address is over `MAX_ADDRESS`. It is never cut to fit: that would
+    /// be another address.
+    TooLong,
+}
+
+impl Refused {
+    /// The status the settings page is told it with.
+    fn status(self) -> &'static str {
+        match self {
+            Self::NotAnAddress => "nt-address-bad",
+            Self::TooLong => "nt-address-long",
+        }
+    }
+}
+
 impl OwnShortcut {
     /// `address` is read as the address bar reads it, and kept only if it
     /// is a web page's; `title` is trimmed, cleared of control characters
     /// and cut to `MAX_TITLE`.
-    pub fn new(title: &str, address: &str) -> Option<Self> {
-        let url = home_address(address).filter(|u| u.len() <= MAX_ADDRESS && !u.chars().any(char::is_control))?;
+    pub fn new(title: &str, address: &str) -> Result<Self, Refused> {
+        // (Asked first: what is far too long is read as no address at all.)
+        if address.trim().len() > MAX_ADDRESS {
+            return Err(Refused::TooLong);
+        }
+        let url = home_address(address).filter(|u| !u.chars().any(char::is_control)).ok_or(Refused::NotAnAddress)?;
+        if url.len() > MAX_ADDRESS {
+            return Err(Refused::TooLong);
+        }
         let title: String = title.trim().chars().filter(|c| !c.is_control()).take(MAX_TITLE).collect();
-        Some(Self { title: title.trim_end().to_string(), url })
+        Ok(Self { title: title.trim_end().to_string(), url })
     }
 
     pub fn title(&self) -> &str {
@@ -253,7 +279,7 @@ fn lenient_shortcuts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<OwnSh
     let value = serde_json::Value::deserialize(d)?;
     let one = |v: &serde_json::Value| {
         let text = |key| v.get(key).and_then(serde_json::Value::as_str);
-        OwnShortcut::new(text("title").unwrap_or_default(), text("url")?)
+        OwnShortcut::new(text("title").unwrap_or_default(), text("url")?).ok()
     };
     Ok(value.as_array().map_or_else(Vec::new, |all| all.iter().filter_map(one).take(MAX_SHORTCUTS).collect()))
 }
@@ -306,6 +332,72 @@ pub enum NewTabCmd {
     /// The background, the parts and the rows as they started. The user's
     /// shortcuts and the kept picture stay.
     Reset,
+}
+
+/// What a command leads to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// The choices changed: they are saved, and the page told this status.
+    Changed(&'static str),
+    /// Nothing changed; the page is told this status.
+    Unchanged(&'static str),
+    /// The picture's: a thread of its own does it.
+    Pick,
+    RemovePicture,
+}
+
+impl NewTabSettings {
+    /// Does to the choices what `cmd` asks. `has_picture`: there is a
+    /// picture to show.
+    pub fn apply(&mut self, cmd: NewTabCmd, has_picture: bool) -> Effect {
+        use Effect::{Changed, Unchanged};
+        match cmd {
+            NewTabCmd::Background(Background::Picture) if !has_picture => return Unchanged(""),
+            NewTabCmd::Background(background) => self.background = background,
+            NewTabCmd::Colour(colour) => {
+                self.colour = colour;
+                self.background = Background::Colour;
+            }
+            NewTabCmd::Show(part, on) => *self.part(part) = on,
+            NewTabCmd::Rows(rows) => self.rows = rows,
+            NewTabCmd::Pick => return Effect::Pick,
+            NewTabCmd::RemovePicture => return Effect::RemovePicture,
+            NewTabCmd::Add { title, address } => {
+                if self.shortcuts.len() >= MAX_SHORTCUTS {
+                    return Unchanged("nt-full");
+                }
+                match OwnShortcut::new(&title, &address) {
+                    Ok(shortcut) => self.shortcuts.push(shortcut),
+                    Err(refused) => return Unchanged(refused.status()),
+                }
+                return Changed("nt-added");
+            }
+            NewTabCmd::Edit { index, title, address } => {
+                let Some(old) = self.shortcuts.get_mut(index) else { return Unchanged("") };
+                match OwnShortcut::new(&title, &address) {
+                    Ok(new) => *old = new,
+                    Err(refused) => return Unchanged(refused.status()),
+                }
+            }
+            NewTabCmd::Move { index, up } => {
+                let other = if up { index.checked_sub(1) } else { index.checked_add(1) };
+                let len = self.shortcuts.len();
+                let Some(other) = other.filter(|&o| o < len && index < len) else { return Unchanged("") };
+                self.shortcuts.swap(index, other);
+            }
+            NewTabCmd::Delete(index) => {
+                if index >= self.shortcuts.len() {
+                    return Unchanged("");
+                }
+                self.shortcuts.remove(index);
+            }
+            NewTabCmd::Reset => {
+                let shortcuts = std::mem::take(&mut self.shortcuts);
+                *self = Self { shortcuts, ..Self::default() };
+            }
+        }
+        Changed("")
+    }
 }
 
 /// A position in the list of shortcuts, written as plain digits.
@@ -387,29 +479,50 @@ impl std::fmt::Debug for DataUrl {
     }
 }
 
+/// The picture in the profile, as far as is known.
+#[derive(Default)]
+enum Kept {
+    /// None, or not read yet.
+    #[default]
+    Nothing,
+    /// A file is there and cannot be shown: the user can still remove it.
+    Unreadable,
+    Shown(DataUrl),
+}
+
 /// What is known of the picture while the browser runs.
 #[derive(Default)]
 pub struct State {
-    picture: Option<DataUrl>,
-    /// A dialog is open, or a picture is being read or removed: one at a
-    /// time.
+    picture: Kept,
+    /// Counts the pictures shown in this run, from 1: a blank tab's page is
+    /// not sent one it already has (`Tab::new_tab_picture`).
+    number: u32,
+    /// The copy is being read at startup, a dialog is open, or a picture is
+    /// being kept or removed: one at a time.
     busy: bool,
-    /// A picture was picked or removed in this run, so the read at startup,
-    /// if it ends later, is out of date.
-    changed: bool,
 }
 
 impl State {
-    pub fn picture(&self) -> Option<&str> {
-        self.picture.as_ref().map(|p| p.0.as_str())
+    /// The picture to show, and its number.
+    pub fn picture(&self) -> Option<(u32, &str)> {
+        match &self.picture {
+            Kept::Shown(url) => Some((self.number, url.0.as_str())),
+            Kept::Nothing | Kept::Unreadable => None,
+        }
+    }
+
+    fn show(&mut self, url: DataUrl) {
+        // (Never 0, which is a tab's "none".)
+        self.number = self.number.checked_add(1).unwrap_or(1);
+        self.picture = Kept::Shown(url);
     }
 }
 
 /// What a thread of the picture's has to say.
 #[derive(Debug)]
 pub enum PictureEvent {
-    /// The copy kept by an earlier run, if there is one.
-    Loaded(Option<DataUrl>),
+    /// What an earlier run kept.
+    Loaded(picture::Found),
     /// The dialog of settings tab `tab` closed: None if nothing was picked.
     Picked { tab: TabId, outcome: Option<Result<DataUrl, Problem>> },
     /// The copy was deleted, or could not be.
@@ -429,10 +542,11 @@ fn spawn(app: &App, work: impl FnOnce() -> PictureEvent + Send + 'static) -> boo
         .is_ok()
 }
 
-/// Reads the copy an earlier run kept, off the UI thread.
-pub fn load(app: &App) {
+/// Reads the copy an earlier run kept, off the UI thread. Nothing is picked
+/// or removed until it has been read.
+pub fn load(app: &mut App) {
     let Some(dir) = crate::store::data_dir() else { return };
-    spawn(app, move || PictureEvent::Loaded(picture::load(&dir).map(DataUrl)));
+    app.settings.new_tab.busy = spawn(app, move || PictureEvent::Loaded(picture::load(&dir)));
 }
 
 /// The status a problem is told to the settings page with.
@@ -493,52 +607,16 @@ fn keep_choice(app: &mut App) {
 /// Carries out a command of settings tab `tab` and gives the status to tell
 /// that page.
 pub fn on_command(app: &mut App, tab: TabId, cmd: NewTabCmd) -> &'static str {
-    let has_picture = app.settings.new_tab.picture.is_some();
-    let choice = &mut app.settings.value.newtab;
-    let mut done = "";
-    match cmd {
-        NewTabCmd::Background(Background::Picture) if !has_picture => return "",
-        NewTabCmd::Background(background) => choice.background = background,
-        NewTabCmd::Colour(colour) => {
-            choice.colour = colour;
-            choice.background = Background::Colour;
+    let has_picture = app.settings.new_tab.picture().is_some();
+    match app.settings.value.newtab.apply(cmd, has_picture) {
+        Effect::Changed(status) => {
+            keep_choice(app);
+            status
         }
-        NewTabCmd::Show(part, on) => *choice.part(part) = on,
-        NewTabCmd::Rows(rows) => choice.rows = rows,
-        NewTabCmd::Pick => return pick(app, tab),
-        NewTabCmd::RemovePicture => return remove_picture(app, tab),
-        NewTabCmd::Add { title, address } => {
-            if choice.shortcuts.len() >= MAX_SHORTCUTS {
-                return "nt-full";
-            }
-            let Some(shortcut) = OwnShortcut::new(&title, &address) else { return "nt-address-bad" };
-            choice.shortcuts.push(shortcut);
-            done = "nt-added";
-        }
-        NewTabCmd::Edit { index, title, address } => {
-            let Some(old) = choice.shortcuts.get_mut(index) else { return "" };
-            let Some(new) = OwnShortcut::new(&title, &address) else { return "nt-address-bad" };
-            *old = new;
-        }
-        NewTabCmd::Move { index, up } => {
-            let other = if up { index.checked_sub(1) } else { index.checked_add(1) };
-            let len = choice.shortcuts.len();
-            let Some(other) = other.filter(|&o| o < len && index < len) else { return "" };
-            choice.shortcuts.swap(index, other);
-        }
-        NewTabCmd::Delete(index) => {
-            if index >= choice.shortcuts.len() {
-                return "";
-            }
-            choice.shortcuts.remove(index);
-        }
-        NewTabCmd::Reset => {
-            let shortcuts = std::mem::take(&mut choice.shortcuts);
-            *choice = NewTabSettings { shortcuts, ..NewTabSettings::default() };
-        }
+        Effect::Unchanged(status) => status,
+        Effect::Pick => pick(app, tab),
+        Effect::RemovePicture => remove_picture(app, tab),
     }
-    keep_choice(app);
-    done
 }
 
 /// A thread of the picture's is done.
@@ -546,12 +624,16 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
     // (No tab: nothing is told, the settings tabs are only drawn again.)
     let nobody = 0;
     match event {
-        PictureEvent::Loaded(url) => {
-            if app.settings.new_tab.changed || url.is_none() {
-                return;
+        PictureEvent::Loaded(found) => {
+            app.settings.new_tab.busy = false;
+            match found {
+                picture::Found::Nothing => {}
+                picture::Found::Unreadable => app.settings.new_tab.picture = Kept::Unreadable,
+                picture::Found::Picture(url) => {
+                    app.settings.new_tab.show(DataUrl(url));
+                    crate::newtab::refresh(app);
+                }
             }
-            app.settings.new_tab.picture = url;
-            crate::newtab::refresh(app);
             render_all(app, nobody, "");
         }
         PictureEvent::Picked { tab, outcome } => {
@@ -560,8 +642,7 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
                 None => "",
                 Some(Err(problem)) => status(problem),
                 Some(Ok(url)) => {
-                    app.settings.new_tab.picture = Some(url);
-                    app.settings.new_tab.changed = true;
+                    app.settings.new_tab.show(url);
                     app.settings.value.newtab.background = Background::Picture;
                     keep_choice(app);
                     ""
@@ -572,8 +653,7 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
         PictureEvent::Removed { tab, ok } => {
             app.settings.new_tab.busy = false;
             if ok {
-                app.settings.new_tab.picture = None;
-                app.settings.new_tab.changed = true;
+                app.settings.new_tab.picture = Kept::Nothing;
                 if app.settings.value.newtab.background == Background::Picture {
                     app.settings.value.newtab.background = Background::Theme;
                 }
@@ -589,7 +669,10 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
 pub struct View<'a> {
     background: &'static str,
     colour: String,
+    /// There is a picture to show.
     has_picture: bool,
+    /// A copy is in the profile and cannot be shown.
+    unreadable: bool,
     /// A dialog is open or a picture is being read: its buttons wait.
     busy: bool,
     name: bool,
@@ -606,7 +689,8 @@ pub fn view<'a>(choice: &'a NewTabSettings, state: &State) -> View<'a> {
     View {
         background: choice.background.id(),
         colour: choice.colour.to_string(),
-        has_picture: state.picture.is_some(),
+        has_picture: state.picture().is_some(),
+        unreadable: matches!(state.picture, Kept::Unreadable),
         busy: state.busy,
         name: choice.name,
         clock: choice.clock,
@@ -669,24 +753,93 @@ mod tests {
         assert_eq!(long.title().chars().count(), MAX_TITLE);
         assert_eq!(long.url(), "https://example.com");
         assert_eq!(OwnShortcut::new("  a\u{0}b\n ", "https://a.test/").unwrap().title(), "ab");
-        assert!(OwnShortcut::new("t", &format!("https://a.test/{}", "a".repeat(MAX_ADDRESS))).is_none());
         for bad in ["", "two words", "about:blank", "javascript:alert(1)", "data:text/html,x", "file:///c:/x"] {
-            assert!(OwnShortcut::new("t", bad).is_none(), "{bad}");
+            assert_eq!(OwnShortcut::new("t", bad), Err(Refused::NotAnAddress), "{bad}");
         }
     }
 
-    /// The fullest list adds little enough that settings.json, with all else
-    /// it can hold, stays under its limit.
+    /// A long address is refused whole, never cut, and said to be long: also
+    /// the longest the settings page's field takes, which the message's own
+    /// bound lets through.
     #[test]
-    fn the_fullest_list_of_shortcuts_stays_small() {
-        let address = format!("https://a.test/?{}", "q".repeat(MAX_ADDRESS - 16));
-        let one = OwnShortcut::new(&"\"".repeat(MAX_TITLE), &address).unwrap();
-        assert_eq!(one.url().len(), MAX_ADDRESS);
-        let full = NewTabSettings { shortcuts: vec![one; MAX_SHORTCUTS], ..NewTabSettings::default() };
-        assert!(serde_json::to_string(&full).unwrap().len() < 16 * 1024);
-        let wide = OwnShortcut::new(&"\u{1F600}".repeat(MAX_TITLE), &address).unwrap();
-        let full = NewTabSettings { shortcuts: vec![wide; MAX_SHORTCUTS], ..NewTabSettings::default() };
-        assert!(serde_json::to_string(&full).unwrap().len() < 20 * 1024);
+    fn a_long_address_is_refused_as_long() {
+        let address = |len: usize| format!("https://a.test/{}", "a".repeat(len - "https://a.test/".len()));
+        assert_eq!(OwnShortcut::new("t", &address(MAX_ADDRESS)).map(|s| s.url().len()), Ok(MAX_ADDRESS));
+        assert_eq!(OwnShortcut::new("t", &address(MAX_ADDRESS + 1)), Err(Refused::TooLong));
+        // (Short as typed, over once the scheme is put before it.)
+        let typed = format!("a.test/{}", "a".repeat(MAX_ADDRESS - 10));
+        assert_eq!(OwnShortcut::new("t", &typed), Err(Refused::TooLong));
+        for len in [MAX_ADDRESS + 1, MAX_HOME] {
+            let message = format!("st-ntadd:t\n{}", address(len));
+            let Some(SettingsCmd::NewTab(cmd)) = SettingsCmd::parse_message(&message) else {
+                panic!("{len} did not reach the settings");
+            };
+            let mut choice = NewTabSettings::default();
+            assert_eq!(choice.apply(cmd, false), Effect::Unchanged("nt-address-long"), "{len}");
+            assert!(choice.shortcuts.is_empty());
+        }
+    }
+
+    fn shortcuts(names: &[&str]) -> NewTabSettings {
+        let one = |name: &&str| OwnShortcut::new(name, &format!("https://{name}.test/")).unwrap();
+        NewTabSettings { shortcuts: names.iter().map(one).collect(), ..NewTabSettings::default() }
+    }
+
+    fn names(choice: &NewTabSettings) -> Vec<&str> {
+        choice.shortcuts.iter().map(OwnShortcut::title).collect()
+    }
+
+    #[test]
+    fn shortcuts_are_moved_edited_and_deleted() {
+        let mut choice = shortcuts(&["a", "b", "c"]);
+        assert_eq!(choice.apply(NewTabCmd::Move { index: 1, up: true }, false), Effect::Changed(""));
+        assert_eq!(names(&choice), ["b", "a", "c"]);
+        assert_eq!(choice.apply(NewTabCmd::Move { index: 1, up: false }, false), Effect::Changed(""));
+        assert_eq!(names(&choice), ["b", "c", "a"]);
+        let edit = |index, address: &str| NewTabCmd::Edit { index, title: "d".into(), address: address.into() };
+        assert_eq!(choice.apply(edit(1, "d.test"), false), Effect::Changed(""));
+        assert_eq!((names(&choice), choice.shortcuts[1].url()), (vec!["b", "d", "a"], "https://d.test"));
+        assert_eq!(choice.apply(NewTabCmd::Delete(0), false), Effect::Changed(""));
+        assert_eq!(names(&choice), ["d", "a"]);
+        // What is refused, or names no shortcut, changes nothing.
+        let before = choice.clone();
+        for (cmd, status) in [
+            (edit(0, "not an address"), "nt-address-bad"),
+            (edit(0, &"a".repeat(MAX_ADDRESS + 1)), "nt-address-long"),
+            (edit(2, "e.test"), ""),
+            (NewTabCmd::Move { index: 0, up: true }, ""),
+            (NewTabCmd::Move { index: 1, up: false }, ""),
+            (NewTabCmd::Move { index: 2, up: true }, ""),
+            (NewTabCmd::Delete(2), ""),
+            (NewTabCmd::Background(Background::Picture), ""),
+        ] {
+            assert_eq!(choice.apply(cmd.clone(), false), Effect::Unchanged(status), "{cmd:?}");
+            assert_eq!(choice, before, "{cmd:?}");
+        }
+        let add = NewTabCmd::Add { title: "e".into(), address: "e.test".into() };
+        let mut full = shortcuts(&["a"; MAX_SHORTCUTS]);
+        assert_eq!(full.apply(add.clone(), false), Effect::Unchanged("nt-full"));
+        assert_eq!(full.shortcuts.len(), MAX_SHORTCUTS);
+        assert_eq!(choice.apply(add, false), Effect::Changed("nt-added"));
+        assert_eq!(names(&choice), ["d", "a", "e"]);
+    }
+
+    #[test]
+    fn back_to_default_keeps_the_shortcuts() {
+        let mut choice = shortcuts(&["a", "b"]);
+        for cmd in [
+            NewTabCmd::Colour(Colour([1, 2, 3])),
+            NewTabCmd::Show(Part::Name, false),
+            NewTabCmd::Show(Part::Clock, true),
+            NewTabCmd::Show(Part::Search, false),
+            NewTabCmd::Show(Part::Sites, false),
+            NewTabCmd::Show(Part::Bookmarks, false),
+            NewTabCmd::Rows(Rows::One),
+        ] {
+            assert_eq!(choice.apply(cmd, false), Effect::Changed(""));
+        }
+        assert_eq!(choice.apply(NewTabCmd::Reset, false), Effect::Changed(""));
+        assert_eq!(choice, shortcuts(&["a", "b"]));
     }
 
     #[test]

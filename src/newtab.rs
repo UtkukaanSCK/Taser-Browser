@@ -36,7 +36,7 @@ use crate::app::App;
 use crate::i18n;
 use crate::newtab_look::{Background, Colour};
 use crate::newtab_picture;
-use crate::tabs::{TabId, push_json_str};
+use crate::tabs::{Tab, TabId, push_json_str};
 
 /// Characters of a tile's label at most.
 const MAX_LABEL: usize = 80;
@@ -75,6 +75,9 @@ pub enum Paint<'a> {
     Colour(Colour),
     /// A `data:image/jpeg;base64,` URL.
     Picture(&'a str),
+    /// The picture the page was sent before, which it keeps: it is megabytes,
+    /// and not sent again with every change of a list.
+    SamePicture,
 }
 
 /// What of the page is shown and how, apart from the lists (`newtab_look`).
@@ -229,11 +232,12 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
     data.push_str(",\"colour\":");
     match look.paint {
         Paint::Colour(colour) => push_json_str(&mut data, &colour.to_string()),
-        Paint::Theme | Paint::Picture(_) => data.push_str("null"),
+        Paint::Theme | Paint::Picture(_) | Paint::SamePicture => data.push_str("null"),
     }
     data.push_str(",\"picture\":");
     match look.paint {
         Paint::Picture(url) => push_json_str(&mut data, url),
+        Paint::SamePicture => data.push_str("true"),
         Paint::Theme | Paint::Colour(_) => data.push_str("null"),
     }
     data.push('}');
@@ -303,9 +307,10 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          d.body.style.backgroundColor = data.colour || ''; \
          const back = d.getElementById('xb-bg'); \
          const picture = typeof data.picture === 'string' && data.picture.startsWith({jpeg}) ? data.picture : null; \
-         if (!picture) back.removeAttribute('src'); else if (back.getAttribute('src') !== picture) back.src = picture; \
-         back.hidden = !picture; \
-         main.classList.toggle('framed', !!(picture || data.colour)); \
+         if (picture) {{ if (back.getAttribute('src') !== picture) back.src = picture; }} \
+         else if (data.picture !== true) back.removeAttribute('src'); \
+         back.hidden = !back.hasAttribute('src'); \
+         main.classList.toggle('framed', !!(back.hasAttribute('src') || data.colour)); \
          d.getElementById('xb-panel').hidden = !(data.name || data.clock || data.box || data.private \
            || data.own.length || data.sites.length || data.marks.length); \
          return 'shown'; }})()",
@@ -327,8 +332,9 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
 /// window's to show); its bookmarks and shortcuts are the user's own, and
 /// shown. Each list takes its icons from the same cache, by site; a private
 /// window only reads it (`SiteIcons::record` is never given its icons). A
-/// list the settings hide is not sent at all.
-fn app_script(app: &App, private: bool) -> String {
+/// list the settings hide is not sent at all. `held`: the page already has the
+/// picture that is to be shown.
+fn app_script(app: &App, private: bool, held: bool) -> String {
     let choice = &app.settings.value.newtab;
     let icon = |site: &str, url: &str| app.icons.get(site).or_else(|| app.icons.get(&crate::history::group_of(url)));
     let tile = |url: &str, title: &str| Tile::new(url, title).map(|t| Tile { icon: icon(&t.site, url), ..t });
@@ -348,14 +354,25 @@ fn app_script(app: &App, private: bool) -> String {
         Background::Theme => Paint::Theme,
         Background::Colour => Paint::Colour(choice.colour),
         // Not read yet, or gone: the theme's.
-        Background::Picture => app.settings.new_tab.picture().map_or(Paint::Theme, Paint::Picture),
+        Background::Picture => app
+            .settings
+            .new_tab
+            .picture()
+            .map_or(Paint::Theme, |(_, url)| if held { Paint::SamePicture } else { Paint::Picture(url) }),
     };
     let look = Look { name: choice.name, clock: choice.clock, search: choice.search, paint, own: &own };
     script(crate::search::current().box_address(), &sites, &marks, private, &look)
 }
 
-fn is_blank(app: &App, id: TabId) -> bool {
-    app.win().tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK)
+fn shows_new_tab(tab: &Tab) -> bool {
+    tab.new_tab_page && tab.url == crate::url::BLANK
+}
+
+/// The number of the picture a page is to show now, 0 for none
+/// (`Tab::new_tab_picture`).
+fn picture_number(app: &App) -> u32 {
+    let shown = app.settings.value.newtab.background == Background::Picture;
+    app.settings.new_tab.picture().filter(|_| shown).map_or(0, |(number, _)| number)
 }
 
 /// Fills tab `id` with the page if it is blank (its load just completed).
@@ -366,27 +383,34 @@ fn is_blank(app: &App, id: TabId) -> bool {
 /// it). False when no script was sent: the tab is not a blank one of the
 /// app's, or has no webview.
 pub fn fill(app: &App, id: TabId, written: impl Fn(String) + Send + 'static) -> bool {
-    if !is_blank(app, id) {
-        return false;
+    let Some(tab) = app.win().tabs.get(id).filter(|t| shows_new_tab(t)) else { return false };
+    // (A new document: it has no picture, whatever the one before it had.)
+    let sent = app.view(id).is_some_and(|view| {
+        view.evaluate_script_with_callback(&app_script(app, app.win().private, false), written).is_ok()
+    });
+    if sent {
+        tab.new_tab_picture.set(picture_number(app));
     }
-    app.view(id)
-        .is_some_and(|view| view.evaluate_script_with_callback(&app_script(app, app.win().private), written).is_ok())
+    sent
 }
 
 /// Brings every blank tab's page, in every window, up to date (the history
 /// or bookmarks finished loading, the search engine or the page's settings
 /// changed).
 pub fn refresh(app: &App) {
-    let mut js: [Option<String>; 2] = [None, None];
+    // The scripts written so far: by private window or not, and by whether
+    // the page has the picture.
+    let mut js: [[Option<String>; 2]; 2] = Default::default();
+    let number = picture_number(app);
     for (_, w) in app.wins.iter() {
         for id in w.tabs.ids() {
-            let blank = w.tabs.get(id).is_some_and(|t| t.new_tab_page && t.url == crate::url::BLANK);
-            if !blank {
-                continue;
-            }
-            if let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) {
-                let _ =
-                    view.evaluate_script(js[usize::from(w.private)].get_or_insert_with(|| app_script(app, w.private)));
+            let Some(tab) = w.tabs.get(id).filter(|t| shows_new_tab(t)) else { continue };
+            let Some((_, view)) = w.views.iter().find(|(i, _)| *i == id) else { continue };
+            let held = number != 0 && tab.new_tab_picture.get() == number;
+            let [without, with] = &mut js[usize::from(w.private)];
+            let script = if held { with } else { without };
+            if view.evaluate_script(script.get_or_insert_with(|| app_script(app, w.private, held))).is_ok() {
+                tab.new_tab_picture.set(number);
             }
         }
     }
@@ -565,6 +589,10 @@ mod tests {
         let picture = Look { paint: Paint::Picture("data:image/jpeg;base64,AAAA"), ..Look::default() };
         let js = script("https://duckduckgo.com/?q=", &[], &[], false, &picture);
         assert!(js.contains(r#""colour":null,"picture":"data:image/jpeg;base64,AAAA"}"#));
+        // A page that has the picture is told to keep it, and sent no copy.
+        let same = Look { paint: Paint::SamePicture, ..Look::default() };
+        let kept = script("https://duckduckgo.com/?q=", &[], &[], false, &same);
+        assert!(kept.contains(r#""colour":null,"picture":true}"#));
         // The page takes a picture only in the shape Taser makes it, and
         // nothing of the look is written into its style sheet.
         assert!(js.contains("data.picture.startsWith(\"data:image/jpeg;base64,\")"));

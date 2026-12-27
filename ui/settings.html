@@ -87,6 +87,7 @@
               </div>
             </div>
             <p id="s-ntbg-hint" class="set-hint px-1 pt-2">{{settings.newtab.picture.hint}}</p>
+            <p id="s-ntbroken" class="set-hint px-1 pt-2" hidden>{{settings.newtab.picture.unreadable}}</p>
           </fieldset>
           <fieldset data-setting>
             <legend class="set-title">{{settings.newtab.show}}</legend>
@@ -117,7 +118,7 @@
               <div class="set-row flex-wrap gap-2">
                 <input id="s-ntadd-title" type="text" maxlength="64" spellcheck="false" autocomplete="off"
                   aria-label="{{settings.newtab.title}}" placeholder="{{settings.newtab.title}}" class="field w-40">
-                <input id="s-ntadd-address" type="text" maxlength="512" spellcheck="false" autocomplete="off"
+                <input id="s-ntadd-address" type="text" maxlength="2048" spellcheck="false" autocomplete="off"
                   aria-label="{{settings.newtab.address}}" placeholder="{{settings.newtab.address}}" class="field flex-1">
                 <button id="s-ntadd" type="button" class="btn btn-secondary">{{settings.newtab.add}}</button>
               </div>

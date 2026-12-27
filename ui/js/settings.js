@@ -131,6 +131,7 @@
     "nt-added": xbT("settings.msg.nt-added"),
     "nt-full": xbT("settings.msg.nt-full"),
     "nt-address-bad": xbT("settings.msg.home-bad"),
+    "nt-address-long": xbT("settings.msg.nt-address-long"),
     "nt-picture-bad": xbT("settings.msg.nt-picture-bad"),
     "nt-picture-large": xbT("settings.msg.nt-picture-large"),
     "nt-picture-failed": xbT("settings.msg.nt-picture-failed"),
@@ -409,7 +410,7 @@
     const n = String(at + 1);
     for (const [act, size, length, label] of [
       ["title", "w-40", 64, xbT("settings.newtab.name-of", { n })],
-      ["address", "flex-1", 512, xbT("settings.newtab.address-of", { n })],
+      ["address", "flex-1", 2048, xbT("settings.newtab.address-of", { n })],
     ]) {
       const box = element("input", "field " + size);
       box.type = "text";
@@ -462,15 +463,18 @@
     ntColour.value = str(d.colour);
     // `aria-disabled`, so the keyboard is not thrown off a button meanwhile.
     for (const b of [ntPick, ntRemovePicture]) b.setAttribute("aria-disabled", String(d.busy === true));
-    if (!picture && document.activeElement === ntRemovePicture) ntPick.focus();
-    ntRemovePicture.hidden = !picture;
+    // A copy that is there but cannot be read can be removed all the same.
+    const broken = d.unreadable === true;
+    $("s-ntbroken").hidden = !broken;
+    if (!picture && !broken && document.activeElement === ntRemovePicture) ntPick.focus();
+    ntRemovePicture.hidden = !picture && !broken;
     for (const s of ntShows) s.checked = d[s.value] === true;
     ntRows.value = String(d.rows);
     const list = Array.isArray(d.shortcuts) ? d.shortcuts.filter((s) => s && typeof s === "object") : [];
     // Rows are kept from one drawing to the next, with what is typed in them.
     while (ntList.children.length > list.length) ntList.lastElementChild.remove();
     while (ntList.children.length < list.length) ntList.append(shortcutRow(ntList.children.length));
-    const refused = keep && code === "nt-address-bad";
+    const refused = keep && (code === "nt-address-bad" || code === "nt-address-long");
     list.forEach((s, at) => drawShortcut(ntList.children[at], s, at, list.length, refused));
     ntList.hidden = list.length === 0;
     $("s-ntempty").hidden = list.length > 0;
@@ -682,19 +686,24 @@
       addContainer();
     }
   });
-  for (const r of ntBackgrounds) r.addEventListener("change", () => r.checked && send("st-ntbg:" + r.value));
-  ntColour.addEventListener("change", () => send("st-ntcolor:" + ntColour.value));
+  // What was said of the last command is not said of this one.
+  const sendNt = (command) => {
+    status.textContent = "";
+    send(command);
+  };
+  for (const r of ntBackgrounds) r.addEventListener("change", () => r.checked && sendNt("st-ntbg:" + r.value));
+  ntColour.addEventListener("change", () => sendNt("st-ntcolor:" + ntColour.value));
   const free = (b) => b.getAttribute("aria-disabled") !== "true";
-  ntPick.addEventListener("click", () => free(ntPick) && send("st-ntpick"));
-  ntRemovePicture.addEventListener("click", () => free(ntRemovePicture) && send("st-ntnopic"));
-  for (const s of ntShows) s.addEventListener("change", () => send("st-ntshow:" + s.value + ":" + (s.checked ? "1" : "0")));
-  ntRows.addEventListener("change", () => send("st-ntrows:" + ntRows.value));
-  $("s-ntreset").addEventListener("click", () => send("st-ntreset"));
+  ntPick.addEventListener("click", () => free(ntPick) && sendNt("st-ntpick"));
+  ntRemovePicture.addEventListener("click", () => free(ntRemovePicture) && sendNt("st-ntnopic"));
+  for (const s of ntShows) s.addEventListener("change", () => sendNt("st-ntshow:" + s.value + ":" + (s.checked ? "1" : "0")));
+  ntRows.addEventListener("change", () => sendNt("st-ntrows:" + ntRows.value));
+  $("s-ntreset").addEventListener("click", () => sendNt("st-ntreset"));
   // A line break (which no box can hold) keeps the two apart.
   const addShortcut = () => {
     const address = ntAddress.value.trim();
     if (!address) ntAddress.focus();
-    else send("st-ntadd:" + ntTitle.value.trim() + "\n" + address);
+    else sendNt("st-ntadd:" + ntTitle.value.trim() + "\n" + address);
   };
   ntAdd.addEventListener("click", addShortcut);
   for (const box of [ntTitle, ntAddress]) {
@@ -712,7 +721,7 @@
     const address = button(row, "address");
     title.dataset.sent = "1";
     address.dataset.sent = "1";
-    send("st-ntedit:" + row.dataset.at + "\n" + title.value.trim() + "\n" + address.value.trim());
+    sendNt("st-ntedit:" + row.dataset.at + "\n" + title.value.trim() + "\n" + address.value.trim());
   });
   ntList.addEventListener("click", (e) => {
     const b = e.target instanceof Element ? e.target.closest("button") : null;
@@ -722,10 +731,10 @@
     const act = b.dataset.act;
     if (act === "remove") {
       ntFocus = { at, act };
-      send("st-ntdel:" + at);
+      sendNt("st-ntdel:" + at);
     } else {
       ntFocus = { at: act === "up" ? at - 1 : at + 1, act };
-      send("st-ntmove:" + at + ":" + act);
+      sendNt("st-ntmove:" + at + ":" + act);
     }
   });
 

@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1538;
+const EXPECTED_CHECKS: u32 = 1540;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1049;
+const FINAL_STEP: u32 = 1052;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -119,7 +119,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
     Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 5 },
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
-    Suite { name: "newtab-look", first: 1040, last: 1049, needs_overlay: false, checks: 9 },
+    Suite { name: "newtab-look", first: 1040, last: 1052, needs_overlay: false, checks: 11 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1402,11 +1402,14 @@ const DELAYS: &[u64] = &[
     300, // 1042 check the settings draw what was chosen (gate: the row, the clock and the colour)
     300, // 1043 close the settings, back to the new tab page (gate: answered)
     300, // 1044 check the page; pick a made-up picture without the dialog (gate: the page shows the choices)
-    300, // 1045 check the picture and the kept copy; remove it in settings (gate: the image is decoded)
-    300, // 1046 check the copy is gone; back to default, remove the shortcut (gate: the picture is gone)
-    300, // 1047 check the defaults; back to the new tab page (gate: the list is empty)
-    300, // 1048 check the page is plain again (gate: no picture, no panel)
-    900, // 1049 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1045 check the picture and the kept copy; one row, parts hidden (gate: the image is decoded)
+    300, // 1046 close the settings, back to the new tab page (gate: the choices are saved)
+    300, // 1047 check the page; remove the picture in settings (gate: the name is hidden)
+    300, // 1048 check the copy is gone; back to default (gate: the picture is gone)
+    300, // 1049 check the shortcut is still there; remove it (gate: the defaults, one row listed)
+    300, // 1050 check the defaults; back to the new tab page (gate: the list is empty)
+    300, // 1051 check the page is plain again (gate: no picture, no panel)
+    900, // 1052 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12188,7 +12191,7 @@ fn run(app: &mut App, n: u32) {
         1023..=1026 => smooth_tabs_step(app, n),
         1027..=1028 => parallel_download_step(app, n),
         1029..=1039 => browser_import_step(app, n),
-        1040..=1048 => newtab_look_step(app, n),
+        1040..=1051 => newtab_look_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25506,11 +25509,11 @@ fn ask_to_install(app: &mut App, id: &str) -> bool {
 }
 
 // ---- The new tab page's look (suite `newtab-look`) ----
-// Steps 1040 to 1048; the finale follows them. Own shortcuts, the clock, a
-// colour and a picture, chosen in the settings page as a user does (the
-// picture's file dialog, which no script can drive, is stood in for), then
-// removed. The suite starts from one tab of its own making and ends with that
-// tab and a new tab page.
+// Steps 1040 to 1051; the finale follows them. Own shortcuts, the clock, a
+// colour, a picture, one row and hidden parts, chosen in the settings page as a
+// user does (the picture's file dialog, which no script can drive, is stood in
+// for), then removed. The suite starts from one tab of its own making and ends
+// with that tab and a new tab page, and takes its bookmarks away again.
 
 /// Adds a shortcut, turns the clock on and picks a colour, with the settings
 /// page's own controls.
@@ -25534,22 +25537,39 @@ const NT_SETTINGS_JS: &str = "(() => { const g = (id) => document.getElementById
 const NT_REMOVE_PICTURE_JS: &str =
     "(() => { const b = document.getElementById('s-ntnopic'); if (!b.hidden) b.click(); })()";
 
-/// Back to default (which keeps the shortcuts), then the shortcut's own
-/// remove button.
-const NT_BACK_JS: &str = "(() => { document.getElementById('s-ntreset').click(); \
-    const r = document.querySelector('#s-ntlist button[data-act=remove]'); if (r) r.click(); })()";
+/// One row of tiles, and the most visited sites, the name and the search box
+/// hidden.
+const NT_FEWER_JS: &str = "(() => { const rows = document.getElementById('s-ntrows'); rows.value = '1'; \
+    rows.dispatchEvent(new Event('change')); for (const part of ['sites', 'name', 'search']) { \
+      const box = document.querySelector('input[name=s-ntshow][value=' + part + ']'); \
+      if (box.checked) box.click(); } })()";
+
+/// "Back to default", which keeps the shortcuts.
+const NT_RESET_JS: &str = "document.getElementById('s-ntreset').click()";
+
+/// The first shortcut's own remove button.
+const NT_DELETE_JS: &str =
+    "(() => { const b = document.querySelector('#s-ntlist button[data-act=remove]'); if (b) b.click(); })()";
+
+/// Bookmarks of the suite's own: more than one row holds.
+fn newtab_bookmarks() -> impl Iterator<Item = String> {
+    (1..=6).map(|n| format!("https://example.org/newtab-row-{n}"))
+}
 
 /// What the new tab page shows of the user's choices. `main`: it is written;
 /// `width` is the decoded picture's, 0 while there is none.
 const NT_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id), m = g('xb-newtab'); \
     const a = document.querySelector('#xb-own a.tile'), c = g('xb-clock'), b = g('xb-bg'), p = g('xb-panel'); \
     const bg = (e) => (e ? getComputedStyle(e).backgroundColor : ''); \
+    const shown = (e) => !!e && !e.hidden; \
     const src = (b && b.getAttribute('src')) || ''; \
     return ['main=' + !!m, 'own=' + (a ? a.href : ''), 'label=' + (a ? a.querySelector('.label').textContent : ''), \
       'clock=' + (!!c && !c.hidden && /[0-9]/.test(c.textContent)), 'body=' + bg(document.body), \
       'framed=' + (!!m && m.classList.contains('framed')), 'panel=' + bg(p), 'img=' + (!!b && !b.hidden), \
       'jpeg=' + src.startsWith('data:image/jpeg;base64,'), \
-      'width=' + (b && !b.hidden && b.complete ? b.naturalWidth : 0)].join(';'); })()";
+      'width=' + (b && !b.hidden && b.complete ? b.naturalWidth : 0), \
+      'name=' + shown(m && m.querySelector('h1')), 'search=' + shown(g('xb-search')), \
+      'sites=' + shown(g('xb-sites')), 'marks=' + document.querySelectorAll('#xb-marks a.tile').length].join(';'); })()";
 
 /// The made-up picture the suite picks: wider than the kept copy may be.
 const NT_SOURCE: &str = "xb-selftest-newtab-source.jpg";
@@ -25577,7 +25597,7 @@ fn write_newtab_source() -> Option<PathBuf> {
 }
 
 fn newtab_look_gate(n: u32) -> Option<Gate> {
-    use crate::newtab_look::{Background, NewTabSettings};
+    use crate::newtab_look::{Background, NewTabSettings, Rows};
     Some(match n {
         1040 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
         1041 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
@@ -25592,13 +25612,26 @@ fn newtab_look_gate(n: u32) -> Option<Gate> {
         1045 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
             .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "width") != "0")),
         1046 => Gate::app(|app| {
+            let choice = &app.settings.value.newtab;
+            choice.rows == Rows::One && !choice.sites && !choice.name && !choice.search && answered()
+        }),
+        1047 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()).and(in_page(
+            || NT_PAGE_JS.to_string(),
+            |r| field(r, "main") == "true" && field(r, "name") == "false" && field(r, "width") != "0",
+        )),
+        1048 => Gate::app(|app| {
             app.settings.new_tab.picture().is_none()
                 && app.settings.value.newtab.background == Background::Theme
                 && answered()
         }),
-        1047 => Gate::app(|app| app.settings.value.newtab == NewTabSettings::default() && answered())
+        1049 => Gate::app(|app| {
+            let choice = &app.settings.value.newtab;
+            choice.rows == Rows::Two && choice.sites && choice.name && choice.search && !choice.clock && answered()
+        })
+        .and(in_settings(|| NT_SETTINGS_JS.to_string(), |r| field(r, "rows") == "1" && field(r, "clock") == "false")),
+        1050 => Gate::app(|app| app.settings.value.newtab == NewTabSettings::default() && answered())
             .and(in_settings(|| NT_SETTINGS_JS.to_string(), |r| field(r, "rows") == "0")),
-        1048 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()).and(in_page(
+        1051 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()).and(in_page(
             || NT_PAGE_JS.to_string(),
             |r| field(r, "main") == "true" && field(r, "img") == "false" && field(r, "framed") == "false",
         )),
@@ -25681,7 +25714,7 @@ fn newtab_look_step(app: &mut App, n: u32) {
             // How long a new tab page takes with the picture in its script:
             // for the log, not a check (a runner's speed is not Taser's).
             let tab = recalled_tab("newtab-look-tab");
-            let url_len = app.settings.new_tab.picture().map_or(0, str::len);
+            let url_len = app.settings.new_tab.picture().map_or(0, |(_, url)| url.len());
             let started = std::time::Instant::now();
             let sent = crate::newtab::fill(app, tab, move |_| {
                 let ms = started.elapsed().as_millis();
@@ -25691,27 +25724,62 @@ fn newtab_look_step(app: &mut App, n: u32) {
                 log("INFO the page was not filled again to time it");
             }
             let _ = std::fs::remove_file(dir().join(NT_SOURCE));
-            open_settings_then(app, Some(Section::NewTab), NT_REMOVE_PICTURE_JS);
+            for url in newtab_bookmarks() {
+                app.bookmarks.add(&url, "Satir");
+            }
+            open_settings_then(app, Some(Section::NewTab), NT_FEWER_JS);
         }
         1046 => {
+            close_settings(app);
+            app.activate(recalled_tab("newtab-look-tab"));
+        }
+        1047 => {
+            // The picture is not sent again to a page that has it: it has to
+            // be there still after these changes.
+            page_eval(app, "newtab-look-fewer", NT_PAGE_JS, |r| {
+                check(
+                    "newtab-page-shows-one-row-and-leaves-out-what-is-hidden",
+                    field(&r, "marks") == "5"
+                        && field(&r, "sites") == "false"
+                        && field(&r, "name") == "false"
+                        && field(&r, "search") == "false"
+                        && field(&r, "own") == "https://example.org/own"
+                        && field(&r, "jpeg") == "true"
+                        && field(&r, "width") == "2560",
+                    &r,
+                );
+            });
+            open_settings_then(app, Some(Section::NewTab), NT_REMOVE_PICTURE_JS);
+        }
+        1048 => {
             check(
                 "newtab-remove-picture-deletes-the-copy",
                 copy.as_ref().is_some_and(|c| !c.exists()),
                 format!("{copy:?}"),
             );
-            settings_js(app, NT_BACK_JS);
+            settings_js(app, NT_RESET_JS);
         }
-        1047 => {
+        1049 => {
+            let choice = &app.settings.value.newtab;
+            let expected = NewTabSettings { shortcuts: choice.shortcuts.clone(), ..NewTabSettings::default() };
+            let kept = choice.shortcuts.first().is_some_and(|s| s.url() == "https://example.org/own");
+            check("newtab-back-to-default-keeps-the-own-shortcuts", kept && *choice == expected, format!("{choice:?}"));
+            settings_js(app, NT_DELETE_JS);
+        }
+        1050 => {
             let choice = &app.settings.value.newtab;
             check(
                 "newtab-back-to-default-and-remove-restore-the-defaults",
                 *choice == NewTabSettings::default() && choice.background == Background::Theme,
                 format!("{choice:?}"),
             );
+            for url in newtab_bookmarks() {
+                app.bookmarks.remove(&url);
+            }
             close_settings(app);
             app.activate(recalled_tab("newtab-look-tab"));
         }
-        1048 => {
+        1051 => {
             page_eval(app, "newtab-look-plain", NT_PAGE_JS, |r| {
                 check(
                     "newtab-page-is-plain-again-afterwards",

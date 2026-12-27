@@ -773,7 +773,9 @@ fn os_downloads() -> Option<String> {
 
 impl Stored for Settings {
     const NAME: &'static str = "settings.json";
-    const MAX_BYTES: u64 = 64 * 1024;
+    // Room for every field at its longest at once: a file over this is
+    // neither written nor read.
+    const MAX_BYTES: u64 = 128 * 1024;
 
     fn sanitize(&mut self) {
         // A profile written with `C:/x` reads as `C:\x` and is saved so.
@@ -2508,6 +2510,49 @@ mod tests {
         assert_eq!(pick(Some(&gone), &system), system);
         assert_eq!(pick(None, &system), system);
         assert_eq!(pick(Some(&gone), &None), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Every field at its longest at once, in the bytes it takes in JSON, is
+    /// still written and read back.
+    #[cfg(windows)]
+    #[test]
+    fn the_longest_settings_are_still_written_and_read() {
+        use crate::newtab_look::{MAX_ADDRESS, MAX_SHORTCUTS, MAX_TITLE, OwnShortcut};
+        use crate::search::{MAX_NAME, MAX_TEMPLATE};
+        // Four bytes each in UTF-8; a quote takes two in JSON.
+        let wide = |n: usize| "\u{1F600}".repeat(n);
+        let filled =
+            |start: &str, fill: &str, chars: usize| format!("{start}{}", fill.repeat(chars - start.chars().count()));
+        let address = filled("https://a.test/?q=", "\"", MAX_ADDRESS);
+        let shortcut = OwnShortcut::new(&wide(MAX_TITLE), &address).expect("the longest shortcut");
+        let template = filled("https://a.test/?q=%s", "\u{1F600}", MAX_TEMPLATE);
+        let id = |n: usize| {
+            format!("{}{}{}", "a".repeat(30), char::from(b'a' + (n / 16) as u8), char::from(b'a' + (n % 16) as u8))
+        };
+        let mut full = Settings {
+            engine: Engine::Custom,
+            custom_engine: Some(CustomEngine::new(&wide(MAX_NAME), &template).expect("the longest engine")),
+            download_dir: filled("C:\\", "\u{1F600}", MAX_DIR),
+            home: filled("https://a.test/?q=", "\u{1F600}", MAX_HOME),
+            import: Import {
+                from: Some(Browser::Chrome),
+                bookmarks: true,
+                history: true,
+                extensions: true,
+                tries: u8::MAX,
+                pending: Some((0..MAX_PENDING).filter_map(|n| PendingExtension::new(&id(n), &wide(60))).collect()),
+            },
+            ..Settings::default()
+        };
+        full.newtab.shortcuts = vec![shortcut; MAX_SHORTCUTS];
+
+        let dir = crate::store::tests::temp_dir("settings-longest");
+        Store::<Settings>::new(&dir).save_now(&full).expect("written");
+        let bytes = std::fs::metadata(dir.join(Settings::NAME)).expect("the file").len();
+        // Over the limit before the shortcuts, and within the one now.
+        assert!(bytes > 64 * 1024 && bytes <= Settings::MAX_BYTES, "{bytes} bytes");
+        assert_eq!(Store::<Settings>::new(&dir).load().value, full);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

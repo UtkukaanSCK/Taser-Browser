@@ -14,9 +14,9 @@ mod imp {
     use windows::Win32::Foundation::{E_FAIL, E_OUTOFMEMORY};
     use windows::Win32::Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng, GUID_ContainerFormatWebp,
-        GUID_VendorMicrosoftBuiltIn, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppPBGRA, IWICBitmapSource,
-        IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache, WICBitmapInterpolationModeFant,
-        WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+        GUID_VendorMicrosoft, GUID_VendorMicrosoftBuiltIn, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppPBGRA,
+        IWICBitmapDecoder, IWICBitmapSource, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+        WICBitmapInterpolationModeFant, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
     };
     use windows::Win32::System::Com::{
         CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize, IStream,
@@ -54,6 +54,16 @@ mod imp {
         unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }
     }
 
+    /// Whether `decoder` is Windows' own. The vendor `CreateDecoder` is given
+    /// is only what it prefers: another maker's codec for the type is handed
+    /// out when that one is missing.
+    fn is_windows_own(decoder: &IWICBitmapDecoder) -> Result<bool> {
+        // SAFETY: an owned decoder on this thread; no arguments but the ones
+        // the wrappers make.
+        let vendor = unsafe { decoder.GetDecoderInfo()?.GetVendorGUID()? };
+        Ok(vendor == GUID_VendorMicrosoft || vendor == GUID_VendorMicrosoftBuiltIn)
+    }
+
     /// The picture in `bytes`, which `newtab_picture::check` said is a
     /// `kind`, on white, no side over `max_side`.
     pub fn decode_picture(bytes: &[u8], kind: Kind, max_side: u32) -> std::result::Result<Bgr, Problem> {
@@ -68,8 +78,9 @@ mod imp {
         let factory = factory()?;
         // SAFETY: the stream takes its own copy of `bytes`.
         let stream = unsafe { SHCreateMemStream(Some(bytes)) }.ok_or_else(|| Error::from(E_OUTOFMEMORY))?;
-        // Only the codec of the type the bytes were checked as: the decoder
-        // is made for that container, not guessed from the data.
+        // Only a codec of the type the bytes were checked as, and only
+        // Windows' own: the decoder is made for that container, not guessed
+        // from the data.
         let container = match kind {
             Kind::Png => GUID_ContainerFormatPng,
             Kind::Jpeg => GUID_ContainerFormatJpeg,
@@ -77,8 +88,14 @@ mod imp {
         };
         // SAFETY: owned interfaces on this thread; the GUIDs and the two out
         // parameters are locals or statics of the types the calls take.
+        let decoder = unsafe { factory.CreateDecoder(&container, &GUID_VendorMicrosoftBuiltIn)? };
+        // (Before it is given a byte of the file.)
+        if !is_windows_own(&decoder)? {
+            log!("no codec of Windows' own for the picked picture");
+            return Ok(Err(Problem::NotAPicture));
+        }
+        // SAFETY: as above.
         let (frame, width, height) = unsafe {
-            let decoder = factory.CreateDecoder(&container, &GUID_VendorMicrosoftBuiltIn)?;
             decoder.Initialize(&stream, WICDecodeMetadataCacheOnDemand)?;
             let frame = decoder.GetFrame(0)?;
             let (mut width, mut height) = (0, 0);
@@ -123,6 +140,46 @@ mod imp {
             pixels.extend_from_slice(&[b.saturating_add(white), g.saturating_add(white), r.saturating_add(white)]);
         }
         Ok(Bgr::new(to_width, to_height, pixels).ok_or(Problem::NotAPicture))
+    }
+
+    /// `picture` made smaller, so that neither side is over `max_side`.
+    pub fn scale_picture(picture: &Bgr, max_side: u32) -> std::result::Result<Bgr, Problem> {
+        let _com = Apartment::join();
+        scale(picture, max_side).unwrap_or_else(|e| {
+            log!("Windows cannot scale the new tab picture: {e}");
+            Err(Problem::NotSaved)
+        })
+    }
+
+    fn scale(picture: &Bgr, max_side: u32) -> Result<std::result::Result<Bgr, Problem>> {
+        let factory = factory()?;
+        let (width, height) = fit(picture.width(), picture.height(), max_side);
+        // (Neither side is longer than the picture's, whose bytes are in
+        // memory: no overflow.)
+        let stride = width.saturating_mul(3);
+        let mut pixels = vec![0u8; (stride as usize).saturating_mul(height as usize)];
+        // SAFETY: owned interfaces on this thread; the pixel format is a
+        // static; the bitmap takes its own copy of the pixels, whose length
+        // the slice tells and `Bgr` holds to three bytes a pixel;
+        // `CopyPixels` is told the buffer's length by the slice and fails if
+        // the whole picture at `stride` does not fit in it.
+        unsafe {
+            let whole = factory.CreateBitmapFromMemory(
+                picture.width(),
+                picture.height(),
+                &GUID_WICPixelFormat24bppBGR,
+                picture.width().saturating_mul(3),
+                picture.pixels(),
+            )?;
+            let scaler = factory.CreateBitmapScaler()?;
+            scaler.Initialize(&whole, width, height, WICBitmapInterpolationModeFant)?;
+            // The buffer is laid out for three bytes a pixel.
+            if scaler.GetPixelFormat()? != GUID_WICPixelFormat24bppBGR {
+                return Err(Error::from(E_FAIL));
+            }
+            scaler.CopyPixels(std::ptr::null(), stride, &mut pixels)?;
+        }
+        Ok(Bgr::new(width, height, pixels).ok_or(Problem::NotSaved))
     }
 
     /// `picture` as a JPEG.
@@ -193,6 +250,10 @@ mod imp {
         Err(Problem::NotAPicture)
     }
 
+    pub fn scale_picture(_: &Bgr, _: u32) -> std::result::Result<Bgr, Problem> {
+        Err(Problem::NotSaved)
+    }
+
     pub fn encode_jpeg(_: &Bgr) -> std::result::Result<Vec<u8>, Problem> {
         Err(Problem::NotSaved)
     }
@@ -224,5 +285,15 @@ mod tests {
             Ok(picture) => assert_eq!((picture.width(), picture.height()), (1, 1)),
             Err(problem) => assert_eq!(problem, Problem::NotAPicture),
         }
+    }
+
+    /// The smaller copy is the decoded picture scaled, its channels in place.
+    #[test]
+    fn a_decoded_picture_is_scaled_without_reading_the_file_again() {
+        let pixels = [10u8, 20, 30].repeat(100 * 50);
+        let picture = Bgr::new(100, 50, pixels).unwrap();
+        let small = scale_picture(&picture, 10).unwrap();
+        assert_eq!((small.width(), small.height()), (10, 5));
+        assert!(small.pixels().chunks(3).all(|p| p == [10, 20, 30]), "{:?}", &small.pixels()[..6]);
     }
 }

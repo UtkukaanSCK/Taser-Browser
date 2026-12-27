@@ -23,8 +23,16 @@ pub const DATA_PREFIX: &str = "data:image/jpeg;base64,";
 pub const MAX_SOURCE_BYTES: u64 = 25 * 1024 * 1024;
 /// Largest width or height accepted, in pixels.
 pub const MAX_SIDE: u32 = 16_384;
-/// Most pixels accepted: what is decoded takes 4 bytes for each.
+/// Most pixels accepted. It bounds what Windows' codec may hold while it
+/// reads, which can be well over the 4 bytes a pixel Taser asks of it: an
+/// interlaced PNG of 16 bits a channel has 8 bytes a pixel to keep, and a
+/// progressive JPEG its coefficients, for the whole picture, whatever size
+/// is asked for.
 pub const MAX_PIXELS: u64 = 50_000_000;
+/// Scans a JPEG may have. A decoder goes over the whole picture for each, so
+/// a file of thousands of them is work without end; progressive files have
+/// about ten.
+const MAX_JPEG_SCANS: usize = 100;
 /// Longest side of the kept copy, then the sides tried when the copy at
 /// that one is over `MAX_KEPT_BYTES`.
 pub const KEPT_SIDES: [u32; 3] = [2560, 1920, 1280];
@@ -216,16 +224,23 @@ fn png(bytes: &[u8]) -> Option<Header> {
     }
 }
 
-/// Walks the segments up to the scan: one frame header, and an end marker
-/// somewhere after the scan begins.
+/// Walks the markers to the end of the image: one frame header, before the
+/// first scan, at most `MAX_JPEG_SCANS` scans, and an end marker.
 fn jpeg(bytes: &[u8]) -> Option<Header> {
     // Past the start-of-image marker.
     let mut at = 2usize;
     let mut size = None;
     let mut orientation = 1;
+    let mut scans = 0usize;
     loop {
-        if *bytes.get(at)? != 0xFF {
-            return None;
+        if scans == 0 {
+            if *bytes.get(at)? != 0xFF {
+                return None;
+            }
+        } else {
+            // In a scan's data, and after it: the next marker is looked for,
+            // as a decoder does.
+            at = at.checked_add(bytes.get(at..)?.iter().position(|&b| b == 0xFF)?)?;
         }
         // Any number of fill bytes may come before the marker.
         while *bytes.get(at)? == 0xFF {
@@ -236,6 +251,14 @@ fn jpeg(bytes: &[u8]) -> Option<Header> {
         match marker {
             // Markers that stand alone.
             0x01 | 0xD0..=0xD7 => continue,
+            // An 0xFF of a scan's data, which is written with a zero after it.
+            0x00 if scans > 0 => continue,
+            // The end. What a file has after it (a phone's second picture,
+            // say) is not this one's.
+            0xD9 if scans > 0 => {
+                let (width, height) = size?;
+                return Some(Header { kind: Kind::Jpeg, width, height, orientation });
+            }
             // A second start, the end before any scan, or the hierarchical
             // kind, which has more than one frame.
             0x00 | 0xD8 | 0xD9 | 0xDE | 0xDF => return None,
@@ -248,21 +271,23 @@ fn jpeg(bytes: &[u8]) -> Option<Header> {
         match marker {
             // The frame headers: all of C0..CF but C4, C8 and CC.
             0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
-                if size.is_some() {
+                if size.is_some() || scans > 0 {
                     return None;
                 }
                 size = Some((u32::from(be16(body, 3)?), u32::from(be16(body, 1)?)));
             }
-            0xE1 => {
+            0xE1 if scans == 0 => {
                 if let Some(tiff) = body.strip_prefix(b"Exif\0\0") {
                     orientation = exif_orientation(tiff).unwrap_or(orientation);
                 }
             }
-            // The scan: after it, only that the file goes on to its end.
+            // A scan's header: its data follows.
             0xDA => {
-                let (width, height) = size?;
-                let ended = bytes.get(at..)?.windows(2).any(|pair| pair == [0xFF, 0xD9]);
-                return ended.then_some(Header { kind: Kind::Jpeg, width, height, orientation });
+                size?;
+                scans += 1;
+                if scans > MAX_JPEG_SCANS {
+                    return None;
+                }
             }
             _ => {}
         }
@@ -344,8 +369,12 @@ fn webp(bytes: &[u8]) -> Option<Header> {
 
 /// The bytes of the file at `path`, if it is a file of at most `max`.
 fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Problem> {
-    let file = std::fs::File::open(path).map_err(|_| Problem::NotAPicture)?;
-    let meta = file.metadata().map_err(|_| Problem::NotAPicture)?;
+    let unread = |e: std::io::Error| {
+        log!("a picture cannot be read: {e}");
+        Problem::NotAPicture
+    };
+    let file = std::fs::File::open(path).map_err(unread)?;
+    let meta = file.metadata().map_err(unread)?;
     if !meta.is_file() {
         return Err(Problem::NotAPicture);
     }
@@ -354,7 +383,7 @@ fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Problem> {
     }
     // (The file may have grown since: one byte more than allowed tells.)
     let mut bytes = Vec::new();
-    file.take(max.saturating_add(1)).read_to_end(&mut bytes).map_err(|_| Problem::NotAPicture)?;
+    file.take(max.saturating_add(1)).read_to_end(&mut bytes).map_err(unread)?;
     if u64::try_from(bytes.len()).is_ok_and(|len| len <= max) { Ok(bytes) } else { Err(Problem::TooLarge) }
 }
 
@@ -362,14 +391,17 @@ fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Problem> {
 /// than `KEPT_SIDES[0]` a side nor than `MAX_KEPT_BYTES`.
 fn copy_of(bytes: &[u8]) -> Result<Vec<u8>, Problem> {
     let header = check(bytes)?;
-    for side in KEPT_SIDES {
-        let picture = crate::native::decode_picture(bytes, header.kind, side)?.oriented(header.orientation);
-        let jpeg = crate::native::encode_jpeg(&picture)?;
+    let [largest, smaller @ ..] = KEPT_SIDES;
+    // The file is decoded once: a smaller copy is made from the largest.
+    let full = crate::native::decode_picture(bytes, header.kind, largest)?.oriented(header.orientation);
+    let mut jpeg = crate::native::encode_jpeg(&full)?;
+    for side in smaller {
         if jpeg.len() <= MAX_KEPT_BYTES {
-            return Ok(jpeg);
+            break;
         }
+        jpeg = crate::native::encode_jpeg(&crate::native::scale_picture(&full, side)?)?;
     }
-    Err(Problem::TooLarge)
+    if jpeg.len() <= MAX_KEPT_BYTES { Ok(jpeg) } else { Err(Problem::TooLarge) }
 }
 
 fn data_url(jpeg: &[u8]) -> String {
@@ -384,20 +416,59 @@ fn data_url(jpeg: &[u8]) -> String {
 /// UI thread.
 pub fn keep(source: &Path, dir: &Path) -> Result<String, Problem> {
     let jpeg = copy_of(&read_capped(source, MAX_SOURCE_BYTES)?)?;
-    crate::store::write_atomic(&dir.join(FILE_NAME), &jpeg, false).map_err(|e| {
+    let path = dir.join(FILE_NAME);
+    crate::store::write_atomic(&path, &jpeg, false).map_err(|e| {
         log!("the new tab picture cannot be saved: {e}");
+        // (A part-written file is not left behind. A failure is logged.)
+        let _ = crate::store::remove_copies(&path);
         Problem::NotSaved
     })?;
     Ok(data_url(&jpeg))
 }
 
-/// The copy kept in `dir` as a `data:` URL. None without one, or for a file
-/// that is not what Taser writes there. Never on the UI thread.
-pub fn load(dir: &Path) -> Option<String> {
-    let bytes = read_capped(&dir.join(FILE_NAME), MAX_KEPT_BYTES as u64).ok()?;
-    let header = check(&bytes).ok()?;
-    let ours = header.kind == Kind::Jpeg && header.width.max(header.height) <= KEPT_SIDES[0];
-    ours.then(|| data_url(&bytes))
+/// What `load` finds in the data folder.
+#[derive(PartialEq, Eq)]
+pub enum Found {
+    Nothing,
+    /// A file is there and cannot be shown; why is logged.
+    Unreadable,
+    /// The copy as a `data:` URL.
+    Picture(String),
+}
+
+// (By hand: no log shows the picture.)
+impl std::fmt::Debug for Found {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Nothing => f.write_str("Nothing"),
+            Self::Unreadable => f.write_str("Unreadable"),
+            Self::Picture(url) => write!(f, "Picture({} bytes)", url.len()),
+        }
+    }
+}
+
+/// The copy kept in `dir`, and only a file that is what Taser writes there.
+/// Also deletes what an unfinished write left. Never on the UI thread, and
+/// never while `keep` runs on the same folder.
+pub fn load(dir: &Path) -> Found {
+    let path = dir.join(FILE_NAME);
+    // (A failure is logged.)
+    let _ = crate::store::remove_copies(&path);
+    if matches!(path.try_exists(), Ok(false)) {
+        return Found::Nothing;
+    }
+    let kept = read_capped(&path, MAX_KEPT_BYTES as u64).and_then(|bytes| {
+        let header = check(&bytes)?;
+        let ours = header.kind == Kind::Jpeg && header.width.max(header.height) <= KEPT_SIDES[0];
+        if ours { Ok(data_url(&bytes)) } else { Err(Problem::NotAPicture) }
+    });
+    match kept {
+        Ok(url) => Found::Picture(url),
+        Err(problem) => {
+            log!("the kept new tab picture cannot be shown: {problem:?}");
+            Found::Unreadable
+        }
+    }
 }
 
 /// Deletes the copy kept in `dir`. Never on the UI thread.
@@ -572,6 +643,38 @@ pub mod tests {
         }
     }
 
+    /// `jpeg_of` with `scans` scans, a table between them as a progressive
+    /// file has.
+    fn scanned(scans: usize) -> Vec<u8> {
+        let mut jpeg = jpeg_of(8, 8, None);
+        jpeg.truncate(jpeg.len() - 2);
+        for _ in 1..scans {
+            // (The table's bytes hold what would be an end and a scan.)
+            jpeg.extend_from_slice(&[0xFF, 0xC4, 0, 6, 0xFF, 0xD9, 0xFF, 0xDA]);
+            jpeg.extend_from_slice(&[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 0x12, 0xFF, 0x00, 0xFF, 0xD0, 0x34]);
+        }
+        jpeg.extend_from_slice(&[0xFF, 0xD9]);
+        jpeg
+    }
+
+    #[test]
+    fn a_jpeg_of_endless_scans_is_refused() {
+        for scans in [1, 2, MAX_JPEG_SCANS] {
+            assert_eq!(check(&scanned(scans)), header(Kind::Jpeg, 8, 8, 1), "{scans}");
+        }
+        assert_eq!(check(&scanned(MAX_JPEG_SCANS + 1)), Err(Problem::NotAPicture));
+        // What follows the image's end is another's: a phone's second picture.
+        let mut two_pictures = scanned(2);
+        two_pictures.extend(scanned(MAX_JPEG_SCANS + 1));
+        assert_eq!(check(&two_pictures), header(Kind::Jpeg, 8, 8, 1));
+        // A frame header after a scan is a second frame.
+        let mut late_frame = jpeg_of(8, 8, None);
+        let frame: Vec<u8> = late_frame[2..15].to_vec();
+        let end = late_frame.len() - 2;
+        late_frame.splice(end..end, frame);
+        assert_eq!(check(&late_frame), Err(Problem::NotAPicture));
+    }
+
     #[test]
     fn the_size_is_capped_before_anything_decodes() {
         assert_eq!(check(&png_of(MAX_SIDE, 1, b"tEXt")), header(Kind::Png, MAX_SIDE, 1, 1));
@@ -658,15 +761,61 @@ pub mod tests {
         assert!(url.starts_with(DATA_PREFIX));
         let kept = std::fs::read(dir.join(FILE_NAME)).unwrap();
         assert_eq!(check(&kept), header(Kind::Jpeg, 2560, 853, 1));
-        assert_eq!(load(&dir).as_deref(), Some(url.as_str()));
+        assert_eq!(load(&dir), Found::Picture(url));
         // The colour survives the trip (JPEG rounds a little).
         let pixels = crate::native::decode_picture(&kept, Kind::Jpeg, 2560).unwrap();
         for (got, want) in pixels.pixels().iter().take(3).zip([30u8, 20, 10]) {
             assert!(got.abs_diff(want) <= 3, "{got} for {want}");
         }
         remove(&dir).unwrap();
-        assert_eq!(load(&dir), None);
+        assert_eq!(load(&dir), Found::Nothing);
         remove(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A picture of noise, which does not compress, is over the limit at the
+    /// largest side and is kept at a smaller one.
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_too_big_at_the_largest_side_is_made_smaller() {
+        let mut seed = 0x2545_F491u32;
+        let noise: Vec<u8> = (0..2560 * 2560 * 3)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                seed.to_le_bytes()[0]
+            })
+            .collect();
+        let source = crate::native::encode_jpeg(&Bgr::new(2560, 2560, noise).unwrap()).unwrap();
+        assert!(source.len() > MAX_KEPT_BYTES, "{}", source.len());
+        let copy = copy_of(&source).unwrap();
+        assert!(copy.len() <= MAX_KEPT_BYTES, "{}", copy.len());
+        let kept = check(&copy).unwrap();
+        assert!(kept.width == kept.height && KEPT_SIDES[1..].contains(&kept.width), "{kept:?}");
+    }
+
+    /// A copy that cannot be put in its place leaves no part of itself.
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_that_cannot_be_saved_leaves_no_part_behind() {
+        let dir = temp_dir("newtab-picture-unsaved");
+        let source = dir.join("picked.png");
+        std::fs::write(&source, real_png(8, 8, [1, 2, 3, 255])).unwrap();
+        // (A folder where the copy goes: the rename over it fails.)
+        std::fs::create_dir(dir.join(FILE_NAME)).unwrap();
+        assert_eq!(keep(&source, &dir), Err(Problem::NotSaved));
+        assert!(!dir.join(format!("{FILE_NAME}.tmp")).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_part_written_copy_is_deleted_when_the_picture_is_read() {
+        let dir = temp_dir("newtab-picture-stale");
+        let stale = dir.join(format!("{FILE_NAME}.tmp"));
+        std::fs::write(&stale, b"half").unwrap();
+        assert_eq!(load(&dir), Found::Nothing);
+        assert!(!stale.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -691,13 +840,13 @@ pub mod tests {
     #[test]
     fn only_a_jpeg_of_the_kept_size_is_read_back() {
         let dir = temp_dir("newtab-picture-load");
-        assert_eq!(load(&dir), None);
+        assert_eq!(load(&dir), Found::Nothing);
         for bytes in [png_of(8, 8, b"tEXt"), jpeg_of(4000, 8, None), b"<svg/>".to_vec()] {
             std::fs::write(dir.join(FILE_NAME), bytes).unwrap();
-            assert_eq!(load(&dir), None);
+            assert_eq!(load(&dir), Found::Unreadable);
         }
         std::fs::write(dir.join(FILE_NAME), jpeg_of(8, 8, None)).unwrap();
-        assert!(load(&dir).is_some_and(|url| url.starts_with(DATA_PREFIX)));
+        assert!(matches!(load(&dir), Found::Picture(url) if url.starts_with(DATA_PREFIX)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
