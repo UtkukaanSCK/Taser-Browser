@@ -50,7 +50,7 @@ pub fn png_data_url(bytes: &[u8]) -> Option<String> {
 }
 
 /// Standard base64 with padding (RFC 4648 section 4).
-fn push_base64(out: &mut String, bytes: &[u8]) {
+pub fn push_base64(out: &mut String, bytes: &[u8]) {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     for chunk in bytes.chunks(3) {
         let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];

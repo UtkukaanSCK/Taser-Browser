@@ -30,7 +30,7 @@ pub const APPEARANCES: [&str; 3] = ["system", "light", "dark"];
 pub const TRACKINGS: [&str; 4] = ["basic", "balanced", "strict", "off"];
 
 /// Taser's limit for settings.json (`Settings::MAX_BYTES`).
-pub const SETTINGS_MAX_BYTES: usize = 64 * 1024;
+pub const SETTINGS_MAX_BYTES: usize = 128 * 1024;
 /// The settings.json format version setup understands (`store::VERSION`).
 const VERSION: u64 = 1;
 
