@@ -17201,7 +17201,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "10"
+                        && field(&r, "items") == "11"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
