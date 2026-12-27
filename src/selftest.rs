@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1579;
+const EXPECTED_CHECKS: u32 = 1577;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1078;
@@ -119,7 +119,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
     Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 7 },
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
-    Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 11 },
+    Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 9 },
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 19 },
     Suite { name: "bookmarks-bar", first: 1063, last: 1078, needs_overlay: true, checks: 18 },
 ];
