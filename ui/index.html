@@ -16,11 +16,11 @@
 <script src="/js/ext-button.js" defer></script>
 </head>
 <body class="bg-frame text-ink font-sans text-[13px] leading-none">
-<!-- Two rows, as UI_HEIGHT in app.rs: the tab bar (36px: tabs, "+", empty
-     drag space, window buttons) over the toolbar (40px: navigation, the
-     address field, extensions, downloads, menu). The active tab takes the
+<!-- Two rows, as TopRows in top_rows.rs: the tab bar (tabs, "+", empty drag
+     space, window buttons) over the toolbar (navigation, the address field,
+     extensions, downloads, menu). The active tab takes the
      toolbar's color and joins it, so the page it shows reads as one piece. -->
-<div id="strip" class="relative flex h-[76px] flex-col overflow-hidden">
+<div id="strip" class="relative flex h-(--strip-h) flex-col overflow-hidden">
   <!-- Top-edge resize handles (the native window has no top border to grab). -->
   <div id="resizer" class="absolute inset-x-0 top-0 z-10 flex h-[3px]">
     <div data-resize="nw" class="w-2 cursor-nw-resize"></div>
@@ -28,7 +28,7 @@
     <div data-resize="ne" class="w-2 cursor-ne-resize"></div>
   </div>
 
-  <div id="tabbar" class="flex h-9 min-w-0 shrink-0 items-stretch pl-2">
+  <div id="tabbar" class="flex h-(--tabs-h) min-w-0 shrink-0 items-stretch pl-2">
     <!-- Folds the tab column to its icons and back; only there with the
          column (xb.side). -->
     <button id="side-toggle" type="button" hidden class="nav mr-1.5 size-7 self-center" title="{{strip.side-collapse}}" aria-label="{{strip.side-collapse}}">
@@ -77,7 +77,7 @@
     </div>
   </div>
 
-  <div id="toolbar" class="relative flex h-10 min-w-0 shrink-0 items-center gap-0.5 border-b border-line bg-toolbar px-1.5">
+  <div id="toolbar" class="relative flex h-(--toolbar-h) min-w-0 shrink-0 items-center gap-0.5 border-b border-line bg-toolbar px-1.5">
     <button id="back" class="nav" title="{{strip.back.tip}}" aria-label="{{strip.back}}" disabled>
       <svg viewBox="0 0 16 16"><path d="M13 8H3.5M7.5 4 3.5 8l4 4"/></svg>
     </button>
@@ -174,10 +174,10 @@
 <!-- Fullscreen notice and message line (core.js, xb.notice). In fullscreen
      the UI webview is only this band over the top of the page, and the strip
      under it is inert; in a normal window (data-bar) it grows by a line under
-     the strip, at UI_HEIGHT in app.rs, which stays usable. The site name comes
+     the strip, under the rows, which stay usable. The site name comes
      from the host, set through textContent only. -->
 <div id="fs-notice" hidden role="status"
-     class="fixed inset-0 z-50 flex items-center justify-center overflow-hidden whitespace-nowrap bg-notice px-4 text-[13px] text-on-notice data-[bar]:top-[76px]">
+     class="fixed inset-0 z-50 flex items-center justify-center overflow-hidden whitespace-nowrap bg-notice px-4 text-[13px] text-on-notice data-[bar]:top-(--strip-h)">
   <span id="fs-notice-site" dir="ltr" class="font-semibold"></span><span id="fs-notice-text" class="min-w-0 truncate"></span>
 </div>
 
@@ -200,7 +200,7 @@
      close button is 24px with a 14px glyph; its hit area (.close::before in
      input.css) runs the bar's whole height. -->
 <template id="tab-tpl">
-  <div role="tab" tabindex="-1" aria-selected="false" class="tab group @container relative h-9 w-[232px] min-w-9 flex-[0_1_232px] outline-none data-[dragging]:z-10 aria-selected:z-[1]">
+  <div role="tab" tabindex="-1" aria-selected="false" class="tab group @container relative h-(--tabs-h) w-[232px] min-w-9 flex-[0_1_232px] outline-none data-[dragging]:z-10 aria-selected:z-[1]">
     <div class="tab-body group-focus-visible:outline-2 group-focus-visible:-outline-offset-2 group-focus-visible:outline-accent @max-[52px]:justify-center @max-[52px]:gap-0 @max-[52px]:px-0">
       <span class="fav size-4 shrink-0 items-center justify-center">
         <span class="dot size-1.5 rounded-full bg-accent"></span>

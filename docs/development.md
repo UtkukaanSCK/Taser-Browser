@@ -1023,6 +1023,7 @@ language is a table, a `Language` variant and its cases in
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
+| `src/top_rows.rs` | the heights of the rows along the top of a window, which the page and the popups are placed from |
 | `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
 | `src/testhosts.rs`, `src/testhosts/tls.rs` | the self-test's test hosts: the browser arguments that map them, the http server, the TLS server on SChannel (`--features selftest` only) |

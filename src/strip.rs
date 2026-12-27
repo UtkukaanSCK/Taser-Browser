@@ -6,7 +6,7 @@
 //! `commands`: `StripCmd` comes from the trusted UI (bounds-checked numbers
 //! only), `TabKey` from a native key event (no data at all).
 
-use crate::app::{App, NewWindow, UI_HEIGHT};
+use crate::app::{App, NewWindow};
 use crate::close_ask::{self, Closing};
 use crate::commands::{Mods, vk};
 use crate::containers::ContainerId;
@@ -15,6 +15,7 @@ use crate::overlay::{self, Mode};
 use crate::session::{SavedTab, SavedWindow, Session, WindowState};
 use crate::tab_groups::MenuGroups;
 use crate::tabs::{Beside, GroupId, Placement, Tab, TabId, Tabs};
+use crate::top_rows::TopRows;
 use crate::url::is_tab_url;
 use std::collections::VecDeque;
 
@@ -453,13 +454,11 @@ const MENU_W: f64 = 232.0;
 const MENU_ROW_H: f64 = 32.0;
 const MENU_PAD: f64 = 10.0;
 const MENU_EDGE: f64 = 8.0;
-/// The tab row's height: its menus open just under it, over the toolbar.
-const TAB_ROW_H: f64 = 36.0;
 
 /// A menu of `rows` rows at `x`, kept inside the window. With `y` (the tab
 /// column) it opens there, moved up as far as it takes to fit; without, it
-/// opens under the tab row.
-fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, y: Option<f64>, rows: usize) -> wry::Rect {
+/// opens under the tab row, over the toolbar.
+fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, y: Option<f64>, rows: usize, top: TopRows) -> wry::Rect {
     let w = MENU_W.min((size.width - 2.0 * MENU_EDGE).max(1.0));
     let x = x.min(size.width - w - MENU_EDGE).max(0.0);
     let full = rows as f64 * MENU_ROW_H + MENU_PAD;
@@ -469,7 +468,7 @@ fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, y: Option<f64>, rows: usi
             (y.min(size.height - h - MENU_EDGE).max(0.0), h)
         }
         None => {
-            let y = TAB_ROW_H.min(UI_HEIGHT);
+            let y = top.tabs;
             (y, full.min((size.height - y - MENU_EDGE).max(1.0)))
         }
     };
@@ -480,7 +479,7 @@ fn menu_rect(size: tao::dpi::LogicalSize<f64>, x: f64, y: Option<f64>, rows: usi
 /// rows asked for at `at`. Without a tab column the UI's `y` is not used.
 pub(crate) fn menu_bounds(app: &App, at: MenuAt, rows: usize) -> wry::Rect {
     let y = at.y.filter(|_| app.side() > 0.0).map(f64::from);
-    menu_rect(overlay::win_size(app), f64::from(at.x), y, rows)
+    menu_rect(overlay::win_size(app), f64::from(at.x), y, rows, app.top_rows())
 }
 
 /// What the tab context menu draws (`xbm.tab`): whether the tab is pinned or
@@ -1081,7 +1080,7 @@ mod tests {
             (p.x, p.y, s.width, s.height)
         };
         let size = |w, h| tao::dpi::LogicalSize::new(w, h);
-        let row = |w, h, x, rows| parts(menu_rect(size(w, h), x, None, rows));
+        let row = |w, h, x, rows| parts(menu_rect(size(w, h), x, None, rows, TopRows::NORMAL));
         assert_eq!(row(1200.0, 800.0, 100.0, 2), (100.0, 36.0, 232.0, 74.0));
         assert_eq!(row(1200.0, 800.0, 100.0, 1), (100.0, 36.0, 232.0, 42.0));
         assert_eq!(row(1200.0, 800.0, 1190.0, 2), (960.0, 36.0, 232.0, 74.0), "pulled in from the right edge");
@@ -1089,7 +1088,7 @@ mod tests {
         assert_eq!(row(1200.0, 90.0, 0.0, 2), (0.0, 36.0, 232.0, 46.0), "short window");
 
         // The column's menus open where they were asked for.
-        let at = |h, x, y, rows| parts(menu_rect(size(1200.0, h), x, Some(y), rows));
+        let at = |h, x, y, rows| parts(menu_rect(size(1200.0, h), x, Some(y), rows, TopRows::NORMAL));
         assert_eq!(at(800.0, 60.0, 300.0, 2), (60.0, 300.0, 232.0, 74.0));
         assert_eq!(at(800.0, 60.0, 780.0, 2), (60.0, 718.0, 232.0, 74.0), "moved up near the bottom");
         assert_eq!(at(800.0, 60.0, 65535.0, 6), (60.0, 590.0, 232.0, 202.0), "a y past the window");

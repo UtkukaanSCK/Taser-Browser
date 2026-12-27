@@ -9,6 +9,7 @@ use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::strip::{self, ClosedTabs};
 use crate::tabs::{Placement, Rest, TabId, TabIds};
+use crate::top_rows::TopRows;
 use crate::ui;
 use crate::url::{self, Resolved};
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
@@ -17,9 +18,10 @@ use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::window::{ResizeDirection, Theme, Window};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
-/// Height of the UI webview (tab bar + toolbar) in logical pixels. Must match
-/// `#strip` (h-[76px]: a 36px tab bar over a 40px toolbar) in ui/index.html.
-pub const UI_HEIGHT: f64 = 76.0;
+/// The rows' height as Taser starts: what the self-test measures against.
+/// Everything else asks `App::top_rows`.
+#[cfg(feature = "selftest")]
+pub const UI_HEIGHT: f64 = TopRows::NORMAL.height();
 /// The tab column's widths (logical px): as it starts, the range a chosen
 /// one is kept in, and folded to its icons.
 pub const SIDE_WIDTH: u16 = 220;
@@ -425,7 +427,7 @@ impl App {
                 None,
                 &proxy,
                 WinId::FIRST,
-                ui_rect(size, side),
+                ui_rect(size, side, TopRows::NORMAL),
                 background(window.theme()),
             )
         };
@@ -597,7 +599,7 @@ impl App {
             Some(&self.environment),
             &self.proxy,
             id,
-            ui_rect(size, side),
+            ui_rect(size, side, TopRows::NORMAL),
             background(window.theme()),
         )?;
         crate::settings::give_appearance(&ui);
@@ -920,10 +922,19 @@ impl App {
         side_of(&self.settings.value, self.size().width)
     }
 
+    /// The current window's rows along the top: the one place their heights
+    /// come from.
+    pub fn top_rows(&self) -> TopRows {
+        TopRows::NORMAL
+    }
+
     /// Where the page goes: below the strip and beside the tab column, or the
     /// whole window in fullscreen.
     pub fn content_bounds(&self) -> Rect {
-        if self.win().fullscreen.on() { full_rect(self.size()) } else { content_rect(self.size(), self.side()) }
+        if self.win().fullscreen.on() {
+            return full_rect(self.size());
+        }
+        content_rect(self.size(), self.side(), self.top_rows())
     }
 
     /// Puts a new tab, with an id from the one counter, in the current window's
@@ -1442,8 +1453,8 @@ impl App {
         // message is up, or with the tab column the whole window.
         let ui = match (full, notice) {
             (true, true) => notice_rect(size),
-            (false, true) if side == 0.0 => message_rect(size),
-            _ => ui_rect(size, side),
+            (false, true) if side == 0.0 => message_rect(size, self.top_rows()),
+            _ => ui_rect(size, side, self.top_rows()),
         };
         let _ = self.win().ui.set_bounds(ui);
         if let Some(v) = self.active_view() {
@@ -2413,21 +2424,22 @@ fn side_of(settings: &crate::settings::Settings, window_width: f64) -> f64 {
 
 /// The UI webview: the strip along the top, or, with a tab column (`side`),
 /// the whole window, the page lying over it.
-pub fn ui_rect(size: LogicalSize<f64>, side: f64) -> Rect {
+pub fn ui_rect(size: LogicalSize<f64>, side: f64, top: TopRows) -> Rect {
     if side > 0.0 {
         return full_rect(size);
     }
     Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(size.width, UI_HEIGHT.min(size.height)).into(),
+        size: LogicalSize::new(size.width, top.height().min(size.height)).into(),
     }
 }
 
 /// The page: below the strip, right of the tab column.
-pub fn content_rect(size: LogicalSize<f64>, side: f64) -> Rect {
+pub fn content_rect(size: LogicalSize<f64>, side: f64, top: TopRows) -> Rect {
+    let y = top.height();
     Rect {
-        position: LogicalPosition::new(side, UI_HEIGHT).into(),
-        size: LogicalSize::new((size.width - side).max(0.0), (size.height - UI_HEIGHT).max(0.0)).into(),
+        position: LogicalPosition::new(side, y).into(),
+        size: LogicalSize::new((size.width - side).max(0.0), (size.height - y).max(0.0)).into(),
     }
 }
 
@@ -2440,11 +2452,11 @@ pub fn full_rect(size: LogicalSize<f64>) -> Rect {
 pub const MESSAGE_HEIGHT: f64 = 32.0;
 
 /// The UI webview while it shows a message: the strip, and the line over the
-/// top of the page (`ui/index.html` puts it at `UI_HEIGHT`).
-pub fn message_rect(size: LogicalSize<f64>) -> Rect {
+/// top of the page (`ui/index.html` puts it under the rows).
+pub fn message_rect(size: LogicalSize<f64>, top: TopRows) -> Rect {
     Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(size.width, (UI_HEIGHT + MESSAGE_HEIGHT).min(size.height)).into(),
+        size: LogicalSize::new(size.width, (top.height() + MESSAGE_HEIGHT).min(size.height)).into(),
     }
 }
 
@@ -2525,19 +2537,19 @@ mod tests {
         };
         let size = LogicalSize::new(1280.0, 800.0);
         // No column: the strip and the page under it.
-        assert_eq!(parts(ui_rect(size, 0.0)), (0.0, 0.0, 1280.0, 76.0));
-        assert_eq!(parts(content_rect(size, 0.0)), (0.0, 76.0, 1280.0, 724.0));
-        assert_eq!(parts(ui_rect(size, 220.0)), (0.0, 0.0, 1280.0, 800.0));
-        assert_eq!(parts(content_rect(size, 220.0)), (220.0, 76.0, 1060.0, 724.0));
+        assert_eq!(parts(ui_rect(size, 0.0, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 76.0));
+        assert_eq!(parts(content_rect(size, 0.0, TopRows::NORMAL)), (0.0, 76.0, 1280.0, 724.0));
+        assert_eq!(parts(ui_rect(size, 220.0, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 800.0));
+        assert_eq!(parts(content_rect(size, 220.0, TopRows::NORMAL)), (220.0, 76.0, 1060.0, 724.0));
         // A window smaller than the column and the strip leaves no page, not
         // a negative one.
-        let parts = parts(content_rect(LogicalSize::new(100.0, 50.0), 160.0));
+        let parts = parts(content_rect(LogicalSize::new(100.0, 50.0), 160.0, TopRows::NORMAL));
         assert_eq!((parts.2, parts.3), (0.0, 0.0));
     }
 
     #[test]
     fn a_message_line_adds_to_the_strip_and_stays_in_the_window() {
-        let size = |w, h| message_rect(LogicalSize::new(w, h)).size.to_logical::<f64>(1.0);
+        let size = |w, h| message_rect(LogicalSize::new(w, h), TopRows::NORMAL).size.to_logical::<f64>(1.0);
         assert_eq!((size(1280.0, 800.0).width, size(1280.0, 800.0).height), (1280.0, 108.0));
         assert_eq!(size(1280.0, 90.0).height, 90.0);
     }

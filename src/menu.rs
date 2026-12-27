@@ -6,7 +6,7 @@
 //! It holds the keyboard (↑/↓/Home/End/Enter in `ui/js/menu.js`, Esc through
 //! the overlay's own Esc) and gives it back to the page when it closes.
 
-use crate::app::{App, UI_HEIGHT};
+use crate::app::App;
 use crate::commands::Shortcut;
 use crate::containers::ContainerId;
 use crate::native;
@@ -14,6 +14,7 @@ use crate::nav_list;
 use crate::overlay::{self, Mode};
 use crate::page_tools::{self, PageKey};
 use crate::strip::MenuAt;
+use crate::top_rows::TopRows;
 use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
@@ -173,14 +174,20 @@ fn show_containers(app: &mut App, at: Option<MenuAt>) {
     let rows = app.containers.list().len();
     let x = at.map(|at| f64::from(at.x));
     let y = at.and_then(|at| at.y).filter(|_| app.side() > 0.0).map(f64::from);
-    let bounds = containers_rect(overlay::win_size(app), x, y, rows);
+    let bounds = containers_rect(overlay::win_size(app), x, y, rows, app.top_rows());
     let js = format!("xbm.containers({})", app.containers.strip_json());
     overlay::show(app, Mode::Menu, js, bounds);
 }
 
 /// The container list's place: at `x`, or at the right; under the strip, or
 /// at `y` (the tab column), moved up as far as it takes to fit.
-fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f64>, rows: usize) -> Rect {
+fn containers_rect(
+    size: tao::dpi::LogicalSize<f64>,
+    x: Option<f64>,
+    y: Option<f64>,
+    rows: usize,
+    top: TopRows,
+) -> Rect {
     let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
     let right = (size.width - w - EDGE).max(0.0);
     let x = x.map_or(right, |x| x.min(right));
@@ -193,7 +200,7 @@ fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f
             (y.min(size.height - h - EDGE).max(0.0), h)
         }
         None => {
-            let y = UI_HEIGHT + 2.0;
+            let y = top.toolbar_bottom() + 2.0;
             (y, full.min((size.height - y - EDGE).max(1.0)))
         }
     };
@@ -202,9 +209,9 @@ fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f
 
 /// Where the list goes: at the right, under the strip, inside the window;
 /// a row taller with the update item.
-fn menu_rect(size: tao::dpi::LogicalSize<f64>, update: bool) -> Rect {
+fn menu_rect(size: tao::dpi::LogicalSize<f64>, update: bool, top: TopRows) -> Rect {
     let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
-    let y = UI_HEIGHT + 2.0;
+    let y = top.toolbar_bottom() + 2.0;
     let full = if update { MENU_H + UPDATE_ROW_H } else { MENU_H };
     let h = full.min((size.height - y - EDGE).max(1.0));
     overlay::rect((size.width - w - EDGE).max(0.0), y, w, h)
@@ -236,7 +243,7 @@ fn toggle_from(app: &mut App, strip: bool) {
     }
     // The newer version on offer, if any, as a JSON string ("" for none).
     let update = crate::update::page::menu_version(app);
-    let bounds = menu_rect(overlay::win_size(app), !update.is_empty());
+    let bounds = menu_rect(overlay::win_size(app), !update.is_empty(), app.top_rows());
     let update = serde_json::to_string(&update).unwrap_or_else(|_| "\"\"".into());
     let pinned = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.pinned());
     let private = app.win().private;
@@ -441,14 +448,14 @@ mod tests {
         let size = LogicalSize::new(480.0, 240.0);
         for at in [None, Some(0.0), Some(470.0), Some(f64::from(u16::MAX))] {
             for y in [None, Some(0.0), Some(200.0), Some(f64::from(u16::MAX))] {
-                let (left, top, width, height) = parts(containers_rect(size, at, y, 12));
+                let (left, top, width, height) = parts(containers_rect(size, at, y, 12, TopRows::NORMAL));
                 assert!(left >= 0.0 && left + width <= 480.0, "{at:?} {y:?}");
                 assert!(top >= 0.0 && top + height <= 240.0, "{at:?} {y:?}");
             }
         }
         // In the column it opens at the button's height while there is room.
         let tall = LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(containers_rect(tall, Some(214.0), Some(300.0), 4)).1, 300.0);
+        assert_eq!(parts(containers_rect(tall, Some(214.0), Some(300.0), 4, TopRows::NORMAL)).1, 300.0);
     }
 
     #[test]
@@ -476,17 +483,29 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 612.0));
+        assert_eq!(
+            parts(menu_rect(LogicalSize::new(1200.0, 800.0), false, TopRows::NORMAL)),
+            (928.0, 78.0, 264.0, 612.0)
+        );
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 644.0));
+        assert_eq!(
+            parts(menu_rect(LogicalSize::new(1200.0, 800.0), true, TopRows::NORMAL)),
+            (928.0, 78.0, 264.0, 644.0)
+        );
         // A short window shortens it (it scrolls); a narrow one narrows it.
-        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
-        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));
-        assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0), false)), (8.0, 78.0, 184.0, 154.0));
+        assert_eq!(
+            parts(menu_rect(LogicalSize::new(480.0, 240.0), false, TopRows::NORMAL)),
+            (208.0, 78.0, 264.0, 154.0)
+        );
+        assert_eq!(
+            parts(menu_rect(LogicalSize::new(480.0, 240.0), true, TopRows::NORMAL)),
+            (208.0, 78.0, 264.0, 154.0)
+        );
+        assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0), false, TopRows::NORMAL)), (8.0, 78.0, 184.0, 154.0));
         // Windows at least as large as the app's minimum (480x240) hold it.
         for (w, h) in [(480.0, 240.0), (500.0, 300.0), (1920.0, 1080.0)] {
             for update in [false, true] {
-                let (x, y, mw, mh) = parts(menu_rect(LogicalSize::new(w, h), update));
+                let (x, y, mw, mh) = parts(menu_rect(LogicalSize::new(w, h), update, TopRows::NORMAL));
                 assert!(x >= 0.0 && y >= 0.0 && x + mw <= w && y + mh <= h, "{w}x{h}");
             }
         }

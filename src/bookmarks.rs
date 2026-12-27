@@ -20,7 +20,7 @@ mod folders;
 
 pub use folders::FolderCmd;
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::bookmarks_html::{self, Transfer};
 use crate::commands::{Mods, UiCommand};
 use crate::downloads;
@@ -30,6 +30,7 @@ use crate::overlay::{self, Mode, win_size};
 use crate::page_tools;
 use crate::store::{Store, Stored};
 use crate::tabs::Placement;
+use crate::top_rows::TopRows;
 use folders::{Focus, Line, Listed, Pick, Question};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -960,7 +961,7 @@ fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
     let js = format!("xbBm.editor({json})");
     b.editing = Some(url);
     b.view = View::Editor;
-    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, height);
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, height, app.top_rows());
     if app.win().overlay.mode != Mode::Bookmarks {
         overlay::close(app);
     }
@@ -969,18 +970,18 @@ fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
 
 /// The editor hangs under the star, its right edge at the star's, kept
 /// inside the window.
-fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16), height: f64) -> Rect {
+fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16), height: f64, top: TopRows) -> Rect {
     let width = EDITOR_W.min(size.width - 16.0).max(1.0);
     let right = if w == 0 { size.width - 8.0 } else { f64::from(x) + f64::from(w) };
     let left = (right - width).min(size.width - width - 8.0).max(0.0);
-    let y = UI_HEIGHT - 2.0;
+    let y = top.toolbar_bottom() - 2.0;
     overlay::rect(left, y, width, height.min((size.height - y - 8.0).max(1.0)))
 }
 
 /// The chosen folder did not take the bookmark, the file being full: the
 /// editor stays and says so, taller by the line.
 fn refuse_move(app: &mut App) {
-    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, EDITOR_FOLDERS_H + EDITOR_ERROR_H);
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, EDITOR_FOLDERS_H + EDITOR_ERROR_H, app.top_rows());
     overlay::show(app, Mode::Bookmarks, "xbBm.full()".into(), bounds);
 }
 
@@ -1095,7 +1096,7 @@ fn render_list(app: &mut App, keep: bool) {
     let Ok(json) = serde_json::to_string(&view) else { return };
     b.shown = shown;
     let js = format!("xbBm.list({json},{keep})");
-    let bounds = overlay::panel_rect(win_size(app));
+    let bounds = overlay::panel_rect(win_size(app), app.top_rows());
     overlay::show(app, Mode::Bookmarks, js, bounds);
 }
 
@@ -1734,14 +1735,14 @@ mod tests {
         };
         let size = LogicalSize::new(1200.0, 800.0);
         // Right edge at the star's right edge (700 + 20).
-        assert_eq!(parts(editor_rect(size, (700, 20), EDITOR_H)), (400.0, 74.0, 320.0, 156.0));
+        assert_eq!(parts(editor_rect(size, (700, 20), EDITOR_H, TopRows::NORMAL)), (400.0, 74.0, 320.0, 156.0));
         // Star unknown: at the window's right.
-        assert_eq!(parts(editor_rect(size, (0, 0), EDITOR_H)), (872.0, 74.0, 320.0, 156.0));
+        assert_eq!(parts(editor_rect(size, (0, 0), EDITOR_H, TopRows::NORMAL)), (872.0, 74.0, 320.0, 156.0));
         // Star near the left edge or the right edge: never outside.
-        assert_eq!(parts(editor_rect(size, (100, 20), EDITOR_H)).0, 0.0);
-        assert_eq!(parts(editor_rect(size, (1190, 20), EDITOR_H)).0, 872.0);
+        assert_eq!(parts(editor_rect(size, (100, 20), EDITOR_H, TopRows::NORMAL)).0, 0.0);
+        assert_eq!(parts(editor_rect(size, (1190, 20), EDITOR_H, TopRows::NORMAL)).0, 872.0);
         // A small window: narrower, shorter.
         let small = LogicalSize::new(300.0, 120.0);
-        assert_eq!(parts(editor_rect(small, (250, 20), EDITOR_FOLDERS_H)), (0.0, 74.0, 284.0, 38.0));
+        assert_eq!(parts(editor_rect(small, (250, 20), EDITOR_FOLDERS_H, TopRows::NORMAL)), (0.0, 74.0, 284.0, 38.0));
     }
 }

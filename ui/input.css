@@ -72,6 +72,14 @@
   --radius-xl: 0.75rem;
 }
 
+/* The rows along the top of the window: the heights of `TopRows`
+   (src/top_rows.rs), which places the page and the panels under them. */
+:root {
+  --tabs-h: 36px;
+  --toolbar-h: 40px;
+  --strip-h: calc(var(--tabs-h) + var(--toolbar-h));
+}
+
 /* The shapes outside that scale. For square or round corners `theme.css`
    (src/theme.rs) restates these and the scale. */
 :root {
@@ -792,8 +800,8 @@
    applies without data-side. */
 #strip[data-side] #tabs {
   position: fixed;
-  /* Under the two rows (76px, UI_HEIGHT in app.rs). */
-  top: 76px;
+  /* Under the rows. */
+  top: var(--strip-h);
   bottom: 0;
   left: 0;
   width: var(--side);
@@ -906,7 +914,7 @@
    column and while it is folded. */
 #side-grip {
   position: fixed;
-  top: 76px;
+  top: var(--strip-h);
   bottom: 0;
   left: calc(var(--side) - 6px);
   width: 6px;
