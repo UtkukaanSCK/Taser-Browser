@@ -13,6 +13,13 @@
 //! They die with their tab's webview (probed), so `forget_view` lets them go
 //! with it.
 //!
+//! A download that opens in a new tab leaves that tab without a page, and
+//! WebView2 asks for it to be closed. wry answers by destroying the webview's
+//! host window, and the webview dies with it: the file still arrives, but no
+//! event tells of it and the download can no longer be cancelled (probed).
+//! `outlive_host` moves the webview to the host's parent first, so the tab
+//! can be parked like any closed tab with a download (`downloads`).
+//!
 //! With "Always ask where to save files" on (`set_ask_download`), a new
 //! download is held at its start: the event is deferred (`GetDeferral`), so
 //! the handler returns at once and no dialog runs inside it, and the download
@@ -35,7 +42,9 @@ mod imp {
     use std::time::{Duration, Instant};
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
-    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{GA_PARENT, GetAncestor, WM_DESTROY, WM_NCDESTROY};
     use windows::core::{BOOL, HSTRING, Interface};
     use wry::WebViewExtWindows;
 
@@ -536,7 +545,115 @@ mod imp {
         Ok(state)
     }
 
+    const HOST_SUBCLASS_ID: usize = 0x5842_444C; // "XBDL"
+
+    /// What `host_proc` needs to know of the webview in its window.
+    struct Hosted {
+        tab: u64,
+        controller: ICoreWebView2Controller,
+    }
+
+    /// Whether tab `tab` has a download that is not complete: running, paused
+    /// or waiting for its path, or one that failed (moving the webview for
+    /// that does no harm: `close_tab` lets it go).
+    fn has_unfinished(tab: u64) -> bool {
+        // Cloned first: a call into WebView2 must not find `OPS` borrowed.
+        let ops: Vec<_> =
+            OPS.with_borrow(|ops| ops.values().filter(|(t, _)| *t == tab).map(|(_, op)| op.clone()).collect());
+        asks_about(tab)
+            || ops.iter().any(|op| {
+                let mut state = COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
+                // SAFETY: UI thread, owned interface, out parameter (module docs).
+                unsafe { op.State(&mut state) }.is_ok() && state != COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
+            })
+    }
+
+    /// Moves a webview with an unfinished download out of its host window
+    /// when that is destroyed (module docs), hidden, to the window around it.
+    ///
+    /// # Safety
+    ///
+    /// Only Windows calls it, as the subclass `outlive_host` installed:
+    /// `data` is then the `Hosted` that `Box::into_raw` gave, and the call
+    /// comes on the UI thread.
+    unsafe extern "system" fn host_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        id: usize,
+        data: usize,
+    ) -> LRESULT {
+        match msg {
+            WM_DESTROY => {
+                // SAFETY: until WM_NCDESTROY, which comes after this returns,
+                // `data` is live (the contract above). Nothing of it is held
+                // over the calls below, which may send messages.
+                let (tab, controller) = unsafe {
+                    let hosted = &*(data as *const Hosted);
+                    (hosted.tab, hosted.controller.clone())
+                };
+                if has_unfinished(tab) {
+                    // SAFETY: UI thread, owned interface; the parent is
+                    // checked by Windows, and by WebView2, which refuses a
+                    // window that is none.
+                    let moved = unsafe {
+                        let around = GetAncestor(hwnd, GA_PARENT);
+                        controller.SetIsVisible(false).and_then(|()| controller.SetParentWindow(around))
+                    };
+                    if let Err(e) = moved {
+                        log!("tab {tab}: its download cannot be followed any more: {e}");
+                    }
+                }
+            }
+            WM_NCDESTROY => {
+                // SAFETY: the window's last message: the subclass comes off
+                // first, so no later call sees `data`, then the box is taken
+                // back, once.
+                unsafe {
+                    let _ = RemoveWindowSubclass(hwnd, Some(host_proc), id);
+                    drop(Box::from_raw(data as *mut Hosted));
+                }
+            }
+            _ => {}
+        }
+        // SAFETY: this call's own arguments, passed on to the next
+        // procedure in the window's chain.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+
+    /// Lets the webview of tab `tab` outlive its host window while it has an
+    /// unfinished download (`host_proc`). Once per webview. Without it the
+    /// downloads work, except one that opens in a new tab.
+    fn outlive_host(view: &WebView, tab: u64) {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let controller = view.controller();
+        let mut hwnd = HWND::default();
+        // SAFETY: UI thread, owned interface, out parameter (module docs);
+        // the window is only read. A handle that is no window gives thread
+        // 0, never this thread's id.
+        let ours = unsafe {
+            controller.ParentWindow(&mut hwnd).is_ok() && GetWindowThreadProcessId(hwnd, None) == GetCurrentThreadId()
+        };
+        if !ours {
+            log!("tab {tab}: no host window to watch");
+            return;
+        }
+        let data = Box::into_raw(Box::new(Hosted { tab, controller }));
+        // SAFETY: `host_proc`'s contract: `data` is the `Box::into_raw` just
+        // above, and `hwnd` is this thread's (checked above).
+        let set = unsafe { SetWindowSubclass(hwnd, Some(host_proc), HOST_SUBCLASS_ID, data as usize) };
+        if !set.as_bool() {
+            log!("tab {tab}: its host window cannot be watched");
+            // SAFETY: not installed, so the box is still ours, taken back
+            // once.
+            drop(unsafe { Box::from_raw(data) });
+        }
+    }
+
     pub fn attach_downloads(view: &WebView, tab: u64, proxy: &Proxy) -> windows::core::Result<()> {
+        outlive_host(view, tab);
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
         let mut token = 0i64;

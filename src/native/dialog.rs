@@ -1,6 +1,7 @@
 //! The system's Open and Save file dialogs, for bookmark import and export
-//! (`bookmarks::transfer`) and for "Always ask where to save files"
-//! (`downloads::ask`). wry and tao have none.
+//! (`bookmarks::transfer`), the new tab page's picture (`newtab_look`) and
+//! "Always ask where to save files" (`downloads::ask`). wry and tao have
+//! none.
 //!
 //! The dialog runs on a thread of its own, in its own COM apartment, owned
 //! by the browser window (which it disables while it is open), the way
@@ -24,6 +25,8 @@ pub enum FileDialog {
     OpenBookmarks,
     /// Pick where to write the exported `.html` file.
     SaveBookmarks,
+    /// Pick the new tab page's picture (`newtab_look`).
+    OpenPicture,
 }
 
 #[cfg(windows)]
@@ -172,8 +175,12 @@ mod imp {
         let title = HSTRING::from(match kind {
             FileDialog::OpenBookmarks => i18n::t("dialog.import-bookmarks"),
             FileDialog::SaveBookmarks => i18n::t("dialog.export-bookmarks"),
+            FileDialog::OpenPicture => i18n::t("dialog.choose-picture"),
         });
-        let filter_name = HSTRING::from(i18n::t("dialog.bookmark-file"));
+        let filter_name = HSTRING::from(match kind {
+            FileDialog::OpenBookmarks | FileDialog::SaveBookmarks => i18n::t("dialog.bookmark-file"),
+            FileDialog::OpenPicture => i18n::t("dialog.picture-file"),
+        });
         // SAFETY: the dialog is an owned interface on this thread; the `w!`
         // strings are static and NUL-terminated, `filter_name` is a NUL-
         // terminated HSTRING that outlives SetFileTypes, and the filter array
@@ -188,11 +195,22 @@ mod imp {
                     CoCreateInstance::<_, IFileSaveDialog>(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?.cast()?,
                     FOS_OVERWRITEPROMPT | FOS_PATHMUSTEXIST,
                 ),
+                FileDialog::OpenPicture => (
+                    CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?.cast()?,
+                    // The picked file's name is nobody else's to see.
+                    FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT,
+                ),
             };
-            let filters = [COMDLG_FILTERSPEC { pszName: PCWSTR(filter_name.as_ptr()), pszSpec: w!("*.html;*.htm") }];
+            let (spec, extension) = match kind {
+                FileDialog::OpenBookmarks | FileDialog::SaveBookmarks => (w!("*.html;*.htm"), Some(w!("html"))),
+                FileDialog::OpenPicture => (w!("*.png;*.jpg;*.jpeg;*.webp"), None),
+            };
+            let filters = [COMDLG_FILTERSPEC { pszName: PCWSTR(filter_name.as_ptr()), pszSpec: spec }];
             dialog.SetFileTypes(&filters)?;
             dialog.SetFileTypeIndex(1)?;
-            dialog.SetDefaultExtension(w!("html"))?;
+            if let Some(extension) = extension {
+                dialog.SetDefaultExtension(extension)?;
+            }
             dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | extra)?;
             dialog.SetTitle(&title)?;
             if kind == FileDialog::SaveBookmarks {

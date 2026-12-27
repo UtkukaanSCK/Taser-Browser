@@ -509,7 +509,7 @@ impl Look {
             css = both_schemes(&block(self.palette(false)), &block(self.palette(true)));
         }
         css.push_str(match self.corners {
-            Corners::Square => "input,.tile,#xb-note,.icon{border-radius:0}",
+            Corners::Square => "input,.tile,#xb-note,.icon,.framed #xb-panel{border-radius:0}",
             Corners::Normal => "",
             Corners::Round => ".tile,#xb-note{border-radius:20px}",
         });

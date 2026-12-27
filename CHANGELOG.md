@@ -16,6 +16,10 @@ version's section into its GitHub release.
   one is on the PC: bookmarks, history, and the extensions you added from the
   Chrome Web Store, downloaded from the store again. It is off unless you pick
   a browser. Passwords, cookies and sign-ins are not brought over.
+- The new tab page can be your own, in the settings tab's "New tab page" section: a
+  colour or a picture behind it, the name, clock, search box, most visited and
+  bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
+  you add yourself.
 
 ### Changed
 
@@ -25,6 +29,9 @@ version's section into its GitHub release.
 
 ### Fixed
 
+- A download that a site opens in a new tab stayed at 0 in the downloads list
+  and could not be cancelled, although the file arrived. It is now followed to
+  its end like any other.
 - Opening a link from another program said "Taser is already open" when the
   Taser in use was another copy than the installed one (a portable one, say).
   The link now opens in the one in use, once both copies have this fix.
