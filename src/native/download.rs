@@ -650,7 +650,7 @@ mod imp {
     }
 
     pub fn attach_downloads(view: &WebView, tab: u64, proxy: &Proxy) -> windows::core::Result<()> {
-        outlive_host(view, tab);
+        let _ = outlive_host; // probe: the fix is off
         let wv4 = view.webview().cast::<ICoreWebView2_4>()?;
         let wv9 = view.webview().cast::<ICoreWebView2_9>()?;
         let mut token = 0i64;
