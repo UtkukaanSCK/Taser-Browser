@@ -253,13 +253,18 @@ fn notice_host(url: &str) -> Option<String> {
     crate::url::host_of(&crate::policy::ascii_host(url))
 }
 
-/// The notice's two parts: the site (shown bold; None for F11 and for pages
-/// without a host) and the rest. `host` comes from the tab's URL as the host
-/// tracks it, never from the page's script. A language whose sentence does
-/// not begin with the site has it inside the text, not set apart.
-pub fn notice_parts(page: bool, host: Option<&str>) -> (Option<String>, String) {
+/// The notice's two parts: the site (shown bold; None for window fullscreen
+/// and for pages without a host) and the rest. `host` comes from the tab's URL
+/// as the host tracks it, never from the page's script. A language whose
+/// sentence does not begin with the site has it inside the text, not set apart.
+/// `key` is what the "Full screen" shortcut is now, None with no keys.
+pub fn notice_parts(page: bool, host: Option<&str>, key: Option<&str>) -> (Option<String>, String) {
     if !page {
-        return (None, i18n::t("fullscreen.f11").to_string());
+        let way_out = match key {
+            Some(key) => i18n::tf("fullscreen.key", &[("key", key)]),
+            None => i18n::t("fullscreen.esc").to_string(),
+        };
+        return (None, way_out);
     }
     match host.filter(|h| !h.is_empty()) {
         Some(h) => {
@@ -559,7 +564,8 @@ fn show_notice(app: &mut App, page: bool) {
         return;
     }
     let host = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).and_then(|t| notice_host(&t.url));
-    let (site, rest) = notice_parts(page, host.as_deref());
+    let key = app.settings.value.shortcuts.first_label(crate::keymap::Action::Fullscreen);
+    let (site, rest) = notice_parts(page, host.as_deref(), key.as_deref());
     let mut js = String::from("xb.notice(");
     match &site {
         Some(s) => crate::tabs::push_json_str(&mut js, s),
@@ -840,20 +846,23 @@ mod tests {
 
     #[test]
     fn notice_names_the_site_and_the_way_out() {
-        assert_eq!(notice_parts(false, Some("example.com")), (None, "Full screen — press F11 or Esc to exit".into()));
+        let window = |key| notice_parts(false, Some("example.com"), key);
+        assert_eq!(window(Some("F11")), (None, "Full screen — press F11 or Esc to exit".into()));
+        assert_eq!(window(Some("Ctrl+Shift+F")), (None, "Full screen — press Ctrl+Shift+F or Esc to exit".into()));
+        assert_eq!(window(None), (None, "Full screen — press Esc to exit".into()));
         assert_eq!(
-            notice_parts(true, Some("example.com")),
+            notice_parts(true, Some("example.com"), Some("F11")),
             (Some("example.com".into()), " is full screen — press Esc to exit".into())
         );
-        assert_eq!(notice_parts(true, None), (None, "This page is full screen — press Esc to exit".into()));
-        assert_eq!(notice_parts(true, Some("")), (None, "This page is full screen — press Esc to exit".into()));
+        assert_eq!(notice_parts(true, None, None), (None, "This page is full screen — press Esc to exit".into()));
+        assert_eq!(notice_parts(true, Some(""), None), (None, "This page is full screen — press Esc to exit".into()));
         // A long host keeps its end, which names the site.
         let long = format!("{}evil.example", "accounts.google.com.".repeat(4));
-        let site = notice_parts(true, Some(&long)).0.unwrap();
+        let site = notice_parts(true, Some(&long), None).0.unwrap();
         assert_eq!(site.chars().count(), NOTICE_HOST_MAX);
         assert!(site.starts_with('…') && site.ends_with(".evil.example"), "{site}");
         let exact = "a".repeat(NOTICE_HOST_MAX);
-        assert_eq!(notice_parts(true, Some(&exact)).0.as_deref(), Some(exact.as_str()));
+        assert_eq!(notice_parts(true, Some(&exact), None).0.as_deref(), Some(exact.as_str()));
     }
 
     #[test]

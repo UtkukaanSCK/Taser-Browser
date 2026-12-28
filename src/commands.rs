@@ -275,11 +275,16 @@ impl Shortcut {
         Self::from_key_in(vk, m, false)
     }
 
-    /// Maps a key-down to a shortcut. Ctrl+Alt (AltGr on e.g. Turkish layouts)
-    /// never matches, so typing characters like `@` or `€` is unaffected.
-    /// `esc_exits`: the window is in F11 fullscreen, where Esc leaves it
-    /// (`page_tools::esc_exits_fullscreen`).
+    /// Maps a key-down to a shortcut, by the keys in use (`keymap`). Ctrl+Alt
+    /// (AltGr on e.g. Turkish layouts) never matches, so typing characters like
+    /// `@` or `€` is unaffected. `esc_exits`: the window is in F11 fullscreen,
+    /// where Esc leaves it (`page_tools::esc_exits_fullscreen`).
     pub fn from_key_in(vk: u32, m: Mods, esc_exits: bool) -> Option<Self> {
+        crate::keymap::lookup(vk, m, esc_exits)
+    }
+
+    /// The keys Taser comes with, before the user's own (`keymap`).
+    pub(crate) fn default_from_key(vk: u32, m: Mods, esc_exits: bool) -> Option<Self> {
         use vk::*;
         let ctrl_only = m.ctrl && !m.alt;
         let alt_only = m.alt && !m.ctrl;
