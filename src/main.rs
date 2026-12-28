@@ -244,6 +244,10 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
             if let Some(taken) = new.closed {
                 app.closed.put_back(taken);
             }
+            // The start that asked for it still has something to see.
+            if new.to_front {
+                instance::bring_forward(&app.win().window);
+            }
             return log!("{e}");
         }
     };
@@ -270,11 +274,23 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
             // A window with no tab has nothing to show.
             log!("cannot make a window's first tab: {e}");
             app.close_window(id);
+            if new.to_front {
+                instance::bring_forward(&app.win().window);
+            }
             return;
         }
     }
     session::track_window(app);
     app.persist.changed();
+    if new.to_front
+        && let Some(win) = app.wins.get(id)
+    {
+        instance::bring_forward(&win.window);
+        #[cfg(feature = "selftest")]
+        {
+            app.brought_forward = Some(id);
+        }
+    }
 }
 
 /// Makes every window `app` has asked for.
