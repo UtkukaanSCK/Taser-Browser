@@ -2877,8 +2877,8 @@ fn page_gate(n: u32) -> Option<Gate> {
             let before = recall("tabs-before-ipc");
             app.win().tabs.len() as i64 == before + 1 && active_url(app).starts_with("https://example.com/?ipc=1")
         }),
-        // The empty payload (step 138) brought the window back.
-        139 => Gate::app(|app| !app.win().window.is_minimized() && app.win().window.is_visible()),
+        // The empty payload (step 138) got a window of its own.
+        139 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app))),
         // The debounced save has written the IPC tab.
         140 => Gate::app(|app| {
             let (session, _) = app.persist.paths().unwrap_or_default();
@@ -7031,23 +7031,22 @@ fn run(app: &mut App, n: u32) {
                 .count();
             check("ipc-repeat-opens-once", ipc_tabs == 1, format!("{ipc_tabs} tabs with the address"));
             remember("tabs-before-ipc", app.win().tabs.len() as i64);
+            // Twice, as a double click would: one window (step 139).
             app.win().window.set_minimized(true);
             let r = send_ipc(crate::instance::OPEN, &[]);
-            check("ipc-accepts-empty-payload", r == Some(1), format!("{r:?}"));
+            let again = send_ipc(crate::instance::OPEN, &[]);
+            check("ipc-accepts-empty-payload", r == Some(1) && again == Some(1), format!("{r:?}, {again:?}"));
         }
         139 => {
             let before = recall("tabs-before-ipc");
+            // The window there was is left as it was: not brought back first.
+            let left = app.wins.get(WinId::FIRST).is_some_and(|w| w.window.is_minimized())
+                && tab_count(app, WinId::FIRST) as i64 == before;
+            let (opened, seen) = take_start_window(app);
             check(
-                "ipc-empty-payload-shows-window",
-                !app.win().window.is_minimized()
-                    && app.win().window.is_visible()
-                    && app.win().tabs.len() as i64 == before,
-                format!(
-                    "minimized {}, visible {}, {} tabs (were {before})",
-                    app.win().window.is_minimized(),
-                    app.win().window.is_visible(),
-                    app.win().tabs.len()
-                ),
+                "ipc-empty-payload-opens-a-blank-window",
+                opened && left,
+                format!("{seen}, first window left minimized with {before} tabs {left}"),
             );
             let open = crate::instance::OPEN;
             let url = utf16("https://example.com/?ipc=bad");
@@ -7089,8 +7088,8 @@ fn run(app: &mut App, n: u32) {
             let before = recall("tabs-before-ipc");
             check(
                 "ipc-rejects-open-nothing",
-                app.win().tabs.len() as i64 == before,
-                format!("{} tabs (were {before})", app.win().tabs.len()),
+                app.wins.len() == 1 && app.win().tabs.len() as i64 == before,
+                format!("{} windows, {} tabs (were {before})", app.wins.len(), app.win().tabs.len()),
             );
             // The IPC tab (step 138) was never saved explicitly: the debounce did it.
             let (session_path, _) = app.persist.paths().unwrap_or_default();
@@ -13757,6 +13756,36 @@ a.play().then(() => { window.__ap = 'played'; }, (e) => { window.__ap = e.name; 
 // closing of windows. Every step names the window it works on (`select`):
 // a window event or an event for another window may have changed which one
 // is current since the step before.
+
+/// Looks at the window a start with no address got: the only other one,
+/// normal, shown, in front (focused last and asked to the foreground), with
+/// one tab on the start page. Then closes it and brings the first one back.
+/// Says whether all of that held, and what was seen.
+fn take_start_window(app: &mut App) -> (bool, String) {
+    let new = newest_window(app);
+    let shown = app.wins.get(new).is_some_and(|w| !w.private && w.window.is_visible() && !w.window.is_minimized());
+    let urls: Vec<String> =
+        app.wins.get(new).map(|w| w.tabs.iter().map(|t| t.url.clone()).collect()).unwrap_or_default();
+    let ok = app.wins.len() == 2
+        && new != WinId::FIRST
+        && shown
+        && app.wins.focused() == new
+        && app.brought_forward == Some(new)
+        && urls == [app.settings.start_url()];
+    let seen = format!(
+        "{} windows, new {new}, shown {shown}, focused {}, asked forward {:?}, tabs {urls:?}",
+        app.wins.len(),
+        app.wins.focused(),
+        app.brought_forward
+    );
+    if new != WinId::FIRST {
+        app.close_window(new);
+    }
+    app.brought_forward = None;
+    app.wins.select(WinId::FIRST);
+    crate::instance::bring_forward(&app.win().window);
+    (ok, seen)
+}
 
 /// The window made last (the second, and later the third).
 fn newest_window(app: &App) -> WinId {
@@ -22716,7 +22745,8 @@ fn robust_files_gate(n: u32) -> Option<Gate> {
         855 => Gate::app(|app| app.wins.len() == 1 && !app.win().window.is_maximized() && idle(app) && answered()),
         856 => Gate::app(|app| app.win().fullscreen.notice_up())
             .and(in_ui(|| MESSAGE_JS.to_string(), |r| r.contains(".png.part"))),
-        858 => Gate::app(|_| second_start_ended()),
+        // The slow relaunch (step 857) got through and has its window.
+        858 => Gate::app(|app| second_start_ended() && app.wins.len() == 2 && window_ready(app, newest_window(app))),
         859 => Gate::app(settings_shows).and(in_settings(|| SETTINGS_DRAWN_JS.to_string(), |r| r == "true")),
         // The disk has answered and the page says how it went.
         860 => Gate::app(|app| !app.settings.asking_for_folder())
@@ -22752,10 +22782,11 @@ fn robust_files_step(app: &mut App, n: u32) {
         858 => {
             let outcome = second_start_outcome();
             let err = std::fs::read_to_string(dir().join("child.err")).unwrap_or_default();
+            let (opened, seen) = take_start_window(app);
             check(
                 "relaunch-during-a-slow-quit-gets-through",
-                matches!(outcome, Some(Ok(0))),
-                format!("{outcome:?}, stderr {err:?}"),
+                matches!(outcome, Some(Ok(0))) && opened,
+                format!("{outcome:?}, {seen}, stderr {err:?}"),
             );
             // For the folder steps: their answers are told to its page.
             crate::settings::open(app, None);
@@ -24676,7 +24707,7 @@ const SLOW_QUIT: Duration = Duration::from_secs(11);
 /// when that is over. The thread sleeps on purpose: that is the case.
 fn relaunch_during_a_slow_quit() {
     crate::instance::set_quitting(true);
-    // No address: nothing is opened when it gets through.
+    // No address: it gets a blank window when it gets through (step 858).
     let spawned = spawn_second_start("", Duration::from_secs(30));
     std::thread::sleep(SLOW_QUIT);
     let waiting = !second_start_ended();
