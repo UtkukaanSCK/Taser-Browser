@@ -76,6 +76,22 @@
     menu.hidden = true;
   }
 
+  // The rows' keys and the zoom buttons' tooltips, as the user has them
+  // (`inUse` is { action id: "Ctrl+T" }, keymap.rs). Rust sends it before
+  // every menu it shows.
+  function keys(inUse) {
+    for (const el of document.querySelectorAll("[data-shortcut]")) {
+      const now = inUse[el.dataset.shortcut] || "";
+      if (el.tagName === "KBD") {
+        el.textContent = now;
+        el.hidden = !now;
+      } else {
+        el.dataset.tip ??= el.title;
+        el.title = now ? xbT("common.tip-keys", { label: el.dataset.tip, keys: now }) : el.dataset.tip;
+      }
+    }
+  }
+
   function move(delta) {
     const list = stops();
     const at = list.indexOf(document.activeElement);
@@ -345,6 +361,6 @@
     groupId = null;
   });
 
-  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers, nav });
+  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers, nav, keys });
   window.xbg = Object.freeze({ show: showGroup, color: checkColor });
 })();

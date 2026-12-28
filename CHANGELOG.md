@@ -7,6 +7,8 @@ version's section into its GitHub release.
 
 ### Added
 
+- Keyboard shortcuts can be changed or turned off, in Settings under
+  "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - A theme color and a corner shape under Settings, "Appearance": the default
   grays, eight ready colors or your own, in light and dark, and square, normal
   or round corners. Text stays readable with any color.

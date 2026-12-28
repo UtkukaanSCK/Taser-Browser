@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into forty-four suites, runs of consecutive steps that each start right after a step
+into forty-six suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040) and `theme`'s (1052) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052) and `shortcuts`' (1063) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -362,7 +362,8 @@ sum of the `checks`, which a unit test keeps.
 | `parallel-download` | 1027-1028 | a 52 MiB download from a loopback server that takes range requests and sends each connection slowly: range requests arriving while the first is still being sent, each naming the file's version, no request sent the whole file, and the file on disk the same as the one served; a download a page opens in a new window, followed to its end after WebView2 closed that window; two tabs left for the next suite | 7 | not measured |
 | `browser-import` | 1029-1039 | importing from another browser, from a made-up Chrome profile under `<XB_SELFTEST_DIR>\Browsers` (where a self-test build looks for other browsers) and the fake store: bookmarks with their folders and without a script link, history, an extension installed without a question, a package of another id refused and named, a switched-off and an unpacked one left alone, the message, the history copy deleted and the made-up profile untouched; a second run adding nothing; an extension the store fails on kept for the next start, which leaves one removed in between alone; the history copy going with a history clear, also after a start that only tidies up; a clear while the other browser's history is being read, which brings none of it; an extension still to install kept when the question about it closes unanswered, and dropped on Cancel or Esc | 18 | not measured |
 | `newtab-look` | 1040-1051 | the new tab page's look, from one tab and a new tab page: a shortcut of your own, the clock and a colour chosen with the settings page's controls and shown by the page; a made-up picture picked without the file dialog, scaled, kept in the profile without its source being recorded, and shown; one row of tiles with the most visited sites, the name and the search box hidden, the picture still there; "Remove picture"; "Back to default" keeping the shortcut and its remove button restoring the defaults; then back to the new tab page | 9 | not measured |
-| `theme` | 1052-1063 | the theme color and corners, chosen on the settings page: a ready color reaching the settings page, the strip and the windows' backgrounds, saved in `settings.json` and taken into use from it as a start does; a color code that is not `#rrggbb` refused and left in its field; an own color reaching a new tab page and a page loaded afterwards; square and round corners, on an open new tab page (which keeps a style sheet that is not Taser's), the overlay, an error page and a second window too; back to the defaults, saved and drawn everywhere, the own color kept; then the last tab closes | 21 | not measured |
+| `theme` | 1052-1062 | the theme color and corners, chosen on the settings page: a ready color reaching the settings page, the strip and the windows' backgrounds, saved in `settings.json` and taken into use from it as a start does; a color code that is not `#rrggbb` refused and left in its field; an own color reaching a new tab page and a page loaded afterwards; square and round corners, on an open new tab page (which keeps a style sheet that is not Taser's), the overlay, an error page and a second window too; back to the defaults, saved and drawn everywhere, the own color kept | 19 | not measured |
+| `shortcuts` | 1063-1076 | the "Keyboard shortcuts" settings, from one tab with a second beside it: every action listed with its keys and the tooltips showing them; the wait for keys announced; AltGr refused and running nothing; keys another action has named and moved, the tooltips and the list following; the main menu keeping its keys; "Reset all shortcuts"; a press of the pointer on another row's button (events from script) moving the wait there; leaving the tab ending the wait; then the last tabs close and Taser quits. The keys are handed to the app as the native key handler would hand them, not typed | 15 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -426,11 +427,13 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `theme`: see the
-`xb-selftest` skill for what to update. `theme` starts from one tab of the
-window (its first step closes what the suite before left), and its new tab page
-is the second one the finale closes: a step added to it must leave one window
-with two tabs there.
+and ends a full run), so it joins the last suite, `shortcuts`: see the
+`xb-selftest` skill for what to update. `shortcuts` starts from one tab of the
+window (its first step closes what the suite before left) and opens a
+second one and the settings tab; the finale closes the settings tab and then
+the other two one by one: a step added to it must leave one window
+with those
+two tabs there.
 
 #### Test hosts
 
@@ -953,6 +956,8 @@ language is a table, a `Language` variant and its cases in
 | `src/privacy.rs` | HTTPS-only, tracking-parameter and GPC switches; per-tab load rewrites and http exceptions |
 | `src/private.rs` | the private window (#29): what one flag, `Win::private`, changes and where, the profile name, the strip's mark |
 | `src/commands.rs` | closed IPC command and shortcut sets |
+| `src/keymap.rs` | the shortcuts in use: each action's default keys, the user's own over them, which keys may be chosen (never Ctrl+Alt), how `settings.json` writes them and the interface names them, and the wait for new keys |
+| `src/shortcut_page.rs` | "Keyboard shortcuts" in the settings tab: its commands (action names only, never keys), a conflict's question, what the page is told |
 | `src/strip.rs` | tab strip extras: reorder, the closed tabs and windows and reopening one (Ctrl+Shift+T, the history list's rows), Ctrl+1..9, mute, pin, the tab context menu (Reload, Duplicate, closing the other tabs or those to the right; "Move to new window", which asks for the window; "Move to window", with a row per other window of the same kind; `App::move_tab` / `App::send_tab` and `native::reparent` do the move) |
 | `src/page_tools.rs` | page zoom (keys, indicator, the default zoom), fullscreen (F11, the page's own) and the message line (`say`) |
 | `src/close_ask.rs` | the question before closing a window or quitting with several tabs |
