@@ -135,6 +135,8 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/js/update.js" => (UPDATE_JS.into(), JS),
         "/js/downloads.js" => (DOWNLOADS_JS.into(), JS),
         "/app.css" => (APP_CSS.into(), "text/css; charset=utf-8"),
+        // The theme colour and corners, over app.css; empty by default.
+        "/theme.css" => (crate::theme::current().app_css().into(), "text/css; charset=utf-8"),
         _ => return None,
     })
 }
@@ -715,6 +717,7 @@ mod tests {
         assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         assert_eq!(get("/app.js").status(), 404);
         assert_eq!(get("/app.css").status(), 200);
+        assert_eq!(get("/theme.css").status(), 200);
         assert_eq!(get("/../Cargo.toml").status(), 404);
         assert_eq!(get("/secret").status(), 404);
         let post = serve(Request::post("xb://ui/index.html").body(Vec::new()).unwrap());

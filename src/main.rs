@@ -63,6 +63,7 @@ mod tab_groups;
 mod tabs;
 #[cfg(feature = "selftest")]
 mod testhosts;
+mod theme;
 mod timing;
 mod ui;
 mod update;
