@@ -70,6 +70,9 @@ version's section into its GitHub release.
   could not be written (a full disk, a file held by another program). It now
   says so only once the files are written, and clearing at quit that fails
   this way is tried again at the next start.
+- Starting Taser while the open one could not be verified (one run as
+  administrator, say) wrote the same "skipped the IPC windows" line to
+  `taser.log` many times a second. It is now written once per process.
 - "Delete all history" said "History deleted." before the file was written. It
   now says it once it is, and says so when the history list could not delete
   something from the disk.
