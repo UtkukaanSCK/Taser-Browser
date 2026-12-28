@@ -138,6 +138,7 @@ mod imp {
     use crate::app::Failure;
     use crate::commands::{Mods, Shortcut};
     use crate::exit_log::{Cause, ExitLog, Process, Webview};
+    use crate::keymap::{self, Chord};
     use crate::win::WinId;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
@@ -174,6 +175,24 @@ mod imp {
                         shift: down(VK_SHIFT.0),
                         alt: status.IsMenuKeyDown.as_bool() || down(VK_MENU.0),
                     };
+                    // A new shortcut is being chosen in this view: the keys
+                    // are read, and do nothing else.
+                    if keymap::capturing(origin) {
+                        if !keymap::is_modifier(key) {
+                            args.SetHandled(true)?;
+                            if !status.WasKeyDown.as_bool() {
+                                keymap::read_press(key);
+                                let chord = Chord { vk: key, mods };
+                                let _ = p.send_event(UserEvent::KeyCaptured(origin, chord));
+                            }
+                        }
+                        return Ok(());
+                    }
+                    // Keys just chosen and still held down do not run yet.
+                    if keymap::still_read(key, status.WasKeyDown.as_bool()) {
+                        args.SetHandled(true)?;
+                        return Ok(());
+                    }
                     let esc_exits = crate::page_tools::esc_exits_fullscreen(origin);
                     if let Some(sc) = Shortcut::from_key_in(key, mods, esc_exits) {
                         // Swallow it either way so the page / WebView defaults
@@ -181,6 +200,15 @@ mod imp {
                         args.SetHandled(true)?;
                         if !status.WasKeyDown.as_bool() || sc.repeats() {
                             let _ = p.send_event(UserEvent::Shortcut(origin, sc));
+                        }
+                    } else if keymap::freed(key, mods) {
+                        // The web view has actions of its own on some of
+                        // these (F5, Alt+Left): they are switched off too, or
+                        // turning a shortcut off would not. The page gets the
+                        // key; a runtime too old for that does not.
+                        match windows::core::Interface::cast::<ICoreWebView2AcceleratorKeyPressedEventArgs2>(&args) {
+                            Ok(args) => args.SetIsBrowserAcceleratorKeyEnabled(false)?,
+                            Err(_) => args.SetHandled(true)?,
                         }
                     }
                     Ok(())
@@ -464,6 +492,13 @@ mod imp {
         use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
         // SAFETY: GetAsyncKeyState takes a key code and only reads key state.
         unsafe { GetAsyncKeyState(VK_CONTROL.0.into()) < 0 }
+    }
+
+    /// `ctrl_down` for Alt.
+    pub fn alt_down() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        // SAFETY: GetAsyncKeyState takes a key code and only reads key state.
+        unsafe { GetAsyncKeyState(VK_MENU.0.into()) < 0 }
     }
 
     /// Whether `window` is the foreground window (not some other program's).
@@ -894,6 +929,9 @@ mod imp {
         None
     }
     pub fn ctrl_down() -> bool {
+        false
+    }
+    pub fn alt_down() -> bool {
         false
     }
     pub fn is_foreground(_: &tao::window::Window) -> bool {

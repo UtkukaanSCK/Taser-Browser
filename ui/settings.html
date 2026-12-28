@@ -36,6 +36,7 @@
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="privacy" class="nav-item">{{settings.nav.privacy}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="sites" class="nav-item">{{settings.nav.sites}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="downloads" class="nav-item">{{settings.nav.downloads}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="shortcuts" class="nav-item">{{settings.nav.shortcuts}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="languages" class="nav-item">{{settings.nav.languages}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="about" class="nav-item">{{settings.nav.about}}</button></li>
       </ul>
@@ -45,6 +46,8 @@
         <!-- How many settings the search found, told to a screen reader. -->
         <p id="s-found" role="status" class="sr-only"></p>
         <p id="s-none" class="py-10 text-center text-muted" hidden>{{settings.search.none}}</p>
+        <!-- What the shortcut row being changed says, told to a screen reader. -->
+        <p id="s-keys-live" role="status" class="sr-only"></p>
 
         <section data-section="appearance" aria-labelledby="sec-appearance" class="flex flex-col gap-5" hidden>
           <h2 id="sec-appearance" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.appearance}}</h2>
@@ -469,6 +472,18 @@
               </div>
             </div>
           </div>
+        </section>
+
+        <!-- Keyboard shortcuts (src/keymap.rs): a row per action, built by
+             settings.js. "Change" waits for the next keys, which Rust reads
+             from the key event itself; this page only names the action. -->
+        <section data-section="shortcuts" aria-labelledby="sec-shortcuts" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-shortcuts" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.shortcuts}}</h2>
+          <div data-setting class="flex flex-col items-start gap-3">
+            <p class="set-hint px-1">{{settings.shortcuts.hint}}</p>
+            <button id="s-keys-reset" type="button" class="btn btn-secondary" aria-disabled="true">{{settings.shortcuts.reset-all}}</button>
+          </div>
+          <ul id="s-keys" aria-labelledby="sec-shortcuts" class="set-card"></ul>
         </section>
 
         <section data-section="languages" aria-labelledby="sec-languages" class="flex flex-col gap-5" hidden>

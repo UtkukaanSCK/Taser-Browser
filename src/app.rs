@@ -5,6 +5,7 @@
 use crate::commands::{Shortcut, TopEdge, UiCommand};
 use crate::containers::ContainerId;
 use crate::i18n;
+use crate::keymap::Chord;
 use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::strip::{self, ClosedTabs};
@@ -67,6 +68,8 @@ pub enum UserEvent {
     PasswordsDeleted(bool),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
+    /// Keys pressed where a new shortcut is being waited for (`shortcut_page`).
+    KeyCaptured(Origin, Chord),
     /// From a content webview. Untrusted: only updates that tab's display state.
     Page(TabId, PageEvent),
     /// A page asked for a new window (user-initiated, http/https only);
@@ -100,8 +103,8 @@ pub enum UserEvent {
     /// something (see `reader`; already origin-checked and parsed).
     Reader(TabId, crate::reader::Event),
     /// Taser was started again (see `instance`): open this checked web
-    /// address in a new tab of the window focused last, or with None just
-    /// bring it to the front.
+    /// address in a new tab of the window focused last, or with None open a
+    /// blank new window.
     OpenFromOtherInstance(Option<String>),
     /// The history file has been read in the background (see `history`).
     HistoryLoaded,
@@ -168,7 +171,9 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::Pip(win, _)
         | UserEvent::Screenshot(win, _)
         | UserEvent::NavHistory(win, _) => Route::Win(*win),
-        UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
+        UserEvent::Shortcut(o, _) | UserEvent::KeyCaptured(o, _) | UserEvent::ProcessFailed { origin: o, .. } => {
+            origin(o)
+        }
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
         | UserEvent::Reader(tab, _)
@@ -316,12 +321,13 @@ pub struct App {
     /// The tab last kept awake for a picture-in-picture window.
     #[cfg(feature = "selftest")]
     pub kept_floating: Option<TabId>,
-    /// Self-test only: what `ctrl_held` answers instead of asking Windows.
+    /// Self-test only: what `walk_held` answers instead of asking Windows.
     #[cfg(feature = "selftest")]
     pub ctrl: Option<bool>,
     /// When the next tab is to sleep (`sleep::tick`).
     pub sleep_due: Option<Instant>,
-    /// Self-test only: the window `bring_to_front` was last asked for.
+    /// Self-test only: the window `bring_to_front` was last asked for, or the
+    /// one made to come to the front (`NewWindow::to_front`).
     #[cfg(feature = "selftest")]
     pub brought_forward: Option<WinId>,
     /// Set when the app must quit with an error dialog (after the loop ends).
@@ -358,7 +364,7 @@ pub struct App {
     pub ext_ui: crate::ext_ui::ExtUi,
     /// update.json and the check for a newer Taser (see `update`).
     pub update: crate::update::State,
-    /// Addresses from other starts, to drop a late duplicate.
+    /// What other starts handed over, to drop a late or double one.
     handovers: crate::instance::Repeats,
     /// Windows asked for and not made yet (see `NewWindow`).
     new_windows: Vec<NewWindow>,
@@ -388,6 +394,9 @@ pub struct NewWindow {
     /// address another program handed over when no normal window was left
     /// to take it.
     pub url: Option<String>,
+    /// Bring the window in front of other programs' once it is made: it was
+    /// asked for by a start of Taser, which is what the user is looking at.
+    pub to_front: bool,
 }
 
 /// Palette background (the frame's color, `theme`), so nothing flashes white
@@ -467,7 +476,7 @@ impl App {
             closed: ClosedTabs::default(),
             proxy,
             context,
-            handovers: crate::instance::Repeats::default(),
+            handovers: crate::instance::Repeats::at_start(std::time::Instant::now()),
             new_windows: Vec::new(),
             #[cfg(feature = "selftest")]
             sleep_after_override: None,
@@ -1495,6 +1504,7 @@ impl App {
         }
         self.wins.select(keep);
         self.end_walks();
+        crate::shortcut_page::check(self);
         crate::session::save_if_due(self);
         self.history.flush_if_due(std::time::Instant::now());
         self.icons.flush_if_due(std::time::Instant::now());
@@ -1531,7 +1541,8 @@ impl App {
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
-                "xb.render({},{},{},{});{};{}",
+                "{};xb.render({},{},{},{});{};{}",
+                crate::keymap::keys_js("xb"),
                 self.win().tabs.render_json(),
                 self.win().window.is_maximized(),
                 self.settings.value.default_zoom.percent(),
@@ -1641,6 +1652,8 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
+                // A settings page that was waiting for keys no longer is.
+                self.settings.key_edit.forget(id);
                 // One that only hangs may still answer: that has a time limit.
                 if failure == Failure::RendererExited {
                     crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
@@ -1672,6 +1685,7 @@ impl App {
             }
             UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
+            UserEvent::KeyCaptured(origin, chord) => crate::shortcut_page::on_captured(self, origin, chord),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::Reader(id, ev) => crate::reader::on_event(self, id, ev),
             UserEvent::OpenTab { opener, url, background, window } => {
@@ -1719,6 +1733,7 @@ impl App {
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),
             UserEvent::ExtTimeout(op) => crate::ext_ui::on_command(self, crate::ext_ui::ExtCmd::Timeout(op)),
             UserEvent::OpenFromOtherInstance(url) => {
+                let blank = url.is_none();
                 if let Some(url) = url
                     && crate::url::is_tab_url(&url)
                     && self.handovers.fresh(&url, std::time::Instant::now())
@@ -1749,7 +1764,17 @@ impl App {
                 if let Some(id) = self.wins.focused_where(|w| !w.private) {
                     self.wins.select(id);
                 }
-                crate::instance::bring_forward(&self.win().window);
+                // A start with no address gets a blank window, as Ctrl+N makes,
+                // which comes to the front itself. When none is made (the app
+                // is still starting, a double click, `MAX_WINDOWS` are open),
+                // the window used last comes forward instead.
+                let asked = blank
+                    && self.win().ui_ready
+                    && self.handovers.fresh("", std::time::Instant::now())
+                    && self.request_window(NewWindow { to_front: true, ..NewWindow::default() });
+                if !asked {
+                    crate::instance::bring_forward(&self.win().window);
+                }
             }
             UserEvent::Store(ev) => crate::webstore::on_event(self, ev),
             UserEvent::StoreInstalled { id, result } => crate::webstore::on_installed(self, &id, &result),
@@ -1938,19 +1963,22 @@ impl App {
         self.wins.iter().any(|(_, w)| w.tabs.walking())
     }
 
-    fn ctrl_held(&self) -> bool {
+    /// Whether a modifier of the keys that walk the tabs is still down (Ctrl,
+    /// unless the user chose other keys).
+    fn walk_held(&self) -> bool {
         #[cfg(feature = "selftest")]
         if let Some(held) = self.ctrl {
             return held;
         }
-        native::ctrl_down()
+        let (ctrl, alt) = self.settings.value.shortcuts.walk_mods();
+        (ctrl && native::ctrl_down()) || (alt && native::alt_down())
     }
 
     /// Ends the Ctrl+Tab walks once Ctrl is up. No event is waited for: a
     /// key-up goes to whatever has the keyboard by then, which may be another
     /// app or a page just made. `walk_due` has the loop look instead.
     fn end_walks(&mut self) {
-        if !self.walking() || self.ctrl_held() {
+        if !self.walking() || self.walk_held() {
             return;
         }
         for (_, w) in self.wins.iter_mut() {

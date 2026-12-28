@@ -595,7 +595,8 @@ fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
     let bounds = menu_bounds(app, at, view.rows());
     let json = serde_json::to_string(&view).unwrap_or_else(|_| "null".into());
     app.win_mut().overlay.menu_tab = Some(id);
-    overlay::show(app, Mode::TabMenu, format!("xbm.tab({json})"), bounds);
+    let js = format!("{};xbm.tab({json})", crate::keymap::keys_js("xbm"));
+    overlay::show(app, Mode::TabMenu, js, bounds);
 }
 
 /// Gives the keyboard back to tab `id` in the strip, after its context

@@ -7,6 +7,8 @@ version's section into its GitHub release.
 
 ### Added
 
+- Keyboard shortcuts can be changed or turned off, in Settings under
+  "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - A theme color and a corner shape under Settings, "Appearance": the default
   grays, eight ready colors or your own, in light and dark, and square, normal
   or round corners. Text stays readable with any color.
@@ -30,6 +32,10 @@ version's section into its GitHub release.
 - A tab that a page opens (a link in a new tab, a pop-up) goes to the end of
   the strip, like Ctrl+T, and no longer right after the page's own tab. In a
   tab group it goes to the end of the group.
+- Starting Taser while it is already open opens a new window, as Ctrl+N does,
+  instead of only bringing the open one forward.
+- The "Taser is already open" message now says to close the open Taser and
+  start it again.
 
 ### Fixed
 
