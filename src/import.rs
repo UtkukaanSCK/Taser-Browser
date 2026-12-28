@@ -17,6 +17,9 @@
 //!   (`webstore::install_from_store`, signature checked), without asking, as
 //!   Setup's box was the question. One at a time, those Taser already has
 //!   left out.
+//! - Some are left turned off (`hold_for`), and that is said: one that asks
+//!   for `proxy`, and a content blocker while another one is on. The
+//!   Extensions page shows why until it is turned on.
 //! - Each part's box in `settings.json` is cleared once that part is done: for
 //!   bookmarks and history, once their file is known to be written. Closed
 //!   halfway, or the file not written, the next start does the parts still
@@ -43,6 +46,8 @@ mod history_db;
 use crate::app::{App, UserEvent};
 use crate::bookmarks::Bookmark;
 use crate::browsers::{self, Browser};
+use crate::cws::Traits;
+use crate::extensions::Held;
 use crate::history::{self, Imported, Visit};
 use crate::i18n;
 use crate::page_tools;
@@ -222,6 +227,8 @@ struct Report {
     bookmarks: usize,
     history: usize,
     extensions: usize,
+    /// Of `extensions`, those left turned off (`hold_for`).
+    held: usize,
     failed: Vec<PendingExtension>,
     unread: Vec<Part>,
     /// Taken in, but its file could not be written.
@@ -281,8 +288,14 @@ impl Session {
         self.drop_queued(id);
     }
 
-    /// A store install's result, ours or not.
-    fn install_result(&mut self, want: &mut Import, id: &str, result: &Result<String, Failure>) {
+    /// Whether the store install of `id` now under way is this import's.
+    pub fn is_installing(&self, id: &str) -> bool {
+        let queue = self.run.as_ref().and_then(|r| r.extensions.as_ref());
+        queue.is_some_and(|q| matches!(&q.current, Some((e, Stage::Installing)) if e.id() == id))
+    }
+
+    /// A store install's result, ours or not. `held`: it was left turned off.
+    fn install_result(&mut self, want: &mut Import, id: &str, result: &Result<String, Failure>, held: bool) {
         let ours =
             self.queue().and_then(|q| q.current.take_if(|(e, stage)| e.id() == id && *stage == Stage::Installing));
         if result.is_ok() {
@@ -292,7 +305,10 @@ impl Session {
         let (Some((ours, _)), Some(run)) = (ours, self.run.as_mut()) else { return };
         let Some(queue) = run.extensions.as_mut() else { return };
         match result {
-            Ok(_) => run.report.extensions = run.report.extensions.saturating_add(1),
+            Ok(_) => {
+                run.report.extensions = run.report.extensions.saturating_add(1);
+                run.report.held = run.report.held.saturating_add(usize::from(held));
+            }
             // Something else had the store's one place: asked again.
             Err(Failure::Busy) => queue.waiting.push_front(ours),
             // Ours asks nothing, so this is not a switch of tabs: dropped.
@@ -317,6 +333,16 @@ fn forget(want: &mut Import, id: &str) {
 }
 
 // ------------------------------------------------------------ pure logic
+
+/// Why an extension the import brings is left turned off, if it is: it can
+/// change the proxy, or it is a content blocker while another one is on (two
+/// at once may break sites).
+pub fn hold_for(traits: Traits, blocker_on: bool) -> Option<Held> {
+    if traits.proxy {
+        return Some(Held::Proxy);
+    }
+    (traits.blocker && blocker_on).then_some(Held::Blocker)
+}
 
 /// `part` was not done, and may go better at a later start: it stays ticked
 /// while a start is left, and after the last is given up, which is said.
@@ -425,6 +451,9 @@ fn message(report: &Report, browser: &str) -> String {
     }
     if let Some(n) = count(report.failed.len()) {
         lines.push(i18n::plural("import.failed", n, &[]));
+    }
+    if let Some(n) = count(report.held) {
+        lines.push(i18n::plural("import.held", n, &[]));
     }
     if report.cleared {
         lines.push(i18n::t("import.cleared").to_owned());
@@ -866,8 +895,20 @@ fn on_saved(app: &mut App, id: &str, ok: bool) {
 
 /// A store install's result (`webstore::on_installed`), ours or not.
 pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failure>) {
+    let mut result = result.clone();
+    let held = app.extensions.held(id).is_some();
+    // One to be left off that is still on did not turn off: it does not stay.
+    if held
+        && result.is_ok()
+        && app.import.is_installing(id)
+        && app.extensions.list().iter().any(|l| l.id == id && l.enabled)
+    {
+        log!("extension {id} could not be turned off; removed again");
+        crate::extensions::remove_quietly(app, id);
+        result = Err(Failure::Install("it could not be turned off".into()));
+    }
     let mut want = app.settings.value.import.clone();
-    app.import.install_result(&mut want, id, result);
+    app.import.install_result(&mut want, id, &result, held);
     app.settings.set_import(want);
 }
 
@@ -1091,7 +1132,7 @@ mod tests {
         ];
         for (result, kept) in results {
             let (mut session, mut want) = installing(&[1, 2]);
-            session.install_result(&mut want, &id(1), &result);
+            session.install_result(&mut want, &id(1), &result, false);
             let expected: Vec<String> = if kept { vec![id(1), id(2)] } else { vec![id(2)] };
             assert_eq!(left(&want), expected, "{result:?}");
             assert_eq!(waiting(&mut session), [id(2)], "{result:?}");
@@ -1099,15 +1140,42 @@ mod tests {
         }
         // The store was busy: asked again, still on the list.
         let (mut session, mut want) = installing(&[1, 2]);
-        session.install_result(&mut want, &id(1), &Err(Failure::Busy));
+        session.install_result(&mut want, &id(1), &Err(Failure::Busy), false);
         assert_eq!(left(&want), [id(1), id(2)]);
         assert_eq!(waiting(&mut session), [id(1), id(2)]);
         // Installed by someone else meanwhile.
         let (mut session, mut want) = installing(&[1, 2]);
-        session.install_result(&mut want, &id(2), &Ok("1.0".into()));
+        session.install_result(&mut want, &id(2), &Ok("1.0".into()), false);
         assert_eq!(left(&want), [id(1)]);
         assert_eq!(waiting(&mut session), Vec::<String>::new());
         assert!(session.queue().unwrap().current.is_some(), "ours goes on");
+    }
+
+    #[test]
+    fn the_proxy_and_a_second_blocker_are_held() {
+        let traits = |proxy, blocker| Traits { proxy, blocker };
+        for blocker_on in [false, true] {
+            assert_eq!(hold_for(traits(false, false), blocker_on), None);
+            assert_eq!(hold_for(traits(true, false), blocker_on), Some(Held::Proxy));
+            assert_eq!(hold_for(traits(true, true), blocker_on), Some(Held::Proxy));
+        }
+        // A blocker alone is the user's blocker.
+        assert_eq!(hold_for(traits(false, true), false), None);
+        assert_eq!(hold_for(traits(false, true), true), Some(Held::Blocker));
+    }
+
+    #[test]
+    fn a_held_one_is_installed_and_counted_as_held() {
+        let (mut session, mut want) = installing(&[1, 2]);
+        assert!(session.is_installing(&id(1)) && !session.is_installing(&id(2)));
+        session.install_result(&mut want, &id(1), &Ok("1.0".into()), true);
+        assert!(!session.is_installing(&id(1)));
+        assert_eq!(left(&want), [id(2)]);
+        let report = &session.run.as_ref().unwrap().report;
+        assert_eq!((report.extensions, report.held), (1, 1));
+        let line = message(report, "Brave");
+        assert!(line.starts_with("1 extension left turned off (see Extensions)."), "{line}");
+        assert!(line.ends_with("Imported from Brave: 1 extension."), "{line}");
     }
 
     #[test]
@@ -1134,7 +1202,7 @@ mod tests {
     fn a_store_job_left_behind_by_a_switch_of_tabs_is_not_a_no() {
         // The user's own install of one still waiting ends `Cancelled`.
         let (mut session, mut want) = installing(&[1, 2]);
-        session.install_result(&mut want, &id(2), &Err(Failure::Cancelled));
+        session.install_result(&mut want, &id(2), &Err(Failure::Cancelled), false);
         assert_eq!(left(&want), [id(1), id(2)]);
         assert_eq!(waiting(&mut session), [id(2)]);
         assert!(session.declined.is_empty());

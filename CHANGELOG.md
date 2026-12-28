@@ -27,7 +27,9 @@ version's section into its GitHub release.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
   one is on the PC: bookmarks, history, and the extensions you added from the
   Chrome Web Store, downloaded from the store again. It is off unless you pick
-  a browser. Passwords, cookies and sign-ins are not brought over.
+  a browser. Passwords, cookies and sign-ins are not brought over. An extension
+  that can change the proxy, and a second content blocker while one is on, are
+  installed but left turned off; the Extensions page says why.
 - The new tab page can be your own, in the settings tab's "New tab page" section: a
   colour or a picture behind it, the name, clock, search box, most visited and
   bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts

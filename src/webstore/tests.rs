@@ -186,6 +186,7 @@ fn record(id: &str, version: &str, source: crate::extensions::Source, removed: b
         enabled: true,
         installed: 0,
         removed,
+        held: None,
     }
 }
 

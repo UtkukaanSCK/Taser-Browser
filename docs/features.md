@@ -998,13 +998,38 @@ the extensions listed before are still installed.
   policy-installed and blocklisted ones, themes and apps are not taken, nor
   is one that only Edge's own store has.
 
+**Left turned off.** Two kinds are installed but not switched on, since either
+may keep pages from loading:
+
+- one whose manifest lists `proxy` in `permissions`: it can send all traffic
+  through another server. Only that list counts (Chrome does not allow `proxy`
+  as an optional permission, and none of the other browser's grants come over);
+- a content blocker, while another one is on (uBlock Origin Lite or any
+  other). Here a content blocker is an extension with `declarativeNetRequest`
+  in `permissions`, at least one rule list (`rule_resources`) that is on as
+  installed, and access to every site (`<all_urls>`, or `*://*/*` and its
+  `http` and `https` forms, as a host permission, an optional one or a content
+  script's match).
+
+The blocker rule is narrow so that password managers and page restylers are
+not caught. It misses blockers that work through `webRequest` (Manifest V2),
+add all their rules at run time, only hide elements, have every rule list off
+as installed or ask only for `declarativeNetRequestWithHostAccess`. It also
+holds an extension with another purpose that ships such rules for every site.
+It goes by what is on when the extension is installed: a blocker that arrives
+while no other is on is switched on.
+
+The Extensions page says under each why it is off, until it is turned on with
+its switch like any other. What you install yourself is not affected.
+
 Not brought over: passwords, cookies and sign-ins (their files are not
 opened), and the extensions' own settings and data.
 
 **What it says.** At the end a message under the tab strip (over the tab's
 title with the tab column) stays for ten seconds, on two lines when it needs
 them. What did not come over is said first, for example "2 extensions not
-installed (see Extensions). Could not be read: history. Taser tries again at
+installed (see Extensions). 1 extension left turned off (see Extensions).
+Could not be read: history. Taser tries again at
 its next start. Imported from Google Chrome: 12 bookmarks, 340 history
 entries, 3 extensions." (only the parts that apply). It also says when history
 was full, when you cleared it, when the bookmarks or history file or
@@ -1096,7 +1121,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
-| `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
+| `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off, and `held`: `proxy` or `blocker`, why an import left it off, gone once it is turned on), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
 | `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, when WebView2's browser, GPU or renderer process exits, or a renderer stops responding (the browser's once; else at most 10 lines in ten minutes for the GPU, and as many for the exits and for the hangs of each sort of webview), at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) and when Windows ends the session (`Windows is ending the session`, before the work that takes), at the end of a run (`Taser ended (pid <n>)`, followed by `: Windows closed it`, `: handed over to the running Taser` or ` on an error: <message key>` when it did not simply quit). A `started` line with no `ended` line of the same pid is a run that was cut off: a panic, a crash that leaves no line, the process ended from outside (Windows too, if the work at a session's end takes it too long), or one that still runs |
 
