@@ -720,7 +720,7 @@
   "startup.shutting-down": "The previous Taser session has not fully closed yet; the profile folder is still in use.\nThis usually happens after the app was forced to close and passes within half a minute.\nTry again in a moment.",
   "startup.other-options": "Another version of Taser is running and uses the same profile folder with different options.\nClose it and try again.",
   "startup.no-runtime": "Taser could not start.\n\nThe Microsoft Edge WebView2 Runtime must be installed.\n\n{error}",
-  "startup.unreachable": "Taser is already open, but this start could not reach it (a different privilege level, or it is not responding).",
+  "startup.unreachable": "Taser is already open, but this start could not reach it. The open one may be running as administrator, not responding, or an older copy. Close it (Task Manager can end one that is stuck), then start Taser again.",
   "fatal.browser-died": "Taser ran into an unexpected error: the Microsoft Edge WebView2 browser process closed.\n\nThe app will close. Just start it again.",
   "fatal.ui-failed": "Taser ran into an unexpected error: the interface process crashed or stopped responding several times in a short while.\n\nThe app will close. Just start it again.",
 
