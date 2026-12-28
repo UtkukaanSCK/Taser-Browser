@@ -63,6 +63,7 @@ use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
 use crate::theme::{self, Corners, Look, Rgb, ThemeId};
+use crate::toolbar::{Toolbar, ToolbarCmd};
 use crate::win::Win;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -579,6 +580,8 @@ pub struct Settings {
     /// (`newtab_look`).
     #[serde(deserialize_with = "lenient_default")]
     pub newtab: NewTabSettings,
+    /// The toolbar's optional buttons (`toolbar`), lenient by itself.
+    pub toolbar: Toolbar,
 }
 
 /// The `import` object of settings.json: asked for on Setup's import page,
@@ -721,6 +724,7 @@ impl Default for Settings {
             import: Import::default(),
             shortcuts: Keymap::default(),
             newtab: NewTabSettings::default(),
+            toolbar: Toolbar::default(),
         }
     }
 }
@@ -1506,6 +1510,7 @@ struct View<'a> {
     corners: &'a str,
     density: &'a str,
     bookmarks_bar: &'a str,
+    toolbar: Toolbar,
     /// The ready themes' colours, for the dots beside their names.
     swatches: Vec<(&'a str, String)>,
     language: &'a str,
@@ -1582,6 +1587,7 @@ fn view_script(
         corners: s.value.corners.id(),
         density: s.value.density.id(),
         bookmarks_bar: s.value.bookmarks_bar.id(),
+        toolbar: s.value.toolbar,
         swatches: ThemeId::ALL.iter().filter_map(|t| Some((t.id(), t.preset()?.hex()))).collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
@@ -1889,6 +1895,8 @@ pub enum SettingsCmd {
     Key(KeyCmd),
     /// The "New tab page" section.
     NewTab(NewTabCmd),
+    /// "Toolbar buttons".
+    Toolbar(ToolbarCmd),
 }
 
 impl SettingsCmd {
@@ -1955,6 +1963,9 @@ impl SettingsCmd {
         "st-ntmove",
         "st-ntdel",
         "st-ntreset",
+        "st-tbshow",
+        "st-tbmove",
+        "st-tbreset",
     ];
 
     /// Whether it ends a wait for new shortcut keys. The shortcut commands see
@@ -1989,6 +2000,7 @@ impl SettingsCmd {
                 "st-default" => Some(Self::DefaultBrowser),
                 "st-customremove" => Some(Self::CustomEngineRemove),
                 "st-themereset" => Some(Self::ThemeReset),
+                "st-tbreset" => ToolbarCmd::parse(name, None).map(Self::Toolbar),
                 _ => NewTabCmd::parse(name, None).map(Self::NewTab),
             };
         };
@@ -2035,6 +2047,7 @@ impl SettingsCmd {
             ("st-siteclear", a) if site_list::is_site(a) => Self::SiteClear(a.to_string()),
             ("st-cadd" | "st-cname" | "st-ccolor" | "st-cdel", a) => Self::Container(ContainerCmd::parse(name, a)?),
             (name, a) if name.starts_with("st-nt") => Self::NewTab(NewTabCmd::parse(name, Some(a))?),
+            ("st-tbshow" | "st-tbmove", a) => Self::Toolbar(ToolbarCmd::parse(name, Some(a))?),
             _ => return None,
         })
     }
@@ -2266,6 +2279,8 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         // Each window is laid out again at the end of the pass (`sync_rows`).
         SettingsCmd::Density(density) => app.settings.value.density = density,
         SettingsCmd::BookmarksBar(bar) => app.settings.value.bookmarks_bar = bar,
+        // Each window's strip is told at the end of the pass (`sync_toolbar`).
+        SettingsCmd::Toolbar(cmd) => status = app.settings.value.toolbar.apply(cmd),
         // The choices only: an own color stays, for "Custom" to go back to.
         SettingsCmd::ThemeReset => {
             let default = Look::DEFAULT;
@@ -2920,7 +2935,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact","bookmarks_bar":"newtab"}"##,
+            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact","bookmarks_bar":"newtab","toolbar":{"order":["downloads","address","home","extensions"],"hidden":["home"]}}"##,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(s.save_passwords);
@@ -2936,6 +2951,11 @@ mod tests {
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (false, true, false));
         assert_eq!(s.tracking, Tracking::Strict);
         assert_eq!(s.download_dir, "C:\\Users\\x\\Downloads");
+        assert!(!s.toolbar.shows(crate::toolbar::Button::Home));
+        assert!(
+            serde_json::to_string(&s).unwrap().contains(r#""toolbar":{"order":["downloads","address","#),
+            "kept when Taser saves"
+        );
         assert_eq!(s.look(), Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), corners: Corners::Round });
         let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(again, s);
@@ -2945,7 +2965,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact","bookmarks_bar":"newTab"}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact","bookmarks_bar":"newTab","toolbar":["home"]}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -3115,6 +3135,11 @@ mod tests {
             // The file has the same word.
             assert_eq!(serde_json::to_value(bar).unwrap(), bar.id());
         }
+        assert_eq!(
+            p("st-tbshow", Some("home:0")),
+            Some(SettingsCmd::Toolbar(ToolbarCmd::Show(crate::toolbar::Button::Home, false)))
+        );
+        assert_eq!(p("st-tbreset", None), Some(SettingsCmd::Toolbar(ToolbarCmd::Reset)));
         assert_eq!(p("st-themecolor", Some("#3366ff")), Some(SettingsCmd::ThemeColour(Some(Rgb([0x33, 0x66, 0xff])))));
         assert_eq!(p("st-themereset", None), Some(SettingsCmd::ThemeReset));
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
@@ -3167,6 +3192,10 @@ mod tests {
             ("st-density", Some("")),
             ("st-density", None),
             ("st-themereset", Some("")),
+            ("st-tbshow", None),
+            ("st-tbshow", Some("menu:0")),
+            ("st-tbmove", Some("address:up")),
+            ("st-tbreset", Some("")),
             ("st-appearance", None),
             ("st-appearance", Some("")),
             ("st-appearance", Some("auto")),

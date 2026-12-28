@@ -9,6 +9,10 @@ version's section into its GitHub release.
 
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
+- Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
+  Extensions and Downloads and set their order, also to either side of the
+  address bar. A hidden button is still in the menu, and the downloads button
+  still appears while a download is running, paused or waiting for you.
 - A bookmarks bar under the toolbar (Settings, "Appearance", or Ctrl+Shift+B):
   always, only on the new tab page, or never (the default). Folders open as a
   list, what does not fit is behind "»", and a right click has the list's
