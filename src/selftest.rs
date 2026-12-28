@@ -27001,6 +27001,9 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
                 return `row=${a?.closest('#ext-actions') ? a.dataset.id : ''};focus=${document.hasFocus()}`; })()";
             let mode = app.win().overlay.mode;
             let front = crate::native::is_foreground(&app.win().window);
+            if !front {
+                log("INFO step 1094: Taser is not in front, the focus of the pop-up list is not checked");
+            }
             overlay_eval(app, "toolbar-menu-popups-list-stays-up", JS, move |r| {
                 // The document has the focus only while Taser is in front.
                 let ok = mode == Mode::ExtActions

@@ -1147,8 +1147,14 @@ fn release_parked(app: &mut App) {
     let now = Instant::now();
     let done =
         app.downloads.parked.unkept(|t| app.downloads.has_live(u64::from(t), now) || native::asks_about(u64::from(t)));
+    let dropped = !done.is_empty();
     for tab in done {
         drop_parked(app, tab);
+    }
+    // A download that was only held is no longer followed: a button that is
+    // turned off has nothing left to stay for.
+    if dropped {
+        sync_ui(app);
     }
 }
 
