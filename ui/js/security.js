@@ -18,8 +18,14 @@
     secure: ["", xbT("security.secure.status")],
     insecure: [xbT("security.insecure.text"), xbT("security.insecure.status")],
     cert: [xbT("security.cert.text"), xbT("security.cert.status")],
-    crashed: [xbT("security.crashed.text"), xbT("security.crashed.status")],
     taser: ["", xbT("security.taser.status")],
+  };
+  // The crashed page's sentence names the keys that reload it, while there are
+  // some (ui.keys, core.js), so it is put together at each render.
+  const crashed = () => {
+    const keys = ui.keys.reload;
+    const sentence = keys ? xbT("security.crashed.status", { keys }) : xbT("security.crashed.status-no-keys");
+    return [xbT("security.crashed.text"), sentence];
   };
   // "cert" once Rust distrusts every https page for the rest of the session
   // (too many certificate errors to remember each site). The new sentence
@@ -46,7 +52,8 @@
      *  (a page of Taser's own: a mark, but no site to ask about).
      *  `distrust`: no https page counts as secure until the next start. */
     render(state, distrust) {
-      const known = state === "cert" && distrust === true ? DISTRUST : Object.hasOwn(STATES, state) ? STATES[state] : null;
+      const usual = state === "crashed" ? crashed() : Object.hasOwn(STATES, state) ? STATES[state] : null;
+      const known = state === "cert" && distrust === true ? DISTRUST : usual;
       const said = known ? known[1] : "";
       // Written only when it changes: every render comes through here, and
       // the same sentence must not be read out again.

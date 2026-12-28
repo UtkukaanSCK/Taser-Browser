@@ -7,6 +7,8 @@ version's section into its GitHub release.
 
 ### Added
 
+- Keyboard shortcuts can be changed or turned off, in Settings under
+  "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
   Extensions and Downloads and set their order, also to either side of the
   address bar. A hidden button is still in the menu, and the downloads button

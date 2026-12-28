@@ -6,7 +6,41 @@ in [extensions.md](extensions.md).
 
 ## Keyboard shortcuts
 
-The shortcuts table is in the [README](../README.md#keyboard-shortcuts).
+The shortcuts table is in the [README](../README.md#keyboard-shortcuts). It
+lists the keys Taser comes with.
+
+**Changing shortcuts.** Settings, "Keyboard shortcuts", lists Taser's actions
+with their keys. "Change" waits for the next keys pressed in the settings
+tab, which run nothing while it waits; Esc, "Cancel", moving the focus to
+something else or leaving the section ends the wait. "Turn off" leaves an
+action without keys, "Reset" gives it its default keys back (an action that
+had been given one of them goes back to its own, and is named), and "Reset all
+shortcuts" does that for every action, without asking. An action given new
+keys has those alone, where some come with several.
+
+- Keys that can be chosen are Ctrl or Ctrl+Shift with a key, Alt or Alt+Shift
+  with a key, and F1 to F12. An action's own default keys can always be given
+  back to it.
+- Refused, with the reason said: Ctrl+Alt (AltGr); what text boxes need
+  (Ctrl+A, C, X, Y and Delete, Ctrl+V and Z with or without Shift, Ctrl with
+  Backspace, Insert, Home, End or an arrow, Alt with the number pad); Tab
+  without Ctrl; Esc; Enter with Ctrl or Alt (the address bar and the lists
+  open in a new tab with it); Alt+F4, Alt+Space and Shift+F10; a key alone or
+  with Shift.
+- Keys just chosen run nothing until they are pressed again, however long they
+  are held.
+- Known limit: "Switch tabs" goes further back through the tabs used last while
+  Ctrl or Alt is held. A function key alone has nothing to hold, so each press
+  is a walk of its own: pressed again, it goes back to the tab it came from.
+- Keys another action has (or Find or Print) are named with that action, and
+  move only if you say so.
+- The main menu always keeps a key, so the settings can always be reached.
+- Default keys that no action has any more go to the page, and WebView2's own
+  action for them is off: with "Reload" turned off, F5 does not reload.
+  Keys given to no action and never Taser's behave as before.
+- Tooltips, the menu and the tab menu show the keys in use (the first, when an
+  action has several), and nothing for an action without keys. The menu
+  WebView2 shows on a right click in a page keeps its own labels.
 
 In the tab strip, with a tab focused: ←/→/Home/End (↑/↓/Home/End in the tab
 column) move focus over tabs and
@@ -18,13 +52,14 @@ choose, Enter opens, Esc takes back a completion shown in the box and then
 closes the list and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
-Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
-always types its character. Alt+D is Alt without Ctrl, for the same reason.
+No shortcut is Ctrl+Alt: AltGr (Ctrl+Alt) on e.g. Turkish layouts always types
+its character. Alt+D is Alt without Ctrl, for the same reason.
 
 A shortcut of Taser's is taken before the page sees it, so a web app that uses
 the same keys does not get them: for Ctrl+K (the command or link palette of
 many sites) and Ctrl+E this means the app's own action is not reachable from
-the keyboard.
+the keyboard, unless "Search from the address bar" is given other keys or
+turned off.
 
 **Searching from the keyboard.** Ctrl+K and Ctrl+E put "? " in the address bar.
 Text after a "?" at the start of the address bar, typed or left there by these
@@ -305,7 +340,8 @@ lists them); such a tab is asked again after the same time.
 
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
 Every entry shows a notice over the top centre for 3.5 s: the site's host (from
-the tab's URL, not from the page) and the way out. Known trade-offs:
+the tab's URL, not from the page) and the way out (Esc; for window fullscreen
+also the key "Full screen" has, if it has one). Known trade-offs:
 
 - For those 3.5 s the notice band (600x40 at the top centre) takes clicks
   there instead of the page.
@@ -829,10 +865,11 @@ A row under the toolbar with the top level of the bookmarks, in the list's
 order: the folders by name, then the bookmarks, newest first. Off unless
 chosen: under "Appearance", "Bookmarks bar" is Never (the default), Always or
 Only on the new tab page. Ctrl+Shift+B hides the bar where it shows and else
-sets Always (so it replaces "Only on the new tab page"). The choice reaches
-every window at once. With "Only on the new tab page" each window follows its
-own active tab: the bar goes as soon as the tab starts for another address, and
-the page is resized under it. Full screen hides it with the rest of the strip.
+sets Always (so it replaces "Only on the new tab page"); the keys can be
+changed or turned off ("Keyboard shortcuts"). The choice reaches every window
+at once. With "Only on the new tab page" each window follows its own active
+tab: the bar goes as soon as the tab starts for another address, and the page
+is resized under it. Full screen hides it with the rest of the strip.
 
 Each item is a button with an icon (a bookmark's site icon once one has been
 seen) and its name, cut at 160 px. What does not fit is behind "»" at the end,
@@ -1034,7 +1071,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour or picture, `colour` as `#rrggbb`, `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour or picture, `colour` as `#rrggbb`, `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
 | `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
 | `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |

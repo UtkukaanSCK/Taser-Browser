@@ -5,6 +5,7 @@
 use crate::commands::{Shortcut, TopEdge, UiCommand};
 use crate::containers::ContainerId;
 use crate::i18n;
+use crate::keymap::Chord;
 use crate::native::{self, Proxy};
 use crate::page_tools;
 use crate::settings::BookmarksBar;
@@ -70,6 +71,8 @@ pub enum UserEvent {
     PasswordsDeleted(bool),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
+    /// Keys pressed where a new shortcut is being waited for (`shortcut_page`).
+    KeyCaptured(Origin, Chord),
     /// From a content webview. Untrusted: only updates that tab's display state.
     Page(TabId, PageEvent),
     /// A page asked for a new window (user-initiated, http/https only);
@@ -171,7 +174,9 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::Pip(win, _)
         | UserEvent::Screenshot(win, _)
         | UserEvent::NavHistory(win, _) => Route::Win(*win),
-        UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
+        UserEvent::Shortcut(o, _) | UserEvent::KeyCaptured(o, _) | UserEvent::ProcessFailed { origin: o, .. } => {
+            origin(o)
+        }
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
         | UserEvent::Reader(tab, _)
@@ -319,7 +324,7 @@ pub struct App {
     /// The tab last kept awake for a picture-in-picture window.
     #[cfg(feature = "selftest")]
     pub kept_floating: Option<TabId>,
-    /// Self-test only: what `ctrl_held` answers instead of asking Windows.
+    /// Self-test only: what `walk_held` answers instead of asking Windows.
     #[cfg(feature = "selftest")]
     pub ctrl: Option<bool>,
     /// When the next tab is to sleep (`sleep::tick`).
@@ -1526,6 +1531,7 @@ impl App {
         }
         self.wins.select(keep);
         self.end_walks();
+        crate::shortcut_page::check(self);
         crate::session::save_if_due(self);
         self.history.flush_if_due(std::time::Instant::now());
         self.icons.flush_if_due(std::time::Instant::now());
@@ -1568,7 +1574,8 @@ impl App {
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
-                "xb.render({},{},{},{});{};{}",
+                "{};xb.render({},{},{},{});{};{}",
+                crate::keymap::keys_js("xb"),
                 self.win().tabs.render_json(),
                 self.win().window.is_maximized(),
                 self.settings.value.default_zoom.percent(),
@@ -1711,6 +1718,8 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
+                // A settings page that was waiting for keys no longer is.
+                self.settings.key_edit.forget(id);
                 // One that only hangs may still answer: that has a time limit.
                 if failure == Failure::RendererExited {
                     crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
@@ -1742,6 +1751,7 @@ impl App {
             }
             UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
+            UserEvent::KeyCaptured(origin, chord) => crate::shortcut_page::on_captured(self, origin, chord),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::Reader(id, ev) => crate::reader::on_event(self, id, ev),
             UserEvent::OpenTab { opener, url, background, window } => {
@@ -2011,19 +2021,22 @@ impl App {
         self.wins.iter().any(|(_, w)| w.tabs.walking())
     }
 
-    fn ctrl_held(&self) -> bool {
+    /// Whether a modifier of the keys that walk the tabs is still down (Ctrl,
+    /// unless the user chose other keys).
+    fn walk_held(&self) -> bool {
         #[cfg(feature = "selftest")]
         if let Some(held) = self.ctrl {
             return held;
         }
-        native::ctrl_down()
+        let (ctrl, alt) = self.settings.value.shortcuts.walk_mods();
+        (ctrl && native::ctrl_down()) || (alt && native::alt_down())
     }
 
     /// Ends the Ctrl+Tab walks once Ctrl is up. No event is waited for: a
     /// key-up goes to whatever has the keyboard by then, which may be another
     /// app or a page just made. `walk_due` has the loop look instead.
     fn end_walks(&mut self) {
-        if !self.walking() || self.ctrl_held() {
+        if !self.walking() || self.walk_held() {
             return;
         }
         for (_, w) in self.wins.iter_mut() {

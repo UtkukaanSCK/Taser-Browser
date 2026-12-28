@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1599;
+const EXPECTED_CHECKS: u32 = 1612;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1098;
+const FINAL_STEP: u32 = 1111;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -121,8 +121,9 @@ const SUITES: &[Suite] = &[
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
     Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 9 },
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 19 },
-    Suite { name: "bookmarks-bar", first: 1063, last: 1078, needs_overlay: true, checks: 22 },
-    Suite { name: "toolbar-buttons", first: 1079, last: 1098, needs_overlay: true, checks: 18 },
+    Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
+    Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
+    Suite { name: "toolbar-buttons", first: 1092, last: 1111, needs_overlay: true, checks: 18 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1423,42 +1424,55 @@ const DELAYS: &[u64] = &[
     300, // 1060 the error page is themed; round corners (gate: the error page)
     300, // 1061 round in both windows; back to the defaults (gate: the page round)
     300, // 1062 the defaults are back; close the second window (gate: the page neutral)
-    300, // 1063 made-up bookmarks; the settings page: compact density (gate: one window, answered)
-    300, // 1064 the rows are lower; the bar always (gate: the strip compact)
-    300, // 1065 the bar; close the settings, open the overflow list (gate: the bar drawn)
-    300, // 1066 the overflow list; Esc (gate: the list up)
-    300, // 1067 the keyboard is back on the bar; click the folder (gate: the overlay closed)
-    300, // 1068 the folder's list; Esc (gate: the list up)
-    300, // 1069 right click a bookmark (gate: the overlay closed)
-    300, // 1070 its menu; Open (gate: the menu up)
-    300, // 1071 the bookmark is open; Ctrl+Shift+B (gate: the page loaded)
-    300, // 1072 the bar is gone; Ctrl+Shift+B (gate: the bar hidden)
-    300, // 1073 it is back; the arrows; the history panel (gate: the bar drawn)
-    300, // 1074 the rows change under a panel and a popup; only on the new tab page (gate: the panel up)
-    300, // 1075 hidden on another page; a new tab (gate: the bar hidden)
-    300, // 1076 shown on the new tab page; it goes to an address (gate: the bar drawn)
-    300, // 1077 hidden again; the defaults on the settings page (gate: the page loaded)
-    300, // 1078 the defaults are back; close the settings (gate: the rows as at first)
-    300, // 1079 a page, a second window (gate: the settings closed, one window)
-    300, // 1080 an extension with a popup (gate: two windows, the page loaded)
-    300, // 1081 the settings page: Home off (gate: added, its button up)
-    300, // 1082 both strips without it; Home moves down (gate: the strip without Home)
-    300, // 1083 moved in both; extensions up (gate: the move said)
-    300, // 1084 extensions up again (gate: the rows moved)
-    300, // 1085 left of the address; two buttons off (gate: the rows moved)
-    300, // 1086 the shown one went; a download is told of (gate: the buttons off)
-    300, // 1087 its button shows; it pauses (gate: the button up)
-    300, // 1088 the button stays; it ends (gate: not busy)
-    300, // 1089 the button is gone; the toolbar reset (gate: the button gone)
-    300, // 1090 the defaults in both windows (gate: the strip as at first)
-    300, // 1091 close the second window; two buttons off (gate: answered)
-    300, // 1092 the menu (gate: one window, the two buttons gone)
-    300, // 1093 its pop-ups row (gate: the menu up)
-    900, // 1094 the list is still up (the delay lets a blur arrive); Esc
-    300, // 1095 the keyboard on the menu button; the menu (gate: the list gone)
-    300, // 1096 its Home row (gate: the menu up)
-    300, // 1097 home; the defaults back; a second tab (gate: the home page)
-    900, // 1098 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1063 own start: two tabs, then the settings tab at its shortcuts (gate: one window, answered)
+    300, // 1064 check the list and the tooltips; Change on "New tab" (gate: the rows are drawn)
+    300, // 1065 check the wait is announced; press AltGr+H (gate: keys are waited for)
+    300, // 1066 check AltGr is refused; press Ctrl+N (gate: the refusal is shown)
+    300, // 1067 check who has the keys is named; take them (gate: the question is shown)
+    300, // 1068 check the keys and tooltips follow; turn the menu off (gate: the strip says Ctrl+N)
+    300, // 1069 check the menu keeps its keys; reset all (gate: the refusal is shown)
+    300, // 1070 check the defaults are back; Change again (gate: the strip says Ctrl+T)
+    300, // 1071 press the pointer on another row's Change (gate: keys are waited for)
+    300, // 1072 check the wait held; let the click happen (gate: answered)
+    300, // 1073 check the wait moved to that row (gate: that row is open)
+    300, // 1074 go to another tab while keys are waited for (gate: keys are waited for)
+    300, // 1075 check the wait has ended (gate: another tab is shown)
+    300, // 1076 made-up bookmarks; the settings page: compact density (gate: one window, answered)
+    300, // 1077 the rows are lower; the bar always (gate: the strip compact)
+    300, // 1078 the bar; close the settings, open the overflow list (gate: the bar drawn)
+    300, // 1079 the overflow list; Esc (gate: the list up)
+    300, // 1080 the keyboard is back on the bar; click the folder (gate: the overlay closed)
+    300, // 1081 the folder's list; Esc (gate: the list up)
+    300, // 1082 right click a bookmark (gate: the overlay closed)
+    300, // 1083 its menu; Open (gate: the menu up)
+    300, // 1084 the bookmark is open; Ctrl+Shift+B (gate: the page loaded)
+    300, // 1085 the bar is gone; Ctrl+Shift+B (gate: the bar hidden)
+    300, // 1086 it is back; the arrows; the history panel (gate: the bar drawn)
+    300, // 1087 the rows change under a panel and a popup; only on the new tab page (gate: the panel up)
+    300, // 1088 hidden on another page; a new tab (gate: the bar hidden)
+    300, // 1089 shown on the new tab page; it goes to an address (gate: the bar drawn)
+    300, // 1090 hidden again; the defaults on the settings page (gate: the page loaded)
+    300, // 1091 the defaults are back; close the settings (gate: the rows as at first)
+    300, // 1092 a page, a second window (gate: the settings closed, one window)
+    300, // 1093 an extension with a popup (gate: two windows, the page loaded)
+    300, // 1094 the settings page: Home off (gate: added, its button up)
+    300, // 1095 both strips without it; Home moves down (gate: the strip without Home)
+    300, // 1096 moved in both; extensions up (gate: the move said)
+    300, // 1097 extensions up again (gate: the rows moved)
+    300, // 1098 left of the address; two buttons off (gate: the rows moved)
+    300, // 1099 the shown one went; a download is told of (gate: the buttons off)
+    300, // 1100 its button shows; it pauses (gate: the button up)
+    300, // 1101 the button stays; it ends (gate: not busy)
+    300, // 1102 the button is gone; the toolbar reset (gate: the button gone)
+    300, // 1103 the defaults in both windows (gate: the strip as at first)
+    300, // 1104 close the second window; two buttons off (gate: answered)
+    300, // 1105 the menu (gate: one window, the two buttons gone)
+    300, // 1106 its pop-ups row (gate: the menu up)
+    900, // 1107 the list is still up (the delay lets a blur arrive); Esc
+    300, // 1108 the keyboard on the menu button; the menu (gate: the list gone)
+    300, // 1109 its Home row (gate: the menu up)
+    300, // 1110 home; the defaults back; a second tab (gate: the home page)
+    900, // 1111 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4159,6 +4173,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| parallel_download_gate(n))
                 .or_else(|| browser_import_gate(n))
                 .or_else(|| theme_gate(n))
+                .or_else(|| shortcuts_gate(n))
                 .or_else(|| bookmarks_bar_gate(n))
                 .or_else(|| toolbar_buttons_gate(n))
                 .or_else(|| vertical_list_gate(n))
@@ -12246,8 +12261,9 @@ fn run(app: &mut App, n: u32) {
         1029..=1039 => browser_import_step(app, n),
         1040..=1051 => newtab_look_step(app, n),
         1052..=1062 => theme_step(app, n),
-        1063..=1078 => bookmarks_bar_step(app, n),
-        1079..=1097 => toolbar_buttons_step(app, n),
+        1063..=1075 => shortcuts_step(app, n),
+        1076..=1091 => bookmarks_bar_step(app, n),
+        1092..=1110 => toolbar_buttons_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -17260,7 +17276,7 @@ fn settings_tab_step(app: &mut App, n: u32) {
                 check(
                     "settings-page-has-a-named-sidebar-and-search-box",
                     field(&r, "nav") == "true"
-                        && field(&r, "items") == "11"
+                        && field(&r, "items") == "12"
                         && field(&r, "current") == "1"
                         && field(&r, "search") == "true"
                         && field(&r, "main") == "true"
@@ -26412,6 +26428,247 @@ fn theme_step(app: &mut App, n: u32) {
     }
 }
 
+/// The row of `action` on the settings page's list of shortcuts.
+fn key_row(action: &str) -> String {
+    format!("#s-keys li[data-id=\"{action}\"]")
+}
+
+/// Presses `selector`'s button as a click with the keyboard on it does. The
+/// page stops waiting for keys when the keyboard goes elsewhere, so it has
+/// to be in the row that was asked.
+fn press_button(app: &App, selector: &str) {
+    settings_js(app, &format!("(() => {{ const b = document.querySelector('{selector}'); b.focus(); b.click(); }})()"));
+}
+
+/// What the pointer going down on the "Change" button of `row` does: the
+/// event, then the focus. Events made by script: no input is sent.
+fn press_down_js(row: &str) -> String {
+    format!(
+        "(() => {{ const b = document.querySelector('{row} [data-act=\"change\"]'); \
+         b.dispatchEvent(new PointerEvent('pointerdown', {{ bubbles: true, button: 0 }})); b.focus(); }})()"
+    )
+}
+
+/// The pointer comes up on it again, and the click follows.
+fn release_js(row: &str) -> String {
+    format!(
+        "(() => {{ const b = document.querySelector('{row} [data-act=\"change\"]'); \
+         b.dispatchEvent(new PointerEvent('pointerup', {{ bubbles: true, button: 0 }})); b.click(); }})()"
+    )
+}
+
+/// The settings tab is waiting for the keys of a shortcut.
+fn waiting_for_keys(app: &App) -> bool {
+    app.win().tabs.settings_tab().is_some_and(|id| crate::keymap::capturing(Origin::Tab(id)))
+}
+
+/// Keys pressed in the settings tab while a shortcut is waited for, as the
+/// native key handler sends them.
+fn press_for_capture(app: &mut App, vk: u32, mods: Mods) {
+    let Some(id) = app.win().tabs.settings_tab() else {
+        return check("settings-tab-exists", false, "no settings tab");
+    };
+    app.handle(UserEvent::KeyCaptured(Origin::Tab(id), crate::keymap::Chord { vk, mods }));
+}
+
+const NEW_TAB_TITLE_JS: &str = "document.getElementById('new-tab').title";
+
+/// What the row of "New tab" asks or answers while it is being changed.
+const KEY_SAY_JS: &str = "document.querySelector('#s-keys li[data-id=\"new-tab\"] [data-part=\"say\"]').textContent";
+
+fn shortcuts_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        1063 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1064 => Gate::app(|app| settings_shows(app) && idle(app))
+            .and(in_settings(|| "String(document.querySelectorAll('#s-keys li').length)".to_string(), |r| r != "0")),
+        1065 | 1071 | 1074 => Gate::app(|app| waiting_for_keys(app) && answered()),
+        1066 => Gate::script(in_settings(
+            || KEY_SAY_JS.to_string(),
+            |r| r == crate::i18n::t("settings.shortcuts.why-typing"),
+        )),
+        1067 => Gate::script(in_settings(
+            || {
+                "String(!!document.querySelector('#s-keys li[data-id=\"new-tab\"] [data-act=\"take\"]:not([hidden])'))"
+                    .to_string()
+            },
+            |r| r == "true",
+        )),
+        1068 => Gate::script(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+N"))),
+        1069 | 1072 => Gate::app(|_| answered()),
+        1070 => Gate::app(|app| app.settings.value.shortcuts.is_default())
+            .and(in_ui(|| NEW_TAB_TITLE_JS.to_string(), |r| r.contains("Ctrl+T"))),
+        // The other row has the wait.
+        1073 => Gate::script(in_settings(
+            || format!("String(!document.querySelector('{} [data-part=\"edit\"]').hidden)", key_row("reload")),
+            |r| r == "true",
+        )),
+        1075 => Gate::app(|app| app.win().tabs.active() != app.win().tabs.settings_tab() && answered()),
+        _ => return None,
+    })
+}
+
+/// Changing keyboard shortcuts in the settings tab. Ends with the defaults
+/// back, two web tabs and the settings tab.
+fn shortcuts_step(app: &mut App, n: u32) {
+    use crate::keymap::Action;
+    use crate::settings::Section;
+    app.wins.select(WinId::FIRST);
+    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let alt = Mods { alt: true, ..Mods::default() };
+    let new_tab = key_row("new-tab");
+    match n {
+        1063 => {
+            close_settings(app);
+            close_extra_tabs(app);
+            press(app, vk::T, ctrl);
+            crate::settings::open(app, Some(Section::Shortcuts));
+        }
+        1064 => {
+            let want = format!("{}|Ctrl+T|Ctrl+R, F5|false", Action::ALL.len());
+            settings_eval(
+                app,
+                "shortcuts-page-lists-every-action-with-its-keys",
+                "(() => { const l = document.getElementById('s-keys'); \
+                 const k = (id) => l.querySelector('li[data-id=\"' + id + '\"] [data-part=\"keys\"]').textContent; \
+                 return [l.children.length, k('new-tab'), k('reload'), l.closest('[data-section]').hidden].join('|'); })()",
+                move |r| check("shortcuts-page-lists-every-action-with-its-keys", r == want, r),
+            );
+            let want = format!("{} (Ctrl+T)", crate::i18n::t("strip.new-tab"));
+            ui_eval(app, "shortcuts-tooltips-show-the-default-keys", NEW_TAB_TITLE_JS, move |r| {
+                check("shortcuts-tooltips-show-the-default-keys", r == want, r);
+            });
+            press_button(app, &format!("{new_tab} [data-act=\"change\"]"));
+        }
+        1065 => {
+            let press_them = crate::i18n::t("settings.shortcuts.press");
+            let want = format!("{press_them}|{press_them}");
+            settings_eval(
+                app,
+                "shortcuts-the-wait-for-keys-is-announced",
+                &format!("[{KEY_SAY_JS}, document.getElementById('s-keys-live').textContent].join('|')"),
+                move |r| check("shortcuts-the-wait-for-keys-is-announced", r == want, r),
+            );
+            press_for_capture(app, u32::from(b'H'), Mods { ctrl: true, alt: true, ..Mods::default() });
+        }
+        1066 => {
+            let (waits, unchanged) = (waiting_for_keys(app), app.settings.value.shortcuts.is_default());
+            let (ok, got) = (waits && unchanged, format!("waiting {waits}, unchanged {unchanged}"));
+            let want = crate::i18n::t("settings.shortcuts.why-typing");
+            settings_eval(app, "shortcuts-alt-gr-is-refused-and-does-nothing", KEY_SAY_JS, move |r| {
+                check("shortcuts-alt-gr-is-refused-and-does-nothing", ok && r == want, format!("{got}, {r}"));
+            });
+            press_for_capture(app, vk::N, ctrl);
+        }
+        1067 => {
+            let taken = crate::i18n::tf(
+                "settings.shortcuts.taken",
+                &[("keys", "Ctrl+N"), ("action", crate::i18n::t("menu.new-window"))],
+            );
+            let want = format!("{taken}|cancel");
+            let ended = !waiting_for_keys(app);
+            settings_eval(
+                app,
+                "shortcuts-a-conflict-names-who-has-the-keys",
+                &format!("[{KEY_SAY_JS}, document.activeElement.dataset.act].join('|')"),
+                move |r| {
+                    check("shortcuts-a-conflict-names-who-has-the-keys", ended && r == want, format!("{ended}, {r}"))
+                },
+            );
+            settings_click(app, &format!("{new_tab} [data-act=\"take\"]"));
+        }
+        1068 => {
+            let (n_runs, t_runs) = (Shortcut::from_key(vk::N, ctrl), Shortcut::from_key(vk::T, ctrl));
+            check(
+                "shortcuts-taken-keys-run-the-new-action",
+                n_runs == Some(Shortcut::NewTab) && t_runs.is_none(),
+                format!("{n_runs:?}, {t_runs:?}"),
+            );
+            let want = format!("{} (Ctrl+N)", crate::i18n::t("strip.new-tab"));
+            ui_eval(app, "shortcuts-tooltips-follow-the-keys", NEW_TAB_TITLE_JS, move |r| {
+                check("shortcuts-tooltips-follow-the-keys", r == want, r);
+            });
+            let said = crate::i18n::tf(
+                "settings.shortcuts.said-set",
+                &[("name", crate::i18n::t("menu.new-tab")), ("keys", "Ctrl+N")],
+            );
+            let want = format!("Ctrl+N|{}|{said}", crate::i18n::t("settings.shortcuts.off"));
+            settings_eval(
+                app,
+                "shortcuts-page-says-what-changed",
+                "(() => { const k = (id) => document.querySelector('#s-keys li[data-id=\"' + id + '\"] [data-part=\"keys\"]').textContent; \
+                 return [k('new-tab'), k('new-window'), document.getElementById('s-status').textContent].join('|'); })()",
+                move |r| check("shortcuts-page-says-what-changed", r == want, r),
+            );
+        }
+        1069 => {
+            let menu = Shortcut::from_key(vk::F, alt);
+            let off = format!("String(document.querySelector('{} [data-act=\"off\"]').hidden)", key_row("menu"));
+            settings_eval(app, "shortcuts-the-main-menu-keeps-its-keys", &off, move |r| {
+                check(
+                    "shortcuts-the-main-menu-keeps-its-keys",
+                    menu == Some(Shortcut::Menu) && r == "true",
+                    format!("{menu:?}, off button hidden: {r}"),
+                );
+            });
+            press_button(app, "#s-keys-reset");
+        }
+        1070 => {
+            let (t_runs, n_runs) = (Shortcut::from_key(vk::T, ctrl), Shortcut::from_key(vk::N, ctrl));
+            let ok = t_runs == Some(Shortcut::NewTab) && n_runs == Some(Shortcut::NewWindow);
+            let want = format!("Ctrl+T|Ctrl+N|{}", crate::i18n::t("settings.shortcuts.said-reset-all"));
+            settings_eval(
+                app,
+                "shortcuts-reset-all-brings-the-defaults-back",
+                "(() => { const k = (id) => document.querySelector('#s-keys li[data-id=\"' + id + '\"] [data-part=\"keys\"]').textContent; \
+                 return [k('new-tab'), k('new-window'), document.getElementById('s-status').textContent].join('|'); })()",
+                move |r| {
+                    check(
+                        "shortcuts-reset-all-brings-the-defaults-back",
+                        ok && r == want,
+                        format!("{t_runs:?}, {n_runs:?}, {r}"),
+                    );
+                },
+            );
+            press_button(app, &format!("{new_tab} [data-act=\"change\"]"));
+        }
+        // The pointer goes down on another row's button: the keyboard is there
+        // before the click is.
+        1071 => settings_js(app, &press_down_js(&key_row("reload"))),
+        1072 => {
+            let waits = waiting_for_keys(app);
+            let row = format!("String(!document.querySelector('{new_tab} [data-part=\"edit\"]').hidden)");
+            settings_eval(app, "shortcuts-a-press-on-another-row-keeps-the-wait", &row, move |r| {
+                check(
+                    "shortcuts-a-press-on-another-row-keeps-the-wait",
+                    waits && r == "true",
+                    format!("waiting {waits}, first row open {r}"),
+                );
+            });
+            settings_js(app, &release_js(&key_row("reload")));
+        }
+        1073 => {
+            let waits = waiting_for_keys(app);
+            let open = "(() => [...document.querySelectorAll('#s-keys li')] \
+                        .filter((li) => !li.querySelector('[data-part=\"edit\"]').hidden).map((li) => li.dataset.id).join())()";
+            settings_eval(app, "shortcuts-its-click-moves-the-wait", open, move |r| {
+                check(
+                    "shortcuts-its-click-moves-the-wait",
+                    waits && r == "reload",
+                    format!("waiting {waits}, open {r}"),
+                );
+            });
+        }
+        1074 => {
+            let first = app.win().tabs.ids().next();
+            if let Some(first) = first {
+                app.handle(UserEvent::Ui(app.win_id(), UiCommand::Activate(first)));
+            }
+        }
+        1075 => check("shortcuts-leaving-the-tab-ends-the-wait", !waiting_for_keys(app), "still waiting"),
+        _ => {}
+    }
+}
+
 // ---- Bookmarks bar and compact density (suite `bookmarks-bar`) ----
 
 const BAR_FOLDER: &str = "0 xb bar";
@@ -26540,7 +26797,7 @@ fn bar_bookmarks(app: &mut App) {
     b.add(BAR_IN, "Bar inside");
     let moved = made.and_then(|folder| b.move_to(BAR_IN, &folder));
     if let Err(e) = moved {
-        log(&format!("INFO step 1063: the bar's folder: {e:?}"));
+        log(&format!("INFO step 1076: the bar's folder: {e:?}"));
     }
     for n in 1..=40 {
         b.add(&format!("https://example.com/?bar={n}"), &format!("Bar item {n}"));
@@ -26558,25 +26815,25 @@ fn bookmarks_bar_gate(n: u32) -> Option<Gate> {
     let drawn = |app: fn(&App) -> bool| Gate::app(app).and(in_ui(bar_js, bar_is_drawn));
     let gone = |app: fn(&App) -> bool| Gate::app(app).and(in_ui(bar_js, bar_is_gone));
     Some(match n {
-        1063 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        1064 => Gate::app(|app| app.settings.value.density == Density::Compact && answered())
+        1076 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1077 => Gate::app(|app| app.settings.value.density == Density::Compact && answered())
             .and(in_ui(bar_js, |r| field(r, "compact") == "true")),
-        1065 => drawn(|app| app.settings.value.bookmarks_bar == BookmarksBar::Always && answered()),
-        1066 => list_up(|r| field(r, "title") == crate::i18n::t("bookmarks.bar.more") && num(r, "rows") > 0.0),
-        1067 => closed(),
-        1068 => list_up(|r| field(r, "title") == BAR_FOLDER),
-        1069 => closed(),
-        1070 => list_up(|r| field(r, "menu") == "true"),
-        1071 => Gate::app(|app| loaded(app, BAR_TOP) && overlay_closed(app) && answered()),
-        1072 => gone(|app| app.settings.value.bookmarks_bar == BookmarksBar::Never && answered()),
-        1073 => drawn(|app| app.settings.value.bookmarks_bar == BookmarksBar::Always && answered()),
-        1074 => Gate::app(|app| overlay_shows(app, Mode::History) && answered()),
-        1075 => {
+        1078 => drawn(|app| app.settings.value.bookmarks_bar == BookmarksBar::Always && answered()),
+        1079 => list_up(|r| field(r, "title") == crate::i18n::t("bookmarks.bar.more") && num(r, "rows") > 0.0),
+        1080 => closed(),
+        1081 => list_up(|r| field(r, "title") == BAR_FOLDER),
+        1082 => closed(),
+        1083 => list_up(|r| field(r, "menu") == "true"),
+        1084 => Gate::app(|app| loaded(app, BAR_TOP) && overlay_closed(app) && answered()),
+        1085 => gone(|app| app.settings.value.bookmarks_bar == BookmarksBar::Never && answered()),
+        1086 => drawn(|app| app.settings.value.bookmarks_bar == BookmarksBar::Always && answered()),
+        1087 => Gate::app(|app| overlay_shows(app, Mode::History) && answered()),
+        1088 => {
             gone(|app| app.settings.value.bookmarks_bar == BookmarksBar::NewTab && settings_shows(app) && answered())
         }
-        1076 => drawn(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()),
-        1077 => gone(|app| loaded(app, BAR_AWAY) && answered()),
-        1078 => Gate::app(|app| app.top_rows() == TopRows::NORMAL && answered())
+        1089 => drawn(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()),
+        1090 => gone(|app| loaded(app, BAR_AWAY) && answered()),
+        1091 => Gate::app(|app| app.top_rows() == TopRows::NORMAL && answered())
             .and(in_ui(bar_js, |r| field(r, "compact") == "false" && bar_is_gone(r))),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
@@ -26588,13 +26845,13 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
     use crate::top_rows::TopRows;
     app.wins.select(WinId::FIRST);
     match n {
-        1063 => {
+        1076 => {
             crate::overlay::close(app);
             close_extra_tabs(app);
             bar_bookmarks(app);
             bar_choose(app, "s-density", "compact");
         }
-        1064 => {
+        1077 => {
             let rows = app.top_rows();
             let (under, seen) = page_under_rows(app);
             ui_eval(app, "density-compact-lowers-the-rows", BAR_JS, move |r| {
@@ -26607,7 +26864,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             });
             bar_choose(app, "s-bmbar", "always");
         }
-        1065 => {
+        1078 => {
             let rows = app.top_rows();
             let (under, seen) = page_under_rows(app);
             ui_eval(app, "bar-shows-under-the-toolbar", BAR_JS, move |r| {
@@ -26626,7 +26883,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             close_settings(app);
             ui_js(app, "document.getElementById('bm-bar-more').click()");
         }
-        1066 => {
+        1079 => {
             overlay_eval(app, "bar-overflow-lists-what-did-not-fit", BAR_LIST_JS, |r| {
                 let rest =
                     field(&r, "search") == "false" && field(&r, "top") == "false" && field(&r, "oldest") == "true";
@@ -26637,7 +26894,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             });
             bar_esc(app);
         }
-        1067 => {
+        1080 => {
             ui_eval(app, "bar-popup-esc-returns-to-the-bar", BAR_JS, |r| {
                 let back = field(&r, "focus") == "true" && field(&r, "open").is_empty();
                 check("bar-popup-esc-returns-to-the-bar", back, &r);
@@ -26648,7 +26905,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             );
             ui_js(app, &folder);
         }
-        1068 => {
+        1081 => {
             overlay_eval(app, "bar-folder-lists-what-is-in-it", BAR_LIST_JS, |r| {
                 let inside =
                     field(&r, "rows") == "1" && field(&r, "inside") == "true" && field(&r, "search") == "false";
@@ -26659,7 +26916,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             });
             bar_esc(app);
         }
-        1069 => {
+        1082 => {
             ui_js(
                 app,
                 "window.xbBarTop = [...document.querySelectorAll('#bm-items button')]\
@@ -26669,7 +26926,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             // The site of the bar's links gets another icon.
             app.icons.record(false, "example.com", BAR_ICON);
         }
-        1070 => {
+        1083 => {
             ui_eval(app, "bar-icon-keeps-the-buttons", BAR_KEPT_JS, |r| {
                 check("bar-icon-keeps-the-buttons", r == BAR_ICON, &r);
             });
@@ -26679,17 +26936,17 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             });
             overlay_js(app, "document.querySelector('#bm-menu [data-action=o]').click()");
         }
-        1071 => {
+        1084 => {
             check("bar-menu-opens-the-bookmark", active_url(app) == BAR_TOP, active_url(app));
             press(app, 0x42, CTRL_SHIFT);
         }
-        1072 => {
+        1085 => {
             let (under, seen) = page_under_rows(app);
             let hidden = !app.bar_shown() && app.top_rows() == TopRows::of(Density::Compact, false);
             check("ctrl-shift-b-hides-the-bar", hidden && under, seen);
             press(app, 0x42, CTRL_SHIFT);
         }
-        1073 => {
+        1086 => {
             let (under, seen) = page_under_rows(app);
             check("ctrl-shift-b-shows-the-bar-again", app.bar_shown() && under, seen);
             ui_eval(app, "bar-arrows-move-along-it", BAR_KEYS_JS, |r| {
@@ -26698,22 +26955,22 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
             });
             press(app, vk::H, CTRL);
         }
-        1074 => {
+        1087 => {
             bar_rows_close_popups(app);
             bar_choose(app, "s-bmbar", "newtab");
         }
-        1075 => {
+        1088 => {
             let (under, seen) = page_under_rows(app);
             check("bar-for-new-tabs-stays-off-other-pages", !app.bar_shown() && under, seen);
             close_settings(app);
             press(app, vk::T, CTRL);
         }
-        1076 => {
+        1089 => {
             let (under, seen) = page_under_rows(app);
             check("bar-for-new-tabs-shows-on-one", app.bar_shown() && under, seen);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(BAR_AWAY.into())));
         }
-        1077 => {
+        1090 => {
             let (under, seen) = page_under_rows(app);
             check("bar-for-new-tabs-goes-with-the-address", !app.bar_shown() && under, seen);
             // One script: the page is not open yet, and only one waits for it.
@@ -26724,7 +26981,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
                  document.querySelector('input[name=s-bmbar][value=never]').click()",
             );
         }
-        1078 => {
+        1091 => {
             crate::store::flush(Duration::from_secs(2));
             let file = settings_file();
             let saved = file.contains("\"density\":\"normal\"") && file.contains("\"bookmarks_bar\":\"never\"");
@@ -26802,43 +27059,43 @@ fn toolbar_buttons_gate(n: u32) -> Option<Gate> {
     };
     let menu_up = || Gate::app(|app| overlay_shows(app, Mode::Menu) && answered());
     Some(match n {
-        1079 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
-        1080 => Gate::app(|app| {
+        1092 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
+        1093 => Gate::app(|app| {
             let loaded = app.wins.len() == 2 && window_ready(app, newest_window(app));
             loaded && tab_on(app, TB_PAGE).is_some() && idle(app) && answered()
         }),
-        1081 => chosen(|app| ext_done(app) && idle(app) && answered(), |r| field(r, "ext") == "true"),
-        1082 => {
+        1094 => chosen(|app| ext_done(app) && idle(app) && answered(), |r| field(r, "ext") == "true"),
+        1095 => {
             chosen(|app| !app.settings.value.toolbar.shows(Button::Home) && answered(), |r| field(r, "home") == "false")
         }
-        1083 => rows(|r| field(r, "rows").starts_with("address,home")),
-        1084 => rows(|r| field(r, "rows").starts_with("address,extensions")),
-        1085 => rows(|r| field(r, "rows").starts_with("extensions,address")),
-        1086 => chosen(
+        1096 => rows(|r| field(r, "rows").starts_with("address,home")),
+        1097 => rows(|r| field(r, "rows").starts_with("address,extensions")),
+        1098 => rows(|r| field(r, "rows").starts_with("extensions,address")),
+        1099 => chosen(
             |app| {
                 let t = app.settings.value.toolbar;
                 !t.shows(Button::Extensions) && !t.shows(Button::Downloads) && answered()
             },
             |r| field(r, "downloads") == "false",
         ),
-        1087 => chosen(|_| answered(), |r| field(r, "downloads") == "true"),
-        1088 => chosen(|_| answered(), |r| field(r, "busy") == "false"),
-        1089 => chosen(|_| answered(), |r| field(r, "downloads") == "false"),
-        1090 => chosen(
+        1100 => chosen(|_| answered(), |r| field(r, "downloads") == "true"),
+        1101 => chosen(|_| answered(), |r| field(r, "busy") == "false"),
+        1102 => chosen(|_| answered(), |r| field(r, "downloads") == "false"),
+        1103 => chosen(
             |app| app.settings.value.toolbar == Toolbar::default() && answered(),
             |r| field(r, "order") == TB_DEFAULT,
         ),
-        1091 => Gate::app(|_| answered()),
-        1092 => chosen(
+        1104 => Gate::app(|_| answered()),
+        1105 => chosen(
             |app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered(),
             |r| field(r, "home") == "false" && field(r, "ext") == "false",
         ),
-        1093 => menu_up(),
-        // Not on the mode: a list that closed again is what 1094 looks for.
-        1094 => Gate::app(|_| answered()),
-        1095 => Gate::app(|app| overlay_closed(app) && answered()),
-        1096 => menu_up(),
-        1097 => Gate::app(|app| {
+        1106 => menu_up(),
+        // Not on the mode: a list that closed again is what 1107 looks for.
+        1107 => Gate::app(|_| answered()),
+        1108 => Gate::app(|app| overlay_closed(app) && answered()),
+        1109 => menu_up(),
+        1110 => Gate::app(|app| {
             overlay_closed(app) && active_url(app).starts_with(app.settings.home_url()) && idle(app) && answered()
         }),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
@@ -26860,7 +27117,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
     use crate::toolbar::{Button, ToolbarCmd};
     app.wins.select(WinId::FIRST);
     match n {
-        1079 => {
+        1092 => {
             crate::overlay::close(app);
             app.foreground = None;
             close_extra_tabs(app);
@@ -26873,7 +27130,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(TB_PAGE.into())));
             app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
         }
-        1080 => {
+        1093 => {
             // A popup gives the strip its extensions button.
             let folder = dir().join("profile").join(crate::extensions::DIR).join(EXT_ID).join("9.0");
             match write_test_extension(&folder, "9.0", true) {
@@ -26883,12 +27140,12 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
                 Err(e) => check("ext-test-extension-written", false, e),
             }
         }
-        1081 => open_settings_then(
+        1094 => open_settings_then(
             app,
             Some(crate::settings::Section::Appearance),
             "document.querySelector('#s-tblist li[data-tb=home] input').click()",
         ),
-        1082 => {
+        1095 => {
             crate::store::flush(Duration::from_secs(2));
             let file = settings_file();
             let saved = file.contains("\"hidden\":[\"home\"]");
@@ -26901,7 +27158,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
                 "const b = document.querySelector('#s-tblist li[data-tb=home] [data-act=down]'); b.focus(); b.click()",
             );
         }
-        1083 => {
+        1096 => {
             tb_check(app, WinId::FIRST, "toolbar-move-reorders-the-strip", TB_MOVED, false);
             tb_check(app, newest_window(app), "toolbar-move-reaches-every-window", TB_MOVED, false);
             let said = crate::i18n::tf(
@@ -26914,8 +27171,8 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             });
             settings_js(app, "document.querySelector('#s-tblist li[data-tb=extensions] [data-act=up]').click()");
         }
-        1084 => settings_js(app, "document.querySelector('#s-tblist li[data-tb=extensions] [data-act=up]').click()"),
-        1085 => {
+        1097 => settings_js(app, "document.querySelector('#s-tblist li[data-tb=extensions] [data-act=up]').click()"),
+        1098 => {
             // Shown there: the next step checks that turning it off hides it.
             ui_eval(app, "toolbar-button-moves-left-of-the-address", TB_STRIP_JS, |r| {
                 let ok = field(&r, "order") == TB_EXT_LEFT && field(&r, "ext") == "true";
@@ -26927,7 +27184,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
                  document.querySelector('#s-tblist li[data-tb=' + id + '] input').click()",
             );
         }
-        1086 => {
+        1099 => {
             // Off while there is a popup to show it for.
             let popups = crate::ext_ui::has_popups(app);
             ui_eval(app, "toolbar-shown-button-turns-off", TB_STRIP_JS, move |r| {
@@ -26938,7 +27195,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             dl_told(app, 9400, "https://example.com/xb-toolbar.bin".into(), Default::default(), 0);
             crate::downloads::sync_ui(app);
         }
-        1087 => {
+        1100 => {
             ui_eval(app, "toolbar-running-download-shows-its-button", TB_STRIP_JS, |r| {
                 let up = field(&r, "downloads") == "true" && field(&r, "busy") == "true";
                 check("toolbar-running-download-shows-its-button", up, &r);
@@ -26946,7 +27203,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             app.downloads.apply(Dl::Paused { op: 9400 }, std::time::Instant::now());
             crate::downloads::sync_ui(app);
         }
-        1088 => {
+        1101 => {
             ui_eval(app, "toolbar-paused-download-keeps-its-button", TB_STRIP_JS, |r| {
                 let kept = field(&r, "downloads") == "true" && field(&r, "busy") == "false";
                 check("toolbar-paused-download-keeps-its-button", kept, &r);
@@ -26954,7 +27211,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             app.downloads.apply(Dl::Finished { op: 9400, ok: true, file: None }, std::time::Instant::now());
             crate::downloads::sync_ui(app);
         }
-        1089 => {
+        1102 => {
             let had = app.downloads.started > 0;
             ui_eval(app, "toolbar-finished-download-button-goes", TB_STRIP_JS, move |r| {
                 check("toolbar-finished-download-button-goes", had && field(&r, "downloads") == "false", &r);
@@ -26965,7 +27222,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
                 "document.getElementById('s-tbreset').click()",
             );
         }
-        1090 => {
+        1103 => {
             crate::store::flush(Duration::from_secs(2));
             let file = settings_file();
             let saved = file
@@ -26977,7 +27234,7 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             });
             tb_check(app, newest_window(app), "toolbar-reset-reaches-every-window", TB_DEFAULT, true);
         }
-        1091 => {
+        1104 => {
             app.handle(UserEvent::Ui(newest_window(app), UiCommand::CloseWindow));
             app.wins.select(WinId::FIRST);
             close_settings(app);
@@ -26986,8 +27243,8 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
                 settings_cmd(app, SettingsCmd::Toolbar(ToolbarCmd::Show(button, false)));
             }
         }
-        1092 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Menu(crate::menu::MenuCmd::Toggle))),
-        1093 => {
+        1105 => app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Menu(crate::menu::MenuCmd::Toggle))),
+        1106 => {
             let js = "'home=' + !document.getElementById('m-home').hidden \
                       + ';popups=' + !document.getElementById('m-ext-popups').hidden";
             overlay_eval(app, "toolbar-menu-stands-in", js, |r| {
@@ -26996,13 +27253,13 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             });
             overlay_js(app, "document.getElementById('m-ext-popups').click()");
         }
-        1094 => {
+        1107 => {
             const JS: &str = "(() => { const a = document.activeElement; \
                 return `row=${a?.closest('#ext-actions') ? a.dataset.id : ''};focus=${document.hasFocus()}`; })()";
             let mode = app.win().overlay.mode;
             let front = crate::native::is_foreground(&app.win().window);
             if !front {
-                log("INFO step 1094: Taser is not in front, the focus of the pop-up list is not checked");
+                log("INFO step 1107: Taser is not in front, the focus of the pop-up list is not checked");
             }
             overlay_eval(app, "toolbar-menu-popups-list-stays-up", JS, move |r| {
                 // The document has the focus only while Taser is in front.
@@ -27013,14 +27270,14 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             });
             overlay_js(app, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
         }
-        1095 => {
+        1108 => {
             ui_eval(app, "toolbar-menu-popups-esc-returns-to-menu", "String(document.activeElement?.id)", |r| {
                 check("toolbar-menu-popups-esc-returns-to-menu", r == "menu-btn", &r);
             });
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Menu(crate::menu::MenuCmd::Toggle)));
         }
-        1096 => overlay_js(app, "document.getElementById('m-home').click()"),
-        1097 => {
+        1109 => overlay_js(app, "document.getElementById('m-home').click()"),
+        1110 => {
             let url = active_url(app);
             let home = app.settings.home_url().to_string();
             check("toolbar-menu-home-goes-home", url.starts_with(&home) && url != TB_PAGE, format!("{url} {home}"));
@@ -27202,7 +27459,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("toolbar-buttons,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1079..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1092..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
@@ -27250,9 +27507,9 @@ mod tests {
     #[test]
     fn a_text_left_in_the_other_language_is_found() {
         use crate::i18n::Language::{English, Turkish};
-        assert_eq!(left_over(&["Back (Alt+Left)", "Geri"], STRIP_KEYS, English, Turkish), ["strip.back.tip"]);
-        assert_eq!(left_over(&["Geri (Alt+Sol ok)", "Yeni sekme"], STRIP_KEYS, English, Turkish), Vec::<String>::new());
-        assert_eq!(left_over(&["Geri (Alt+Sol ok)"], STRIP_KEYS, Turkish, English), ["strip.back.tip"]);
+        assert_eq!(left_over(&["Back", "Geri"], STRIP_KEYS, English, Turkish), ["strip.back"]);
+        assert_eq!(left_over(&["Geri", "Yeni sekme"], STRIP_KEYS, English, Turkish), Vec::<String>::new());
+        assert_eq!(left_over(&["Geri"], STRIP_KEYS, Turkish, English), ["strip.back"]);
         let path = r"Enter the full path, for example C:\Users\ad\Downloads.";
         assert!(left_over(&[path], OVERLAY_KEYS, English, Turkish).is_empty(), "a part of a text is not a text");
         assert_eq!(texts_of("a=1;texts=x\u{1}y;z"), ["x", "y;z"]);
