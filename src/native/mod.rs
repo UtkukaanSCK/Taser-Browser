@@ -581,6 +581,16 @@ mod imp {
         pump(timeout, done, |window| !is_tao_target(window))
     }
 
+    /// An event loop for a test. Every test that makes one takes it from here:
+    /// tao registers its window class with the callback of the first loop's
+    /// event type, so a second type in one process is read as the first (the
+    /// test binary then crashes).
+    #[cfg(test)]
+    pub fn test_event_loop() -> tao::event_loop::EventLoop<&'static str> {
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        tao::event_loop::EventLoopBuilder::with_user_event().with_any_thread(true).build()
+    }
+
     /// The class of the hidden window tao's event loop takes its own messages
     /// through (tao 0.37; a test says if an update renames it).
     const TAO_TARGET_CLASS: &str = "Tao Thread Event Target";
@@ -614,7 +624,8 @@ mod imp {
             // loop does, and the wait passes no handles.
             unsafe {
                 let mut msg = MSG::default();
-                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                // A queue that never empties must not outlast the wait either.
+                while std::time::Instant::now() < end && PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     if msg.message == WM_QUIT {
                         // Not ours to take: put it back for the event loop.
                         PostQuitMessage(msg.wParam.0 as i32);
@@ -629,7 +640,8 @@ mod imp {
                         return true;
                     }
                 }
-                let wait = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).clamp(1, 50);
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                let wait = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).min(50);
                 MsgWaitForMultipleObjects(None, false, wait, QS_ALLINPUT);
             }
         }
@@ -733,11 +745,74 @@ mod imp {
             assert!(start.elapsed() >= std::time::Duration::from_millis(30));
         }
 
+        /// What `pump` does not hand on is taken off the queue and dropped.
+        #[test]
+        fn pumping_hands_on_only_what_it_is_told_to() {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, HWND_MESSAGE, IsWindow, PostMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
+                WM_CLOSE,
+            };
+            use windows::core::w;
+
+            let window = || {
+                // SAFETY: a message-only window of a system class, made on this
+                // thread; the class name is a static string.
+                unsafe {
+                    CreateWindowExW(
+                        WINDOW_EX_STYLE::default(),
+                        w!("STATIC"),
+                        None,
+                        WINDOW_STYLE::default(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        Some(HWND_MESSAGE),
+                        None,
+                        None,
+                        None,
+                    )
+                }
+                .expect("a test window")
+            };
+            let (allowed, held) = (window(), window());
+            for target in [held, allowed] {
+                // SAFETY: posts to a window this thread made; no data goes with it.
+                unsafe { PostMessageW(Some(target), WM_CLOSE, WPARAM(0), LPARAM(0)) }.expect("posted");
+            }
+            // A window that gets WM_CLOSE is destroyed: it shows what it got.
+            // SAFETY: IsWindow only looks the handle up.
+            let open = |window| unsafe { IsWindow(Some(window)) }.as_bool();
+            assert!(pump(std::time::Duration::from_secs(5), &|| !open(allowed), |w| w != held));
+            assert!(open(held), "the message held back did not reach its window");
+            // SAFETY: a window this thread made.
+            unsafe { DestroyWindow(held) }.expect("destroyed");
+        }
+
+        #[test]
+        fn pumping_ends_on_time_with_a_queue_that_never_empties() {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+
+            let start = std::time::Instant::now();
+            // Every message handed on brings the next one (for 5 s at most, so
+            // that a pump without a deadline fails here and does not hang).
+            let again = || {
+                if start.elapsed() < std::time::Duration::from_secs(5) {
+                    // SAFETY: a message to this thread's own queue, without data.
+                    let _ = unsafe { PostMessageW(None, WM_APP, WPARAM(0), LPARAM(0)) };
+                }
+                false
+            };
+            assert!(!pump_until(std::time::Duration::from_millis(50), &again));
+            assert!(start.elapsed() < std::time::Duration::from_secs(2), "{:?}", start.elapsed());
+        }
+
         /// `pump_until_loop_over` knows tao's hidden window by its class name,
         /// which is tao's own affair and may change with an update.
         #[test]
         fn tao_still_names_its_hidden_window_as_expected() {
-            use tao::platform::windows::EventLoopBuilderExtWindows;
             use windows::Win32::Foundation::LPARAM;
             use windows::Win32::System::Threading::GetCurrentThreadId;
             use windows::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
@@ -751,7 +826,7 @@ mod imp {
                 }
                 true.into()
             }
-            let _event_loop = tao::event_loop::EventLoopBuilder::<()>::new().with_any_thread(true).build();
+            let _event_loop = test_event_loop();
             let mut found = false;
             // SAFETY: `look` only writes through the address of `found`, and
             // the call returns after its last use of it.

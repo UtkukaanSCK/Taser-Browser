@@ -359,7 +359,12 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
     #[cfg(not(feature = "selftest"))]
     webstore::start_update_timer(event_loop.create_proxy());
 
+    // Set once the work of a quit is done.
+    let mut worked = false;
     event_loop.run(move |event, target, flow| {
+        if !quit::hears(worked, &event) {
+            return;
+        }
         *flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) => {}
@@ -406,14 +411,14 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 #[cfg(feature = "selftest")]
                 testhosts::finish();
                 let (end, work_left) = quit::loop_over(app.fatal, app.quit, std::time::Instant::now());
-                // Before the dialog, which waits for the user, and before the
-                // work, during which Windows may end the process.
-                exit_log::ended(end);
                 // Windows is ending the session, and tao ends the process as
                 // soon as this returns.
                 if let Some(waits) = work_left {
+                    log!("Windows is ending the session");
                     quit::run(&mut app, waits);
                 }
+                // The run's last line; before the dialog, which waits for the user.
+                exit_log::ended(end);
                 if let Some(fatal) = app.fatal.take() {
                     for (_, w) in app.wins.iter() {
                         w.window.set_visible(false);
@@ -429,6 +434,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
         open_asked_windows(&mut app, target);
         if app.quit {
             quit::run(&mut app, quit::Waits::PerStep);
+            worked = true;
             *flow = ControlFlow::Exit;
         } else if let Some(due) = [
             app.persist.due,

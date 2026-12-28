@@ -195,7 +195,10 @@ fn write_cleared(
         Waits::PerStep => persist.wipe_session(),
         // The wipe itself waits for the saves queued before it, by its own
         // limit: they have to be through in time for it to be begun at all.
-        Waits::SessionEnd { .. } => store::flush(waits.cap(wait)) && persist.wipe_session(),
+        Waits::SessionEnd { .. } => {
+            let left = waits.cap(wait);
+            !left.is_zero() && store::flush(left) && persist.wipe_session()
+        }
     };
     Kinds { history: !(history && icons && session), ..Kinds::default() }
 }
@@ -373,18 +376,20 @@ pub fn at_start(app: &mut App) -> bool {
     owed.history || wanted.history
 }
 
-/// At quit, after the session's last save: clears what the settings ask
-/// with the window already gone, then writes what is still owed.
+/// What a quit has to clear: what the settings ask, and what is still owed.
+pub fn due_at_exit(app: &App) -> Kinds {
+    wanted(&app.settings.value).union(app.settings.exit_marker.left)
+}
+
+/// At quit, after the session's last save and with the windows already hidden
+/// (`quit::run`): clears what is due, then writes what is still owed.
 pub fn at_exit(app: &mut App, waits: Waits) {
     if std::mem::replace(&mut app.settings.exit_marker.quit_done, true) {
         return;
     }
-    let want = wanted(&app.settings.value).union(app.settings.exit_marker.left);
+    let want = due_at_exit(app);
     if !want.any() {
         return;
-    }
-    for (_, w) in app.wins.iter() {
-        w.window.set_visible(false);
     }
     clear_for_quit(app, want, waits);
 }
@@ -495,6 +500,34 @@ mod tests {
         m.arm(Kinds::default());
         assert!(store::flush(Duration::from_secs(5)));
         assert_eq!(Marker::open(Some(&dir)).found, Some(Kinds::default()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn with_no_time_left_at_a_sessions_end_history_stays_owed() {
+        let dir = store::tests::temp_dir("exit-clear-late");
+        let wait = Duration::from_secs(5);
+        let file = dir.join("session.json");
+        let old = r#"{"v":1,"tabs":[{"url":"https://a.com/","title":"A"}],"active":0}"#;
+        std::fs::write(&file, old).unwrap();
+        let mut history = History::new(Some(&dir));
+        history.preload();
+        let mut icons = SiteIcons::new(Some(&dir));
+        icons.preload();
+        let (mut persist, ..) = Persist::open(Some(&dir));
+        history.clear();
+        icons.clear();
+
+        let over = Waits::SessionEnd { until: std::time::Instant::now() };
+        let failed = write_cleared(&mut history, &mut icons, &mut persist, wait, over);
+        assert_eq!(failed, Kinds { history: true, ..Kinds::default() });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "no wipe was begun");
+
+        // The same with time to spare does empty it and owes nothing.
+        let in_time = Waits::SessionEnd { until: std::time::Instant::now() + wait };
+        let failed = write_cleared(&mut history, &mut icons, &mut persist, wait, in_time);
+        assert_eq!(failed, Kinds::default());
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("a.com"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

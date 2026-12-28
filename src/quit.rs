@@ -5,22 +5,27 @@
 //! (a sign-out, a shutdown, an installer's Restart Manager). In the second
 //! case tao answers `WM_ENDSESSION` by ending its loop and then the process
 //! (`std::process::exit`), so `Event::LoopDestroyed` is the last thing Taser
-//! runs, and Windows gives it only a few seconds. A cancelled sign-out
-//! (`wParam` FALSE) does not reach Taser at all, and Taser never holds one
-//! up: tao leaves `WM_QUERYENDSESSION` to `DefWindowProc`, which agrees.
+//! runs, and Windows gives it only a few seconds. tao ignores a cancelled
+//! sign-out (`wParam` FALSE), and Taser never holds one up: tao leaves
+//! `WM_QUERYENDSESSION` to `DefWindowProc`, which agrees.
 //!
 //! One case stays out of reach: a `WM_ENDSESSION` that arrives while the
 //! event handler is itself waiting on messages (a quit's own clear, a webview
-//! being made) does not come as `LoopDestroyed`, and tao ends the process
-//! inside that wait.
+//! being made). The handler is taken then, so tao panics where it would have
+//! called it with `LoopDestroyed`, and a release build (`panic = "abort"`)
+//! crashes. What was to be cleared stays owed.
+//!
+//! The work is done once, and ends the run: see [`hears`].
 
 use std::time::{Duration, Instant};
+
+use tao::event::Event;
 
 use crate::app::App;
 use crate::exit_log::{End, Fatal};
 use crate::{exit_clear, import, screenshot, session, update};
 
-/// Longest the work may take once Windows has said the session is ending.
+/// Longest the work waits, in all, once Windows has said the session is ending.
 /// Windows calls a program hung, and may kill it, after about 5 seconds.
 const SESSION_END: Duration = Duration::from_secs(4);
 
@@ -32,8 +37,10 @@ const FLUSH: Duration = Duration::from_secs(2);
 pub enum Waits {
     /// Each step has its own limit and no other: a quit, and a start.
     PerStep,
-    /// Windows is ending the process: every wait is over by `until`, and
-    /// nothing that could run past it is begun.
+    /// Windows is ending the process: waiting for a thread that writes, or
+    /// for WebView2, is over by `until`, and no webview is made. The file
+    /// work done on this thread (emptying the session, removing an import's
+    /// copy) is not bounded.
     SessionEnd { until: Instant },
 }
 
@@ -63,12 +70,27 @@ pub fn loop_over(fatal: Option<Fatal>, quit: bool, now: Instant) -> (End, Option
     }
 }
 
+/// Whether the event loop's handler still acts on `event`: not once the work
+/// of ending the run is done (`worked`). tao goes on delivering what was
+/// posted while that work waited on messages (a page's visit or icon, a new
+/// title), and none of it may be recorded or written after a clear. Only the
+/// loop's own end is still acted on.
+pub fn hears<T>(worked: bool, event: &Event<'_, T>) -> bool {
+    !worked || matches!(event, Event::LoopDestroyed)
+}
+
 /// Does the work. Safe to call again: what must happen once does.
 pub fn run(app: &mut App, waits: Waits) {
     // An update under way stops; its download is not run.
     update::page::on_quit(app);
     // Last save, while every tab is still there.
     session::save_at_exit(app, waits);
+    // With something to clear the waits can be long: the windows go first.
+    if exit_clear::due_at_exit(app).any() {
+        for (_, w) in app.wins.iter() {
+            w.window.set_visible(false);
+        }
+    }
     // Before the clear: should that be cut short, these are on the disk.
     if !app.history.flush_now(waits.cap(FLUSH)) {
         log!("history not fully written at exit");
@@ -89,6 +111,48 @@ mod tests {
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
+
+    /// tao delivers what was posted while the quit's work waited on messages
+    /// even after `ControlFlow::Exit`. A visit among it must not reach the
+    /// history that was just cleared.
+    #[cfg(windows)]
+    #[test]
+    fn what_arrives_after_the_quits_work_is_not_recorded() {
+        use tao::event_loop::ControlFlow;
+        use tao::platform::run_return::EventLoopExtRunReturn;
+
+        const QUIT: &str = "quit";
+        let dir = crate::store::tests::temp_dir("quit-late");
+        let mut history = crate::history::History::new(Some(&dir));
+        history.preload();
+        let mut events = crate::native::test_event_loop();
+        let proxy = events.create_proxy();
+        assert!(proxy.send_event(QUIT).is_ok());
+        let (mut worked, mut turned_away) = (false, 0);
+        events.run_return(|event, _, flow| {
+            if !hears(worked, &event) {
+                turned_away += usize::from(matches!(event, Event::UserEvent(_)));
+                return;
+            }
+            *flow = ControlFlow::Wait;
+            match event {
+                Event::UserEvent(QUIT) => {
+                    // A page reports a visit while the clear waits.
+                    assert!(proxy.send_event("https://late.example/").is_ok());
+                    crate::native::pump_until(Duration::from_millis(100), &|| false);
+                    history.clear();
+                    assert!(history.flush_now(5 * SECOND));
+                    worked = true;
+                    *flow = ControlFlow::Exit;
+                }
+                Event::UserEvent(url) => history.record(url, "Late", true),
+                _ => {}
+            }
+        });
+        assert_eq!(history.pages(), 0, "recorded after the clear");
+        assert_eq!(turned_away, 1, "tao did deliver the late visit");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_quit_that_was_asked_for_leaves_no_work() {

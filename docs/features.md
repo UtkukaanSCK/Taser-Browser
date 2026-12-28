@@ -761,14 +761,17 @@ While the switch is on, `exit-clear.json` says what a quit would still owe.
 A start that finds it owing something (Taser crashed, was ended from Task
 Manager or the power went) clears those kinds before any tab loads, again
 waiting at most about 5 s for each part; what still does not finish is tried
-again at quit. A clean quit leaves it owing nothing.
+again at quit. A clean quit leaves it owing nothing. Once a quit has done its
+work, nothing more is recorded or written: a page that finishes loading while
+the clear waits does not come back into history.
 
 **Signing out and shutting down.** When Windows ends the session (a sign-out,
 a shutdown or restart, an installer that closes programs through Restart
 Manager), Taser does a quit's work in the few seconds Windows gives it: it
 saves the open tabs, history and site icons, then clears on exit. Nothing is
 asked and the sign-out is not held up; a cancelled one leaves Taser running.
-All its waits together end within 4 s. No new webview is made for the clear,
+It waits 4 s at most, in all, for what is written in the background and for
+WebView2; the file work on its own thread is not timed. No new webview is made for the clear,
 so when a profile has no awake tab (only private windows open, or a container
 without one), or something does not finish in time, the ticked kinds stay owed
 and the next start clears them.
@@ -1011,7 +1014,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
 | `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
-| `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, when WebView2's browser, GPU or renderer process exits, or a renderer stops responding (the browser's once; else at most 10 lines in ten minutes for the GPU, and as many for the exits and for the hangs of each sort of webview), at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) and at the end of a run (`Taser ended (pid <n>)`, followed by `: Windows closed it`, `: handed over to the running Taser` or ` on an error: <message key>` when it did not simply quit). A `started` line with no `ended` line of the same pid is a run that was cut off: a panic, a crash that leaves no line, the process ended from outside, or one that still runs |
+| `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, when WebView2's browser, GPU or renderer process exits, or a renderer stops responding (the browser's once; else at most 10 lines in ten minutes for the GPU, and as many for the exits and for the hangs of each sort of webview), at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) and when Windows ends the session (`Windows is ending the session`, before the work that takes), at the end of a run (`Taser ended (pid <n>)`, followed by `: Windows closed it`, `: handed over to the running Taser` or ` on an error: <message key>` when it did not simply quit). A `started` line with no `ended` line of the same pid is a run that was cut off: a panic, a crash that leaves no line, the process ended from outside (Windows too, if the work at a session's end takes it too long), or one that still runs |
 
 The JSON files carry `"v": 1` and are written as tmp → flush → rename, with a
 `.bak` of the previous good file and a `.corrupt` copy of a file that could

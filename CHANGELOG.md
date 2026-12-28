@@ -38,6 +38,8 @@ version's section into its GitHub release.
   not run until the next start. Taser now saves and clears in the few seconds
   Windows gives it; what does not finish then is still cleared at the next
   start.
+- A page or site icon that arrived while "Clear browsing data on exit" was
+  clearing could be written back to history after the clear.
 - A download that a site opens in a new tab stayed at 0 in the downloads list
   and could not be cancelled, although the file arrived. It is now followed to
   its end like any other.
