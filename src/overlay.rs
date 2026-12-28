@@ -531,7 +531,7 @@ fn ensure_view(app: &mut App) -> bool {
     };
     // Its renderer is the UI's kind: a failure reloads the UI (and drops it).
     let _ = native::attach_accelerators(&view, Origin::Win(id), &proxy);
-    let _ = native::attach_process_failed(&view, Origin::Win(id), &proxy);
+    let _ = native::attach_overlay_process_failed(&view, id, &proxy);
     let o = &mut app.win_mut().overlay;
     o.view = Some(view);
     o.ready = false;
