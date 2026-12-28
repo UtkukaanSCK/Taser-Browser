@@ -379,7 +379,8 @@ tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
 closes only that window; a normal one can be brought back from another normal
 window with Ctrl+Shift+T or "Recently closed" (see "A closed window" below).
 Closing the last tab of a window closes the window, and closing the last window
-quits, as before. More than 20 windows are not opened.
+quits, as before. More than 20 windows are not opened. Starting Taser again
+with no address opens a window the same way (below).
 
 **Ask before closing several tabs** (a setting under "Tabs", on by
 default). Closing a window or quitting asks first when at least two tabs would
@@ -525,10 +526,15 @@ from a newer version is read but never overwritten. What is read back is
 treated as untrusted: only `http`/`https` URLs up to 8 KiB, titles cut to 512
 characters, zoom 25–500 %, and at most 500 tabs (the rest are dropped).
 
-Only one Taser runs per profile. Starting it again, with or without an
-address, hands the address (web URLs and search text only) to the running
-window, which opens it in a new tab and comes to the front; the second process
-then exits. The running Taser can be another copy of the program (a portable
+Only one Taser runs per profile. Starting it again hands over to the running
+one, and the second process then exits. With an address (web URLs and search
+text only), the running Taser opens it in a new tab of the normal window used
+last, which comes to the front. With none (or an argument that is no such
+address), it opens a new normal window, as Ctrl+N does, and that one comes to
+the front. It opens none within 3 seconds of the last one a start asked for or
+of its own start (a double click is one window), while the window used last is
+still loading, or with 20 windows open: that window comes forward instead.
+The running Taser can be another copy of the program (a portable
 one, while links from other programs start the installed one). It hands over
 only to a window whose process is the same `taser.exe`, or the process and
 program that `running.json` in the profile names, run by the same user at no
