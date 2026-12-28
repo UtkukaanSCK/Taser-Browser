@@ -244,6 +244,56 @@ impl Appearance {
     }
 }
 
+/// How high the rows along the top of a window are (`top_rows`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Normal,
+    Compact,
+}
+
+impl Density {
+    pub const ALL: [Density; 2] = [Density::Normal, Density::Compact];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Density::Normal => "normal",
+            Density::Compact => "compact",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|d| d.id() == id)
+    }
+}
+
+/// When the bookmarks bar is under the toolbar (`bookmarks::bar`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BookmarksBar {
+    #[default]
+    Never,
+    Always,
+    NewTab,
+}
+
+impl BookmarksBar {
+    pub const ALL: [BookmarksBar; 3] = [BookmarksBar::Never, BookmarksBar::Always, BookmarksBar::NewTab];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            BookmarksBar::Never => "never",
+            BookmarksBar::Always => "always",
+            BookmarksBar::NewTab => "newtab",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.id() == id)
+    }
+}
+
 /// The language of the interface: Windows' own, or always one of ours
 /// (`i18n`). Each language is shown under its own name, never translated.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -481,6 +531,10 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_default")]
     pub corners: Corners,
     #[serde(deserialize_with = "lenient_default")]
+    pub density: Density,
+    #[serde(deserialize_with = "lenient_default")]
+    pub bookmarks_bar: BookmarksBar,
+    #[serde(deserialize_with = "lenient_default")]
     pub language: LanguageChoice,
     /// The daily check for a new version (`update`).
     #[serde(rename = "updates", deserialize_with = "lenient_on")]
@@ -651,6 +705,8 @@ impl Default for Settings {
             theme: ThemeId::default(),
             theme_color: Rgb::default(),
             corners: Corners::default(),
+            density: Density::default(),
+            bookmarks_bar: BookmarksBar::default(),
             language: LanguageChoice::default(),
             update_check: true,
             first_run_ublock: true,
@@ -1448,6 +1504,8 @@ struct View<'a> {
     /// The own colour as `#rrggbb`.
     theme_color: String,
     corners: &'a str,
+    density: &'a str,
+    bookmarks_bar: &'a str,
     /// The ready themes' colours, for the dots beside their names.
     swatches: Vec<(&'a str, String)>,
     language: &'a str,
@@ -1522,6 +1580,8 @@ fn view_script(
         theme: s.value.theme.id(),
         theme_color: s.value.theme_color.hex(),
         corners: s.value.corners.id(),
+        density: s.value.density.id(),
+        bookmarks_bar: s.value.bookmarks_bar.id(),
         swatches: ThemeId::ALL.iter().filter_map(|t| Some((t.id(), t.preset()?.hex()))).collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
@@ -1612,10 +1672,22 @@ pub fn on_side_command(app: &mut App, cmd: SideCmd) {
     });
 }
 
+/// Ctrl+Shift+B (`bookmarks`): saved, and shown in every open settings tab.
+pub fn set_bookmarks_bar(app: &mut App, bar: BookmarksBar) {
+    app.settings.value.bookmarks_bar = bar;
+    app.settings.save();
+    render_pages(app);
+}
+
 /// "Don't ask again", ticked in the close question (`close_ask`).
 pub fn stop_asking_before_close(app: &mut App) {
     app.settings.value.confirm_close = false;
     app.settings.save();
+    render_pages(app);
+}
+
+/// Every open settings tab draws a change made outside them.
+fn render_pages(app: &mut App) {
     let pages: Vec<TabId> = app.wins.iter().flat_map(|(_, w)| w.tabs.settings_tabs()).collect();
     for id in pages {
         render_tab(app, id, true, "");
@@ -1770,6 +1842,10 @@ pub enum SettingsCmd {
     ThemeColour(Option<Rgb>),
     /// "Corners".
     Corners(Corners),
+    /// "Density".
+    Density(Density),
+    /// "Bookmarks bar".
+    BookmarksBar(BookmarksBar),
     /// The theme colour and the corners "Back to default" (not light or dark).
     ThemeReset,
     /// "Language": the interface language, at once.
@@ -1837,6 +1913,8 @@ impl SettingsCmd {
         "st-theme",
         "st-themecolor",
         "st-corners",
+        "st-density",
+        "st-bmbar",
         "st-themereset",
         "st-language",
         "st-updates",
@@ -1941,6 +2019,8 @@ impl SettingsCmd {
             // No longer than the field it is typed in.
             ("st-themecolor", a) if a.chars().count() <= MAX_COLOUR => Self::ThemeColour(Rgb::parse(a)),
             ("st-corners", a) => Self::Corners(Corners::from_id(a)?),
+            ("st-density", a) => Self::Density(Density::from_id(a)?),
+            ("st-bmbar", a) => Self::BookmarksBar(BookmarksBar::from_id(a)?),
             ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
             ("st-sleep", a) => Self::SleepTabs(Sleep::from_id(a)?),
@@ -2183,6 +2263,9 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
             app.settings.value.corners = corners;
             apply_look(app);
         }
+        // Each window is laid out again at the end of the pass (`sync_rows`).
+        SettingsCmd::Density(density) => app.settings.value.density = density,
+        SettingsCmd::BookmarksBar(bar) => app.settings.value.bookmarks_bar = bar,
         // The choices only: an own color stays, for "Custom" to go back to.
         SettingsCmd::ThemeReset => {
             let default = Look::DEFAULT;
@@ -2837,7 +2920,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round"}"##,
+            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact","bookmarks_bar":"newtab"}"##,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(s.save_passwords);
@@ -2862,7 +2945,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact","bookmarks_bar":"newTab"}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -3024,6 +3107,14 @@ mod tests {
         for corners in Corners::ALL {
             assert_eq!(p("st-corners", Some(corners.id())), Some(SettingsCmd::Corners(corners)));
         }
+        for density in Density::ALL {
+            assert_eq!(p("st-density", Some(density.id())), Some(SettingsCmd::Density(density)));
+        }
+        for bar in BookmarksBar::ALL {
+            assert_eq!(p("st-bmbar", Some(bar.id())), Some(SettingsCmd::BookmarksBar(bar)));
+            // The file has the same word.
+            assert_eq!(serde_json::to_value(bar).unwrap(), bar.id());
+        }
         assert_eq!(p("st-themecolor", Some("#3366ff")), Some(SettingsCmd::ThemeColour(Some(Rgb([0x33, 0x66, 0xff])))));
         assert_eq!(p("st-themereset", None), Some(SettingsCmd::ThemeReset));
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
@@ -3069,6 +3160,12 @@ mod tests {
             ("st-themecolor", None),
             ("st-corners", Some("rounded")),
             ("st-corners", None),
+            ("st-density", Some("Compact")),
+            ("st-bmbar", Some("Always")),
+            ("st-bmbar", Some("")),
+            ("st-bmbar", None),
+            ("st-density", Some("")),
+            ("st-density", None),
             ("st-themereset", Some("")),
             ("st-appearance", None),
             ("st-appearance", Some("")),

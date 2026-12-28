@@ -932,7 +932,7 @@ fn render(app: &mut App, keep: bool) {
         app.downloads.note.as_ref().filter(|n| n.private == private).map(|n| Note { code: n.code, name: &n.name });
     let page = Page { rows: app.downloads.views(Instant::now(), private), note };
     let Ok(json) = serde_json::to_string(&page) else { return };
-    let bounds = crate::overlay::panel_rect(crate::overlay::win_size(app));
+    let bounds = crate::overlay::panel_rect(crate::overlay::win_size(app), app.top_rows());
     crate::overlay::show(app, Mode::Downloads, format!("xbd.show({json},{keep})"), bounds);
 }
 

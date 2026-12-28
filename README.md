@@ -202,6 +202,7 @@ or Alt, Shift+F10, the Menu key and the mouse combinations cannot be changed.
 | Ctrl+H | history list |
 | Ctrl+D | bookmark the page and open its editor; on a bookmarked page, open the editor with Remove focused (Ctrl+D, Enter removes it) |
 | Ctrl+Shift+O | bookmark list, with folders and a filter |
+| Ctrl+Shift+B | show or hide the bookmarks bar |
 | Ctrl+J | downloads list (Ctrl+J again closes it) |
 | Alt+F / Alt+E | main menu (also the strip's ⋮ button) |
 

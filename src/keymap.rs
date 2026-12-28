@@ -39,6 +39,7 @@ const OEM_PLUS: u32 = 0xBB;
 const OEM_MINUS: u32 = 0xBD;
 const ADD: u32 = 0x6B;
 const SUBTRACT: u32 = 0x6D;
+const B: u32 = 0x42;
 const O: u32 = 0x4F;
 const P: u32 = 0x50;
 
@@ -332,6 +333,7 @@ pub enum Action {
     History,
     Bookmark,
     Bookmarks,
+    BookmarksBar,
     Downloads,
     Menu,
     Reader,
@@ -361,7 +363,7 @@ macro_rules! spec {
 
 impl Action {
     /// In the order the settings page lists them.
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 41] = [
         Self::NewTab,
         Self::NewWindow,
         Self::PrivateWindow,
@@ -396,6 +398,7 @@ impl Action {
         Self::History,
         Self::Bookmark,
         Self::Bookmarks,
+        Self::BookmarksBar,
         Self::Downloads,
         Self::Menu,
         Self::Reader,
@@ -450,6 +453,7 @@ impl Action {
             Self::History => spec!("history", [ctrl(vk::H)]),
             Self::Bookmark => spec!("bookmark", [ctrl(vk::D)]),
             Self::Bookmarks => spec!("bookmarks", [ctrl_shift(O)]),
+            Self::BookmarksBar => spec!("bookmarks-bar", [ctrl_shift(B)]),
             Self::Downloads => spec!("downloads", [ctrl(vk::J)]),
             Self::Menu => spec!("menu", [alt(vk::F), alt(vk::E)]),
             Self::Reader => spec!("reader", [ctrl_shift(vk::U)]),
@@ -505,6 +509,7 @@ impl Action {
             Self::History => i18n::t("menu.history"),
             Self::Bookmark => i18n::t("shortcuts.name.bookmark"),
             Self::Bookmarks => i18n::t("menu.bookmarks"),
+            Self::BookmarksBar => i18n::t("shortcuts.name.bookmarks-bar"),
             Self::Downloads => i18n::t("menu.downloads"),
             Self::Menu => i18n::t("menu.title"),
             Self::Reader => i18n::t("menu.reader"),
@@ -551,6 +556,7 @@ impl Action {
             Self::History => Shortcut::History,
             Self::Bookmark => Shortcut::Bookmark(BookmarkKey::Toggle),
             Self::Bookmarks => Shortcut::Bookmark(BookmarkKey::List),
+            Self::BookmarksBar => Shortcut::Bookmark(BookmarkKey::Bar),
             Self::Downloads => Shortcut::Downloads,
             Self::Menu => Shortcut::Menu,
             Self::Reader => Shortcut::Reader,
@@ -895,6 +901,19 @@ mod tests {
         assert!(!map.freed(F5, Mods::default()));
         // Keys that were never Taser's are not its to take from the web view.
         assert!(!map.freed(F, Mods { ctrl: true, ..Mods::default() }));
+    }
+
+    #[test]
+    fn the_bookmarks_bar_keys_can_be_moved_and_turned_off() {
+        let bar = Some(Shortcut::Bookmark(BookmarkKey::Bar));
+        let mut map = Keymap::default();
+        assert_eq!(map.keys(Action::BookmarksBar), [ctrl_shift(B)]);
+        assert_eq!(map.assign(Action::BookmarksBar, ctrl_shift(F)), Ok(()));
+        assert_eq!(map.shortcut(F, ctrl_shift(F).mods, false), bar);
+        assert!(map.freed(B, ctrl_shift(B).mods));
+        assert_eq!(map.turn_off(Action::BookmarksBar), Ok(()));
+        assert_eq!(map.shortcut(F, ctrl_shift(F).mods, false), None);
+        assert_eq!(map.shortcut(B, ctrl_shift(B).mods, false), None);
     }
 
     #[test]

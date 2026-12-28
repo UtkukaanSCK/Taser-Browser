@@ -39,13 +39,14 @@
 //! not web pages to `url::is_tab_url`: they are neither saved in the
 //! session nor written to the history, and show no security indicator.
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::commands::UiCommand;
 use crate::crx::is_extension_id;
 use crate::extensions::{self, Op};
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::tabs::Placement;
+use crate::top_rows::TopRows;
 use serde::Serialize;
 use serde_json::Value;
 use std::io::Read;
@@ -531,15 +532,15 @@ fn render(app: &mut App, keep: bool) {
         app.extensions.clear_last_error();
     }
     let json = page_json(app);
-    let bounds = overlay::panel_rect(overlay::win_size(app));
+    let bounds = overlay::panel_rect(overlay::win_size(app), app.top_rows());
     overlay::show(app, Mode::Extensions, format!("xbx.show({json},{keep})"), bounds);
 }
 
 /// The button's list: under the strip, its right edge at `right`.
-fn actions_rect(size: tao::dpi::LogicalSize<f64>, right: f64, rows: usize) -> wry::Rect {
+fn actions_rect(size: tao::dpi::LogicalSize<f64>, right: f64, rows: usize, top: TopRows) -> wry::Rect {
     let w = ACTIONS_W.min((size.width - 2.0 * EDGE).max(1.0));
     let x = (right - w).min(size.width - w - EDGE).max(0.0);
-    let y = UI_HEIGHT + 2.0;
+    let y = top.toolbar_bottom() + 2.0;
     let h = (rows as f64 * ACTIONS_ROW_H + ACTIONS_PAD).min((size.height - y - EDGE).max(1.0));
     overlay::rect(x, y, w, h)
 }
@@ -565,7 +566,7 @@ fn toggle_actions(app: &mut App, right: f64) {
         crate::page_tools::leave_fullscreen(app);
     }
     app.win_mut().ext_strip.anchor = right;
-    let bounds = actions_rect(overlay::win_size(app), right, rows.len());
+    let bounds = actions_rect(overlay::win_size(app), right, rows.len(), app.top_rows());
     let json = serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into());
     overlay::show(app, Mode::ExtActions, format!("xbx.actions({json})"), bounds);
     if app.win().overlay.mode == Mode::ExtActions {
@@ -1116,12 +1117,12 @@ mod tests {
             (p.x, p.y, s.width, s.height)
         };
         let size = tao::dpi::LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(actions_rect(size, 1100.0, 2)), (820.0, 78.0, 280.0, 82.0));
+        assert_eq!(parts(actions_rect(size, 1100.0, 2, TopRows::NORMAL)), (820.0, 78.0, 280.0, 82.0));
         // Never off the left or right edge, nor below the window.
-        assert_eq!(parts(actions_rect(size, 100.0, 1)).0, 0.0);
-        assert_eq!(parts(actions_rect(size, 1200.0, 1)).0, 912.0);
+        assert_eq!(parts(actions_rect(size, 100.0, 1, TopRows::NORMAL)).0, 0.0);
+        assert_eq!(parts(actions_rect(size, 1200.0, 1, TopRows::NORMAL)).0, 912.0);
         let small = tao::dpi::LogicalSize::new(480.0, 240.0);
-        let (x, y, w, h) = parts(actions_rect(small, 400.0, 50));
+        let (x, y, w, h) = parts(actions_rect(small, 400.0, 50, TopRows::NORMAL));
         assert!(x >= 0.0 && x + w <= 480.0 && y + h <= 240.0);
     }
 

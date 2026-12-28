@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1574;
+const EXPECTED_CHECKS: u32 = 1596;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1076;
+const FINAL_STEP: u32 = 1092;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -121,7 +121,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
     Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 9 },
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 19 },
-    Suite { name: "shortcuts", first: 1063, last: 1076, needs_overlay: false, checks: 15 },
+    Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
+    Suite { name: "bookmarks-bar", first: 1076, last: 1092, needs_overlay: true, checks: 24 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1435,7 +1436,23 @@ const DELAYS: &[u64] = &[
     300, // 1073 check the wait moved to that row (gate: that row is open)
     300, // 1074 go to another tab while keys are waited for (gate: keys are waited for)
     300, // 1075 check the wait has ended (gate: another tab is shown)
-    900, // 1076 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1076 made-up bookmarks; the settings page: compact density (gate: one window, answered)
+    300, // 1077 the rows are lower; the bar always (gate: the strip compact)
+    300, // 1078 the bar; close the settings, open the overflow list (gate: the bar drawn)
+    300, // 1079 the overflow list; Esc (gate: the list up)
+    300, // 1080 the keyboard is back on the bar; click the folder (gate: the overlay closed)
+    300, // 1081 the folder's list; Esc (gate: the list up)
+    300, // 1082 right click a bookmark (gate: the overlay closed)
+    300, // 1083 its menu; Open (gate: the menu up)
+    300, // 1084 the bookmark is open; Ctrl+Shift+B (gate: the page loaded)
+    300, // 1085 the bar is gone; Ctrl+Shift+B (gate: the bar hidden)
+    300, // 1086 it is back; the arrows; the history panel (gate: the bar drawn)
+    300, // 1087 the rows change under a panel and a popup; only on the new tab page (gate: the panel up)
+    300, // 1088 hidden on another page; a new tab (gate: the bar hidden)
+    300, // 1089 shown on the new tab page; it goes to an address (gate: the bar drawn)
+    300, // 1090 hidden again; the defaults on the settings page (gate: the page loaded)
+    300, // 1091 the defaults are back; close the settings (gate: the rows as at first)
+    900, // 1092 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4137,6 +4154,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| browser_import_gate(n))
                 .or_else(|| theme_gate(n))
                 .or_else(|| shortcuts_gate(n))
+                .or_else(|| bookmarks_bar_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12222,6 +12240,7 @@ fn run(app: &mut App, n: u32) {
         1040..=1051 => newtab_look_step(app, n),
         1052..=1062 => theme_step(app, n),
         1063..=1075 => shortcuts_step(app, n),
+        1076..=1091 => bookmarks_bar_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -26411,7 +26430,7 @@ fn theme_step(app: &mut App, n: u32) {
             });
             app.handle(UserEvent::Ui(newest_window(app), UiCommand::CloseWindow));
             app.wins.select(WinId::FIRST);
-            // The new tab page stays: the finale's second tab.
+            // The new tab page stays; what comes next starts from two tabs.
             close_settings(app);
         }
         _ => {}
@@ -26498,7 +26517,7 @@ fn shortcuts_gate(n: u32) -> Option<Gate> {
 }
 
 /// Changing keyboard shortcuts in the settings tab. Ends with the defaults
-/// back and two web tabs for the finale.
+/// back, two web tabs and the settings tab.
 fn shortcuts_step(app: &mut App, n: u32) {
     use crate::keymap::Action;
     use crate::settings::Section;
@@ -26659,6 +26678,354 @@ fn shortcuts_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Bookmarks bar and compact density (suite `bookmarks-bar`) ----
+
+const BAR_FOLDER: &str = "0 xb bar";
+const BAR_IN: &str = "https://example.com/?bar=in";
+const BAR_TOP: &str = "https://example.com/?bar=top";
+const BAR_AWAY: &str = "https://example.com/?bar=away";
+
+/// The strip's rows and bar.
+const BAR_JS: &str = "(() => { const bar = document.getElementById('bmbar'), \
+    box = document.getElementById('bm-items'), more = document.getElementById('bm-bar-more'), \
+    css = getComputedStyle(document.documentElement), rect = (e) => e.getBoundingClientRect(), \
+    items = [...box.children], shown = items.filter((i) => !i.hidden), \
+    link = items.find((i) => !i.hasAttribute('aria-haspopup')), \
+    small = [...document.querySelectorAll('#toolbar button, #bmbar button')] \
+        .filter((e) => e.offsetWidth && (rect(e).width < 23.5 || rect(e).height < 23.5)) \
+        .map((e) => e.id || e.className); \
+    return 'up=' + !bar.hidden \
+    + ';height=' + Math.round(rect(bar).height) \
+    + ';gap=' + Math.round(rect(bar).top - rect(document.getElementById('toolbar')).bottom) \
+    + ';rows=' + css.getPropertyValue('--tabs-h').trim() + '/' + css.getPropertyValue('--toolbar-h').trim() \
+    + ';compact=' + document.documentElement.hasAttribute('data-compact') \
+    + ';items=' + items.length \
+    + ';first=' + (items[0]?.getAttribute('aria-haspopup') ?? 'none') \
+    + ';link=' + (link?.textContent ?? '') \
+    + ';more=' + !more.hidden \
+    + ';cut=' + (shown.length < items.length) \
+    + ';inside=' + shown.every((i) => rect(i).right <= rect(box).right + 0.5) \
+    + ';focus=' + !!document.activeElement?.closest('#bmbar') \
+    + ';open=' + [...bar.querySelectorAll('[aria-expanded=true]')].map((e) => e.id || e.textContent).join() \
+    + ';small=' + small.join(); })()";
+
+/// Every click area in the rows, with what shows only at times put up for the
+/// measure: the scroll arrows, a tab's speaker and a group's chip with a
+/// narrow name. All of it is taken down again before the strip is drawn.
+const BAR_CLICK_JS: &str = "(() => { const tabs = document.getElementById('tabs'), \
+    tab = document.querySelector('#tablist [role=tab]'), chip = document.createElement('button'), \
+    had = [tabs.hasAttribute('data-overflow'), tab.hasAttribute('data-audio')]; \
+    chip.className = 'chip'; chip.textContent = 'i'; tab.before(chip); \
+    tabs.toggleAttribute('data-overflow', true); tab.toggleAttribute('data-audio', true); \
+    const seen = [...document.querySelectorAll('#tabbar button, #toolbar button, #bmbar button')] \
+        .filter((e) => e.offsetWidth), \
+    small = seen.filter((e) => { const r = e.getBoundingClientRect(); return r.width < 23.5 || r.height < 23.5; }) \
+        .map((e) => e.id || e.className), \
+    put = [chip, tab.querySelector('.audio'), document.getElementById('tab-left'), \
+        document.getElementById('tab-right')].filter((e) => seen.includes(e)).length; \
+    chip.remove(); tabs.toggleAttribute('data-overflow', had[0]); tab.toggleAttribute('data-audio', had[1]); \
+    return 'put=' + put + ';small=' + small.join(); })()";
+
+/// Right, Left twice, Home and End along the bar, from its first button.
+const BAR_KEYS_JS: &str = "(() => { \
+    const all = [...document.querySelectorAll('#bm-items button, #bm-bar-more')].filter((b) => !b.hidden), \
+    press = (key) => { \
+        const to = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }); \
+        document.activeElement.dispatchEvent(to); \
+        return all.indexOf(document.activeElement); }; \
+    all[0]?.focus(); \
+    const at = ['ArrowRight', 'ArrowLeft', 'ArrowLeft', 'Home', 'End'].map(press), n = all.length; \
+    return 'moves=' + (n > 2 && at.join() === [1, 0, n - 1, 0, n - 1].join()) \
+    + ';stops=' + all.filter((b) => b.tabIndex === 0).map((b) => b.id).join(); })()";
+
+/// A made-up icon no other step records: one pixel.
+const BAR_ICON: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mMQWm0CAAHEAPIN/PXRAAAAAElFTkSuQmCC";
+
+/// The button kept from before the icons changed, and the icon it shows now.
+const BAR_KEPT_JS: &str = "(() => { const b = window.xbBarTop; \
+    return b?.isConnected ? (b.querySelector('img')?.getAttribute('src') ?? 'no icon') : 'replaced'; })()";
+
+/// The overlay's bookmark list and the bar's item menu.
+const BAR_LIST_JS: &str = "(() => { const list = document.getElementById('bm-list'), \
+    menu = document.getElementById('bm-menu'), \
+    names = [...document.querySelectorAll('#bm-rows button[data-open]')] \
+        .map((b) => b.querySelector('span:not([aria-hidden])')?.textContent ?? ''); \
+    return 'list=' + !list.hidden \
+    + ';title=' + document.getElementById('bm-list-title').textContent \
+    + ';search=' + !document.getElementById('bm-search').hidden \
+    + ';rows=' + names.length \
+    + ';top=' + names.includes('Bar top') \
+    + ';oldest=' + names.includes('Bar item 1') \
+    + ';inside=' + names.includes('Bar inside') \
+    + ';menu=' + !menu.hidden \
+    + ';actions=' + [...menu.querySelectorAll('button')].filter((b) => !b.hidden).map((b) => b.dataset.action).join(''); })()";
+
+fn bar_js() -> String {
+    BAR_JS.to_string()
+}
+
+fn bar_list_js() -> String {
+    BAR_LIST_JS.to_string()
+}
+
+/// The strip has drawn the bar with its items.
+fn bar_is_drawn(r: &str) -> bool {
+    field(r, "up") == "true" && num(r, "items") > 0.0
+}
+
+fn bar_is_gone(r: &str) -> bool {
+    field(r, "up") == "false"
+}
+
+/// The active view starts under the window's rows; what was seen, too.
+fn page_under_rows(app: &App) -> (bool, String) {
+    let rows = app.top_rows();
+    let scale = app.win().window.scale_factor();
+    let top = app
+        .win()
+        .tabs
+        .active()
+        .and_then(|id| app.view(id))
+        .and_then(|v| v.bounds().ok())
+        .map_or(f64::NAN, |b| b.position.to_logical::<f64>(scale).y);
+    ((top - rows.height()).abs() <= 1.0, format!("page at {top}, {rows:?}"))
+}
+
+/// A choice of the settings page's "Appearance", opening it if need be.
+fn bar_choose(app: &mut App, name: &str, value: &str) {
+    let js = format!("document.querySelector('input[name={name}][value={value}]').click()");
+    open_settings_then(app, Some(crate::settings::Section::Appearance), &js);
+}
+
+/// Made-up bookmarks: a folder with one in it, and more at the top than the
+/// bar has room for, the newest of them "Bar top".
+fn bar_bookmarks(app: &mut App) {
+    let b = &mut app.bookmarks;
+    b.ensure_loaded();
+    let made = b.create_folder(&crate::bookmarks::Folder::default(), BAR_FOLDER);
+    b.add(BAR_IN, "Bar inside");
+    let moved = made.and_then(|folder| b.move_to(BAR_IN, &folder));
+    if let Err(e) = moved {
+        log(&format!("INFO step 1076: the bar's folder: {e:?}"));
+    }
+    for n in 1..=40 {
+        b.add(&format!("https://example.com/?bar={n}"), &format!("Bar item {n}"));
+    }
+    b.add(BAR_TOP, "Bar top");
+}
+
+fn bookmarks_bar_gate(n: u32) -> Option<Gate> {
+    use crate::settings::{BookmarksBar, Density};
+    use crate::top_rows::TopRows;
+    let list_up = |ok: fn(&str) -> bool| {
+        Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered()).and(in_overlay(bar_list_js, ok))
+    };
+    let closed = || Gate::app(|app| overlay_closed(app) && answered());
+    let drawn = |app: fn(&App) -> bool| Gate::app(app).and(in_ui(bar_js, bar_is_drawn));
+    let gone = |app: fn(&App) -> bool| Gate::app(app).and(in_ui(bar_js, bar_is_gone));
+    Some(match n {
+        1076 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1077 => Gate::app(|app| app.settings.value.density == Density::Compact && answered())
+            .and(in_ui(bar_js, |r| field(r, "compact") == "true")),
+        1078 => drawn(|app| app.settings.value.bookmarks_bar == BookmarksBar::Always && answered()),
+        1079 => list_up(|r| field(r, "title") == crate::i18n::t("bookmarks.bar.more") && num(r, "rows") > 0.0),
+        1080 => closed(),
+        1081 => list_up(|r| field(r, "title") == BAR_FOLDER),
+        1082 => closed(),
+        1083 => list_up(|r| field(r, "menu") == "true"),
+        1084 => Gate::app(|app| loaded(app, BAR_TOP) && overlay_closed(app) && answered()),
+        1085 => gone(|app| app.settings.value.bookmarks_bar == BookmarksBar::Never && answered()),
+        1086 => drawn(|app| app.settings.value.bookmarks_bar == BookmarksBar::Always && answered()),
+        1087 => Gate::app(|app| overlay_shows(app, Mode::History) && answered()),
+        1088 => {
+            gone(|app| app.settings.value.bookmarks_bar == BookmarksBar::NewTab && settings_shows(app) && answered())
+        }
+        1089 => drawn(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()),
+        1090 => gone(|app| loaded(app, BAR_AWAY) && answered()),
+        1091 => Gate::app(|app| app.top_rows() == TopRows::NORMAL && answered())
+            .and(in_ui(bar_js, |r| field(r, "compact") == "false" && bar_is_gone(r))),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn bookmarks_bar_step(app: &mut App, n: u32) {
+    use crate::settings::Density;
+    use crate::top_rows::TopRows;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1076 => {
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            bar_bookmarks(app);
+            bar_choose(app, "s-density", "compact");
+        }
+        1077 => {
+            let rows = app.top_rows();
+            let (under, seen) = page_under_rows(app);
+            ui_eval(app, "density-compact-lowers-the-rows", BAR_JS, move |r| {
+                let compact = rows == TopRows::of(Density::Compact, false) && field(&r, "rows") == "30px/34px";
+                check("density-compact-lowers-the-rows", compact && under, format!("{seen} {r}"));
+            });
+            ui_eval(app, "density-keeps-the-click-areas", BAR_CLICK_JS, |r| {
+                let all = field(&r, "put") == "4" && field(&r, "small").is_empty();
+                check("density-keeps-the-click-areas", all, &r);
+            });
+            bar_choose(app, "s-bmbar", "always");
+        }
+        1078 => {
+            let rows = app.top_rows();
+            let (under, seen) = page_under_rows(app);
+            ui_eval(app, "bar-shows-under-the-toolbar", BAR_JS, move |r| {
+                let placed = field(&r, "height") == "28" && field(&r, "gap") == "0" && field(&r, "small").is_empty();
+                let up = rows == TopRows::of(Density::Compact, true) && placed;
+                check("bar-shows-under-the-toolbar", up && under, format!("{seen} {r}"));
+            });
+            ui_eval(app, "bar-lists-folders-then-the-newest", BAR_JS, |r| {
+                let order = field(&r, "first") == "dialog" && field(&r, "link") == "Bar top";
+                check("bar-lists-folders-then-the-newest", order, &r);
+            });
+            ui_eval(app, "bar-overflows-into-the-button", BAR_JS, |r| {
+                let cut = field(&r, "more") == "true" && field(&r, "cut") == "true" && field(&r, "inside") == "true";
+                check("bar-overflows-into-the-button", cut, &r);
+            });
+            close_settings(app);
+            ui_js(app, "document.getElementById('bm-bar-more').click()");
+        }
+        1079 => {
+            overlay_eval(app, "bar-overflow-lists-what-did-not-fit", BAR_LIST_JS, |r| {
+                let rest =
+                    field(&r, "search") == "false" && field(&r, "top") == "false" && field(&r, "oldest") == "true";
+                check("bar-overflow-lists-what-did-not-fit", rest, &r);
+            });
+            ui_eval(app, "bar-overflow-button-is-expanded", BAR_JS, |r| {
+                check("bar-overflow-button-is-expanded", field(&r, "open") == "bm-bar-more", &r);
+            });
+            bar_esc(app);
+        }
+        1080 => {
+            ui_eval(app, "bar-popup-esc-returns-to-the-bar", BAR_JS, |r| {
+                let back = field(&r, "focus") == "true" && field(&r, "open").is_empty();
+                check("bar-popup-esc-returns-to-the-bar", back, &r);
+            });
+            let folder = format!(
+                "[...document.querySelectorAll('#bm-items button')]\
+                 .find((b) => b.textContent === '{BAR_FOLDER}').click()"
+            );
+            ui_js(app, &folder);
+        }
+        1081 => {
+            overlay_eval(app, "bar-folder-lists-what-is-in-it", BAR_LIST_JS, |r| {
+                let inside =
+                    field(&r, "rows") == "1" && field(&r, "inside") == "true" && field(&r, "search") == "false";
+                check("bar-folder-lists-what-is-in-it", inside, &r);
+            });
+            ui_eval(app, "bar-folder-button-is-expanded", BAR_JS, |r| {
+                check("bar-folder-button-is-expanded", field(&r, "open") == BAR_FOLDER, &r);
+            });
+            bar_esc(app);
+        }
+        1082 => {
+            ui_js(
+                app,
+                "window.xbBarTop = [...document.querySelectorAll('#bm-items button')]\
+                 .find((b) => b.textContent === 'Bar top'); \
+                 window.xbBarTop.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))",
+            );
+            // The site of the bar's links gets another icon.
+            app.icons.record(false, "example.com", BAR_ICON);
+        }
+        1083 => {
+            ui_eval(app, "bar-icon-keeps-the-buttons", BAR_KEPT_JS, |r| {
+                check("bar-icon-keeps-the-buttons", r == BAR_ICON, &r);
+            });
+            overlay_eval(app, "bar-item-menu-has-the-list-actions", BAR_LIST_JS, |r| {
+                let menu = field(&r, "list") == "false" && field(&r, "actions") == "otd";
+                check("bar-item-menu-has-the-list-actions", menu, &r);
+            });
+            overlay_js(app, "document.querySelector('#bm-menu [data-action=o]').click()");
+        }
+        1084 => {
+            check("bar-menu-opens-the-bookmark", active_url(app) == BAR_TOP, active_url(app));
+            press(app, 0x42, CTRL_SHIFT);
+        }
+        1085 => {
+            let (under, seen) = page_under_rows(app);
+            let hidden = !app.bar_shown() && app.top_rows() == TopRows::of(Density::Compact, false);
+            check("ctrl-shift-b-hides-the-bar", hidden && under, seen);
+            press(app, 0x42, CTRL_SHIFT);
+        }
+        1086 => {
+            let (under, seen) = page_under_rows(app);
+            check("ctrl-shift-b-shows-the-bar-again", app.bar_shown() && under, seen);
+            ui_eval(app, "bar-arrows-move-along-it", BAR_KEYS_JS, |r| {
+                let along = field(&r, "moves") == "true" && field(&r, "stops") == "bm-bar-more";
+                check("bar-arrows-move-along-it", along, &r);
+            });
+            press(app, vk::H, CTRL);
+        }
+        1087 => {
+            bar_rows_close_popups(app);
+            bar_choose(app, "s-bmbar", "newtab");
+        }
+        1088 => {
+            let (under, seen) = page_under_rows(app);
+            check("bar-for-new-tabs-stays-off-other-pages", !app.bar_shown() && under, seen);
+            close_settings(app);
+            press(app, vk::T, CTRL);
+        }
+        1089 => {
+            let (under, seen) = page_under_rows(app);
+            check("bar-for-new-tabs-shows-on-one", app.bar_shown() && under, seen);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(BAR_AWAY.into())));
+        }
+        1090 => {
+            let (under, seen) = page_under_rows(app);
+            check("bar-for-new-tabs-goes-with-the-address", !app.bar_shown() && under, seen);
+            // One script: the page is not open yet, and only one waits for it.
+            open_settings_then(
+                app,
+                Some(crate::settings::Section::Appearance),
+                "document.querySelector('input[name=s-density][value=normal]').click(); \
+                 document.querySelector('input[name=s-bmbar][value=never]').click()",
+            );
+        }
+        1091 => {
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            let saved = file.contains("\"density\":\"normal\"") && file.contains("\"bookmarks_bar\":\"never\"");
+            let (under, seen) = page_under_rows(app);
+            check("bar-and-density-go-back-to-the-default", saved && under, format!("{seen} {file}"));
+            close_settings(app);
+        }
+        _ => {}
+    }
+}
+
+/// Ctrl+Shift+B with the history panel up, then with an extension's popup:
+/// each stays until the pass that changes the rows, and goes with it.
+fn bar_rows_close_popups(app: &mut App) {
+    press(app, 0x42, CTRL_SHIFT);
+    let held = overlay_shows(app, Mode::History);
+    // What the event loop does after every pass.
+    app.flush();
+    let closed = !app.bar_shown() && overlay_closed(app);
+    check("rows-change-closes-the-panel", held && closed, format!("held={held} closed={closed}"));
+    crate::popup::open(app, "abcdefghijklmnopabcdefghijklmnop", "popup.html", 100.0);
+    press(app, 0x42, CTRL_SHIFT);
+    let held = crate::popup::view(app).is_some();
+    app.flush();
+    let closed = app.bar_shown() && crate::popup::view(app).is_none();
+    check("rows-change-closes-the-popup", held && closed, format!("held={held} closed={closed}"));
+}
+
+/// Esc in the overlay, as its page sends it.
+fn bar_esc(app: &mut App) {
+    if let Some(esc) = UiCommand::parse("ov-esc") {
+        app.handle(UserEvent::Ui(WinId::FIRST, esc));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -26758,6 +27125,7 @@ mod tests {
                 "back-forward",
                 "smooth-tabs",
                 "theme",
+                "bookmarks-bar",
             ]
         );
     }
@@ -26826,8 +27194,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("shortcuts,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1063..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("bookmarks-bar,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1076..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

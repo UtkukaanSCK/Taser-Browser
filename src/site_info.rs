@@ -15,11 +15,12 @@
 //! The overlay page only draws what Rust sends (`xbSite.show`) and sends the
 //! user's choices back (`si-*`), each acted on only while the panel is up.
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::commands::UiCommand;
 use crate::i18n;
 use crate::native;
 use crate::overlay::{self, Mode};
+use crate::top_rows::TopRows;
 use serde::Serialize;
 
 /// The panel's width and the heights its height is made of (logical px);
@@ -260,10 +261,10 @@ struct View<'a> {
 }
 
 /// Where the panel goes: under the strip, its left edge near the mark's.
-fn panel_rect(size: tao::dpi::LogicalSize<f64>, left: f64, rows: usize) -> wry::Rect {
+fn panel_rect(size: tao::dpi::LogicalSize<f64>, left: f64, rows: usize, top: TopRows) -> wry::Rect {
     let w = PANEL_W.min((size.width - 2.0 * EDGE).max(1.0));
     let x = (left - 4.0).min(size.width - w - EDGE).max(0.0);
-    let y = UI_HEIGHT + 2.0;
+    let y = top.toolbar_bottom() + 2.0;
     let h = (BORDER + HEAD_H + LIST_HEAD_H + rows as f64 * ROW_H + FOOT_H).min((size.height - y - EDGE).max(1.0));
     overlay::rect(x, y, w, h)
 }
@@ -347,7 +348,7 @@ fn render(app: &mut App, keep: bool) {
             crate::page_tools::leave_fullscreen(app);
         }
     }
-    let bounds = panel_rect(overlay::win_size(app), app.win().site.anchor, n);
+    let bounds = panel_rect(overlay::win_size(app), app.win().site.anchor, n, app.top_rows());
     overlay::show(app, Mode::SiteInfo, format!("xbSite.show({json},{keep})"), bounds);
     if !keep && app.win().overlay.mode == Mode::SiteInfo {
         let _ = app.win().ui.evaluate_script("xbSecurity.expanded(true)");
@@ -567,12 +568,15 @@ mod tests {
             (p.x, p.y, s.width, s.height)
         };
         let size = tao::dpi::LogicalSize::new(1200.0, 800.0);
-        let y = UI_HEIGHT + 2.0;
+        let y = TopRows::NORMAL.toolbar_bottom() + 2.0;
         let h = BORDER + HEAD_H + LIST_HEAD_H + 6.0 * ROW_H + FOOT_H;
-        assert_eq!(parts(panel_rect(size, 212.0, 6)), (208.0, y, PANEL_W, h));
+        assert_eq!(parts(panel_rect(size, 212.0, 6, TopRows::NORMAL)), (208.0, y, PANEL_W, h));
         // Never past the right edge, never taller than the room under the strip.
-        assert_eq!(parts(panel_rect(size, 1100.0, 6)).0, 1200.0 - PANEL_W - EDGE);
+        assert_eq!(parts(panel_rect(size, 1100.0, 6, TopRows::NORMAL)).0, 1200.0 - PANEL_W - EDGE);
         let small = tao::dpi::LogicalSize::new(300.0, 240.0);
-        assert_eq!(parts(panel_rect(small, 100.0, 6)), (EDGE, y, 300.0 - 2.0 * EDGE, 240.0 - y - EDGE));
+        assert_eq!(
+            parts(panel_rect(small, 100.0, 6, TopRows::NORMAL)),
+            (EDGE, y, 300.0 - 2.0 * EDGE, 240.0 - y - EDGE)
+        );
     }
 }

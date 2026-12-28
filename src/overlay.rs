@@ -9,7 +9,7 @@
 //! deactivation, resize, move, scale change, tab switch, navigation and a UI
 //! renderer failure.
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::containers::ContainerId;
@@ -20,6 +20,7 @@ use crate::settings::Engine;
 use crate::store::Answer;
 use crate::strip::{Closed, ClosedKey, ClosedTabs};
 use crate::tabs::TabId;
+use crate::top_rows::TopRows;
 use crate::ui;
 use crate::win::Origin;
 use serde::Serialize;
@@ -280,6 +281,8 @@ pub enum Opener {
     /// The Back and Forward buttons: the tab's history (`nav_list`).
     Back,
     Forward,
+    /// An item of the bookmarks bar: its menu or list (`bookmarks::bar`).
+    Bar,
 }
 
 impl Opener {
@@ -292,6 +295,7 @@ impl Opener {
             Self::NewTab => "new-tab",
             Self::Back => "back",
             Self::Forward => "forward",
+            Self::Bar => "bar",
         }
     }
 }
@@ -328,6 +332,8 @@ pub struct Overlay {
     filter: String,
     /// The window's place (position, size, scale) when it was last shown.
     placed: Option<Place>,
+    /// The rows it was last shown under.
+    under: Option<TopRows>,
     /// Shown once the page is ready: script and bounds.
     pending: Option<(String, Rect)>,
     built_at: Option<Instant>,
@@ -493,18 +499,18 @@ pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 }
 
 /// Where `rows` suggestions go, under an address box at `x` of width `w`.
-fn suggest_rect(size: LogicalSize<f64>, x: f64, w: f64, rows: usize) -> Rect {
+fn suggest_rect(size: LogicalSize<f64>, x: f64, w: f64, rows: usize, top: TopRows) -> Rect {
     let w = w.max(SUGGEST_MIN_W).min(size.width);
     let x = x.min(size.width - w).max(0.0);
-    let y = UI_HEIGHT - 4.0;
+    let y = top.toolbar_bottom() - 4.0;
     let h = (rows as f64 * ROW_H + LIST_PAD).min((size.height - y).max(1.0));
     rect(x, y, w, h)
 }
 
 /// The history panel: at the right, under the strip.
-pub(crate) fn panel_rect(size: LogicalSize<f64>) -> Rect {
+pub(crate) fn panel_rect(size: LogicalSize<f64>, top: TopRows) -> Rect {
     let w = PANEL_W.min(size.width - 16.0);
-    let y = UI_HEIGHT + 4.0;
+    let y = top.height() + 4.0;
     rect((size.width - w - 8.0).max(0.0), y, w, PANEL_H.min(size.height - y - 8.0))
 }
 
@@ -561,6 +567,7 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         return;
     }
     app.win_mut().overlay.placed = Some(place(app));
+    app.win_mut().overlay.under = Some(app.top_rows());
     let was = app.win().overlay.mode;
     app.win_mut().overlay.mode = mode;
     if was == Mode::Launch && mode != Mode::Launch {
@@ -649,14 +656,17 @@ pub(crate) fn run(app: &App, mode: Mode, js: &str) {
 /// The launch question (`policy`): under the strip, near the middle. `at`
 /// says where in the room around the middle (`LAUNCH_SHIFT_X`, `_Y`), each
 /// from 0 to 1.
-fn launch_rect(size: LogicalSize<f64>, at: (f64, f64)) -> Rect {
-    question_rect(size, at, LAUNCH_W, LAUNCH_H)
+fn launch_rect(size: LogicalSize<f64>, at: (f64, f64), top: TopRows) -> Rect {
+    question_rect(size, at, (LAUNCH_W, LAUNCH_H), top)
 }
 
-/// A question of `w` × `h` placed as `launch_rect` says.
-fn question_rect(size: LogicalSize<f64>, at: (f64, f64), w: f64, h: f64) -> Rect {
+/// A question of `w` × `h` placed as `launch_rect` says. In a window too low
+/// for all of it under the bookmarks bar, it covers the bar and starts at the
+/// toolbar's lower edge.
+fn question_rect(size: LogicalSize<f64>, at: (f64, f64), (w, h): (f64, f64), top: TopRows) -> Rect {
     let w = w.min(size.width - 16.0);
-    let top = UI_HEIGHT + 4.0;
+    let under_bar = top.height() + 4.0;
+    let top = if size.height - under_bar - 8.0 < h { top.toolbar_bottom() + 4.0 } else { under_bar };
     let room = size.height - top - 8.0;
     let h = h.min(room);
     let free_x = (size.width - w).max(0.0);
@@ -690,7 +700,7 @@ pub fn show_launch(app: &mut App, js: String) {
     }
     // Somewhere new each time: a page that makes the user click one spot
     // again and again cannot know that "Open" will be there.
-    let bounds = launch_rect(win_size(app), launch_spot());
+    let bounds = launch_rect(win_size(app), launch_spot(), app.top_rows());
     show(app, Mode::Launch, js, bounds);
 }
 
@@ -701,7 +711,7 @@ pub fn show_close_ask(app: &mut App, js: String) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let bounds = question_rect(win_size(app), (0.5, 0.0), LAUNCH_W, CLOSE_ASK_H);
+    let bounds = question_rect(win_size(app), (0.5, 0.0), (LAUNCH_W, CLOSE_ASK_H), app.top_rows());
     show(app, Mode::CloseAsk, js, bounds);
     let o = &app.win().overlay;
     if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
@@ -725,7 +735,7 @@ pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let bounds = question_rect(win_size(app), spot, STORE_W, STORE_H);
+    let bounds = question_rect(win_size(app), spot, (STORE_W, STORE_H), app.top_rows());
     show(app, Mode::Store, js, bounds);
 }
 
@@ -851,6 +861,15 @@ pub fn on_window_changed(app: &mut App) {
     }
 }
 
+/// The rows changed height: closes what was drawn under the old ones. A
+/// question stays where it is, as closing it would answer it.
+pub fn on_rows_changed(app: &mut App) {
+    let overlay = &app.win().overlay;
+    if overlay.mode != Mode::Hidden && !overlay.mode.asks() && overlay.under != Some(app.top_rows()) {
+        dismiss(app);
+    }
+}
+
 /// The window lost activation. Clicks inside the window keep it active, but
 /// tao also reports a child webview taking focus; so only close when another
 /// window really is in front.
@@ -937,7 +956,7 @@ fn render_history(app: &mut App, keep: bool) {
     let view = HistoryView { serial: o.serial, closed: &closed, items: &items, total, filter: &o.filter, private };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let js = format!("xbo.history({json},{keep})");
-    let bounds = panel_rect(win_size(app));
+    let bounds = panel_rect(win_size(app), app.top_rows());
     show(app, Mode::History, js, bounds);
 }
 
@@ -1007,7 +1026,7 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     o.search = view.search.is_some();
     let view = SuggestView { serial: o.serial, ..view };
     let Ok(json) = serde_json::to_string(&view) else { return };
-    let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), rows);
+    let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), rows, app.top_rows());
     show(app, Mode::Suggest, format!("xbo.suggest({json})"), bounds);
     if app.win().overlay.mode == Mode::Suggest {
         // The row count, no row chosen: the strip announces "N suggestions".
@@ -1046,7 +1065,7 @@ fn search_row(search: &Search, text: &str) -> Option<TypedSearch> {
 /// tab page finds it (the site's own, else the registrable domain's): a
 /// `data:image/png;base64,` URL, which is all the overlay page puts in an
 /// image, so it is checked here once more.
-fn site_icon(app: &App, url: &str) -> Option<String> {
+pub(crate) fn site_icon(app: &App, url: &str) -> Option<String> {
     if !crate::url::is_web_url(url) {
         return None;
     }
@@ -1428,6 +1447,7 @@ pub fn clear_data(app: &mut App, range: crate::settings::ClearRange) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Density;
 
     #[test]
     fn only_pages_that_own_the_keyboard_are_handed_over() {
@@ -1687,34 +1707,57 @@ mod tests {
     #[test]
     fn suggestion_list_sits_under_the_address_box_inside_the_window() {
         let size = LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(suggest_rect(size, 120.0, 600.0, 8)), (120.0, 72.0, 600.0, 250.0));
+        assert_eq!(parts(suggest_rect(size, 120.0, 600.0, 8, TopRows::NORMAL)), (120.0, 72.0, 600.0, 250.0));
         // Never narrower than the minimum, never past the right edge.
-        assert_eq!(parts(suggest_rect(size, 1000.0, 100.0, 1)), (840.0, 72.0, 360.0, 40.0));
+        assert_eq!(parts(suggest_rect(size, 1000.0, 100.0, 1, TopRows::NORMAL)), (840.0, 72.0, 360.0, 40.0));
         let small = LogicalSize::new(480.0, 240.0);
-        assert_eq!(parts(suggest_rect(small, 300.0, 600.0, 8)), (0.0, 72.0, 480.0, 168.0));
+        assert_eq!(parts(suggest_rect(small, 300.0, 600.0, 8, TopRows::NORMAL)), (0.0, 72.0, 480.0, 168.0));
     }
 
     #[test]
     fn history_panel_fits_the_window() {
-        assert_eq!(parts(panel_rect(LogicalSize::new(1200.0, 800.0))), (672.0, 80.0, 520.0, 560.0));
-        assert_eq!(parts(panel_rect(LogicalSize::new(480.0, 240.0))), (8.0, 80.0, 464.0, 152.0));
+        assert_eq!(parts(panel_rect(LogicalSize::new(1200.0, 800.0), TopRows::NORMAL)), (672.0, 80.0, 520.0, 560.0));
+        assert_eq!(parts(panel_rect(LogicalSize::new(480.0, 240.0), TopRows::NORMAL)), (8.0, 80.0, 464.0, 152.0));
     }
 
     #[test]
     fn launch_question_moves_but_stays_in_the_window() {
         let size = LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(launch_rect(size, (0.5, 0.0))), (380.0, 80.0, 440.0, 230.0), "the middle, under the strip");
-        assert_eq!(parts(launch_rect(size, (0.0, 0.0))), (260.0, 80.0, 440.0, 230.0));
-        assert_eq!(parts(launch_rect(size, (1.0, 1.0))), (500.0, 140.0, 440.0, 230.0));
-        assert_eq!(parts(launch_rect(size, (7.0, -3.0))), (500.0, 80.0, 440.0, 230.0), "out of range is clamped");
+        assert_eq!(
+            parts(launch_rect(size, (0.5, 0.0), TopRows::NORMAL)),
+            (380.0, 80.0, 440.0, 230.0),
+            "the middle, under the strip"
+        );
+        assert_eq!(parts(launch_rect(size, (0.0, 0.0), TopRows::NORMAL)), (260.0, 80.0, 440.0, 230.0));
+        assert_eq!(parts(launch_rect(size, (1.0, 1.0), TopRows::NORMAL)), (500.0, 140.0, 440.0, 230.0));
+        assert_eq!(
+            parts(launch_rect(size, (7.0, -3.0), TopRows::NORMAL)),
+            (500.0, 80.0, 440.0, 230.0),
+            "out of range is clamped"
+        );
         // A small window leaves less room, never a place outside it.
         let small = LogicalSize::new(480.0, 240.0);
-        assert_eq!(parts(launch_rect(small, (0.0, 1.0))), (0.0, 80.0, 440.0, 152.0));
-        assert_eq!(parts(launch_rect(small, (1.0, 1.0))), (40.0, 80.0, 440.0, 152.0));
+        assert_eq!(parts(launch_rect(small, (0.0, 1.0), TopRows::NORMAL)), (0.0, 80.0, 440.0, 152.0));
+        assert_eq!(parts(launch_rect(small, (1.0, 1.0), TopRows::NORMAL)), (40.0, 80.0, 440.0, 152.0));
         // A new place from one question to the next.
         let spots: Vec<_> = (0..8).map(|_| launch_spot()).collect();
         assert!(spots.iter().all(|&(x, y)| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)));
         assert!(spots.windows(2).any(|w| w[0] != w[1]));
+    }
+
+    #[test]
+    fn a_question_covers_the_bookmarks_bar_only_for_want_of_room() {
+        let y_and_height = |width, height, density| {
+            let size = LogicalSize::new(width, height);
+            let (_, y, _, h) = parts(launch_rect(size, (0.5, 0.0), TopRows::of(density, true)));
+            (y, h)
+        };
+        // The lowest window there can be (main.rs): from the toolbar down.
+        assert_eq!(y_and_height(570.0, 240.0, Density::Normal), (80.0, 152.0));
+        assert_eq!(y_and_height(570.0, 240.0, Density::Compact), (68.0, 164.0));
+        // All of it fits under the bar, to the pixel: it starts there.
+        assert_eq!(y_and_height(1200.0, 350.0, Density::Normal), (112.0, 230.0));
+        assert_eq!(y_and_height(1200.0, 349.0, Density::Normal), (80.0, 230.0));
     }
 
     /// A page says it is ready only once all its deferred scripts have run:

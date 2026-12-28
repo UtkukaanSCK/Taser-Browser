@@ -342,6 +342,18 @@ const ui = {
       else list.removeAttribute("aria-orientation");
       if (turned) ui.turned();
     },
+    /** The heights of the rows along the top (TopRows), which the page and
+     *  the popups are placed from, and whether they are the compact ones. */
+    rows(tabs, toolbar, bar, compact) {
+      if (!Number.isFinite(tabs) || !Number.isFinite(toolbar) || !Number.isFinite(bar)) return;
+      root.style.setProperty("--tabs-h", tabs + "px");
+      root.style.setProperty("--toolbar-h", toolbar + "px");
+      root.style.setProperty("--bar-h", bar + "px");
+      root.toggleAttribute("data-compact", compact === true);
+      // The bookmarks bar (bar.js fills it).
+      root.toggleAttribute("data-bmbar", bar > 0);
+      $("bmbar").hidden = !(bar > 0);
+    },
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
       ui.focusTab(id);
@@ -351,9 +363,10 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of six names Rust
+     *  keyboard goes back to that button. `which` is one of seven names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
+      if (which === "bar") return xbBar.focus();
       const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();

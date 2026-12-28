@@ -1,7 +1,8 @@
 "use strict";
 // Bookmarks, both halves (Rust decides everything; see bookmarks.rs):
 // - the UI page: the star in the address box (xbBm.star) and its position;
-// - the overlay page: the editor and the list (xbBm.editor, xbBm.list).
+// - the overlay page: the editor, the list and the menu of an item of the
+//   bookmarks bar (xbBm.editor, xbBm.list, xbBm.menu).
 // The same file is loaded by both pages and does only what its page has
 // elements for. Addresses and titles are untrusted: textContent / value only.
 (() => {
@@ -60,7 +61,8 @@
 
   const edit = $("bm-edit");
   const panel = $("bm-list");
-  /** "none", "editor" or "list". */
+  const itemMenu = $("bm-menu");
+  /** "none", "editor", "list" or "menu". */
   let active = "none";
 
   /** A star in front of a suggestion row for a bookmarked address. */
@@ -76,6 +78,7 @@
     active = "none";
     if (edit) edit.hidden = true;
     if (panel) panel.hidden = true;
+    if (itemMenu) itemMenu.hidden = true;
   }
 
   if (edit && panel) {
@@ -87,6 +90,10 @@
     const remove = $("bm-remove");
     const done = $("bm-done");
     const note = $("bm-note");
+    const heading = $("bm-list-title");
+    const foot = $("bm-foot");
+    /** Folders above the list's own (a list from the bar): no indent. */
+    let base = 0;
     /** The list's generation (Rust ignores picks naming another one). */
     let gen = 0;
 
@@ -167,6 +174,9 @@
 
     const open = (i, tab) => send(`bm-open:${gen}:${i}:${tab ? "t" : "s"}`);
     const openers = () => [...rows.querySelectorAll("button[data-open]")];
+    /** Where the keyboard starts: the search, else the first row (a list
+        from the bar has no search), else the list itself. */
+    const home = () => (search.hidden ? openers()[0] || panel : search);
 
     /** A row's delete button: with `arm`, one click arms it and the second
         deletes (as in the history); else Rust asks first. */
@@ -205,7 +215,7 @@
       btn.type = "button";
       btn.setAttribute("data-open", "");
       btn.setAttribute("aria-expanded", String(it.o === true));
-      indent(btn, above.length, 16);
+      indent(btn, above.length - base, 16);
       const twisty = el("span", "w-3 shrink-0 text-muted", it.o === true ? "▾" : "▸");
       twisty.setAttribute("aria-hidden", "true");
       btn.append(twisty, el("span", "truncate font-medium", name), el("span", "ml-auto shrink-0 text-muted text-[12px]", marks(num(it.n))));
@@ -244,7 +254,7 @@
       if (above.length) {
         const path = xbT("bookmarks.folder.in", { path: where(above) });
         btn.append(el("span", searching ? "truncate text-muted text-[12px]" : "sr-only", path));
-        if (!searching) indent(btn, above.length, 16);
+        if (!searching) indent(btn, above.length - base, 16);
       }
       btn.addEventListener("click", (e) => open(i, e.ctrlKey));
       // Middle click: a new tab.
@@ -337,12 +347,20 @@
       const filter = str(data && data.filter);
       if (!keep) search.value = filter;
       const searching = filter.trim() !== "";
+      // A folder of the bar, or what did not fit on it: no search, and no
+      // import, export or new folder at the top.
+      const scope = data && data.scope;
+      base = num(scope && scope.base);
+      say(heading, !scope ? xbT("bookmarks.title") : typeof scope.f === "string" ? folderName(scope.f) : xbT("bookmarks.bar.more"));
+      rows.setAttribute("aria-label", heading.textContent);
+      search.hidden = !!scope;
+      foot.hidden = !!scope;
       rows.replaceChildren(...items.map((it, i) => row(it, i, searching)));
       rows.hidden = items.length === 0;
       empty.hidden = items.length > 0;
       // The two lines are a live region: set only when they change, so a
       // redraw is not read out again.
-      say(empty, filter ? xbT("bookmarks.empty-filtered") : xbT("bookmarks.empty"));
+      say(empty, filter ? xbT("bookmarks.empty-filtered") : scope ? xbT("bookmarks.bar.folder-empty") : xbT("bookmarks.empty"));
       more.hidden = total <= items.length;
       const shown = items.length;
       say(more, data && data.tree === true ? xbT("bookmarks.more-rows", { shown, total }) : xbT("bookmarks.more", { shown, total }));
@@ -352,9 +370,9 @@
       if (data && data.ask && data.ask.fresh === true) return;
       const at = data && Number.isSafeInteger(data.focus) ? openers()[data.focus] : null;
       const a = document.activeElement;
-      if (data && data.new === true) $("bm-folder-new").focus();
+      if (data && data.new === true && !foot.hidden) $("bm-folder-new").focus();
       else if (at) at.focus();
-      else if (!keep || closed || !a || a === document.body) search.focus();
+      else if (!keep || closed || !a || a === document.body) home().focus();
     }
 
     const answer = () => send(asking === "delete" ? `bm-folder-delete:${gen}` : `bm-folder-name:${gen}:${askName.value}`);
@@ -406,14 +424,73 @@
         all[at + 1].focus();
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        (at > 0 ? all[at - 1] : search).focus();
+        (at > 0 ? all[at - 1] : home()).focus();
       } else if (e.key === "Enter" && e.ctrlKey) {
         e.preventDefault();
         open(at, true);
       }
     });
 
-    // The editor and the list close once focus goes elsewhere.
+    // ----- the menu of an item of the bar
+
+    const actions = [...itemMenu.querySelectorAll("button")];
+    const del = actions.find((b) => b.dataset.action === "d");
+    let menuSerial = 0;
+    let menuName = "";
+    /** Delete asks here first: a bookmark, or a folder with nothing in it. */
+    let armFirst = true;
+
+    function disarm() {
+      del.removeAttribute("data-armed");
+      del.removeAttribute("aria-label");
+      del.textContent = xbT("common.delete");
+    }
+
+    function menu(data) {
+      hide();
+      active = "menu";
+      menuSerial = num(data && data.serial);
+      const folder = !!data && data.folder === true;
+      armFirst = !folder || data.empty === true;
+      menuName = folder ? folderName(data.name) : str(data && data.name);
+      itemMenu.setAttribute("aria-label", xbT("bookmarks.bar.menu", { name: menuName }));
+      for (const b of actions) {
+        const action = b.dataset.action;
+        b.hidden = folder ? action === "t" : action === "n" || action === "r";
+      }
+      disarm();
+      itemMenu.hidden = false;
+      actions.find((b) => !b.hidden).focus();
+    }
+
+    for (const b of actions) {
+      b.addEventListener("click", () => {
+        if (b === del && armFirst && !del.hasAttribute("data-armed")) {
+          del.setAttribute("data-armed", "");
+          del.textContent = xbT("common.delete-armed");
+          del.setAttribute("aria-label", xbT("common.delete-armed-label", { name: menuName }));
+          return;
+        }
+        send(`bm-bar-do:${menuSerial}:${b.dataset.action}`);
+      });
+    }
+    del.addEventListener("blur", disarm);
+    itemMenu.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      const items = actions.filter((b) => !b.hidden);
+      const at = items.indexOf(document.activeElement);
+      const plain = !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey;
+      let to = null;
+      if (plain && (e.key === "ArrowDown" || e.key === "ArrowUp")) to = at + (e.key === "ArrowDown" ? 1 : -1);
+      else if (e.key === "Tab" && !e.ctrlKey && !e.altKey) to = at + (e.shiftKey ? -1 : 1);
+      else if (plain && e.key === "Home") to = 0;
+      else if (plain && e.key === "End") to = items.length - 1;
+      if (to === null) return;
+      e.preventDefault();
+      items[(to + items.length) % items.length].focus();
+    });
+
+    // The editor, the list and the menu close once focus goes elsewhere.
     window.addEventListener("blur", () => {
       if (active !== "none") send("ov-close");
     });
@@ -421,8 +498,8 @@
     /** The chosen folder did not take the bookmark: the file is full. */
     const full = () => say(editError, ERRORS.full());
 
-    window.xbBm = Object.freeze({ star, editor, full, list, hide, mark });
+    window.xbBm = Object.freeze({ star, editor, full, list, menu, hide, mark });
   } else {
-    window.xbBm = Object.freeze({ star, editor() {}, full() {}, list() {}, hide, mark });
+    window.xbBm = Object.freeze({ star, editor() {}, full() {}, list() {}, menu() {}, hide, mark });
   }
 })();
