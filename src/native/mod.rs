@@ -137,6 +137,8 @@ mod imp {
     use super::*;
     use crate::app::Failure;
     use crate::commands::{Mods, Shortcut};
+    use crate::exit_log::{Cause, ExitLog, Process, Webview};
+    use crate::win::WinId;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
@@ -188,11 +190,32 @@ mod imp {
         Ok(())
     }
 
-    /// Reports WebView2 process failures of a tab's webview, or of a
-    /// window's strip or overlay (`origin`).
+    /// Reports WebView2 process failures of a tab's webview, a reader view or
+    /// a window's strip (`origin`).
     pub fn attach_process_failed(view: &WebView, origin: Origin, proxy: &Proxy) -> windows::core::Result<()> {
+        let webview = match origin {
+            Origin::Win(_) => Webview::Strip,
+            Origin::Tab(_) => Webview::Tab,
+            Origin::Reader(_) => Webview::Reader,
+        };
+        watch_processes(view, webview, Some((origin, proxy.clone())))
+    }
+
+    /// The same for the overlay of window `win`, whose failures the app takes
+    /// as the strip's.
+    pub fn attach_overlay_process_failed(view: &WebView, win: WinId, proxy: &Proxy) -> windows::core::Result<()> {
+        watch_processes(view, Webview::Overlay, Some((Origin::Win(win), proxy.clone())))
+    }
+
+    /// An extension popup's failures are only logged.
+    pub fn attach_popup_process_failed(view: &WebView) -> windows::core::Result<()> {
+        watch_processes(view, Webview::Popup, None)
+    }
+
+    /// Writes the failures `view` hears of to the log, and tells the app of
+    /// those it acts on, if `tell` says whose they are.
+    fn watch_processes(view: &WebView, webview: Webview, tell: Option<(Origin, Proxy)>) -> windows::core::Result<()> {
         let mut token = 0i64;
-        let p = proxy.clone();
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
         // (module docs).
         unsafe {
@@ -201,19 +224,26 @@ mod imp {
                     let Some(args) = args else { return Ok(()) };
                     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     args.ProcessFailedKind(&mut kind)?;
-                    let failure = match kind {
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Failure::Browser,
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => Failure::RendererExited,
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => Failure::RendererUnresponsive,
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => {
-                            log_gpu_exit(&args);
-                            return Ok(());
+                    let (process, failure) = match kind {
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                            (Process::Browser, Some(Failure::Browser))
                         }
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                            (Process::Renderer(webview), Some(Failure::RendererExited))
+                        }
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                            (Process::Hung(webview), Some(Failure::RendererUnresponsive))
+                        }
+                        // WebView2 starts it again by itself.
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => (Process::Gpu, None),
                         // Utility/frame processes: WebView2 recovers or only
                         // a subframe is affected.
                         _ => return Ok(()),
                     };
-                    let _ = p.send_event(UserEvent::ProcessFailed { origin, failure });
+                    log_process_failure(process, &args);
+                    if let (Some(failure), Some((origin, p))) = (failure, &tell) {
+                        let _ = p.send_event(UserEvent::ProcessFailed { origin: *origin, failure });
+                    }
                     Ok(())
                 })),
                 &mut token,
@@ -223,33 +253,14 @@ mod imp {
     }
 
     thread_local! {
-        /// When a GPU process exit was last logged (UI thread only).
-        static GPU_EXIT_LOGGED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+        /// What has been logged of failed processes (UI thread only).
+        static EXITS: std::cell::RefCell<ExitLog> = std::cell::RefCell::default();
     }
 
-    /// Reports closer together than this to the last logged one are not
-    /// logged: WebView2 tells every webview of the environment of one exit.
-    /// Several real exits within it are so logged as one line too.
-    const GPU_EXIT_SAME: std::time::Duration = std::time::Duration::from_secs(2);
-
-    /// Whether an exit reported at `now` is a new one, given when the last
-    /// one was logged.
-    fn new_gpu_exit(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
-        last.is_none_or(|t| now.saturating_duration_since(t) >= GPU_EXIT_SAME)
-    }
-
-    /// WebView2 starts a GPU process that exited again by itself and draws
-    /// every page with the new one, so Taser does nothing but write it down:
-    /// a report of stutters or drawing glitches can then be told apart from
-    /// one of a GPU process that keeps restarting. One line can stand for
-    /// several exits within `GPU_EXIT_SAME`. The exit code is written in hex
-    /// as well, where an NTSTATUS (`0xc0000005`) is recognisable.
-    fn log_gpu_exit(args: &ICoreWebView2ProcessFailedEventArgs) {
-        let now = std::time::Instant::now();
-        if !new_gpu_exit(GPU_EXIT_LOGGED.get(), now) {
-            return;
-        }
-        GPU_EXIT_LOGGED.set(Some(now));
+    /// Writes a failed process to the log, within `ExitLog`'s bounds. Only the
+    /// reason and the exit code are read from the report: its other fields
+    /// name paths and frames.
+    fn log_process_failure(process: Process, args: &ICoreWebView2ProcessFailedEventArgs) {
         let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
         let mut code = 0i32;
         let known = windows::core::Interface::cast::<ICoreWebView2ProcessFailedEventArgs2>(args).is_ok_and(|a| {
@@ -265,11 +276,10 @@ mod imp {
             COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY => "out of memory",
             _ => "other",
         };
-        if known {
-            let hex = code as u32;
-            log!("the WebView2 GPU process exited ({reason}, exit code {code} = {hex:#x}); WebView2 starts it again");
-        } else {
-            log!("the WebView2 GPU process exited; WebView2 starts it again");
+        let cause = known.then_some(Cause { reason, code });
+        let line = EXITS.with_borrow_mut(|exits| exits.line(process, cause, std::time::Instant::now()));
+        if let Some(line) = line {
+            log!("{line}");
         }
     }
 
@@ -633,15 +643,6 @@ mod imp {
         use windows::core::HRESULT;
 
         #[test]
-        fn one_gpu_exit_reported_by_every_webview_is_logged_once() {
-            let t = std::time::Instant::now();
-            assert!(new_gpu_exit(None, t), "the first one is logged");
-            assert!(!new_gpu_exit(Some(t), t), "the same exit from the next webview");
-            assert!(!new_gpu_exit(Some(t), t + GPU_EXIT_SAME / 2));
-            assert!(new_gpu_exit(Some(t), t + GPU_EXIT_SAME), "a later exit is a new one");
-        }
-
-        #[test]
         fn clears_only_the_named_kinds() {
             let none = ClearKinds::NONE;
             assert_eq!(data_kinds(none).0, 0, "nothing chosen asks for nothing");
@@ -720,11 +721,18 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use crate::win::WinId;
 
     pub fn attach_accelerators(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn attach_process_failed(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
+        Ok(())
+    }
+    pub fn attach_overlay_process_failed(_: &WebView, _: WinId, _: &Proxy) -> Result<(), ()> {
+        Ok(())
+    }
+    pub fn attach_popup_process_failed(_: &WebView) -> Result<(), ()> {
         Ok(())
     }
     pub fn stop(view: &WebView) {

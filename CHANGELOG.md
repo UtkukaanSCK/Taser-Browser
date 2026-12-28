@@ -20,6 +20,10 @@ version's section into its GitHub release.
 
 ### Changed
 
+- `taser.log` now says how each run ended, and when WebView2's browser
+  process or a page's process exits or stops responding, with the reason and
+  exit code, so that a crash can be told from a normal close. No address or
+  title is written.
 - A tab that a page opens (a link in a new tab, a pop-up) goes to the end of
   the strip, like Ctrl+T, and no longer right after the page's own tab. In a
   tab group it goes to the end of the group.

@@ -676,8 +676,12 @@ mod imp {
     /// Becomes the first instance, or hands `arg` to the running one.
     pub fn start(dir: &std::path::Path, arg: Option<&str>) -> Start {
         let outcome = start_within(dir, arg, HAND_OVER_TIME, CLOSING_TIME);
-        if matches!(outcome, Start::Unreachable) && !crate::timing::quit_when_ready() {
-            crate::native::fatal(crate::i18n::t("startup.unreachable"));
+        if matches!(outcome, Start::Unreachable) {
+            // Before the dialog, which waits for the user.
+            crate::exit_log::ended(crate::exit_log::End::Failed("startup.unreachable"));
+            if !crate::timing::quit_when_ready() {
+                crate::native::fatal(crate::i18n::t("startup.unreachable"));
+            }
         }
         outcome
     }

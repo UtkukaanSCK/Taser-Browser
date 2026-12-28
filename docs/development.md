@@ -940,6 +940,7 @@ language is a table, a `Language` variant and its cases in
 | --- | --- |
 | `src/main.rs` | window, event loop |
 | `src/log.rs` | the `log!` macro: stderr and the size-capped `taser.log` in the profile folder; hides addresses and the user folder |
+| `src/exit_log.rs` | the log's lines for failed WebView2 processes, bounded, and for how a run of Taser ended; why the app quits with an error dialog (`Fatal`) |
 | `src/app.rs` | owns the state shared by all windows (settings, history, bookmarks, extensions, downloads, the update state, the tab-id counter); webview creation, layout, IPC handling |
 | `src/win.rs` | one window's own state (`Win`: the tao window, the strip, the tabs and their webviews, the overlay, the popup, fullscreen and display state) and the set of windows (`Windows`: ids that are never reused, the window focused last, the sticky current one), reached as `app.win()` / `app.win_mut()`; `WinId` and `Origin` name the window an event is for |
 | `src/tabs.rs` | pure tab model (order, active tab, placement, JSON) and the tab-id counter |

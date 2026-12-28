@@ -325,7 +325,7 @@ pub struct App {
     #[cfg(feature = "selftest")]
     pub brought_forward: Option<WinId>,
     /// Set when the app must quit with an error dialog (after the loop ends).
-    pub fatal: Option<&'static str>,
+    pub fatal: Option<crate::exit_log::Fatal>,
     /// session.json / window.json (see `session`).
     pub persist: crate::session::Persist,
     /// history.jsonl (see `history`).
@@ -1607,7 +1607,7 @@ impl App {
             (Failure::Browser, _) => {
                 if self.fatal.is_none() && !self.quit {
                     // The WebView2 browser process died under us.
-                    self.fatal = Some(i18n::t("fatal.browser-died"));
+                    self.fatal = Some(crate::exit_log::Fatal::BrowserDied);
                 }
                 self.quit = true;
             }
@@ -1624,7 +1624,7 @@ impl App {
                     }
                     if self.fatal.is_none() && !self.quit {
                         // The UI renderer keeps dying or hanging, so reloading it is futile.
-                        self.fatal = Some(i18n::t("fatal.ui-failed"));
+                        self.fatal = Some(crate::exit_log::Fatal::UiFailed);
                     }
                     self.quit = true;
                     return;
