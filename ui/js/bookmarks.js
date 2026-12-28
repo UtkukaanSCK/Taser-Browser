@@ -28,7 +28,7 @@
     if (!starBtn) return;
     starBtn.disabled = !can;
     starBtn.setAttribute("aria-pressed", String(!!(can && on)));
-    starBtn.title = can && on ? xbT("strip.bookmark.tip-edit") : xbT("strip.bookmark.tip");
+    ui.setTip(starBtn, can && on ? xbT("strip.bookmark.tip-edit") : xbT("strip.bookmark.tip"));
   }
 
   /** The star's left edge and width, as Rust places the editor under it. */

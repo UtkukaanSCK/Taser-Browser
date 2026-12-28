@@ -171,7 +171,7 @@
     const searching = words.length > 0;
     let count = 0;
     const shown = new Set();
-    for (const u of units) {
+    for (const u of [...units, ...keyUnits.values()]) {
       const hit = searching ? words.every((w) => has(u.text, w)) : u.section.dataset.section === section;
       u.el.hidden = !hit;
       if (hit) {
@@ -180,10 +180,166 @@
       }
     }
     for (const s of sections) s.hidden = !shown.has(s);
+    // No empty box where the search matched no shortcut.
+    keyList.hidden = [...keyList.children].every((li) => li.hidden);
     none.hidden = !searching || count > 0;
     // Told once per change of the text, not on every redraw.
     const said = searching ? xbT.plural("settings.found", count) : "";
     if (found.textContent !== said) found.textContent = said;
+  }
+
+  // Keyboard shortcuts (src/keymap.rs): a row per action, kept from one
+  // drawing to the next so that the keyboard stays where it is.
+  const keyList = $("s-keys");
+  const keyLive = $("s-keys-live");
+  const keyResetAll = $("s-keys-reset");
+  /** id -> the row's search unit. */
+  const keyUnits = new Map();
+  /** The row Rust last said is being changed, as { id, why }, or null. */
+  let keyEdit = null;
+  /** The number of the last thing Rust said was done: each is told once. */
+  let keySaid = 0;
+  /** The same for the last time keys were asked for. */
+  let keyAsked = 0;
+
+  // Why keys were refused, by Rust's code.
+  const KEY_REFUSALS = {
+    modifier: xbT("settings.shortcuts.why-modifier"),
+    typing: xbT("settings.shortcuts.why-typing"),
+    tab: xbT("settings.shortcuts.why-tab"),
+    esc: xbT("settings.shortcuts.why-esc"),
+    enter: xbT("settings.shortcuts.why-enter"),
+    windows: xbT("settings.shortcuts.why-windows"),
+    unusable: xbT("settings.shortcuts.why-unusable"),
+    menu: xbT("settings.shortcuts.why-menu"),
+  };
+  const refusal = (code) => (Object.hasOwn(KEY_REFUSALS, code) ? KEY_REFUSALS[code] : "");
+
+  // In the same words twice running, a text still differs (by a space nobody
+  // sees), so that a screen reader reads it again.
+  function announce(el, text) {
+    el.textContent = el.textContent === text ? text + "\u00a0" : text;
+  }
+
+  function keyRow(id) {
+    const row = element("li", "set-row flex-wrap");
+    row.dataset.id = id;
+    const name = element("span", "set-text");
+    name.dataset.part = "name";
+    const keys = element("span", "text-right tabular-nums text-muted");
+    keys.id = "s-key-is-" + id;
+    keys.dataset.part = "keys";
+    const actions = element("span", "flex gap-2");
+    const edit = element("div", "flex w-full flex-wrap items-center gap-2");
+    edit.dataset.part = "edit";
+    edit.hidden = true;
+    const say = element("span", "mr-auto leading-snug");
+    say.id = "s-key-say-" + id;
+    say.dataset.part = "say";
+    edit.append(say);
+    for (const [to, act, text] of [
+      [actions, "change", xbT("settings.shortcuts.change")],
+      [actions, "off", xbT("settings.shortcuts.turn-off")],
+      [actions, "reset", xbT("settings.shortcuts.reset")],
+      [edit, "take", xbT("settings.shortcuts.take")],
+      [edit, "cancel", xbT("common.cancel")],
+    ]) {
+      const b = element("button", "btn btn-secondary", text);
+      b.type = "button";
+      b.dataset.act = act;
+      b.setAttribute("aria-describedby", to === edit ? say.id : keys.id);
+      to.append(b);
+    }
+    row.append(name, keys, actions, edit);
+    return row;
+  }
+
+  /** `r`: { id, name, keys, changed }; `edit`: the change under way in this row, or null. */
+  function drawKey(row, r, edit) {
+    const name = str(r.name);
+    const now = (Array.isArray(r.keys) ? r.keys : []).map(str).join(", ");
+    const shown = now || xbT("settings.shortcuts.off");
+    row.querySelector('[data-part="name"]').textContent = name;
+    row.querySelector('[data-part="keys"]').textContent = shown;
+    button(row, "change").setAttribute("aria-label", xbT("settings.shortcuts.change-label", { name }));
+    button(row, "off").setAttribute("aria-label", xbT("settings.shortcuts.turn-off-label", { name }));
+    button(row, "reset").setAttribute("aria-label", xbT("settings.shortcuts.reset-label", { name }));
+    // The main menu keeps a key: it is how settings is reached.
+    button(row, "off").hidden = !now || r.id === "menu";
+    button(row, "reset").hidden = r.changed !== true;
+    row.querySelector('[data-part="edit"]').hidden = !edit;
+    const why = edit ? str(edit.why) : "";
+    let say = "";
+    if (why === "conflict") say = xbT("settings.shortcuts.taken", { keys: str(edit.keys), action: str(edit.holder) });
+    else if (edit) say = why ? refusal(why) : xbT("settings.shortcuts.press");
+    row.querySelector('[data-part="say"]').textContent = say;
+    button(row, "take").hidden = why !== "conflict";
+    keyUnits.get(r.id).text = name + " " + shown;
+  }
+
+  /** What Rust says was done: { n, code, name, keys, also }. */
+  function keyNews(said) {
+    const name = str(said.name);
+    if (said.code === "set") return xbT("settings.shortcuts.said-set", { name, keys: str(said.keys) });
+    if (said.code === "off") return xbT("settings.shortcuts.said-off", { name });
+    if (said.code === "reset-all") return xbT("settings.shortcuts.said-reset-all");
+    if (said.code === "cancelled") return xbT("settings.shortcuts.said-cancelled", { name });
+    if (said.code !== "reset") return refusal(str(said.code));
+    const also = str(said.also);
+    return also ? xbT("settings.shortcuts.said-reset-also", { name, also }) : xbT("settings.shortcuts.said-reset", { name });
+  }
+
+  // Two texts elsewhere name keys: they stop doing so once those keys are not
+  // the defaults. (The search's copy of the text follows.)
+  function retext(el, text) {
+    const old = el.textContent.replace(/\s+/g, " ");
+    if (el.textContent === text) return;
+    for (const u of units) if (u.el.contains(el)) u.text = u.text.replace(old, text);
+    el.textContent = text;
+  }
+
+  function showShortcuts(data) {
+    const d = data && typeof data === "object" ? data : {};
+    const rows = (Array.isArray(d.rows) ? d.rows : []).filter((r) => r && typeof r.id === "string");
+    const edit = d.edit && typeof d.edit === "object" ? d.edit : null;
+    const held = document.activeElement;
+    for (const r of rows) {
+      let unit = keyUnits.get(r.id);
+      if (!unit) {
+        unit = { el: keyRow(r.id), section: keyList.closest("[data-section]"), text: "" };
+        keyUnits.set(r.id, unit);
+        keyList.append(unit.el);
+      }
+      drawKey(unit.el, r, edit && edit.id === r.id ? edit : null);
+    }
+    keyResetAll.setAttribute("aria-disabled", String(d.changed !== true));
+    const asking = keyEdit && keyEdit.why === "conflict";
+    keyEdit = edit ? { id: str(edit.id), why: str(edit.why) } : null;
+    const row = keyEdit && keyUnits.get(keyEdit.id)?.el;
+    // A new question takes the keyboard, on the answer that changes nothing.
+    if (row && keyEdit.why === "conflict" && !asking) button(row, "cancel").focus();
+    // A button that went away with the change does not take the keyboard along.
+    else if (keyList.contains(held)) {
+      const gone = held.closest("[hidden]");
+      if (gone && keyList.contains(gone) && gone !== keyList) button(held.closest("li"), "change").focus();
+    }
+    const live = row ? row.querySelector('[data-part="say"]').textContent : "";
+    if (edit && edit.n !== keyAsked) {
+      keyAsked = edit.n;
+      announce(keyLive, live);
+    } else if (keyLive.textContent.trim() !== live) {
+      keyLive.textContent = live;
+    }
+    if (d.said && d.said.n !== keySaid) {
+      keySaid = d.said.n;
+      status.textContent = keyNews(d.said);
+    }
+    const changed = (...ids) => rows.some((r) => r.changed === true && ids.includes(r.id));
+    const tabs = changed("cycle-tab", "cycle-tab-back", "next-tab", "prev-tab");
+    retext(document.querySelector('label[for="s-recent"]'), tabs ? xbT("settings.recent.own-keys") : xbT("settings.recent"));
+    retext($("s-recent-hint"), tabs ? xbT("settings.recent.hint.own-keys") : xbT("settings.recent.hint"));
+    const zoomed = changed("zoom-reset");
+    retext($("s-zoom-hint"), zoomed ? xbT("settings.zoom.default.hint.own-keys") : xbT("settings.zoom.default.hint"));
   }
 
   function markSection() {
@@ -569,6 +725,7 @@
     exitClear.checked = d.exit_clear === true;
     exitKinds.hidden = !exitClear.checked;
     for (const k of kinds) k.el.checked = d[k.key] !== false;
+    showShortcuts(d.shortcuts);
     const code = str(d.status);
     showCustom(str(d.custom_name), str(d.custom_url), code, keep);
     if (code === "container-added") addName.value = "";
@@ -850,6 +1007,80 @@
       q.open.focus();
     }
   });
+
+  // Keyboard shortcuts.
+  const KEY_ACTS = { change: "st-keychange", off: "st-keyoff", reset: "st-keyreset" };
+  keyList.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button") : null;
+    const row = b && b.closest("li");
+    if (!row) return;
+    pressed = null;
+    // Emptied, so that the same answer twice is told twice.
+    status.textContent = "";
+    if (b.dataset.act === "take") send("st-keytake");
+    else if (b.dataset.act === "cancel") send("st-keycancel");
+    else if (Object.hasOwn(KEY_ACTS, b.dataset.act)) {
+      // Found by the search from elsewhere: Rust waits for keys only here.
+      if (section !== "shortcuts") send("st-section:shortcuts");
+      b.focus();
+      send(KEY_ACTS[b.dataset.act] + ":" + row.dataset.id);
+    }
+  });
+  keyList.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && keyEdit && keyEdit.why === "conflict") {
+      e.preventDefault();
+      send("st-keycancel");
+    }
+  });
+  // The keyboard moved on to something else: stop waiting for it.
+  const leave = (target) => {
+    const row = keyEdit && keyUnits.get(keyEdit.id)?.el;
+    if (row && !row.contains(target)) send("st-keycancel");
+  };
+  // Not at a press of the pointer on a button of the list: its click moves or
+  // ends the wait. Giving up at the press would redraw the list, and could
+  // move the button from under the pointer before the click.
+  let pressed = null;
+  document.addEventListener("pointerdown", (e) => {
+    const b = e.button === 0 && e.target instanceof Element ? e.target.closest("button") : null;
+    pressed = b && keyList.contains(b) ? b : null;
+  });
+  // Released without a click (dragged off it): the keyboard has moved after all.
+  const released = () =>
+    setTimeout(() => {
+      if (!pressed) return;
+      pressed = null;
+      leave(document.activeElement);
+    });
+  document.addEventListener("pointerup", released);
+  document.addEventListener("pointercancel", released);
+  document.addEventListener("focusin", (e) => {
+    if (e.target !== pressed) leave(e.target);
+  });
+  keyResetAll.addEventListener("click", () => {
+    if (keyResetAll.getAttribute("aria-disabled") === "true") return;
+    status.textContent = "";
+    send("st-keyresetall");
+  });
+  // While new keys are waited for, no key does anything else here. Rust takes
+  // the shortcuts before the page sees them; what arrives is a key that cannot
+  // be one, or Esc.
+  const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "CapsLock", "NumLock", "ScrollLock"]);
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (!keyEdit || keyEdit.why === "conflict" || MODIFIER_KEYS.has(e.key)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+      if (e.key === "Escape") send("st-keycancel");
+      else if (!e.ctrlKey && !e.altKey) {
+        keyLive.textContent = "";
+        send("st-keyplain:" + (e.key === "Tab" ? "tab" : "other"));
+      }
+    },
+    true,
+  );
 
   window.xbs = Object.freeze({ show, cleared, site });
   // Ready once the page's script has run: Rust then sends what to draw.

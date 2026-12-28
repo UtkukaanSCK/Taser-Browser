@@ -111,18 +111,24 @@
   /** The items of the top level; `more`: there are others than these. */
   function show(serial, data) {
     const items = Array.isArray(data && data.items) ? data.items : [];
-    const had = [...box.children].indexOf(document.activeElement);
+    // The bar's Tab stop, and whether the keyboard is on the bar: the strip
+    // keeps its active element while a page has the keyboard, and a redraw
+    // then must not ask for it back.
+    const stop = [...box.children].findIndex((b) => b.tabIndex === 0);
+    const held = box.contains(document.activeElement) && document.hasFocus();
     gen = serial;
     beyond = !!(data && data.more);
     box.replaceChildren(...items.map((it, i) => item(it || {}, i)));
     box.hidden = items.length === 0;
     empty.hidden = items.length > 0;
     fit();
-    // A redraw keeps the keyboard at its place on the bar.
-    if (had >= 0) {
+    // A redraw keeps the Tab stop, and the keyboard, at their place.
+    if (stop >= 0) {
       const shown = buttons();
-      const to = shown[Math.min(had, shown.length - 1)];
-      if (to) to.focus();
+      const to = shown[Math.min(stop, shown.length - 1)];
+      if (!to) return;
+      rove(to);
+      if (held) to.focus();
     }
   }
 

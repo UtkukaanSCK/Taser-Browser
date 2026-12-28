@@ -27,6 +27,15 @@ const ui = {
   focusTab: () => {},
   /** Puts the keyboard on tab group `id`'s chip; set by strip.js. */
   focusGroup: () => {},
+  /** The keys in use, as { action id: "Ctrl+T" }, pushed by Rust (xb.keys). */
+  keys: {},
+  /** `label` as `el`'s tooltip, with the keys of its data-shortcut behind it. */
+  setTip(el, label) {
+    el.dataset.tip = label;
+    const keys = ui.keys[el.dataset.shortcut];
+    const title = keys && label ? xbT("common.tip-keys", { label, keys }) : label;
+    if (el.title !== title) el.title = title;
+  },
 };
 
 (() => {
@@ -62,6 +71,14 @@ const ui = {
   let blockedTimer = 0;
 
   const activeTab = () => ui.state.tabs.find((t) => t.id === ui.state.active);
+
+  // The menu's tooltip has its keys inside the sentence about an update.
+  function menuTip() {
+    const label = xbT("strip.menu");
+    const menu = ui.keys.menu ? xbT("common.tip-keys", { label, keys: ui.keys.menu }) : label;
+    menuBtn.title = menuBtn.hasAttribute("data-update") ? xbT("strip.menu.tip-update", { menu }) : menu;
+  }
+  let keysText = "";
 
   // The page's URL never replaces what the user is editing; only leaving the
   // field (blur, Escape) or switching tabs does.
@@ -102,7 +119,10 @@ const ui = {
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
     reload.toggleAttribute("data-loading", loading);
-    reload.title = loading ? xbT("strip.stop") : xbT("strip.reload.tip");
+    // While a page loads the button stops it, which is not the reload keys.
+    if (loading) reload.removeAttribute("data-shortcut");
+    else reload.dataset.shortcut = "reload";
+    ui.setTip(reload, loading ? xbT("strip.stop") : xbT("strip.reload"));
     reload.setAttribute("aria-label", loading ? xbT("strip.stop") : xbT("strip.reload"));
     loadbar.toggleAttribute("data-on", loading);
     maxBtn.toggleAttribute("data-max", maximized);
@@ -116,7 +136,7 @@ const ui = {
     zoomBtn.hidden = usual;
     if (!usual) {
       zoomLevel.textContent = xbT("common.percent", { n: zoom });
-      zoomBtn.title = xbT("strip.zoom.tip", { zoom });
+      ui.setTip(zoomBtn, xbT("strip.zoom.tip", { zoom }));
       zoomBtn.setAttribute("aria-label", xbT("strip.zoom", { zoom }));
     }
     syncAddress(switched);
@@ -284,6 +304,18 @@ const ui = {
 
   window.xb = Object.freeze({
     render,
+    /** The keys in use: every tooltip that names keys is written again. */
+    keys(next) {
+      const text = JSON.stringify(next);
+      if (text === keysText) return;
+      keysText = text;
+      ui.keys = next;
+      // The tab template too, so that a new tab's close button is right.
+      for (const root of [document, $("tab-tpl").content]) {
+        for (const el of root.querySelectorAll("[data-shortcut]")) ui.setTip(el, el.dataset.tip ?? el.title);
+      }
+      menuTip();
+    },
     /** The tab column: its `width` in CSS px, 0 for none (the tabs along the
      *  top), whether it is folded to the icons, and the `widest` this window
      *  has room for. Sent before the state drawn with it, which measures the
@@ -372,7 +404,7 @@ const ui = {
     downloads(show, busy) {
       downloadsBtn.hidden = show !== true;
       downloadsBtn.toggleAttribute("data-busy", busy === true);
-      downloadsBtn.title = busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads.tip");
+      ui.setTip(downloadsBtn, busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads"));
       downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));
     },
     /** A private window's mark at the start of the tab bar (a normal window never sets it). */
@@ -383,7 +415,7 @@ const ui = {
     update(on) {
       const dot = on === true;
       menuBtn.toggleAttribute("data-update", dot);
-      menuBtn.title = dot ? xbT("strip.menu.tip-update") : xbT("strip.menu.tip");
+      menuTip();
       menuBtn.setAttribute("aria-label", dot ? xbT("strip.menu-update") : xbT("strip.menu"));
     },
     /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it.

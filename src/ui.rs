@@ -569,7 +569,11 @@ mod tests {
         let (strings, _) = asset("/js/strings.js").expect("served");
         assert!(strings.contains("window.xbStrings"));
         let (index, mime) = asset("/index.html").expect("served");
-        assert!(mime.starts_with("text/html") && !index.contains("{{") && index.contains("title=\"New tab (Ctrl+T)\""));
+        assert!(
+            mime.starts_with("text/html")
+                && !index.contains("{{")
+                && index.contains("title=\"New tab\" data-shortcut=\"new-tab\"")
+        );
         assert!(asset("/js/nothing.js").is_none());
     }
 

@@ -7,6 +7,8 @@ version's section into its GitHub release.
 
 ### Added
 
+- Keyboard shortcuts can be changed or turned off, in Settings under
+  "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - A bookmarks bar under the toolbar (Settings, "Appearance", or Ctrl+Shift+B):
   always, only on the new tab page, or never (the default). Folders open as a
   list, what does not fit is behind "»", and a right click has the list's
