@@ -106,6 +106,34 @@
               <label class="set-row"><input type="radio" name="s-bmbar" value="newtab" class="radio">{{settings.bmbar.newtab}}</label>
             </div>
           </fieldset>
+          <fieldset data-setting aria-describedby="s-tb-hint">
+            <legend class="set-title">{{settings.toolbar}}</legend>
+            <ul id="s-tblist" class="set-card">
+              <li data-tb="home" class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="checkbox" role="switch" class="switch"><span data-name>{{strip.home}}</span></label>
+                <button type="button" data-act="up" class="btn btn-secondary">{{settings.newtab.up}}</button>
+                <button type="button" data-act="down" class="btn btn-secondary">{{settings.newtab.down}}</button>
+              </li>
+              <li data-tb="address" class="set-row justify-between gap-2">
+                <span>{{settings.toolbar.address}}</span>
+                <span class="set-hint">{{settings.toolbar.fixed}}</span>
+              </li>
+              <li data-tb="extensions" class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="checkbox" role="switch" class="switch"><span data-name>{{strip.extensions}}</span></label>
+                <button type="button" data-act="up" class="btn btn-secondary">{{settings.newtab.up}}</button>
+                <button type="button" data-act="down" class="btn btn-secondary">{{settings.newtab.down}}</button>
+              </li>
+              <li data-tb="downloads" class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="checkbox" role="switch" class="switch"><span data-name>{{strip.downloads}}</span></label>
+                <button type="button" data-act="up" class="btn btn-secondary">{{settings.newtab.up}}</button>
+                <button type="button" data-act="down" class="btn btn-secondary">{{settings.newtab.down}}</button>
+              </li>
+            </ul>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
+              <p id="s-tb-hint" class="set-hint flex-1">{{settings.toolbar.hint}}</p>
+              <button id="s-tbreset" type="button" aria-describedby="s-tb-hint" class="btn btn-secondary">{{settings.toolbar.reset}}</button>
+            </div>
+          </fieldset>
           <div data-setting>
             <h3 class="set-title">{{settings.zoom}}</h3>
             <div class="set-card">

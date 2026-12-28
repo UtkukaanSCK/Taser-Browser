@@ -1563,6 +1563,7 @@ impl App {
         self.sync_rows();
         if self.win().ui_ready {
             self.send_side();
+            self.sync_toolbar();
         }
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
@@ -1630,6 +1631,17 @@ impl App {
                 .is_ok()
         {
             self.win_mut().rows_sent = Some((rows, compact));
+        }
+    }
+
+    /// Tells the current window's strip how its toolbar is chosen, when that
+    /// has changed, and shows or hides the buttons that also come and go.
+    fn sync_toolbar(&mut self) {
+        let toolbar = self.settings.value.toolbar;
+        if self.win().toolbar_sent != Some(toolbar) && self.win().ui.evaluate_script(&toolbar.strip_script()).is_ok() {
+            self.win_mut().toolbar_sent = Some(toolbar);
+            crate::ext_ui::sync_button(self);
+            crate::downloads::sync_ui(self);
         }
     }
 
@@ -1828,6 +1840,7 @@ impl App {
                 // A strip just loaded knows nothing of the column.
                 self.win_mut().side_sent = None;
                 self.win_mut().rows_sent = None;
+                self.win_mut().toolbar_sent = None;
                 self.win_mut().bar.redraw();
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
@@ -2326,7 +2339,7 @@ impl App {
 
     /// The strip's home button: the home address in the active tab; with
     /// none set, the new tab page there, the address bar focused (as Ctrl+T).
-    fn go_home(&mut self) {
+    pub(crate) fn go_home(&mut self) {
         let home = self.settings.home_url().to_string();
         self.navigate(&home);
         if home == url::BLANK {

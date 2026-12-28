@@ -46,6 +46,7 @@ use crate::extensions::{self, Op};
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::tabs::Placement;
+use crate::toolbar::Button;
 use crate::top_rows::TopRows;
 use serde::Serialize;
 use serde_json::Value;
@@ -545,8 +546,15 @@ fn actions_rect(size: tao::dpi::LogicalSize<f64>, right: f64, rows: usize, top: 
     overlay::rect(x, y, w, h)
 }
 
-/// The strip's button: opens its list, or closes it.
-fn toggle_actions(app: &mut App, right: f64) {
+/// The menu's "Extension pop-ups", there while the strip's button is turned
+/// off: the same list, at the window's right edge, under the menu button.
+pub fn open_from_menu(app: &mut App) {
+    let right = overlay::win_size(app).width;
+    toggle_actions(app, right, overlay::Opener::Menu);
+}
+
+/// The strip's button or the menu's row: opens the list, or closes it.
+fn toggle_actions(app: &mut App, right: f64, opener: overlay::Opener) {
     if app.win().overlay.mode == Mode::ExtActions {
         overlay::close(app);
         app.focus_after_switch();
@@ -561,7 +569,7 @@ fn toggle_actions(app: &mut App, right: f64) {
         sync_button(app);
         return;
     }
-    overlay::hand_over_from_strip(app, Some(overlay::Opener::Extensions));
+    overlay::hand_over_from_strip(app, Some(opener));
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
@@ -694,7 +702,7 @@ pub fn on_command(app: &mut App, cmd: ExtCmd) {
         return;
     }
     match cmd {
-        ExtCmd::Actions(right) => toggle_actions(app, f64::from(right)),
+        ExtCmd::Actions(right) => toggle_actions(app, f64::from(right), overlay::Opener::Extensions),
         ExtCmd::Enable { id, on } => start(app, id, false, on),
         ExtCmd::Remove(id) => start(app, id, true, false),
         ExtCmd::Options(id) => open_options(app, &id),
@@ -804,23 +812,36 @@ pub fn sync_button(app: &mut App) {
     if !app.win().ui_ready {
         return;
     }
-    // (A private window and a container have no extensions: no button.)
-    let show = !app.win().private && app.active_container().is_none() && !with_popups(app).is_empty();
+    let show = app.settings.value.toolbar.shows(Button::Extensions) && has_popups(app);
     if app.win().ext_strip.button != Some(show) {
         app.win_mut().ext_strip.button = Some(show);
         let _ = app.win().ui.evaluate_script(&format!("xbExtBtn.show({show})"));
     }
 }
 
+/// Whether there is a popup to open here. (A private window and a container
+/// have no extensions.)
+pub fn has_popups(app: &mut App) -> bool {
+    !app.win().private && app.active_container().is_none() && !with_popups(app).is_empty()
+}
+
 /// Gives the keyboard to the strip's button, as a menu button gets it back
-/// when what it opened closes. False when the button is not there (no
+/// when what it opened closes; with the button turned off in Settings, to the
+/// menu button the popup was opened from. False when neither applies (no
 /// extension with a popup left, or the strip hidden in fullscreen).
 pub fn focus_button(app: &App) -> bool {
-    if app.win().ext_strip.button != Some(true) || app.win().fullscreen.on() {
+    let script = if app.win().ext_strip.button == Some(true) {
+        "xbExtBtn.focus()"
+    } else if !app.settings.value.toolbar.shows(Button::Extensions) && !app.win().private {
+        "xb.focusButton('menu')"
+    } else {
+        return false;
+    };
+    if app.win().fullscreen.on() {
         return false;
     }
     let _ = app.win().ui.focus();
-    let _ = app.win().ui.evaluate_script("xbExtBtn.focus()");
+    let _ = app.win().ui.evaluate_script(script);
     true
 }
 

@@ -28,6 +28,7 @@ use crate::app::App;
 use crate::containers::ContainerId;
 use crate::native;
 use crate::overlay::Mode;
+use crate::toolbar::Button;
 use ask::Asks;
 pub use ask::{MAX_ASKED, Question, SaveEvent};
 pub(crate) use list::is_unseen;
@@ -1303,7 +1304,8 @@ fn running(app: &App) -> [bool; 2] {
 }
 
 /// Tells every strip whether to show its downloads button, and whether a
-/// download is running. The counts are the kind of window's: a private
+/// download is running. A button turned off in Settings (`toolbar`) is there
+/// only while one runs. The counts are the kind of window's: a private
 /// window's strip hears of private downloads only, and a normal one of the
 /// others (#29).
 pub fn sync_ui(app: &App) {
@@ -1311,8 +1313,9 @@ pub fn sync_ui(app: &App) {
     let now = Instant::now();
     for (_, w) in app.wins.iter() {
         if d.started_in(w.private) > 0 {
-            let js = format!("xb.downloads(true,{})", d.running_in(w.private, now));
-            let _ = w.ui.evaluate_script(&js);
+            let busy = d.running_in(w.private, now);
+            let show = busy || app.settings.value.toolbar.shows(Button::Downloads);
+            let _ = w.ui.evaluate_script(&format!("xb.downloads({show},{busy})"));
         }
     }
 }

@@ -232,7 +232,8 @@
   #menu-btn::before {
     right: -6px;
   }
-  #home::before {
+  /* The button the address field's margin follows (Settings can move them). */
+  .nav:has(+ #address-box)::before {
     right: -6px;
   }
   #side-toggle::before {

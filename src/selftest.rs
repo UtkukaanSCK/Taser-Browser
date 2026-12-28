@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1583;
+const EXPECTED_CHECKS: u32 = 1594;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1079;
+const FINAL_STEP: u32 = 1090;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -121,7 +121,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
     Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 9 },
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 19 },
-    Suite { name: "bookmarks-bar", first: 1063, last: 1079, needs_overlay: true, checks: 24 },
+    Suite { name: "bookmarks-bar", first: 1063, last: 1078, needs_overlay: true, checks: 22 },
+    Suite { name: "toolbar-buttons", first: 1079, last: 1090, needs_overlay: true, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1438,7 +1439,18 @@ const DELAYS: &[u64] = &[
     300, // 1076 shown on the new tab page; it goes to an address (gate: the bar drawn)
     300, // 1077 hidden again; the defaults on the settings page (gate: the page loaded)
     300, // 1078 the defaults are back; close the settings (gate: the rows as at first)
-    900, // 1079 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1079 a page, a second window (gate: the settings closed, one window)
+    300, // 1080 the settings page: Home off (gate: two windows, the page loaded)
+    300, // 1081 both strips without it; Home moves down (gate: the strip without Home)
+    300, // 1082 moved in both; extensions and downloads off (gate: the move said)
+    300, // 1083 a download is told of (gate: the buttons off)
+    300, // 1084 its button shows; it ends (gate: the button up)
+    300, // 1085 the button is gone; the menu (gate: the button gone)
+    300, // 1086 the menu's Home row (gate: the menu up)
+    300, // 1087 home; the toolbar reset (gate: the home page)
+    300, // 1088 the defaults in both windows (gate: the strip as at first)
+    300, // 1089 close the second window; a second tab (gate: answered)
+    900, // 1090 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4140,6 +4152,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| browser_import_gate(n))
                 .or_else(|| theme_gate(n))
                 .or_else(|| bookmarks_bar_gate(n))
+                .or_else(|| toolbar_buttons_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12226,6 +12239,7 @@ fn run(app: &mut App, n: u32) {
         1040..=1051 => newtab_look_step(app, n),
         1052..=1062 => theme_step(app, n),
         1063..=1078 => bookmarks_bar_step(app, n),
+        1079..=1089 => toolbar_buttons_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -26738,6 +26752,189 @@ fn bar_esc(app: &mut App) {
     }
 }
 
+// ---- Which toolbar buttons show, and where (suite `toolbar-buttons`) ----
+
+const TB_PAGE: &str = "https://example.com/?toolbar";
+
+/// The strip's toolbar: its children in order, and which buttons show.
+const TB_STRIP_JS: &str = "(() => { const el = (id) => document.getElementById(id); \
+    return 'order=' + [...el('toolbar').children].map((e) => e.id).filter((id) => id !== 'loadbar').join() \
+    + ';home=' + !el('home').hidden + ';downloads=' + !el('downloads-btn').hidden \
+    + ';busy=' + el('downloads-btn').hasAttribute('data-busy'); })()";
+
+/// The settings page's rows, and where its keyboard and status line are.
+const TB_SETTINGS_JS: &str = "(() => { const a = document.activeElement; \
+    return 'rows=' + [...document.querySelectorAll('#s-tblist li')].map((r) => r.dataset.tb).join() \
+    + ';focus=' + (a?.closest('[data-tb]')?.dataset.tb ?? '') + '/' + (a?.dataset.act ?? '') \
+    + ';status=' + document.getElementById('s-status').textContent; })()";
+
+const TB_DEFAULT: &str = "back,forward,reload,home,address-box,ext-btn,downloads-btn,menu-btn";
+/// With Home moved down, past the address field.
+const TB_MOVED: &str = "back,forward,reload,address-box,home,ext-btn,downloads-btn,menu-btn";
+
+fn tb_first_strip(app: &App) -> Option<&wry::WebView> {
+    strip_of(app, WinId::FIRST)
+}
+
+/// The first window's strip, whichever window is the current one.
+fn tb_strip(ok: fn(&str) -> bool) -> Script {
+    Script { view: tb_first_strip, js: || TB_STRIP_JS.to_string(), ok }
+}
+
+fn toolbar_buttons_gate(n: u32) -> Option<Gate> {
+    use crate::toolbar::{Button, Toolbar};
+    let chosen = |app: fn(&App) -> bool, ok: fn(&str) -> bool| Gate::app(app).and(tb_strip(ok));
+    Some(match n {
+        1079 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
+        1080 => Gate::app(|app| {
+            let loaded = app.wins.len() == 2 && window_ready(app, newest_window(app));
+            loaded && tab_on(app, TB_PAGE).is_some() && idle(app) && answered()
+        }),
+        1081 => {
+            chosen(|app| !app.settings.value.toolbar.shows(Button::Home) && answered(), |r| field(r, "home") == "false")
+        }
+        1082 => Gate::app(|app| answered() && app.win().tabs.settings_tab().is_some())
+            .and(in_settings(|| TB_SETTINGS_JS.to_string(), |r| field(r, "rows").starts_with("address,home"))),
+        1083 => chosen(
+            |app| {
+                let t = app.settings.value.toolbar;
+                !t.shows(Button::Extensions) && !t.shows(Button::Downloads) && answered()
+            },
+            |r| field(r, "downloads") == "false",
+        ),
+        1084 => chosen(|_| answered(), |r| field(r, "downloads") == "true"),
+        1085 => chosen(|_| answered(), |r| field(r, "downloads") == "false"),
+        1086 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1087 => Gate::app(|app| {
+            overlay_closed(app) && active_url(app).starts_with(app.settings.home_url()) && idle(app) && answered()
+        }),
+        1088 => chosen(
+            |app| app.settings.value.toolbar == Toolbar::default() && answered(),
+            |r| field(r, "order") == TB_DEFAULT,
+        ),
+        1089 => Gate::app(|_| answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+/// Check `name`: window `id`'s strip has the toolbar `want`, with Home or
+/// without.
+fn tb_check(app: &App, id: WinId, name: &'static str, want: &'static str, home: bool) {
+    eval(strip_of(app, id), name, TB_STRIP_JS, move |r| {
+        check(name, field(&r, "order") == want && field(&r, "home") == home.to_string(), &r);
+    });
+}
+
+fn toolbar_buttons_step(app: &mut App, n: u32) {
+    use crate::downloads::Event as Dl;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1079 => {
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(TB_PAGE.into())));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
+        }
+        1080 => open_settings_then(
+            app,
+            Some(crate::settings::Section::Appearance),
+            "document.querySelector('#s-tblist li[data-tb=home] input').click()",
+        ),
+        1081 => {
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            let saved = file.contains("\"hidden\":[\"home\"]");
+            ui_eval(app, "toolbar-home-turns-off", TB_STRIP_JS, move |r| {
+                check("toolbar-home-turns-off", saved && field(&r, "home") == "false", format!("{r} {file}"));
+            });
+            tb_check(app, newest_window(app), "toolbar-choice-reaches-every-window", TB_DEFAULT, false);
+            settings_js(
+                app,
+                "const b = document.querySelector('#s-tblist li[data-tb=home] [data-act=down]'); b.focus(); b.click()",
+            );
+        }
+        1082 => {
+            tb_check(app, WinId::FIRST, "toolbar-move-reorders-the-strip", TB_MOVED, false);
+            tb_check(app, newest_window(app), "toolbar-move-reaches-every-window", TB_MOVED, false);
+            let said = crate::i18n::tf(
+                "settings.toolbar.moved",
+                &[("name", crate::i18n::t("strip.home")), ("n", "2"), ("total", "4")],
+            );
+            eval(settings_view(app), "toolbar-move-keeps-the-keyboard-and-says-so", TB_SETTINGS_JS, move |r| {
+                let ok = field(&r, "focus") == "home/down" && field(&r, "status") == said;
+                check("toolbar-move-keeps-the-keyboard-and-says-so", ok, &r);
+            });
+            settings_js(
+                app,
+                "for (const id of ['extensions', 'downloads']) \
+                 document.querySelector('#s-tblist li[data-tb=' + id + '] input').click()",
+            );
+        }
+        1083 => {
+            close_settings(app);
+            dl_told(app, 9400, "https://example.com/xb-toolbar.bin".into(), Default::default(), 0);
+            crate::downloads::sync_ui(app);
+        }
+        1084 => {
+            ui_eval(app, "toolbar-running-download-shows-its-button", TB_STRIP_JS, |r| {
+                let up = field(&r, "downloads") == "true" && field(&r, "busy") == "true";
+                check("toolbar-running-download-shows-its-button", up, &r);
+            });
+            app.downloads.apply(Dl::Finished { op: 9400, ok: true, file: None }, std::time::Instant::now());
+            crate::downloads::sync_ui(app);
+        }
+        1085 => {
+            let had = app.downloads.started > 0;
+            ui_eval(app, "toolbar-finished-download-button-goes", TB_STRIP_JS, move |r| {
+                check("toolbar-finished-download-button-goes", had && field(&r, "downloads") == "false", &r);
+            });
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Menu(crate::menu::MenuCmd::Toggle)));
+        }
+        1086 => {
+            // Its row stands in for the button; the popups' only if there are any.
+            let popups = crate::ext_ui::has_popups(app);
+            let js = "'home=' + !document.getElementById('m-home').hidden \
+                      + ';popups=' + !document.getElementById('m-ext-popups').hidden";
+            overlay_eval(app, "toolbar-menu-stands-in", js, move |r| {
+                let ok = field(&r, "home") == "true" && field(&r, "popups") == popups.to_string();
+                check("toolbar-menu-stands-in", ok, format!("{r} popups={popups}"));
+            });
+            overlay_js(app, "document.getElementById('m-home').click()");
+        }
+        1087 => {
+            let url = active_url(app);
+            let home = app.settings.home_url().to_string();
+            check("toolbar-menu-home-goes-home", url.starts_with(&home) && url != TB_PAGE, format!("{url} {home}"));
+            open_settings_then(
+                app,
+                Some(crate::settings::Section::Appearance),
+                "document.getElementById('s-tbreset').click()",
+            );
+        }
+        1088 => {
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            let saved = file
+                .contains("\"toolbar\":{\"order\":[\"home\",\"address\",\"extensions\",\"downloads\"],\"hidden\":[]}");
+            let said = crate::i18n::t("settings.msg.toolbar-reset");
+            eval(settings_view(app), "toolbar-reset-restores-the-defaults", TB_SETTINGS_JS, move |r| {
+                let ok = saved && field(&r, "status") == said;
+                check("toolbar-reset-restores-the-defaults", ok, format!("{r} {file}"));
+            });
+            tb_check(app, newest_window(app), "toolbar-reset-reaches-every-window", TB_DEFAULT, true);
+        }
+        1089 => {
+            app.handle(UserEvent::Ui(newest_window(app), UiCommand::CloseWindow));
+            app.wins.select(WinId::FIRST);
+            close_settings(app);
+            // The finale closes two tabs.
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -26838,6 +27035,7 @@ mod tests {
                 "smooth-tabs",
                 "theme",
                 "bookmarks-bar",
+                "toolbar-buttons",
             ]
         );
     }
@@ -26906,8 +27104,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("bookmarks-bar,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1063..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("toolbar-buttons,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1079..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
