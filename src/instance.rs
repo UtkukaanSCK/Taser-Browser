@@ -1,7 +1,7 @@
 //! One running Taser per profile. The first instance owns a named mutex
 //! and listens on a message-only window; a second start hands its address
 //! over by WM_COPYDATA and exits, and the first one opens it in a new tab
-//! (no address: just comes to the front).
+//! (no address: in a blank new window, as Ctrl+N makes).
 //!
 //! Both names carry a hash of the data folder, so a self-test run (own data
 //! folder) never meets the user's browser.
@@ -67,8 +67,8 @@ pub fn set_quitting(on: bool) {
     imp::mark_quitting(on);
 }
 
-/// The address in a received message: `Ok(None)` for an empty one (just come
-/// to the front).
+/// The address in a received message: `Ok(None)` for an empty one (a start
+/// with no address, which gets a window of its own).
 pub fn decode_payload(kind: usize, bytes: &[u8]) -> Result<Option<String>, Reject> {
     if kind != OPEN {
         return Err(Reject::Kind);
@@ -91,8 +91,8 @@ pub fn decode_payload(kind: usize, bytes: &[u8]) -> Result<Option<String>, Rejec
 }
 
 /// What to send for our own first argument: the argument itself if it is an
-/// address the other instance will take, else nothing (it still comes to
-/// the front).
+/// address the other instance will take, else nothing (it gets a blank
+/// window there).
 pub fn payload(arg: Option<&str>) -> Vec<u8> {
     match arg {
         Some(a) if url_from_arg(a).is_some() && a.len() * 2 <= MAX_PAYLOAD => {
@@ -117,13 +117,21 @@ pub const REPEAT_WINDOW: std::time::Duration = std::time::Duration::from_secs(3)
 
 /// Drops an address handed over again within `REPEAT_WINDOW`: a sender whose
 /// message was answered late (after its timeout) retries, and the first
-/// message may still arrive, so one start could open a URL twice.
+/// message may still arrive, so one start could open a URL twice. The empty
+/// address (a start without one) counts too: a double click opens one window.
 #[derive(Default)]
 pub struct Repeats {
     last: Option<(String, std::time::Instant)>,
 }
 
 impl Repeats {
+    /// For an app that starts at `now`, as if it had just taken an empty
+    /// address: the second click of the double click that started it opens
+    /// no second window.
+    pub fn at_start(now: std::time::Instant) -> Self {
+        Self { last: Some((String::new(), now)) }
+    }
+
     /// Whether `url`, arriving at `now`, should be opened (not a repeat).
     pub fn fresh(&mut self, url: &str, now: std::time::Instant) -> bool {
         if let Some((last, at)) = &self.last
@@ -676,8 +684,12 @@ mod imp {
     /// Becomes the first instance, or hands `arg` to the running one.
     pub fn start(dir: &std::path::Path, arg: Option<&str>) -> Start {
         let outcome = start_within(dir, arg, HAND_OVER_TIME, CLOSING_TIME);
-        if matches!(outcome, Start::Unreachable) && !crate::timing::quit_when_ready() {
-            crate::native::fatal(crate::i18n::t("startup.unreachable"));
+        if matches!(outcome, Start::Unreachable) {
+            // Before the dialog, which waits for the user.
+            crate::exit_log::ended(crate::exit_log::End::Failed("startup.unreachable"));
+            if !crate::timing::quit_when_ready() {
+                crate::native::fatal(crate::i18n::t("startup.unreachable"));
+            }
         }
         outcome
     }
@@ -1512,6 +1524,25 @@ mod tests {
         assert!(r.fresh("https://b.example/", t0 + REPEAT_WINDOW / 2), "another address");
         assert!(r.fresh("https://a.example/", t0 + REPEAT_WINDOW / 2), "after another one, not a repeat");
         assert!(r.fresh("https://a.example/", t0 + REPEAT_WINDOW * 2), "a later start of the same address");
+    }
+
+    #[test]
+    fn a_double_click_without_an_address_opens_one_window() {
+        let t0 = std::time::Instant::now();
+        let mut r = Repeats::default();
+        assert!(r.fresh("", t0), "a start with no address");
+        assert!(!r.fresh("", t0 + REPEAT_WINDOW / 2), "its second click");
+        assert!(r.fresh("", t0 + REPEAT_WINDOW * 2), "a later start");
+    }
+
+    #[test]
+    fn the_second_click_of_the_first_start_is_a_repeat() {
+        let t0 = std::time::Instant::now();
+        let mut r = Repeats::at_start(t0);
+        assert!(!r.fresh("", t0 + REPEAT_WINDOW / 2), "the double click that started the app");
+        assert!(r.fresh("https://a.example/", t0 + REPEAT_WINDOW / 2), "an address is not held back");
+        let mut r = Repeats::at_start(t0);
+        assert!(r.fresh("", t0 + REPEAT_WINDOW), "a start after that");
     }
 
     #[test]

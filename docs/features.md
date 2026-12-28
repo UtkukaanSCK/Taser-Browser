@@ -379,7 +379,8 @@ tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
 closes only that window; a normal one can be brought back from another normal
 window with Ctrl+Shift+T or "Recently closed" (see "A closed window" below).
 Closing the last tab of a window closes the window, and closing the last window
-quits, as before. More than 20 windows are not opened.
+quits, as before. More than 20 windows are not opened. Starting Taser again
+with no address opens a window the same way (below).
 
 **Ask before closing several tabs** (a setting under "Tabs", on by
 default). Closing a window or quitting asks first when at least two tabs would
@@ -525,10 +526,15 @@ from a newer version is read but never overwritten. What is read back is
 treated as untrusted: only `http`/`https` URLs up to 8 KiB, titles cut to 512
 characters, zoom 25–500 %, and at most 500 tabs (the rest are dropped).
 
-Only one Taser runs per profile. Starting it again, with or without an
-address, hands the address (web URLs and search text only) to the running
-window, which opens it in a new tab and comes to the front; the second process
-then exits. The running Taser can be another copy of the program (a portable
+Only one Taser runs per profile. Starting it again hands over to the running
+one, and the second process then exits. With an address (web URLs and search
+text only), the running Taser opens it in a new tab of the normal window used
+last, which comes to the front. With none (or an argument that is no such
+address), it opens a new normal window, as Ctrl+N does, and that one comes to
+the front. It opens none within 3 seconds of the last one a start asked for or
+of its own start (a double click is one window), while the window used last is
+still loading, or with 20 windows open: that window comes forward instead.
+The running Taser can be another copy of the program (a portable
 one, while links from other programs start the installed one). It hands over
 only to a window whose process is the same `taser.exe`, or the process and
 program that `running.json` in the profile names, run by the same user at no
@@ -1079,7 +1085,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
 | `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
-| `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, and at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) |
+| `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, when WebView2's browser, GPU or renderer process exits, or a renderer stops responding (the browser's once; else at most 10 lines in ten minutes for the GPU, and as many for the exits and for the hangs of each sort of webview), at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) and at the end of a run (`Taser ended (pid <n>)`, followed by `: Windows closed it`, `: handed over to the running Taser` or ` on an error: <message key>` when it did not simply quit). A `started` line with no `ended` line of the same pid is a run that was cut off: a panic, a crash that leaves no line, the process ended from outside, or one that still runs |
 
 The JSON files carry `"v": 1` and are written as tmp → flush → rename, with a
 `.bak` of the previous good file and a `.corrupt` copy of a file that could

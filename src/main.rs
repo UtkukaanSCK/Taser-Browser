@@ -24,6 +24,7 @@ mod default_browser;
 mod downloads;
 mod error_page;
 mod exit_clear;
+mod exit_log;
 mod ext_ui;
 mod extensions;
 mod firstrun;
@@ -76,6 +77,7 @@ mod webstore;
 mod win;
 
 use app::{App, NewWindow, UserEvent};
+use exit_log::End;
 use std::path::Path;
 use tabs::Placement;
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
@@ -108,7 +110,8 @@ fn main() {
     }
     // A second start hands its address to the running instance and exits.
     let _instance = match dir.as_deref().map(|d| instance::start(d, arg.as_deref())) {
-        Some(instance::Start::HandedOver) => return,
+        Some(instance::Start::HandedOver) => return exit_log::ended(End::HandedOver),
+        // `start` has logged it, before its dialog.
         Some(instance::Start::Unreachable) => std::process::exit(1),
         Some(instance::Start::First(guard)) => Some(guard),
         None => None,
@@ -122,21 +125,28 @@ fn main() {
     }
     if let Err(e) = run(dir.as_deref(), arg.as_deref()) {
         log!("{e}");
+        let (key, message) = startup_error(&e);
+        // Before the dialog, which waits for the user.
+        exit_log::ended(End::Failed(key));
         #[cfg(feature = "selftest")]
         testhosts::finish();
         if !timing::quit_when_ready() {
-            native::fatal(&startup_error_message(&e));
+            native::fatal(&message);
         }
         std::process::exit(1);
     }
 }
 
-/// Startup failure dialog text.
-fn startup_error_message(e: &wry::Error) -> String {
+/// The startup failure dialog's text, and the key it goes by in the log.
+fn startup_error(e: &wry::Error) -> (&'static str, String) {
     match native::profile_busy(e) {
-        Some(native::ProfileBusy::ShuttingDown) => i18n::t("startup.shutting-down").to_string(),
-        Some(native::ProfileBusy::OtherOptions) => i18n::t("startup.other-options").to_string(),
-        None => i18n::tf("startup.no-runtime", &[("error", &e.to_string())]),
+        Some(native::ProfileBusy::ShuttingDown) => {
+            ("startup.shutting-down", i18n::t("startup.shutting-down").to_string())
+        }
+        Some(native::ProfileBusy::OtherOptions) => {
+            ("startup.other-options", i18n::t("startup.other-options").to_string())
+        }
+        None => ("startup.no-runtime", i18n::tf("startup.no-runtime", &[("error", &e.to_string())])),
     }
 }
 
@@ -235,6 +245,10 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
             if let Some(taken) = new.closed {
                 app.closed.put_back(taken);
             }
+            // The start that asked for it still has something to see.
+            if new.to_front {
+                instance::bring_forward(&app.win().window);
+            }
             return log!("{e}");
         }
     };
@@ -261,11 +275,23 @@ fn open_window(app: &mut App, target: &EventLoopWindowTarget<UserEvent>, new: Ne
             // A window with no tab has nothing to show.
             log!("cannot make a window's first tab: {e}");
             app.close_window(id);
+            if new.to_front {
+                instance::bring_forward(&app.win().window);
+            }
             return;
         }
     }
     session::track_window(app);
     app.persist.changed();
+    if new.to_front
+        && let Some(win) = app.wins.get(id)
+    {
+        instance::bring_forward(&win.window);
+        #[cfg(feature = "selftest")]
+        {
+            app.brought_forward = Some(id);
+        }
+    }
 }
 
 /// Makes every window `app` has asked for.
@@ -397,12 +423,19 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 // However the run ended, the keys do not stay.
                 #[cfg(feature = "selftest")]
                 testhosts::finish();
-                if let Some(message) = app.fatal.take() {
+                let fatal = app.fatal.take();
+                // Before the dialog, which waits for the user.
+                exit_log::ended(match fatal {
+                    Some(fatal) => End::Failed(fatal.key()),
+                    None if app.quit => End::Quit,
+                    None => End::ByWindows,
+                });
+                if let Some(fatal) = fatal {
                     for (_, w) in app.wins.iter() {
                         w.window.set_visible(false);
                     }
                     if !timing::quit_when_ready() {
-                        native::fatal(message);
+                        native::fatal(fatal.text());
                     }
                 }
             }
@@ -449,7 +482,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::startup_error_message;
+    use super::startup_error;
     use windows::core::HRESULT;
 
     fn webview2_error(code: u32) -> wry::Error {
@@ -458,14 +491,17 @@ mod tests {
 
     #[test]
     fn profile_errors_get_their_own_message() {
-        let busy = startup_error_message(&webview2_error(0x8007_00AA));
+        let (key, busy) = startup_error(&webview2_error(0x8007_00AA));
+        assert_eq!(key, "startup.shutting-down");
         assert!(busy.starts_with("The previous Taser session has not fully closed yet"), "{busy}");
-        let other = startup_error_message(&webview2_error(0x8007_139F));
+        let (key, other) = startup_error(&webview2_error(0x8007_139F));
+        assert_eq!(key, "startup.other-options");
         assert!(other.starts_with("Another version of Taser is running"), "{other}");
         assert!(!other.contains("not fully closed") && !other.contains("Runtime"), "{other}");
-        let missing = startup_error_message(&webview2_error(0x8007_0002));
+        let (key, missing) = startup_error(&webview2_error(0x8007_0002));
+        assert_eq!(key, "startup.no-runtime");
         assert!(missing.contains("WebView2 Runtime must be installed"), "{missing}");
-        let io = startup_error_message(&wry::Error::Io(std::io::Error::other("x")));
+        let (_, io) = startup_error(&wry::Error::Io(std::io::Error::other("x")));
         assert!(io.contains("WebView2 Runtime must be installed"), "{io}");
     }
 }

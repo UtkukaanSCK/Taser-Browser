@@ -111,7 +111,10 @@ never logs page titles, typed text, bookmarks or history entries, and a
 profile file that cannot be read is logged with its line and column, not
 its contents. It does name extensions by their ID (when one is installed,
 when an install or removal fails, or when Taser turns one off because it
-did not install it), so it can show which extensions you have. A panic (how Rust stops on an error in Taser, or in a
+did not install it), so it can show which extensions you have. When a
+WebView2 process fails, the line gives the reason and the exit code, and
+for a renderer the sort of webview it drew (a tab, the strip, ...), never
+the page. A panic (how Rust stops on an error in Taser, or in a
 library it uses, that the code cannot go on from) adds one line to the
 file, with its place in the code and its message; stderr shows the panic
 as Rust prints it, not hidden. That message is whatever the failing code
