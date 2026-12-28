@@ -286,17 +286,13 @@ fn active_zoom(app: &App) -> u16 {
 /// show something). The update row may be stale (the offer went since the
 /// menu was drawn): then no page follows, and the menu closes as for any
 /// other item, or the overlay would stay up empty.
-fn hands_over(item: Item, update_offered: bool) -> bool {
+fn hands_over(item: Item, update_offered: bool, popups: bool) -> bool {
     match item {
         // (Exit may ask before it quits, in the overlay.)
-        Item::Containers
-        | Item::ExtensionPopups
-        | Item::History
-        | Item::Bookmarks
-        | Item::Extensions
-        | Item::Downloads
-        | Item::Exit => true,
+        Item::Containers | Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
         Item::Update => update_offered,
+        // With no popup left, no list follows.
+        Item::ExtensionPopups => popups,
         Item::NewTab
         | Item::ManageContainers
         | Item::NewWindow
@@ -336,7 +332,8 @@ pub fn pick(app: &mut App, item: Item) {
         return;
     }
     // These draw in the overlay's own webview: it stays up between pages.
-    if hands_over(item, crate::update::page::offered(app).is_some()) {
+    let popups = item == Item::ExtensionPopups && crate::ext_ui::has_popups(app);
+    if hands_over(item, crate::update::page::offered(app).is_some(), popups) {
         overlay::hand_over(app);
     } else {
         overlay::close(app);
@@ -352,7 +349,8 @@ pub fn pick(app: &mut App, item: Item) {
             app.focus_after_switch();
             app.go_home();
         }
-        Item::ExtensionPopups => crate::ext_ui::open_from_menu(app),
+        Item::ExtensionPopups if popups => crate::ext_ui::open_from_menu(app),
+        Item::ExtensionPopups => app.focus_after_switch(),
         Item::PinTab => {
             if let Some(id) = app.win().tabs.active() {
                 crate::strip::on_command(app, crate::strip::StripCmd::TogglePin(id));
@@ -430,11 +428,13 @@ mod tests {
 
     #[test]
     fn a_stale_update_row_closes_the_menu_instead_of_handing_over() {
-        assert!(hands_over(Item::Update, true));
-        assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
+        assert!(hands_over(Item::Update, true, false));
+        assert!(!hands_over(Item::Update, false, false), "no page follows: the overlay must be hidden");
+        assert!(hands_over(Item::ExtensionPopups, false, true));
+        assert!(!hands_over(Item::ExtensionPopups, false, false), "no list follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
         for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads, Item::Exit] {
-            assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
+            assert!(hands_over(item, false, false) && hands_over(item, true, false), "{item:?}");
         }
         for item in [
             Item::NewTab,
@@ -449,7 +449,7 @@ mod tests {
             Item::Screenshot,
             Item::FullPageScreenshot,
         ] {
-            assert!(!hands_over(item, true), "{item:?}");
+            assert!(!hands_over(item, true, true), "{item:?}");
         }
     }
 

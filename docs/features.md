@@ -1292,7 +1292,7 @@ downloads are refused ([extensions.md](extensions.md)).
 
 The strip's downloads button
 appears once the session has had a download (turned off under "Toolbar
-buttons", only while one runs), and its tooltip says
+buttons", only while one is unfinished), and its tooltip says
 "downloading" while a download is running. A download you pause counts as not
 running, not as failed; once you resume it, it counts as running again. A
 download that completes ends as done; one that stops with an error, or that
@@ -1330,7 +1330,9 @@ button that is off is still reached: Home as "Home page" in the menu; Extensions
 as "Extension pop-ups" in the menu, there while an extension has a popup (the
 list opens under the menu button, and Esc gives the keyboard back to it);
 Downloads with Ctrl+J or the menu, and its button still appears while a download
-runs.
+of that kind of window (private or not) is unfinished: running or stalled,
+paused, held for your decision, or waiting to be told where to save. A failed
+one does not keep it there; the list has it.
 
 **Default zoom** (under "Appearance"; one of the zoom levels of Ctrl+plus and
 minus, 100% unless changed). A web tab with no zoom of its own has it, on

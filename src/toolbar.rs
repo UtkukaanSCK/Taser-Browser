@@ -5,7 +5,8 @@
 //! there: the first two hold the tab's history lists and Reload is also the
 //! only "Stop", none of which the menu or a key offers. The optional ones are
 //! still reached when off (the menu's rows, `menu.rs`), and Downloads is
-//! shown all the same while a download runs.
+//! shown all the same while a download is unfinished
+//! (`Downloads::unfinished_in`).
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Serialize};

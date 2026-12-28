@@ -393,7 +393,7 @@
   "settings.toolbar": "Toolbar buttons",
   "settings.toolbar.address": "Address bar",
   "settings.toolbar.fixed": "Always shown",
-  "settings.toolbar.hint": "Back, forward and reload stay at the start, and the menu button stays last. A button that is turned off is still in the menu, and the downloads button shows while a download runs.",
+  "settings.toolbar.hint": "Back, forward and reload stay at the start, and the menu button stays last. A button that is turned off is still in the menu, and the downloads button shows while a download is running, paused or waiting for you.",
   "settings.toolbar.moved": "{name} moved to position {n} of {total}.",
   "settings.toolbar.reset": "Back to default",
   "settings.newtab.background": "Background",

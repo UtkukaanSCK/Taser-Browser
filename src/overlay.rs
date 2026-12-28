@@ -770,6 +770,14 @@ pub(crate) fn hand_over(app: &mut App) {
     app.win_mut().overlay.handed |= was_up;
 }
 
+/// As `hand_over`, for a page asked for from a row of another overlay page,
+/// whose Esc goes back to the strip button `opener`: the keyboard is in the
+/// overlay, so it stays where it is.
+pub(crate) fn hand_over_for(app: &mut App, opener: Opener) {
+    hand_over(app);
+    app.win_mut().overlay.opener = Some(opener);
+}
+
 /// As `hand_over`, for a page asked for from the strip (its ⋮ button): the
 /// keyboard is in the strip then, not in the overlay, even when an overlay
 /// page that does not close on blur (the launch question) is still up. So

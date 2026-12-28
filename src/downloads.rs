@@ -636,6 +636,14 @@ impl Downloads {
         self.slots.iter().any(|s| self.is_private(s.view) == private && s.counts_as_running(now))
     }
 
+    /// Whether a download of the kind is not over: running (one that has
+    /// stalled or is held for a decision too), paused, or waiting to hear
+    /// where to be saved (`held`: whether `native` still holds that one).
+    pub fn unfinished_in(&self, private: bool, held: impl Fn(u64) -> bool) -> bool {
+        self.rows.iter().any(|r| r.private == private && r.state.live())
+            || self.asks.any(|q| self.is_private(q.tab) == private && held(q.id))
+    }
+
     /// How many rows are held at `now` (the list redraws when it changes).
     pub fn held_count(&self, now: Instant) -> usize {
         self.rows.iter().filter(|r| r.held(now)).count()
@@ -997,6 +1005,7 @@ fn control(app: &mut App, id: u64, action: native::DownloadAction) {
         // nothing to remove it: it is not followed any more.
         if action == native::DownloadAction::Cancel {
             app.downloads.lose(id);
+            sync_ui(app);
         }
     }
 }
@@ -1189,6 +1198,7 @@ pub fn on_save_event(app: &mut App, ev: SaveEvent) {
         }
     }
     open_save_dialog(app);
+    sync_ui(app);
 }
 
 /// Saves the held download `q` at `path`, or cancels it.
@@ -1248,6 +1258,7 @@ fn show_save_dialog(_: &native::Proxy, _: isize, _: bool, _: Question) -> bool {
 pub fn on_tabs_closed(app: &mut App) {
     after(app);
     open_save_dialog(app);
+    sync_ui(app);
 }
 
 /// A download event is the profile's, not a window's: `Event` names its webview
@@ -1304,19 +1315,19 @@ fn running(app: &App) -> [bool; 2] {
 }
 
 /// Tells every strip whether to show its downloads button, and whether a
-/// download is running. A button turned off in Settings (`toolbar`) is there
-/// only while one runs. The counts are the kind of window's: a private
-/// window's strip hears of private downloads only, and a normal one of the
-/// others (#29).
+/// download is running. The button is there once the session has had a
+/// download; turned off in Settings (`toolbar`), only while one is not over
+/// (`unfinished_in`). The counts are the kind of window's: a private window's
+/// strip hears of private downloads only, and a normal one of the others
+/// (#29).
 pub fn sync_ui(app: &App) {
     let d = &app.downloads;
     let now = Instant::now();
+    let chosen = app.settings.value.toolbar.shows(Button::Downloads);
     for (_, w) in app.wins.iter() {
-        if d.started_in(w.private) > 0 {
-            let busy = d.running_in(w.private, now);
-            let show = busy || app.settings.value.toolbar.shows(Button::Downloads);
-            let _ = w.ui.evaluate_script(&format!("xb.downloads({show},{busy})"));
-        }
+        let show = if chosen { d.started_in(w.private) > 0 } else { d.unfinished_in(w.private, native::is_held) };
+        let busy = d.running_in(w.private, now);
+        let _ = w.ui.evaluate_script(&format!("xb.downloads({show},{busy})"));
     }
 }
 
@@ -2304,6 +2315,33 @@ mod tests {
         assert!(d.running_in(true, now), "the private one goes on");
         ap(&mut d, finished(2, true));
         assert!(!d.running_in(true, now));
+    }
+
+    #[test]
+    fn a_hidden_button_stays_while_a_download_of_its_kind_is_not_over() {
+        let none = |_| false;
+        let mut d = one_of_each();
+        ap(&mut d, Event::Paused { op: 1 });
+        assert!(d.unfinished_in(false, none), "paused");
+        assert!(d.unfinished_in(true, none), "running");
+        // Stalled: no longer counted as running, and still not over.
+        running_at(&mut d, STALL.as_secs());
+        assert!(!d.running_in(true, base() + STALL) && d.unfinished_in(true, none), "stalled");
+        ap(&mut d, finished(1, true));
+        assert!(!d.unfinished_in(false, none), "done");
+        assert!(d.unfinished_in(true, none), "the private one is still on its way");
+        ap(&mut d, finished(2, false));
+        assert!(!d.unfinished_in(true, none), "a failed one is over");
+    }
+
+    #[test]
+    fn a_hidden_button_stays_while_a_download_waits_for_its_path() {
+        let mut d = Downloads::default();
+        d.mark_private(PRIVATE_VIEW);
+        d.asks.add(Question::new(5, PRIVATE_VIEW, None), |_| true);
+        assert!(d.unfinished_in(true, |id| id == 5));
+        assert!(!d.unfinished_in(false, |_| true), "not the normal windows'");
+        assert!(!d.unfinished_in(true, |_| false), "one `native` no longer holds");
     }
 
     #[test]

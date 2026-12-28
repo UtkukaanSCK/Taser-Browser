@@ -393,7 +393,7 @@
   "settings.toolbar": "Araç çubuğu düğmeleri",
   "settings.toolbar.address": "Adres çubuğu",
   "settings.toolbar.fixed": "Her zaman görünür",
-  "settings.toolbar.hint": "Geri, ileri ve yenile başta, menü düğmesi en sonda kalır. Kapatılan düğmeye menüden ulaşılır; bir indirme sürerken indirme düğmesi yine görünür.",
+  "settings.toolbar.hint": "Geri, ileri ve yenile başta, menü düğmesi en sonda kalır. Kapatılan düğmeye menüden ulaşılır; bir indirme sürerken, duraklatılmışken veya sizi beklerken indirme düğmesi yine görünür.",
   "settings.toolbar.moved": "{name}, {total} sıranın {n}. yerine taşındı.",
   "settings.toolbar.reset": "Varsayılana dön",
   "settings.newtab.background": "Arka plan",

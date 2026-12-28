@@ -232,8 +232,9 @@
   #menu-btn::before {
     right: -6px;
   }
-  /* The button the address field's margin follows (Settings can move them). */
-  .nav:has(+ #address-box)::before {
+  /* The last button shown before the address field takes its margin (Settings
+     moves and hides them). */
+  .nav:not([hidden]):has(~ #address-box):not(:has(~ .nav:not([hidden]) ~ #address-box))::before {
     right: -6px;
   }
   #side-toggle::before {

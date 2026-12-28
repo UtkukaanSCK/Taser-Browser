@@ -540,7 +540,7 @@ fn render(app: &mut App, keep: bool) {
 /// The button's list: under the strip, its right edge at `right`.
 fn actions_rect(size: tao::dpi::LogicalSize<f64>, right: f64, rows: usize, top: TopRows) -> wry::Rect {
     let w = ACTIONS_W.min((size.width - 2.0 * EDGE).max(1.0));
-    let x = (right - w).min(size.width - w - EDGE).max(0.0);
+    let x = (right - w).min(size.width - w - EDGE).max(EDGE);
     let y = top.toolbar_bottom() + 2.0;
     let h = (rows as f64 * ACTIONS_ROW_H + ACTIONS_PAD).min((size.height - y - EDGE).max(1.0));
     overlay::rect(x, y, w, h)
@@ -569,7 +569,13 @@ fn toggle_actions(app: &mut App, right: f64, opener: overlay::Opener) {
         sync_button(app);
         return;
     }
-    overlay::hand_over_from_strip(app, Some(opener));
+    // From the menu's row the overlay has the keyboard already: moving it
+    // there again would blur the page, and the blur would close the list.
+    if opener == overlay::Opener::Menu {
+        overlay::hand_over_for(app, opener);
+    } else {
+        overlay::hand_over_from_strip(app, Some(opener));
+    }
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
@@ -1140,11 +1146,11 @@ mod tests {
         let size = tao::dpi::LogicalSize::new(1200.0, 800.0);
         assert_eq!(parts(actions_rect(size, 1100.0, 2, TopRows::NORMAL)), (820.0, 78.0, 280.0, 82.0));
         // Never off the left or right edge, nor below the window.
-        assert_eq!(parts(actions_rect(size, 100.0, 1, TopRows::NORMAL)).0, 0.0);
+        assert_eq!(parts(actions_rect(size, 100.0, 1, TopRows::NORMAL)).0, EDGE);
         assert_eq!(parts(actions_rect(size, 1200.0, 1, TopRows::NORMAL)).0, 912.0);
         let small = tao::dpi::LogicalSize::new(480.0, 240.0);
         let (x, y, w, h) = parts(actions_rect(small, 400.0, 50, TopRows::NORMAL));
-        assert!(x >= 0.0 && x + w <= 480.0 && y + h <= 240.0);
+        assert!(x >= EDGE && x + w <= 480.0 - EDGE && y + h <= 240.0);
     }
 
     #[test]
