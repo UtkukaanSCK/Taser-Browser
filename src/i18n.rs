@@ -904,6 +904,7 @@ mod tests {
         const SAME: &[&str] = &[
             "settings.language.en",
             "settings.language.tr",
+            "settings.corners.normal",
             "settings.version",
             "extensions.switch",
             "downloads.action",

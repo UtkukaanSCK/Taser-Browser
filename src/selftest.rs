@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1542;
+const EXPECTED_CHECKS: u32 = 1561;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1052;
+const FINAL_STEP: u32 = 1063;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -119,7 +119,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "smooth-tabs", first: 1023, last: 1026, needs_overlay: true, checks: 5 },
     Suite { name: "parallel-download", first: 1027, last: 1028, needs_overlay: false, checks: 7 },
     Suite { name: "browser-import", first: 1029, last: 1039, needs_overlay: false, checks: 18 },
-    Suite { name: "newtab-look", first: 1040, last: 1052, needs_overlay: false, checks: 11 },
+    Suite { name: "newtab-look", first: 1040, last: 1051, needs_overlay: false, checks: 9 },
+    Suite { name: "theme", first: 1052, last: 1063, needs_overlay: true, checks: 21 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1409,7 +1410,18 @@ const DELAYS: &[u64] = &[
     300, // 1049 check the shortcut is still there; remove it (gate: the defaults, one row listed)
     300, // 1050 check the defaults; back to the new tab page (gate: the list is empty)
     300, // 1051 check the page is plain again (gate: no picture, no panel)
-    900, // 1052 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1052 the settings page: choose the green theme (gate: one window, answered)
+    300, // 1053 it is painted green; type a colour that is none (gate: the page green)
+    300, // 1054 it is refused; type an own colour (gate: the message)
+    300, // 1055 the own colour applies; a new tab (gate: the page in that colour)
+    300, // 1056 the new tab page; the settings page loaded afresh (gate: the new tab page drawn)
+    300, // 1057 it starts in the colour; square corners (gate: the page drawn)
+    300, // 1058 square everywhere; a second window (gate: the page square)
+    300, // 1059 it goes to an address that fails (gate: the second window ready)
+    300, // 1060 the error page is themed; round corners (gate: the error page)
+    300, // 1061 round in both windows; back to the defaults (gate: the page round)
+    300, // 1062 the defaults are back; close the second window (gate: the page neutral)
+    900, // 1063 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4109,6 +4121,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| smooth_tabs_gate(n))
                 .or_else(|| parallel_download_gate(n))
                 .or_else(|| browser_import_gate(n))
+                .or_else(|| theme_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -8243,7 +8256,7 @@ fn run(app: &mut App, n: u32) {
             let first = app.win().tabs.nth(0).and_then(|id| app.view(id));
             if let Some(v) = first {
                 let _ = v.evaluate_script(
-                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-passwords:1','st-delpasswords','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-updates:0','st-section:privacy','st-ready','st-clear:all','up-start','ov-clear-data']) \
+                    "for (const m of ['menu-toggle','menu-pick:history','st-engine:bing','st-startup:last','st-autofill:1','st-passwords:1','st-delpasswords','st-folder:','st-tracking:basic','st-https:0','st-strip:0','st-gpc:0','st-appearance:dark','st-theme:red','st-themecolor:#dc2626','st-corners:round','st-updates:0','st-section:privacy','st-ready','st-clear:all','up-start','ov-clear-data']) \
                      { try { window.ipc.postMessage(m); } catch (e) {} }",
                 );
             }
@@ -8263,6 +8276,7 @@ fn run(app: &mut App, n: u32) {
                     && s.strip_params
                     && s.gpc
                     && s.appearance == crate::settings::Appearance::System
+                    && s.look() == crate::theme::Look::DEFAULT
                     && s.update_check
                     && app.win().overlay.cleared.is_none(),
                 format!("{:?} {s:?} {:?}", app.win().tabs.active(), app.win().overlay.cleared),
@@ -12191,6 +12205,7 @@ fn run(app: &mut App, n: u32) {
         1027..=1028 => parallel_download_step(app, n),
         1029..=1039 => browser_import_step(app, n),
         1040..=1051 => newtab_look_step(app, n),
+        1052..=1062 => theme_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25615,7 +25630,7 @@ fn ask_to_install(app: &mut App, id: &str) -> bool {
 }
 
 // ---- The new tab page's look (suite `newtab-look`) ----
-// Steps 1040 to 1051; the finale follows them. Own shortcuts, the clock, a
+// Steps 1040 to 1051. Own shortcuts, the clock, a
 // colour, a picture, one row and hidden parts, chosen in the settings page as a
 // user does (the picture's file dialog, which no script can drive, is stood in
 // for), then removed. The suite starts from one tab of its own making and ends
@@ -26117,6 +26132,276 @@ fn browser_import_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Theme colour and corners (suite `theme`) ----
+
+/// What a page of Taser's own is painted with: the toolbar colour (the new tab
+/// and error pages' `--page`), the radius variables, the search box's radius on
+/// the new tab page, and the settings page's choices and message.
+const THEME_JS: &str = "(() => { const root = getComputedStyle(document.documentElement), \
+    p = document.body.appendChild(document.createElement('i')), \
+    q = document.getElementById('xb-q'), status = document.getElementById('s-status'), \
+    paint = (n) => { p.style.color = 'var(' + n + ')'; return getComputedStyle(p).color; }, \
+    picked = (n) => document.querySelector(`input[name=${n}]:checked`)?.value ?? '', \
+    out = 'dark=' + matchMedia('(prefers-color-scheme: dark)').matches \
+    + ';page=' + paint(document.querySelector('#xb-newtab, #xb-error') ? '--page' : '--color-toolbar') \
+    + ';error=' + !!document.getElementById('xb-error') \
+    + ';md=' + root.getPropertyValue('--radius-md').trim() \
+    + ';panel=' + root.getPropertyValue('--panel-radius').trim() \
+    + ';box=' + (q ? getComputedStyle(q).borderTopLeftRadius : '') \
+    + ';theme=' + picked('s-theme') + ';corners=' + picked('s-corners') \
+    + ';linked=' + !!document.querySelector('link[href=\"/theme.css\"]') \
+    + ';status=' + (status ? status.textContent : ''); \
+    p.remove(); return out; })()";
+
+/// The page `r` came from (`THEME_JS`) is painted with `look`. A step takes
+/// the look when it runs: its answers come later, when the next choice may
+/// already be in force.
+fn theme_painted(look: crate::theme::Look, r: &str) -> bool {
+    let (red, green, blue, _) = look.palette(field(r, "dark") == "true").toolbar.rgba();
+    field(r, "page") == format!("rgb({red}, {green}, {blue})")
+}
+
+/// The own colour the steps type in.
+const THEME_OWN: &str = "#a0138e";
+
+/// Types `text` into the settings page's colour code field.
+fn type_theme_code(app: &App, text: &str) {
+    settings_js(
+        app,
+        &format!(
+            "(() => {{ const i = document.getElementById('s-theme-code'); i.value = '{text}'; \
+             i.dispatchEvent(new Event('change')); }})()"
+        ),
+    );
+}
+
+/// The new tab page the steps opened.
+fn theme_newtab(app: &App) -> Option<&wry::WebView> {
+    app.view(recall("theme-newtab") as TabId)
+}
+
+/// The page of the second window the steps opened.
+fn theme_second_page(app: &App) -> Option<&wry::WebView> {
+    view_in(app, newest_window(app))
+}
+
+/// The first window's settings page, for the gates of the steps with a second
+/// window open: an event for that one may have made it the current window.
+fn theme_first_settings(app: &App) -> Option<&wry::WebView> {
+    let window = app.wins.get(WinId::FIRST)?;
+    let tab = window.tabs.settings_tab();
+    window.views.iter().find(|(id, _)| Some(*id) == tab).map(|(_, view)| view)
+}
+
+/// Puts a style sheet in front of the new tab page's own, as an extension may.
+const THEME_FOREIGN_SHEET_JS: &str = "(() => { const s = window.xbForeign = new CSSStyleSheet(); \
+    s.replaceSync('i{}'); document.adoptedStyleSheets = [s, ...document.adoptedStyleSheets]; })()";
+
+/// `kept` while that sheet is there as it was, next to one of Taser's own and
+/// nothing else (so sheets that pile up are caught).
+const THEME_FOREIGN_KEPT_JS: &str = "(() => { const all = document.adoptedStyleSheets, s = window.xbForeign, \
+    kept = all.length === 2 && all.includes(s) && s.cssRules.length === 1 && all.filter((x) => x === document.xbSheet).length === 1; \
+    return kept ? 'kept' : `lost: ${all.length} sheets, ${s?.cssRules.length} rules`; })()";
+
+fn theme_gate(n: u32) -> Option<Gate> {
+    use crate::theme::{Corners, ThemeId};
+    let settings = |ok: fn(&str) -> bool| in_settings(|| THEME_JS.to_string(), ok);
+    let first_settings = |ok: fn(&str) -> bool| Script { view: theme_first_settings, js: || THEME_JS.to_string(), ok };
+    Some(match n {
+        1052 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1053 => Gate::app(|app| app.settings.value.theme == ThemeId::Green && answered())
+            .and(settings(|r| field(r, "theme") == "green" && theme_painted(crate::theme::current(), r))),
+        1054 => Gate::app(|_| answered())
+            .and(settings(|r| field(r, "status") == crate::i18n::t("settings.msg.theme-color-bad"))),
+        1055 => Gate::app(|app| app.settings.value.theme == ThemeId::Custom && answered())
+            .and(settings(|r| field(r, "theme") == "custom" && theme_painted(crate::theme::current(), r))),
+        1056 => Gate::app(|app| {
+            active_url(app) == crate::url::BLANK
+                && app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| !t.blank_tint)
+        })
+        .and(in_page(
+            || THEME_JS.to_string(),
+            |r| !field(r, "box").is_empty() && theme_painted(crate::theme::current(), r),
+        )),
+        1057 => Gate::app(|app| settings_shows(app) && answered())
+            .and(settings(|r| field(r, "theme") == "custom" && theme_painted(crate::theme::current(), r))),
+        1058 => Gate::app(|app| app.settings.value.corners == Corners::Square && answered())
+            .and(settings(|r| field(r, "corners") == "square" && field(r, "md") == "0px")),
+        1059 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        1060 => Gate::app(|_| answered()).and(Script {
+            view: theme_second_page,
+            js: || THEME_JS.to_string(),
+            ok: |r| field(r, "error") == "true",
+        }),
+        1061 => Gate::app(|app| app.settings.value.corners == Corners::Round && answered())
+            .and(first_settings(|r| field(r, "corners") == "round" && field(r, "panel") == "16px")),
+        1062 => Gate::app(|app| app.settings.value.theme == ThemeId::Default && answered()).and(first_settings(|r| {
+            field(r, "theme") == "default" && field(r, "panel") == "10px" && theme_painted(crate::theme::current(), r)
+        })),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn theme_step(app: &mut App, n: u32) {
+    use crate::theme::{Corners, Look, Rgb, ThemeId};
+    app.wins.select(WinId::FIRST);
+    let look = app.settings.value.look();
+    let theme = app.win().window.theme();
+    match n {
+        1052 => {
+            crate::overlay::close(app);
+            close_extra_tabs(app);
+            open_settings_then(
+                app,
+                Some(crate::settings::Section::Appearance),
+                "document.querySelector('input[name=s-theme][value=green]').click()",
+            );
+        }
+        1053 => {
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            check(
+                "theme-choice-is-saved",
+                crate::theme::current() == look && file.contains("\"theme\":\"green\""),
+                format!("{look:?} {file}"),
+            );
+            settings_eval(app, "theme-restyles-the-settings-page", THEME_JS, move |r| {
+                check("theme-restyles-the-settings-page", theme_painted(look, &r), &r);
+            });
+            ui_eval(app, "theme-restyles-the-strip", THEME_JS, move |r| {
+                check("theme-restyles-the-strip", theme_painted(look, &r), &r);
+            });
+            let strip = crate::native::default_background(&app.win().ui);
+            let page = settings_view(app).and_then(crate::native::default_background);
+            let (frame, blank) = (crate::app::background(theme), crate::app::blank_background(theme));
+            check(
+                "theme-tints-the-native-backgrounds",
+                strip == Some(frame) && page == Some(blank) && frame.0 != frame.1,
+                format!("{strip:?} want {frame:?}; {page:?} want {blank:?}"),
+            );
+            // What a start does with the saved file. It is this profile's, so
+            // the other settings `open` takes into use stay as they are.
+            let themed = dir().join("themed");
+            let _ = std::fs::create_dir_all(&themed);
+            let _ = std::fs::write(themed.join("settings.json"), &file);
+            let before = crate::theme::current();
+            crate::theme::set(Look::DEFAULT);
+            drop(crate::settings::State::open(Some(&themed)));
+            let taken = crate::theme::current();
+            crate::theme::set(before);
+            check(
+                "theme-is-taken-at-start",
+                taken == look && look != Look::DEFAULT,
+                format!("{taken:?} want {look:?}"),
+            );
+            type_theme_code(app, "red");
+        }
+        1054 => {
+            check("theme-refuses-a-colour-that-is-not-hex", look.theme == ThemeId::Green, format!("{look:?}"));
+            // The field does not have the focus, as after Tab.
+            let code = "document.getElementById('s-theme-code').value";
+            settings_eval(app, "theme-keeps-the-refused-code", code, |r| {
+                check("theme-keeps-the-refused-code", r == "red", &r);
+            });
+            type_theme_code(app, THEME_OWN);
+        }
+        1055 => {
+            settings_eval(app, "theme-takes-an-own-colour", THEME_JS, move |r| {
+                check(
+                    "theme-takes-an-own-colour",
+                    Some(look.own) == Rgb::parse(THEME_OWN) && theme_painted(look, &r),
+                    format!("{look:?} {r}"),
+                );
+            });
+            press(app, vk::T, CTRL);
+        }
+        1056 => {
+            remember("theme-newtab", app.win().tabs.active().map_or(-1, |id| id as i64));
+            page_eval(app, "theme-reaches-the-new-tab-page", THEME_JS, move |r| {
+                check("theme-reaches-the-new-tab-page", theme_painted(look, &r), &r);
+            });
+            page_js(app, THEME_FOREIGN_SHEET_JS);
+            // A page loaded from now on has the colour from `/theme.css`.
+            close_settings(app);
+            open_settings_then(app, Some(crate::settings::Section::Appearance), "");
+        }
+        1057 => {
+            settings_eval(app, "theme-styles-a-page-loaded-afterwards", THEME_JS, move |r| {
+                check(
+                    "theme-styles-a-page-loaded-afterwards",
+                    field(&r, "linked") == "true" && theme_painted(look, &r),
+                    &r,
+                );
+            });
+            settings_click(app, "input[name=s-corners][value=square]");
+        }
+        1058 => {
+            let corner = crate::overlay::corner();
+            ui_eval(app, "theme-squares-the-corners", THEME_JS, move |r| {
+                let square = field(&r, "md") == "0px" && field(&r, "panel") == "0px";
+                check("theme-squares-the-corners", square && corner == 0.0, format!("{r} {corner}"));
+            });
+            eval(theme_newtab(app), "theme-squares-the-open-new-tab-page", THEME_JS, move |r| {
+                check("theme-squares-the-open-new-tab-page", field(&r, "box") == "0px" && theme_painted(look, &r), &r);
+            });
+            eval(theme_newtab(app), "theme-keeps-a-foreign-style-sheet", THEME_FOREIGN_KEPT_JS, |r| {
+                check("theme-keeps-a-foreign-style-sheet", r == "kept", &r);
+            });
+            press(app, vk::N, CTRL);
+        }
+        1059 => {
+            app.handle(UserEvent::Ui(newest_window(app), UiCommand::Navigate(ERROR_URL.into())));
+        }
+        1060 => {
+            eval(theme_second_page(app), "theme-reaches-the-error-page", THEME_JS, move |r| {
+                check("theme-reaches-the-error-page", theme_painted(look, &r), &r);
+            });
+            settings_click(app, "input[name=s-corners][value=round]");
+        }
+        1061 => {
+            let corner = crate::overlay::corner();
+            ui_eval(app, "theme-rounds-the-corners", THEME_JS, move |r| {
+                let round = field(&r, "panel") == "16px" && corner == Corners::Round.panel_radius();
+                check("theme-rounds-the-corners", round, format!("{r} {corner}"));
+            });
+            overlay_eval(app, "theme-restyles-the-overlay", THEME_JS, move |r| {
+                check("theme-restyles-the-overlay", field(&r, "panel") == "16px" && theme_painted(look, &r), &r);
+            });
+            // The choice was made in the first window: the second one has it too.
+            let second = strip_of(app, newest_window(app));
+            eval(second, "theme-reaches-every-window", THEME_JS, move |r| {
+                check("theme-reaches-every-window", field(&r, "panel") == "16px" && theme_painted(look, &r), &r);
+            });
+            settings_click(app, "#s-theme-reset");
+        }
+        1062 => {
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            let strip = crate::native::default_background(&app.win().ui);
+            let kept = Look { own: Rgb::parse(THEME_OWN).unwrap_or(Look::DEFAULT.own), ..Look::DEFAULT };
+            check(
+                "theme-reset-restores-the-defaults",
+                crate::theme::current() == kept
+                    && file.contains("\"theme\":\"default\"")
+                    && file.contains(&format!("\"theme_color\":\"{THEME_OWN}\""))
+                    && file.contains("\"corners\":\"normal\"")
+                    && strip == Some(crate::app::background(theme)),
+                format!("{look:?} {strip:?} {file}"),
+            );
+            eval(theme_newtab(app), "theme-reset-reaches-the-open-pages", THEME_JS, move |r| {
+                let neutral = theme_painted(look, &r) && !["", "0px"].contains(&field(&r, "box"));
+                check("theme-reset-reaches-the-open-pages", neutral, &r);
+            });
+            app.handle(UserEvent::Ui(newest_window(app), UiCommand::CloseWindow));
+            app.wins.select(WinId::FIRST);
+            // The new tab page stays: the finale's second tab.
+            close_settings(app);
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -26215,6 +26500,7 @@ mod tests {
                 "full-page",
                 "back-forward",
                 "smooth-tabs",
+                "theme",
             ]
         );
     }
@@ -26283,8 +26569,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("newtab-look,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1040..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("theme,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1052..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
