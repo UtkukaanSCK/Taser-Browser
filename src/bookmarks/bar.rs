@@ -646,8 +646,9 @@ mod tests {
 
     /// Folders "A" (with a bookmark and a folder "B") and "C", two bookmarks
     /// at the top.
-    fn tree() -> Bookmarks {
-        let mut b = Bookmarks::new(Some(&temp_dir("bm-bar")));
+    /// `dir` is the test's own folder: tests run side by side.
+    fn tree(dir: &str) -> Bookmarks {
+        let mut b = Bookmarks::new(Some(&temp_dir(dir)));
         let a = b.create_folder(&Folder::default(), "A").expect("a new name");
         b.create_folder(&a, "B").expect("a new name");
         b.create_folder(&Folder::default(), "C").expect("a new name");
@@ -672,7 +673,7 @@ mod tests {
 
     #[test]
     fn a_folder_of_the_bar_lists_what_is_in_it() {
-        let b = tree();
+        let b = tree("bm-bar-entries");
         let a: Folder = vec!["A".to_string()].into();
         let (lines, total) = folders::lines(b.folders.paths(), b.items(), &HashSet::new(), None, &a);
         assert_eq!(names(&lines), ["A/B", "https://in.example/"]);
@@ -681,7 +682,7 @@ mod tests {
 
     #[test]
     fn the_overflow_list_leaves_out_what_the_bar_shows() {
-        let b = tree();
+        let b = tree("bm-bar-overflow");
         let open = HashSet::from([Folder::from(vec!["A".to_string()])]);
         let (mut lines, mut total) = folders::lines(b.folders.paths(), b.items(), &open, None, &[]);
         assert_eq!(
@@ -697,7 +698,7 @@ mod tests {
 
     #[test]
     fn a_change_moves_the_revision() {
-        let mut b = tree();
+        let mut b = tree("bm-bar-revision");
         let before = b.revision();
         assert!(b.rename("https://new.example/", "New"));
         let renamed = b.revision();

@@ -8,6 +8,10 @@
 //! (for history: the files are written) takes them off again. A missing
 //! marker with the setting on counts as owing everything chosen.
 //!
+//! When Windows ends the session the same clear runs with the little time
+//! there is (`quit`): no webview is made for it then, so a profile without an
+//! open, awake tab stays owed, and so does whatever did not answer in time.
+//!
 //! Clearing never touches the extensions' own storage or their on/off state,
 //! saved passwords, bookmarks, settings, the window's place or the download list (see
 //! `native::clear_browsing_data_of`). Each wait is bounded: what did not
@@ -24,6 +28,7 @@
 use crate::app::App;
 use crate::containers::ContainerId;
 use crate::history::History;
+use crate::quit::Waits;
 use crate::session::Persist;
 use crate::settings::Settings;
 use crate::site_list::Reply;
@@ -157,16 +162,16 @@ impl Marker {
     }
 }
 
-/// Clears `what` now, waiting at most about `wait` for each part. Returns
-/// the kinds that did not finish.
-pub fn run(app: &mut App, what: Kinds, wait: Duration) -> Kinds {
+/// Clears `what` now, waiting at most about `wait` for each part, and no
+/// longer than `waits` allows. Returns the kinds that did not finish.
+pub fn run(app: &mut App, what: Kinds, wait: Duration, waits: Waits) -> Kinds {
     let mut failed = Kinds::default();
     if what.history {
         app.closed.clear();
         app.clear_history(None);
-        failed = write_cleared(&mut app.history, &mut app.icons, &mut app.persist, wait);
+        failed = write_cleared(&mut app.history, &mut app.icons, &mut app.persist, wait, waits);
     }
-    if (what.cookies || what.cache || what.history) && !clear_profiles(app, what.native(), wait) {
+    if (what.cookies || what.cache || what.history) && !clear_profiles(app, what.native(), wait, waits) {
         failed = failed.union(what);
     }
     failed
@@ -175,22 +180,40 @@ pub fn run(app: &mut App, what: Kinds, wait: Duration) -> Kinds {
 /// The files' part of clearing history, after `App::clear_history`: history is
 /// still owed unless the history and icon files and the session are all on
 /// disk without it.
-fn write_cleared(history: &mut History, icons: &mut SiteIcons, persist: &mut Persist, wait: Duration) -> Kinds {
+fn write_cleared(
+    history: &mut History,
+    icons: &mut SiteIcons,
+    persist: &mut Persist,
+    wait: Duration,
+    waits: Waits,
+) -> Kinds {
     // Both files are written (and both are tried: no `||` short cut).
-    let history = history.flush_now(wait);
-    let icons = icons.flush_now(wait);
+    let history = history.flush_now(waits.cap(wait));
+    let icons = icons.flush_now(waits.cap(wait));
     // The open tabs are history too; `session.json.bak` holds the last run's.
-    let session = persist.wipe_session();
+    let session = match waits {
+        Waits::PerStep => persist.wipe_session(),
+        // The wipe itself waits for the saves queued before it, by its own
+        // limit: they have to be through in time for it to be begun at all.
+        Waits::SessionEnd { .. } => {
+            let left = waits.cap(wait);
+            !left.is_zero() && store::flush(left) && persist.wipe_session()
+        }
+    };
     Kinds { history: !(history && icons && session), ..Kinds::default() }
 }
 
 /// WebView2's part, waiting at most about `wait` for all profiles together.
-fn clear_profiles(app: &mut App, what: crate::native::ClearKinds, wait: Duration) -> bool {
+fn clear_profiles(app: &mut App, what: crate::native::ClearKinds, wait: Duration, waits: Waits) -> bool {
     let result = Rc::new(Cell::new(None));
     let r = result.clone();
     // Held until the answers are in: a dropped view's clear may not finish.
-    let _scratch = clear_all_profiles(app, what, None, move |ok| r.set(Some(ok)));
-    crate::native::pump_until(wait, &|| result.get().is_some());
+    let _scratch = clear_each_profile(app, what, None, waits, move |ok| r.set(Some(ok)));
+    let answered = || result.get().is_some();
+    match waits {
+        Waits::PerStep => crate::native::pump_until(wait, &answered),
+        Waits::SessionEnd { .. } => crate::native::pump_until_loop_over(waits.cap(wait), &answered),
+    };
     result.get() == Some(true)
 }
 
@@ -251,6 +274,18 @@ pub fn clear_all_profiles(
     since: Option<u64>,
     done: impl FnOnce(bool) + 'static,
 ) -> Vec<wry::WebView> {
+    clear_each_profile(app, what, since, Waits::PerStep, done)
+}
+
+/// `clear_all_profiles`; at a session's end a profile without an awake tab
+/// is left out and counts as not cleared.
+fn clear_each_profile(
+    app: &mut App,
+    what: crate::native::ClearKinds,
+    since: Option<u64>,
+    waits: Waits,
+    done: impl FnOnce(bool) + 'static,
+) -> Vec<wry::WebView> {
     let containers = app.containers.to_clear();
     let tally = Tally::new(1 + containers.len(), done);
     let mut scratch = Vec::new();
@@ -263,9 +298,12 @@ pub fn clear_all_profiles(
         let view = match awake_view(app, profile) {
             Some(view) => view,
             None => {
-                let made = match profile {
-                    Some(c) => crate::containers::scratch_view(app, c),
-                    None => scratch_view(app),
+                // A new webview runs messages until WebView2 has made it,
+                // however long that takes: not at a session's end.
+                let made = match (waits, profile) {
+                    (Waits::SessionEnd { .. }, _) => None,
+                    (Waits::PerStep, Some(c)) => crate::containers::scratch_view(app, c),
+                    (Waits::PerStep, None) => scratch_view(app),
                 };
                 // (The leg let go unset counts as failed.)
                 let Some(made) = made else { continue };
@@ -328,7 +366,7 @@ pub fn at_start(app: &mut App) -> bool {
                 let _ = proxy.send_event(crate::app::UserEvent::IconsLoaded);
             });
         }
-        let failed = run(app, owed, START_WAIT);
+        let failed = run(app, owed, START_WAIT, Waits::PerStep);
         if failed.any() {
             log!("browsing data not cleared at start ({}); tried again at quit", failed.names());
         }
@@ -338,31 +376,33 @@ pub fn at_start(app: &mut App) -> bool {
     owed.history || wanted.history
 }
 
-/// At quit, after the session's last save: clears what the settings ask
-/// with the window already gone, then writes what is still owed.
-pub fn at_exit(app: &mut App) {
+/// What a quit has to clear: what the settings ask, and what is still owed.
+pub fn due_at_exit(app: &App) -> Kinds {
+    wanted(&app.settings.value).union(app.settings.exit_marker.left)
+}
+
+/// At quit, after the session's last save and with the windows already hidden
+/// (`quit::run`): clears what is due, then writes what is still owed.
+pub fn at_exit(app: &mut App, waits: Waits) {
     if std::mem::replace(&mut app.settings.exit_marker.quit_done, true) {
         return;
     }
-    let want = wanted(&app.settings.value).union(app.settings.exit_marker.left);
+    let want = due_at_exit(app);
     if !want.any() {
         return;
     }
-    for (_, w) in app.wins.iter() {
-        w.window.set_visible(false);
-    }
-    clear_for_quit(app, want);
+    clear_for_quit(app, want, waits);
 }
 
 /// The quit's clear: clears `want`, then writes the marker to say what is
 /// still owed (nothing, when it all finished). Returns what did not finish.
-pub fn clear_for_quit(app: &mut App, want: Kinds) -> Kinds {
-    let failed = run(app, want, EXIT_WAIT);
+pub fn clear_for_quit(app: &mut App, want: Kinds, waits: Waits) -> Kinds {
+    let failed = run(app, want, EXIT_WAIT, waits);
     if failed.any() {
         log!("browsing data not cleared at quit ({}); cleared at the next start", failed.names());
     }
     app.settings.exit_marker.settle(failed);
-    if !store::flush(MARKER_FLUSH) {
+    if !store::flush(waits.cap(MARKER_FLUSH)) {
         log!("{} not written at quit; the next start clears again", Kinds::NAME);
     }
     failed
@@ -464,6 +504,34 @@ mod tests {
     }
 
     #[test]
+    fn with_no_time_left_at_a_sessions_end_history_stays_owed() {
+        let dir = store::tests::temp_dir("exit-clear-late");
+        let wait = Duration::from_secs(5);
+        let file = dir.join("session.json");
+        let old = r#"{"v":1,"tabs":[{"url":"https://a.com/","title":"A"}],"active":0}"#;
+        std::fs::write(&file, old).unwrap();
+        let mut history = History::new(Some(&dir));
+        history.preload();
+        let mut icons = SiteIcons::new(Some(&dir));
+        icons.preload();
+        let (mut persist, ..) = Persist::open(Some(&dir));
+        history.clear();
+        icons.clear();
+
+        let over = Waits::SessionEnd { until: std::time::Instant::now() };
+        let failed = write_cleared(&mut history, &mut icons, &mut persist, wait, over);
+        assert_eq!(failed, Kinds { history: true, ..Kinds::default() });
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), old, "no wipe was begun");
+
+        // The same with time to spare does empty it and owes nothing.
+        let in_time = Waits::SessionEnd { until: std::time::Instant::now() + wait };
+        let failed = write_cleared(&mut history, &mut icons, &mut persist, wait, in_time);
+        assert_eq!(failed, Kinds::default());
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("a.com"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_clear_whose_files_were_not_written_stays_owed() {
         let dir = store::tests::temp_dir("exit-clear-owed");
         let wait = Duration::from_secs(5);
@@ -487,14 +555,14 @@ mod tests {
             std::fs::create_dir(&tmp).unwrap();
             history.clear();
             icons.clear();
-            marker.settle(write_cleared(&mut history, &mut icons, &mut persist, wait));
+            marker.settle(write_cleared(&mut history, &mut icons, &mut persist, wait, Waits::PerStep));
             assert_eq!(owed_on_disk(), Some(history_owed), "{name} could not be written");
             std::fs::remove_dir(&tmp).unwrap();
         }
 
         history.clear();
         icons.clear();
-        marker.settle(write_cleared(&mut history, &mut icons, &mut persist, wait));
+        marker.settle(write_cleared(&mut history, &mut icons, &mut persist, wait, Waits::PerStep));
         assert_eq!(owed_on_disk(), Some(Kinds::default()));
         let _ = std::fs::remove_dir_all(&dir);
     }
