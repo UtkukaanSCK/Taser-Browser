@@ -54,6 +54,8 @@
     const box = $("address-box");
     if (box && window.ResizeObserver) new ResizeObserver(report).observe(box);
     window.addEventListener("resize", report);
+    // The toolbar's buttons were moved around the address field (core.js).
+    window.addEventListener("xb-toolbar", report);
     report();
   }
 
