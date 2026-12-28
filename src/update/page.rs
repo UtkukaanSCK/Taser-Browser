@@ -30,10 +30,11 @@
 
 use super::download::{self, Failure, Verified};
 use super::{Checked, Event, Release, Version};
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::close_ask::Closing;
 use crate::overlay::{self, Mode};
 use crate::tabs::Placement;
+use crate::top_rows::TopRows;
 use serde::Serialize;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -325,11 +326,11 @@ pub fn sync_ui(app: &App) {
 }
 
 /// Where the page goes: under the strip, in the middle.
-fn page_rect(size: tao::dpi::LogicalSize<f64>) -> Rect {
+fn page_rect(size: tao::dpi::LogicalSize<f64>, top: TopRows) -> Rect {
     let w = PAGE_W.min(size.width - 16.0);
-    let top = UI_HEIGHT + 4.0;
-    let h = PAGE_H.min(size.height - top - 8.0);
-    overlay::rect(((size.width - w) / 2.0).max(0.0), top, w, h)
+    let y = top.height() + 4.0;
+    let h = PAGE_H.min(size.height - y - 8.0);
+    overlay::rect(((size.width - w) / 2.0).max(0.0), y, w, h)
 }
 
 /// The menu's update item: opens the page, if an update is on offer.
@@ -353,7 +354,7 @@ fn render(app: &mut App) {
         let Ok(json) = serde_json::to_string(&view) else { return };
         json
     };
-    let bounds = page_rect(overlay::win_size(app));
+    let bounds = page_rect(overlay::win_size(app), app.top_rows());
     overlay::show(app, Mode::Update, format!("xbUpdate.show({json})"), bounds);
 }
 
@@ -803,11 +804,11 @@ mod tests {
 
     #[test]
     fn the_page_sits_under_the_strip_in_the_middle() {
-        assert_eq!(parts(page_rect(LogicalSize::new(1200.0, 800.0))), (370.0, 80.0, 460.0, 420.0));
+        assert_eq!(parts(page_rect(LogicalSize::new(1200.0, 800.0), TopRows::NORMAL)), (370.0, 80.0, 460.0, 420.0));
         // A small window shrinks it to fit.
-        let (x, y, w, h) = parts(page_rect(LogicalSize::new(570.0, 240.0)));
+        let (x, y, w, h) = parts(page_rect(LogicalSize::new(570.0, 240.0), TopRows::NORMAL));
         assert_eq!((x, y, w, h), (55.0, 80.0, 460.0, 152.0));
-        let (x, _, w, _) = parts(page_rect(LogicalSize::new(400.0, 600.0)));
+        let (x, _, w, _) = parts(page_rect(LogicalSize::new(400.0, 600.0), TopRows::NORMAL));
         assert_eq!((x, w), (8.0, 384.0));
     }
 

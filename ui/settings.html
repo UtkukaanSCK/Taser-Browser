@@ -90,10 +90,25 @@
               <label class="set-row"><input type="radio" name="s-corners" value="round" class="radio">{{settings.corners.round}}</label>
             </div>
           </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.density}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-density" value="normal" class="radio">{{settings.density.normal}}</label>
+              <label class="set-row"><input type="radio" name="s-density" value="compact" class="radio">{{settings.density.compact}}</label>
+            </div>
+          </fieldset>
           <div data-setting class="flex flex-wrap items-center justify-between gap-2 px-1">
             <p id="s-theme-reset-hint" class="set-hint">{{settings.theme.reset.hint}}</p>
             <button id="s-theme-reset" type="button" aria-describedby="s-theme-reset-hint" class="btn btn-secondary">{{settings.theme.reset}}</button>
           </div>
+          <fieldset data-setting>
+            <legend class="set-title">{{bookmarks.bar}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-bmbar" value="never" class="radio">{{settings.bmbar.never}}</label>
+              <label class="set-row"><input type="radio" name="s-bmbar" value="always" class="radio">{{settings.bmbar.always}}</label>
+              <label class="set-row"><input type="radio" name="s-bmbar" value="newtab" class="radio">{{settings.bmbar.newtab}}</label>
+            </div>
+          </fieldset>
           <div data-setting>
             <h3 class="set-title">{{settings.zoom}}</h3>
             <div class="set-card">

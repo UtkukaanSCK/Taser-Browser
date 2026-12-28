@@ -19,6 +19,7 @@ use crate::popup::Popup;
 use crate::session::WindowState;
 use crate::site_info::SiteInfo;
 use crate::tabs::{Tab, TabId, Tabs};
+use crate::top_rows::TopRows;
 use tao::window::Window;
 use wry::WebView;
 
@@ -128,6 +129,12 @@ pub struct Win {
     /// The tab column the strip was last told of (width, collapsed, widest);
     /// None after the strip loads (`App::send_side`).
     pub side_sent: Option<(f64, bool, f64)>,
+    /// The rows the window was last laid out under, and those the strip was
+    /// last told of, with whether they are the compact ones.
+    pub laid_rows: Option<TopRows>,
+    pub rows_sent: Option<(TopRows, bool)>,
+    /// The bookmarks bar's items (`bookmarks::bar`).
+    pub bar: crate::bookmarks::BarState,
 }
 
 impl Win {
@@ -177,6 +184,9 @@ impl Win {
             focus_pending: false,
             star_sent: None,
             side_sent: None,
+            laid_rows: None,
+            rows_sent: None,
+            bar: Default::default(),
         }
     }
 }
