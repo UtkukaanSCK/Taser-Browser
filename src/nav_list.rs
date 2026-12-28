@@ -8,10 +8,11 @@
 //! the active one. The page picks a row by its number alone; which entry that
 //! is stays here, and dies with the list.
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::native;
 use crate::overlay::{self, Mode, Opener};
 use crate::tabs::TabId;
+use crate::top_rows::TopRows;
 use crate::{history, i18n, url};
 use serde::{Deserialize, Serialize};
 use wry::Rect;
@@ -170,7 +171,7 @@ pub fn on_answer(app: &mut App, answer: Answer) {
         return;
     }
     let Ok(json) = serde_json::to_string(&rows) else { return };
-    let bounds = list_rect(overlay::win_size(app), f64::from(nav.x), rows.len());
+    let bounds = list_rect(overlay::win_size(app), f64::from(nav.x), rows.len(), app.top_rows());
     let js = format!("xbm.nav({},{json})", nav.side == Side::Back);
     overlay::hand_over_from_strip(app, Some(nav.side.opener()));
     app.win_mut().overlay.nav = Some(NavList { goals, ..nav });
@@ -198,9 +199,9 @@ pub fn pick(app: &mut App, row: usize) {
 }
 
 /// Under the strip at `x`, moved left and cut as far as the window needs.
-fn list_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize) -> Rect {
+fn list_rect(size: tao::dpi::LogicalSize<f64>, x: f64, rows: usize, top: TopRows) -> Rect {
     let w = LIST_W.min((size.width - 2.0 * EDGE).max(1.0));
-    let y = UI_HEIGHT + 2.0;
+    let y = top.toolbar_bottom() + 2.0;
     let h = (rows as f64 * ROW_H + LIST_PAD).min((size.height - y - EDGE).max(1.0));
     overlay::rect(x.min((size.width - w - EDGE).max(0.0)), y, w, h)
 }
@@ -289,11 +290,11 @@ mod tests {
     #[test]
     fn the_list_stays_inside_the_window() {
         let parts = |w: f64, h: f64, x: f64, rows| {
-            let r = list_rect(tao::dpi::LogicalSize::new(w, h), x, rows);
+            let r = list_rect(tao::dpi::LogicalSize::new(w, h), x, rows, TopRows::NORMAL);
             let (p, s) = (r.position.to_logical::<f64>(1.0), r.size.to_logical::<f64>(1.0));
             (p.x, p.y, s.width, s.height)
         };
-        let y = UI_HEIGHT + 2.0;
+        let y = TopRows::NORMAL.toolbar_bottom() + 2.0;
         assert_eq!(parts(1200.0, 800.0, 6.0, 3), (6.0, y, LIST_W, 3.0 * ROW_H + LIST_PAD));
         let (x, _, w, h) = parts(400.0, 300.0, 65535.0, ROWS_MAX);
         assert!(x + w <= 400.0 && y + h <= 300.0, "{x} {w} {h}");

@@ -303,7 +303,7 @@ distributed.** A normal build has neither the fake nor that policy.
 #### Suites
 
 The steps are one script: most check what the step before did. They are cut
-into forty-six suites, runs of consecutive steps that each start right after a step
+into forty-eight suites, runs of consecutive steps that each start right after a step
 that leaves one tab and a window of 1200x800, with no overlay open, except
 `policy`: step 211 leaves a second tab with the print preview up, and
 `policy`'s first step (212) closes it; `tab-search`: the full run arrives
@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052) and `shortcuts`' (1063) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076) and `toolbar-buttons`' (1092) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -363,7 +363,9 @@ sum of the `checks`, which a unit test keeps.
 | `browser-import` | 1029-1039 | importing from another browser, from a made-up Chrome profile under `<XB_SELFTEST_DIR>\Browsers` (where a self-test build looks for other browsers) and the fake store: bookmarks with their folders and without a script link, history, an extension installed without a question, a package of another id refused and named, a switched-off and an unpacked one left alone, the message, the history copy deleted and the made-up profile untouched; a second run adding nothing; an extension the store fails on kept for the next start, which leaves one removed in between alone; the history copy going with a history clear, also after a start that only tidies up; a clear while the other browser's history is being read, which brings none of it; an extension still to install kept when the question about it closes unanswered, and dropped on Cancel or Esc | 18 | not measured |
 | `newtab-look` | 1040-1051 | the new tab page's look, from one tab and a new tab page: a shortcut of your own, the clock and a colour chosen with the settings page's controls and shown by the page; a made-up picture picked without the file dialog, scaled, kept in the profile without its source being recorded, and shown; one row of tiles with the most visited sites, the name and the search box hidden, the picture still there; "Remove picture"; "Back to default" keeping the shortcut and its remove button restoring the defaults; then back to the new tab page | 9 | not measured |
 | `theme` | 1052-1062 | the theme color and corners, chosen on the settings page: a ready color reaching the settings page, the strip and the windows' backgrounds, saved in `settings.json` and taken into use from it as a start does; a color code that is not `#rrggbb` refused and left in its field; an own color reaching a new tab page and a page loaded afterwards; square and round corners, on an open new tab page (which keeps a style sheet that is not Taser's), the overlay, an error page and a second window too; back to the defaults, saved and drawn everywhere, the own color kept | 19 | not measured |
-| `shortcuts` | 1063-1076 | the "Keyboard shortcuts" settings, from one tab with a second beside it: every action listed with its keys and the tooltips showing them; the wait for keys announced; AltGr refused and running nothing; keys another action has named and moved, the tooltips and the list following; the main menu keeping its keys; "Reset all shortcuts"; a press of the pointer on another row's button (events from script) moving the wait there; leaving the tab ending the wait; then the last tabs close and Taser quits. The keys are handed to the app as the native key handler would hand them, not typed | 15 | not measured |
+| `shortcuts` | 1063-1075 | the "Keyboard shortcuts" settings, from one tab with a second beside it: every action listed with its keys and the tooltips showing them; the wait for keys announced; AltGr refused and running nothing; keys another action has named and moved, the tooltips and the list following; the main menu keeping its keys; "Reset all shortcuts"; a press of the pointer on another row's button (events from script) moving the wait there; leaving the tab ending the wait. The keys are handed to the app as the native key handler would hand them, not typed | 13 | not measured |
+| `bookmarks-bar` | 1076-1091 | the compact density and the bookmarks bar, with made-up bookmarks: the lower rows with every click area of the tab bar and the toolbar 24 px or more and the page right under them; the bar under the toolbar, folders first and then the newest, what does not fit in the overflow list; Esc back to the bar; a folder's list; the button saying while its list is open; new site icons on the same buttons; an item's menu and its Open; Ctrl+Shift+B off and on; the arrows, Home and End; a panel and an extension popup closed when the rows change; "only on the new tab page" hidden on another page, shown on a new tab and gone when it goes to an address; the defaults saved again | 22 | not measured |
+| `toolbar-buttons` | 1092-1111 | which toolbar buttons show, with two windows and an extension with a popup: Home turned off and moved on the settings page's controls, saved and drawn in both windows, the keyboard staying on the button and the move announced; the extensions button moved left of the address bar and then turned off while shown; a made-up download showing the button that is turned off, which stays while it is paused and goes when it ends; "Back to default" restoring both windows; then, in one window, the menu's two rows standing in: "Extension pop-ups" opening a list that stays up with the keyboard in it, Esc giving it back to the menu button, and "Home page" going home; then the last tab closes | 18 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -385,7 +387,7 @@ too, unless it starts at step 0, which checks the state of the process start)
 is entered first (`enter` in `src/selftest.rs`): one tab on example.net, a
 window of 1200x800 neither minimized nor maximized, no overlay open and none
 of the update steps' stand-ins, launches going to the recorder. A suite with
-`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`, `full-page`, `theme`:
+`needs_overlay` (`overlay`, `policy`, `extensions`, `settings`, `tab-search`, `language`, `address-bar`, `settings-tab`, `close-zoom-save`, `pip-screenshot`, `reader-view`, `small-gaps`, `containers`, `gesture-pins`, `address-basics`, `tab-actions`, `full-page`, `theme`, `bookmarks-bar`, `toolbar-buttons`:
 their steps open the overlay's pages) also gets the overlay built and its page
 loaded, as a step sends the overlay scripts at once, and before its first page
 has loaded they are lost. The other seven (`navigation`, `tabs`, `page-tools`, `session`, `downloads`, `windows`, `defaults`)
@@ -427,13 +429,11 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `shortcuts`: see the
-`xb-selftest` skill for what to update. `shortcuts` starts from one tab of the
-window (its first step closes what the suite before left) and opens a
-second one and the settings tab; the finale closes the settings tab and then
-the other two one by one: a step added to it must leave one window
-with those
-two tabs there.
+and ends a full run), so it joins the last suite, `toolbar-buttons`: see the
+`xb-selftest` skill for what to update. `toolbar-buttons` starts from one tab of
+the window (its first step closes what the suite before left), and the tab its
+step 1110 opens is the second one the finale closes: a step added to it must
+leave one window with two tabs there.
 
 #### Test hosts
 
@@ -990,6 +990,7 @@ language is a table, a `Language` variant and its cases in
 | `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |
 | `src/bookmarks.rs` | bookmarks file (re-checked on load, read off the UI thread), star state, Ctrl+D editor, Ctrl+Shift+O list with import and export, bookmarks as a suggestion source |
 | `src/bookmarks/folders.rs` | bookmark folders: `bookmark-folders.json`, the list as a tree, making, renaming and deleting, the editor's choices, the `bm-folder-*` commands (`FolderCmd`) |
+| `src/bookmarks/bar.rs` | the bookmarks bar: its items per window, the folder and overflow lists, the item menu, Ctrl+Shift+B, the `bm-bar-*` commands (`BarCmd`) |
 | `src/bookmarks_html.rs` | the Netscape bookmark HTML file: a capped parser for imports, the writer for exports |
 | `src/browsers.rs` | the browsers that can be imported from (a closed list), where their profiles are and which are there; Setup uses it too |
 | `src/import.rs` | importing from another browser: when it runs, what is kept for a later start, the store installs, the message |
@@ -1030,6 +1031,8 @@ language is a table, a `Language` variant and its cases in
 | `src/store.rs` | versioned JSON files: atomic writes, `.bak`, corrupt-file recovery |
 | `src/session.rs` | what is saved (tabs, window place), when, and restoring it |
 | `src/instance.rs` | single instance: mutex, hand-over to the running window |
+| `src/toolbar.rs` | which of the toolbar's optional buttons show and in what order: the closed set of buttons, the settings page's commands, the lenient read of `settings.json`'s `toolbar` (pure) |
+| `src/top_rows.rs` | the heights of the rows along the top of a window, which the page and the popups are placed from |
 | `src/timing.rs` | opt-in startup milestones (`XB_TIMING`) |
 | `src/selftest.rs` | in-app scenario test (`--features selftest` only) |
 | `src/testhosts.rs`, `src/testhosts/tls.rs` | the self-test's test hosts: the browser arguments that map them, the http server, the TLS server on SChannel (`--features selftest` only) |
@@ -1039,6 +1042,7 @@ language is a table, a `Language` variant and its cases in
 | `ui/overlay.html`, `ui/js/overlay.js` | overlay page: suggestion rows, history list and its recently closed tabs, launch question |
 | `ui/js/suggest.js` | address-bar side of suggestions (keys, selection, restore) |
 | `ui/js/bookmarks.js` | the star (UI page), the editor and the list with its folders and import/export result line (overlay page); keeps no state |
+| `ui/js/bar.js` | the bookmarks bar in the UI page: its items, what fits, the keys along it; draws and reports only |
 | `src/reader.rs`, `src/reader/article.rs`, `src/reader/extract.js` | the reader view: its webview over the tab's page, its commands; the checked article (closed set of blocks, limits, links); the extractor, run in an isolated world of the page |
 | `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
 | `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |

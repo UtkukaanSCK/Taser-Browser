@@ -73,11 +73,13 @@ impl Stored for FolderFile {
 pub struct Listed {
     store: Option<Store<FolderFile>>,
     paths: Vec<Folder>,
+    /// Counts the changes to `paths` (`Bookmarks::revision`).
+    revision: u64,
 }
 
 impl Listed {
     pub fn new(dir: Option<&Path>) -> Self {
-        Self { store: dir.map(Store::new), paths: Vec::new() }
+        Self { store: dir.map(Store::new), ..Self::default() }
     }
 
     /// Reads the file (on whichever thread reads the bookmarks).
@@ -91,7 +93,12 @@ impl Listed {
         &self.paths
     }
 
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     fn save(&mut self) {
+        self.revision += 1;
         if let Some(store) = &mut self.store {
             store.save(&FolderFile { folders: self.paths.iter().map(|f| f.to_vec()).collect() });
         }
@@ -188,7 +195,7 @@ struct Tree<'a, 'o> {
 impl<'a> Tree<'a, '_> {
     /// The folders of `parent` (an open one followed by what is in it), then
     /// its bookmarks. At most `MAX_FOLDER_DEPTH` deep.
-    fn walk(&mut self, parent: &'a [String]) {
+    fn walk(&mut self, parent: &[String]) {
         let Some(level) = self.levels.remove(parent) else { return };
         // When not all fit, the open ones and `keep` keep their rows.
         let keeps = |p: &[String]| self.open.contains(p) || self.keep == Some(p);
@@ -214,25 +221,28 @@ impl<'a> Tree<'a, '_> {
     }
 }
 
-/// The list as a tree: the top level and what is in the `open` folders,
-/// folders by name, bookmarks newest first. Also how many rows there are: of
-/// more than fit, each open folder shows its part. `keep`: a folder that is
-/// about to get the focus, so it has a row.
+/// The list as a tree: what is in the folder at `root` (empty: the top level)
+/// and in the `open` folders under it, folders by name, bookmarks newest
+/// first. Also how many rows there are: of more than fit, each open folder
+/// shows its part. `keep`: a folder that is about to get the focus, so it has
+/// a row.
 pub fn lines<'a>(
     listed: &'a [Folder],
     items: &'a [Bookmark],
     open: &HashSet<Folder>,
     keep: Option<&[String]>,
+    root: &[String],
 ) -> (Vec<Line<'a>>, usize) {
     let mut levels: HashMap<&[String], Level> = HashMap::new();
     let mut held: HashMap<&[String], Held> = HashMap::new();
+    let top = root.len();
     let listed = listed.iter().map(|path| (path, None));
     // Newest added first, for the sort below.
     let items = items.iter().rev().map(|b| (&b.folder, Some(b)));
-    for (path, link) in listed.chain(items) {
-        let open_to = (1..=path.len()).take_while(|&n| open.contains(&path[..n])).count();
+    for (path, link) in listed.chain(items).filter(|(path, _)| path.starts_with(root)) {
+        let open_to = top + (top + 1..=path.len()).take_while(|&n| open.contains(&path[..n])).count();
         // The folders on the way that have a row: the open ones and the next.
-        for n in 1..=path.len().min(open_to + 1) {
+        for n in top + 1..=path.len().min(open_to + 1) {
             let folder = match held.entry(&path[..n]) {
                 Entry::Occupied(e) => e.into_mut(),
                 Entry::Vacant(e) => {
@@ -257,7 +267,7 @@ pub fn lines<'a>(
     let link_sizes = levels.values().map(|l| l.links.len().min(LIST_MAX)).collect();
     let link_share = share(link_sizes, MAX_LINK_ROWS).min(LIST_MAX);
     let mut tree = Tree { levels, held, open, keep, folder_share, link_share, rows: Vec::new() };
-    tree.walk(&[]);
+    tree.walk(root);
     (tree.rows, total)
 }
 
@@ -296,7 +306,7 @@ impl Bookmarks {
         })
     }
 
-    fn is_empty_folder(&self, path: &[String]) -> bool {
+    pub(super) fn is_empty_folder(&self, path: &[String]) -> bool {
         let inside = |f: &Folder| f.len() > path.len() && f.starts_with(path);
         !self.folders.paths.iter().any(inside) && !self.file.items.iter().any(|b| b.folder.starts_with(path))
     }
@@ -499,6 +509,15 @@ pub enum Pick {
     Folder(Folder),
 }
 
+impl Pick {
+    pub fn of(line: &Line) -> Self {
+        match *line {
+            Line::Link(b) => Self::Link(b.url.clone()),
+            Line::Folder { path, .. } => Self::Folder(path.into()),
+        }
+    }
+}
+
 /// The question open above the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Form {
@@ -512,7 +531,7 @@ pub enum Form {
 }
 
 impl Form {
-    fn folder(&self) -> &Folder {
+    pub(super) fn folder(&self) -> &Folder {
         match self {
             Self::New(f) | Self::Rename(f) | Self::Delete(f, _) => f,
         }
@@ -593,12 +612,12 @@ impl Bookmarks {
         Some(AskView { kind, name, top: path.is_empty(), n, error: q.error, fresh, refused })
     }
 
-    fn ask(&mut self, form: Form) {
+    pub(super) fn ask(&mut self, form: Form) {
         self.question = Some(Question { form, error: None, fresh: true, refused: false });
     }
 
     /// The bookmarks in the folder at `path` and below.
-    fn held_in(&self, path: &[String]) -> usize {
+    pub(super) fn held_in(&self, path: &[String]) -> usize {
         self.file.items.iter().filter(|b| b.folder.starts_with(path)).count()
     }
 
@@ -819,7 +838,7 @@ mod tests {
     /// The tree as text: `+name(count)` closed, `-name(count)` open folders,
     /// bookmarks by title, two spaces a level.
     fn drawn(b: &Bookmarks) -> Vec<String> {
-        lines(b.folders.paths(), b.items(), &b.open, None)
+        lines(b.folders.paths(), b.items(), &b.open, None, &[])
             .0
             .iter()
             .map(|line| match line {
@@ -840,7 +859,7 @@ mod tests {
         assert_eq!(drawn(&b), ["-Art(2)", "  +old(1)", "  e", "+zoo(1)", "d", "a"]);
         b.toggle(path(&["Art", "old"]));
         assert_eq!(drawn(&b)[1..3], ["  -old(1)", "    c"]);
-        assert_eq!(lines(b.folders.paths(), b.items(), &b.open, None).1, 7);
+        assert_eq!(lines(b.folders.paths(), b.items(), &b.open, None, &[]).1, 7);
     }
 
     #[test]
@@ -855,7 +874,7 @@ mod tests {
         let folders: [&[&str]; 4] = [&["a"], &["b"], &["c"], &[]];
         let items: Vec<Bookmark> = (0..1200).map(|i| row(i, folders[i % 4])).collect();
         let shown = |listed: &[Folder], open: &HashSet<Folder>| {
-            let (rows, total) = lines(listed, &items, open, None);
+            let (rows, total) = lines(listed, &items, open, None, &[]);
             let mut links: HashMap<String, usize> = HashMap::new();
             let mut names = Vec::new();
             for line in &rows {
@@ -887,7 +906,7 @@ mod tests {
         }
         // A closed one past them has a row while it gets the focus.
         let last = path(&["z498"]);
-        let rows = |keep| lines(&listed, &items, &open, keep).0;
+        let rows = |keep| lines(&listed, &items, &open, keep, &[]).0;
         let has = |rows: &[Line]| Focus::Folder(last.clone()).row(rows).is_some();
         assert!(!has(&rows(None)));
         assert!(has(&rows(Some(&*last))));

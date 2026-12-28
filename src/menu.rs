@@ -6,7 +6,7 @@
 //! It holds the keyboard (↑/↓/Home/End/Enter in `ui/js/menu.js`, Esc through
 //! the overlay's own Esc) and gives it back to the page when it closes.
 
-use crate::app::{App, UI_HEIGHT};
+use crate::app::App;
 use crate::commands::Shortcut;
 use crate::containers::ContainerId;
 use crate::native;
@@ -14,6 +14,8 @@ use crate::nav_list;
 use crate::overlay::{self, Mode};
 use crate::page_tools::{self, PageKey};
 use crate::strip::MenuAt;
+use crate::toolbar::Button;
+use crate::top_rows::TopRows;
 use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
@@ -24,8 +26,10 @@ const MENU_H: f64 = 612.0;
 const ROW_H: f64 = 32.0;
 const NOTE_H: f64 = 48.0;
 const LIST_PAD: f64 = 11.0;
-/// The "Update to Taser x.y.z" row, first while one is offered.
-const UPDATE_ROW_H: f64 = 32.0;
+/// A row that is only there sometimes: "Update to Taser x.y.z", first while
+/// one is offered, and "Home page" and "Extension pop-ups" while their toolbar
+/// buttons are turned off (`toolbar`).
+const EXTRA_ROW_H: f64 = 32.0;
 /// Gap to the window's edges and the strip.
 const EDGE: f64 = 8.0;
 
@@ -42,6 +46,10 @@ pub enum Item {
     NewWindow,
     /// A private window, as Ctrl+Shift+N does.
     PrivateWindow,
+    /// The toolbar's Home button, while that is turned off.
+    Home,
+    /// The toolbar's extensions button, while that is turned off.
+    ExtensionPopups,
     /// Pins the active tab, or unpins it.
     PinTab,
     /// Opens the reader view of the active tab, or leaves it, as Ctrl+Shift+U does.
@@ -67,13 +75,15 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 22] = [
+    const ALL: [(&'static str, Item); 24] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("containers", Item::Containers),
         ("manage-containers", Item::ManageContainers),
         ("new-window", Item::NewWindow),
         ("new-private-window", Item::PrivateWindow),
+        ("home", Item::Home),
+        ("ext-popups", Item::ExtensionPopups),
         ("pin-tab", Item::PinTab),
         ("reader-view", Item::Reader),
         ("find", Item::Find),
@@ -173,14 +183,20 @@ fn show_containers(app: &mut App, at: Option<MenuAt>) {
     let rows = app.containers.list().len();
     let x = at.map(|at| f64::from(at.x));
     let y = at.and_then(|at| at.y).filter(|_| app.side() > 0.0).map(f64::from);
-    let bounds = containers_rect(overlay::win_size(app), x, y, rows);
+    let bounds = containers_rect(overlay::win_size(app), x, y, rows, app.top_rows());
     let js = format!("xbm.containers({})", app.containers.strip_json());
     overlay::show(app, Mode::Menu, js, bounds);
 }
 
 /// The container list's place: at `x`, or at the right; under the strip, or
 /// at `y` (the tab column), moved up as far as it takes to fit.
-fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f64>, rows: usize) -> Rect {
+fn containers_rect(
+    size: tao::dpi::LogicalSize<f64>,
+    x: Option<f64>,
+    y: Option<f64>,
+    rows: usize,
+    top: TopRows,
+) -> Rect {
     let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
     let right = (size.width - w - EDGE).max(0.0);
     let x = x.map_or(right, |x| x.min(right));
@@ -193,7 +209,7 @@ fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f
             (y.min(size.height - h - EDGE).max(0.0), h)
         }
         None => {
-            let y = UI_HEIGHT + 2.0;
+            let y = top.toolbar_bottom() + 2.0;
             (y, full.min((size.height - y - EDGE).max(1.0)))
         }
     };
@@ -201,11 +217,11 @@ fn containers_rect(size: tao::dpi::LogicalSize<f64>, x: Option<f64>, y: Option<f
 }
 
 /// Where the list goes: at the right, under the strip, inside the window;
-/// a row taller with the update item.
-fn menu_rect(size: tao::dpi::LogicalSize<f64>, update: bool) -> Rect {
+/// taller by each of its `extra` rows.
+fn menu_rect(size: tao::dpi::LogicalSize<f64>, extra: u8, top: TopRows) -> Rect {
     let w = MENU_W.min((size.width - 2.0 * EDGE).max(1.0));
-    let y = UI_HEIGHT + 2.0;
-    let full = if update { MENU_H + UPDATE_ROW_H } else { MENU_H };
+    let y = top.toolbar_bottom() + 2.0;
+    let full = MENU_H + f64::from(extra) * EXTRA_ROW_H;
     let h = full.min((size.height - y - EDGE).max(1.0));
     overlay::rect((size.width - w - EDGE).max(0.0), y, w, h)
 }
@@ -236,13 +252,17 @@ fn toggle_from(app: &mut App, strip: bool) {
     }
     // The newer version on offer, if any, as a JSON string ("" for none).
     let update = crate::update::page::menu_version(app);
-    let bounds = menu_rect(overlay::win_size(app), !update.is_empty());
+    let toolbar = app.settings.value.toolbar;
+    let home = !toolbar.shows(Button::Home);
+    let popups = !toolbar.shows(Button::Extensions) && crate::ext_ui::has_popups(app);
+    let extra = u8::from(!update.is_empty()) + u8::from(home) + u8::from(popups);
+    let bounds = menu_rect(overlay::win_size(app), extra, app.top_rows());
     let update = serde_json::to_string(&update).unwrap_or_else(|_| "\"\"".into());
     let pinned = app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).is_some_and(|t| t.pinned());
     let private = app.win().private;
     let reader = reader_row(app);
     let js = format!(
-        "{};xbm.show({},{pinned},{update},{private},'{reader}')",
+        "{};xbm.show({},{pinned},{update},{private},'{reader}',{home},{popups})",
         crate::keymap::keys_js("xbm"),
         active_zoom(app)
     );
@@ -270,15 +290,18 @@ fn active_zoom(app: &App) -> u16 {
 /// show something). The update row may be stale (the offer went since the
 /// menu was drawn): then no page follows, and the menu closes as for any
 /// other item, or the overlay would stay up empty.
-fn hands_over(item: Item, update_offered: bool) -> bool {
+fn hands_over(item: Item, update_offered: bool, popups: bool) -> bool {
     match item {
         // (Exit may ask before it quits, in the overlay.)
         Item::Containers | Item::History | Item::Bookmarks | Item::Extensions | Item::Downloads | Item::Exit => true,
         Item::Update => update_offered,
+        // With no popup left, no list follows.
+        Item::ExtensionPopups => popups,
         Item::NewTab
         | Item::ManageContainers
         | Item::NewWindow
         | Item::PrivateWindow
+        | Item::Home
         | Item::PinTab
         | Item::Reader
         | Item::Settings
@@ -313,7 +336,8 @@ pub fn pick(app: &mut App, item: Item) {
         return;
     }
     // These draw in the overlay's own webview: it stays up between pages.
-    if hands_over(item, crate::update::page::offered(app).is_some()) {
+    let popups = item == Item::ExtensionPopups && crate::ext_ui::has_popups(app);
+    if hands_over(item, crate::update::page::offered(app).is_some(), popups) {
         overlay::hand_over(app);
     } else {
         overlay::close(app);
@@ -325,6 +349,12 @@ pub fn pick(app: &mut App, item: Item) {
         Item::ManageContainers => crate::settings::open(app, Some(crate::settings::Section::Containers)),
         Item::NewWindow => app.on_shortcut(Shortcut::NewWindow),
         Item::PrivateWindow => app.on_shortcut(Shortcut::PrivateWindow),
+        Item::Home => {
+            app.focus_after_switch();
+            app.go_home();
+        }
+        Item::ExtensionPopups if popups => crate::ext_ui::open_from_menu(app),
+        Item::ExtensionPopups => app.focus_after_switch(),
         Item::PinTab => {
             if let Some(id) = app.win().tabs.active() {
                 crate::strip::on_command(app, crate::strip::StripCmd::TogglePin(id));
@@ -402,11 +432,13 @@ mod tests {
 
     #[test]
     fn a_stale_update_row_closes_the_menu_instead_of_handing_over() {
-        assert!(hands_over(Item::Update, true));
-        assert!(!hands_over(Item::Update, false), "no page follows: the overlay must be hidden");
+        assert!(hands_over(Item::Update, true, false));
+        assert!(!hands_over(Item::Update, false, false), "no page follows: the overlay must be hidden");
+        assert!(hands_over(Item::ExtensionPopups, false, true));
+        assert!(!hands_over(Item::ExtensionPopups, false, false), "no list follows: the overlay must be hidden");
         // The other pages in the overlay's webview do not depend on the offer.
         for item in [Item::History, Item::Bookmarks, Item::Extensions, Item::Downloads, Item::Exit] {
-            assert!(hands_over(item, false) && hands_over(item, true), "{item:?}");
+            assert!(hands_over(item, false, false) && hands_over(item, true, false), "{item:?}");
         }
         for item in [
             Item::NewTab,
@@ -421,7 +453,7 @@ mod tests {
             Item::Screenshot,
             Item::FullPageScreenshot,
         ] {
-            assert!(!hands_over(item, true), "{item:?}");
+            assert!(!hands_over(item, true, true), "{item:?}");
         }
     }
 
@@ -445,14 +477,14 @@ mod tests {
         let size = LogicalSize::new(480.0, 240.0);
         for at in [None, Some(0.0), Some(470.0), Some(f64::from(u16::MAX))] {
             for y in [None, Some(0.0), Some(200.0), Some(f64::from(u16::MAX))] {
-                let (left, top, width, height) = parts(containers_rect(size, at, y, 12));
+                let (left, top, width, height) = parts(containers_rect(size, at, y, 12, TopRows::NORMAL));
                 assert!(left >= 0.0 && left + width <= 480.0, "{at:?} {y:?}");
                 assert!(top >= 0.0 && top + height <= 240.0, "{at:?} {y:?}");
             }
         }
         // In the column it opens at the button's height while there is room.
         let tall = LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(containers_rect(tall, Some(214.0), Some(300.0), 4)).1, 300.0);
+        assert_eq!(parts(containers_rect(tall, Some(214.0), Some(300.0), 4, TopRows::NORMAL)).1, 300.0);
     }
 
     #[test]
@@ -480,17 +512,19 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), false)), (928.0, 78.0, 264.0, 612.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 612.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), true)), (928.0, 78.0, 264.0, 644.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 644.0));
+        // So does each toolbar button that is turned off and has a row here.
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 708.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
-        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), false)), (208.0, 78.0, 264.0, 154.0));
-        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), true)), (208.0, 78.0, 264.0, 154.0));
-        assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0), false)), (8.0, 78.0, 184.0, 154.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 0, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 3, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(200.0, 240.0), 0, TopRows::NORMAL)), (8.0, 78.0, 184.0, 154.0));
         // Windows at least as large as the app's minimum (480x240) hold it.
         for (w, h) in [(480.0, 240.0), (500.0, 300.0), (1920.0, 1080.0)] {
-            for update in [false, true] {
-                let (x, y, mw, mh) = parts(menu_rect(LogicalSize::new(w, h), update));
+            for extra in 0..=3 {
+                let (x, y, mw, mh) = parts(menu_rect(LogicalSize::new(w, h), extra, TopRows::NORMAL));
                 assert!(x >= 0.0 && y >= 0.0 && x + mw <= w && y + mh <= h, "{w}x{h}");
             }
         }

@@ -65,6 +65,12 @@ const ui = {
   const sideToggle = $("side-toggle");
   const grip = $("side-grip");
   const root = document.documentElement;
+  /** The buttons Settings > Appearance can move, by their names there. */
+  const movable = new Map([
+    ["home", $("home")],
+    ["extensions", $("ext-btn")],
+    ["downloads", downloadsBtn],
+  ]);
 
   /** The user is working in the address bar (focused it, or typed into it). */
   let editing = false;
@@ -206,6 +212,16 @@ const ui = {
     }
   });
 
+  /** Puts the named buttons, in this order, just before `next`. */
+  function placeBefore(names, next) {
+    for (let i = names.length - 1; i >= 0; i--) {
+      const el = movable.get(names[i]);
+      if (!el) continue;
+      if (el.nextElementSibling !== next) next.before(el);
+      next = el;
+    }
+  }
+
   // Toolbar.
   back.addEventListener("click", () => send("back"));
   fwd.addEventListener("click", () => send("forward"));
@@ -342,6 +358,32 @@ const ui = {
       else list.removeAttribute("aria-orientation");
       if (turned) ui.turned();
     },
+    /** The heights of the rows along the top (TopRows), which the page and
+     *  the popups are placed from, and whether they are the compact ones. */
+    rows(tabs, toolbar, bar, compact) {
+      if (!Number.isFinite(tabs) || !Number.isFinite(toolbar) || !Number.isFinite(bar)) return;
+      root.style.setProperty("--tabs-h", tabs + "px");
+      root.style.setProperty("--toolbar-h", toolbar + "px");
+      root.style.setProperty("--bar-h", bar + "px");
+      root.toggleAttribute("data-compact", compact === true);
+      // The bookmarks bar (bar.js fills it).
+      root.toggleAttribute("data-bmbar", bar > 0);
+      $("bmbar").hidden = !(bar > 0);
+    },
+    /** The toolbar as chosen in Settings: `order` names the buttons that move
+     *  and the address field ("address"), `home` whether Home is there. The
+     *  buttons themselves move, so Tab and a screen reader follow what is
+     *  seen; the field stays where it is, with its caret and selection. */
+    toolbar(order, home) {
+      if (!Array.isArray(order)) return;
+      const at = order.indexOf("address");
+      if (at < 0) return;
+      $("home").hidden = home !== true;
+      placeBefore(order.slice(0, at), addrBox);
+      placeBefore(order.slice(at + 1), menuBtn);
+      // The field may have moved without changing size (bookmarks.js).
+      window.dispatchEvent(new Event("xb-toolbar"));
+    },
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
       ui.focusTab(id);
@@ -351,9 +393,10 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of six names Rust
+     *  keyboard goes back to that button. `which` is one of seven names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
+      if (which === "bar") return xbBar.focus();
       const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
@@ -389,7 +432,11 @@ const ui = {
     },
     /** The downloads button: shown once there was a download; `busy`: one is running. */
     downloads(show, busy) {
+      // Turned off in Settings, it goes when the last download ends: the
+      // keyboard does not go with it.
+      const held = show !== true && document.activeElement === downloadsBtn;
       downloadsBtn.hidden = show !== true;
+      if (held) menuBtn.focus();
       downloadsBtn.toggleAttribute("data-busy", busy === true);
       ui.setTip(downloadsBtn, busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads"));
       downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));

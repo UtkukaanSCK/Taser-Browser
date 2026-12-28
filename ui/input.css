@@ -9,6 +9,7 @@
 @source "./js/reader.js";
 @source "./js/overlay.js";
 @source "./js/bookmarks.js";
+@source "./js/bar.js";
 @source "./js/menu.js";
 @source "./js/settings.js";
 @source "./js/webstore.js";
@@ -70,6 +71,16 @@
   --radius-md: 0.375rem;
   --radius-lg: 0.625rem;
   --radius-xl: 0.75rem;
+}
+
+/* The rows along the top of the window: the heights of `TopRows`
+   (src/top_rows.rs), which places the page and the panels under them. */
+:root {
+  --tabs-h: 36px;
+  --toolbar-h: 40px;
+  /* The bookmarks bar; 0 while it is hidden. */
+  --bar-h: 0px;
+  --strip-h: calc(var(--tabs-h) + var(--toolbar-h) + var(--bar-h));
 }
 
 /* The shapes outside that scale. For square or round corners `theme.css`
@@ -221,7 +232,9 @@
   #menu-btn::before {
     right: -6px;
   }
-  #home::before {
+  /* The last button shown before the address field takes its margin (Settings
+     moves and hides them). */
+  .nav:not([hidden]):has(~ #address-box):not(:has(~ .nav:not([hidden]) ~ #address-box))::before {
     right: -6px;
   }
   #side-toggle::before {
@@ -306,6 +319,11 @@
   }
   .mi {
     @apply mx-1 flex h-8 w-[calc(100%-8px)] items-center gap-2 rounded-md px-2 text-left hover:bg-hover focus:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40 disabled:hover:bg-transparent;
+  }
+  /* A button of the bookmarks bar (index.html, bar.js): 24px high and, with
+     its icon and padding, at least as wide. */
+  .bar-item {
+    @apply flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent;
   }
   .mi kbd {
     @apply ml-auto font-sans text-[12px] text-muted;
@@ -682,7 +700,8 @@
   .tab .close::before {
     content: "";
     position: absolute;
-    inset: -6px -6px -6px -2px;
+    /* The bar's whole height around a 24px button. */
+    inset: calc(12px - var(--tabs-h) / 2) -6px calc(12px - var(--tabs-h) / 2) -2px;
   }
   .tab .glyph {
     display: block;
@@ -785,6 +804,64 @@
   }
 }
 
+/* The bookmarks bar continues the toolbar: no line between them. */
+:root[data-bmbar] #toolbar {
+  border-bottom-color: transparent;
+}
+
+/* Compact density (xb.rows): the rows are lower (--tabs-h, --toolbar-h) and
+   what is in them with them; every click area stays 24px or more. Unlayered,
+   so these win over the utilities in index.html; the tab column's rules
+   below win over these. */
+:root[data-compact] .bar-item {
+  gap: 4px;
+}
+:root[data-compact] #toolbar .nav {
+  width: 28px;
+  height: 28px;
+}
+:root[data-compact] #toolbar .nav::before {
+  inset-block: -3px;
+}
+:root[data-compact] #tabbar .nav {
+  width: 24px;
+  height: 24px;
+}
+:root[data-compact] #tabbar .nav::before {
+  inset-block: -3px;
+}
+:root[data-compact] #address-box {
+  height: 28px;
+}
+:root[data-compact] .reach::before {
+  inset-block: -2px;
+}
+/* The scroll arrows and a tab's speaker are 20px wide at normal density, and
+   a group's chip with a narrow name can be. */
+:root[data-compact] .arrow {
+  width: 24px;
+}
+:root[data-compact] .chip {
+  justify-content: center;
+  min-width: 24px;
+}
+:root[data-compact] .tab .audio {
+  width: 24px;
+  height: 24px;
+}
+:root[data-compact] .tab .audio::before {
+  inset-block: -3px;
+}
+:root[data-compact] .tab-body {
+  top: 3px;
+}
+:root[data-compact] .tab[aria-selected="false"] .tab-body {
+  bottom: 3px;
+}
+:root[data-compact] .tab[aria-selected="true"] .tab-body {
+  padding-bottom: 3px;
+}
+
 /* The tab column (Settings > Tabs): core.js puts data-side on #strip and the
    column's width in --side. The UI webview then covers the window, with the
    page over all of it but the top band and this column. Unlayered, so these
@@ -792,8 +869,9 @@
    applies without data-side. */
 #strip[data-side] #tabs {
   position: fixed;
-  /* Under the two rows (76px, UI_HEIGHT in app.rs). */
-  top: 76px;
+  /* Under the toolbar, beside the bookmarks bar: the column must not move as
+     the bar comes and goes with a tab switch ("new tab page only"). */
+  top: calc(var(--tabs-h) + var(--toolbar-h));
   bottom: 0;
   left: 0;
   width: var(--side);
@@ -803,6 +881,9 @@
   align-items: stretch;
   padding: 4px 0 8px;
   border-right: 1px solid var(--color-line);
+}
+#strip[data-side] #bmbar {
+  margin-left: var(--side);
 }
 /* Room for the resize handle beside the list's scrollbar. */
 #strip[data-side]:not([data-collapsed]) #tabs {
@@ -906,7 +987,7 @@
    column and while it is folded. */
 #side-grip {
   position: fixed;
-  top: 76px;
+  top: calc(var(--tabs-h) + var(--toolbar-h));
   bottom: 0;
   left: calc(var(--side) - 6px);
   width: 6px;

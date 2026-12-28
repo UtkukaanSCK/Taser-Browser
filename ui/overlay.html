@@ -74,7 +74,7 @@
 </section>
 
 <!-- Bookmark list (Ctrl+Shift+O). -->
-<section id="bm-list" role="dialog" aria-labelledby="bm-list-title" class="flex h-full flex-col" hidden>
+<section id="bm-list" tabindex="-1" role="dialog" aria-labelledby="bm-list-title" class="flex h-full flex-col" hidden>
   <header class="panel-head">
     <h1 id="bm-list-title" class="panel-title">{{bookmarks.title}}</h1>
     <input id="bm-search" type="search" maxlength="128" spellcheck="false" autocomplete="off"
@@ -96,7 +96,7 @@
   </div>
   <!-- Import / export (Netscape bookmark HTML, bookmarks_html.rs). The file
        dialogs are Rust's; the note is a code and counts from Rust. -->
-  <footer class="flex items-center gap-2 border-t border-line px-4 py-2.5">
+  <footer id="bm-foot" class="flex items-center gap-2 border-t border-line px-4 py-2.5">
     <p id="bm-note" role="status" class="min-w-0 flex-1 truncate text-muted"></p>
     <button id="bm-folder-new" type="button" class="btn btn-secondary">{{bookmarks.folder.new}}</button>
     <button id="bm-import" type="button" class="btn btn-secondary"
@@ -104,6 +104,17 @@
     <button id="bm-export" type="button" class="btn btn-secondary"
       title="{{bookmarks.export.tip}}">{{bookmarks.export}}</button>
   </footer>
+</section>
+
+<!-- The menu of an item of the bookmarks bar (bookmarks.js; MENU_W, MENU_ROW_H
+     and MENU_PAD in bookmarks/bar.rs). A folder has Open, New folder, Rename
+     and Delete; a bookmark Open, Open in a new tab and Delete. -->
+<section id="bm-menu" role="menu" aria-label="{{bookmarks.title}}" class="py-1" hidden>
+  <button type="button" role="menuitem" data-action="o" class="mi">{{bookmarks.bar.menu.open}}</button>
+  <button type="button" role="menuitem" data-action="t" class="mi">{{bookmarks.bar.menu.new-tab}}</button>
+  <button type="button" role="menuitem" data-action="n" class="mi">{{bookmarks.folder.new}}</button>
+  <button type="button" role="menuitem" data-action="r" class="mi">{{bookmarks.folder.rename-ok}}</button>
+  <button type="button" role="menuitem" data-action="d" class="mi">{{common.delete}}</button>
 </section>
 
 <!-- Main menu (menu.js, src/menu.rs). Sized in menu.rs (264 x 612, or 644 with
@@ -130,10 +141,12 @@
   <button type="button" role="menuitem" data-item="pip" data-stop class="mi">{{menu.pip}}<kbd data-shortcut="pip">Ctrl+Shift+Y</kbd></button>
   <button type="button" role="menuitem" data-item="screenshot" data-stop class="mi">{{menu.screenshot}}<kbd data-shortcut="screenshot">Ctrl+Shift+S</kbd></button>
   <button type="button" role="menuitem" data-item="full-page-screenshot" data-stop class="mi">{{menu.screenshot-full}}</button>
+  <button id="m-home" type="button" role="menuitem" data-item="home" data-stop class="mi" hidden>{{menu.home}}</button>
   <button type="button" role="menuitem" data-item="history" data-stop class="mi">{{menu.history}}<kbd data-shortcut="history">Ctrl+H</kbd></button>
   <button type="button" role="menuitem" data-item="bookmarks" data-stop class="mi">{{menu.bookmarks}}<kbd data-shortcut="bookmarks">Ctrl+Shift+O</kbd></button>
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">{{menu.downloads}}<kbd data-shortcut="downloads">Ctrl+J</kbd></button>
   <button type="button" role="menuitem" data-item="settings" data-stop class="mi">{{menu.settings}}</button>
+  <button id="m-ext-popups" type="button" role="menuitem" aria-haspopup="menu" data-item="ext-popups" data-stop class="mi" hidden>{{menu.extension-popups}}</button>
   <button id="m-extensions" type="button" role="menuitem" data-item="extensions" data-stop class="mi">{{menu.extensions}}</button>
   <button type="button" role="menuitem" data-item="exit" data-stop class="mi">{{menu.exit}}<kbd data-shortcut="quit">Ctrl+Shift+Q</kbd></button>
 </section>

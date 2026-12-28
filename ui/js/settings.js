@@ -24,6 +24,8 @@
   const themePick = $("s-theme-pick");
   const themeCode = $("s-theme-code");
   const corners = [...document.querySelectorAll('input[name="s-corners"]')];
+  const densities = [...document.querySelectorAll('input[name="s-density"]')];
+  const bmbars = [...document.querySelectorAll('input[name="s-bmbar"]')];
   const languages = [...document.querySelectorAll('input[name="s-language"]')];
   const sleeps = [...document.querySelectorAll('input[name="s-sleep"]')];
   // Off unless told on.
@@ -106,6 +108,18 @@
   // one: its row and what it does.
   let ntFocus = null;
 
+  // "Toolbar buttons": a row for each thing with a place there, in Rust's order.
+  const tbList = $("s-tblist");
+  const tbRows = new Map([...tbList.children].map((row) => [row.dataset.tb, row]));
+  // The item the last "Move" was on, said once Rust has moved it.
+  let tbMoved = null;
+  for (const row of tbRows.values()) {
+    for (const b of row.querySelectorAll("button")) {
+      const name = row.querySelector("[data-name]").textContent;
+      b.setAttribute("aria-label", b.dataset.act === "up" ? xbT("settings.newtab.up-of", { name }) : xbT("settings.newtab.down-of", { name }));
+    }
+  }
+
   const MESSAGES = {
     "folder-ok": xbT("settings.msg.folder-ok"),
     "folder-reset": xbT("settings.msg.folder-reset"),
@@ -142,6 +156,7 @@
     "nt-picture-large": xbT("settings.msg.nt-picture-large"),
     "nt-picture-failed": xbT("settings.msg.nt-picture-failed"),
     "nt-remove-failed": xbT("settings.msg.nt-remove-failed"),
+    "toolbar-reset": xbT("settings.msg.toolbar-reset"),
   };
   // What became of one site's permissions or data.
   const SITE_MESSAGES = {
@@ -652,6 +667,32 @@
     }
   }
 
+  /** The toolbar's rows: in the order chosen, each switch as it is. */
+  function showToolbar(data) {
+    const d = data && typeof data === "object" ? data : {};
+    const order = (Array.isArray(d.order) ? d.order : []).filter((id) => tbRows.has(id));
+    const hidden = Array.isArray(d.hidden) ? d.hidden : [];
+    // A row that moves takes the keyboard off it: it is put back.
+    const held = tbList.contains(document.activeElement) ? document.activeElement : null;
+    order.forEach((id, at) => {
+      const row = tbRows.get(id);
+      if (tbList.children[at] !== row) tbList.insertBefore(row, tbList.children[at] || null);
+      const on = row.querySelector("input");
+      if (on) on.checked = !hidden.includes(id);
+      // The ends stay in reach of the keyboard: a move past them is not sent.
+      for (const b of row.querySelectorAll("button")) b.setAttribute("aria-disabled", String(at === (b.dataset.act === "up" ? 0 : order.length - 1)));
+    });
+    if (held && document.activeElement !== held) held.focus();
+  }
+
+  /** Where the item moved last now is, for the status line. */
+  function movedText() {
+    const row = tbRows.get(tbMoved);
+    if (!row) return "";
+    const name = (row.querySelector("[data-name]") || row.firstElementChild).textContent;
+    return xbT("settings.toolbar.moved", { name, n: [...tbList.children].indexOf(row) + 1, total: tbList.children.length });
+  }
+
   /** The user's own engine: its radio and "Delete" are there only while there
    *  is one. What is being typed in its two boxes stays, unless the change was
    *  their own. */
@@ -695,6 +736,9 @@
     for (const r of trackings) r.checked = r.value === d.tracking;
     for (const r of appearances) r.checked = r.value === d.appearance;
     showTheme(d, keep);
+    for (const r of densities) r.checked = r.value === d.density;
+    for (const r of bmbars) r.checked = r.value === d.bookmarks_bar;
+    showToolbar(d.toolbar);
     for (const r of languages) r.checked = r.value === d.language;
     showSignin(str(d.signin), str(d.signin_other));
     showDefault(str(d.default_browser), str(d.default_other));
@@ -752,7 +796,7 @@
       const first = code === "language-ok" ? languages.find((r) => r.checked) : null;
       (first || navItems.find((b) => b.dataset.nav === section)).focus();
     }
-    if (code) status.textContent = MESSAGES[code] || "";
+    if (code) status.textContent = code === "toolbar-moved" ? movedText() : MESSAGES[code] || "";
   }
 
   /** "Clear browsing data" has finished (`ok`: all of it). */
@@ -803,6 +847,8 @@
   themePick.addEventListener("change", () => send("st-themecolor:" + themePick.value));
   themeCode.addEventListener("change", () => send("st-themecolor:" + themeCode.value.trim()));
   for (const r of corners) r.addEventListener("change", () => r.checked && send("st-corners:" + r.value));
+  for (const r of densities) r.addEventListener("change", () => r.checked && send("st-density:" + r.value));
+  for (const r of bmbars) r.addEventListener("change", () => r.checked && send("st-bmbar:" + r.value));
   $("s-theme-reset").addEventListener("click", () => send("st-themereset"));
   for (const r of languages) r.addEventListener("change", () => r.checked && send("st-language:" + r.value));
   signin.addEventListener("change", () => send("st-signin:" + (signin.checked ? "1" : "0")));
@@ -886,6 +932,17 @@
   for (const s of ntShows) s.addEventListener("change", () => sendNt("st-ntshow:" + s.value + ":" + (s.checked ? "1" : "0")));
   ntRows.addEventListener("change", () => sendNt("st-ntrows:" + ntRows.value));
   $("s-ntreset").addEventListener("click", () => sendNt("st-ntreset"));
+  tbList.addEventListener("change", (e) => {
+    const box = e.target instanceof HTMLInputElement ? e.target : null;
+    if (box) send("st-tbshow:" + box.closest("li").dataset.tb + ":" + (box.checked ? "1" : "0"));
+  });
+  tbList.addEventListener("click", (e) => {
+    const b = e.target instanceof Element ? e.target.closest("button") : null;
+    if (!b || !free(b)) return;
+    tbMoved = b.closest("li").dataset.tb;
+    sendNt("st-tbmove:" + tbMoved + ":" + b.dataset.act);
+  });
+  $("s-tbreset").addEventListener("click", () => sendNt("st-tbreset"));
   // A line break (which no box can hold) keeps the two apart.
   const addShortcut = () => {
     const address = ntAddress.value.trim();

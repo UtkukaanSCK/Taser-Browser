@@ -69,6 +69,8 @@ mod tabs;
 mod testhosts;
 mod theme;
 mod timing;
+mod toolbar;
+mod top_rows;
 mod ui;
 mod update;
 mod url;

@@ -366,7 +366,7 @@ fn app_script(app: &App, private: bool, held: bool) -> String {
     script(crate::search::current().box_address(), &sites, &marks, private, &look)
 }
 
-fn shows_new_tab(tab: &Tab) -> bool {
+pub(crate) fn shows_new_tab(tab: &Tab) -> bool {
     tab.new_tab_page && tab.url == crate::url::BLANK
 }
 

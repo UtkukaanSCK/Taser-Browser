@@ -218,6 +218,9 @@ pub struct SiteIcons {
     cleared: bool,
     /// The tiles drawn meanwhile are out of date (`take_redraw`).
     redraw: bool,
+    /// Counts the changes to what `get` answers (the bookmarks bar draws
+    /// again after one).
+    revision: u64,
     dirty: Dirty,
     /// The sites whose icon was recorded in this run.
     seen: HashSet<String>,
@@ -308,6 +311,7 @@ impl SiteIcons {
     fn merge(&mut self, from_file: Vec<Arc<Icon>>) {
         self.loaded = true;
         self.redraw = true;
+        self.revision += 1;
         if std::mem::take(&mut self.cleared) {
             // Cleared since the start: the clear's empty file is queued
             // behind the read, and what the file held stays gone.
@@ -325,6 +329,10 @@ impl SiteIcons {
     /// file was merged, or everything was cleared).
     pub fn take_redraw(&mut self) -> bool {
         std::mem::take(&mut self.redraw)
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// The `data:` URL of `site`'s icon, if one is kept.
@@ -371,6 +379,7 @@ impl SiteIcons {
         }
         self.icons.push(Arc::new(new));
         trim(&mut self.icons);
+        self.revision += 1;
         // A page that keeps changing its icon (an unread badge) must not
         // rewrite the file every time: the memory has the latest, the file
         // gets it later.
@@ -398,6 +407,7 @@ impl SiteIcons {
         self.preload();
         self.cleared = !self.loaded;
         self.redraw = true;
+        self.revision += 1;
         self.icons.clear();
         self.seen.clear();
         self.dirty = Dirty::Clean;
