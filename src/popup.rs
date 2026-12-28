@@ -226,6 +226,9 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     };
     app.win_mut().popup.generation = app.win().popup.generation.wrapping_add(1);
     let generation = app.win().popup.generation;
+    if let Err(e) = native::attach_popup_process_failed(&view) {
+        log!("the extension popup's failures are not logged: {e:?}");
+    }
     // Not one event may be missed, nor may a page load before the doors
     // are shut: the page loads last.
     // The switches are the profile's, and may have changed with no page of it
