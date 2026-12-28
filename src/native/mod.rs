@@ -141,6 +141,7 @@ mod imp {
     use crate::win::WinId;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use wry::WebViewExtWindows;
 
@@ -568,6 +569,33 @@ mod imp {
     /// wait for WebView2 before going on (clearing data at exit and start);
     /// tao holds back its own events meanwhile, as when wry makes a webview.
     pub fn pump_until(timeout: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
+        pump(timeout, done, |_| true)
+    }
+
+    /// `pump_until` once tao's event loop is over (Windows is ending the
+    /// session). tao panics if its hidden window is then handed the message
+    /// that ends a timed wait ("cannot move state from Destroyed"), so that
+    /// window's messages are taken off the queue and dropped: nothing of
+    /// Taser's would run for them any more.
+    pub fn pump_until_loop_over(timeout: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
+        pump(timeout, done, |window| !is_tao_target(window))
+    }
+
+    /// The class of the hidden window tao's event loop takes its own messages
+    /// through (tao 0.37; a test says if an update renames it).
+    const TAO_TARGET_CLASS: &str = "Tao Thread Event Target";
+
+    fn is_tao_target(window: HWND) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+        let mut name = [0u16; 64];
+        // SAFETY: the call writes at most the length of the local buffer it is
+        // given, and fails (0) for no window or one that is gone.
+        let len = unsafe { GetClassNameW(window, &mut name) };
+        let name = name.get(..usize::try_from(len).unwrap_or(0));
+        name.is_some_and(|name| name.iter().copied().eq(TAO_TARGET_CLASS.encode_utf16()))
+    }
+
+    fn pump(timeout: std::time::Duration, done: &dyn Fn() -> bool, hands_on: impl Fn(HWND) -> bool) -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
             TranslateMessage, WM_QUIT,
@@ -591,6 +619,9 @@ mod imp {
                         // Not ours to take: put it back for the event loop.
                         PostQuitMessage(msg.wParam.0 as i32);
                         return done();
+                    }
+                    if !hands_on(msg.hwnd) {
+                        continue;
                     }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
@@ -702,6 +733,35 @@ mod imp {
             assert!(start.elapsed() >= std::time::Duration::from_millis(30));
         }
 
+        /// `pump_until_loop_over` knows tao's hidden window by its class name,
+        /// which is tao's own affair and may change with an update.
+        #[test]
+        fn tao_still_names_its_hidden_window_as_expected() {
+            use tao::platform::windows::EventLoopBuilderExtWindows;
+            use windows::Win32::Foundation::LPARAM;
+            use windows::Win32::System::Threading::GetCurrentThreadId;
+            use windows::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
+            use windows::core::BOOL;
+
+            unsafe extern "system" fn look(window: HWND, found: LPARAM) -> BOOL {
+                if is_tao_target(window) {
+                    // SAFETY: `found` is the address of the test's `found`,
+                    // alive for the whole enumeration, on this thread.
+                    unsafe { *(found.0 as *mut bool) = true };
+                }
+                true.into()
+            }
+            let _event_loop = tao::event_loop::EventLoopBuilder::<()>::new().with_any_thread(true).build();
+            let mut found = false;
+            // SAFETY: `look` only writes through the address of `found`, and
+            // the call returns after its last use of it.
+            unsafe {
+                let _ = EnumThreadWindows(GetCurrentThreadId(), Some(look), LPARAM(&raw mut found as isize));
+            }
+            assert!(found, "no window of class {TAO_TARGET_CLASS:?}");
+            assert!(!is_tao_target(HWND::default()), "a thread message has no window");
+        }
+
         #[test]
         fn pumping_leaves_wm_quit_for_the_event_loop() {
             // SAFETY: posts to this test thread's own queue.
@@ -771,6 +831,9 @@ mod imp {
         done(false);
     }
     pub fn pump_until(_: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
+        done()
+    }
+    pub fn pump_until_loop_over(_: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
         done()
     }
     #[cfg(feature = "selftest")]

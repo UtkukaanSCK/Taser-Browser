@@ -47,6 +47,7 @@ mod policy;
 mod popup;
 mod privacy;
 mod private;
+mod quit;
 mod reader;
 mod screenshot;
 mod search;
@@ -404,14 +405,16 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                 // However the run ended, the keys do not stay.
                 #[cfg(feature = "selftest")]
                 testhosts::finish();
-                let fatal = app.fatal.take();
-                // Before the dialog, which waits for the user.
-                exit_log::ended(match fatal {
-                    Some(fatal) => End::Failed(fatal.key()),
-                    None if app.quit => End::Quit,
-                    None => End::ByWindows,
-                });
-                if let Some(fatal) = fatal {
+                let (end, work_left) = quit::loop_over(app.fatal, app.quit, std::time::Instant::now());
+                // Before the dialog, which waits for the user, and before the
+                // work, during which Windows may end the process.
+                exit_log::ended(end);
+                // Windows is ending the session, and tao ends the process as
+                // soon as this returns.
+                if let Some(waits) = work_left {
+                    quit::run(&mut app, waits);
+                }
+                if let Some(fatal) = app.fatal.take() {
                     for (_, w) in app.wins.iter() {
                         w.window.set_visible(false);
                     }
@@ -425,22 +428,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
         // Windows asked for during the event (Ctrl+N, the menu) are made now.
         open_asked_windows(&mut app, target);
         if app.quit {
-            // An update under way stops; its download is not run.
-            update::page::on_quit(&mut app);
-            // Last save, while every tab is still there.
-            session::save_at_exit(&mut app);
-            // Before a clear on exit, so that nothing is still copying history.
-            import::on_quit(&mut app);
-            exit_clear::at_exit(&mut app);
-            if !app.history.flush_now(std::time::Duration::from_secs(2)) {
-                log!("history not fully written at exit");
-            }
-            if !app.icons.flush_now(std::time::Duration::from_secs(2)) {
-                log!("site icons not fully written at exit");
-            }
-            if !screenshot::flush_now(std::time::Duration::from_secs(2)) {
-                log!("screenshot not fully written at exit");
-            }
+            quit::run(&mut app, quit::Waits::PerStep);
             *flow = ControlFlow::Exit;
         } else if let Some(due) = [
             app.persist.due,

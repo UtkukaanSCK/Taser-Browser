@@ -763,6 +763,16 @@ Manager or the power went) clears those kinds before any tab loads, again
 waiting at most about 5 s for each part; what still does not finish is tried
 again at quit. A clean quit leaves it owing nothing.
 
+**Signing out and shutting down.** When Windows ends the session (a sign-out,
+a shutdown or restart, an installer that closes programs through Restart
+Manager), Taser does a quit's work in the few seconds Windows gives it: it
+saves the open tabs, history and site icons, then clears on exit. Nothing is
+asked and the sign-out is not held up; a cancelled one leaves Taser running.
+All its waits together end within 4 s. No new webview is made for the clear,
+so when a profile has no awake tab (only private windows open, or a container
+without one), or something does not finish in time, the ticked kinds stay owed
+and the next start clears them.
+
 With "History and open tabs" ticked, the open tabs are not saved: "On startup: Open the last session" then opens one blank tab (or the address Taser was started
 with), as there is no last session to open; the window's place is still kept.
 "Open a blank tab" and "Open the home page" are unchanged, and so is every start with

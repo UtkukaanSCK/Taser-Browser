@@ -21,8 +21,9 @@ Three switches under "Privacy" in the settings, all on by default:
   `Sec-GPC: 1`, and pages see `navigator.globalPrivacyControl === true`.
 
 Under "Browsing data", "Clear browsing data on exit" (off by
-default) clears history, cookies and site data, and the cache at each quit,
-or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
+default) clears history, cookies and site data, and the cache at each quit
+and when Windows signs out or shuts down; what that could not finish, or a
+crash left, is cleared at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
 Setup's privacy page asks whether Taser should install uBlock Origin Lite
 (an ad and tracker blocker) from the Chrome Web Store on its first start,

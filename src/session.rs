@@ -10,6 +10,7 @@
 
 use crate::app::App;
 use crate::containers::ContainerId;
+use crate::quit::Waits;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{GroupColor, GroupId, GroupName, Placement, TabId, Tabs};
 use crate::win::MAX_WINDOWS;
@@ -590,7 +591,7 @@ pub fn save_if_due(app: &mut App) {
 }
 
 /// Last save before the app exits; waits (briefly) for the disk. Once.
-pub fn save_at_exit(app: &mut App) {
+pub fn save_at_exit(app: &mut App, waits: Waits) {
     if std::mem::replace(&mut app.persist.exit_saved, true) {
         return;
     }
@@ -599,7 +600,7 @@ pub fn save_at_exit(app: &mut App) {
     crate::instance::set_quitting(true);
     app.each_window(track_window);
     save(app);
-    if !store::flush(EXIT_FLUSH) {
+    if !store::flush(waits.cap(EXIT_FLUSH)) {
         log!("saving the session took too long; the previous save stays");
     }
 }

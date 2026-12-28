@@ -11277,7 +11277,7 @@ fn run(app: &mut App, n: u32) {
             close_settings(app);
             // What a quit does once the window is hidden (`exit_clear::at_exit`).
             let want = crate::exit_clear::wanted(&app.settings.value);
-            let failed = crate::exit_clear::clear_for_quit(app, want);
+            let failed = crate::exit_clear::clear_for_quit(app, want, crate::quit::Waits::PerStep);
             check("exit-clear-finishes-in-time", !failed.any(), format!("{failed:?}"));
             check(
                 "exit-clear-empties-history",
@@ -14262,7 +14262,7 @@ fn windows_step(app: &mut App, n: u32) {
             // "clear on exit" off for it (the full run has it on).
             app.quit = false;
             let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
-            crate::session::save_at_exit(app);
+            crate::session::save_at_exit(app, crate::quit::Waits::PerStep);
             app.settings.value.exit_clear = held_clear;
             app.persist.rearm_exit_save();
             let read = read_session_file(app);
@@ -20413,7 +20413,7 @@ fn containers_step(app: &mut App, n: u32) {
             let tabless = used.iter().filter(|c| app.container_views().all(|(of, _)| of != **c)).count();
             let kinds = crate::exit_clear::Kinds { history: false, cookies: true, cache: true };
             let began = std::time::Instant::now();
-            let failed = crate::exit_clear::clear_for_quit(app, kinds);
+            let failed = crate::exit_clear::clear_for_quit(app, kinds, crate::quit::Waits::PerStep);
             log(&format!(
                 "INFO the clear at quit: {} used containers, {tabless} of them without a tab, {} ms, left {failed:?}",
                 used.len(),
