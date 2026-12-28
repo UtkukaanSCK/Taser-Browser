@@ -248,7 +248,6 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          let main = d.getElementById('xb-newtab'); \
          if (!main && (d.title || (d.head && d.head.childElementCount) || (d.body && d.body.childElementCount))) return 'skip'; \
          if (!main) {{ \
-           const sheet = new CSSStyleSheet(); sheet.replaceSync({css}); d.adoptedStyleSheets = [sheet]; \
            main = make('main', {{ id: 'xb-newtab' }}); \
            const form = make('form', {{ id: 'xb-search' }}); form.setAttribute('role', 'search'); \
            const input = make('input', {{ id: 'xb-q', type: 'search', autocomplete: 'off', spellcheck: false }}); \
@@ -271,6 +270,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
            if (!d.body) d.documentElement.append(d.createElement('body')); \
            d.body.replaceChildren(main); \
          }} \
+         const sheet = d.xbSheet ??= new CSSStyleSheet(); sheet.replaceSync({css}); \
+         if (!d.adoptedStyleSheets.includes(sheet)) d.adoptedStyleSheets = [...d.adoptedStyleSheets, sheet]; \
          d.documentElement.lang = {lang}; const q = d.getElementById('xb-q'); \
          q.placeholder = {label}; q.setAttribute('aria-label', {label}); \
          d.getElementById('xb-search').dataset.search = data.search; \
@@ -314,7 +315,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          d.getElementById('xb-panel').hidden = !(data.name || data.clock || data.box || data.private \
            || data.own.length || data.sites.length || data.marks.length); \
          return 'shown'; }})()",
-        css = lit(CSS),
+        // Set on every run, so a theme color or corners chosen since take (`theme`).
+        css = lit(&format!("{CSS}{}", crate::theme::current().newtab_css())),
         product = lit(PRODUCT),
         lang = lit(i18n::t("meta.lang")),
         label = lit(i18n::t("newtab.search")),
@@ -425,6 +427,25 @@ pub fn refresh(app: &App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn square_corners_reach_every_rounded_part_of_the_page() {
+        use crate::theme::{Corners, Look};
+        let square = Look { corners: Corners::Square, ..Look::DEFAULT }.newtab_css();
+        let (named, rule) = square.split_once('{').expect("one rule");
+        assert_eq!(rule, "border-radius:0}");
+        let named: Vec<&str> = named.split(',').collect();
+        let mut rounded = 0;
+        for (head, body) in CSS.split('}').filter_map(|rule| rule.rsplit_once('{')) {
+            if body.contains("border-radius") {
+                // What is before the selector is the query it is inside.
+                let selector = head.rsplit('{').next().unwrap_or(head).trim();
+                assert!(named.contains(&selector), "{selector} stays round");
+                rounded += 1;
+            }
+        }
+        assert_eq!(rounded, named.len(), "a selector that rounds nothing");
+    }
 
     #[test]
     fn only_web_addresses_make_tiles() {

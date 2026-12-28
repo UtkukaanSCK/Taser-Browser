@@ -481,10 +481,7 @@ struct HistoryView<'a> {
 
 /// Background before the first paint: the panel's surface colour.
 pub(crate) fn surface(theme: Theme) -> (u8, u8, u8, u8) {
-    match theme {
-        Theme::Dark => (0x26, 0x26, 0x26, 0xff),
-        _ => (0xff, 0xff, 0xff, 0xff),
-    }
+    crate::theme::current().palette(matches!(theme, Theme::Dark)).surface.rgba()
 }
 
 pub(crate) fn win_size(app: &App) -> LogicalSize<f64> {
@@ -542,8 +539,11 @@ fn ensure_view(app: &mut App) -> bool {
     true
 }
 
-/// The radius of the overlay's corners: that of `body` in `overlay.html`.
-pub(crate) const CORNER: f64 = 10.0;
+/// The radius of the overlay's corners: that of `body` in `overlay.html`
+/// (`--panel-radius`).
+pub(crate) fn corner() -> f64 {
+    crate::theme::current().corners.panel_radius()
+}
 
 /// The window's outer position, inner size and scale factor.
 type Place = (Option<(i32, i32)>, (u32, u32), u64);
@@ -620,7 +620,7 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
     let Some(view) = &o.view else { return };
     let _ = view.evaluate_script(js);
     let _ = view.set_bounds(bounds);
-    native::round(view, (CORNER * scale).round() as i32);
+    native::round(view, (corner() * scale).round() as i32);
     native::raise(view);
     if was == Mode::Hidden {
         let _ = view.set_visible(true);
