@@ -823,7 +823,7 @@
   "startup.shutting-down": "Önceki Taser oturumu henüz tam olarak kapanmadı; profil klasörü hâlâ kullanımda.\nBu genellikle uygulama zorla kapatıldıktan sonra olur ve yarım dakika içinde geçer.\nBiraz sonra yeniden deneyin.",
   "startup.other-options": "Başka bir Taser sürümü çalışıyor ve aynı profil klasörünü farklı seçeneklerle kullanıyor.\nOnu kapatıp yeniden deneyin.",
   "startup.no-runtime": "Taser başlatılamadı.\n\nMicrosoft Edge WebView2 Runtime yüklü olmalıdır.\n\n{error}",
-  "startup.unreachable": "Taser zaten açık, ancak bu başlatma ona ulaşamadı (farklı bir ayrıcalık düzeyi ya da yanıt vermiyor).",
+  "startup.unreachable": "Taser zaten açık, ancak bu başlatma ona ulaşamadı. Açık olan yönetici olarak çalışıyor, yanıt vermiyor ya da eski bir kopya olabilir. Onu kapatıp (takıldıysa Görev Yöneticisi'nden sonlandırabilirsiniz) Taser'ı yeniden başlatın.",
   "fatal.browser-died": "Taser beklenmeyen bir hatayla karşılaştı: Microsoft Edge WebView2 tarayıcı işlemi kapandı.\n\nUygulama kapanacak. Yeniden başlatmanız yeterli.",
   "fatal.ui-failed": "Taser beklenmeyen bir hatayla karşılaştı: arayüz işlemi kısa süre içinde birkaç kez çöktü veya yanıt vermeyi bıraktı.\n\nUygulama kapanacak. Yeniden başlatmanız yeterli.",
 

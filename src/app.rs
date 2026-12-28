@@ -106,8 +106,8 @@ pub enum UserEvent {
     /// something (see `reader`; already origin-checked and parsed).
     Reader(TabId, crate::reader::Event),
     /// Taser was started again (see `instance`): open this checked web
-    /// address in a new tab of the window focused last, or with None just
-    /// bring it to the front.
+    /// address in a new tab of the window focused last, or with None open a
+    /// blank new window.
     OpenFromOtherInstance(Option<String>),
     /// The history file has been read in the background (see `history`).
     HistoryLoaded,
@@ -329,11 +329,12 @@ pub struct App {
     pub ctrl: Option<bool>,
     /// When the next tab is to sleep (`sleep::tick`).
     pub sleep_due: Option<Instant>,
-    /// Self-test only: the window `bring_to_front` was last asked for.
+    /// Self-test only: the window `bring_to_front` was last asked for, or the
+    /// one made to come to the front (`NewWindow::to_front`).
     #[cfg(feature = "selftest")]
     pub brought_forward: Option<WinId>,
     /// Set when the app must quit with an error dialog (after the loop ends).
-    pub fatal: Option<&'static str>,
+    pub fatal: Option<crate::exit_log::Fatal>,
     /// session.json / window.json (see `session`).
     pub persist: crate::session::Persist,
     /// history.jsonl (see `history`).
@@ -366,7 +367,7 @@ pub struct App {
     pub ext_ui: crate::ext_ui::ExtUi,
     /// update.json and the check for a newer Taser (see `update`).
     pub update: crate::update::State,
-    /// Addresses from other starts, to drop a late duplicate.
+    /// What other starts handed over, to drop a late or double one.
     handovers: crate::instance::Repeats,
     /// Windows asked for and not made yet (see `NewWindow`).
     new_windows: Vec<NewWindow>,
@@ -396,6 +397,9 @@ pub struct NewWindow {
     /// address another program handed over when no normal window was left
     /// to take it.
     pub url: Option<String>,
+    /// Bring the window in front of other programs' once it is made: it was
+    /// asked for by a start of Taser, which is what the user is looking at.
+    pub to_front: bool,
 }
 
 /// Palette background (the frame's color, `theme`), so nothing flashes white
@@ -481,7 +485,7 @@ impl App {
             closed: ClosedTabs::default(),
             proxy,
             context,
-            handovers: crate::instance::Repeats::default(),
+            handovers: crate::instance::Repeats::at_start(std::time::Instant::now()),
             new_windows: Vec::new(),
             #[cfg(feature = "selftest")]
             sleep_after_override: None,
@@ -1684,7 +1688,7 @@ impl App {
             (Failure::Browser, _) => {
                 if self.fatal.is_none() && !self.quit {
                     // The WebView2 browser process died under us.
-                    self.fatal = Some(i18n::t("fatal.browser-died"));
+                    self.fatal = Some(crate::exit_log::Fatal::BrowserDied);
                 }
                 self.quit = true;
             }
@@ -1701,7 +1705,7 @@ impl App {
                     }
                     if self.fatal.is_none() && !self.quit {
                         // The UI renderer keeps dying or hanging, so reloading it is futile.
-                        self.fatal = Some(i18n::t("fatal.ui-failed"));
+                        self.fatal = Some(crate::exit_log::Fatal::UiFailed);
                     }
                     self.quit = true;
                     return;
@@ -1799,6 +1803,7 @@ impl App {
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),
             UserEvent::ExtTimeout(op) => crate::ext_ui::on_command(self, crate::ext_ui::ExtCmd::Timeout(op)),
             UserEvent::OpenFromOtherInstance(url) => {
+                let blank = url.is_none();
                 if let Some(url) = url
                     && crate::url::is_tab_url(&url)
                     && self.handovers.fresh(&url, std::time::Instant::now())
@@ -1829,7 +1834,17 @@ impl App {
                 if let Some(id) = self.wins.focused_where(|w| !w.private) {
                     self.wins.select(id);
                 }
-                crate::instance::bring_forward(&self.win().window);
+                // A start with no address gets a blank window, as Ctrl+N makes,
+                // which comes to the front itself. When none is made (the app
+                // is still starting, a double click, `MAX_WINDOWS` are open),
+                // the window used last comes forward instead.
+                let asked = blank
+                    && self.win().ui_ready
+                    && self.handovers.fresh("", std::time::Instant::now())
+                    && self.request_window(NewWindow { to_front: true, ..NewWindow::default() });
+                if !asked {
+                    crate::instance::bring_forward(&self.win().window);
+                }
             }
             UserEvent::Store(ev) => crate::webstore::on_event(self, ev),
             UserEvent::StoreInstalled { id, result } => crate::webstore::on_installed(self, &id, &result),
