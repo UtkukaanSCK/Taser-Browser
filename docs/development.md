@@ -984,6 +984,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/dialog.rs` | the system's Open and Save file dialogs (bookmark import and export, a download's path, the new tab page's picture), on a thread of their own |
 | `src/native/picture.rs` | decoding the new tab page's picture and writing its JPEG copy, with Windows' imaging component (WIC) |
 | `src/history.rs` | history file: append, bounded read, compaction, ranking, delete, clear data |
+| `src/quit.rs` | the work of a quit, and of Windows ending the session: the last saves, stopping an import, clearing on exit, and how long each step may wait |
 | `src/exit_clear.rs` | clearing browsing data at quit, and at the next start after a crash (`exit-clear.json`); clearing every profile, container ones included |
 | `src/containers.rs` | containers: `containers.json`, the settings tab's commands (`ContainerCmd`), deleting one and its profile |
 | `src/overlay.rs` | third child webview for popups (suggestions, history, bookmarks, menu, site information, launch and store questions, Extensions, the update page); placement and closing |

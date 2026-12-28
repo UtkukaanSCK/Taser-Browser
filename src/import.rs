@@ -46,6 +46,7 @@ use crate::browsers::{self, Browser};
 use crate::history::{self, Imported, Visit};
 use crate::i18n;
 use crate::page_tools;
+use crate::quit::Waits;
 use crate::settings::{Import, MAX_PENDING, PendingExtension};
 use crate::webstore::{self, Failure, LastError};
 use std::collections::{HashSet, VecDeque};
@@ -910,11 +911,11 @@ pub fn on_history_deleted(app: &mut App) {
 }
 
 /// Stops the reader and removes its copy before Taser ends.
-pub fn on_quit(app: &mut App) {
+pub fn on_quit(app: &mut App, waits: Waits) {
     if let Some(reader) = app.import.reader.take() {
         reader.stop.store(true, Ordering::Relaxed);
         // Comes back as soon as the thread ends.
-        let _ = reader.done.recv_timeout(QUIT_WAIT);
+        let _ = reader.done.recv_timeout(waits.cap(QUIT_WAIT));
     }
     if let Some(dir) = crate::store::data_dir() {
         remove(&dir.join(SCRATCH));
@@ -922,7 +923,7 @@ pub fn on_quit(app: &mut App) {
     // A removal or a "no" the disk did not take gets one more try: this
     // writes only if the last write failed.
     app.settings.set_import(app.settings.value.import.clone());
-    if !crate::store::flush(QUIT_WAIT) {
+    if !crate::store::flush(waits.cap(QUIT_WAIT)) {
         log!("import: settings not written at quit");
     }
 }
