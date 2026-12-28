@@ -77,7 +77,7 @@
       img.src = s;
       return img;
     }
-    const ph = el("span", `flex ${size} shrink-0 items-center justify-center ${tile ? "rounded-lg bg-hover" : "rounded"} text-muted`);
+    const ph = el("span", `flex ${size} shrink-0 items-center justify-center ${tile ? "rounded-lg bg-hover" : "rounded-sm"} text-muted`);
     ph.setAttribute("aria-hidden", "true");
     ph.append(puzzle());
     return ph;
