@@ -415,7 +415,7 @@
   "settings.theme.reset.hint": "For the theme color, the corners and the wallpaper.",
   "settings.wallpaper": "Wallpaper",
   "settings.wallpaper.behind": "Show behind the tabs and toolbar",
-  "settings.wallpaper.hint": "Shown on the new tab page and, with the switch on, behind the tabs and toolbar; the switch covers your own picture too. Private windows and Windows contrast themes keep plain colors.",
+  "settings.wallpaper.hint": "Shown on the new tab page and, with the switch on, behind the tabs and toolbar; the switch covers your own picture too. Private windows keep plain tabs and toolbar. Windows contrast themes keep plain colors everywhere.",
   "settings.wallpaper.aurora": "Aurora",
   "settings.wallpaper.dunes": "Dunes",
   "settings.wallpaper.peaks": "Peaks",

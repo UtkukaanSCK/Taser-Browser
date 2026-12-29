@@ -26,7 +26,8 @@ version's section into its GitHub release.
   page and, unless you turn it off, the tabs and toolbar too, as your own new
   tab picture now can. Choosing one sets the theme color to "Match the
   background", which takes its color from the wallpaper, your one color or
-  your picture. Private windows and Windows contrast themes keep plain colors.
+  your picture. Private windows keep plain tabs and toolbar, and Windows
+  contrast themes plain colors everywhere.
 - Over a color or a picture, the new tab page no longer covers it with one
   solid panel: the content sits on it, the search box and tiles on frosted
   surfaces.

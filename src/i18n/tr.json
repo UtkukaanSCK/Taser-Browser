@@ -415,7 +415,7 @@
   "settings.theme.reset.hint": "Tema rengi, köşeler ve duvar kâğıdı için.",
   "settings.wallpaper": "Duvar kâğıdı",
   "settings.wallpaper.behind": "Sekmelerin ve araç çubuğunun arkasında göster",
-  "settings.wallpaper.hint": "Yeni sekme sayfasında, anahtar açıksa sekmelerin ve araç çubuğunun arkasında da görünür; anahtar kendi resminiz için de geçerlidir. Gizli pencereler ve Windows karşıtlık temaları düz renkleri korur.",
+  "settings.wallpaper.hint": "Yeni sekme sayfasında, anahtar açıksa sekmelerin ve araç çubuğunun arkasında da görünür; anahtar kendi resminiz için de geçerlidir. Gizli pencerelerde sekmeler ve araç çubuğu düz renkte kalır; Windows karşıtlık temalarında her yer düz renktedir.",
   "settings.wallpaper.aurora": "Kutup ışığı",
   "settings.wallpaper.dunes": "Kumullar",
   "settings.wallpaper.peaks": "Doruklar",
