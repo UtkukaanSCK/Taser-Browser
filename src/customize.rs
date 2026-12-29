@@ -218,7 +218,7 @@ struct View<'a> {
 }
 
 fn script(app: &App, status: &str) -> Option<String> {
-    let view = View { look: settings::look_view(&app.settings), status };
+    let view = View { look: settings::look_view(&app.settings).without_shortcuts(), status };
     let json = serde_json::to_string(&view).ok()?;
     Some(format!("xbCustomize.show({json})"))
 }
@@ -254,6 +254,16 @@ mod tests {
 
     fn set(message: &str) -> Option<UiCommand> {
         UiCommand::parse(&format!("cz-set:{message}"))
+    }
+
+    #[test]
+    fn the_panel_is_not_told_the_shortcuts() {
+        let state = settings::State::default();
+        let told = |look| serde_json::to_string(&look).expect("strings and numbers");
+        let page = told(settings::look_view(&state));
+        assert!(page.contains("\"shortcuts\"") && page.contains("\"max_shortcuts\""), "{page}");
+        let panel = told(settings::look_view(&state).without_shortcuts());
+        assert!(!panel.contains("shortcuts") && panel.contains("\"rows\""), "{panel}");
     }
 
     #[test]

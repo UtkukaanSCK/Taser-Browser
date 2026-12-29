@@ -1562,6 +1562,13 @@ pub(crate) struct LookView<'a> {
     newtab: newtab_look::View<'a>,
 }
 
+impl LookView<'_> {
+    /// Without your own new tab shortcuts, which the panel has no use for.
+    pub(crate) fn without_shortcuts(self) -> Self {
+        Self { newtab: self.newtab.without_shortcuts(), ..self }
+    }
+}
+
 pub(crate) fn look_view(s: &State) -> LookView<'_> {
     LookView {
         appearance: s.value.appearance.id(),
