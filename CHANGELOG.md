@@ -9,7 +9,9 @@ version's section into its GitHub release.
 
 - Split view: two tabs side by side in one window, with a divider you can drag
   or move from the keyboard. "Open in split view" in a tab's menu puts it
-  beside the tab you are on; the pair comes back with the last session. Two
+  beside the tab you are on; the pair comes back with the last session. A click
+  or a tap in a side makes it the one the address bar and the shortcuts act
+  on; a page cannot take the keyboard from the other side by itself. Two
   shortcuts, without keys until you choose them, open or separate a pair and go
   to its other side.
 - Keyboard shortcuts can be changed or turned off, in Settings under

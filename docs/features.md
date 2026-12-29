@@ -317,10 +317,22 @@ new tab to the right of the active one, with the keyboard in the address bar
 **On screen.** The pages lie side by side under the toolbar, each in an
 outline, with an 8 px divider between them. One of the two is the active tab:
 its outline is thicker as well as in the theme color, and the address bar, the
-toolbar, find, zoom and every shortcut act on it. A click, or anything else
-that brings the keyboard into the other page, makes that tab the active one.
-In the strip the two tabs carry a line, and their accessible names end in
-"(split view, left)" or "(split view, right)".
+toolbar, find, zoom and every shortcut act on it. In the strip the two tabs
+carry a line, and their accessible names end in "(split view, left)" or
+"(split view, right)".
+
+**Which side is active.** A press in a pane (a mouse button, a finger or a
+pen), in its page, reader view or settings page, makes its tab the active
+one. So do the "Go to the other side of split view" shortcut and choosing the
+tab in the strip, which are the ways in from the keyboard. The keyboard going
+into the other pane by itself does not switch, and neither does a screen
+reader's focus: a page can call `focus()` on a window it opened with nobody
+touching anything, and would become the tab in the address bar, under what is
+being typed. Taser hands the keyboard back: to an open menu or question that
+had it, which stays open, else to the address bar or the rest of the strip if
+that had it, else to the active page. A pane that takes it three times within
+ten seconds is separated. Shortcuts pressed in a pane that is not the active
+one are ignored, except "Go to the other side of split view".
 
 **The divider** starts in the middle. Drag it, or double-click it to go back to
 half and half. With the keyboard (Tab reaches it): ← and → move it by 2 % of
@@ -347,7 +359,16 @@ Pinning a half, or moving it to another window, separates them.
 
 Known limits, left as they are: two panes, side by side only; a tab cannot be
 dragged onto a page to split it; a link has no "open in split view", as the
-menu on a right click in a page is WebView2's own.
+menu on a right click in a page is WebView2's own. About the keyboard:
+
+- It is handed back after the other pane has it, so what is typed in the
+  instant between the two reaches that pane.
+- When that happens while the address bar has it, the typed text goes back to
+  the page's address and the suggestions close; an extension's popup closes.
+- A tap or a pen press has not been tried on a touch screen.
+- A page's own question (`alert`, a sign-in, a permission) in the other pane
+  is WebView2's: whether it can take an Enter meant for the active page has
+  not been checked.
 
 ## Sleeping tabs
 
