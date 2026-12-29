@@ -47,16 +47,17 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1612;
+const EXPECTED_CHECKS: u32 = 1633;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1111;
+const FINAL_STEP: u32 = 1132;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
 /// one tab and a window of 1200x800, with no overlay open (`policy` after
 /// step 211, which leaves a second tab with the print preview that its first
-/// step closes), and `enter` makes that state, with a page loaded, for a
+/// step closes, and `split-view` after step 1110, which leaves a second tab
+/// too), and `enter` makes that state, with a page loaded, for a
 /// suite that does not follow the one before it. The workflow reads these
 /// lines with `sed` (one `Suite` per line, the format below, kept by a unit
 /// test): `docs/development.md` "Suites".
@@ -123,7 +124,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 19 },
     Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
-    Suite { name: "toolbar-buttons", first: 1092, last: 1111, needs_overlay: true, checks: 18 },
+    Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
+    Suite { name: "split-view", first: 1111, last: 1132, needs_overlay: true, checks: 23 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1472,7 +1474,28 @@ const DELAYS: &[u64] = &[
     300, // 1108 the keyboard on the menu button; the menu (gate: the list gone)
     300, // 1109 its Home row (gate: the menu up)
     300, // 1110 home; the defaults back; a second tab (gate: the home page)
-    900, // 1111 close one tab; last tab close quits (gate: restored, two tabs)
+    300, // 1111 two tabs, each with a page (gate: one window, idle)
+    300, // 1112 right-click the second in the strip (gate: both loaded)
+    300, // 1113 check the menu; "Open in split view" (gate: the tab menu is up)
+    500, // 1114 check both panes; focus the other page (gate: the panes drawn)
+    500, // 1115 check it is active; the other-pane shortcut (gate: the strip says so)
+    300, // 1116 check back; move the divider (gate: the strip says so)
+    500, // 1117 check 30 per cent; double-click the divider (gate: drawn)
+    500, // 1118 check halves; Right on the divider (gate: drawn)
+    500, // 1119 check 52 per cent; a third tab (gate: drawn)
+    500, // 1120 check it is alone; back to the pair (gate: loaded, no panes drawn)
+    500, // 1121 check the pair; dark (gate: the panes drawn)
+    600, // 1122 check the outlines, picture; light (gate: the strip is dark)
+    600, // 1123 picture; session file; narrow window (gate: the strip is light)
+    600, // 1124 check one page; wide again (gate: 600 wide, no panes drawn)
+    600, // 1125 check both; F11 (gate: 1200 wide, panes drawn)
+    500, // 1126 check the active page has the window; F11 (gate: covers it)
+    600, // 1127 check both; close the active half (gate: restored, panes drawn)
+    500, // 1128 check the other is whole; a second window (gate: no panes drawn)
+    300, // 1129 a pair in it at 30 per cent (gate: the window is ready)
+    500, // 1130 close it; reopen it (gate: both pages loaded)
+    500, // 1131 check the pair is back; close it (gate: ready, panes there)
+    900, // 1132 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4176,6 +4199,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| shortcuts_gate(n))
                 .or_else(|| bookmarks_bar_gate(n))
                 .or_else(|| toolbar_buttons_gate(n))
+                .or_else(|| split_view_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12263,6 +12287,7 @@ fn run(app: &mut App, n: u32) {
         1063..=1075 => shortcuts_step(app, n),
         1076..=1091 => bookmarks_bar_step(app, n),
         1092..=1110 => toolbar_buttons_step(app, n),
+        1111..=1131 => split_view_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -27321,6 +27346,371 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- Two tabs side by side (suite `split-view`) ----
+
+const SPLIT_A: &str = "https://example.com/?split-a";
+const SPLIT_B: &str = "https://example.com/?split-b";
+const SPLIT_C: &str = "https://example.com/?split-c";
+const SPLIT_D: &str = "https://example.com/?split-d";
+const SPLIT_E: &str = "https://example.com/?split-e";
+
+/// What the strip draws of split view: the two outlines (`x,y,width,height`),
+/// which is marked active and how thick each is, the divider's place (per
+/// cent), the halves marked in the tab list and the address field.
+const SPLIT_JS: &str = "(() => { const el = (id) => document.getElementById(id); \
+    const box = (e) => { const b = e.getBoundingClientRect(); \
+    return [b.x, b.y, b.width, b.height].map(Math.round).join(); }; \
+    const [a, b] = [el('pane-a'), el('pane-b')]; \
+    return 'on=' + !el('split').hidden + ';a=' + box(a) + ';b=' + box(b) \
+    + ';active=' + (a.hasAttribute('data-active') ? 0 : b.hasAttribute('data-active') ? 1 : -1) \
+    + ';edges=' + [a, b].map((p) => parseFloat(getComputedStyle(p).borderTopWidth)).join() \
+    + ';now=' + el('divider').getAttribute('aria-valuenow') \
+    + ';tabs=' + [...document.querySelectorAll('#tablist [data-id]')].map((t) => t.dataset.split || '-').join() \
+    + ';address=' + el('address').value \
+    + ';dark=' + matchMedia('(prefers-color-scheme: dark)').matches; })()";
+
+/// Which of the split items the tab menu offers.
+const SPLIT_MENU_JS: &str = "(() => { const shown = (id) => !document.getElementById(id).hidden; \
+    return 'open=' + shown('t-split') + ';separate=' + shown('t-separate') + ';swap=' + shown('t-swap'); })()";
+
+/// Whether the two tabs are the pair on screen, the left one first.
+fn split_on_screen(app: &App, left: TabId, right: TabId) -> bool {
+    app.win().panes.is_some_and(|p| p.left == left && p.right == right)
+}
+
+/// Both pages of the current window are where a divider at `permille` puts
+/// them (3 px inside their outlines, 8 px of divider between), shown, above
+/// the strip's webview, which has the whole window.
+fn split_bounds(app: &App, left: TabId, right: TabId, permille: u16) -> Result<String, String> {
+    let (w, h) = logical_size(app);
+    let y = app.top_rows().height();
+    let panes = w - 8.0;
+    let wide = (panes * f64::from(permille) / 1000.0).floor();
+    let want = [(3.0, y + 3.0, wide - 6.0, h - y - 6.0), (wide + 11.0, y + 3.0, panes - wide - 6.0, h - y - 6.0)];
+    let near = |got: (f64, f64, f64, f64), want: (f64, f64, f64, f64)| {
+        [got.0 - want.0, got.1 - want.1, got.2 - want.2, got.3 - want.3].iter().all(|d| d.abs() <= 1.5)
+    };
+    let ui = bounds_of(app, &app.win().ui);
+    let mut good = near(ui, (0.0, 0.0, w, h));
+    let mut seen = format!("window {w}x{h}, ui {ui:?}");
+    for (id, want) in [left, right].into_iter().zip(want) {
+        let Some(v) = app.view(id) else { return Err(format!("tab {id} has no webview")) };
+        let got = bounds_of(app, v);
+        let shown = visible(v) && vt_above(app.win(), v, &app.win().ui);
+        good &= near(got, want) && shown;
+        seen += &format!("; tab {id}: {got:?} want {want:?}, shown above the strip {shown}");
+    }
+    if good { Ok(seen) } else { Err(seen) }
+}
+
+/// The strip's drawing of split view is as `ok` says.
+fn split_drawn(ok: fn(&str) -> bool) -> Script {
+    Script { view: ui_view, js: || SPLIT_JS.to_string(), ok }
+}
+
+/// Both pages of the pair have loaded.
+fn split_loaded(app: &App, a: TabId, b: TabId) -> bool {
+    tab_loaded(app, a, SPLIT_A) && tab_loaded(app, b, SPLIT_B)
+}
+
+fn split_view_gate(n: u32) -> Option<Gate> {
+    let drawn = |app: fn(&App) -> bool, ok: fn(&str) -> bool| Gate::app(app).and(split_drawn(ok));
+    // Both pages of the first pair are on screen.
+    let paired: fn(&App) -> bool =
+        |app| split_on_screen(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered();
+    Some(match n {
+        1111 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1112 => Gate::app(|app| split_loaded(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered()),
+        1113 => Gate::app(|app| tab_menu_up(app, "split-b") && answered()),
+        1114 => drawn(
+            |app| {
+                let pair = split_on_screen(app, recalled_tab("split-a"), recalled_tab("split-b"));
+                pair && overlay_closed(app) && answered()
+            },
+            |r| field(r, "on") == "true" && field(r, "active") == "0" && field(r, "tabs") == "left,right",
+        ),
+        1115 => drawn(
+            |app| app.win().tabs.active() == Some(recalled_tab("split-b")) && answered(),
+            |r| field(r, "active") == "1" && field(r, "address").contains("split-b"),
+        ),
+        1116 => drawn(
+            |app| app.win().tabs.active() == Some(recalled_tab("split-a")) && answered(),
+            |r| field(r, "active") == "0" && field(r, "address").contains("split-a"),
+        ),
+        1117 => drawn(paired, |r| field(r, "now") == "30"),
+        1118 => drawn(paired, |r| field(r, "now") == "50"),
+        1119 => drawn(paired, |r| field(r, "now") == "52"),
+        1120 => {
+            drawn(|app| app.win().panes.is_none() && loaded(app, SPLIT_C) && answered(), |r| field(r, "on") == "false")
+        }
+        1121 => drawn(paired, |r| field(r, "on") == "true" && field(r, "active") == "1"),
+        1122 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "true"),
+        1123 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "false"),
+        1124 => drawn(
+            |app| window_is(app, 600.0, 800.0) && app.win().panes.is_none() && answered(),
+            |r| field(r, "on") == "false",
+        ),
+        1125 => drawn(
+            |app| window_is(app, 1200.0, 800.0) && app.win().panes.is_some() && answered(),
+            |r| field(r, "on") == "true",
+        ),
+        1126 => Gate::app(|app| app.win().fullscreen.on() && fullscreen_layout(app).is_ok() && answered()),
+        1127 => drawn(
+            |app| {
+                let back = !app.win().fullscreen.on() && !app.win().fullscreen.notice_up();
+                back && window_is(app, 1200.0, 800.0) && app.win().panes.is_some() && answered()
+            },
+            |r| field(r, "on") == "true",
+        ),
+        1128 => drawn(
+            |app| app.win().tabs.get(recalled_tab("split-b")).is_none() && app.win().panes.is_none() && answered(),
+            |r| field(r, "on") == "false",
+        ),
+        1129 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        1130 => Gate::app(|app| {
+            let (d, e) = (recalled_tab("split-d"), recalled_tab("split-e"));
+            app.wins.get(newest_window(app)).is_some_and(|w| {
+                [(d, SPLIT_D), (e, SPLIT_E)]
+                    .iter()
+                    .all(|(id, url)| w.tabs.get(*id).is_some_and(|t| t.url == *url && !t.loading))
+            }) && answered()
+        }),
+        1131 => Gate::app(|app| {
+            let back = newest_window(app);
+            app.wins.len() == 2
+                && window_ready(app, back)
+                && app.wins.get(back).is_some_and(|w| w.panes.is_some())
+                && answered()
+        }),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn split_view_step(app: &mut App, n: u32) {
+    use crate::settings::{Appearance, SettingsCmd};
+    // The last steps work in a second window; the others are the first's.
+    if !matches!(n, 1131) {
+        app.wins.select(WinId::FIRST);
+    }
+    let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
+    match n {
+        1111 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
+            let a = app.win().tabs.active();
+            let b = app.add_tab(SPLIT_B, crate::tabs::Placement::End);
+            app.activate(b);
+            remember("split-a", a.map_or(-1, |id| id as i64));
+            remember("split-b", b as i64);
+        }
+        1112 => {
+            app.activate(a);
+            tab_context_menu(app, b);
+        }
+        1113 => {
+            overlay_eval(app, "split-tab-menu-offers-to-open-beside", SPLIT_MENU_JS, |r| {
+                let good = field(&r, "open") == "true" && field(&r, "separate") == "false";
+                check("split-tab-menu-offers-to-open-beside", good && field(&r, "swap") == "false", &r);
+            });
+            overlay_click(app, "#t-split");
+        }
+        1114 => {
+            let order = tab_order(app);
+            check(
+                "split-joining-keeps-the-active-tab",
+                app.win().tabs.active() == Some(a) && order == [a, b] && split_on_screen(app, a, b),
+                app.win().tabs.to_json(),
+            );
+            let shown = [a, b].iter().all(|id| app.view(*id).is_some_and(visible));
+            check("split-shows-both-pages", shown, "a page of the pair is not shown");
+            let bounds = split_bounds(app, a, b, 500);
+            check("split-pages-fill-the-two-panes", bounds.is_ok(), format!("{bounds:?}"));
+            let y = app.top_rows().height();
+            let tall = logical_size(app).1 - y;
+            let want = [format!("0,{y:.0},596,{tall:.0}"), format!("604,{y:.0},596,{tall:.0}")];
+            ui_eval(app, "split-strip-draws-the-two-outlines", SPLIT_JS, move |r| {
+                let good = field(&r, "a") == want[0] && field(&r, "b") == want[1] && field(&r, "now") == "50";
+                check("split-strip-draws-the-two-outlines", good, format!("{r} want {want:?}"));
+            });
+            // As a click in the page beside does: its webview takes the focus.
+            if let Some(v) = app.view(b) {
+                let _ = v.focus();
+            }
+        }
+        1115 => {
+            let bounds = split_bounds(app, a, b, 500);
+            check(
+                "split-focus-in-the-other-page-makes-it-active",
+                app.win().tabs.active() == Some(b) && split_on_screen(app, a, b) && bounds.is_ok(),
+                format!("{bounds:?} {}", app.win().tabs.to_json()),
+            );
+            ui_eval(app, "split-address-field-follows-the-active-pane", SPLIT_JS, |r| {
+                let follows = field(&r, "address").contains("split-b") && field(&r, "active") == "1";
+                check("split-address-field-follows-the-active-pane", follows, &r);
+            });
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::OtherPane));
+        }
+        1116 => {
+            check(
+                "split-other-pane-shortcut-goes-back",
+                app.win().tabs.active() == Some(a) && split_on_screen(app, a, b),
+                app.win().tabs.to_json(),
+            );
+            send_ui(app, "split-ratio:300");
+        }
+        1117 => {
+            let bounds = split_bounds(app, a, b, 300);
+            ui_eval(app, "split-ratio-moves-the-pages-and-the-outlines", SPLIT_JS, move |r| {
+                let drawn = field(&r, "a").split(',').nth(2) == Some("357");
+                check(
+                    "split-ratio-moves-the-pages-and-the-outlines",
+                    drawn && bounds.is_ok(),
+                    format!("{bounds:?} {r}"),
+                );
+            });
+            ui_js(app, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick'))");
+        }
+        1118 => {
+            let bounds = split_bounds(app, a, b, 500);
+            check("split-double-click-on-the-divider-halves-them", bounds.is_ok(), format!("{bounds:?}"));
+            ui_js(
+                app,
+                "document.getElementById('divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))",
+            );
+        }
+        1119 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check("split-divider-moves-with-the-arrows", bounds.is_ok(), format!("{bounds:?}"));
+            let c = app.add_tab(SPLIT_C, crate::tabs::Placement::End);
+            app.activate(c);
+        }
+        1120 => {
+            check(
+                "split-another-tab-is-shown-alone",
+                only_active_visible(app) && laid_out_now(app),
+                app.win().tabs.to_json(),
+            );
+            app.activate(b);
+        }
+        1121 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check(
+                "split-coming-back-shows-the-pair-as-it-was",
+                app.win().tabs.active() == Some(b) && bounds.is_ok(),
+                format!("{bounds:?}"),
+            );
+            let was = Appearance::ALL.iter().position(|x| *x == app.settings.value.appearance);
+            remember("split-appearance", was.map_or(0, |i| i as i64));
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Dark));
+            app.activate(b);
+        }
+        1122 => {
+            ui_eval(app, "split-active-outline-is-thicker-than-the-other", SPLIT_JS, |r| {
+                // The right pane is the active one.
+                let widths: Vec<f64> = field(&r, "edges").split(',').filter_map(|w| w.parse().ok()).collect();
+                let thicker = matches!(widths[..], [other, active] if active > other && other > 0.0);
+                check("split-active-outline-is-thicker-than-the-other", thicker, &r);
+            });
+            vt_save(app.win(), "split-dark");
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
+            app.activate(b);
+        }
+        1123 => {
+            vt_save(app.win(), "split-light");
+            let was = usize::try_from(recall("split-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
+            settings_cmd(app, SettingsCmd::Appearance(was.unwrap_or_default()));
+            app.activate(b);
+            let saved = saved_tabs(app);
+            let marks: Vec<Option<u64>> = saved.iter().map(|t| t["split"].as_u64()).collect();
+            check("split-session-file-keeps-the-pair", marks == [Some(520), None, None], format!("{saved:?}"));
+            app.win().window.set_inner_size(LogicalSize::new(600.0, 800.0));
+        }
+        1124 => {
+            check(
+                "split-narrow-window-shows-the-active-page-alone",
+                only_active_visible(app) && laid_out_now(app) && app.win().tabs.split_of(b).is_some(),
+                app.win().tabs.to_json(),
+            );
+            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
+        }
+        1125 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check("split-wide-window-shows-both-again", bounds.is_ok(), format!("{bounds:?}"));
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        1126 => {
+            let other = app.view(a).is_some_and(visible);
+            let layout = fullscreen_layout(app);
+            check(
+                "split-fullscreen-gives-the-window-to-the-active-page",
+                layout.is_ok() && !other,
+                format!("{layout:?}, the other page shown {other}"),
+            );
+            press(app, crate::page_tools::keys::F11, NONE);
+        }
+        1127 => {
+            let bounds = split_bounds(app, a, b, 520);
+            check("split-comes-back-after-fullscreen", bounds.is_ok(), format!("{bounds:?}"));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
+        }
+        1128 => {
+            check(
+                "split-closing-one-half-leaves-the-other-whole",
+                app.win().tabs.active() == Some(a)
+                    && app.win().tabs.len() == 2
+                    && app.win().tabs.split_of(a).is_none()
+                    && only_active_visible(app)
+                    && laid_out_now(app),
+                app.win().tabs.to_json(),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
+        }
+        1129 => {
+            let second = newest_window(app);
+            app.wins.select(second);
+            app.handle(UserEvent::Ui(second, UiCommand::Navigate(SPLIT_D.into())));
+            let d = app.win().tabs.active();
+            let e = app.add_tab(SPLIT_E, crate::tabs::Placement::End);
+            app.split_with(e);
+            app.set_split_ratio(300);
+            remember("split-d", d.map_or(-1, |id| id as i64));
+            remember("split-e", e as i64);
+        }
+        1130 => {
+            let second = newest_window(app);
+            app.closed.clear();
+            app.close_window(second);
+            app.wins.select(WinId::FIRST);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(crate::strip::TabKey::Reopen)));
+        }
+        1131 => {
+            let back = newest_window(app);
+            app.wins.select(back);
+            let ids = tab_order(app);
+            let urls: Vec<&str> = ids.iter().filter_map(|id| app.win().tabs.get(*id)).map(|t| t.address()).collect();
+            let pair = match ids[..] {
+                [d, e] => split_bounds(app, d, e, 300).and_then(|seen| {
+                    let held = split_on_screen(app, d, e) && app.win().tabs.active() == Some(d);
+                    if held { Ok(seen) } else { Err(app.win().tabs.to_json()) }
+                }),
+                _ => Err(app.win().tabs.to_json()),
+            };
+            check(
+                "split-reopened-window-brings-the-pair-back",
+                urls == [SPLIT_D, SPLIT_E] && pair.is_ok(),
+                format!("{urls:?} {pair:?}"),
+            );
+            app.close_window(back);
+            app.wins.select(WinId::FIRST);
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -27422,6 +27812,7 @@ mod tests {
                 "theme",
                 "bookmarks-bar",
                 "toolbar-buttons",
+                "split-view",
             ]
         );
     }
@@ -27490,8 +27881,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("toolbar-buttons,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1092..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("split-view,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1111..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
