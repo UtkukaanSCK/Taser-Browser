@@ -12,7 +12,8 @@ use crate::app::App;
 use crate::newtab_look::NewTabCmd;
 use crate::overlay::{self, Mode, Opener};
 use crate::settings::{self, Section, SettingsCmd};
-use crate::tabs::TabId;
+use crate::tabs::{Placement, TabId};
+use crate::url;
 
 /// The panel's width (logical px); a window with less room beside the tab
 /// column has a narrower one.
@@ -148,7 +149,9 @@ pub fn on_command(app: &mut App, cmd: CustomizeCmd) {
 /// The main menu's "Customize": a new tab page first, if the active tab is
 /// none. The menu is closed already.
 pub(crate) fn open_from_menu(app: &mut App) {
-    if target(app).is_none() && app.new_blank_tab().is_none() {
+    // (Not `new_blank_tab`: the keyboard goes to the panel, and the address
+    // box's `focus()` may arrive after it.)
+    if target(app).is_none() && app.open_tab(url::BLANK, Placement::End, true).is_err() {
         return;
     }
     open(app, Opener::Menu);
