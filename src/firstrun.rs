@@ -102,6 +102,16 @@ pub fn begin(x: &mut Extensions, wanted: bool) -> bool {
     wanted && start_if(x, Run::NotYet)
 }
 
+/// Whether uBlock Origin Lite's first install is still to come while `id`
+/// is installed, at this start or a later one. Another content blocker then
+/// counts it as on (`webstore::start_unpack`), so the two do not both end up
+/// on. Not once it is installed or removed by the user, nor when Setup's box
+/// was cleared (`wanted`, as for `begin`).
+pub fn still_to_join(x: &Extensions, wanted: bool, id: &str) -> bool {
+    let missing = !x.has_record(UBOL_ID) && !x.is_live(UBOL_ID);
+    id != UBOL_ID && wanted && x.persists() && x.first_run_ubol() == State::Pending && missing
+}
+
 /// Starts again if this start is waiting in `from`.
 fn start_if(x: &mut Extensions, from: Run) -> bool {
     let go = x.first_run.run == from && x.first_run_ubol() == State::Pending;
@@ -485,6 +495,33 @@ mod tests {
         let mut x = Extensions::open(Some(&dir));
         assert!(!begin(&mut x, false));
         assert_eq!(x.first_run_ubol(), State::Done);
+    }
+
+    #[test]
+    fn a_ubol_still_to_come_counts_for_another_blocker() {
+        let other = "abcdefghijklmnopabcdefghijklmnop";
+        let dir = temp_dir("firstrun-to-join");
+        let mut x = Extensions::open(Some(&dir));
+        assert!(still_to_join(&x, true, other), "a new profile");
+        assert!(!still_to_join(&x, true, UBOL_ID), "not against itself");
+        assert!(!still_to_join(&x, false, other), "Setup's box was cleared");
+        // Its download failed: it joins at a later start.
+        assert!(begin(&mut x, true));
+        on_result(&mut x, UBOL_ID, &Err(FailureKind::Net("offline".into())));
+        assert!(still_to_join(&x, true, other));
+        on_result(&mut x, UBOL_ID, &ok());
+        assert!(!still_to_join(&x, true, other), "installed");
+        removed(&mut x, UBOL_ID);
+        assert!(!still_to_join(&x, true, other), "removed by the user");
+        // Recorded (turned off, say) before the state caught up.
+        let dir = temp_dir("firstrun-to-join-recorded");
+        let items = serde_json::json!({ "v": 1, "items": [
+            { "id": UBOL_ID, "dir": dir.join("extensions").join(UBOL_ID).join("1.0"), "source": "cws",
+              "version": "1.0", "enabled": false },
+        ]});
+        std::fs::write(dir.join(FILE), items.to_string()).unwrap();
+        assert!(!still_to_join(&Extensions::open(Some(&dir)), true, other));
+        assert!(!still_to_join(&Extensions::open(None), true, other), "nothing is installed without a folder");
     }
 
     #[test]

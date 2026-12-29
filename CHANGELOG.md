@@ -36,7 +36,9 @@ version's section into its GitHub release.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
   one is on the PC: bookmarks, history, and the extensions you added from the
   Chrome Web Store, downloaded from the store again. It is off unless you pick
-  a browser. Passwords, cookies and sign-ins are not brought over.
+  a browser. Passwords, cookies and sign-ins are not brought over. An extension
+  that can change the proxy, and a second content blocker while one is on, are
+  installed but left turned off; the Extensions page says why.
 - The new tab page can be your own, in the settings tab's "New tab page" section: a
   colour or a picture behind it, the name, clock, search box, most visited and
   bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
@@ -77,6 +79,9 @@ version's section into its GitHub release.
   could not be written (a full disk, a file held by another program). It now
   says so only once the files are written, and clearing at quit that fails
   this way is tried again at the next start.
+- Starting Taser while the open one could not be verified (one run as
+  administrator, say) wrote the same "skipped the IPC windows" line to
+  `taser.log` many times a second. It is now written once per process.
 - "Delete all history" said "History deleted." before the file was written. It
   now says it once it is, and says so when the history list could not delete
   something from the disk.
