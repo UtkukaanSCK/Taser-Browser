@@ -11,7 +11,7 @@ This page lists plans, not features: what Taser does today is in
 
 ## Stage 1: make it yours, and trust it
 
-- [ ] Ready wallpapers behind the whole window, with colors that match them.
+- [x] Ready wallpapers behind the whole window, with colors that match them.
 - [ ] A "Customize" panel beside the new tab page that shows each choice at
       once.
 - [x] Importing extensions no longer turns on a VPN, a proxy or a second

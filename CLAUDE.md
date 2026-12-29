@@ -45,7 +45,7 @@ so; never report them as passed. Details: `.claude/skills/xb-verify`.
   `#[cfg(feature = "selftest")]`; update `EXPECTED_CHECKS` with the checks.
 - **Generated files.** `ui/dist/app.css` (Tailwind v4.3.5 from
   `ui/input.css`; a new JS file needs an `@source` line), `assets/*.ico`,
-  `docs/media/*.svg` (from their Python scripts) and
+  `assets/wallpapers/*.svg`, `docs/media/*.svg` (from their Python scripts) and
   `THIRD-PARTY-NOTICES.txt` (`build/make_notices.py`; rerun after any
   dependency change, CI checks it) are never hand-edited.
 - **Releases** come from a `v*` tag through `.github/workflows/release.yml`,

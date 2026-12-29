@@ -28,15 +28,20 @@
 //! policy of its own, so a `data:` image is allowed there (the self-test
 //! checks that the image decodes). The background picture goes the same way,
 //! as a `data:image/jpeg;base64,` string of the copy Taser made of it
-//! (`newtab_picture`); over a picture or a colour of the user's own, the
-//! page's content sits on an opaque panel of the theme's, so it reads as it
-//! does on the plain page.
+//! (`newtab_picture`), a ready wallpaper as a `data:image/svg+xml;base64,`
+//! string (`wallpaper`), drawn as an `<img>` too. Over a picture, a
+//! wallpaper or a colour of the user's own, the content sits right on it: the
+//! wordmark, the clock, each caption and each tile on a see-through surface
+//! of the theme's own (`--frost`), dense enough that text reads over any
+//! pixel (the test in `theme` proves it). Where the strip wears the same
+//! picture, `place_script` lays the page's part of it where the strip's ends.
 
 use crate::app::App;
 use crate::i18n;
 use crate::newtab_look::{Background, Colour};
 use crate::newtab_picture;
 use crate::tabs::{Tab, TabId, push_json_str};
+use crate::wallpaper;
 
 /// Characters of a tile's label at most.
 const MAX_LABEL: usize = 80;
@@ -73,7 +78,7 @@ pub enum Paint<'a> {
     #[default]
     Theme,
     Colour(Colour),
-    /// A `data:image/jpeg;base64,` URL.
+    /// A `data:` URL: the kept picture (JPEG) or a ready wallpaper (SVG).
     Picture(&'a str),
     /// The picture the page was sent before, which it keeps: it is megabytes,
     /// and not sent again with every change of a list.
@@ -111,11 +116,11 @@ impl Default for Look<'_> {
 /// own colours. The headings of the lists are `h2`s: the sites' is visually
 /// hidden (`.sr`, it names the list for a screen reader), the bookmarks' is
 /// a small caption, so the second row is told from the first.
-const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --surface: #ffffff; \
+pub(crate) const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --surface: #ffffff; --frost: 46%; \
   --ink: #000000; --muted: #474747; --line: rgb(0 0 0 / 0.08); --hover: rgb(0 0 0 / 0.05); --accent: #1b1b1b; \
   --tile: #e2e2e2; --edge: transparent; \
   --lift: 0 2px 4px rgb(0 0 0 / 0.05), 0 4px 8px rgb(0 0 0 / 0.10); } \
-  @media (prefers-color-scheme: dark) { :root { --page: #262626; --surface: #303030; \
+  @media (prefers-color-scheme: dark) { :root { --page: #262626; --surface: #303030; --frost: 66%; \
   --ink: #ffffff; --muted: #9e9e9e; --line: rgb(255 255 255 / 0.1); --hover: rgb(255 255 255 / 0.05); --accent: #f1f1f1; \
   --tile: #3b3b3b; --edge: rgb(255 255 255 / 0.1); --lift: 0 2px 4px rgb(0 0 0 / 0.25), 0 4px 8px rgb(0 0 0 / 0.40); } } \
   html, body { margin: 0; min-height: 100%; } \
@@ -161,11 +166,21 @@ const CSS: &str = ":root { color-scheme: light dark; --page: #f1f1f1; --surface:
   #xb-clock { display: block; margin: 0 0 28px; text-align: center; font-size: 40px; line-height: 1.1; \
   font-variant-numeric: tabular-nums; } \
   h1:has(+ #xb-clock:not([hidden])) { margin-bottom: 8px; } \
-  #xb-bg { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; \
-  pointer-events: none; } \
-  main.framed { padding-top: 10vh; } \
-  .framed #xb-panel { background: var(--page); border: 1px solid var(--line); border-radius: 20px; \
-  padding: 32px 16px 8px; box-shadow: var(--lift); } \
+  #xb-bg { position: fixed; top: calc(-1 * var(--wall-y, 0px)); left: calc(-1 * var(--wall-x, 0px)); \
+  width: calc(100vw + var(--wall-x, 0px)); height: calc(100vh + var(--wall-y, 0px)); object-fit: cover; \
+  z-index: -1; pointer-events: none; } \
+  .plate { border-radius: 16px; } \
+  .over .plate, .over .tile, .over #xb-note, .over input { \
+  background: color-mix(in srgb, var(--surface) var(--frost), transparent); backdrop-filter: blur(16px); } \
+  .over .glass { z-index: 1; color: var(--ink); } .over input::placeholder { color: var(--ink); } \
+  .over .plate { width: fit-content; margin-inline: auto; padding-inline: 16px; } \
+  .over h1.plate { padding: 4px 24px; } \
+  .over .cap { color: var(--ink); margin-bottom: 8px; padding-block: 2px; } \
+  .over li { box-sizing: border-box; padding: 4px; } \
+  .over .tile:hover { background: color-mix(in srgb, var(--surface) 92%, transparent); } \
+  .over .tile:focus-visible { outline-color: var(--ink); } \
+  .over input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; \
+  box-shadow: 0 0 0 2px var(--surface); } \
   @media (forced-colors: active) { #xb-bg { display: none; } }";
 
 /// The wordmark above the search box. The product's name is not translated
@@ -263,7 +278,8 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
                : ((s, q) => s.includes('%s') ? s.replace('%s', () => q) : s + q)(form.dataset.search, encodeURIComponent(t)); }}); \
            const back = make('img', {{ id: 'xb-bg', alt: '', hidden: true }}); back.setAttribute('aria-hidden', 'true'); \
            const panel = make('div', {{ id: 'xb-panel' }}); \
-           panel.append(make('h1', {{ textContent: {product} }}), make('time', {{ id: 'xb-clock' }}), form, \
+           panel.append(make('h1', {{ className: 'plate', textContent: {product} }}), \
+             make('time', {{ id: 'xb-clock', className: 'plate' }}), form, \
              make('section', {{ id: 'xb-note' }}), make('section', {{ id: 'xb-own' }}), \
              make('section', {{ id: 'xb-sites' }}), make('section', {{ id: 'xb-marks' }})); \
            main.append(back, panel); \
@@ -296,7 +312,7 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          note.replaceChildren(...(data.private ? [make('h2', {{ textContent: {note_h} }}), \
            make('p', {{ textContent: {note_t} }})] : [])); \
          list('xb-own', 'sr', {own_h}, data.own); \
-         list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap', {marks_h}, data.marks); \
+         list('xb-sites', 'sr', {sites_h}, data.sites); list('xb-marks', 'cap plate', {marks_h}, data.marks); \
          const title = main.querySelector('h1'); title.hidden = !data.name; \
          d.getElementById('xb-search').hidden = !data.box; \
          const clock = d.getElementById('xb-clock'); clock.hidden = !data.clock; \
@@ -307,11 +323,12 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
          if (data.clock) {{ tick(); clock.dataset.timer = String(setInterval(tick, 1000)); }} \
          d.body.style.backgroundColor = data.colour || ''; \
          const back = d.getElementById('xb-bg'); \
-         const picture = typeof data.picture === 'string' && data.picture.startsWith({jpeg}) ? data.picture : null; \
+         const picture = typeof data.picture === 'string' \
+           && (data.picture.startsWith({jpeg}) || data.picture.startsWith({svg})) ? data.picture : null; \
          if (picture) {{ if (back.getAttribute('src') !== picture) back.src = picture; }} \
          else if (data.picture !== true) back.removeAttribute('src'); \
          back.hidden = !back.hasAttribute('src'); \
-         main.classList.toggle('framed', !!(back.hasAttribute('src') || data.colour)); \
+         main.classList.toggle('over', !!(back.hasAttribute('src') || data.colour)); \
          d.getElementById('xb-panel').hidden = !(data.name || data.clock || data.box || data.private \
            || data.own.length || data.sites.length || data.marks.length); \
          return 'shown'; }})()",
@@ -326,6 +343,24 @@ pub fn script(search: &str, sites: &[Tile], marks: &[Tile], private: bool, look:
         note_h = lit(i18n::t("newtab.private-title")),
         note_t = lit(i18n::t("newtab.private-note")),
         jpeg = lit(newtab_picture::DATA_PREFIX),
+        svg = lit(wallpaper::DATA_PREFIX),
+    )
+}
+
+/// The script that lays the page's picture over the whole window, so that it
+/// continues the strip's: `x` and `y` are where the page starts in the
+/// window, `scale` the window's, all 0 where the strip wears none. The page
+/// may be zoomed, so its CSS pixels are not the window's: it works that out
+/// again at every resize. Run in any other document it does nothing.
+pub fn place_script([x, y, scale]: [f64; 3]) -> String {
+    format!(
+        "(() => {{ if (location.href !== 'about:blank' || window.top !== window || self.origin !== 'null' \
+         || !document.getElementById('xb-newtab')) return 'skip'; \
+         if (!window.xbPlace) {{ window.xbPlace = () => {{ const [x, y, scale] = window.xbAt; \
+           const zoom = scale ? devicePixelRatio / scale : 1; const style = document.documentElement.style; \
+           style.setProperty('--wall-x', x / zoom + 'px'); style.setProperty('--wall-y', y / zoom + 'px'); }}; \
+           addEventListener('resize', () => window.xbPlace()); }} \
+         window.xbAt = [{x}, {y}, {scale}]; window.xbPlace(); return 'placed'; }})()"
     )
 }
 
@@ -352,6 +387,7 @@ fn app_script(app: &App, private: bool, held: bool) -> String {
         Vec::new()
     };
     let own: Vec<Tile> = choice.shortcuts.iter().filter_map(|s| tile(s.url(), s.title())).collect();
+    let art;
     let paint = match choice.background {
         Background::Theme => Paint::Theme,
         Background::Colour => Paint::Colour(choice.colour),
@@ -361,6 +397,10 @@ fn app_script(app: &App, private: bool, held: bool) -> String {
             .new_tab
             .picture()
             .map_or(Paint::Theme, |(_, url)| if held { Paint::SamePicture } else { Paint::Picture(url) }),
+        Background::Wallpaper => {
+            art = choice.wallpaper.data_url();
+            Paint::Picture(&art)
+        }
     };
     let look = Look { name: choice.name, clock: choice.clock, search: choice.search, paint, own: &own };
     script(crate::search::current().box_address(), &sites, &marks, private, &look)
@@ -398,6 +438,8 @@ pub fn fill(app: &App, id: TabId, written: impl Fn(String) + Send + 'static) -> 
     });
     if sent {
         tab.new_tab_picture.set(picture_number(app));
+        // (Not yet told where it is: `App::place_new_tab`.)
+        tab.new_tab_placed.set([0; 3]);
     }
     sent
 }
@@ -539,7 +581,7 @@ mod tests {
     fn the_page_is_a_centred_column_with_a_wordmark_a_pill_box_and_round_tiles() {
         let js = script("https://duckduckgo.com/?q=", &[], &[], false, &Look::default());
         // The wordmark is the page's `h1`, the product's name as text.
-        assert!(js.contains(r#"make('h1', { textContent: "Taser" })"#));
+        assert!(js.contains(r#"make('h1', { className: 'plate', textContent: "Taser" })"#));
         // The magnifier is built with DOM APIs, hidden from a screen reader.
         assert!(js.contains("createElementNS('http://www.w3.org/2000/svg', name)"));
         assert!(js.contains("'aria-hidden': 'true'") && js.contains("form.append(glass, input)"));
@@ -571,7 +613,7 @@ mod tests {
         );
         // The sites' list is named by a heading only a screen reader gets;
         // the bookmarks' heading is shown, as a caption.
-        assert!(js.contains("list('xb-sites', 'sr', ") && js.contains("list('xb-marks', 'cap', "));
+        assert!(js.contains("list('xb-sites', 'sr', ") && js.contains("list('xb-marks', 'cap plate', "));
         assert!(js.contains("ul.setAttribute('aria-labelledby', id + '-h')"));
         assert!(CSS.contains(".sr { position: absolute; width: 1px; height: 1px;"));
         assert!(
@@ -634,6 +676,20 @@ mod tests {
         // The page takes a picture only in the shape Taser makes it, and
         // nothing of the look is written into its style sheet.
         assert!(js.contains("data.picture.startsWith(\"data:image/jpeg;base64,\")"));
+        assert!(js.contains("data.picture.startsWith(\"data:image/svg+xml;base64,\")"));
         assert!(!CSS.contains("url("));
+    }
+
+    /// Where the strip wears the picture too, the page is told where it starts
+    /// in the window, with numbers and nothing else, in its own blank document
+    /// only.
+    #[test]
+    fn the_page_is_placed_by_three_numbers_in_its_own_document() {
+        let js = place_script([240.0, 76.0, 1.25]);
+        assert!(js.contains("window.xbAt = [240, 76, 1.25]; window.xbPlace();"), "{js}");
+        assert!(js.starts_with("(() => { if (location.href !== 'about:blank' || window.top !== window"), "{js}");
+        assert!(place_script([0.0; 3]).contains("window.xbAt = [0, 0, 0];"));
+        // Nothing of the strip's layout: the picture covers the page alone.
+        assert!(CSS.contains("top: calc(-1 * var(--wall-y, 0px)); left: calc(-1 * var(--wall-x, 0px));"));
     }
 }

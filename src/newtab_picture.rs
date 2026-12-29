@@ -11,6 +11,9 @@
 
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
+
+use crate::theme::Rgb;
 
 /// The kept copy's name in the data folder.
 pub const FILE_NAME: &str = "newtab-background.jpg";
@@ -407,17 +410,60 @@ fn copy_of(bytes: &[u8]) -> Result<Vec<u8>, Problem> {
     if jpeg.len() <= MAX_KEPT_BYTES { Ok(jpeg) } else { Err(Problem::TooLarge) }
 }
 
-fn data_url(jpeg: &[u8]) -> String {
+/// The kept copy, ready to show. No log shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture {
+    /// A `data:` URL, for the new tab page.
+    pub url: String,
+    /// The copy itself, for the strip (`wallpaper`).
+    pub jpeg: Arc<[u8]>,
+    /// The colour most of it has; None if Windows could not read it back.
+    pub colour: Option<Rgb>,
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({} bytes)", self.jpeg.len())
+    }
+}
+
+/// Side the copy is read back at to find its colour: plenty for that.
+const SAMPLE_SIDE: u32 = 128;
+
+/// The colour to theme by: the average of the fullest of 4096 cells of
+/// colour space, a vivid pixel counting for more than a grey one, so that a
+/// red flower is not lost in a slightly larger grey wall.
+fn dominant(picture: &Bgr) -> Rgb {
+    // For each cell: its weight, and its weighted sums of red, green and blue.
+    let mut cells = vec![[0u64; 4]; 4096];
+    for &[b, g, r] in picture.pixels().as_chunks::<3>().0 {
+        let chroma = r.max(g).max(b) - r.min(g).min(b);
+        let weight = 1 + u64::from(chroma / 16);
+        let cell = usize::from(r >> 4) << 8 | usize::from(g >> 4) << 4 | usize::from(b >> 4);
+        // (`cell` is made of three 4-bit numbers: under 4096.)
+        let sums = &mut cells[cell];
+        for (sum, value) in sums.iter_mut().zip([1, u64::from(r), u64::from(g), u64::from(b)]) {
+            *sum += value * weight;
+        }
+    }
+    let [weight, r, g, b] = cells.into_iter().max_by_key(|sums| sums[0]).unwrap_or_default();
+    let mean = |sum: u64| u8::try_from(sum.checked_div(weight).unwrap_or(0)).unwrap_or(u8::MAX);
+    Rgb([mean(r), mean(g), mean(b)])
+}
+
+/// The kept copy `jpeg` as it is shown. Decodes: never on the UI thread.
+fn ready(jpeg: Vec<u8>) -> Picture {
+    let colour = crate::native::decode_picture(&jpeg, Kind::Jpeg, SAMPLE_SIDE).ok().map(|p| dominant(&p));
     let mut url = String::with_capacity(DATA_PREFIX.len() + jpeg.len().div_ceil(3) * 4);
     url.push_str(DATA_PREFIX);
-    crate::native::push_base64(&mut url, jpeg);
-    url
+    crate::native::push_base64(&mut url, &jpeg);
+    Picture { url, jpeg: jpeg.into(), colour }
 }
 
 /// Takes the picture at `source`: checks it, writes the copy into `dir` and
-/// gives it back as a `data:` URL. Reads, decodes and writes: never on the
-/// UI thread.
-pub fn keep(source: &Path, dir: &Path) -> Result<String, Problem> {
+/// gives it back ready to show. Reads, decodes and writes: never on the UI
+/// thread.
+pub fn keep(source: &Path, dir: &Path) -> Result<Picture, Problem> {
     let jpeg = copy_of(&read_capped(source, MAX_SOURCE_BYTES)?)?;
     let path = dir.join(FILE_NAME);
     crate::store::write_atomic(&path, &jpeg, false).map_err(|e| {
@@ -426,7 +472,7 @@ pub fn keep(source: &Path, dir: &Path) -> Result<String, Problem> {
         let _ = crate::store::remove_copies(&path);
         Problem::NotSaved
     })?;
-    Ok(data_url(&jpeg))
+    Ok(ready(jpeg))
 }
 
 /// What `load` finds in the data folder.
@@ -435,8 +481,7 @@ pub enum Found {
     Nothing,
     /// A file is there and cannot be shown; why is logged.
     Unreadable,
-    /// The copy as a `data:` URL.
-    Picture(String),
+    Picture(Picture),
 }
 
 // (By hand: no log shows the picture.)
@@ -445,7 +490,7 @@ impl std::fmt::Debug for Found {
         match self {
             Self::Nothing => f.write_str("Nothing"),
             Self::Unreadable => f.write_str("Unreadable"),
-            Self::Picture(url) => write!(f, "Picture({} bytes)", url.len()),
+            Self::Picture(picture) => picture.fmt(f),
         }
     }
 }
@@ -463,10 +508,10 @@ pub fn load(dir: &Path) -> Found {
     let kept = read_capped(&path, MAX_KEPT_BYTES as u64).and_then(|bytes| {
         let header = check(&bytes)?;
         let ours = header.kind == Kind::Jpeg && header.width.max(header.height) <= KEPT_SIDES[0];
-        if ours { Ok(data_url(&bytes)) } else { Err(Problem::NotAPicture) }
+        if ours { Ok(ready(bytes)) } else { Err(Problem::NotAPicture) }
     });
     match kept {
-        Ok(url) => Found::Picture(url),
+        Ok(picture) => Found::Picture(picture),
         Err(problem) => {
             log!("the kept new tab picture cannot be shown: {problem:?}");
             Found::Unreadable
@@ -717,6 +762,24 @@ pub mod tests {
     }
 
     #[test]
+    fn the_dominant_colour_is_the_fullest_and_a_vivid_one_weighs_more() {
+        // Blue, green, red: the order of the pixels `Bgr` keeps.
+        let of = |pixels: &[([u8; 3], usize)]| {
+            let bytes: Vec<u8> =
+                pixels.iter().flat_map(|&(bgr, count)| std::iter::repeat_n(bgr, count)).flatten().collect();
+            let count = u32::try_from(bytes.len() / 3).unwrap();
+            dominant(&Bgr::new(count, 1, bytes).unwrap())
+        };
+        let grey = [128, 128, 128];
+        let red = [0, 0, 255];
+        assert_eq!(of(&[(grey, 10)]), Rgb([128, 128, 128]));
+        assert_eq!(of(&[(red, 10)]), Rgb([255, 0, 0]));
+        // A little more grey than red: red weighs more. Far more grey: grey.
+        assert_eq!(of(&[(grey, 60), (red, 40)]), Rgb([255, 0, 0]));
+        assert_eq!(of(&[(grey, 99), (red, 1)]), Rgb([128, 128, 128]));
+    }
+
+    #[test]
     fn exif_orientations_turn_the_picture() {
         // 2 x 3, each pixel's three bytes its number:
         //   0 1
@@ -777,11 +840,16 @@ pub mod tests {
         let dir = temp_dir("newtab-picture");
         let source = dir.join("picked.png");
         std::fs::write(&source, real_png(3000, 1000, [10, 20, 30, 255])).unwrap();
-        let url = keep(&source, &dir).unwrap();
-        assert!(url.starts_with(DATA_PREFIX));
+        let ready = keep(&source, &dir).unwrap();
+        assert!(ready.url.starts_with(DATA_PREFIX));
+        // The colour the interface can take from it.
+        for (got, want) in ready.colour.unwrap().0.iter().zip([10u8, 20, 30]) {
+            assert!(got.abs_diff(want) <= 3, "{got} for {want}");
+        }
         let kept = std::fs::read(dir.join(FILE_NAME)).unwrap();
         assert_eq!(check(&kept), header(Kind::Jpeg, 2560, 853, 1));
-        assert_eq!(load(&dir), Found::Picture(url));
+        assert_eq!(*ready.jpeg, *kept);
+        assert_eq!(load(&dir), Found::Picture(ready));
         // The colour survives the trip (JPEG rounds a little).
         let pixels = crate::native::decode_picture(&kept, Kind::Jpeg, 2560).unwrap();
         for (got, want) in pixels.pixels().iter().take(3).zip([30u8, 20, 10]) {
@@ -866,7 +934,7 @@ pub mod tests {
             assert_eq!(load(&dir), Found::Unreadable);
         }
         std::fs::write(dir.join(FILE_NAME), jpeg_of(8, 8, None)).unwrap();
-        assert!(matches!(load(&dir), Found::Picture(url) if url.starts_with(DATA_PREFIX)));
+        assert!(matches!(load(&dir), Found::Picture(p) if p.url.starts_with(DATA_PREFIX)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -65,6 +65,10 @@ const ui = {
   const sideToggle = $("side-toggle");
   const grip = $("side-grip");
   const root = document.documentElement;
+  const wallImg = $("wall-img");
+  // The picture shows once it can be drawn, and not at all if it cannot.
+  wallImg.addEventListener("load", () => root.setAttribute("data-wall", ""));
+  wallImg.addEventListener("error", () => root.removeAttribute("data-wall"));
   /** The buttons Settings > Appearance can move, by their names there. */
   const movable = new Map([
     ["home", $("home")],
@@ -369,6 +373,18 @@ const ui = {
       // The bookmarks bar (bar.js fills it).
       root.toggleAttribute("data-bmbar", bar > 0);
       $("bmbar").hidden = !(bar > 0);
+    },
+    /** The picture behind the tabs and toolbar (Settings > Appearance): `src`
+     *  is its address on xb.ui, null for none, and `height` the window's,
+     *  which it is laid over so that the new tab page's continues it. */
+    wall(src, height) {
+      if (typeof src !== "string" || !src.startsWith("/wall/") || !Number.isFinite(height)) {
+        root.removeAttribute("data-wall");
+        wallImg.removeAttribute("src");
+        return;
+      }
+      root.style.setProperty("--wall-h", height + "px");
+      if (wallImg.getAttribute("src") !== src) wallImg.src = src;
     },
     /** The toolbar as chosen in Settings: `order` names the buttons that move
      *  and the address field ("address"), `home` whether Home is there. The

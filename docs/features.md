@@ -1124,7 +1124,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour or picture, `colour` as `#rrggbb`, `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom, background; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour, picture or wallpaper, `colour` as `#rrggbb`, `wallpaper` (aurora, dunes, peaks, waves, night, sunset, forest, ocean, blossom, neon, mono, paper; default and anything else aurora; see "Wallpapers"), `behind_tabs` (on/off, default on: the wallpaper or picture behind the tabs and toolbar too), `picture_colour` (`#rrggbb`: the colour the kept picture has most of, written when it is set or found different on reading, removed with it; anything else reads as none), `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
 | `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
 | `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
@@ -1608,7 +1608,8 @@ startup: Open the home page" starts with it instead of the last session.
 
 **The new tab page's look.** The settings tab's "New tab page" section says what
 the page shows; each default is the page as described above. "Background" is
-the theme's (the default), one colour, or a picture of your own. The name,
+the theme's (the default), one colour, a ready wallpaper (see "Wallpapers"), or
+a picture of your own. The name,
 the clock (hours and minutes; off by default), the search box, most visited
 and bookmarks are each shown or hidden. "Rows" is 1, 2 or 3 per list of
 sites and bookmarks: five, eight (the default) or fifteen shortcuts. Your own
@@ -1618,10 +1619,14 @@ and kept only when it is a web address of at most 1,024 bytes (a longer one is
 refused and said to be too long, never cut); a name is at
 most 64 characters, without control characters; without one the shortcut is
 named after its site. "Back to default" resets the background, the colour,
-what is shown and the rows, and keeps your shortcuts and the stored picture.
-Over a colour or a picture the page's content sits on an opaque panel of the
-theme's colour, so text keeps the contrast it has on the plain page. In a
-Windows contrast theme the picture is not shown. A private window's page
+the wallpaper and its switch, what is shown and the rows, and keeps your
+shortcuts and the stored picture. Over a colour, a wallpaper or a picture the
+page's content sits directly on it, with the name, the clock, the search box,
+the tiles and the captions on frosted surfaces of their own: the theme's
+surface colour at 46% (light) or 66% (dark) over a blur, the least at which a
+unit test finds text at 4.5:1 and the focus outline at 3:1 over a black and a
+white pixel, the two ends of any picture. In a Windows contrast theme the
+wallpaper and the picture are not shown. A private window's page
 follows the same look and records nothing of its own. The settings are the
 normal profile's there too: a shortcut or a picture added from a private
 window is kept in it.
@@ -1650,6 +1655,37 @@ before that shows the theme's background until it has been read. Known
 limits, left as they are: a PNG with damaged image data is shown as far as
 Windows' decoder reads it; a picture with a wide-gamut colour profile can
 look duller in the copy.
+
+**Wallpapers.** Twelve ready wallpapers come with Taser: Aurora, Dunes, Peaks,
+Waves, Night, Sunset, Forest, Ocean, Blossom, Neon, Monochrome and Paper. They
+are drawings built into the program (SVG from `assets/make_wallpapers.py`);
+an SVG of your own is still refused. Settings shows them as a gallery under
+"Appearance", and "Wallpaper" is also a "Background" of the new tab page.
+Choosing one puts it on the new tab page and switches the theme color to
+"Match the background", which you can change again afterwards. With "Show
+behind the tabs and toolbar" on (the default) the strip wears the wallpaper,
+or your own picture, as well: the tabs, the toolbar, the bookmarks bar and,
+with vertical tabs, the tab column. It is laid over the whole window's size,
+so the strip's part and the new tab page's part are one picture, and it
+follows the window's size, the density, the bookmarks bar and the column.
+
+So that text stays readable over any picture, the strip lays a veil of the
+theme's surface colour over it (49% in the light theme, 61% of the frame
+colour in the dark one: again the least a unit test finds enough for 4.5:1
+text and 3:1 control edges and focus rings over black and white pixels). What
+is written straight on the picture uses the text colour, not the muted grey or
+the accent; the address field keeps its own surface; the selected tab is a
+solid pill of its own, not joined to the toolbar. Private windows (which keep
+their own marks), fullscreen and Windows contrast themes show no wallpaper in
+the strip. The strip loads the image from Taser's own `xb://ui` origin, which
+web pages and extensions cannot reach.
+
+"Match the background" takes the theme color from what is behind the new tab
+page: a wallpaper's own color, the one color you picked, or the color your
+picture has most of (vivid pixels counting for more than grey ones), worked
+out off the UI thread when the picture is read and kept in `settings.json`, so
+the next start has it from the first paint. With none of these, as with the
+theme's own background, the palette is the neutral gray one.
 
 A new tab is shown before its page is written in. Until then its webview shows
 the page's own background (#f1f1f1 light, #262626 dark; with one colour chosen
@@ -1683,9 +1719,9 @@ A profile that already has the scheme is not written again. `settings.json`
 stores it as system, light or dark.
 
 **Theme color and corners.** Under "Appearance" the settings tab also picks a
-theme color: the default grays, one of eight ready colors, or your own (the
+theme color: the default grays, one of eight ready colors, your own (the
 color picker, or a `#rrggbb` code; anything else is refused and the settings
-tab says so). From that one color Taser works out both the light and the dark
+tab says so), or "Match the background" (see "Wallpapers"). From that one color Taser works out both the light and the dark
 palette: every surface keeps the brightness of its gray and takes the color's
 hue, and the accent takes the color itself, held to a brightness that reads on
 every surface. Text therefore keeps 4.5:1 and control edges and the focus ring
@@ -1693,17 +1729,19 @@ every surface. Text therefore keeps 4.5:1 and control edges and the focus ring
 your own color leaves the surfaces gray. The danger red, the fullscreen
 notice, tab group colors and container colors do not change, and a private
 window keeps its own marks. "Corners" is square, normal or round. "Back to
-default" goes back to the default theme and normal corners; your own color is
+default" goes back to the default theme and normal corners, the first
+wallpaper and its switch on, and takes a wallpaper off the new tab page; your
+own color, a colour or a picture as the background and the stored picture are
 kept.
 
 The choice reaches every window at once: the strip, menus and panels, the
 settings tab, the reader view, open new tab pages and the window's background,
 and it is there from the first paint at the next start. An error page that is
 already shown keeps its colors until it is loaded again. Web pages are not
-touched. A new tab page background of your own (a colour or a picture, see
-"The new tab page's look") stays in place of the theme's; the panel under the
-page's content then takes the theme's surface colour, and the corner choice
-reaches it too. The colors are worked out in Rust (`src/theme.rs`); pages get them as
+touched. A new tab page background of your own (a colour, a wallpaper or a
+picture, see "The new tab page's look") stays in place of the theme's; the
+frosted surfaces on it then take the theme's surface colour, and the corner
+choice reaches them too. The colors are worked out in Rust (`src/theme.rs`); pages get them as
 a style sheet (`theme.css`) or a constructed one, never as inline style.
 
 Both themes use the Neutral theme of the Astryx design system

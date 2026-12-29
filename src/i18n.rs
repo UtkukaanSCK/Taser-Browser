@@ -903,6 +903,7 @@ mod tests {
             "settings.language.tr",
             "settings.corners.normal",
             "settings.density.normal",
+            "settings.wallpaper.neon",
             "settings.version",
             "extensions.switch",
             "downloads.action",
