@@ -75,6 +75,7 @@ mod ui;
 mod update;
 mod url;
 mod url_clean;
+mod wallpaper;
 mod webstore;
 mod win;
 

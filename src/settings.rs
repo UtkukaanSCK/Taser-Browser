@@ -64,6 +64,7 @@ use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
 use crate::theme::{self, Corners, Look, Rgb, ThemeId};
 use crate::toolbar::{Toolbar, ToolbarCmd};
+use crate::wallpaper;
 use crate::win::Win;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -736,9 +737,11 @@ impl Settings {
         (self.autofill && !private, self.save_passwords && !private)
     }
 
-    /// The theme colour and corners, as `theme` draws them.
+    /// The theme colour and corners, as `theme` draws them. A theme that
+    /// follows a kept picture has its colour in `State::look` only.
     pub fn look(&self) -> Look {
-        Look { theme: self.theme, own: self.theme_color, corners: self.corners }
+        let background = (self.theme == ThemeId::Background).then(|| self.newtab.seed()).flatten();
+        Look { theme: self.theme, own: self.theme_color, background, corners: self.corners }
     }
 }
 
@@ -1033,6 +1036,16 @@ struct Choice {
 }
 
 impl State {
+    /// The look in use: `Settings::look`, and the colour of the kept picture
+    /// once it has been read.
+    pub fn look(&self) -> Look {
+        let look = self.value.look();
+        if look.theme != ThemeId::Background {
+            return look;
+        }
+        Look { background: self.new_tab.seed(&self.value.newtab), ..look }
+    }
+
     /// A settings tab asked to clear browsing data and has not been told yet.
     #[cfg(feature = "selftest")]
     pub fn asking_to_clear(&self) -> bool {
@@ -1273,8 +1286,8 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
 /// backgrounds, the pages of `xb://ui` that are up (a page loaded from now on
 /// gets them as `theme.css`) and the blank new tabs. Nothing reloads; an error
 /// page already shown keeps its colours until it is loaded again.
-fn apply_look(app: &mut App) {
-    let look = app.settings.value.look();
+pub(crate) fn apply_look(app: &mut App) {
+    let look = app.settings.look();
     theme::set(look);
     let js = look.restyle_script();
     app.each_window(|app| {
@@ -1512,6 +1525,8 @@ struct View<'a> {
     bookmarks_bar: &'a str,
     toolbar: Toolbar,
     /// The ready themes' colours, for the dots beside their names.
+    /// The gallery: each wallpaper's id and name.
+    wallpapers: Vec<(&'static str, &'static str)>,
     swatches: Vec<(&'a str, String)>,
     language: &'a str,
     updates: bool,
@@ -1588,7 +1603,12 @@ fn view_script(
         density: s.value.density.id(),
         bookmarks_bar: s.value.bookmarks_bar.id(),
         toolbar: s.value.toolbar,
-        swatches: ThemeId::ALL.iter().filter_map(|t| Some((t.id(), t.preset()?.hex()))).collect(),
+        wallpapers: wallpaper::choices(),
+        swatches: ThemeId::ALL
+            .iter()
+            .filter_map(|t| Some((t.id(), t.preset()?.hex())))
+            .chain(s.new_tab.seed(&s.value.newtab).map(|c| (ThemeId::Background.id(), c.hex())))
+            .collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
@@ -1954,6 +1974,8 @@ impl SettingsCmd {
         "st-keyplain",
         "st-ntbg",
         "st-ntcolor",
+        "st-ntwall",
+        "st-ntbehind",
         "st-ntshow",
         "st-ntrows",
         "st-ntpick",
@@ -2281,10 +2303,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         SettingsCmd::BookmarksBar(bar) => app.settings.value.bookmarks_bar = bar,
         // Each window's strip is told at the end of the pass (`sync_toolbar`).
         SettingsCmd::Toolbar(cmd) => status = app.settings.value.toolbar.apply(cmd),
-        // The choices only: an own color stays, for "Custom" to go back to.
+        // The choices only: an own color stays, for "Custom" to go back to,
+        // and so does a kept picture.
         SettingsCmd::ThemeReset => {
             let default = Look::DEFAULT;
             (app.settings.value.theme, app.settings.value.corners) = (default.theme, default.corners);
+            app.settings.value.newtab.reset_wallpaper();
             apply_look(app);
         }
         // Kept like the others; when the language in use is another one, the
@@ -2956,7 +2980,9 @@ mod tests {
             serde_json::to_string(&s).unwrap().contains(r#""toolbar":{"order":["downloads","address","#),
             "kept when Taser saves"
         );
-        assert_eq!(s.look(), Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), corners: Corners::Round });
+        let want =
+            Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), background: None, corners: Corners::Round };
+        assert_eq!(s.look(), want);
         let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(again, s);
     }
@@ -3006,6 +3032,12 @@ mod tests {
             let s = read(&format!(r#"{{"theme_color":{bad},"theme":"teal","corners":"square"}}"#));
             assert_eq!(s.look(), Look { theme: ThemeId::Teal, corners: Corners::Square, ..Look::DEFAULT }, "{bad}");
         }
+        // The theme that follows the background takes its colour from it, and
+        // a wallpaper that is not one of ours reads as the first.
+        let s = read(r#"{"theme":"background","newtab":{"background":"wallpaper","wallpaper":"evil"}}"#);
+        assert_eq!(s.look().background, Some(crate::wallpaper::Wallpaper::Aurora.seed()));
+        let s = read(r#"{"theme":"background","newtab":{"background":"video"}}"#);
+        assert_eq!((s.theme, s.look().background), (ThemeId::Background, None));
     }
 
     #[test]

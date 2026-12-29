@@ -74,7 +74,8 @@ impl From<Rgb> for String {
     }
 }
 
-/// The theme colour: the neutral palette, a ready one, or the user's own.
+/// The theme colour: the neutral palette, a ready one, the user's own, or the
+/// one of the new tab page's background.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeId {
@@ -89,10 +90,12 @@ pub enum ThemeId {
     Orange,
     Yellow,
     Custom,
+    /// Follows the background (`Look::background`).
+    Background,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 10] = [
+    pub const ALL: [ThemeId; 11] = [
         ThemeId::Default,
         ThemeId::Blue,
         ThemeId::Green,
@@ -103,6 +106,7 @@ impl ThemeId {
         ThemeId::Orange,
         ThemeId::Yellow,
         ThemeId::Custom,
+        ThemeId::Background,
     ];
 
     pub fn id(self) -> &'static str {
@@ -117,6 +121,7 @@ impl ThemeId {
             ThemeId::Orange => "orange",
             ThemeId::Yellow => "yellow",
             ThemeId::Custom => "custom",
+            ThemeId::Background => "background",
         }
     }
 
@@ -124,10 +129,10 @@ impl ThemeId {
         Self::ALL.into_iter().find(|t| t.id() == id)
     }
 
-    /// A ready theme's colour; `None` for the neutral and the own one.
+    /// A ready theme's colour; `None` for the others.
     pub fn preset(self) -> Option<Rgb> {
         match self {
-            ThemeId::Default | ThemeId::Custom => None,
+            ThemeId::Default | ThemeId::Custom | ThemeId::Background => None,
             ThemeId::Blue => Some(Rgb([0x25, 0x63, 0xeb])),
             ThemeId::Green => Some(Rgb([0x16, 0xa3, 0x4a])),
             ThemeId::Teal => Some(Rgb([0x0d, 0x94, 0x88])),
@@ -198,6 +203,9 @@ pub struct Look {
     pub theme: ThemeId,
     /// The own colour, kept while a ready theme is chosen.
     pub own: Rgb,
+    /// The background's colour while the theme follows it, else `None`
+    /// (`settings::State::look`).
+    pub background: Option<Rgb>,
     pub corners: Corners,
 }
 
@@ -431,12 +439,14 @@ fn variables(pairs: &[(&str, Rgb)]) -> String {
 }
 
 impl Look {
-    pub const DEFAULT: Look = Look { theme: ThemeId::Default, own: Rgb([0x33, 0x66, 0xff]), corners: Corners::Normal };
+    pub const DEFAULT: Look =
+        Look { theme: ThemeId::Default, own: Rgb([0x33, 0x66, 0xff]), background: None, corners: Corners::Normal };
 
     /// The colour the theme is made from; `None` for the neutral one.
     fn seed(self) -> Option<Rgb> {
         match self.theme {
             ThemeId::Custom => Some(self.own),
+            ThemeId::Background => self.background,
             other => other.preset(),
         }
     }
@@ -509,9 +519,9 @@ impl Look {
             css = both_schemes(&block(self.palette(false)), &block(self.palette(true)));
         }
         css.push_str(match self.corners {
-            Corners::Square => "input,.tile,#xb-note,.icon,.framed #xb-panel{border-radius:0}",
+            Corners::Square => "input,.tile,#xb-note,.icon,.plate{border-radius:0}",
             Corners::Normal => "",
-            Corners::Round => ".tile,#xb-note{border-radius:20px}",
+            Corners::Round => ".tile,#xb-note,.plate{border-radius:20px}",
         });
         css
     }
@@ -560,7 +570,23 @@ mod tests {
     use super::*;
 
     fn look(theme: ThemeId, own: Rgb) -> Look {
-        Look { theme, own, corners: Corners::Normal }
+        Look { theme, own, ..Look::DEFAULT }
+    }
+
+    /// A theme that follows the background is the own colour's palette of that
+    /// colour, so the sweep below covers it; with no colour it is the neutral
+    /// one.
+    #[test]
+    fn a_theme_that_follows_the_background_is_the_palette_of_its_colour() {
+        for seed in seeds() {
+            let following = Look { background: Some(seed), ..look(ThemeId::Background, Look::DEFAULT.own) };
+            for dark in [false, true] {
+                assert_eq!(following.palette(dark), look(ThemeId::Custom, seed).palette(dark), "{}", seed.hex());
+            }
+        }
+        let nothing = look(ThemeId::Background, Look::DEFAULT.own);
+        assert_eq!((nothing.palette(false), nothing.palette(true)), (LIGHT, DARK));
+        assert_eq!(nothing.app_css(), "");
     }
 
     fn contrast(a: Rgb, b: Rgb) -> f64 {
@@ -575,6 +601,87 @@ mod tests {
             let c = f64::from(c);
             (c + (over - c) * 0.05).round() as u8
         }))
+    }
+
+    /// `alpha` of `top` over `under`, mixed as the engine mixes: channel by
+    /// channel in sRGB.
+    fn over(top: Rgb, alpha: f64, under: Rgb) -> Rgb {
+        Rgb(std::array::from_fn(|i| {
+            (f64::from(top.0[i]) * alpha + f64::from(under.0[i]) * (1.0 - alpha)).round() as u8
+        }))
+    }
+
+    /// The hundredths after each `name` in a style sheet, the light scheme's
+    /// first: `--wall-scrim: 0.49;` and `--frost: 47%;` are 49 and 47.
+    fn hundredths(css: &str, name: &str, strip: fn(&str) -> &str) -> [u32; 2] {
+        let found: Vec<u32> = css
+            .split(&format!("{name}: "))
+            .skip(1)
+            .map(|rest| {
+                let value = rest.split(';').next().expect("a value");
+                strip(value).parse().expect("two digits")
+            })
+            .collect();
+        found.try_into().expect("a light value and a dark one")
+    }
+
+    /// The darkest and the lightest a picture can be.
+    const PIXELS: [Rgb; 2] = [grey(0x00), grey(0xff)];
+
+    /// The least text contrast over a picture under `percent` of a theme
+    /// surface: every seed's palette, over a black and a white pixel. `backs`
+    /// makes what else is laid between the surface and the text.
+    fn worst_over_a_picture(
+        dark: bool,
+        percent: u32,
+        surface: fn(Palette, bool) -> Rgb,
+        backs: fn(Palette, bool, Rgb) -> Vec<Rgb>,
+    ) -> f64 {
+        let mut worst = f64::MAX;
+        let neutral = Look::DEFAULT.palette(dark);
+        for p in seeds().into_iter().map(|seed| look(ThemeId::Custom, seed).palette(dark)).chain([neutral]) {
+            for pixel in PIXELS {
+                let under = over(surface(p, dark), f64::from(percent) / 100.0, pixel);
+                for back in backs(p, dark, under) {
+                    worst = worst.min(contrast(p.ink, back));
+                }
+            }
+        }
+        worst
+    }
+
+    /// The scrim over the strip's picture: the text colour, which is also the
+    /// focus ring there (`ui/input.css`), keeps 4.5:1 over any pixel, on the
+    /// scrim alone, under the pointer's tint and under a hovered tab's fill.
+    /// And it is the least that does, so the picture shows as much as it can.
+    #[test]
+    fn the_strips_scrim_is_the_least_that_keeps_text_readable_over_any_pixel() {
+        let scrim =
+            hundredths(include_str!("../ui/input.css"), "--wall-scrim", |v| v.strip_prefix("0.").expect("below 1"));
+        let surface = |p: Palette, dark: bool| if dark { p.frame } else { p.surface };
+        let backs = |p: Palette, dark: bool, under: Rgb| vec![under, hovered(under, dark), over(p.toolbar, 0.6, under)];
+        for (dark, percent) in [(false, scrim[0]), (true, scrim[1])] {
+            let passes = worst_over_a_picture(dark, percent, surface, backs);
+            assert!(passes >= 4.5, "dark {dark}: {percent}% gives {passes:.2}");
+            let less = worst_over_a_picture(dark, percent - 1, surface, backs);
+            assert!(less < 4.5, "dark {dark}: {}% would do ({less:.2})", percent - 1);
+        }
+    }
+
+    /// The same for the new tab page's see-through surfaces over a picture or
+    /// a colour, all of whose text is the text colour.
+    #[test]
+    fn the_new_tab_pages_frost_is_the_least_that_keeps_text_readable_over_any_pixel() {
+        let frost = hundredths(crate::newtab::CSS, "--frost", |v| v.strip_suffix('%').expect("a percentage"));
+        // `--surface` there is the raised colour (`newtab_css`).
+        let surface = |p: Palette, _| p.raised;
+        let backs = |_, _, under| vec![under];
+        for (dark, percent) in [(false, frost[0]), (true, frost[1])] {
+            let passes = worst_over_a_picture(dark, percent, surface, backs);
+            assert!(passes >= 4.5, "dark {dark}: {percent}% gives {passes:.2}");
+            let less = worst_over_a_picture(dark, percent - 1, surface, backs);
+            assert!(less < 4.5, "dark {dark}: {}% would do ({less:.2})", percent - 1);
+        }
     }
 
     /// Every way to make a theme that the sweep tries.

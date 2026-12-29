@@ -21,6 +21,7 @@ use crate::site_info::SiteInfo;
 use crate::tabs::{Tab, TabId, Tabs};
 use crate::toolbar::Toolbar;
 use crate::top_rows::TopRows;
+use crate::wallpaper::Backdrop;
 use tao::window::Window;
 use wry::WebView;
 
@@ -136,6 +137,9 @@ pub struct Win {
     pub rows_sent: Option<(TopRows, bool)>,
     /// The toolbar choice the strip was told of last (`App::sync_toolbar`).
     pub toolbar_sent: Option<Toolbar>,
+    /// What the strip was last told to wear and the height it is laid over
+    /// (`App::send_wall`); None before it was told.
+    pub wall_sent: Option<(Option<Backdrop>, f64)>,
     /// The bookmarks bar's items (`bookmarks::bar`).
     pub bar: crate::bookmarks::BarState,
 }
@@ -190,6 +194,7 @@ impl Win {
             laid_rows: None,
             rows_sent: None,
             toolbar_sent: None,
+            wall_sent: None,
             bar: Default::default(),
         }
     }

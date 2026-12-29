@@ -14,6 +14,7 @@ use crate::tabs::{Placement, Rest, TabId, TabIds};
 use crate::top_rows::TopRows;
 use crate::ui;
 use crate::url::{self, Resolved};
+use crate::wallpaper::Backdrop;
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
 use std::time::Instant;
 use tao::dpi::{LogicalPosition, LogicalSize};
@@ -1574,7 +1575,9 @@ impl App {
         if self.win().ui_ready {
             self.send_side();
             self.sync_toolbar();
+            self.send_wall();
         }
+        self.place_new_tab();
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
@@ -1620,6 +1623,53 @@ impl App {
             && self.win().ui.evaluate_script(&format!("xb.side({width},{collapsed},{widest})")).is_ok()
         {
             self.win_mut().side_sent = Some(side);
+        }
+    }
+
+    /// What the current window's strip shows behind the tabs and toolbar:
+    /// nothing in a private window (which keeps its own marks), in
+    /// fullscreen (no strip), or with the setting off.
+    pub fn strip_backdrop(&self) -> Option<Backdrop> {
+        let choice = &self.settings.value.newtab;
+        if !choice.behind_tabs || self.win().private || self.win().fullscreen.on() {
+            return None;
+        }
+        self.settings.new_tab.backdrop(choice)
+    }
+
+    /// Tells the current window's strip what to wear (`xb.wall`: the image's
+    /// address on `xb.ui` and the window's height, which it is laid over),
+    /// when that is not what it was last told.
+    fn send_wall(&mut self) {
+        let shown = self.strip_backdrop();
+        let height = if shown.is_some() { self.size().height } else { 0.0 };
+        if self.win().wall_sent == Some((shown, height)) {
+            return;
+        }
+        // (A JSON string or null is JavaScript's.)
+        let src = serde_json::json!(shown.map(Backdrop::src));
+        if self.win().ui.evaluate_script(&format!("xb.wall({src},{height})")).is_ok() {
+            self.win_mut().wall_sent = Some((shown, height));
+        }
+    }
+
+    /// Tells the current window's blank tab where it sits in the window, so
+    /// that the picture behind it continues the strip's.
+    fn place_new_tab(&self) {
+        let tabs = &self.win().tabs;
+        let Some(id) = tabs.active() else { return };
+        let Some(tab) = tabs.get(id).filter(|t| crate::newtab::shows_new_tab(t)) else { return };
+        let place = if self.strip_backdrop().is_some() {
+            [self.side(), self.top_rows().height(), self.win().window.scale_factor()]
+        } else {
+            [0.0; 3]
+        };
+        let told = place.map(f64::to_bits);
+        if tab.new_tab_placed.get() != told
+            && let Some(view) = self.view(id)
+            && view.evaluate_script(&crate::newtab::place_script(place)).is_ok()
+        {
+            tab.new_tab_placed.set(told);
         }
     }
 
@@ -1866,6 +1916,7 @@ impl App {
                 self.win_mut().side_sent = None;
                 self.win_mut().rows_sent = None;
                 self.win_mut().toolbar_sent = None;
+                self.win_mut().wall_sent = None;
                 self.win_mut().bar.redraw();
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
