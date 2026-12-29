@@ -17,6 +17,9 @@
 //!   (`webstore::install_from_store`, signature checked), without asking, as
 //!   Setup's box was the question. One at a time, those Taser already has
 //!   left out.
+//! - Some are left turned off (`hold_for`), and that is said: one that asks
+//!   for `proxy`, and a content blocker while another one is on. The
+//!   Extensions page shows why until it is turned on.
 //! - Each part's box in `settings.json` is cleared once that part is done: for
 //!   bookmarks and history, once their file is known to be written. Closed
 //!   halfway, or the file not written, the next start does the parts still
@@ -43,6 +46,8 @@ mod history_db;
 use crate::app::{App, UserEvent};
 use crate::bookmarks::Bookmark;
 use crate::browsers::{self, Browser};
+use crate::cws::Traits;
+use crate::extensions::{Extensions, Held};
 use crate::history::{self, Imported, Visit};
 use crate::i18n;
 use crate::page_tools;
@@ -222,6 +227,8 @@ struct Report {
     bookmarks: usize,
     history: usize,
     extensions: usize,
+    /// Of `extensions`, those left turned off (`hold_for`).
+    held: usize,
     failed: Vec<PendingExtension>,
     unread: Vec<Part>,
     /// Taken in, but its file could not be written.
@@ -234,6 +241,9 @@ struct Report {
     unsaved: bool,
     /// Tried too often.
     given_up: bool,
+    /// Those to be left off that would not turn off, by the name WebView2
+    /// gave; each is in `failed` too.
+    stuck: Vec<PendingExtension>,
     /// Something is kept for the next start.
     again: bool,
 }
@@ -281,8 +291,14 @@ impl Session {
         self.drop_queued(id);
     }
 
-    /// A store install's result, ours or not.
-    fn install_result(&mut self, want: &mut Import, id: &str, result: &Result<String, Failure>) {
+    /// Whether the store install of `id` now under way is this import's.
+    pub fn is_installing(&self, id: &str) -> bool {
+        let queue = self.run.as_ref().and_then(|r| r.extensions.as_ref());
+        queue.is_some_and(|q| matches!(&q.current, Some((e, Stage::Installing)) if e.id() == id))
+    }
+
+    /// A store install's result, ours or not. `held`: it was left turned off.
+    fn install_result(&mut self, want: &mut Import, id: &str, result: &Result<String, Failure>, held: bool) {
         let ours =
             self.queue().and_then(|q| q.current.take_if(|(e, stage)| e.id() == id && *stage == Stage::Installing));
         if result.is_ok() {
@@ -292,7 +308,10 @@ impl Session {
         let (Some((ours, _)), Some(run)) = (ours, self.run.as_mut()) else { return };
         let Some(queue) = run.extensions.as_mut() else { return };
         match result {
-            Ok(_) => run.report.extensions = run.report.extensions.saturating_add(1),
+            Ok(_) => {
+                run.report.extensions = run.report.extensions.saturating_add(1);
+                run.report.held = run.report.held.saturating_add(usize::from(held));
+            }
             // Something else had the store's one place: asked again.
             Err(Failure::Busy) => queue.waiting.push_front(ours),
             // Ours asks nothing, so this is not a switch of tabs: dropped.
@@ -317,6 +336,16 @@ fn forget(want: &mut Import, id: &str) {
 }
 
 // ------------------------------------------------------------ pure logic
+
+/// Why an extension the import brings is left turned off, if it is: it can
+/// change the proxy, or it is a content blocker while another one is on (two
+/// at once may break sites).
+pub fn hold_for(traits: Traits, blocker_on: bool) -> Option<Held> {
+    if traits.proxy {
+        return Some(Held::Proxy);
+    }
+    (traits.blocker && blocker_on).then_some(Held::Blocker)
+}
 
 /// `part` was not done, and may go better at a later start: it stays ticked
 /// while a start is left, and after the last is given up, which is said.
@@ -402,12 +431,47 @@ fn names(failed: &[PendingExtension], (shown, each): (usize, usize)) -> String {
     }
 }
 
-/// The line kept for the Extensions page: as many names as fit whole in what
-/// is kept of it, then how many more, which must not be cut off.
-fn last_error(browser: &str, failed: &[PendingExtension]) -> String {
+/// `line` around as many names as fit whole in `room` characters, then how
+/// many more, which must not be cut off.
+fn fitted(failed: &[PendingExtension], room: usize, line: impl Fn(&str) -> String) -> String {
     let (most, each) = PAGE_NAMES;
-    let line = |shown| i18n::tf("import.last-error", &[("browser", browser), ("names", &names(failed, (shown, each)))]);
-    (2..=most).rev().map(line).find(|text| text.chars().count() <= webstore::MAX_ERROR_TEXT).unwrap_or_else(|| line(1))
+    let with = |shown| line(&names(failed, (shown, each)));
+    (2..=most).rev().map(with).find(|text| text.chars().count() <= room).unwrap_or_else(|| with(1))
+}
+
+/// The names of what failed, for the Extensions page.
+fn last_error(browser: &str, failed: &[PendingExtension], room: usize) -> String {
+    fitted(failed, room, |names| i18n::tf("import.last-error", &[("browser", browser), ("names", names)]))
+}
+
+/// What is said of those to be left off that would not turn off, and so were
+/// taken out: a removal may fail too.
+fn stuck_line(stuck: &[PendingExtension]) -> String {
+    let count = stuck.len() as u64;
+    fitted(stuck, webstore::MAX_ERROR_TEXT, |names| i18n::plural("import.not-turned-off", count, &[("names", names)]))
+}
+
+/// The line to keep for the Extensions page, and whose it is. What would not
+/// turn off comes first, as it may be running: a line too long to keep loses
+/// names of the others, not that.
+fn page_error<'a>(browser: &str, report: &'a Report) -> Option<(&'a str, String)> {
+    let stuck = |id: &str| report.stuck.iter().any(|s| s.id() == id);
+    let others: Vec<PendingExtension> = report.failed.iter().filter(|f| !stuck(f.id())).cloned().collect();
+    let whose = report.stuck.last().or_else(|| report.failed.last())?.id();
+    let warning = (!report.stuck.is_empty()).then(|| stuck_line(&report.stuck));
+    let taken = warning.as_ref().map_or(0, |w| w.chars().count() + 1);
+    let room = webstore::MAX_ERROR_TEXT.saturating_sub(taken);
+    let rest = (!others.is_empty()).then(|| last_error(browser, &others, room));
+    Some((whose, [warning, rest].into_iter().flatten().collect::<Vec<_>>().join(" ")))
+}
+
+/// Keeps `page_error` for the Extensions page.
+fn keep_page_error(extensions: &mut Extensions, browser: &str, report: &Report) {
+    if let Some((id, text)) = page_error(browser, report)
+        && let Some(e) = LastError::new(id, &text, history::now_secs())
+    {
+        extensions.set_last_error(e);
+    }
 }
 
 /// The result, as one line. A narrow window cuts its end off, so what did not
@@ -425,6 +489,9 @@ fn message(report: &Report, browser: &str) -> String {
     }
     if let Some(n) = count(report.failed.len()) {
         lines.push(i18n::plural("import.failed", n, &[]));
+    }
+    if let Some(n) = count(report.held) {
+        lines.push(i18n::plural("import.held", n, &[]));
     }
     if report.cleared {
         lines.push(i18n::t("import.cleared").to_owned());
@@ -866,9 +933,32 @@ fn on_saved(app: &mut App, id: &str, ok: bool) {
 
 /// A store install's result (`webstore::on_installed`), ours or not.
 pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failure>) {
+    let mut result = result.clone();
+    let held = app.extensions.held(id).is_some();
+    let ours = app.import.is_installing(id);
+    // One to be left off that is still on did not turn off: it does not stay.
+    if result.is_ok() && ours && app.extensions.is_held_but_on(id) {
+        log!("extension {id} could not be turned off; removing it");
+        let listed = app.extensions.list().into_iter().find(|l| l.id == id);
+        let stuck = PendingExtension::new(id, listed.as_ref().map_or("", |l| &l.name));
+        if let (Some(stuck), Some(run)) = (stuck, &mut app.import.run) {
+            run.report.stuck.push(stuck);
+        }
+        crate::extensions::remove_quietly(app, id);
+        result = Err(Failure::Install("it could not be turned off".into()));
+    }
     let mut want = app.settings.value.import.clone();
-    app.import.install_result(&mut want, id, result);
+    app.import.install_result(&mut want, id, &result, held);
     app.settings.set_import(want);
+    // Kept at once, and again after each later result of the import: Taser
+    // may close before the end, and a later failure writes its own error
+    // over it.
+    if ours
+        && let Some(run) = &app.import.run
+        && !run.report.stuck.is_empty()
+    {
+        keep_page_error(&mut app.extensions, run.from.name(), &run.report);
+    }
 }
 
 /// The user said no to the store's question about `id` (`webstore::on_user_no`).
@@ -932,12 +1022,7 @@ pub fn on_quit(app: &mut App, waits: Waits) {
 fn tell(app: &mut App, from: Browser, report: &Report) {
     let browser = from.name();
     // The line goes by; the Extensions page keeps the names.
-    if let Some(last) = report.failed.last() {
-        let text = last_error(browser, &report.failed);
-        if let Some(e) = LastError::new(last.id(), &text, history::now_secs()) {
-            app.extensions.set_last_error(e);
-        }
-    }
+    keep_page_error(&mut app.extensions, browser, report);
     say(app, message(report, browser));
 }
 
@@ -1091,7 +1176,7 @@ mod tests {
         ];
         for (result, kept) in results {
             let (mut session, mut want) = installing(&[1, 2]);
-            session.install_result(&mut want, &id(1), &result);
+            session.install_result(&mut want, &id(1), &result, false);
             let expected: Vec<String> = if kept { vec![id(1), id(2)] } else { vec![id(2)] };
             assert_eq!(left(&want), expected, "{result:?}");
             assert_eq!(waiting(&mut session), [id(2)], "{result:?}");
@@ -1099,15 +1184,82 @@ mod tests {
         }
         // The store was busy: asked again, still on the list.
         let (mut session, mut want) = installing(&[1, 2]);
-        session.install_result(&mut want, &id(1), &Err(Failure::Busy));
+        session.install_result(&mut want, &id(1), &Err(Failure::Busy), false);
         assert_eq!(left(&want), [id(1), id(2)]);
         assert_eq!(waiting(&mut session), [id(1), id(2)]);
         // Installed by someone else meanwhile.
         let (mut session, mut want) = installing(&[1, 2]);
-        session.install_result(&mut want, &id(2), &Ok("1.0".into()));
+        session.install_result(&mut want, &id(2), &Ok("1.0".into()), false);
         assert_eq!(left(&want), [id(1)]);
         assert_eq!(waiting(&mut session), Vec::<String>::new());
         assert!(session.queue().unwrap().current.is_some(), "ours goes on");
+    }
+
+    #[test]
+    fn the_proxy_and_a_second_blocker_are_held() {
+        let traits = |proxy, blocker| Traits { proxy, blocker };
+        for blocker_on in [false, true] {
+            assert_eq!(hold_for(traits(false, false), blocker_on), None);
+            assert_eq!(hold_for(traits(true, false), blocker_on), Some(Held::Proxy));
+            assert_eq!(hold_for(traits(true, true), blocker_on), Some(Held::Proxy));
+        }
+        // A blocker alone is the user's blocker.
+        assert_eq!(hold_for(traits(false, true), false), None);
+        assert_eq!(hold_for(traits(false, true), true), Some(Held::Blocker));
+    }
+
+    #[test]
+    fn a_held_one_is_installed_and_counted_as_held() {
+        let (mut session, mut want) = installing(&[1, 2]);
+        assert!(session.is_installing(&id(1)) && !session.is_installing(&id(2)));
+        session.install_result(&mut want, &id(1), &Ok("1.0".into()), true);
+        assert!(!session.is_installing(&id(1)));
+        assert_eq!(left(&want), [id(2)]);
+        let report = &session.run.as_ref().unwrap().report;
+        assert_eq!((report.extensions, report.held), (1, 1));
+        let line = message(report, "Brave");
+        assert!(line.starts_with("1 extension left turned off (see Extensions)."), "{line}");
+        assert!(line.ends_with("Imported from Brave: 1 extension."), "{line}");
+    }
+
+    const STUCK_VPN: &str =
+        "Vpn could not be turned off, so Taser tried to remove it. If it is still listed, turn it off.";
+
+    #[test]
+    fn what_would_not_turn_off_is_said_before_what_else_failed() {
+        let report = |failed, stuck| Report { failed, stuck, ..Report::default() };
+        let line = |r: &Report| page_error("Brave", r).map(|(whose, text)| (whose.to_owned(), text));
+        let (ads, vpn, late) = (pending(1, "Ads"), pending(2, "Vpn"), pending(3, "Late"));
+        assert_eq!(line(&Report::default()), None, "nothing failed");
+        assert_eq!(
+            line(&report(vec![ads.clone()], vec![])),
+            Some((id(1), "Not brought over from Brave: Ads.".to_owned()))
+        );
+        // The stuck one is named once, in its own words.
+        assert_eq!(line(&report(vec![vpn.clone()], vec![vpn.clone()])), Some((id(2), STUCK_VPN.to_owned())));
+        // One failed before it, or after it: both are kept, the warning first.
+        for (failed, other) in [(vec![ads, vpn.clone()], "Ads"), (vec![vpn.clone(), late], "Late")] {
+            let want = format!("{STUCK_VPN} Not brought over from Brave: {other}.");
+            assert_eq!(line(&report(failed, vec![vpn.clone()])), Some((id(2), want)));
+        }
+    }
+
+    #[test]
+    fn a_long_line_loses_names_and_not_the_warning() {
+        let long = |n| pending(n, &format!("E{n} {}", "é".repeat(60)));
+        let kept = |report: &Report| {
+            let (whose, text) = page_error("Microsoft Edge", report).unwrap();
+            LastError::new(whose, &text, 0).unwrap().message
+        };
+        // Many others: the warning is whole, and so is their count.
+        let vpn = pending(0, "Vpn");
+        let failed = std::iter::once(vpn.clone()).chain((1..40).map(long)).collect();
+        let line = kept(&Report { failed, stuck: vec![vpn], ..Report::default() });
+        assert!(line.starts_with(STUCK_VPN) && line.ends_with("more."), "{line}");
+        // Many stuck: their names are cut down, not the advice.
+        let stuck: Vec<_> = (0..40).map(long).collect();
+        let line = kept(&Report { failed: stuck.clone(), stuck, ..Report::default() });
+        assert!(line.ends_with("Turn off any still listed."), "{line}");
     }
 
     #[test]
@@ -1134,7 +1286,7 @@ mod tests {
     fn a_store_job_left_behind_by_a_switch_of_tabs_is_not_a_no() {
         // The user's own install of one still waiting ends `Cancelled`.
         let (mut session, mut want) = installing(&[1, 2]);
-        session.install_result(&mut want, &id(2), &Err(Failure::Cancelled));
+        session.install_result(&mut want, &id(2), &Err(Failure::Cancelled), false);
         assert_eq!(left(&want), [id(1), id(2)]);
         assert_eq!(waiting(&mut session), [id(2)]);
         assert!(session.declined.is_empty());
@@ -1195,7 +1347,7 @@ mod tests {
     #[test]
     fn the_count_of_the_others_is_never_cut_off() {
         let failed: Vec<_> = (0..40).map(|n| pending(n, &format!("E{n} {}", "x".repeat(60)))).collect();
-        let text = last_error("Microsoft Edge", &failed);
+        let text = last_error("Microsoft Edge", &failed, webstore::MAX_ERROR_TEXT);
         let kept = LastError::new(&id(0), &text, 0).unwrap();
         assert_eq!(kept.message, text, "kept whole");
         assert!(text.contains("E0 ") && text.ends_with(" more."), "{text}");

@@ -786,9 +786,137 @@ fn permission_text(p: &str) -> Option<&'static str> {
     })
 }
 
+// --- what an import leaves off --------------------------------------------------
+
+/// What an import weighs before it leaves an extension turned on
+/// (`import::hold_for`), read from its manifest.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Traits {
+    /// Asks for `proxy`: it can send all traffic somewhere else. Only
+    /// `permissions` counts: Chrome does not allow `proxy` as an optional
+    /// permission, and a fresh install has none of the grants made in the
+    /// other browser.
+    pub proxy: bool,
+    /// Ships its own blocking rules for every site:
+    /// `declarativeNetRequest` or `declarativeNetRequestWithHostAccess`, a
+    /// static ruleset (on or off as installed: a blocker may switch its
+    /// lists on at run time) and access to every site. Password managers and
+    /// page restylers ship no ruleset. Misses blockers that work through
+    /// `webRequest` (Manifest V2), add all their rules at run time or only
+    /// hide elements.
+    pub blocker: bool,
+}
+
+/// The strings of a manifest's array; nothing for anything else.
+fn strings(v: Option<&serde_json::Value>) -> impl Iterator<Item = &str> {
+    v.and_then(|v| v.as_array()).into_iter().flatten().filter_map(|x| x.as_str())
+}
+
+/// [`Traits`] of a manifest. Anything missing or of the wrong type counts as
+/// not asked for.
+pub fn traits(manifest_json: &[u8]) -> Traits {
+    parse_traits(manifest_json).unwrap_or_default()
+}
+
+/// [`traits`], or `None` for what is not JSON, so nothing can be told of it.
+pub fn parse_traits(manifest_json: &[u8]) -> Option<Traits> {
+    let bytes = manifest_json.strip_prefix(b"\xef\xbb\xbf").unwrap_or(manifest_json);
+    let m = serde_json::from_slice::<serde_json::Value>(bytes).ok()?;
+    let asks = |name: &str| strings(m.get("permissions")).any(|p| p == name);
+    let own_rules = m
+        .get("declarative_net_request")
+        .and_then(|d| d.get("rule_resources"))
+        .and_then(|r| r.as_array())
+        .is_some_and(|r| !r.is_empty());
+    let scripts = m.get("content_scripts").and_then(|v| v.as_array()).into_iter().flatten();
+    let all_sites = ["permissions", "host_permissions", "optional_host_permissions"]
+        .into_iter()
+        .flat_map(|key| strings(m.get(key)))
+        .chain(scripts.flat_map(|cs| strings(cs.get("matches"))))
+        .any(every_site);
+    let filters = asks("declarativeNetRequest") || asks("declarativeNetRequestWithHostAccess");
+    Some(Traits { proxy: asks("proxy"), blocker: filters && own_rules && all_sites })
+}
+
+/// Whether a match pattern covers every web site.
+fn every_site(pattern: &str) -> bool {
+    if pattern == "<all_urls>" {
+        return true;
+    }
+    let Some((scheme, rest)) = pattern.split_once("://") else { return false };
+    let host = rest.split('/').next().and_then(|h| h.split(':').next());
+    matches!(scheme, "*" | "http" | "https") && host == Some("*")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn proxy_is_read_from_permissions_only() {
+        assert!(traits(br#"{"permissions":["storage","proxy"]}"#).proxy);
+        assert!(traits(b"\xef\xbb\xbf{\"permissions\":[\"proxy\"]}").proxy);
+        for manifest in [
+            br#"{"permissions":["storage"]}"#.as_slice(),
+            br#"{"optional_permissions":["proxy"]}"#,
+            br#"{"permissions":"proxy"}"#,
+            br#"{"permissions":[["proxy"],{"proxy":true},1]}"#,
+            br#"["proxy"]"#,
+            b"not json",
+            b"",
+        ] {
+            assert_eq!(traits(manifest), Traits::default(), "{}", String::from_utf8_lossy(manifest));
+        }
+    }
+
+    #[test]
+    fn a_blocker_ships_a_ruleset_and_reaches_every_site() {
+        const ON: &str = r#""declarative_net_request":{"rule_resources":[{"id":"a","enabled":true}]}"#;
+        const OFF: &str =
+            r#""declarative_net_request":{"rule_resources":[{"id":"a","enabled":false},{"id":"b","enabled":false}]}"#;
+        let blocker = |rest: &str| traits(format!(r#"{{"manifest_version":3,{rest}}}"#).as_bytes()).blocker;
+        let dnr = r#""permissions":["declarativeNetRequest"]"#;
+        let narrow = r#""permissions":["storage","declarativeNetRequestWithHostAccess"]"#;
+        let all = r#""host_permissions":["<all_urls>"]"#;
+        // The shapes of three common blockers, as made-up manifests: only the
+        // narrower permission (Adblock Plus, AdBlock), and no ruleset on as
+        // installed (Ghostery).
+        assert!(blocker(&format!(r#"{narrow},"host_permissions":["http://*/*","https://*/*"],{ON}"#)));
+        assert!(blocker(&format!(r#"{narrow},"content_scripts":[{{"matches":["*://*/*"],"js":["a.js"]}}],{ON}"#)));
+        assert!(blocker(&format!("{dnr},{all},{OFF}")));
+        for hosts in [
+            all,
+            r#""host_permissions":["*://*/*"]"#,
+            r#""optional_host_permissions":["https://*:443/*"]"#,
+            r#""content_scripts":[{"matches":["http://*/*"],"js":["a.js"]}]"#,
+        ] {
+            assert!(blocker(&format!("{dnr},{hosts},{ON}")), "{hosts}");
+        }
+        // Without either permission.
+        assert!(!blocker(&format!(r#""permissions":["storage","webRequest"],{all},{ON}"#)));
+        assert!(!blocker(&format!("{all},{ON}")));
+        // Without a ruleset: a password manager, a page restyler, and lists
+        // that are empty or no list.
+        assert!(!blocker(&format!(
+            r#""permissions":["declarativeNetRequest","webRequest","webRequestAuthProvider"],{all}"#
+        )));
+        assert!(!blocker(r#""permissions":["storage","scripting"],"host_permissions":["*://*/*"]"#));
+        for rules in [r#"{"rule_resources":[]}"#, r#"{"rule_resources":{"id":"a"}}"#, "{}"] {
+            assert!(!blocker(&format!(r#"{narrow},{all},"declarative_net_request":{rules}"#)), "{rules}");
+        }
+        // Without every site.
+        for permission in [dnr, narrow] {
+            assert!(!blocker(&format!(r#"{permission},"host_permissions":["*://*.example.com/*","file://*/*"],{ON}"#)));
+        }
+    }
+
+    #[test]
+    fn a_manifest_that_is_not_json_tells_nothing() {
+        assert_eq!(parse_traits(b"{}"), Some(Traits::default()));
+        for manifest in [b"not json".as_slice(), b"", b"{"] {
+            assert_eq!(parse_traits(manifest), None);
+        }
+    }
 
     // The English lines the tests below compare with.
     const ALL_SITES: &str = "Read and change your data on all sites";

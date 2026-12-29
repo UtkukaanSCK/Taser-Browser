@@ -14,9 +14,9 @@ This page lists plans, not features: what Taser does today is in
 - [ ] Ready wallpapers behind the whole window, with colors that match them.
 - [ ] A "Customize" panel beside the new tab page that shows each choice at
       once.
-- [ ] Importing extensions no longer turns on a VPN, a proxy or a second
+- [x] Importing extensions no longer turns on a VPN, a proxy or a second
       content blocker by itself; Taser says which ones are waiting.
-- [ ] A quieter `taser.log` that names the version in use.
+- [x] A quieter `taser.log` that names the version in use.
 - [ ] Taser identifies as itself, not as Microsoft Edge, where sites still
       work with it (#184).
 
