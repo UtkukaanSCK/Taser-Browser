@@ -313,6 +313,62 @@ const ui = {
     if (want !== gripValue("now")) send("side-width:" + want);
   });
 
+  // Split view: the divider between the panes, moved by dragging, with the
+  // arrows, or back to half and half with two clicks. Rust bounds it, lays
+  // the pages out and answers with xb.split.
+  const splitEl = $("split");
+  const divider = $("divider");
+  const panes = [$("pane-a"), $("pane-b")];
+  /** What xb.split drew last, or null. */
+  let drawn = null;
+  const inSplit = (permille) => Math.round(Math.min(drawn.max, Math.max(drawn.min, permille)));
+  const sendRatio = (permille) => send("split-ratio:" + permille);
+  /** The drag under way: { pointer, grab, to, sent, frame }, or null. */
+  let parting = null;
+  // At most one place a frame.
+  function sendParting() {
+    parting.frame = 0;
+    if (parting.to === parting.sent) return;
+    parting.sent = parting.to;
+    sendRatio(parting.to);
+  }
+  divider.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !drawn) return;
+    e.preventDefault();
+    if (parting) cancelAnimationFrame(parting.frame);
+    // Where in the divider it was taken hold of, from its middle.
+    const grab = e.clientX - (drawn.x + drawn.left + drawn.gap / 2);
+    parting = { pointer: e.pointerId, grab, to: drawn.now, sent: drawn.now, frame: 0 };
+    divider.setPointerCapture(e.pointerId);
+  });
+  divider.addEventListener("pointermove", (e) => {
+    if (!parting || !drawn || e.pointerId !== parting.pointer) return;
+    const left = e.clientX - parting.grab - drawn.x - drawn.gap / 2;
+    parting.to = inSplit((left * 1000) / Math.max(1, drawn.left + drawn.right));
+    if (!parting.frame) parting.frame = requestAnimationFrame(sendParting);
+  });
+  function endParting(e) {
+    if (!parting || e.pointerId !== parting.pointer) return;
+    cancelAnimationFrame(parting.frame);
+    sendParting();
+    parting = null;
+  }
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) divider.addEventListener(type, endParting);
+  divider.addEventListener("dblclick", () => sendRatio(500));
+  divider.addEventListener("keydown", (e) => {
+    if (!drawn || e.ctrlKey || e.altKey || e.metaKey) return;
+    const step = e.shiftKey ? 100 : 20;
+    let to = null;
+    if (e.key === "ArrowLeft") to = drawn.now - step;
+    else if (e.key === "ArrowRight") to = drawn.now + step;
+    else if (e.key === "Home") to = drawn.min;
+    else if (e.key === "End") to = drawn.max;
+    if (to === null) return;
+    e.preventDefault();
+    to = inSplit(to);
+    if (to !== drawn.now) sendRatio(to);
+  });
+
   // Middle-click autoscroll and text-selection drags have no place in the strip.
   document.addEventListener("mousedown", (e) => {
     if (e.button === 1) e.preventDefault();
@@ -357,6 +413,24 @@ const ui = {
       if (on) list.setAttribute("aria-orientation", "vertical");
       else list.removeAttribute("aria-orientation");
       if (turned) ui.turned();
+    },
+    /** Split view: `null` for none, else the panes' frames and the divider
+     *  between them in CSS px (`x`, `y`, `height`, the widths `left`, `gap`,
+     *  `right`), which pane is `active` (0 or 1), and the divider's place
+     *  `now` with its `min` and `max`, in thousandths. */
+    split(next) {
+      const sizes = ["x", "y", "height", "left", "gap", "right"];
+      const on = !!next && [...sizes, "now", "min", "max"].every((key) => Number.isFinite(next[key]));
+      drawn = on ? next : null;
+      splitEl.hidden = !on;
+      root.toggleAttribute("data-split", on);
+      if (!on) return;
+      for (const key of sizes) root.style.setProperty("--split-" + key, next[key] + "px");
+      panes.forEach((pane, i) => pane.toggleAttribute("data-active", next.active === i));
+      // Told in per cent, the left pane's share.
+      for (const key of ["min", "max", "now"]) {
+        divider.setAttribute("aria-value" + key, Math.round(next[key] / 10));
+      }
     },
     /** The heights of the rows along the top (TopRows), which the page and
      *  the popups are placed from, and whether they are the compact ones. */

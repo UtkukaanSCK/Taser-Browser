@@ -111,7 +111,8 @@ impl UiCommand {
             ("focus-content", None) => Self::FocusContent,
             (
                 "move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-close-others" | "tab-close-right"
-                | "tab-duplicate" | "tab-reload" | "tab-window" | "tab-to-window",
+                | "tab-duplicate" | "tab-reload" | "tab-window" | "tab-to-window" | "split-open" | "split-separate"
+                | "split-swap" | "split-ratio",
                 Some(a),
             ) => Self::Strip(StripCmd::parse(name, a)?),
             ("side-width", Some(a)) => Self::Side(SideCmd::Width(a.parse().ok()?)),

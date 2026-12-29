@@ -73,6 +73,16 @@ pub enum StripCmd {
     /// `tab-to-window:<id>:<window>`: "Move to window: …" in the tab's context
     /// menu. The window's number is the page's word: it is looked up.
     MoveToOpenWindow { id: TabId, to: u32 },
+    /// `split-open:<id>`: "Open in split view" in the tab's context menu,
+    /// which puts tab `id` beside the active one.
+    SplitOpen(TabId),
+    /// `split-separate:<id>`: "Separate tabs" in the tab's context menu.
+    SplitSeparate(TabId),
+    /// `split-swap:<id>`: "Swap sides" in the tab's context menu.
+    SplitSwap(TabId),
+    /// `split-ratio:<permille>`: the divider between the panes was moved. At
+    /// most 1000 here; `Ratio::new` brings it into what a pane may have.
+    SplitRatio(u16),
 }
 
 impl StripCmd {
@@ -106,6 +116,10 @@ impl StripCmd {
                 let (id, to) = arg.split_once(':')?;
                 Some(Self::MoveToOpenWindow { id: id.parse().ok()?, to: to.parse().ok()? })
             }
+            "split-open" => Some(Self::SplitOpen(arg.parse().ok()?)),
+            "split-separate" => Some(Self::SplitSeparate(arg.parse().ok()?)),
+            "split-swap" => Some(Self::SplitSwap(arg.parse().ok()?)),
+            "split-ratio" => Some(Self::SplitRatio(arg.parse().ok().filter(|&n| n <= 1000)?)),
             _ => None,
         }
     }
@@ -506,6 +520,10 @@ struct MenuView {
     /// that is not pinned there.
     others: bool,
     right: bool,
+    /// "Open in split view": a tab that can go beside the active one.
+    join: bool,
+    /// "Separate tabs" and "Swap sides": a tab that is half of a pair.
+    split: bool,
     /// The tab group items.
     groups: MenuGroups,
 }
@@ -514,9 +532,18 @@ impl MenuView {
     /// The rows it draws (overlay.html): "Pin", the items offered ("Close tab"
     /// is for a tab that is not pinned) and the group ones.
     fn rows(&self) -> usize {
-        let offered =
-            [self.mutable, self.reloadable, self.duplicable, self.movable, !self.pinned, self.others, self.right];
-        1 + offered.into_iter().filter(|&on| on).count() + self.windows.len() + self.groups.rows()
+        let offered = [
+            self.mutable,
+            self.reloadable,
+            self.duplicable,
+            self.join,
+            self.movable,
+            !self.pinned,
+            self.others,
+            self.right,
+        ];
+        let pair_items = if self.split { 2 } else { 0 };
+        1 + pair_items + offered.into_iter().filter(|&on| on).count() + self.windows.len() + self.groups.rows()
     }
 }
 
@@ -562,6 +589,14 @@ fn reloadable(app: &App, id: TabId) -> bool {
         && (app.view(id).is_some() || app.win().tabs.active() == Some(id))
 }
 
+/// Whether tab `id` can be put beside the active one: `Tabs::join` would not
+/// refuse.
+fn can_join(tabs: &Tabs, id: TabId) -> bool {
+    tabs.active().is_some_and(|active| {
+        active != id && tabs.can_split(active) && tabs.can_split(id) && tabs.partner(active) != Some(id)
+    })
+}
+
 /// Opens tab `id`'s context menu: pin or unpin, mute or unmute, reload,
 /// duplicate, the tab group items (none for a pinned tab), move to a new
 /// window, close (not for a pinned tab, which is unpinned first), and close the
@@ -584,6 +619,8 @@ fn open_menu(app: &mut App, id: TabId, at: MenuAt) {
         windows: other_windows(app, tab),
         others: !tabs.beside(id, Beside::Others).is_empty(),
         right: !tabs.beside(id, Beside::After).is_empty(),
+        join: can_join(tabs, id),
+        split: tabs.split_of(id).is_some(),
         groups: MenuGroups::of(tabs, id),
     };
     crate::popup::close(app, false);
@@ -715,6 +752,25 @@ pub fn on_command(app: &mut App, cmd: StripCmd) {
             }
             app.focus_after_switch();
         }
+        StripCmd::SplitOpen(id) => {
+            if leave_for_item(app, id) {
+                app.split_with(id);
+                app.focus_after_switch();
+            }
+        }
+        StripCmd::SplitSeparate(id) => {
+            if leave_for_item(app, id) {
+                app.separate_split(id);
+                app.focus_after_switch();
+            }
+        }
+        StripCmd::SplitSwap(id) => {
+            if leave_for_item(app, id) {
+                app.swap_split_sides(id);
+                app.focus_after_switch();
+            }
+        }
+        StripCmd::SplitRatio(permille) => app.set_split_ratio(permille),
     }
 }
 
@@ -999,6 +1055,38 @@ mod tests {
         ] {
             assert_eq!(StripCmd::parse(name, arg), None, "{name}:{arg}");
         }
+    }
+
+    #[test]
+    fn parses_split_commands_and_refuses_anything_else() {
+        assert_eq!(StripCmd::parse("split-open", "7"), Some(StripCmd::SplitOpen(7)));
+        assert_eq!(StripCmd::parse("split-separate", "7"), Some(StripCmd::SplitSeparate(7)));
+        assert_eq!(StripCmd::parse("split-swap", "7"), Some(StripCmd::SplitSwap(7)));
+        assert_eq!(StripCmd::parse("split-ratio", "0"), Some(StripCmd::SplitRatio(0)));
+        assert_eq!(StripCmd::parse("split-ratio", "1000"), Some(StripCmd::SplitRatio(1000)));
+        for name in ["split-open", "split-separate", "split-swap", "split-ratio"] {
+            for arg in ["", "-1", "1.5", "NaN", "7:8", " 7", "99999999999999999999999999"] {
+                assert_eq!(StripCmd::parse(name, arg), None, "{name}:{arg}");
+            }
+        }
+        for arg in ["1001", "65535", "65536"] {
+            assert_eq!(StripCmd::parse("split-ratio", arg), None, "split-ratio:{arg}");
+        }
+    }
+
+    #[test]
+    fn a_tab_is_offered_beside_the_active_one_only_when_it_can_go_there() {
+        let mut tabs = Tabs::new();
+        let [a, b, c, d] = [(); 4].map(|()| tabs.add("about:blank", Placement::End));
+        assert!(tabs.activate(a));
+        assert!(!can_join(&tabs, a));
+        assert!(can_join(&tabs, b));
+        assert!(!can_join(&tabs, d + 1));
+        assert!(tabs.set_pinned(d, true));
+        assert!(!can_join(&tabs, d));
+        assert!(tabs.join(a, b));
+        assert!(!can_join(&tabs, b));
+        assert!(can_join(&tabs, c));
     }
 
     #[test]

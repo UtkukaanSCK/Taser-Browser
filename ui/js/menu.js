@@ -26,6 +26,9 @@
   const tabWindowAdd = document.getElementById("t-window-add");
   const tabReload = document.getElementById("t-reload");
   const tabDuplicate = document.getElementById("t-duplicate");
+  const tabSplit = document.getElementById("t-split");
+  const tabSeparate = document.getElementById("t-separate");
+  const tabSwap = document.getElementById("t-swap");
   const tabCloseOthers = document.getElementById("t-close-others");
   const tabCloseRight = document.getElementById("t-close-right");
   const tabGroupNew = document.getElementById("t-group-new");
@@ -171,6 +174,8 @@
     tabClose.hidden = view.pinned === true;
     tabReload.hidden = view.reloadable !== true;
     tabDuplicate.hidden = view.duplicable !== true;
+    tabSplit.hidden = view.join !== true;
+    tabSeparate.hidden = tabSwap.hidden = view.split !== true;
     tabCloseOthers.hidden = view.others !== true;
     tabCloseRight.hidden = view.right !== true;
     const groups = view.groups || {};
@@ -203,6 +208,11 @@
   tabDuplicate.addEventListener("click", () => {
     if (tabId !== null) send("tab-duplicate:" + tabId);
   });
+  for (const [button, command] of [[tabSplit, "split-open:"], [tabSeparate, "split-separate:"], [tabSwap, "split-swap:"]]) {
+    button.addEventListener("click", () => {
+      if (tabId !== null) send(command + tabId);
+    });
+  }
   tabCloseOthers.addEventListener("click", () => {
     if (tabId !== null) send("tab-close-others:" + tabId);
   });
