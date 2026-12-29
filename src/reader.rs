@@ -221,7 +221,8 @@ fn build(app: &mut App, id: TabId) -> wry::Result<WebView> {
     #[cfg(windows)]
     {
         native::attach_accelerators(&view, crate::win::Origin::Tab(id), &proxy)?;
-        native::attach_focus(&view, id, &proxy)?;
+        native::attach_focus(&view, move || crate::app::UserEvent::ViewFocused(id), &proxy)?;
+        native::attach_presses(&view, id, &proxy);
         native::attach_process_failed(&view, crate::win::Origin::Reader(id), &proxy)?;
     }
     Ok(view)

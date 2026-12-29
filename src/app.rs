@@ -79,18 +79,10 @@ pub enum UserEvent {
     /// `background` for Ctrl+click and middle click. `window` is WebView2's held request: the new tab's webview is
     /// handed to the page as the window it asked for, so it has `window.opener`.
     /// Without it (the request could not be held) the tab has no link.
-    OpenTab {
-        opener: TabId,
-        url: String,
-        background: bool,
-        window: Option<native::NewWindowTicket>,
-    },
+    OpenTab { opener: TabId, url: String, background: bool, window: Option<native::NewWindowTicket> },
     /// A WebView2 process died or hung: a tab's, or a window's UI (its
     /// strip or overlay).
-    ProcessFailed {
-        origin: Origin,
-        failure: Failure,
-    },
+    ProcessFailed { origin: Origin, failure: Failure },
     /// The notice's or message line's timer of a window ran out (see
     /// `page_tools`).
     NoticeTimeout(WinId, u32),
@@ -105,19 +97,20 @@ pub enum UserEvent {
     FullPage(crate::full_page::Event),
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
-    FolderLooked {
-        look: u64,
-        dir: String,
-        there: bool,
-    },
+    FolderLooked { look: u64, dir: String, there: bool },
     /// A thread of the new tab page's picture is done (`newtab_look`).
     NewTabPicture(crate::newtab_look::PictureEvent),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
+    /// The keyboard went into the page or reader view of this tab. That alone
+    /// never changes the active tab (`App::on_view_focused`).
+    ViewFocused(TabId),
+    /// A mouse button, a finger or a pen went down in a view of this tab.
+    ViewPressed(TabId),
+    /// The keyboard went into this window's strip.
+    StripFocused(WinId),
     /// A tab's reader view: its extraction has answered, or its page said
     /// something (see `reader`; already origin-checked and parsed).
-    /// The keyboard went into the page or reader view of this tab.
-    ViewFocused(TabId),
     Reader(TabId, crate::reader::Event),
     /// Taser was started again (see `instance`): open this checked web
     /// address in a new tab of the window focused last, or with None open a
@@ -148,10 +141,7 @@ pub enum UserEvent {
     Store(crate::webstore::Event),
     /// A Web Store install ended: the version installed, or why not
     /// (`webstore::install_from_store`).
-    StoreInstalled {
-        id: String,
-        result: Result<String, crate::webstore::Failure>,
-    },
+    StoreInstalled { id: String, result: Result<String, crate::webstore::Failure> },
     /// The update timer's tick (`webstore::start_update_timer`): a check
     /// may be due.
     UpdateTimer,
@@ -190,7 +180,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::NoticeTimeout(win, _)
         | UserEvent::Pip(win, _)
         | UserEvent::Screenshot(win, _)
-        | UserEvent::NavHistory(win, _) => Route::Win(*win),
+        | UserEvent::NavHistory(win, _)
+        | UserEvent::StripFocused(win) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::KeyCaptured(o, _) | UserEvent::ProcessFailed { origin: o, .. } => {
             origin(o)
         }
@@ -198,6 +189,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::SettingsPage(tab, _)
         | UserEvent::Reader(tab, _)
         | UserEvent::ViewFocused(tab)
+        | UserEvent::ViewPressed(tab)
         | UserEvent::Policy(tab, _)
         | UserEvent::OpenTab { opener: tab, .. } => Route::Tab(*tab),
         UserEvent::Extension(_) | UserEvent::Store(_) | UserEvent::StoreInstalled { .. } => Route::Store,
@@ -488,6 +480,7 @@ impl App {
         #[cfg(windows)]
         {
             native::attach_accelerators(&ui, Origin::Win(WinId::FIRST), &proxy)?;
+            native::attach_focus(&ui, || UserEvent::StripFocused(WinId::FIRST), &proxy)?;
             native::attach_process_failed(&ui, Origin::Win(WinId::FIRST), &proxy)?;
         }
         Ok(Self {
@@ -641,6 +634,7 @@ impl App {
         #[cfg(windows)]
         {
             native::attach_accelerators(&ui, Origin::Win(id), &self.proxy)?;
+            native::attach_focus(&ui, move || UserEvent::StripFocused(id), &self.proxy)?;
             native::attach_process_failed(&ui, Origin::Win(id), &self.proxy)?;
         }
         let mut win = Win::new(window, ui);
@@ -1203,7 +1197,7 @@ impl App {
                 // before the first page loads.
                 crate::settings::give_appearance(view);
                 native::attach_content_events(view, id, &self.proxy)?;
-                native::attach_focus(view, id, &self.proxy)?;
+                native::attach_focus(view, move || UserEvent::ViewFocused(id), &self.proxy)?;
                 native::attach_accelerators(view, Origin::Tab(id), &self.proxy)?;
                 native::attach_downloads(view, u64::from(id), &self.proxy)?;
                 // Without it a page's open question does not keep it awake.
@@ -1289,7 +1283,8 @@ impl App {
         #[cfg(windows)]
         {
             native::attach_accelerators(&view, Origin::Tab(id), &self.proxy)?;
-            native::attach_focus(&view, id, &self.proxy)?;
+            native::attach_focus(&view, move || UserEvent::ViewFocused(id), &self.proxy)?;
+            native::attach_presses(&view, id, &self.proxy);
             native::attach_process_failed(&view, Origin::Tab(id), &self.proxy)?;
         }
         self.win_mut().views.push((id, view));
@@ -1419,9 +1414,9 @@ impl App {
             // cannot be made, it is treated like a tab whose renderer failed: it
             // stays in the strip with its saved title and address, not loading,
             // over empty content (not closed, so nothing saved is lost).
-            // Leaving the tab and coming back tries again. The pane beside the
-            // active one is made without the keyboard, which would make it the
-            // active one (`on_view_focused`).
+            // Leaving the tab and coming back tries again. The keyboard is the
+            // active tab's, so the pane beside it is made without it (one that
+            // takes it later is handed back, `on_view_focused`).
             if self.view(id).is_none() {
                 made.push(id);
                 if let Err(e) = self.create_view(id, active && !self.views_unfocused, None) {
@@ -1824,11 +1819,13 @@ impl App {
                 }
             }
             UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
-            UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
+            UserEvent::Shortcut(origin, sc) => self.on_view_shortcut(origin, sc),
             UserEvent::KeyCaptured(origin, chord) => crate::shortcut_page::on_captured(self, origin, chord),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::Reader(id, ev) => crate::reader::on_event(self, id, ev),
             UserEvent::ViewFocused(id) => self.on_view_focused(id),
+            UserEvent::ViewPressed(id) => self.on_view_pressed(id),
+            UserEvent::StripFocused(_) => self.on_strip_focused(),
             UserEvent::OpenTab { opener, url, background, window } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
                 // A ticket not used here is dropped, which refuses the request.

@@ -139,7 +139,6 @@ mod imp {
     use crate::commands::{Mods, Shortcut};
     use crate::exit_log::{Cause, ExitLog, Process, Webview};
     use crate::keymap::{self, Chord};
-    use crate::tabs::TabId;
     use crate::win::WinId;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
@@ -220,10 +219,14 @@ mod imp {
         Ok(())
     }
 
-    /// Tells the app when the keyboard goes into `view`, the page or reader
-    /// view of tab `tab`: a click in the pane beside the active one makes it
-    /// the active one.
-    pub fn attach_focus(view: &WebView, tab: TabId, proxy: &Proxy) -> windows::core::Result<()> {
+    /// Sends the app `event` whenever the keyboard goes into `view`, a tab's
+    /// page or reader view or a window's strip. It is not proof that anyone
+    /// pressed anything: a page's script can move the keyboard too.
+    pub fn attach_focus(
+        view: &WebView,
+        event: impl Fn() -> UserEvent + 'static,
+        proxy: &Proxy,
+    ) -> windows::core::Result<()> {
         let mut token = 0i64;
         let p = proxy.clone();
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
@@ -231,7 +234,7 @@ mod imp {
         unsafe {
             view.controller().add_GotFocus(
                 &FocusChangedEventHandler::create(Box::new(move |_, _| {
-                    let _ = p.send_event(UserEvent::ViewFocused(tab));
+                    let _ = p.send_event(event());
                     Ok(())
                 })),
                 &mut token,
@@ -912,13 +915,14 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use crate::app::UserEvent;
     use crate::tabs::TabId;
     use crate::win::WinId;
 
     pub fn attach_accelerators(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
-    pub fn attach_focus(_: &WebView, _: TabId, _: &Proxy) -> Result<(), ()> {
+    pub fn attach_focus(_: &WebView, _: impl Fn() -> UserEvent + 'static, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn attach_process_failed(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {

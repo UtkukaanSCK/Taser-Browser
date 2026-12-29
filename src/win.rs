@@ -129,6 +129,16 @@ pub struct Win {
     pub to_hide: Vec<TabId>,
     /// Keyboard focus follows a tab switch at the end of the pass (`flush`).
     pub focus_pending: bool,
+    /// Where a keyboard taken without a press goes back to: true while the
+    /// strip was the last to get it (`UserEvent::StripFocused`), false once
+    /// the active tab's view got it or a view was pressed. An overlay that
+    /// owns the keyboard comes before both.
+    pub strip_keyboard: bool,
+    /// The recent times a pane took the keyboard (`split_view`).
+    pub hand_backs: crate::split_view::HandBacks,
+    /// When the keyboard was last put back into the overlay: the blur it then
+    /// reports closes nothing (`App::blur_from_a_grab`).
+    pub grab_blur: Option<std::time::Instant>,
     /// What the strip's star was last told: (can bookmark this page, it is
     /// bookmarked); None after the strip loads (see `bookmarks`).
     pub star_sent: Option<(bool, bool)>,
@@ -192,6 +202,9 @@ impl Win {
             split_sent: None,
             to_hide: Vec::new(),
             focus_pending: false,
+            strip_keyboard: false,
+            hand_backs: Default::default(),
+            grab_blur: None,
             star_sent: None,
             side_sent: None,
             laid_rows: None,

@@ -1269,6 +1269,11 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::Close => {
+            // Sent on blur. A page that took the keyboard without a press
+            // closes nothing: it is handed back (`App::on_view_focused`).
+            if app.blur_from_a_grab() {
+                return;
+            }
             // (The launch question answers its own blur: "launch-cancel",
             // after a moment to see whether the keyboard comes back. The
             // close question stays up.)
