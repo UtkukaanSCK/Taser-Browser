@@ -2042,6 +2042,8 @@ impl App {
             Shortcut::PrivateWindow => self.new_private_window(),
             // The quit path saves every window (`session::save_at_exit`).
             Shortcut::Quit => crate::close_ask::request(self, crate::close_ask::Closing::Quit),
+            Shortcut::SplitView => self.toggle_split(),
+            Shortcut::OtherPane => self.focus_other_pane(),
             Shortcut::CloseTab => {
                 if let Some(id) = self.win().tabs.active() {
                     self.close_tab(id, true);

@@ -25,6 +25,8 @@
   "shortcuts.name.last-tab": "Son sekmeye git",
   "shortcuts.name.move-tab-left": "Sekmeyi sola taşı",
   "shortcuts.name.move-tab-right": "Sekmeyi sağa taşı",
+  "shortcuts.name.split-view": "Bölünmüş görünüm: aç ya da ayır",
+  "shortcuts.name.other-pane": "Bölünmüş görünümün diğer yanına geç",
   "shortcuts.name.zoom-reset": "Yakınlaştırmayı sıfırla",
   "shortcuts.name.fullscreen": "Tam ekran",
   "shortcuts.name.bookmark": "Bu sayfayı yer imlerine ekle",

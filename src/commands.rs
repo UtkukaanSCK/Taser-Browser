@@ -213,6 +213,11 @@ pub enum Shortcut {
     Forward,
     /// Reopen, Ctrl+1..9 and keyboard reorder (see `strip`).
     Tab(TabKey),
+    /// A new tab beside this one, or the pair apart (see `split_view`). No
+    /// keys of its own.
+    SplitView,
+    /// The keyboard to the other half of the pair. No keys of its own.
+    OtherPane,
     /// Zoom, F11 and Esc out of fullscreen (see `page_tools`).
     Page(PageKey),
     /// Ctrl+H: the history list (see `overlay`).
