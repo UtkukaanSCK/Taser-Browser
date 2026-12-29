@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1612;
+const EXPECTED_CHECKS: u32 = 1630;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1111;
+const FINAL_STEP: u32 = 1128;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -123,7 +123,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "theme", first: 1052, last: 1062, needs_overlay: true, checks: 19 },
     Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
-    Suite { name: "toolbar-buttons", first: 1092, last: 1111, needs_overlay: true, checks: 18 },
+    Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
+    Suite { name: "wallpapers", first: 1111, last: 1128, needs_overlay: false, checks: 20 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1472,7 +1473,24 @@ const DELAYS: &[u64] = &[
     300, // 1108 the keyboard on the menu button; the menu (gate: the list gone)
     300, // 1109 its Home row (gate: the menu up)
     300, // 1110 home; the defaults back; a second tab (gate: the home page)
-    900, // 1111 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1111 light; a ready wallpaper from the settings' gallery (gate: one tab's worth of quiet)
+    900, // 1112 gallery, file and theme; a new tab page (gate: the choice drawn)
+    900, // 1113 strip and page wear it and line up; screenshot; a page asks for it (gate: page placed)
+    600, // 1114 the page was refused; dark (gate: that answer)
+    900, // 1115 the dark scrim; screenshot (gate: the strip dark)
+    600, // 1116 vertical tabs
+    900, // 1117 lined up beside the column; screenshot (gate: page placed)
+    900, // 1118 horizontal again; the strip's switch off
+    900, // 1119 off the strip (gate: strip bare); back to the new tab page
+    900, // 1120 the page's own picture stays; switch on, a private window (gate: page placed alone)
+    900, // 1121 not on the private strip (gate: that window ready)
+    900, // 1122 the private window closed; an own picture (gate: its strip answered)
+    900, // 1123 worn, continued, and its colour taken; screenshot (gate: the strip has it)
+    900, // 1124 remove the picture
+    900, // 1125 another ready wallpaper (gate: the picture gone)
+    900, // 1126 "Back to default" (gate: the choice taken)
+    900, // 1127 bare again; light or dark as before (gate: the defaults)
+    900, // 1128 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4176,6 +4194,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| shortcuts_gate(n))
                 .or_else(|| bookmarks_bar_gate(n))
                 .or_else(|| toolbar_buttons_gate(n))
+                .or_else(|| wallpaper_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12263,6 +12282,7 @@ fn run(app: &mut App, n: u32) {
         1063..=1075 => shortcuts_step(app, n),
         1076..=1091 => bookmarks_bar_step(app, n),
         1092..=1110 => toolbar_buttons_step(app, n),
+        1111..=1127 => wallpaper_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25742,13 +25762,13 @@ fn newtab_bookmarks() -> impl Iterator<Item = String> {
 /// What the new tab page shows of the user's choices. `main`: it is written;
 /// `width` is the decoded picture's, 0 while there is none.
 const NT_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id), m = g('xb-newtab'); \
-    const a = document.querySelector('#xb-own a.tile'), c = g('xb-clock'), b = g('xb-bg'), p = g('xb-panel'); \
+    const a = document.querySelector('#xb-own a.tile'), c = g('xb-clock'), b = g('xb-bg'), t = document.querySelector('.over input'); \
     const bg = (e) => (e ? getComputedStyle(e).backgroundColor : ''); \
     const shown = (e) => !!e && !e.hidden; \
     const src = (b && b.getAttribute('src')) || ''; \
     return ['main=' + !!m, 'own=' + (a ? a.href : ''), 'label=' + (a ? a.querySelector('.label').textContent : ''), \
       'clock=' + (!!c && !c.hidden && /[0-9]/.test(c.textContent)), 'body=' + bg(document.body), \
-      'framed=' + (!!m && m.classList.contains('framed')), 'panel=' + bg(p), 'img=' + (!!b && !b.hidden), \
+      'over=' + (!!m && m.classList.contains('over')), 'frost=' + (t ? getComputedStyle(t).backdropFilter : ''), 'img=' + (!!b && !b.hidden), \
       'jpeg=' + src.startsWith('data:image/jpeg;base64,'), \
       'width=' + (b && !b.hidden && b.complete ? b.naturalWidth : 0), \
       'name=' + shown(m && m.querySelector('h1')), 'search=' + shown(g('xb-search')), \
@@ -25791,7 +25811,7 @@ fn newtab_look_gate(n: u32) -> Option<Gate> {
         )),
         1043 => Gate::app(|_| answered()),
         1044 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
-            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "clock") == "true" && field(r, "framed") == "true")),
+            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "clock") == "true" && field(r, "over") == "true")),
         1045 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
             .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "width") != "0")),
         1046 => Gate::app(|app| {
@@ -25816,7 +25836,7 @@ fn newtab_look_gate(n: u32) -> Option<Gate> {
             .and(in_settings(|| NT_SETTINGS_JS.to_string(), |r| field(r, "rows") == "0")),
         1051 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()).and(in_page(
             || NT_PAGE_JS.to_string(),
-            |r| field(r, "main") == "true" && field(r, "img") == "false" && field(r, "framed") == "false",
+            |r| field(r, "main") == "true" && field(r, "img") == "false" && field(r, "over") == "false",
         )),
         _ => return None,
     })
@@ -25860,7 +25880,7 @@ fn newtab_look_step(app: &mut App, n: u32) {
                     field(&r, "own") == "https://example.org/own"
                         && field(&r, "label") == "Ornek"
                         && field(&r, "body") == "rgb(16, 32, 48)"
-                        && field(&r, "panel").starts_with("rgb(")
+                        && field(&r, "frost") == "blur(16px)"
                         && field(&r, "img") == "false"
                         && field(&r, "sites") == "true",
                     &r,
@@ -25880,8 +25900,8 @@ fn newtab_look_step(app: &mut App, n: u32) {
                     "newtab-page-shows-the-picked-picture",
                     field(&r, "jpeg") == "true"
                         && field(&r, "width") == "2560"
-                        && field(&r, "framed") == "true"
-                        && field(&r, "panel").starts_with("rgb("),
+                        && field(&r, "over") == "true"
+                        && field(&r, "frost") == "blur(16px)",
                     &r,
                 );
             });
@@ -27313,8 +27333,295 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             let home = app.settings.home_url().to_string();
             check("toolbar-menu-home-goes-home", url.starts_with(&home) && url != TB_PAGE, format!("{url} {home}"));
             settings_cmd(app, SettingsCmd::Toolbar(ToolbarCmd::Reset));
-            // The finale closes two tabs.
+            // What comes next starts from two tabs.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::NewTab));
+        }
+        _ => {}
+    }
+}
+
+// ---- The wallpaper behind the whole window (suite `wallpapers`) ----
+
+/// The settings page's gallery, the theme colour chosen and the strip's switch.
+const WP_SETTINGS_JS: &str = "(() => { const box = document.getElementById('s-wallpapers'), \
+    radios = [...box.querySelectorAll('input[type=radio]')], theme = document.querySelector('input[name=s-theme]:checked'); \
+    return ['tiles=' + radios.length, 'chosen=' + (radios.find((r) => r.checked)?.value ?? ''), \
+      'named=' + radios.filter((r) => r.parentElement.textContent.trim()).length, \
+      'thumbs=' + [...box.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth > 0).length, \
+      'theme=' + (theme ? theme.value : ''), 'behind=' + document.getElementById('s-wallbehind').checked].join(';'); })()";
+
+/// What the strip wears, and where its picture is.
+const WP_STRIP_JS: &str = "(() => { const root = document.documentElement, img = document.getElementById('wall-img'), \
+    b = img.getBoundingClientRect(); \
+    return ['wall=' + root.hasAttribute('data-wall'), 'src=' + (img.getAttribute('src') ?? ''), \
+      'loaded=' + (img.complete && img.naturalWidth > 0), 'left=' + b.left, 'top=' + b.top, 'w=' + b.width, \
+      'h=' + b.height, 'scrim=' + Number(getComputedStyle(root).getPropertyValue('--wall-scrim')), \
+      'dark=' + matchMedia('(prefers-color-scheme: dark)').matches, \
+      'bar=' + getComputedStyle(document.getElementById('toolbar')).backgroundColor, \
+      'side=' + document.getElementById('strip').hasAttribute('data-side')].join(';'); })()";
+
+/// The same of the new tab page.
+const WP_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id), m = g('xb-newtab'), b = g('xb-bg'), \
+    r = b && !b.hidden ? b.getBoundingClientRect() : null, box = document.querySelector('.over input'), \
+    src = (b && b.getAttribute('src')) || ''; \
+    return ['over=' + (!!m && m.classList.contains('over')), 'art=' + src.startsWith('data:image/svg+xml;base64,'), \
+      'jpeg=' + src.startsWith('data:image/jpeg;base64,'), 'loaded=' + (!!r && b.complete && b.naturalWidth > 0), \
+      'left=' + (r ? r.left : ''), 'top=' + (r ? r.top : ''), 'w=' + (r ? r.width : ''), 'h=' + (r ? r.height : ''), \
+      'frost=' + (box ? getComputedStyle(box).backdropFilter : '')].join(';'); })()";
+
+/// Asks for the strip's picture from a web page's place, which has to be
+/// refused: `xb.ui` is the interface's own.
+const WP_PROBE_JS: &str = "(() => { window.xbProbe = 'waiting'; const i = new Image(); \
+    i.onload = () => { window.xbProbe = 'loaded'; }; i.onerror = () => { window.xbProbe = 'refused'; }; \
+    i.src = 'http://xb.ui/wall/dunes.svg'; })()";
+
+/// The strip's bar with nothing behind it.
+const WP_CLEAR: &str = "rgba(0, 0, 0, 0)";
+
+/// The picture box `r` reports starts at (`x`, `y`) and has the window's size.
+fn wp_spans(r: &str, x: f64, y: f64, (w, h): (f64, f64)) -> bool {
+    [("left", x), ("top", y), ("w", w), ("h", h)].iter().all(|(key, want)| (num(r, key) - want).abs() <= 1.5)
+}
+
+/// `wallpaper` is the background now.
+fn wp_chosen(app: &App, wallpaper: crate::wallpaper::Wallpaper) -> bool {
+    let choice = &app.settings.value.newtab;
+    choice.background == crate::newtab_look::Background::Wallpaper && choice.wallpaper == wallpaper
+}
+
+fn wp_private_strip(app: &App) -> Option<&wry::WebView> {
+    private_window(app).and_then(|id| strip_of(app, id))
+}
+
+fn wallpaper_gate(n: u32) -> Option<Gate> {
+    use crate::newtab_look::Background;
+    use crate::theme::ThemeId;
+    use crate::wallpaper::Wallpaper;
+    let strip = |ok: fn(&str) -> bool| in_ui(|| WP_STRIP_JS.to_string(), ok);
+    let page = |ok: fn(&str) -> bool| in_page(|| WP_PAGE_JS.to_string(), ok);
+    let blank = || Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered());
+    Some(match n {
+        1111 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
+        1112 => Gate::app(|app| wp_chosen(app, Wallpaper::Dunes) && settings_shows(app) && answered()).and(
+            in_settings(|| WP_SETTINGS_JS.to_string(), |r| field(r, "chosen") == "dunes" && field(r, "thumbs") == "12"),
+        ),
+        1113 => blank().and(page(|r| field(r, "loaded") == "true" && num(r, "top") < 0.0)),
+        1114 => Gate::app(|_| answered()).and(in_page(|| "String(window.xbProbe)".into(), |r| r != "waiting")),
+        1115 => Gate::app(|_| answered()).and(strip(|r| field(r, "dark") == "true")),
+        1116 | 1118 => Gate::app(|_| answered()),
+        1117 => {
+            Gate::app(|app| app.side() > 0.0 && laid_out_beside(app) && answered()).and(page(|r| num(r, "left") < 0.0))
+        }
+        1119 => Gate::app(|app| {
+            !app.settings.value.newtab.behind_tabs && app.side() == 0.0 && settings_shows(app) && answered()
+        })
+        .and(strip(|r| field(r, "wall") == "false")),
+        1120 => blank().and(page(|r| field(r, "loaded") == "true" && num(r, "top").abs() < 0.5)),
+        1121 => Gate::app(|app| private_ready(app) && answered()),
+        1122 => Gate::app(|_| answered()),
+        1123 => Gate::app(|app| {
+            let picked = app.settings.value.newtab.background == Background::Picture;
+            picked && app.settings.new_tab.picture().is_some() && answered()
+        })
+        .and(strip(|r| field(r, "src").starts_with("/wall/picture.jpg") && field(r, "loaded") == "true")),
+        1124 => Gate::app(|_| answered()),
+        1125 => Gate::app(|app| app.settings.new_tab.picture().is_none() && answered()),
+        1126 => Gate::app(|app| wp_chosen(app, Wallpaper::Night) && settings_shows(app) && answered()),
+        1127 => Gate::app(|app| {
+            app.settings.value.theme == ThemeId::Default
+                && app.settings.value.newtab.background == Background::Theme
+                && answered()
+        })
+        .and(strip(|r| field(r, "wall") == "false")),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn wallpaper_step(app: &mut App, n: u32) {
+    use crate::newtab_look::{Background, NewTabCmd};
+    use crate::settings::{Appearance, Section, SettingsCmd};
+    use crate::theme::ThemeId;
+    use crate::wallpaper::Wallpaper;
+    app.wins.select(WinId::FIRST);
+    let size = logical_size(app);
+    let (side, top) = (app.side(), app.top_rows().height());
+    match n {
+        1111 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            let before = Appearance::ALL.iter().position(|a| *a == app.settings.value.appearance);
+            remember("wp-appearance", before.map_or(0, |i| i as i64));
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
+            open_settings_then(
+                app,
+                Some(Section::Appearance),
+                "document.querySelector('#s-wallpapers input[value=dunes]').click()",
+            );
+        }
+        1112 => {
+            settings_eval(app, "wallpaper-gallery-offers-twelve-and-marks-the-chosen", WP_SETTINGS_JS, |r| {
+                let all = ["tiles", "named", "thumbs"].iter().all(|k| field(&r, k) == "12");
+                let ok = all && field(&r, "chosen") == "dunes" && field(&r, "behind") == "true";
+                check("wallpaper-gallery-offers-twelve-and-marks-the-chosen", ok, &r);
+            });
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            check(
+                "wallpaper-choice-is-saved",
+                file.contains("\"background\":\"wallpaper\"") && file.contains("\"wallpaper\":\"dunes\""),
+                &file,
+            );
+            let look = crate::theme::current();
+            check(
+                "wallpaper-choice-takes-the-theme",
+                look.theme == ThemeId::Background && look.background == Some(Wallpaper::Dunes.seed()),
+                format!("{look:?}"),
+            );
+            close_settings(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            remember("wp-tab", app.win().tabs.active().map_or(-1, i64::from));
+        }
+        1113 => {
+            ui_eval(app, "wallpaper-strip-wears-it", WP_STRIP_JS, |r| {
+                let worn = field(&r, "wall") == "true" && field(&r, "src") == "/wall/dunes.svg";
+                let shown = field(&r, "loaded") == "true" && field(&r, "bar") == WP_CLEAR;
+                let light = field(&r, "dark") == "false" && field(&r, "scrim") == "0.49";
+                check("wallpaper-strip-wears-it", worn && shown && light, &r);
+            });
+            ui_eval(app, "wallpaper-strip-spans-the-window", WP_STRIP_JS, move |r| {
+                check("wallpaper-strip-spans-the-window", wp_spans(&r, 0.0, 0.0, size), format!("{r} {size:?}"));
+            });
+            page_eval(app, "wallpaper-new-tab-page-wears-it", WP_PAGE_JS, |r| {
+                let worn = field(&r, "art") == "true" && field(&r, "loaded") == "true";
+                let frosted = field(&r, "over") == "true" && field(&r, "frost") == "blur(16px)";
+                check("wallpaper-new-tab-page-wears-it", worn && frosted, &r);
+            });
+            page_eval(app, "wallpaper-page-continues-the-strip", WP_PAGE_JS, move |r| {
+                let ok = wp_spans(&r, -side, -top, size);
+                check("wallpaper-page-continues-the-strip", ok, format!("{r} {size:?} {side} {top}"));
+            });
+            capture(app, "wallpaper-light");
+            page_js(app, WP_PROBE_JS);
+        }
+        1114 => {
+            page_eval(app, "wallpaper-a-page-cannot-load-it", "String(window.xbProbe)", |r| {
+                check("wallpaper-a-page-cannot-load-it", r == "refused", &r);
+            });
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Dark));
+            app.activate(recalled_tab("wp-tab"));
+        }
+        1115 => {
+            ui_eval(app, "wallpaper-dark-has-its-own-scrim", WP_STRIP_JS, |r| {
+                let worn = field(&r, "wall") == "true" && field(&r, "bar") == WP_CLEAR;
+                check("wallpaper-dark-has-its-own-scrim", worn && field(&r, "scrim") == "0.61", &r);
+            });
+            capture(app, "wallpaper-dark");
+        }
+        1116 => {
+            settings_cmd(app, SettingsCmd::VerticalTabs(true));
+            app.activate(recalled_tab("wp-tab"));
+        }
+        1117 => {
+            ui_eval(app, "wallpaper-strip-spans-the-tab-column", WP_STRIP_JS, move |r| {
+                let ok = field(&r, "side") == "true" && wp_spans(&r, 0.0, 0.0, size);
+                check("wallpaper-strip-spans-the-tab-column", ok, format!("{r} {size:?}"));
+            });
+            page_eval(app, "wallpaper-page-continues-the-tab-column", WP_PAGE_JS, move |r| {
+                let ok = side > 0.0 && wp_spans(&r, -side, -top, size);
+                check("wallpaper-page-continues-the-tab-column", ok, format!("{r} {size:?} {side} {top}"));
+            });
+            capture(app, "wallpaper-vertical");
+        }
+        1118 => {
+            settings_cmd(app, SettingsCmd::VerticalTabs(false));
+            open_settings_then(app, Some(Section::Appearance), "document.getElementById('s-wallbehind').click()");
+        }
+        1119 => {
+            crate::store::flush(Duration::from_secs(2));
+            let saved = settings_file().contains("\"behind_tabs\":false");
+            ui_eval(app, "wallpaper-switch-takes-it-off-the-strip", WP_STRIP_JS, move |r| {
+                let bare = field(&r, "wall") == "false" && field(&r, "src").is_empty();
+                let ok = saved && bare && field(&r, "bar") != WP_CLEAR;
+                check("wallpaper-switch-takes-it-off-the-strip", ok, format!("{r} saved={saved}"));
+            });
+            close_settings(app);
+            app.activate(recalled_tab("wp-tab"));
+        }
+        1120 => {
+            page_eval(app, "wallpaper-stays-on-the-new-tab-page-alone", WP_PAGE_JS, |r| {
+                let own = num(&r, "left").abs() < 0.5 && num(&r, "top").abs() < 0.5;
+                check("wallpaper-stays-on-the-new-tab-page-alone", own && field(&r, "loaded") == "true", &r);
+            });
+            settings_cmd(app, SettingsCmd::NewTab(NewTabCmd::BehindTabs(true)));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        1121 => {
+            let first = app.strip_backdrop().is_some();
+            let Some(private) = private_window(app) else {
+                return check("wallpaper-not-in-a-private-window", false, "no private window");
+            };
+            app.wins.select(private);
+            let none = app.strip_backdrop().is_none();
+            eval(wp_private_strip(app), "wallpaper-not-in-a-private-window", WP_STRIP_JS, move |r| {
+                let bare = field(&r, "wall") == "false" && field(&r, "src").is_empty();
+                let ok = first && none && bare;
+                check("wallpaper-not-in-a-private-window", ok, format!("{r} first={first} none={none}"));
+            });
+            app.wins.select(WinId::FIRST);
+        }
+        1122 => {
+            if let Some(private) = private_window(app) {
+                app.close_window(private);
+                app.wins.select(WinId::FIRST);
+            }
+            app.activate(recalled_tab("wp-tab"));
+            match write_newtab_source() {
+                Some(path) => crate::newtab_look::pick_without_a_dialog(app, recalled_tab("wp-tab"), path),
+                None => log("INFO the made-up picture was not written"),
+            }
+        }
+        1123 => {
+            ui_eval(app, "wallpaper-own-picture-is-worn", WP_STRIP_JS, move |r| {
+                let worn = field(&r, "wall") == "true" && field(&r, "loaded") == "true";
+                let ok = worn && field(&r, "src").starts_with("/wall/picture.jpg?n=") && wp_spans(&r, 0.0, 0.0, size);
+                check("wallpaper-own-picture-is-worn", ok, format!("{r} {size:?}"));
+            });
+            page_eval(app, "wallpaper-own-picture-continues-on-the-page", WP_PAGE_JS, move |r| {
+                let worn = field(&r, "jpeg") == "true" && field(&r, "loaded") == "true";
+                let ok = worn && wp_spans(&r, -side, -top, size);
+                check("wallpaper-own-picture-continues-on-the-page", ok, format!("{r} {size:?} {top}"));
+            });
+            let choice = &app.settings.value.newtab;
+            let look = crate::theme::current();
+            let seed = app.settings.new_tab.seed(choice);
+            check(
+                "wallpaper-own-picture-seeds-the-theme",
+                choice.background == Background::Picture && seed.is_some() && look.background == seed,
+                format!("{look:?} {seed:?}"),
+            );
+            capture(app, "wallpaper-picture");
+            let _ = std::fs::remove_file(dir().join(NT_SOURCE));
+        }
+        1124 => settings_cmd(app, SettingsCmd::NewTab(NewTabCmd::RemovePicture)),
+        1125 => open_settings_then(
+            app,
+            Some(Section::Appearance),
+            "document.querySelector('#s-wallpapers input[value=night]').click()",
+        ),
+        1126 => settings_click(app, "#s-theme-reset"),
+        1127 => {
+            let choice = app.settings.value.newtab.clone();
+            ui_eval(app, "wallpaper-back-to-default-takes-it-off", WP_STRIP_JS, move |r| {
+                let ok = choice.wallpaper == Wallpaper::Aurora && choice.behind_tabs && field(&r, "wall") == "false";
+                check("wallpaper-back-to-default-takes-it-off", ok, format!("{r} {choice:?}"));
+            });
+            let before = usize::try_from(recall("wp-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
+            settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
+            close_settings(app);
+            // The finale closes two tabs.
+            app.activate(recalled_tab("wp-tab"));
         }
         _ => {}
     }
@@ -27489,8 +27796,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("toolbar-buttons,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1092..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("wallpapers,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1111..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
