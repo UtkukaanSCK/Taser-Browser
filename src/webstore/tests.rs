@@ -186,6 +186,7 @@ fn record(id: &str, version: &str, source: crate::extensions::Source, removed: b
         enabled: true,
         installed: 0,
         removed,
+        held: None,
     }
 }
 
@@ -426,6 +427,39 @@ fn reads_the_installed_manifest_within_its_cap() {
     std::fs::create_dir(dir.join("manifest.json")).unwrap();
     assert_eq!(read_manifest_bytes(&dir), None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_manifest_that_cannot_be_read_counts_as_a_blocker() {
+    let root = temp_dir("webstore-any-blocker");
+    let folder = |name: &str, manifest: Option<&[u8]>| {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some(manifest) = manifest {
+            std::fs::write(dir.join("manifest.json"), manifest).unwrap();
+        }
+        dir
+    };
+    let plain = folder("plain", Some(b"{}"));
+    let blocker = folder(
+        "blocker",
+        Some(
+            br#"{"permissions":["declarativeNetRequest"],"host_permissions":["<all_urls>"],
+                "declarative_net_request":{"rule_resources":[{"id":"a"}]}}"#,
+        ),
+    );
+    assert!(!any_blocker(&[]));
+    assert!(!any_blocker(std::slice::from_ref(&plain)));
+    assert!(any_blocker(&[plain.clone(), blocker]));
+    let big = vec![b' '; crate::extensions::MAX_MANIFEST_BYTES as usize + 1];
+    let folder_as_manifest = folder("folder", None);
+    std::fs::create_dir(folder_as_manifest.join("manifest.json")).unwrap();
+    for unreadable in
+        [folder("missing", None), folder("big", Some(&big)), folder("junk", Some(b"not json")), folder_as_manifest]
+    {
+        assert!(any_blocker(&[plain.clone(), unreadable.clone()]), "{}", unreadable.display());
+    }
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// The install flow without an `App`: download, check, unpack, for a first
