@@ -44,7 +44,8 @@ pub struct Split {
 }
 
 impl Split {
-    fn holds(&self, id: TabId) -> bool {
+    /// Whether `id` is one of the two.
+    pub fn holds(&self, id: TabId) -> bool {
         self.left == id || self.right == id
     }
 

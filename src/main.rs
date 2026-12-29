@@ -61,6 +61,7 @@ mod site_info;
 mod site_list;
 mod siteicons;
 mod sleep;
+mod split_view;
 mod store;
 mod strip;
 mod tab_groups;
