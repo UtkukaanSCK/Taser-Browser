@@ -1777,9 +1777,9 @@ The panel is 340 px wide, or as wide as the window leaves beside the tab
 column, and its contents scroll. Choices are radio groups, switches and
 buttons, all reached with the keyboard. It stays up while the theme, the
 density, the bookmarks bar, the tab column or the window's size changes, and
-while the system's picture dialog has the keyboard. Esc or its close button
-closes it and puts the keyboard back on the button that opened it (the menu
-button, when the menu did); switching the tab or leaving the new tab page
+while the system's picture dialog has the keyboard. Its close button, or Esc
+while the keyboard is in the panel, closes it and puts the keyboard back on the
+button that opened it (the menu button, when the menu did); switching the tab or leaving the new tab page
 closes it too. Typing in the address bar puts the suggestions in its place,
 and so does a shortcut that opens another panel. A private window has it as
 well: its choices are Taser's settings, the same ones its settings tab offers,
