@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1633;
+const EXPECTED_CHECKS: u32 = 1645;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1132;
+const FINAL_STEP: u32 = 1159;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -125,7 +125,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
-    Suite { name: "split-view", first: 1111, last: 1132, needs_overlay: true, checks: 23 },
+    Suite { name: "split-view", first: 1111, last: 1159, needs_overlay: true, checks: 35 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1477,7 +1477,7 @@ const DELAYS: &[u64] = &[
     300, // 1111 two tabs, each with a page (gate: one window, idle)
     300, // 1112 right-click the second in the strip (gate: both loaded)
     300, // 1113 check the menu; "Open in split view" (gate: the tab menu is up)
-    500, // 1114 check both panes; focus the other page (gate: the panes drawn)
+    500, // 1114 check both panes; press in the other page (gate: the panes drawn)
     500, // 1115 check it is active; the other-pane shortcut (gate: the strip says so)
     300, // 1116 check back; move the divider (gate: the strip says so)
     500, // 1117 check 30 per cent; double-click the divider (gate: drawn)
@@ -1495,7 +1495,34 @@ const DELAYS: &[u64] = &[
     300, // 1129 a pair in it at 30 per cent (gate: the window is ready)
     500, // 1130 close it; reopen it (gate: both pages loaded)
     500, // 1131 check the pair is back; close it (gate: ready, panes there)
-    900, // 1132 close one tab; last tab close quits (gate: restored, two tabs)
+    500, // 1132 a pair of two loaded pages again (gate: one window)
+    300, // 1133 the keyboard to the active page (gate: both loaded)
+    500, // 1134 whether it got it
+    300, // 1135 the other page takes the keyboard (gate: answered)
+    700, // 1136 check nothing changed; keys typed in the other page (gate: answered)
+    600, // 1137 the address bar
+    600, // 1138 whether it got the keyboard
+    300, // 1139 the other page takes it (gate: answered)
+    700, // 1140 check the address bar has it still
+    300, // 1141 the question before quitting (gate: answered)
+    600, // 1142 the other page takes the keyboard (gate: the question is up)
+    900, // 1143 check the question is still up; "no" (the delay lets a blur arrive)
+    600, // 1144 the menu
+    600, // 1145 the other page takes the keyboard (gate: the menu up)
+    900, // 1146 check the menu is still up; close it (the delay lets a blur arrive)
+    600, // 1147 a page on its own, to open a window from
+    300, // 1148 it opens one (gate: loaded)
+    300, // 1149 that window beside the first page (gate: loaded)
+    300, // 1150 the keyboard to the active page (gate: the pair, loaded)
+    500, // 1151 whether it got it
+    300, // 1152 the opener calls focus() on the window beside (gate: answered)
+    900, // 1153 check nothing changed (gate: answered)
+    500, // 1154 the window beside takes the keyboard (gate: answered)
+    600, // 1155 again
+    600, // 1156 and a third time
+    700, // 1157 check the pair is separated
+    500, // 1158 check the active page is alone; close the third tab
+    900, // 1159 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -27353,6 +27380,7 @@ const SPLIT_B: &str = "https://example.com/?split-b";
 const SPLIT_C: &str = "https://example.com/?split-c";
 const SPLIT_D: &str = "https://example.com/?split-d";
 const SPLIT_E: &str = "https://example.com/?split-e";
+const SPLIT_W: &str = "https://example.net/?split-w";
 
 /// What the strip draws of split view: the two outlines (`x,y,width,height`),
 /// which is marked active and how thick each is, the divider's place (per
@@ -27482,9 +27510,51 @@ fn split_view_gate(n: u32) -> Option<Gate> {
                 && app.wins.get(back).is_some_and(|w| w.panes.is_some())
                 && answered()
         }),
+        1132 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        1133 => Gate::app(|app| {
+            let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
+            split_on_screen(app, a, b) && split_loaded(app, a, b) && answered()
+        }),
+        1135 | 1136 | 1139 | 1141 | 1152 | 1153 | 1154 => Gate::app(|_| answered()),
+        1142 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()),
+        1145 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1148 => Gate::app(|app| tab_loaded(app, recalled_tab("split-e"), SPLIT_E) && answered()),
+        1149 => Gate::app(|app| split_opened(app).is_some_and(|w| tab_loaded(app, w, SPLIT_W)) && answered()),
+        1150 => Gate::app(|app| {
+            let (a, w) = (recalled_tab("split-a"), recalled_tab("split-w"));
+            split_on_screen(app, a, w) && tab_loaded(app, a, SPLIT_A) && answered()
+        }),
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
+}
+
+/// The tab of the window the opener page opened.
+fn split_opened(app: &App) -> Option<TabId> {
+    app.win().tabs.ids().find(|id| app.win().tabs.get(*id).is_some_and(|t| t.url.starts_with(SPLIT_W)))
+}
+
+/// Keeps whether `js` answers "true" in `view` as `key` (1 or 0), for a check
+/// that can only claim what was there before.
+fn split_had(view: Option<&wry::WebView>, key: &'static str, js: &str) {
+    quiet_eval(view, key, js, move |r| remember(key, i64::from(r == "true")));
+}
+
+/// The view of tab `id` takes the keyboard with nobody pressing anything, as
+/// a page's `focus()` does. The count of hand-backs starts over.
+fn split_take_keyboard(app: &mut App, id: TabId) {
+    app.win_mut().hand_backs = Default::default();
+    if let Some(v) = app.view(id) {
+        let _ = v.focus();
+    }
+}
+
+/// What a run saw of a take: without a focus event nothing was handed back,
+/// and the checks around it then only say that nothing changed.
+fn split_note(app: &App, take: &str, had: &'static str) {
+    let seen = app.win().hand_backs.total;
+    let before = recall(had) == 1;
+    log(&format!("NOTE split-view, {take}: {seen} hand-backs seen; the keyboard was there before: {before}"));
 }
 
 fn split_view_step(app: &mut App, n: u32) {
@@ -27536,17 +27606,17 @@ fn split_view_step(app: &mut App, n: u32) {
                 let good = field(&r, "a") == want[0] && field(&r, "b") == want[1] && field(&r, "now") == "50";
                 check("split-strip-draws-the-two-outlines", good, format!("{r} want {want:?}"));
             });
-            // As a click in the page beside does: its webview takes the focus.
-            if let Some(v) = app.view(b) {
-                let _ = v.focus();
-            }
+            // What a click in the page beside is heard as.
+            let pressed = app.view(b).and_then(|v| crate::native::simulate_press(v, false));
+            remember("split-pressed", i64::from(pressed == Some(false)));
         }
         1115 => {
             let bounds = split_bounds(app, a, b, 500);
+            let pressed = recall("split-pressed");
             check(
-                "split-focus-in-the-other-page-makes-it-active",
-                app.win().tabs.active() == Some(b) && split_on_screen(app, a, b) && bounds.is_ok(),
-                format!("{bounds:?} {}", app.win().tabs.to_json()),
+                "split-press-in-the-other-page-makes-it-active",
+                pressed == 1 && app.win().tabs.active() == Some(b) && split_on_screen(app, a, b) && bounds.is_ok(),
+                format!("press recorded: {pressed}; {bounds:?} {}", app.win().tabs.to_json()),
             );
             ui_eval(app, "split-address-field-follows-the-active-pane", SPLIT_JS, |r| {
                 let follows = field(&r, "address").contains("split-b") && field(&r, "active") == "1";
@@ -27706,6 +27776,175 @@ fn split_view_step(app: &mut App, n: u32) {
             );
             app.close_window(back);
             app.wins.select(WinId::FIRST);
+        }
+        _ => split_focus_step(app, n),
+    }
+}
+
+/// The steps about the keyboard going to the other pane without a press.
+fn split_focus_step(app: &mut App, n: u32) {
+    let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
+    let (e, w) = (recalled_tab("split-e"), recalled_tab("split-w"));
+    let has_focus = "String(document.hasFocus())";
+    let on_address = "String(document.hasFocus() && document.activeElement.id === 'address')";
+    match n {
+        1132 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
+            let a = app.win().tabs.active();
+            let b = app.add_tab(SPLIT_B, crate::tabs::Placement::End);
+            app.split_with(b);
+            remember("split-a", a.map_or(-1, |id| id as i64));
+            remember("split-b", b as i64);
+        }
+        1133 | 1150 => app.focus_after_switch(),
+        1134 => split_had(app.view(a), "split-page-had", has_focus),
+        1135 => split_take_keyboard(app, b),
+        1136 => {
+            split_note(app, "the other page's focus", "split-page-had");
+            let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, b);
+            ui_eval(app, "split-focus-without-a-press-changes-nothing", SPLIT_JS, move |r| {
+                let drawn = field(&r, "active") == "0" && field(&r, "address").contains("split-a");
+                check("split-focus-without-a-press-changes-nothing", kept && drawn, &r);
+            });
+            let left = app.view(b).is_some_and(crate::native::has_keyboard);
+            let had = recall("split-page-had") == 1;
+            quiet_eval(app.view(a), "split-keyboard-stays-with-the-active-page", has_focus, move |r| {
+                let good = !left && (!had || r == "true");
+                let seen = format!("the other page has it: {left}; the active page has it: {r}, had it: {had}");
+                check("split-keyboard-stays-with-the-active-page", good, seen);
+            });
+            app.handle(UserEvent::Shortcut(Origin::Tab(b), Shortcut::CloseTab));
+            check(
+                "split-keys-typed-in-the-other-page-are-ignored",
+                app.win().tabs.len() == 2 && app.win().tabs.active() == Some(a),
+                app.win().tabs.to_json(),
+            );
+            app.handle(UserEvent::Shortcut(Origin::Tab(b), Shortcut::OtherPane));
+            check(
+                "split-other-pane-key-works-from-the-other-page",
+                app.win().tabs.active() == Some(b) && split_on_screen(app, a, b),
+                app.win().tabs.to_json(),
+            );
+            app.activate(a);
+        }
+        1137 => app.handle(UserEvent::Shortcut(here(app), Shortcut::FocusAddress)),
+        1138 => split_had(Some(&app.win().ui), "split-address-had", on_address),
+        1139 => split_take_keyboard(app, b),
+        1140 => {
+            split_note(app, "the address bar", "split-address-had");
+            let kept = app.win().tabs.active() == Some(a);
+            let had = recall("split-address-had") == 1;
+            quiet_eval(Some(&app.win().ui), "split-address-bar-keeps-the-keyboard", on_address, move |r| {
+                let good = kept && (!had || r == "true");
+                check("split-address-bar-keeps-the-keyboard", good, format!("{r}, had it: {had}, tab kept: {kept}"));
+            });
+        }
+        1141 => {
+            // Asked with settings under which it is a question, so that
+            // nothing quits here whatever the run's settings are.
+            let (ask, startup) = (app.settings.value.confirm_close, app.settings.value.startup);
+            app.settings.value.confirm_close = true;
+            app.settings.value.startup = crate::settings::Startup::Blank;
+            crate::close_ask::request(app, crate::close_ask::Closing::Quit);
+            app.settings.value.confirm_close = ask;
+            app.settings.value.startup = startup;
+        }
+        1142 | 1145 => split_take_keyboard(app, b),
+        1143 => {
+            split_note(app, "the question before quitting", "split-page-had");
+            let up = overlay_shows(app, Mode::CloseAsk) && app.win().close_ask.is_some();
+            check(
+                "split-an-open-quit-question-stays-open",
+                up && !app.quit && app.win().tabs.active() == Some(a),
+                format!("up {up}, quit {}, mode {:?}", app.quit, app.win().overlay.mode),
+            );
+            crate::overlay::close(app);
+            app.focus_after_switch();
+        }
+        1144 => app.handle(UserEvent::Shortcut(here(app), Shortcut::Menu)),
+        1146 => {
+            split_note(app, "the menu", "split-page-had");
+            check(
+                "split-an-open-menu-stays-open",
+                overlay_shows(app, Mode::Menu) && app.win().tabs.active() == Some(a),
+                format!("mode {:?}", app.win().overlay.mode),
+            );
+            crate::overlay::close(app);
+            app.focus_after_switch();
+        }
+        1147 => {
+            app.separate_split(a);
+            close_extra_tabs(app);
+            let e = app.add_tab(SPLIT_E, crate::tabs::Placement::End);
+            app.activate(e);
+            remember("split-e", e as i64);
+        }
+        // `evaluate_script` lends the gesture a popup needs.
+        1148 => page_js(app, &format!("window.__w = window.open('{SPLIT_W}')")),
+        1149 => {
+            let w = split_opened(app);
+            app.activate(a);
+            if let Some(w) = w {
+                app.split_with(w);
+            }
+            remember("split-w", w.map_or(-1, |id| id as i64));
+        }
+        1151 => split_had(app.view(a), "split-page-had", has_focus),
+        1152 => {
+            app.win_mut().hand_backs = Default::default();
+            // The attack: a third page, which opened the one beside, moves the
+            // keyboard there without anyone's press.
+            let js =
+                "(() => { const w = window.__w; if (!w || w.closed) return 'none'; w.focus(); return 'called'; })()";
+            quiet_eval(app.view(e), "split-opener-calls-focus", js, |r| {
+                check("split-opener-calls-focus", r == "called", &r);
+            });
+        }
+        1153 => {
+            split_note(app, "the opener's focus()", "split-page-had");
+            let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
+            ui_eval(app, "split-opener-focus-changes-nothing", SPLIT_JS, move |r| {
+                let drawn = field(&r, "active") == "0" && field(&r, "address").contains("split-a");
+                check("split-opener-focus-changes-nothing", kept && drawn, &r);
+            });
+            let left = app.view(w).is_some_and(crate::native::has_keyboard);
+            let had = recall("split-page-had") == 1;
+            quiet_eval(app.view(a), "split-opener-focus-takes-no-keys", has_focus, move |r| {
+                let good = !left && (!had || r == "true");
+                let seen = format!("the window beside has it: {left}; the active page has it: {r}, had it: {had}");
+                check("split-opener-focus-takes-no-keys", good, seen);
+            });
+        }
+        1154 => split_take_keyboard(app, w),
+        1155 | 1156 => {
+            if let Some(v) = app.view(w) {
+                let _ = v.focus();
+            }
+        }
+        1157 => {
+            // What the three takes did not do for want of focus events is
+            // asked for directly: the rule itself is what is checked then.
+            let real = app.win().hand_backs.total;
+            let mut driven = 0;
+            while app.win().tabs.split_of(a).is_some() && driven < 3 {
+                app.refuse_focus(w);
+                driven += 1;
+            }
+            log(&format!("NOTE split-view, the cap: {real} hand-backs seen, {driven} asked for directly"));
+            check(
+                "split-a-pane-that-keeps-taking-the-keyboard-is-separated",
+                app.win().tabs.split_of(a).is_none() && app.win().tabs.active() == Some(a) && real <= 3,
+                format!("seen {real}, direct {driven}; {}", app.win().tabs.to_json()),
+            );
+        }
+        1158 => {
+            check(
+                "split-separated-pane-leaves-the-active-page-alone",
+                only_active_visible(app) && laid_out_now(app),
+                app.win().tabs.to_json(),
+            );
+            app.close_tab(w, false);
         }
         _ => {}
     }
