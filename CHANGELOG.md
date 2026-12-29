@@ -22,6 +22,14 @@ version's section into its GitHub release.
 - A theme color and a corner shape under Settings, "Appearance": the default
   grays, eight ready colors or your own, in light and dark, and square, normal
   or round corners. Text stays readable with any color.
+- Twelve ready wallpapers under Settings, "Appearance". One dresses the new tab
+  page and, unless you turn it off, the tabs and toolbar too, as your own new
+  tab picture now can. Choosing one sets the theme color to "Match the
+  background", which takes its color from the wallpaper, your one color or
+  your picture. Private windows and Windows contrast themes keep plain colors.
+- Over a color or a picture, the new tab page no longer covers it with one
+  solid panel: the content sits on it, the search box and tiles on frosted
+  surfaces.
 - A large download (50 MiB or more) is fetched over several connections at
   once when the server allows it.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
