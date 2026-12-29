@@ -7,6 +7,11 @@ version's section into its GitHub release.
 
 ### Added
 
+- Split view: two tabs side by side in one window, with a divider you can drag
+  or move from the keyboard. "Open in split view" in a tab's menu puts it
+  beside the tab you are on; the pair comes back with the last session. Two
+  shortcuts, without keys until you choose them, open or separate a pair and go
+  to its other side.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
