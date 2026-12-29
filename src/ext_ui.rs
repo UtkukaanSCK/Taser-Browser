@@ -42,7 +42,7 @@
 use crate::app::{App, UserEvent};
 use crate::commands::UiCommand;
 use crate::crx::is_extension_id;
-use crate::extensions::{self, Op};
+use crate::extensions::{self, Held, Op};
 use crate::native;
 use crate::overlay::{self, Mode};
 use crate::tabs::Placement;
@@ -426,6 +426,8 @@ struct Row {
     state: &'static str,
     /// Not recorded: installed outside Taser (or its record was lost).
     unknown: bool,
+    /// Why an import left it off, while it is off.
+    held: Option<Held>,
 }
 
 #[derive(Serialize)]
@@ -492,6 +494,7 @@ fn page_json(app: &mut App) -> String {
             options: i.options.is_some(),
             state,
             unknown: l.source.is_none(),
+            held: app.extensions.held(&l.id).filter(|_| !l.enabled),
             id: l.id,
             name: l.name,
             version: l.version,

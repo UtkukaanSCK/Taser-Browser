@@ -36,6 +36,11 @@
     "nothing-to-check": () => xbT("extensions.note.nothing-to-check"),
   };
   const CHECKING = xbT("extensions.checking");
+  // Why an import left an extension off.
+  const HELD = {
+    proxy: xbT("extensions.held.proxy"),
+    blocker: xbT("extensions.held.blocker"),
+  };
 
   const str = (v) => (typeof v === "string" ? v : "");
   const visible = () => !page.hidden;
@@ -139,6 +144,13 @@
     label.append(el("span", "", word), sw);
     top.append(label);
     li.append(top);
+    if (HELD[x.held]) {
+      const why = el("p", "pl-11 leading-snug text-muted", HELD[x.held]);
+      why.id = "xh-" + x.id;
+      // Read with the switch that turns it on.
+      sw.setAttribute("aria-describedby", why.id);
+      li.append(why);
+    }
 
     const actions = el("div", "flex flex-wrap items-center gap-2 pl-11");
     const options = button(xbT("extensions.options"), "options");
@@ -217,6 +229,7 @@
         installed: x.installed === true,
         options: x.options === true,
         unknown: x.unknown === true,
+        held: str(x.held),
         icon: str(x.icon),
         state: str(x.state),
       });
