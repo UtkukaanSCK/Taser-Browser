@@ -27479,11 +27479,13 @@ fn wallpaper_step(app: &mut App, n: u32) {
                 look.theme == ThemeId::Background && look.background == Some(Wallpaper::Dunes.seed()),
                 format!("{look:?}"),
             );
-            close_settings(app);
+            // The settings tab closes in the next step: closed here, it would
+            // take the gallery's answer with it.
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
             remember("wp-tab", app.win().tabs.active().map_or(-1, i64::from));
         }
         1113 => {
+            close_settings(app);
             ui_eval(app, "wallpaper-strip-wears-it", WP_STRIP_JS, |r| {
                 let worn = field(&r, "wall") == "true" && field(&r, "src") == "/wall/dunes.svg";
                 let shown = field(&r, "loaded") == "true" && field(&r, "bar") == WP_CLEAR;
