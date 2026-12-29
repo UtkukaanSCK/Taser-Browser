@@ -1837,6 +1837,11 @@ impl App {
                 if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
                     // In the opener's container: its page stays in its session.
                     let container = self.win().tabs.get(opener).and_then(|t| t.container);
+                    // Only the page in front may bring a tab to the front:
+                    // one beside it, or out of sight, must not take what the
+                    // user is typing. A press on such a pane reaches the app
+                    // first and makes it the active one (`on_view_pressed`).
+                    let background = background || self.win().tabs.active() != Some(opener);
                     let _ = self.open_tab_in(&url, Placement::OpenedBy(opener), !background, container, window);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();
