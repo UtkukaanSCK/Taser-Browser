@@ -47,7 +47,7 @@ use crate::app::{App, UserEvent};
 use crate::bookmarks::Bookmark;
 use crate::browsers::{self, Browser};
 use crate::cws::Traits;
-use crate::extensions::Held;
+use crate::extensions::{Extensions, Held};
 use crate::history::{self, Imported, Visit};
 use crate::i18n;
 use crate::page_tools;
@@ -241,9 +241,9 @@ struct Report {
     unsaved: bool,
     /// Tried too often.
     given_up: bool,
-    /// One to be left off would not turn off; the Extensions page's line
-    /// says so already (`on_install_result`).
-    stuck: bool,
+    /// Those to be left off that would not turn off, by the name WebView2
+    /// gave; each is in `failed` too.
+    stuck: Vec<PendingExtension>,
     /// Something is kept for the next start.
     again: bool,
 }
@@ -431,26 +431,47 @@ fn names(failed: &[PendingExtension], (shown, each): (usize, usize)) -> String {
     }
 }
 
-/// The line kept for the Extensions page: as many names as fit whole in what
-/// is kept of it, then how many more, which must not be cut off.
-fn last_error(browser: &str, failed: &[PendingExtension]) -> String {
+/// `line` around as many names as fit whole in `room` characters, then how
+/// many more, which must not be cut off.
+fn fitted(failed: &[PendingExtension], room: usize, line: impl Fn(&str) -> String) -> String {
     let (most, each) = PAGE_NAMES;
-    let line = |shown| i18n::tf("import.last-error", &[("browser", browser), ("names", &names(failed, (shown, each)))]);
-    (2..=most).rev().map(line).find(|text| text.chars().count() <= webstore::MAX_ERROR_TEXT).unwrap_or_else(|| line(1))
+    let with = |shown| line(&names(failed, (shown, each)));
+    (2..=most).rev().map(with).find(|text| text.chars().count() <= room).unwrap_or_else(|| with(1))
 }
 
-/// The line kept for the Extensions page when one to be left off would not
-/// turn off and so was taken out: the removal may fail too.
-fn stuck_line(name: &str) -> String {
-    let name: String = name.chars().take(PAGE_NAMES.1).collect();
-    i18n::tf("import.not-turned-off", &[("name", &name)])
+/// The names of what failed, for the Extensions page.
+fn last_error(browser: &str, failed: &[PendingExtension], room: usize) -> String {
+    fitted(failed, room, |names| i18n::tf("import.last-error", &[("browser", browser), ("names", names)]))
 }
 
-/// The line to keep for the Extensions page at the end, and whose it is.
-/// None over a `stuck_line`, which matters more: that one may be running.
+/// What is said of those to be left off that would not turn off, and so were
+/// taken out: a removal may fail too.
+fn stuck_line(stuck: &[PendingExtension]) -> String {
+    let count = stuck.len() as u64;
+    fitted(stuck, webstore::MAX_ERROR_TEXT, |names| i18n::plural("import.not-turned-off", count, &[("names", names)]))
+}
+
+/// The line to keep for the Extensions page, and whose it is. What would not
+/// turn off comes first, as it may be running: a line too long to keep loses
+/// names of the others, not that.
 fn page_error<'a>(browser: &str, report: &'a Report) -> Option<(&'a str, String)> {
-    let last = report.failed.last().filter(|_| !report.stuck)?;
-    Some((last.id(), last_error(browser, &report.failed)))
+    let stuck = |id: &str| report.stuck.iter().any(|s| s.id() == id);
+    let others: Vec<PendingExtension> = report.failed.iter().filter(|f| !stuck(f.id())).cloned().collect();
+    let whose = report.stuck.last().or_else(|| report.failed.last())?.id();
+    let warning = (!report.stuck.is_empty()).then(|| stuck_line(&report.stuck));
+    let taken = warning.as_ref().map_or(0, |w| w.chars().count() + 1);
+    let room = webstore::MAX_ERROR_TEXT.saturating_sub(taken);
+    let rest = (!others.is_empty()).then(|| last_error(browser, &others, room));
+    Some((whose, [warning, rest].into_iter().flatten().collect::<Vec<_>>().join(" ")))
+}
+
+/// Keeps `page_error` for the Extensions page.
+fn keep_page_error(extensions: &mut Extensions, browser: &str, report: &Report) {
+    if let Some((id, text)) = page_error(browser, report)
+        && let Some(e) = LastError::new(id, &text, history::now_secs())
+    {
+        extensions.set_last_error(e);
+    }
 }
 
 /// The result, as one line. A narrow window cuts its end off, so what did not
@@ -914,16 +935,14 @@ fn on_saved(app: &mut App, id: &str, ok: bool) {
 pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failure>) {
     let mut result = result.clone();
     let held = app.extensions.held(id).is_some();
+    let ours = app.import.is_installing(id);
     // One to be left off that is still on did not turn off: it does not stay.
-    if result.is_ok() && app.import.is_installing(id) && app.extensions.is_held_but_on(id) {
+    if result.is_ok() && ours && app.extensions.is_held_but_on(id) {
         log!("extension {id} could not be turned off; removing it");
         let listed = app.extensions.list().into_iter().find(|l| l.id == id);
-        let line = stuck_line(listed.as_ref().map_or(id, |l| &l.name));
-        if let Some(e) = LastError::new(id, &line, history::now_secs()) {
-            app.extensions.set_last_error(e);
-        }
-        if let Some(run) = &mut app.import.run {
-            run.report.stuck = true;
+        let stuck = PendingExtension::new(id, listed.as_ref().map_or("", |l| &l.name));
+        if let (Some(stuck), Some(run)) = (stuck, &mut app.import.run) {
+            run.report.stuck.push(stuck);
         }
         crate::extensions::remove_quietly(app, id);
         result = Err(Failure::Install("it could not be turned off".into()));
@@ -931,6 +950,15 @@ pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failur
     let mut want = app.settings.value.import.clone();
     app.import.install_result(&mut want, id, &result, held);
     app.settings.set_import(want);
+    // Kept at once, and again after each later result of the import: Taser
+    // may close before the end, and a later failure writes its own error
+    // over it.
+    if ours
+        && let Some(run) = &app.import.run
+        && !run.report.stuck.is_empty()
+    {
+        keep_page_error(&mut app.extensions, run.from.name(), &run.report);
+    }
 }
 
 /// The user said no to the store's question about `id` (`webstore::on_user_no`).
@@ -994,11 +1022,7 @@ pub fn on_quit(app: &mut App, waits: Waits) {
 fn tell(app: &mut App, from: Browser, report: &Report) {
     let browser = from.name();
     // The line goes by; the Extensions page keeps the names.
-    if let Some((id, text)) = page_error(browser, report)
-        && let Some(e) = LastError::new(id, &text, history::now_secs())
-    {
-        app.extensions.set_last_error(e);
-    }
+    keep_page_error(&mut app.extensions, browser, report);
     say(app, message(report, browser));
 }
 
@@ -1198,21 +1222,44 @@ mod tests {
         assert!(line.ends_with("Imported from Brave: 1 extension."), "{line}");
     }
 
+    const STUCK_VPN: &str =
+        "Vpn could not be turned off, so Taser tried to remove it. If it is still listed, turn it off.";
+
     #[test]
-    fn the_page_is_told_of_one_that_would_not_turn_off() {
-        let report = Report { failed: vec![pending(1, "Ads"), pending(2, "Vpn")], ..Report::default() };
-        let (whose, text) = page_error("Brave", &report).unwrap();
-        assert_eq!((whose, text.as_str()), (id(2).as_str(), "Not brought over from Brave: Ads, Vpn."));
-        assert_eq!(page_error("Brave", &Report::default()), None, "nothing failed");
-        // Its line was kept when it happened, and is not written over.
-        assert_eq!(page_error("Brave", &Report { stuck: true, ..report }), None);
+    fn what_would_not_turn_off_is_said_before_what_else_failed() {
+        let report = |failed, stuck| Report { failed, stuck, ..Report::default() };
+        let line = |r: &Report| page_error("Brave", r).map(|(whose, text)| (whose.to_owned(), text));
+        let (ads, vpn, late) = (pending(1, "Ads"), pending(2, "Vpn"), pending(3, "Late"));
+        assert_eq!(line(&Report::default()), None, "nothing failed");
         assert_eq!(
-            stuck_line("Vpn"),
-            "Vpn could not be turned off, so Taser tried to remove it. If it is still listed, turn it off."
+            line(&report(vec![ads.clone()], vec![])),
+            Some((id(1), "Not brought over from Brave: Ads.".to_owned()))
         );
-        // A long name does not push the advice out of what is kept.
-        let line = stuck_line(&"é".repeat(5000));
-        assert!(line.chars().count() <= webstore::MAX_ERROR_TEXT && line.ends_with("turn it off."), "{line}");
+        // The stuck one is named once, in its own words.
+        assert_eq!(line(&report(vec![vpn.clone()], vec![vpn.clone()])), Some((id(2), STUCK_VPN.to_owned())));
+        // One failed before it, or after it: both are kept, the warning first.
+        for (failed, other) in [(vec![ads, vpn.clone()], "Ads"), (vec![vpn.clone(), late], "Late")] {
+            let want = format!("{STUCK_VPN} Not brought over from Brave: {other}.");
+            assert_eq!(line(&report(failed, vec![vpn.clone()])), Some((id(2), want)));
+        }
+    }
+
+    #[test]
+    fn a_long_line_loses_names_and_not_the_warning() {
+        let long = |n| pending(n, &format!("E{n} {}", "é".repeat(60)));
+        let kept = |report: &Report| {
+            let (whose, text) = page_error("Microsoft Edge", report).unwrap();
+            LastError::new(whose, &text, 0).unwrap().message
+        };
+        // Many others: the warning is whole, and so is their count.
+        let vpn = pending(0, "Vpn");
+        let failed = std::iter::once(vpn.clone()).chain((1..40).map(long)).collect();
+        let line = kept(&Report { failed, stuck: vec![vpn], ..Report::default() });
+        assert!(line.starts_with(STUCK_VPN) && line.ends_with("more."), "{line}");
+        // Many stuck: their names are cut down, not the advice.
+        let stuck: Vec<_> = (0..40).map(long).collect();
+        let line = kept(&Report { failed: stuck.clone(), stuck, ..Report::default() });
+        assert!(line.ends_with("Turn off any still listed."), "{line}");
     }
 
     #[test]
@@ -1300,7 +1347,7 @@ mod tests {
     #[test]
     fn the_count_of_the_others_is_never_cut_off() {
         let failed: Vec<_> = (0..40).map(|n| pending(n, &format!("E{n} {}", "x".repeat(60)))).collect();
-        let text = last_error("Microsoft Edge", &failed);
+        let text = last_error("Microsoft Edge", &failed, webstore::MAX_ERROR_TEXT);
         let kept = LastError::new(&id(0), &text, 0).unwrap();
         assert_eq!(kept.message, text, "kept whole");
         assert!(text.contains("E0 ") && text.ends_with(" more."), "{text}");

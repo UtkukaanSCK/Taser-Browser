@@ -1027,9 +1027,9 @@ The Extensions page says under each why it is off, until it is turned on with
 its switch like any other. What you install yourself is not affected.
 
 If one to be left off cannot be turned off, Taser removes it again and the
-Extensions page's "last error" line says so. Should the removal fail too, Taser
-tries to turn it off again whenever it makes a normal tab's page, and at its
-next start.
+Extensions page's "last error" line says so, before the names of any that
+failed. Should the removal fail too, Taser tries to turn it off again whenever
+it makes a normal tab's page, and at its next start.
 
 Not brought over: passwords, cookies and sign-ins (their files are not
 opened), and the extensions' own settings and data.
