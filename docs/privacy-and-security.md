@@ -370,7 +370,8 @@ their place: it is a page of Taser's own, with no site, connection or
 permissions behind it, so the mark is no button and there is no site panel. That
 page lives in the profile of the strip and the overlay and has a channel of its
 own to Rust that carries settings commands only (the strip and the overlay
-cannot send them, and a web page cannot reach it); it cannot navigate away from
+cannot send them, but for the "Customize" panel, whose `cz-set` carries one of
+those about the look and nothing else; a web page cannot reach it); it cannot navigate away from
 itself, open a window or start a download, and a web page cannot load it.
 
 A click on the indicator (or Enter on it) opens the site information panel
