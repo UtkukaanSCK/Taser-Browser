@@ -1981,7 +1981,11 @@ impl App {
                 self.new_blank_tab();
             }
             UiCommand::CloseTab(id) => self.close_tab(id, true),
-            UiCommand::Activate(id) => self.activate(id),
+            UiCommand::Activate(id) => {
+                // The user's own pick: what its page did before is forgotten.
+                self.win_mut().tabs.forget_grabs(id);
+                self.activate(id);
+            }
             UiCommand::Navigate(text) => self.navigate(&text),
             UiCommand::NavigateTab(text) => self.navigate_new_tab(&text, true, self.active_container()),
             UiCommand::Back => self.go_back(),

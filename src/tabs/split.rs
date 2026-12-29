@@ -35,6 +35,11 @@ impl Default for Ratio {
     }
 }
 
+/// A half that takes the keyboard without a press this many times, with the
+/// user never going to it, has its pair separated, so that a page cannot keep
+/// fighting for the keyboard however slowly it does so.
+const GRABS: u8 = 3;
+
 /// A pair: `right` is the tab after `left` in the strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Split {
@@ -91,9 +96,36 @@ impl Tabs {
         tab.group = self.tabs[at].group;
         tab.opener = None;
         self.tabs.insert(at + 1, tab);
+        self.forget_grabs(left);
+        self.forget_grabs(right);
         self.splits.push(Split { left, right, ratio: Ratio::HALF });
         self.settle_groups();
         true
+    }
+
+    /// Tab `id` took the keyboard without a press. True when that is once too
+    /// often for its pair to stay: the third time since it was joined or the
+    /// user last went to it. A tab in no pair is not counted.
+    pub fn note_grab(&mut self, id: TabId) -> bool {
+        if self.split_of(id).is_none() {
+            return false;
+        }
+        let Some(tab) = self.get_mut(id) else { return false };
+        tab.grabs = tab.grabs.saturating_add(1);
+        tab.grabs >= GRABS
+    }
+
+    /// The user has gone to tab `id`: what its page did before is forgotten.
+    pub fn forget_grabs(&mut self, id: TabId) {
+        if let Some(tab) = self.get_mut(id) {
+            tab.grabs = 0;
+        }
+    }
+
+    /// How often `note_grab` has counted tab `id` since it was last forgotten.
+    #[cfg(any(test, feature = "selftest"))]
+    pub fn grabs(&self, id: TabId) -> u8 {
+        self.get(id).map_or(0, |t| t.grabs)
     }
 
     /// Takes tab `id`'s pair apart; both tabs stay where they are. False when
@@ -232,6 +264,34 @@ mod tests {
         assert!(!t.join(id[0], id[2]) && !t.join(id[2], id[0]), "a pair already");
         assert!(!t.join(id[1], id[1]), "itself");
         assert!(!t.join(id[1], 999) && !t.join(999, id[1]), "no such tab");
+    }
+
+    #[test]
+    fn the_third_grab_of_a_half_is_one_too_many_however_far_apart() {
+        let (mut t, id) = tabs(3);
+        assert!(!t.note_grab(id[1]), "in no pair");
+        assert!(t.join(id[0], id[1]));
+        assert!(!t.note_grab(id[1]) && !t.note_grab(id[1]));
+        assert!(t.note_grab(id[1]), "the third");
+        assert!(t.note_grab(id[1]), "and each one after it");
+        assert_eq!(t.grabs(id[0]), 0, "each half has its own count");
+        assert!(!t.note_grab(id[2]) && t.grabs(id[2]) == 0, "in no pair");
+    }
+
+    #[test]
+    fn going_to_a_half_or_joining_it_anew_starts_its_count_again() {
+        let (mut t, id) = tabs(3);
+        assert!(t.join(id[0], id[1]));
+        assert!(!t.note_grab(id[1]) && !t.note_grab(id[1]));
+        t.forget_grabs(id[1]);
+        assert!(!t.note_grab(id[1]) && !t.note_grab(id[1]));
+        // Apart and together again.
+        assert!(t.separate(id[0]) && t.join(id[0], id[1]));
+        assert_eq!(t.grabs(id[1]), 0);
+        // With another tab.
+        assert!(!t.note_grab(id[1]));
+        assert!(t.join(id[1], id[2]));
+        assert_eq!(t.grabs(id[1]), 0);
     }
 
     #[test]

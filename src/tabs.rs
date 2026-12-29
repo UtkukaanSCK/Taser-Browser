@@ -166,6 +166,9 @@ pub struct Tab {
     /// The container the tab is in (`containers`): set as the tab is made,
     /// before its webview, and never changed.
     pub container: Option<ContainerId>,
+    /// How often the page took the keyboard from beside without a press,
+    /// since the user last went to it. Only `Tabs` sets it (`note_grab`).
+    grabs: u8,
 }
 
 impl Tab {
@@ -394,6 +397,7 @@ impl Tabs {
             title_stale: false,
             blank_tint: false,
             reading: false,
+            grabs: 0,
             pinned: false,
             group: None,
             kind: if url == crate::url::SETTINGS_URL { TabKind::Settings(Section::default()) } else { TabKind::Web },

@@ -27541,9 +27541,9 @@ fn split_had(view: Option<&wry::WebView>, key: &'static str, js: &str) {
 }
 
 /// The view of tab `id` takes the keyboard with nobody pressing anything, as
-/// a page's `focus()` does. The count of hand-backs starts over.
+/// a page's `focus()` does. The tab's count of such takes starts over.
 fn split_take_keyboard(app: &mut App, id: TabId) {
-    app.win_mut().hand_backs = Default::default();
+    app.win_mut().tabs.forget_grabs(id);
     if let Some(v) = app.view(id) {
         let _ = v.focus();
     }
@@ -27552,7 +27552,7 @@ fn split_take_keyboard(app: &mut App, id: TabId) {
 /// What a run saw of a take: without a focus event nothing was handed back,
 /// and the checks around it then only say that nothing changed.
 fn split_note(app: &App, take: &str, had: &'static str) {
-    let seen = app.win().hand_backs.total;
+    let seen = app.win().tabs.grabs(recalled_tab("split-b"));
     let before = recall(had) == 1;
     log(&format!("NOTE split-view, {take}: {seen} hand-backs seen; the keyboard was there before: {before}"));
 }
@@ -27892,7 +27892,7 @@ fn split_focus_step(app: &mut App, n: u32) {
         }
         1151 => split_had(app.view(a), "split-page-had", has_focus),
         1152 => {
-            app.win_mut().hand_backs = Default::default();
+            app.win_mut().tabs.forget_grabs(w);
             // The attack: a third page, which opened the one beside, moves the
             // keyboard there without anyone's press.
             let js =
@@ -27925,7 +27925,7 @@ fn split_focus_step(app: &mut App, n: u32) {
         1157 => {
             // What the three takes did not do for want of focus events is
             // asked for directly: the rule itself is what is checked then.
-            let real = app.win().hand_backs.total;
+            let real = app.win().tabs.grabs(w);
             let mut driven = 0;
             while app.win().tabs.split_of(a).is_some() && driven < 3 {
                 app.refuse_focus(w);

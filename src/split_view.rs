@@ -22,45 +22,9 @@ pub const GAP: f64 = 8.0;
 /// Room around a page for its pane's outline.
 pub const EDGE: f64 = 3.0;
 
-/// A view that takes the keyboard without a press this many times within
-/// `HAND_BACK_SPAN` has its pair separated, so that a page's timer cannot
-/// keep fighting the user for it.
-const HAND_BACKS: usize = 3;
-const HAND_BACK_SPAN: Duration = Duration::from_secs(10);
 /// How soon after the keyboard was put back into the overlay a blur it
 /// reports is taken as the echo of having lost it.
 const GRAB_BLUR: Duration = Duration::from_millis(500);
-
-/// When the keyboard was last taken back from a pane of one window.
-#[derive(Debug, Default)]
-pub struct HandBacks {
-    /// The hand-backs before the next one that may still count, oldest first.
-    earlier: [Option<Instant>; HAND_BACKS - 1],
-    /// All of them, for the self-test to see that a focus event reached us.
-    #[cfg(feature = "selftest")]
-    pub total: u32,
-}
-
-impl HandBacks {
-    /// Notes one at `now`. True when it is the `HAND_BACKS`th within
-    /// `HAND_BACK_SPAN`; the count then starts again.
-    pub fn note(&mut self, now: Instant) -> bool {
-        #[cfg(feature = "selftest")]
-        {
-            self.total += 1;
-        }
-        let recent = |at: &Option<Instant>| at.is_some_and(|at| now.saturating_duration_since(at) < HAND_BACK_SPAN);
-        if self.earlier.iter().all(recent) {
-            self.earlier = Default::default();
-            return true;
-        }
-        self.earlier.rotate_left(1);
-        if let Some(newest) = self.earlier.last_mut() {
-            *newest = Some(now);
-        }
-        false
-    }
-}
 
 /// Whether an app shortcut typed in the view of tab `from` is ignored. Only
 /// the active tab's keys act: a page that has taken the keyboard must not
@@ -226,6 +190,7 @@ impl App {
         let win = self.win_mut();
         win.strip_keyboard = false;
         win.grab_blur = None;
+        win.tabs.forget_grabs(id);
         if win.tabs.active() == Some(id) || !win.tabs.activate(id) {
             return;
         }
@@ -269,7 +234,7 @@ impl App {
     /// it goes back, and a pane that keeps taking it is separated.
     pub fn refuse_focus(&mut self, id: TabId) {
         self.give_keyboard_back();
-        if self.win().panes.is_some_and(|p| p.holds(id)) && self.win_mut().hand_backs.note(Instant::now()) {
+        if self.win().panes.is_some_and(|p| p.holds(id)) && self.win_mut().tabs.note_grab(id) {
             log!("tab {id}: it kept taking the keyboard, its split view is separated");
             self.separate_split(id);
         }
@@ -375,6 +340,7 @@ impl App {
     pub fn focus_other_pane(&mut self) {
         let other = self.win().tabs.active().and_then(|id| self.win().tabs.partner(id));
         if let Some(id) = other {
+            self.win_mut().tabs.forget_grabs(id);
             self.activate(id);
         }
     }
@@ -417,32 +383,6 @@ mod tests {
         }
         let page = Area { width: 1.0, height: 1.0, ..AREA }.page();
         assert_eq!(page.size.to_logical::<f64>(1.0), LogicalSize::new(0.0, 0.0));
-    }
-
-    #[test]
-    fn the_third_hand_back_within_ten_seconds_separates() {
-        let start = Instant::now();
-        let at = |ms: u64| start + Duration::from_millis(ms);
-        let mut backs = HandBacks::default();
-        assert!(!backs.note(at(0)));
-        assert!(!backs.note(at(1)));
-        assert!(backs.note(at(9_999)), "the third within the span");
-        // The count starts again.
-        assert!(!backs.note(at(10_000)));
-        assert!(!backs.note(at(10_001)));
-        assert!(backs.note(at(10_002)));
-    }
-
-    #[test]
-    fn hand_backs_older_than_the_span_do_not_count() {
-        let start = Instant::now();
-        let at = |s: u64| start + Duration::from_secs(s);
-        let mut backs = HandBacks::default();
-        // One every five seconds is never three within ten.
-        for n in 0..10 {
-            assert!(!backs.note(at(n * 5)), "{n}");
-        }
-        assert!(backs.note(at(46)), "40, 45 and 46 are within ten");
     }
 
     #[test]

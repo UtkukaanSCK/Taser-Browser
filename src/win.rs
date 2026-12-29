@@ -134,8 +134,6 @@ pub struct Win {
     /// the active tab's view got it or a view was pressed. An overlay that
     /// owns the keyboard comes before both.
     pub strip_keyboard: bool,
-    /// The recent times a pane took the keyboard (`split_view`).
-    pub hand_backs: crate::split_view::HandBacks,
     /// When the keyboard was last put back into the overlay: the blur it then
     /// reports closes nothing (`App::blur_from_a_grab`).
     pub grab_blur: Option<std::time::Instant>,
@@ -203,7 +201,6 @@ impl Win {
             to_hide: Vec::new(),
             focus_pending: false,
             strip_keyboard: false,
-            hand_backs: Default::default(),
             grab_blur: None,
             star_sent: None,
             side_sent: None,
