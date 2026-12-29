@@ -1006,21 +1006,30 @@ may keep pages from loading:
   as an optional permission, and none of the other browser's grants come over);
 - a content blocker, while another one is on (uBlock Origin Lite or any
   other). Here a content blocker is an extension with `declarativeNetRequest`
-  in `permissions`, at least one rule list (`rule_resources`) that is on as
-  installed, and access to every site (`<all_urls>`, or `*://*/*` and its
-  `http` and `https` forms, as a host permission, an optional one or a content
-  script's match).
+  or `declarativeNetRequestWithHostAccess` in `permissions`, at least one rule
+  list (`rule_resources`, on or off as installed), and access to every site
+  (`<all_urls>`, or `*://*/*` and its `http` and `https` forms, as a host
+  permission, an optional one or a content script's match). uBlock Origin Lite
+  also counts as on while its first install is still to come (its download
+  failed, say), since it joins at a later start; not once you removed or
+  turned it off, or cleared Setup's box. An extension that is on but whose
+  manifest cannot be read counts as a blocker too.
 
-The blocker rule is narrow so that password managers and page restylers are
-not caught. It misses blockers that work through `webRequest` (Manifest V2),
-add all their rules at run time, only hide elements, have every rule list off
-as installed or ask only for `declarativeNetRequestWithHostAccess`. It also
-holds an extension with another purpose that ships such rules for every site.
-It goes by what is on when the extension is installed: a blocker that arrives
-while no other is on is switched on.
+The blocker rule wants a rule list so that password managers and page
+restylers are not caught. It misses blockers that work through `webRequest`
+(Manifest V2), add all their rules at run time or only hide elements. It also
+holds an extension with another purpose that ships a rule list and reaches
+every site (one that rewrites headers, say). It goes by what is on when the
+extension is installed: a blocker that arrives while no other is on or to come
+is switched on.
 
 The Extensions page says under each why it is off, until it is turned on with
 its switch like any other. What you install yourself is not affected.
+
+If one to be left off cannot be turned off, Taser removes it again and the
+Extensions page's "last error" line says so. Should the removal fail too, Taser
+tries to turn it off again whenever it makes a normal tab's page, and at its
+next start.
 
 Not brought over: passwords, cookies and sign-ins (their files are not
 opened), and the extensions' own settings and data.

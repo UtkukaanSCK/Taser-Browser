@@ -594,6 +594,14 @@ fn read_manifest_bytes(dir: &Path) -> Option<Vec<u8>> {
     (out.len() as u64 <= crate::extensions::MAX_MANIFEST_BYTES).then_some(out)
 }
 
+/// Whether one of these extensions, all of them on, is a content blocker.
+/// One whose manifest cannot be read (not there, linked, oversized, not
+/// JSON) counts as one: it cannot be ruled out.
+fn any_blocker(dirs: &[PathBuf]) -> bool {
+    let traits = |dir: &PathBuf| read_manifest_bytes(dir).and_then(|m| cws::parse_traits(&m));
+    dirs.iter().any(|dir| traits(dir).is_none_or(|t| t.blocker))
+}
+
 /// A GET through `net` (worker thread); the self-test build asks its fake
 /// store instead, so it never reaches the network.
 fn http_get(url: &str, limits: &crate::net::Limits) -> Result<crate::net::Response, String> {
@@ -811,8 +819,11 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     let Some(root) = app.extensions.root().map(Path::to_path_buf) else { return end(app, Err(Failure::NoView)) };
     let Some(id) = app.webstore.job.as_ref().map(|j| j.id.clone()) else { return };
     let recorded = recorded_dir(app, &id);
-    // The other blockers' manifests are read on the thread.
-    let others = if info.traits.blocker && imports(app) { app.extensions.folders_on(&id) } else { Vec::new() };
+    // Only a blocker an import brings is weighed against the others, whose
+    // manifests are read on the thread.
+    let weigh = info.traits.blocker && imports(app);
+    let others = if weigh { app.extensions.folders_on(&id) } else { Vec::new() };
+    let to_come = weigh && crate::firstrun::still_to_join(&app.extensions, app.settings.value.first_run_ublock, &id);
     let Some(job) = app.webstore.job.as_mut() else { return };
     let (serial, version) = (job.serial, info.version.clone());
     job.stage = Stage::Unpacking { info };
@@ -820,7 +831,7 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     let proxy = app.proxy().clone();
     let spawned = std::thread::Builder::new().name("xb-store-unpack".into()).spawn(move || {
         let result = unpack_to(&root, &bytes, &id, &version, recorded.as_deref(), STORE_POLICY);
-        let blocker_on = others.iter().any(|d| read_manifest_bytes(d).is_some_and(|m| cws::traits(&m).blocker));
+        let blocker_on = to_come || any_blocker(&others);
         let _ = proxy.send_event(UserEvent::Store(Event::Unpacked { serial, result, blocker_on }));
     });
     if let Err(e) = spawned {

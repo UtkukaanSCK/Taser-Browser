@@ -241,6 +241,9 @@ struct Report {
     unsaved: bool,
     /// Tried too often.
     given_up: bool,
+    /// One to be left off would not turn off; the Extensions page's line
+    /// says so already (`on_install_result`).
+    stuck: bool,
     /// Something is kept for the next start.
     again: bool,
 }
@@ -434,6 +437,20 @@ fn last_error(browser: &str, failed: &[PendingExtension]) -> String {
     let (most, each) = PAGE_NAMES;
     let line = |shown| i18n::tf("import.last-error", &[("browser", browser), ("names", &names(failed, (shown, each)))]);
     (2..=most).rev().map(line).find(|text| text.chars().count() <= webstore::MAX_ERROR_TEXT).unwrap_or_else(|| line(1))
+}
+
+/// The line kept for the Extensions page when one to be left off would not
+/// turn off and so was taken out: the removal may fail too.
+fn stuck_line(name: &str) -> String {
+    let name: String = name.chars().take(PAGE_NAMES.1).collect();
+    i18n::tf("import.not-turned-off", &[("name", &name)])
+}
+
+/// The line to keep for the Extensions page at the end, and whose it is.
+/// None over a `stuck_line`, which matters more: that one may be running.
+fn page_error<'a>(browser: &str, report: &'a Report) -> Option<(&'a str, String)> {
+    let last = report.failed.last().filter(|_| !report.stuck)?;
+    Some((last.id(), last_error(browser, &report.failed)))
 }
 
 /// The result, as one line. A narrow window cuts its end off, so what did not
@@ -898,12 +915,16 @@ pub fn on_install_result(app: &mut App, id: &str, result: &Result<String, Failur
     let mut result = result.clone();
     let held = app.extensions.held(id).is_some();
     // One to be left off that is still on did not turn off: it does not stay.
-    if held
-        && result.is_ok()
-        && app.import.is_installing(id)
-        && app.extensions.list().iter().any(|l| l.id == id && l.enabled)
-    {
-        log!("extension {id} could not be turned off; removed again");
+    if result.is_ok() && app.import.is_installing(id) && app.extensions.is_held_but_on(id) {
+        log!("extension {id} could not be turned off; removing it");
+        let listed = app.extensions.list().into_iter().find(|l| l.id == id);
+        let line = stuck_line(listed.as_ref().map_or(id, |l| &l.name));
+        if let Some(e) = LastError::new(id, &line, history::now_secs()) {
+            app.extensions.set_last_error(e);
+        }
+        if let Some(run) = &mut app.import.run {
+            run.report.stuck = true;
+        }
         crate::extensions::remove_quietly(app, id);
         result = Err(Failure::Install("it could not be turned off".into()));
     }
@@ -973,11 +994,10 @@ pub fn on_quit(app: &mut App, waits: Waits) {
 fn tell(app: &mut App, from: Browser, report: &Report) {
     let browser = from.name();
     // The line goes by; the Extensions page keeps the names.
-    if let Some(last) = report.failed.last() {
-        let text = last_error(browser, &report.failed);
-        if let Some(e) = LastError::new(last.id(), &text, history::now_secs()) {
-            app.extensions.set_last_error(e);
-        }
+    if let Some((id, text)) = page_error(browser, report)
+        && let Some(e) = LastError::new(id, &text, history::now_secs())
+    {
+        app.extensions.set_last_error(e);
     }
     say(app, message(report, browser));
 }
@@ -1176,6 +1196,23 @@ mod tests {
         let line = message(report, "Brave");
         assert!(line.starts_with("1 extension left turned off (see Extensions)."), "{line}");
         assert!(line.ends_with("Imported from Brave: 1 extension."), "{line}");
+    }
+
+    #[test]
+    fn the_page_is_told_of_one_that_would_not_turn_off() {
+        let report = Report { failed: vec![pending(1, "Ads"), pending(2, "Vpn")], ..Report::default() };
+        let (whose, text) = page_error("Brave", &report).unwrap();
+        assert_eq!((whose, text.as_str()), (id(2).as_str(), "Not brought over from Brave: Ads, Vpn."));
+        assert_eq!(page_error("Brave", &Report::default()), None, "nothing failed");
+        // Its line was kept when it happened, and is not written over.
+        assert_eq!(page_error("Brave", &Report { stuck: true, ..report }), None);
+        assert_eq!(
+            stuck_line("Vpn"),
+            "Vpn could not be turned off, so Taser tried to remove it. If it is still listed, turn it off."
+        );
+        // A long name does not push the advice out of what is kept.
+        let line = stuck_line(&"é".repeat(5000));
+        assert!(line.chars().count() <= webstore::MAX_ERROR_TEXT && line.ends_with("turn it off."), "{line}");
     }
 
     #[test]

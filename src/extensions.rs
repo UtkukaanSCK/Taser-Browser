@@ -585,7 +585,7 @@ impl Extensions {
         manifest: Manifest,
         switch: Switch,
         expect: Option<&Expect>,
-    ) -> Result<(), Refused> {
+    ) -> Result<Then, Refused> {
         let had =
             self.live.iter().any(|l| l.id == info.id) || self.file.items.iter().any(|e| e.id == info.id && !e.removed);
         if let Some(want) = expect
@@ -625,7 +625,19 @@ impl Extensions {
         self.live.retain(|l| l.id != info.id);
         self.live.push(info.clone());
         self.save();
-        Ok(())
+        // WebView2 adds every extension turned on.
+        Ok(if switch != Switch::On && info.enabled { Then::TurnOff } else { Then::Nothing })
+    }
+
+    /// WebView2's answer to turning off what was just added. The add stands
+    /// either way: one still on stays held, for `import::on_install_result`
+    /// to take out and `turn_off_held` to try again.
+    fn record_left_off(&mut self, id: &str, result: Result<bool, String>) {
+        match result {
+            Ok(true) => self.record_switched(id, false),
+            Ok(false) => log!("extension {id} could not be turned off: not installed"),
+            Err(e) => log!("extension {id} could not be turned off: {e}"),
+        }
     }
 
     /// WebView2 switched `id`: the record and the live list follow. One
@@ -672,6 +684,11 @@ impl Extensions {
             .filter(|e| self.live.iter().any(|l| l.id == e.id && l.enabled))
             .map(|e| e.id.clone())
             .collect()
+    }
+
+    /// Whether `id` is held by an import but on in WebView2.
+    pub fn is_held_but_on(&self, id: &str) -> bool {
+        self.held_but_on().iter().any(|held| held == id)
     }
 
     /// Drops `id` after a removal. `confirmed`: WebView2 removed it, so its
@@ -845,6 +862,14 @@ impl Extensions {
     }
 }
 
+/// What is left to do once an add is recorded.
+#[derive(Debug, PartialEq, Eq)]
+enum Then {
+    /// It is to be off, and WebView2 has it on (`leave_off`).
+    TurnOff,
+    Nothing,
+}
+
 /// Why `Extensions::record_added` refused an install.
 #[derive(Debug, PartialEq, Eq)]
 struct Refused {
@@ -985,12 +1010,24 @@ fn remove_as(app: &mut App, op: Op, id: &str) {
     native::remove_extension(view, id, move |result| send(&proxy, Event::Removed { op, id: owned, result }));
 }
 
+/// Turns off what an import holds but WebView2 still has on: Taser ended
+/// between adding it and turning it off, or that failed. Run when the
+/// reconcile has listed them and again for each content webview made; what
+/// fails again waits for the next of those, so nothing loops.
+fn turn_off_held(app: &mut App) {
+    for id in app.extensions.held_but_on() {
+        log!("extension {id} is held by an import; turning it off");
+        set_enabled_as(app, 0, &id, false);
+    }
+}
+
 /// A content webview was made: runs the reconcile if the UI came up while
 /// there was none (the restored tab's webview could not be made).
 pub fn on_view_created(app: &mut App) {
     if app.win().ui_ready {
         on_ui_ready(app);
     }
+    turn_off_held(app);
     crate::firstrun::on_view_created(app);
     crate::import::pump(app);
 }
@@ -1059,9 +1096,6 @@ pub fn on_event(app: &mut App, ev: Event) {
             let again: Vec<Entry> = x.file.items.iter().filter(|e| p.readd.contains(&e.id)).cloned().collect();
             let unknown_on: Vec<String> =
                 p.unknown.into_iter().filter(|id| x.live.iter().any(|l| l.id == *id && l.enabled)).collect();
-            // Taser ended between adding one and turning it off, or the
-            // turning off failed.
-            let held_on = x.held_but_on();
             x.reconcile = Reconcile::Done;
             for e in again {
                 let switch = if e.enabled && e.held.is_none() { Switch::On } else { Switch::Off };
@@ -1074,10 +1108,7 @@ pub fn on_event(app: &mut App, ev: Event) {
                 log!("extension {id} was not installed by Taser; turned off");
                 set_enabled_as(app, 0, &id, false);
             }
-            for id in held_on {
-                log!("extension {id} is held by an import; turned off");
-                set_enabled_as(app, 0, &id, false);
-            }
+            turn_off_held(app);
             crate::firstrun::on_reconcile_done(app);
             crate::import::on_reconcile_done(app);
         }
@@ -1087,8 +1118,8 @@ pub fn on_event(app: &mut App, ev: Event) {
                 log!("extension id {} differs from its manifest key's", info.id);
             }
             match app.extensions.record_added(&info, dir, source, manifest, switch, expect.as_ref()) {
-                Ok(()) if switch != Switch::On && info.enabled => leave_off(app, op, info.id),
-                Ok(()) => app.extensions.finish(op, Ok(info.id)),
+                Ok(Then::TurnOff) => leave_off(app, op, info.id),
+                Ok(Then::Nothing) => app.extensions.finish(op, Ok(info.id)),
                 Err(Refused { why, undo }) => {
                     if undo {
                         undo_add(app, &info.id);
@@ -1108,15 +1139,9 @@ pub fn on_event(app: &mut App, ev: Event) {
                 Err(e) => x.finish(op, Err(e)),
             }
         }
-        // The add stands either way: one still on is for the caller to see
-        // (`import::on_install_result`) and the next start to turn off.
         Event::LeftOff { op, id, result } => {
             let x = &mut app.extensions;
-            match result {
-                Ok(true) => x.record_switched(&id, false),
-                Ok(false) => log!("extension {id} could not be turned off: not installed"),
-                Err(e) => log!("extension {id} could not be turned off: {e}"),
-            }
+            x.record_left_off(&id, result);
             x.finish(op, Ok(id));
         }
         Event::Removed { op, result: Err(e), .. } => app.extensions.finish(op, Err(e)),
@@ -1399,6 +1424,28 @@ mod tests {
         assert_eq!(x.held(ID2), None);
         add(&mut x, Switch::Off);
         assert_eq!(x.held(ID2), None);
+    }
+
+    #[test]
+    fn one_to_be_off_is_turned_off_and_stays_to_be_retried_until_it_is() {
+        let (_dir, mut x) = opened("ext-leave-off", vec![]);
+        let add = |x: &mut Extensions, switch, enabled| {
+            let info = ExtensionInfo { enabled, ..info(ID) };
+            x.record_added(&info, r"C:\a".into(), Source::Cws, manifest(), switch, None)
+        };
+        assert_eq!(add(&mut x, Switch::On, true), Ok(Then::Nothing));
+        assert_eq!(add(&mut x, Switch::Off, true), Ok(Then::TurnOff), "off before, so off again");
+        assert_eq!(add(&mut x, Switch::Held(Held::Proxy), false), Ok(Then::Nothing), "off already");
+        assert_eq!(add(&mut x, Switch::Held(Held::Proxy), true), Ok(Then::TurnOff));
+        for failed in [Err("no".into()), Ok(false)] {
+            x.record_left_off(ID, failed);
+            assert!(x.is_held_but_on(ID) && !x.is_held_but_on(ID2));
+            assert_eq!(x.held_but_on(), [ID]);
+        }
+        x.record_left_off(ID, Ok(true));
+        assert!(!x.is_held_but_on(ID));
+        assert_eq!(x.held(ID), Some(Held::Proxy), "off, and still held");
+        assert!(!x.records()[0].enabled);
     }
 
     #[test]
