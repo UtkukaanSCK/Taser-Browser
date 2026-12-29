@@ -808,6 +808,12 @@ fn duplicate(app: &mut App, id: TabId) {
 /// all of it can be brought back.
 pub fn close_beside(app: &mut App, anchor: TabId, asked: &[TabId]) {
     let ids = app.win().tabs.still_beside(anchor, asked);
+    // A pair losing a half is separated first: activating the anchor below
+    // would put the other half on screen, loading it only to close it.
+    // (Separating moves no tab.)
+    if app.win().tabs.partner(anchor).is_some_and(|p| ids.contains(&p)) {
+        app.separate_split(anchor);
+    }
     // The shown tab is left first, so no other tab is loaded on the way.
     if app.win().tabs.active().is_some_and(|id| ids.contains(&id)) {
         app.activate(anchor);
