@@ -106,8 +106,13 @@ impl App {
             return None;
         }
         let pair = win.tabs.split_of(win.tabs.active()?)?;
-        // A minimized window has no size; what it showed stays as it is.
-        (win.window.is_minimized() || fits(self.size().width - self.side())).then_some(pair)
+        // A minimized window has no size; what it showed stays as it is, and
+        // a pair that was not on screen is not put there (its pages would be
+        // woken or loaded unseen).
+        if win.window.is_minimized() {
+            return win.panes.is_some_and(|shown| shown.holds(pair.left) && shown.holds(pair.right)).then_some(pair);
+        }
+        fits(self.size().width - self.side()).then_some(pair)
     }
 
     /// The room the two panes share: below the rows and beside the tab column.
