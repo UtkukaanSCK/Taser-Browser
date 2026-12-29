@@ -252,7 +252,7 @@ impl Closed {
                 let kept = |t: &SavedTab| keep(&t.url, t.container.and_then(ContainerId::new));
                 // The shown tab stays shown; when it goes, the next one is.
                 let before = saved.tabs.iter().take(saved.active).filter(|t| kept(t)).count();
-                saved.tabs.retain(kept);
+                crate::session::retain_tabs(&mut saved.tabs, kept);
                 saved.active = before.min(saved.tabs.len().checked_sub(1)?);
                 Some(Self::Window(saved))
             }

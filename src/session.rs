@@ -12,7 +12,7 @@ use crate::app::App;
 use crate::containers::ContainerId;
 use crate::quit::Waits;
 use crate::store::{self, Store, Stored};
-use crate::tabs::{GroupColor, GroupId, GroupName, Placement, TabId, Tabs};
+use crate::tabs::{GroupColor, GroupId, GroupName, Placement, Ratio, TabId, Tabs};
 use crate::win::MAX_WINDOWS;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -51,6 +51,40 @@ pub struct SavedTab {
     /// a grouped tab; anything but a whole number reads as none.
     #[serde(deserialize_with = "lenient_group", skip_serializing_if = "Option::is_none")]
     pub group: Option<usize>,
+    /// Set on the left tab of a split view pair: the tab after it is the
+    /// right one, and this is the left pane's share of the two in thousandths
+    /// (`tabs::Ratio`). Anything but a whole number reads as no pair.
+    #[serde(deserialize_with = "lenient_split", skip_serializing_if = "Option::is_none")]
+    pub split: Option<u16>,
+}
+
+/// A number too large is still a number: `sanitize_splits` bounds it.
+fn lenient_split<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u16>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64().map(|n| u16::try_from(n).unwrap_or(u16::MAX)))
+}
+
+/// The last tab of a list being built has no tab after it to be in a pair
+/// with: what was after it is left out, or there was nothing.
+fn unpair_last(tabs: &mut [SavedTab]) {
+    if let Some(last) = tabs.last_mut() {
+        last.split = None;
+    }
+}
+
+/// Drops the saved tabs `keep` refuses. A pair one of whose halves goes is no
+/// pair: its mark would join whatever came to stand there.
+pub fn retain_tabs(tabs: &mut Vec<SavedTab>, keep: impl Fn(&SavedTab) -> bool) {
+    let mut kept = Vec::with_capacity(tabs.len());
+    for t in std::mem::take(tabs) {
+        if keep(&t) {
+            kept.push(t);
+        } else {
+            unpair_last(&mut kept);
+        }
+    }
+    unpair_last(&mut kept);
+    *tabs = kept;
 }
 
 /// None for no container; a value that is not an id reads as 0, which is no
@@ -210,6 +244,7 @@ fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize, group
             break;
         }
         if !restorable(&t.url) {
+            unpair_last(&mut kept);
             continue;
         }
         if t.title.chars().count() > MAX_TITLE {
@@ -225,6 +260,9 @@ fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize, group
         }
         kept.push(t);
     }
+    // Before the pinned tabs move: a pair's two stay neighbours when they do.
+    unpair_last(&mut kept);
+    sanitize_splits(&mut kept);
     // Pinned tabs come first in the strip (a hand-edited file may mix
     // them): a stable split that keeps the active tab the active one.
     let pinned = kept.iter().filter(|t| t.pinned).count();
@@ -240,6 +278,19 @@ fn sanitize_tabs(tabs: &mut Vec<SavedTab>, active: &mut usize, cap: usize, group
     sanitize_groups(&mut kept, groups);
     *tabs = kept;
     *active = now_active;
+}
+
+/// Keeps a pair's mark only where there can be one: on a tab that is not
+/// the right half of the pair before, neither of the two pinned.
+fn sanitize_splits(tabs: &mut [SavedTab]) {
+    let mut taken = false;
+    for i in 0..tabs.len() {
+        let free = tabs.get(i + 1).is_some_and(|next| !next.pinned);
+        if let Some(t) = tabs.get_mut(i) {
+            t.split = t.split.filter(|_| free && !taken && !t.pinned).map(|n| Ratio::new(n).permille());
+            taken = t.split.is_some();
+        }
+    }
 }
 
 /// Keeps a tab's group only when it names one of the `groups`, the tab is
@@ -293,6 +344,7 @@ impl Session {
             let Some(t) = tabs.get(id) else { continue };
             let is_active = Some(id) == active;
             if s.tabs.len() >= MAX_TABS || !restorable(t.address()) {
+                unpair_last(&mut s.tabs);
                 if is_active {
                     unsaved_active = Some(s.tabs.len());
                 }
@@ -316,8 +368,10 @@ impl Session {
                 zoom: t.zoom,
                 pinned: t.pinned(),
                 container: t.container.map(ContainerId::get),
+                split: tabs.split_of(id).filter(|pair| pair.left == id).map(|pair| pair.ratio.permille()),
             });
         }
+        unpair_last(&mut s.tabs);
         if let Some(before) = unsaved_active {
             s.active = s.stand_in(before);
         }
@@ -531,6 +585,7 @@ pub fn capture_all(app: &App) -> Session {
         let mut one = Session::capture(&w.tabs);
         if one.tabs.len() > room {
             one.tabs.truncate(room);
+            unpair_last(&mut one.tabs);
             one.active = one.active.min(room.saturating_sub(1));
         }
         room -= one.tabs.len();
@@ -665,6 +720,8 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &
     let mut active = None;
     let mut gone = 0;
     let mut members = vec![Vec::new(); groups.len()];
+    // The tab made from each saved one, for the pairs.
+    let mut made = vec![None; tabs.len()];
     for (i, t) in tabs.iter().enumerate() {
         // A tab of a container that is gone is left out: its address is never
         // opened outside it.
@@ -674,6 +731,9 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &
             continue;
         }
         let id = app.add_tab(&t.url, Placement::End);
+        if let Some(of) = made.get_mut(i) {
+            *of = Some(id);
+        }
         if let Some(tab) = app.win_mut().tabs.get_mut(id) {
             restore_into(tab, t);
             tab.container = container.flatten().filter(|_| tab.is_web());
@@ -697,6 +757,12 @@ fn restore_tabs(app: &mut App, tabs: &[SavedTab], saved_active: usize, groups: &
     for (g, ids) in groups.iter().zip(&members).filter(|(_, ids)| !ids.is_empty()) {
         let group = app.tab_ids.next_group();
         app.win_mut().tabs.restore_group(group, g.name.clone(), g.color, g.collapsed, ids);
+    }
+    // After the groups: the two of a pair are in one, or both in none.
+    for (i, t) in tabs.iter().enumerate() {
+        if let (Some(ratio), Some(Some(left)), Some(Some(right))) = (t.split, made.get(i), made.get(i + 1)) {
+            app.win_mut().tabs.restore_split(*left, *right, Ratio::new(ratio));
+        }
     }
     app.show_active();
     Some(id)
@@ -1342,5 +1408,102 @@ mod tests {
         assert!(at.is_set() && at.x + at.width as i32 <= PRIMARY.w, "{at:?}");
         // No place known: left to Windows.
         assert!(!cascade(WindowState::default(), &[PRIMARY]).is_set());
+    }
+
+    fn splits(s: &Session) -> Vec<Option<u16>> {
+        s.tabs.iter().map(|t| t.split).collect()
+    }
+
+    /// A session file's text, read and cleaned as `store` does it.
+    fn read_tabs(tabs: &str) -> Session {
+        let mut s: Session = serde_json::from_str(&format!(r#"{{"tabs":[{tabs}]}}"#)).expect("a session");
+        s.sanitize();
+        s
+    }
+
+    #[test]
+    fn a_split_pair_and_its_divider_come_back() {
+        let mut tabs = Tabs::new();
+        let ids = ["https://a/", "https://b/", "https://c/"].map(|url| tabs.add(url, Placement::End));
+        assert!(tabs.join(ids[1], ids[2]));
+        assert!(tabs.set_ratio(ids[1], Ratio::new(300)));
+        let s = Session::capture(&tabs);
+        assert_eq!(splits(&s), [None, Some(300), None]);
+        let json = serde_json::to_string(&s).expect("json");
+        assert_eq!(json.matches("\"split\"").count(), 1, "written on the left tab only: {json}");
+        let mut back: Session = serde_json::from_str(&json).expect("a session");
+        back.sanitize();
+        assert_eq!(back, s);
+    }
+
+    #[test]
+    fn a_pair_with_a_half_that_is_not_saved_is_not_saved_as_one() {
+        // A blank tab is not saved, so what follows it must not take its place.
+        let mut tabs = Tabs::new();
+        let ids = ["https://a/", crate::url::BLANK, "https://c/"].map(|url| tabs.add(url, Placement::End));
+        assert!(tabs.join(ids[0], ids[1]));
+        let s = Session::capture(&tabs);
+        assert_eq!(urls(&s), ["https://a/", "https://c/"]);
+        assert_eq!(splits(&s), [None, None]);
+        // Nor one cut in two by the cap.
+        let mut tabs = Tabs::new();
+        let ids: Vec<TabId> = (0..=MAX_TABS).map(|i| tabs.add(&format!("https://{i}/"), Placement::End)).collect();
+        assert!(tabs.join(ids[MAX_TABS - 1], ids[MAX_TABS]));
+        let s = Session::capture(&tabs);
+        assert_eq!((s.tabs.len(), s.tabs.last().and_then(|t| t.split)), (MAX_TABS, None));
+    }
+
+    #[test]
+    fn a_hand_edited_file_makes_no_pair_that_cannot_be_one() {
+        let a = r#"{"url":"https://a/","split":500}"#;
+        let b = r#"{"url":"https://b/","split":500}"#;
+        let c = r#"{"url":"https://c/","split":500}"#;
+        let plain = r#"{"url":"https://p/"}"#;
+        // Three in a row that all say so: one pair, the first two.
+        assert_eq!(splits(&read_tabs(&format!("{a},{b},{c}"))), [Some(500), None, None]);
+        // No tab after it.
+        assert_eq!(splits(&read_tabs(a)), [None]);
+        // The other half is not brought back.
+        let gone = r#"{"url":"file:///x"}"#;
+        assert_eq!(splits(&read_tabs(&format!("{a},{gone},{plain}"))), [None, None]);
+        // Either half pinned.
+        let pinned = r#"{"url":"https://d/","pinned":true,"split":500}"#;
+        assert_eq!(splits(&read_tabs(&format!("{a},{pinned}"))), [None, None]);
+        assert_eq!(splits(&read_tabs(&format!("{pinned},{plain}"))), [None, None]);
+        // A pair stays one when a pinned tab after it moves to the front.
+        let s = read_tabs(&format!("{a},{plain},{pinned}"));
+        assert_eq!(urls(&s), ["https://d/", "https://a/", "https://p/"]);
+        assert_eq!(splits(&s), [None, Some(500), None]);
+    }
+
+    #[test]
+    fn a_saved_divider_is_bounded_and_anything_else_is_no_pair() {
+        let ratio = |value: &str| {
+            let tabs = format!(r#"{{"url":"https://a/","split":{value}}},{{"url":"https://b/"}}"#);
+            read_tabs(&tabs).tabs[0].split
+        };
+        assert_eq!(ratio("0"), Some(Ratio::MIN));
+        assert_eq!(ratio("321"), Some(321));
+        assert_eq!(ratio("70000"), Some(Ratio::MAX));
+        assert_eq!(ratio("18446744073709551615"), Some(Ratio::MAX));
+        for value in ["null", "-1", "0.5", "1e300", "\"500\"", "\"NaN\"", "true", "[500]", "{}"] {
+            assert_eq!(ratio(value), None, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_tab_taken_out_of_a_saved_window_takes_its_pair_with_it() {
+        let mut tabs = vec![tab("https://a/"), tab("https://b/"), tab("https://c/"), tab("https://d/")];
+        tabs[0].split = Some(400);
+        tabs[2].split = Some(600);
+        let mut kept = tabs.clone();
+        retain_tabs(&mut kept, |t| t.url != "https://b/");
+        assert_eq!(kept.iter().map(|t| t.split).collect::<Vec<_>>(), [None, Some(600), None]);
+        let mut kept = tabs.clone();
+        retain_tabs(&mut kept, |t| t.url != "https://a/");
+        assert_eq!(kept.iter().map(|t| t.split).collect::<Vec<_>>(), [None, Some(600), None]);
+        let mut kept = tabs;
+        retain_tabs(&mut kept, |t| t.url != "https://d/");
+        assert_eq!(kept.iter().map(|t| t.split).collect::<Vec<_>>(), [Some(400), None, None]);
     }
 }

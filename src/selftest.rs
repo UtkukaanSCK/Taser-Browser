@@ -20044,6 +20044,7 @@ fn ctn_restore(app: &mut App) {
         pinned: false,
         container: Some(999_999),
         group: None,
+        split: None,
     });
     let old: Vec<TabId> = app.win().tabs.ids().collect();
     // Before the restore: the next request for this page is the restored tab's.
