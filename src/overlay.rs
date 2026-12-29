@@ -222,6 +222,8 @@ pub enum Mode {
     Update,
     /// The downloads page (see `downloads`).
     Downloads,
+    /// The "Customize" panel beside the new tab page (see `customize`).
+    Customize,
 }
 
 impl Mode {
@@ -234,6 +236,31 @@ impl Mode {
             | Mode::History
             | Mode::Bookmarks
             | Mode::Menu
+            | Mode::Extensions
+            | Mode::ExtActions
+            | Mode::SiteInfo
+            | Mode::TabMenu
+            | Mode::GroupMenu
+            | Mode::Update
+            | Mode::Downloads
+            | Mode::Customize => false,
+        }
+    }
+
+    /// Stays up while the window is moved or resized, its rows change or
+    /// another window comes in front (a file dialog of its own): it is moved
+    /// with them, and closed by what it is beside (`customize::keep`).
+    pub(crate) fn stays(self) -> bool {
+        match self {
+            Mode::Customize => true,
+            Mode::Hidden
+            | Mode::Suggest
+            | Mode::History
+            | Mode::Bookmarks
+            | Mode::Menu
+            | Mode::Launch
+            | Mode::CloseAsk
+            | Mode::Store
             | Mode::Extensions
             | Mode::ExtActions
             | Mode::SiteInfo
@@ -263,6 +290,7 @@ impl Mode {
                 | Mode::GroupMenu
                 | Mode::Update
                 | Mode::Downloads
+                | Mode::Customize
         )
     }
 }
@@ -283,6 +311,8 @@ pub enum Opener {
     Forward,
     /// An item of the bookmarks bar: its menu or list (`bookmarks::bar`).
     Bar,
+    /// The "Customize" button, beside the new tab page's address.
+    Customize,
 }
 
 impl Opener {
@@ -296,6 +326,7 @@ impl Opener {
             Self::Back => "back",
             Self::Forward => "forward",
             Self::Bar => "bar",
+            Self::Customize => "customize",
         }
     }
 }
@@ -354,6 +385,9 @@ pub struct Overlay {
     /// page was not opened by the button, so Esc there puts the keyboard where
     /// a tab switch would.
     pub opener: Option<Opener>,
+    /// Where a docked page (`Mode::stays`) was last moved to (`follow`), and
+    /// the window then.
+    followed: Option<(Place, crate::customize::Area)>,
     /// Result of the last ClearBrowsingData.
     #[cfg(feature = "selftest")]
     pub cleared: Option<bool>,
@@ -560,6 +594,32 @@ fn place(app: &App) -> Place {
     (pos, (size.width, size.height), app.win().window.scale_factor().to_bits())
 }
 
+/// The radius the webview is clipped to in `mode`, in physical pixels: none
+/// for a docked page, which runs into the window's edges.
+fn clip_radius(mode: Mode, scale: f64) -> i32 {
+    if mode.stays() { 0 } else { (corner() * scale).round() as i32 }
+}
+
+/// Moves the docked page that is up to `area`, if the window or its place in
+/// it changed since it was last moved there. (A page still loading gets its
+/// place when it is drawn, and is moved on the next pass.)
+pub(crate) fn follow(app: &mut App, area: crate::customize::Area) {
+    let now = (place(app), area);
+    let top = app.top_rows();
+    let scale = app.win().window.scale_factor();
+    let o = &mut app.win_mut().overlay;
+    if !o.mode.stays() || o.pending.is_some() || o.followed == Some(now) {
+        return;
+    }
+    let Some(view) = &o.view else { return };
+    let _ = view.set_bounds(area.rect());
+    native::round(view, clip_radius(o.mode, scale));
+    native::raise(view);
+    o.followed = Some(now);
+    o.placed = Some(now.0);
+    o.under = Some(top);
+}
+
 /// Draws `js` in the overlay at `bounds` in `mode` (once the page is ready).
 pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
     if !ensure_view(app) {
@@ -627,7 +687,7 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
     let Some(view) = &o.view else { return };
     let _ = view.evaluate_script(js);
     let _ = view.set_bounds(bounds);
-    native::round(view, (corner() * scale).round() as i32);
+    native::round(view, clip_radius(o.mode, scale));
     native::raise(view);
     if was == Mode::Hidden {
         let _ = view.set_visible(true);
@@ -809,6 +869,7 @@ fn reset(app: &mut App, hide: bool) {
     o.pending = None;
     o.sel = None;
     o.nav = None;
+    o.followed = None;
     // (Hidden: nothing is up, or a handed-over webview waits for its next
     // page, which must still find `handed`; a `close` before that show
     // leaves it as it is.)
@@ -864,7 +925,8 @@ pub fn dismiss(app: &mut App) {
 /// for Ctrl+H resizes it before the list is drawn, and those events arrive
 /// after it.
 pub fn on_window_changed(app: &mut App) {
-    if app.win().overlay.mode != Mode::Hidden && app.win().overlay.placed != Some(place(app)) {
+    let mode = app.win().overlay.mode;
+    if mode != Mode::Hidden && !mode.stays() && app.win().overlay.placed != Some(place(app)) {
         dismiss(app);
     }
 }
@@ -873,7 +935,8 @@ pub fn on_window_changed(app: &mut App) {
 /// question stays where it is, as closing it would answer it.
 pub fn on_rows_changed(app: &mut App) {
     let overlay = &app.win().overlay;
-    if overlay.mode != Mode::Hidden && !overlay.mode.asks() && overlay.under != Some(app.top_rows()) {
+    let closes = overlay.mode != Mode::Hidden && !overlay.mode.asks() && !overlay.mode.stays();
+    if closes && overlay.under != Some(app.top_rows()) {
         dismiss(app);
     }
 }
@@ -882,7 +945,8 @@ pub fn on_rows_changed(app: &mut App) {
 /// tao also reports a child webview taking focus; so only close when another
 /// window really is in front.
 pub fn on_window_unfocused(app: &mut App) {
-    if app.win().overlay.mode != Mode::Hidden && !app.in_front() {
+    let mode = app.win().overlay.mode;
+    if mode != Mode::Hidden && !mode.stays() && !app.in_front() {
         close(app);
     }
 }
@@ -1252,6 +1316,8 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             if let Some((js, bounds)) = o.pending.take() {
                 present(o, Mode::Hidden, &js, bounds, scale);
                 presented(app);
+                // A setting may have changed while the page loaded.
+                crate::customize::redraw(app);
             }
         }
         OverlayCmd::Open { serial, i, tab } => {
@@ -1281,6 +1347,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             let pretend = false;
             if !pretend
                 && app.win().overlay.mode.owns_keyboard()
+                && !app.win().overlay.mode.stays()
                 && !matches!(app.win().overlay.mode, Mode::Launch | Mode::CloseAsk | Mode::Store)
             {
                 crate::bookmarks::closing_on_blur(app);
@@ -1421,8 +1488,10 @@ pub fn refresh(app: &mut App) {
         | Mode::TabMenu
         | Mode::GroupMenu
         | Mode::Update
-        // The downloads page is redrawn by `downloads` itself on every change.
-        | Mode::Downloads => {}
+        // The downloads page is redrawn by `downloads` itself on every change,
+        // the panel with the settings it shows (`customize::render`).
+        | Mode::Downloads
+        | Mode::Customize => {}
     }
 }
 
@@ -1476,6 +1545,7 @@ mod tests {
             Mode::GroupMenu,
             Mode::Update,
             Mode::Downloads,
+            Mode::Customize,
         ] {
             assert!(m.owns_keyboard());
         }

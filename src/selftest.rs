@@ -27072,9 +27072,11 @@ fn bar_esc(app: &mut App) {
 
 const TB_PAGE: &str = "https://example.com/?toolbar";
 
-/// The strip's toolbar: its children in order, and which buttons show.
+/// The strip's toolbar: its children in order, and which buttons show (the
+/// "Customize" button, which comes and goes with the new tab page, is left out).
 const TB_STRIP_JS: &str = "(() => { const el = (id) => document.getElementById(id); \
-    return 'order=' + [...el('toolbar').children].map((e) => e.id).filter((id) => id !== 'loadbar').join() \
+    return 'order=' + [...el('toolbar').children].map((e) => e.id) \
+        .filter((id) => id !== 'loadbar' && id !== 'customize-btn').join() \
     + ';home=' + !el('home').hidden + ';ext=' + !el('ext-btn').hidden \
     + ';downloads=' + !el('downloads-btn').hidden \
     + ';busy=' + el('downloads-btn').hasAttribute('data-busy'); })()";

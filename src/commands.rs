@@ -10,6 +10,7 @@
 use crate::app::SideCmd;
 use crate::bookmarks::{BookmarkCmd, BookmarkKey};
 use crate::close_ask::CloseAskCmd;
+use crate::customize::CustomizeCmd;
 use crate::ext_ui::ExtCmd;
 use crate::menu::MenuCmd;
 use crate::overlay::OverlayCmd;
@@ -72,6 +73,8 @@ pub enum UiCommand {
     Update(crate::update::page::UpdateCmd),
     /// The downloads page (see `downloads`).
     Downloads(crate::downloads::DlCmd),
+    /// The "Customize" panel and the strip's button for it (see `customize`).
+    Customize(CustomizeCmd),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +121,7 @@ impl UiCommand {
             ("side-collapse", None) => Self::Side(SideCmd::Collapse),
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
+            (n, a) if CustomizeCmd::NAMES.contains(&n) => Self::Customize(CustomizeCmd::parse(n, a)?),
             (n, a) if GroupCmd::NAMES.contains(&n) => Self::Group(GroupCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),

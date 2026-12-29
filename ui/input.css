@@ -20,6 +20,7 @@
 @source "./js/site.js";
 @source "./js/update.js";
 @source "./js/downloads.js";
+@source "./js/customize.js";
 @source "../installer/ui/setup.html";
 @source "../installer/ui/setup.js";
 
@@ -1288,6 +1289,14 @@
   :root[data-wall] .tab[aria-selected="true"]::after {
     content: none;
   }
+}
+
+/* The "Customize" panel is docked to the window's edge (customize.rs): square,
+   with a line along the page's side only. Unlayered, so it wins over the
+   overlay's rounded body. */
+body:has(> #customize:not([hidden])) {
+  border-width: 0 0 0 1px;
+  border-radius: 0;
 }
 
 /* Windows contrast themes (forced colors) drop shadows and replace author

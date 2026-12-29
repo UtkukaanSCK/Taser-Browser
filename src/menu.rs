@@ -20,7 +20,7 @@ use wry::{Rect, WebView};
 
 /// Size of the list (logical px); must match overlay.html.
 const MENU_W: f64 = 264.0;
-const MENU_H: f64 = 612.0;
+const MENU_H: f64 = 644.0;
 /// The container list: its rows, the note under them and the rest (paddings,
 /// border, divider); must match overlay.html.
 const ROW_H: f64 = 32.0;
@@ -68,6 +68,9 @@ pub enum Item {
     History,
     Bookmarks,
     Downloads,
+    /// The "Customize" panel beside a new tab page, which is opened for it
+    /// when the active tab is none (`customize`).
+    Customize,
     Settings,
     Extensions,
     /// Quits with every window open, as Ctrl+Shift+Q does.
@@ -75,7 +78,7 @@ pub enum Item {
 }
 
 impl Item {
-    const ALL: [(&'static str, Item); 24] = [
+    const ALL: [(&'static str, Item); 25] = [
         ("update", Item::Update),
         ("new-tab", Item::NewTab),
         ("containers", Item::Containers),
@@ -97,6 +100,7 @@ impl Item {
         ("history", Item::History),
         ("bookmarks", Item::Bookmarks),
         ("downloads", Item::Downloads),
+        ("customize", Item::Customize),
         ("settings", Item::Settings),
         ("extensions", Item::Extensions),
         ("exit", Item::Exit),
@@ -304,6 +308,7 @@ fn hands_over(item: Item, update_offered: bool, popups: bool) -> bool {
         | Item::Home
         | Item::PinTab
         | Item::Reader
+        | Item::Customize
         | Item::Settings
         | Item::Find
         | Item::ZoomOut
@@ -393,6 +398,7 @@ pub fn pick(app: &mut App, item: Item) {
         Item::History => overlay::toggle_history(app),
         Item::Bookmarks => crate::bookmarks::open_list(app),
         Item::Downloads => crate::downloads::open(app),
+        Item::Customize => crate::customize::open_from_menu(app),
         Item::Settings => crate::settings::open(app, None),
         Item::Extensions => crate::ext_ui::open(app),
         Item::Exit => app.on_shortcut(Shortcut::Quit),
@@ -446,6 +452,7 @@ mod tests {
             Item::PrivateWindow,
             Item::PinTab,
             Item::Reader,
+            Item::Customize,
             Item::Settings,
             Item::Find,
             Item::Print,
@@ -512,11 +519,11 @@ mod tests {
 
     #[test]
     fn menu_sits_at_the_top_right_inside_the_window() {
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 612.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 0, TopRows::NORMAL)), (928.0, 78.0, 264.0, 644.0));
         // The update row makes it a row taller.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 644.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 1, TopRows::NORMAL)), (928.0, 78.0, 264.0, 676.0));
         // So does each toolbar button that is turned off and has a row here.
-        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 800.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 708.0));
+        assert_eq!(parts(menu_rect(LogicalSize::new(1200.0, 900.0), 3, TopRows::NORMAL)), (928.0, 78.0, 264.0, 740.0));
         // A short window shortens it (it scrolls); a narrow one narrows it.
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 0, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
         assert_eq!(parts(menu_rect(LogicalSize::new(480.0, 240.0), 3, TopRows::NORMAL)), (208.0, 78.0, 264.0, 154.0));
