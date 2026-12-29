@@ -642,6 +642,16 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         // And for the close question.
         crate::close_ask::on_question_closed(app);
     }
+    if was.stays() && mode != was {
+        // The panel does not close by itself, so a page that takes its place
+        // clears it (for the others `reset` has done that).
+        let o = &mut app.win_mut().overlay;
+        o.opener = None;
+        o.followed = None;
+        if let Some(view) = &o.view {
+            let _ = view.evaluate_script("xbo.clear()");
+        }
+    }
     if !app.win().overlay.ready {
         // The page is (re)loading: whatever focus was handed over went with
         // the old page, so the new one takes the keyboard once it is ready.
@@ -821,6 +831,11 @@ pub fn close(app: &mut App) {
 /// after the new page is up, would close it again). The caller must show
 /// something.
 pub(crate) fn hand_over(app: &mut App) {
+    // The panel stays up while the keyboard is elsewhere, so whether it is in
+    // the overlay is not known: closed, and the next page takes it itself.
+    if app.win().overlay.mode.stays() {
+        return close(app);
+    }
     // Only a page that owns the keyboard is handed over; Suggest leaves the
     // keyboard in the address input, so the next page must take it.
     let was_up = app.win().overlay.mode.owns_keyboard() && app.win().overlay.view.is_some();
@@ -1034,8 +1049,11 @@ fn render_history(app: &mut App, keep: bool) {
 
 fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     // No page that holds the keyboard gives way to suggestions (the launch
-    // question would be answered by a keystroke).
-    if app.win().fullscreen.on() || app.win().overlay.mode.owns_keyboard() {
+    // question would be answered by a keystroke). The panel does: it stays up
+    // while the keyboard is in the address box, and typing there starts a
+    // visit.
+    let mode = app.win().overlay.mode;
+    if app.win().fullscreen.on() || (mode.owns_keyboard() && !mode.stays()) {
         return;
     }
     // "?words" asks for a search: the rows are matched on the words, and the
