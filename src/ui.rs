@@ -36,6 +36,7 @@ const BOOKMARKS_JS: &str = include_str!("../ui/js/bookmarks.js");
 const BAR_JS: &str = include_str!("../ui/js/bar.js");
 const MENU_JS: &str = include_str!("../ui/js/menu.js");
 const SETTINGS_JS: &str = include_str!("../ui/js/settings.js");
+const WALLPAPERS_JS: &str = include_str!("../ui/js/wallpapers.js");
 const SECURITY_JS: &str = include_str!("../ui/js/security.js");
 const WEBSTORE_JS: &str = include_str!("../ui/js/webstore.js");
 const EXTASK_JS: &str = include_str!("../ui/js/extask.js");
@@ -128,6 +129,7 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/js/bar.js" => (BAR_JS.into(), JS),
         "/js/menu.js" => (MENU_JS.into(), JS),
         "/js/settings.js" => (SETTINGS_JS.into(), JS),
+        "/js/wallpapers.js" => (WALLPAPERS_JS.into(), JS),
         "/js/security.js" => (SECURITY_JS.into(), JS),
         "/js/webstore.js" => (WEBSTORE_JS.into(), JS),
         "/js/extask.js" => (EXTASK_JS.into(), JS),
@@ -151,15 +153,19 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
         // names are not looked up before one is followed.
         .header("X-DNS-Prefetch-Control", "off")
         .header(header::CACHE_CONTROL, "no-store");
-    let found = (req.method() == "GET").then(|| asset(req.uri().path())).flatten();
+    let path = req.uri().path();
+    let text = |(body, mime): (Cow<'static, str>, &'static str)| {
+        let body = match body {
+            Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
+            Cow::Owned(text) => Cow::Owned(text.into_bytes()),
+        };
+        (body, mime)
+    };
+    // The pages of this folder, or the background's image (`/wall/`).
+    let found =
+        (req.method() == "GET").then(|| asset(path).map(text).or_else(|| crate::wallpaper::asset(path))).flatten();
     match found {
-        Some((body, mime)) => {
-            let body = match body {
-                Cow::Borrowed(text) => Cow::Borrowed(text.as_bytes()),
-                Cow::Owned(text) => Cow::Owned(text.into_bytes()),
-            };
-            builder.header(header::CONTENT_TYPE, mime).body(body)
-        }
+        Some((body, mime)) => builder.header(header::CONTENT_TYPE, mime).body(body),
         None => builder.status(404).body(Cow::Borrowed(&b""[..])),
     }
     .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
@@ -709,6 +715,16 @@ mod tests {
         assert_eq!(get("/js/overlay.js").status(), 200);
         assert_eq!(get("/js/menu.js").status(), 200);
         assert_eq!(get("/js/settings.js").status(), 200);
+        assert_eq!(get("/js/wallpapers.js").status(), 200);
+        // The ready wallpapers are images with the same headers as the rest,
+        // and nothing else is under /wall/.
+        let r = get("/wall/aurora.svg");
+        assert_eq!(r.status(), 200);
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/svg+xml");
+        assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);
+        for missing in ["/wall/", "/wall/aurora", "/wall/nope.svg", "/wall/../app.css", "/wall/picture.png"] {
+            assert_eq!(get(missing).status(), 404, "{missing}");
+        }
         assert_eq!(get("/js/security.js").status(), 200);
         assert_eq!(get("/js/extensions.js").status(), 200);
         assert_eq!(get("/js/ext-button.js").status(), 200);
@@ -860,7 +876,7 @@ mod tests {
     fn the_settings_page_loads_nothing_but_its_own_scripts() {
         let scripts: Vec<&str> =
             SETTINGS_HTML.split("<script src=\"").skip(1).filter_map(|part| part.split('"').next()).collect();
-        assert_eq!(scripts, ["/js/strings.js", "/js/i18n.js", "/js/settings.js"]);
+        assert_eq!(scripts, ["/js/strings.js", "/js/i18n.js", "/js/wallpapers.js", "/js/settings.js"]);
         assert!(!SETTINGS_HTML.contains("http://") && !SETTINGS_HTML.contains("https://"), "no address in the page");
         // Every section of the page is a section Rust knows, and each has its entry in the list.
         for section in crate::settings::Section::ALL {

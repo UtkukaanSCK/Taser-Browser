@@ -21,6 +21,9 @@
      space, window buttons) over the toolbar (navigation, the address field,
      extensions, downloads, menu). The active tab takes the
      toolbar's color and joins it, so the page it shows reads as one piece. -->
+<!-- The wallpaper or own picture behind the tabs and toolbar (xb.wall), laid
+     over the whole window's size; input.css puts a scrim over it. -->
+<div id="wall" aria-hidden="true"><img id="wall-img" alt="" draggable="false"></div>
 <div id="strip" class="relative flex h-(--strip-h) flex-col overflow-hidden">
   <!-- Top-edge resize handles (the native window has no top border to grab). -->
   <div id="resizer" class="absolute inset-x-0 top-0 z-10 flex h-[3px]">

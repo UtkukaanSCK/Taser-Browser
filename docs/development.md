@@ -311,7 +311,7 @@ from `settings` with a second tab and an overlay page up, and its first step
 (377) clears them; `language`: step 399 leaves two tabs and the list up,
 and its first step (400) closes them; `downloads`: step 416 leaves two
 tabs, and its first step (417) closes the second; and `windows`: its first step (422)
-clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076) and `toolbar-buttons`' (1092) close any they find. `SUITES` in `src/selftest.rs` lists
+clears the overlay and the extra tabs it finds, as do `newtab`'s (496), after `private-window`'s second tab, and `popups`' (501), after `newtab`'s; `tab-hit` takes the one or two tabs it finds (`popups` leaves two), and `address-bar`'s (518) closes what `tab-hit` leaves; `reader-view`'s (632) closes the tabs `pip-screenshot` leaves, `small-gaps`' (701) the ones `tab-groups` leaves, and `containers`' (719) any it finds; `gesture-pins` takes the two tabs `vertical-tabs` leaves, and `bookmark-folders`' (877), `address-basics`' (901), `tab-actions`' (949), `full-page`'s (980), `passwords`' (994), `back-forward`'s (1004), `clear-range`'s (1015), `smooth-tabs`' (1023), `parallel-download`'s (1027), `browser-import`'s (1029), `newtab-look`'s (1040), `theme`'s (1052), `shortcuts`' (1063), `bookmarks-bar`'s (1076), `toolbar-buttons`' (1092) and `wallpapers`' (1111) close any they find. `SUITES` in `src/selftest.rs` lists
 them, each with the number of PASS lines it makes (`checks`) and whether it
 needs the overlay (`needs_overlay`); the full run's `EXPECTED_CHECKS` is the
 sum of the `checks`, which a unit test keeps.
@@ -365,7 +365,8 @@ sum of the `checks`, which a unit test keeps.
 | `theme` | 1052-1062 | the theme color and corners, chosen on the settings page: a ready color reaching the settings page, the strip and the windows' backgrounds, saved in `settings.json` and taken into use from it as a start does; a color code that is not `#rrggbb` refused and left in its field; an own color reaching a new tab page and a page loaded afterwards; square and round corners, on an open new tab page (which keeps a style sheet that is not Taser's), the overlay, an error page and a second window too; back to the defaults, saved and drawn everywhere, the own color kept | 19 | not measured |
 | `shortcuts` | 1063-1075 | the "Keyboard shortcuts" settings, from one tab with a second beside it: every action listed with its keys and the tooltips showing them; the wait for keys announced; AltGr refused and running nothing; keys another action has named and moved, the tooltips and the list following; the main menu keeping its keys; "Reset all shortcuts"; a press of the pointer on another row's button (events from script) moving the wait there; leaving the tab ending the wait. The keys are handed to the app as the native key handler would hand them, not typed | 13 | not measured |
 | `bookmarks-bar` | 1076-1091 | the compact density and the bookmarks bar, with made-up bookmarks: the lower rows with every click area of the tab bar and the toolbar 24 px or more and the page right under them; the bar under the toolbar, folders first and then the newest, what does not fit in the overflow list; Esc back to the bar; a folder's list; the button saying while its list is open; new site icons on the same buttons; an item's menu and its Open; Ctrl+Shift+B off and on; the arrows, Home and End; a panel and an extension popup closed when the rows change; "only on the new tab page" hidden on another page, shown on a new tab and gone when it goes to an address; the defaults saved again | 22 | not measured |
-| `toolbar-buttons` | 1092-1111 | which toolbar buttons show, with two windows and an extension with a popup: Home turned off and moved on the settings page's controls, saved and drawn in both windows, the keyboard staying on the button and the move announced; the extensions button moved left of the address bar and then turned off while shown; a made-up download showing the button that is turned off, which stays while it is paused and goes when it ends; "Back to default" restoring both windows; then, in one window, the menu's two rows standing in: "Extension pop-ups" opening a list that stays up with the keyboard in it, Esc giving it back to the menu button, and "Home page" going home; then the last tab closes | 18 | not measured |
+| `toolbar-buttons` | 1092-1110 | which toolbar buttons show, with two windows and an extension with a popup: Home turned off and moved on the settings page's controls, saved and drawn in both windows, the keyboard staying on the button and the move announced; the extensions button moved left of the address bar and then turned off while shown; a made-up download showing the button that is turned off, which stays while it is paused and goes when it ends; "Back to default" restoring both windows; then, in one window, the menu's two rows standing in: "Extension pop-ups" opening a list that stays up with the keyboard in it, Esc giving it back to the menu button, and "Home page" going home | 16 | not measured |
+| `wallpapers` | 1111-1128 | the ready wallpapers, from one tab and a new tab page: one chosen in the settings page's gallery, saved, switching the theme color to "Match the background" and reaching the strip and the new tab page, whose parts line up as one picture (by their boxes, in horizontal and in vertical tabs); the page refused the image from `xb.ui`; the light and the dark scrim; the switch taking it off the strip and leaving it on the page; none in a private window's strip; a made-up picture of your own worn and continued the same way and giving the theme its color; "Back to default"; screenshots of the strip and the page for a person to judge; then the last tab closes | 20 | not measured |
 
 The times are when the log's last line came in a run of each suite alone on a
 hosted runner, the same to within a second in two runs (the whole self-test's:
@@ -429,11 +430,11 @@ does, so the test hosts' keys are removed and the closing line is written,
 and quits Taser.
 
 A new step goes in front of the finale, `FINAL_STEP` (it closes the last tab
-and ends a full run), so it joins the last suite, `toolbar-buttons`: see the
-`xb-selftest` skill for what to update. `toolbar-buttons` starts from one tab of
-the window (its first step closes what the suite before left), and the tab its
-step 1110 opens is the second one the finale closes: a step added to it must
-leave one window with two tabs there.
+and ends a full run), so it joins the last suite, `wallpapers`: see the
+`xb-selftest` skill for what to update. `wallpapers` starts from one tab of
+the window (its first step closes what the suite before left), and the new tab
+page its step 1112 opens is the second one the finale closes: a step added to it
+must leave one window with two tabs there.
 
 #### Test hosts
 
@@ -1004,9 +1005,10 @@ language is a table, a `Language` variant and its cases in
 | `src/sleep.rs` | sleeping tabs: which tab may sleep, suspending it when its time comes, waking it |
 | `src/settings.rs` | `settings.json`: engine, startup, home page, autofill, saving passwords, download folder (with its checks), default zoom, the close and save questions' switches, tracking prevention, privacy switches, language; the settings tab: its sections, its commands (`SettingsCmd`), drawing it in every window |
 | `src/theme.rs` | the theme color and corner shape: the ready colors, the light and dark palettes made from one color with their contrast held, the style sheets for Taser's own pages |
+| `src/wallpaper.rs` | the ready wallpapers: the closed set, each one's name, color and drawing (embedded from `assets/wallpapers/`), and the image the strip shows, served at `xb://ui/wall/` |
 | `src/newtab.rs` | the new tab page written into blank tabs: wordmark, pill search box, most visited sites and bookmarks as round shortcuts, each with its site icon (`siteicons`) or a letter |
 | `src/newtab_look.rs` | the new tab page's choices: the `newtab` settings, the `st-nt*` commands of the settings tab, your own shortcuts, the thread that picks, reads and removes the picture |
-| `src/newtab_picture.rs` | the picture as untrusted input: its kind and size from its headers, the caps, the kept copy |
+| `src/newtab_picture.rs` | the picture as untrusted input: its kind and size from its headers, the caps, the kept copy and the color it has most of |
 | `src/error_page.rs` | error status → error page text, and the script that shows it |
 | `src/policy.rs` | security indicator, certificate-error memory, external-launch question |
 | `src/site_info.rs`, `src/native/site.rs` | the site information panel: a site's permissions (read, set) and deleting its data |
@@ -1047,6 +1049,7 @@ language is a table, a `Language` variant and its cases in
 | `src/native/reader.rs` | the DevTools calls that make the isolated world and run the extractor in it |
 | `ui/reader.html`, `ui/js/reader.js` | the reader's page: draws the article with `createElement` and `textContent`, reports `rd-*` commands |
 | `ui/js/menu.js` | the menu page in the overlay; draws and reports only |
+| `ui/js/wallpapers.js` | the wallpaper gallery: a radio group of thumbnails with their names, drawn from the view Rust sends; reports the choice only |
 | `ui/settings.html`, `ui/js/settings.js` | the settings page, shown in a tab (`taser://settings`) in the UI profile: sections in a sidebar, a search box, the settings; draws and reports only |
 | `ui/js/security.js` | draws the connection indicator Rust decides; its button opens the site panel |
 | `ui/js/site.js` | the site information panel (overlay); draws and reports only |
@@ -1054,7 +1057,7 @@ language is a table, a `Language` variant and its cases in
 | `ui/js/extensions.js`, `ui/js/ext-button.js` | Extensions page and the extensions button's list (overlay), the button (strip) |
 | `ui/js/extask.js`, `ui/js/webstore.js` | the store question (overlay) and the address box's "Add"/"Remove" button |
 | `docs/` | the spec (install, features, privacy and security, extensions, this page; index in `docs/README.md`), v0.2 and v0.3 design notes, manual test checklists, v0.3 licensing note |
-| `assets/` | app icon and the script that draws it |
+| `assets/` | app icon and the script that draws it; the wallpapers (`wallpapers/*.svg`, 2560x1440) and the script that draws them, `make_wallpapers.py` (the drawings are never hand-edited) |
 | `.cargo/config.toml` | links the C runtime into both exes (`+crt-static`) |
 | `deny.toml` | what `cargo deny check` allows: advisories, licences, sources (CI runs it) |
 | `rustfmt.toml`, `.gitattributes`, `.git-blame-ignore-revs` | formatting (120 columns), LF line endings, the formatting commit `git blame` skips |

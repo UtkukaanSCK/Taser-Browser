@@ -83,6 +83,21 @@
     text: el.textContent.replace(/\s+/g, " "),
   }));
 
+  const wallBox = $("s-wallpapers");
+  const wallBehind = $("s-wallbehind");
+  const drawGallery = window.xbGallery(wallBox, (id) => send("st-ntwall:" + id));
+  wallBehind.addEventListener("change", () => send("st-ntbehind:" + (wallBehind.checked ? "1" : "0")));
+
+  /** The wallpaper gallery and the switch under it. */
+  function showWallpaper(d) {
+    const choice = d.newtab && typeof d.newtab === "object" ? d.newtab : {};
+    const drawn = wallBox.children.length;
+    drawGallery(d.wallpapers, choice.wallpaper);
+    wallBehind.checked = choice.behind_tabs !== false;
+    // The names are Rust's: the search reads them once they are there.
+    if (!drawn) for (const u of units) if (u.el.contains(wallBox)) u.text = u.el.textContent.replace(/\s+/g, " ");
+  }
+
   const signin = $("s-signin");
   const signinNote = $("s-signin-note");
   const makeDefault = $("s-default");
@@ -722,6 +737,8 @@
     for (const dot of themeDots) {
       const color = colors.get(dot.dataset.themeDot);
       if (color) dot.style.setProperty("--dot", str(color));
+      // (A plain background has no color: the dot's own grey.)
+      else dot.style.removeProperty("--dot");
     }
   }
 
@@ -745,6 +762,7 @@
     showSites(d.sites);
     showContainers(d.containers);
     showNewTab(d.newtab, str(d.status), keep);
+    showWallpaper(d);
     for (const r of sleeps) r.checked = r.value === d.sleep_tabs;
     recent.checked = d.ctrl_tab_recent === true;
     vertical.checked = d.vertical_tabs === true;
