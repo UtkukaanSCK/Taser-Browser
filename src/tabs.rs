@@ -7,10 +7,12 @@ use crate::url::display_url;
 use std::time::{Duration, Instant};
 
 mod groups;
+mod split;
 #[cfg(test)]
 pub use groups::MAX_GROUP_NAME;
 pub use groups::is_unseen;
 pub use groups::{GroupColor, GroupId, GroupName, TabGroup};
+pub use split::{Ratio, Split};
 
 /// Most open tabs the address bar offers to switch to.
 pub const MAX_TAB_SUGGESTIONS: usize = 3;
@@ -255,6 +257,8 @@ pub struct Tabs {
     walk: Option<usize>,
     /// The tab groups, in the order they were made (see `groups`).
     groups: Vec<TabGroup>,
+    /// The pairs shown side by side (see `split`).
+    splits: Vec<Split>,
 }
 
 /// Where a new tab goes in the strip.
@@ -411,6 +415,7 @@ impl Tabs {
             Some(run) => at.clamp(run.start, run.end),
             None => self.past_groups(at),
         };
+        at = self.past_splits(at);
         self.tabs.insert(at, Tab { group, ..tab });
         // A tab not yet shown was used longest ago.
         self.recent.push(id);
@@ -493,25 +498,29 @@ impl Tabs {
         }
     }
 
-    /// Removes a tab. If it was active, the tab to its right (or else left)
-    /// becomes active, one a collapsed group does not hide if there is one.
+    /// Removes a tab. If it was active, its split partner becomes active, else
+    /// the tab to its right (or else left), one a collapsed group does not hide
+    /// if there is one.
     /// Returns false if no such tab.
     pub fn close(&mut self, id: TabId) -> bool {
         self.take(id).is_some()
     }
 
     /// Takes tab `id` out of the list, whole (title, zoom, pinned state, opener),
-    /// for another window's list (`adopt`). Like `close`, the tab to its right (or
-    /// else left) becomes active if it was.
+    /// for another window's list (`adopt`). Like `close`, another tab becomes
+    /// active if it was. A pair it was in comes apart.
     pub fn take(&mut self, id: TabId) -> Option<Tab> {
         let i = self.index_of(id)?;
         self.commit_walk();
+        let partner = self.partner(id);
+        self.separate(id);
         let tab = self.tabs.remove(i);
         self.recent.retain(|t| *t != id);
         if self.active == Some(id) {
             let shown = |t: &&Tab| !self.is_hidden(t);
             let near = self.tabs[i..].iter().find(shown).or_else(|| self.tabs[..i].iter().rev().find(shown));
-            self.active = near.or_else(|| self.tabs.get(i)).or_else(|| self.tabs.last()).map(|t| t.id);
+            let near = near.or_else(|| self.tabs.get(i)).or_else(|| self.tabs.last()).map(|t| t.id);
+            self.active = partner.or(near);
             if let Some(next) = self.active {
                 self.used(next);
             }
@@ -549,8 +558,8 @@ impl Tabs {
         true
     }
 
-    /// Moves tab `id` to strip position `to` (the others close up around it)
-    /// and into `group`, what the strip drew around it there, when that holds
+    /// Moves tab `id` to strip position `to` (the others close up around it;
+    /// its split partner comes with it) and into `group`, what the strip drew around it there, when that holds
     /// (see `dropped_into`). False, and nothing changes, for an unknown tab, a
     /// position past the end or across the pinned tabs' end (they stay among
     /// themselves), or when neither the place nor the group would change. A
@@ -562,14 +571,22 @@ impl Tabs {
             return false;
         }
         let was = self.tabs[from].group;
-        let tab = self.tabs.remove(from);
-        self.tabs.insert(to, tab);
-        let now = self.dropped_into(to, group, to == from);
-        if to == from && now == was {
+        let unit = self.unit(from);
+        let (old, len) = (unit.start, unit.len());
+        // A pair moves as far as the half that was dragged.
+        let among = self.group(from);
+        let start = (old + to).saturating_sub(from).min(among.end.saturating_sub(len)).max(among.start);
+        let moved = self.lift(unit);
+        let start = if start == old { old } else { self.past_splits_moving(start, start > old) };
+        self.put(start, moved);
+        let now = self.dropped_into(start..start + len, group, start == old);
+        if start == old && now == was {
             return false;
         }
-        self.tabs[to].opener = None;
-        self.tabs[to].group = now;
+        for tab in &mut self.tabs[start..start + len] {
+            tab.opener = None;
+            tab.group = now;
+        }
         self.settle_groups();
         true
     }
@@ -595,6 +612,8 @@ impl Tabs {
         if self.tabs[from].pinned == on {
             return false;
         }
+        // A pinned tab is in no pair.
+        self.separate(id);
         let mut tab = self.tabs.remove(from);
         tab.pinned = on;
         tab.group = None;
@@ -633,7 +652,7 @@ impl Tabs {
         let Some(from) = self.index_of(copy).filter(|_| copy != original) else { return false };
         let Some((pinned, group)) = self.get(original).map(|t| (t.pinned, t.group)) else { return false };
         let tab = self.tabs.remove(from);
-        let at = self.index_of(original).map_or(self.tabs.len(), |i| i + 1);
+        let at = self.past_splits(self.index_of(original).map_or(self.tabs.len(), |i| i + 1));
         self.tabs.insert(at, Tab { pinned, group, opener: None, ..tab });
         self.settle_groups();
         true
@@ -716,6 +735,9 @@ impl Tabs {
             s.push_str(&t.zoom.to_string());
             s.push_str(",\"pinned\":");
             s.push_str(bool_str(t.pinned));
+            if let Some(split) = self.split_of(t.id) {
+                s.push_str(if split.left == t.id { ",\"split\":\"left\"" } else { ",\"split\":\"right\"" });
+            }
             if t.settings_section().is_some() {
                 s.push_str(",\"kind\":\"settings\"");
             }
