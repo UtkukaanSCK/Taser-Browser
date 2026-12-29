@@ -1036,16 +1036,6 @@ struct Choice {
 }
 
 impl State {
-    /// The look in use: `Settings::look`, and the colour of the kept picture
-    /// once it has been read.
-    pub fn look(&self) -> Look {
-        let look = self.value.look();
-        if look.theme != ThemeId::Background {
-            return look;
-        }
-        Look { background: self.new_tab.seed(&self.value.newtab), ..look }
-    }
-
     /// A settings tab asked to clear browsing data and has not been told yet.
     #[cfg(feature = "selftest")]
     pub fn asking_to_clear(&self) -> bool {
@@ -1287,7 +1277,7 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
 /// gets them as `theme.css`) and the blank new tabs. Nothing reloads; an error
 /// page already shown keeps its colours until it is loaded again.
 pub(crate) fn apply_look(app: &mut App) {
-    let look = app.settings.look();
+    let look = app.settings.value.look();
     theme::set(look);
     let js = look.restyle_script();
     app.each_window(|app| {
@@ -1524,9 +1514,9 @@ struct View<'a> {
     density: &'a str,
     bookmarks_bar: &'a str,
     toolbar: Toolbar,
-    /// The ready themes' colours, for the dots beside their names.
     /// The gallery: each wallpaper's id and name.
     wallpapers: Vec<(&'static str, &'static str)>,
+    /// The ready themes' colours, for the dots beside their names.
     swatches: Vec<(&'a str, String)>,
     language: &'a str,
     updates: bool,
@@ -1607,7 +1597,7 @@ fn view_script(
         swatches: ThemeId::ALL
             .iter()
             .filter_map(|t| Some((t.id(), t.preset()?.hex())))
-            .chain(s.new_tab.seed(&s.value.newtab).map(|c| (ThemeId::Background.id(), c.hex())))
+            .chain(s.value.newtab.seed().map(|c| (ThemeId::Background.id(), c.hex())))
             .collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
@@ -3038,6 +3028,15 @@ mod tests {
         assert_eq!(s.look().background, Some(crate::wallpaper::Wallpaper::Aurora.seed()));
         let s = read(r#"{"theme":"background","newtab":{"background":"video"}}"#);
         assert_eq!((s.theme, s.look().background), (ThemeId::Background, None));
+    }
+
+    #[test]
+    fn the_first_paint_has_the_colour_kept_for_the_picture() {
+        // What `State::open` paints with, before the picture has been read.
+        let s = read(r##"{"theme":"background","newtab":{"background":"picture","picture_colour":"#0a141e"}}"##);
+        assert_eq!(s.look().background, Some(Rgb([0x0a, 0x14, 0x1e])));
+        let s = read(r#"{"theme":"background","newtab":{"background":"picture","picture_colour":"teal"}}"#);
+        assert_eq!(s.look().background, None);
     }
 
     #[test]

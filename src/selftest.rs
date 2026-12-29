@@ -27595,7 +27595,7 @@ fn wallpaper_step(app: &mut App, n: u32) {
             });
             let choice = &app.settings.value.newtab;
             let look = crate::theme::current();
-            let seed = app.settings.new_tab.seed(choice);
+            let seed = choice.seed();
             check(
                 "wallpaper-own-picture-seeds-the-theme",
                 choice.background == Background::Picture && seed.is_some() && look.background == seed,

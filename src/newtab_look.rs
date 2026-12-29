@@ -251,6 +251,10 @@ pub struct NewTabSettings {
     /// A wallpaper or picture is shown behind the tabs and toolbar too.
     #[serde(deserialize_with = "lenient_on")]
     pub behind_tabs: bool,
+    /// The colour the kept picture has most of, as last read: the theme can
+    /// follow the picture from the first paint, before it is read again.
+    #[serde(deserialize_with = "lenient_default", skip_serializing_if = "Option::is_none")]
+    pub picture_colour: Option<Rgb>,
     /// The wordmark.
     #[serde(deserialize_with = "lenient_on")]
     pub name: bool,
@@ -276,6 +280,7 @@ impl Default for NewTabSettings {
             colour: Colour::default(),
             wallpaper: Wallpaper::default(),
             behind_tabs: true,
+            picture_colour: None,
             name: true,
             clock: false,
             search: true,
@@ -319,11 +324,11 @@ impl NewTabSettings {
         }
     }
 
-    /// The colour of the background as far as the settings tell it: a
-    /// picture's is known once it has been read (`State::seed`).
+    /// The colour of what is behind the page, if it has one.
     pub fn seed(&self) -> Option<Rgb> {
         match self.background {
-            Background::Theme | Background::Picture => None,
+            Background::Theme => None,
+            Background::Picture => self.picture_colour,
             Background::Colour => Some(Rgb(self.colour.rgb())),
             Background::Wallpaper => Some(self.wallpaper.seed()),
         }
@@ -368,7 +373,8 @@ pub enum NewTabCmd {
     },
     Delete(usize),
     /// The background, the wallpaper, the parts and the rows as they
-    /// started. The user's shortcuts and the kept picture stay.
+    /// started. The user's shortcuts and the kept picture, with its colour,
+    /// stay.
     Reset,
 }
 
@@ -436,7 +442,7 @@ impl NewTabSettings {
             }
             NewTabCmd::Reset => {
                 let shortcuts = std::mem::take(&mut self.shortcuts);
-                *self = Self { shortcuts, ..Self::default() };
+                *self = Self { shortcuts, picture_colour: self.picture_colour, ..Self::default() };
             }
         }
         Changed("")
@@ -550,14 +556,6 @@ impl State {
         }
     }
 
-    /// The colour of what `choice` puts behind the page, if it has one.
-    pub fn seed(&self, choice: &NewTabSettings) -> Option<Rgb> {
-        match (choice.background, &self.picture) {
-            (Background::Picture, Kept::Shown(picture)) => picture.colour,
-            _ => choice.seed(),
-        }
-    }
-
     /// The image `choice` puts behind the page; None for a plain colour, or
     /// while the picture it names is not there.
     pub fn backdrop(&self, choice: &NewTabSettings) -> Option<Backdrop> {
@@ -664,7 +662,7 @@ fn remove_picture(app: &mut App, tab: TabId) -> &'static str {
 /// Takes the choices to every window: the theme colour with them where it
 /// follows the background, and the blank tabs.
 fn show_choice(app: &mut App) {
-    if app.settings.look() == theme::current() {
+    if app.settings.value.look() == theme::current() {
         crate::newtab::refresh(app);
     } else {
         crate::settings::apply_look(app);
@@ -705,13 +703,28 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
     match event {
         PictureEvent::Loaded(found) => {
             app.settings.new_tab.busy = false;
-            match found {
-                picture::Found::Nothing => {}
-                picture::Found::Unreadable => app.settings.new_tab.picture = Kept::Unreadable,
-                picture::Found::Picture(picture) => {
-                    app.settings.new_tab.show(picture);
-                    show_choice(app);
+            let mut shown = false;
+            let colour = match found {
+                picture::Found::Nothing => None,
+                picture::Found::Unreadable => {
+                    app.settings.new_tab.picture = Kept::Unreadable;
+                    None
                 }
+                picture::Found::Picture(picture) => {
+                    let colour = picture.colour;
+                    app.settings.new_tab.show(picture);
+                    shown = true;
+                    colour
+                }
+            };
+            // The colour kept for the first paint follows what was found.
+            let changed = app.settings.value.newtab.picture_colour != colour;
+            if changed {
+                app.settings.value.newtab.picture_colour = colour;
+                app.settings.save();
+            }
+            if shown || changed {
+                show_choice(app);
             }
             render_all(app, nobody, "");
         }
@@ -721,6 +734,7 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
                 None => "",
                 Some(Err(problem)) => status(problem),
                 Some(Ok(picture)) => {
+                    app.settings.value.newtab.picture_colour = picture.colour;
                     app.settings.new_tab.show(picture);
                     app.settings.value.newtab.background = Background::Picture;
                     keep_choice(app);
@@ -733,6 +747,7 @@ pub fn on_picture(app: &mut App, event: PictureEvent) {
             app.settings.new_tab.busy = false;
             if ok {
                 app.settings.new_tab.forget();
+                app.settings.value.newtab.picture_colour = None;
                 if app.settings.value.newtab.background == Background::Picture {
                     app.settings.value.newtab.background = Background::Theme;
                 }
@@ -968,6 +983,27 @@ mod tests {
             let want = (background == Background::Wallpaper).then_some(Backdrop::Art(Wallpaper::Aurora));
             assert_eq!(state.backdrop(&choice), want, "{background:?}: no picture is kept");
         }
+    }
+
+    #[test]
+    fn the_picture_colour_is_kept_and_a_bad_one_reads_as_none() {
+        let got = read(r##"{"newtab":{"background":"picture","picture_colour":"#0a141e"}}"##);
+        assert_eq!((got.picture_colour, got.seed()), (Some(Rgb([10, 20, 30])), Some(Rgb([10, 20, 30]))));
+        let settings = Settings { newtab: got.clone(), ..Settings::default() };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(json.contains(r##""picture_colour":"#0a141e""##), "{json}");
+        assert_eq!(read(&json), got, "what is written is read back");
+        for bad in [r##""#abc""##, r##""#0a141eff""##, r#""0a141e""#, r#""red""#, "660510", "[10,20,30]", "null", "{}"]
+        {
+            let got = read(&format!(r#"{{"newtab":{{"picture_colour":{bad},"clock":true}}}}"#));
+            assert_eq!((got.picture_colour, got.clock), (None, true), "{bad}");
+        }
+        // The picture stays through a reset, and so does its colour.
+        let mut choice = got;
+        choice.apply(NewTabCmd::Reset, true);
+        choice.reset_wallpaper();
+        assert_eq!(choice, NewTabSettings { picture_colour: Some(Rgb([10, 20, 30])), ..NewTabSettings::default() });
+        assert_eq!(choice.seed(), None, "not while the picture is not the background");
     }
 
     #[test]
