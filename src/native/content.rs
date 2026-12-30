@@ -659,6 +659,8 @@ mod imp {
             // `window.close()` closes the tab through the app. wry's own
             // handler (registered first) has already destroyed the tab's host
             // window; dropping the view then only fails to destroy it again.
+            // (A webview with a download has left that window by then:
+            // `outlive_host` in `download`.)
             let p = proxy.clone();
             wv.add_WindowCloseRequested(
                 &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {

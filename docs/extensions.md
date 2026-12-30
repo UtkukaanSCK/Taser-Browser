@@ -51,9 +51,17 @@ own dialog, say) is turned off at the next start and listed as "Installed outsid
 removed there; turned on, it is still not recorded, so the next start turns it
 off again.
 
+**Left off by an import.** An import from another browser installs, but does
+not switch on, an extension that can change the proxy and a second content
+blocker ([features.md](features.md#importing-from-another-browser) has the
+rule and what it misses). Its row says which of the two it is, until it is
+turned on.
+
 **Toolbar button and popups.** While a turned-on extension has a popup
 (`action.default_popup`), the strip shows a puzzle-piece button. It lists
-those extensions, and a pick opens the popup under the button. The popup
+those extensions, and a pick opens the popup under the button. With the button
+turned off (Settings, "Appearance"), the menu's "Extension pop-ups" opens the
+same list under the menu button. The popup
 stays invisible until its page has been measured, then takes the page's own
 size within Chrome's limits (25 to 800 px wide, 25 to 600 px high), and follows
 it while the page grows or shrinks, so it never shows at a stale size or

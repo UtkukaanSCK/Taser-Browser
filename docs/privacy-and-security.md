@@ -21,8 +21,9 @@ Three switches under "Privacy" in the settings, all on by default:
   `Sec-GPC: 1`, and pages see `navigator.globalPrivacyControl === true`.
 
 Under "Browsing data", "Clear browsing data on exit" (off by
-default) clears history, cookies and site data, and the cache at each quit,
-or after a crash at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
+default) clears history, cookies and site data, and the cache at each quit
+and when Windows signs out or shuts down; what that could not finish, or a
+crash left, is cleared at the next start; see ["Clearing at quit"](features.md#history-suggestions-and-clearing-data).
 
 Setup's privacy page asks whether Taser should install uBlock Origin Lite
 (an ad and tracker blocker) from the Chrome Web Store on its first start,
@@ -32,6 +33,30 @@ download it (`first_run_ublock` in `settings.json`; see
 `settings.json`, such as one Setup never wrote, installs it, as Taser did
 before Setup asked. Once installed it is removed on the Extensions page like
 any other extension, and Taser does not install it again.
+
+Setup's import page (shown when Google Chrome, Microsoft Edge or Brave is
+found) is at "Don't import" until you pick a browser. Setup itself only looks
+whether that browser's `Local State` file is there. With a browser picked,
+Taser reads these files of one of its profiles at its next start, and at later
+ones while the import is unfinished (three starts at most; see
+["Importing from another browser"](features.md#importing-from-another-browser)):
+`Local State` (which profile was used last; when that does not say, also the
+names of the profile folders); `Bookmarks` and
+`AccountBookmarks`; `Preferences` and `Secure Preferences` (which extensions);
+`History` with `History-wal` or `History-journal`. It only reads them: history
+is copied into `import-tmp` in Taser's data folder, only the copy is opened as
+a database, and it is deleted afterwards (also when history is cleared, at
+quit, by the uninstaller, and at the next start). The ids and names of the
+extensions still to install are kept in `settings.json` until the import is
+over. Taser never
+opens `Login Data`, `Cookies` or `Web Data`, so no password, cookie, sign-in,
+saved form or payment card is read; browsers tie those to themselves, and
+getting round that is what password stealers do. What is read is treated as
+untrusted: sizes and counts are capped, only web addresses are kept, and links
+in place of the files are not followed for history. Nothing of it is sent
+anywhere; the only requests are the Chrome Web Store downloads of the
+extensions taken over, which tell the store their ids. Those extensions are
+installed without the question Taser asks for one you add yourself.
 
 Apart from the Chrome Web Store requests for extensions (see
 [extensions.md](extensions.md)), Taser's own requests are for its
@@ -87,7 +112,10 @@ never logs page titles, typed text, bookmarks or history entries, and a
 profile file that cannot be read is logged with its line and column, not
 its contents. It does name extensions by their ID (when one is installed,
 when an install or removal fails, or when Taser turns one off because it
-did not install it), so it can show which extensions you have. A panic (how Rust stops on an error in Taser, or in a
+did not install it), so it can show which extensions you have. When a
+WebView2 process fails, the line gives the reason and the exit code, and
+for a renderer the sort of webview it drew (a tab, the strip, ...), never
+the page. A panic (how Rust stops on an error in Taser, or in a
 library it uses, that the code cannot go on from) adds one line to the
 file, with its place in the code and its message; stderr shows the panic
 as Rust prints it, not hidden. That message is whatever the failing code
@@ -309,6 +337,7 @@ What it does and does not do, so the name is not taken for more:
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
 | Screenshots | the picture you take is in the download folder, under a name of the date and time; no list and no history has it |
 | Bookmarks | a bookmark you add is kept in `bookmarks.json`, a folder you make in `bookmark-folders.json`: adding one is your choice |
+| New tab page | a shortcut of your own added in the settings there is kept in the normal profile's `settings.json`, a picture chosen there is copied into the normal profile as `newtab-background.jpg`: the settings are one for all windows |
 | `taser.log` | as everywhere: addresses written as `<url>`, titles never |
 | Crash dumps (`EBWebView\Crashpad\`) | browser-wide: a dump of a crashed renderer may hold page content. Not tested. |
 | GPU and shader caches (`GPUPersistentCache`, `ShaderCache`) | browser-wide: whether a private page's WebGL shaders are kept there was not tested |
@@ -386,7 +415,8 @@ their place: it is a page of Taser's own, with no site, connection or
 permissions behind it, so the mark is no button and there is no site panel. That
 page lives in the profile of the strip and the overlay and has a channel of its
 own to Rust that carries settings commands only (the strip and the overlay
-cannot send them, and a web page cannot reach it); it cannot navigate away from
+cannot send them, but for the "Customize" panel, whose `cz-set` carries one of
+those about the look and nothing else; a web page cannot reach it); it cannot navigate away from
 itself, open a window or start a download, and a web page cannot load it.
 
 A click on the indicator (or Enter on it) opens the site information panel

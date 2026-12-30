@@ -88,6 +88,42 @@
     </p>
   </section>
 
+  <section id="p-import" data-page="import" aria-labelledby="import-title" class="flex flex-col gap-3" hidden>
+    <h2 id="import-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{import.title}}</h2>
+    <p class="set-hint px-1">{{import.not-brought}}</p>
+    <fieldset>
+      <legend class="set-title">{{import.legend}}</legend>
+      <div class="set-card grid grid-cols-2 [&>*]:border-t-0">
+        <label class="set-row"><input type="radio" name="import" value="none" class="radio">{{import.none}}</label>
+        <label class="set-row" data-browser="chrome" hidden><input type="radio" name="import" value="chrome" class="radio">{{import.browser.chrome}}</label>
+        <label class="set-row" data-browser="edge" hidden><input type="radio" name="import" value="edge" class="radio">{{import.browser.edge}}</label>
+        <label class="set-row" data-browser="brave" hidden><input type="radio" name="import" value="brave" class="radio">{{import.browser.brave}}</label>
+      </div>
+    </fieldset>
+    <fieldset id="import-what" hidden>
+      <legend class="set-title">{{import.what}}</legend>
+      <div class="set-card">
+        <div class="grid grid-cols-2">
+          <div class="set-row">
+            <label for="import-bookmarks" class="set-text">{{import.bookmarks}}</label>
+            <input id="import-bookmarks" type="checkbox" role="switch" class="switch">
+          </div>
+          <div class="set-row border-l border-line">
+            <label for="import-history" class="set-text">{{import.history}}</label>
+            <input id="import-history" type="checkbox" role="switch" class="switch">
+          </div>
+        </div>
+        <div class="set-row">
+          <div class="set-text">
+            <label for="import-extensions">{{import.extensions}}</label>
+            <p id="import-extensions-hint" class="set-hint">{{import.extensions-hint}}</p>
+          </div>
+          <input id="import-extensions" type="checkbox" role="switch" aria-describedby="import-extensions-hint" class="switch">
+        </div>
+      </div>
+    </fieldset>
+  </section>
+
   <section id="p-shortcuts" data-page="shortcuts" aria-labelledby="shortcuts-title" class="flex flex-col gap-4" hidden>
     <h2 id="shortcuts-title" tabindex="-1" class="text-[17px] font-semibold leading-tight outline-none">{{shortcuts.title}}</h2>
     <div class="set-card">

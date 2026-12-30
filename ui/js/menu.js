@@ -10,6 +10,8 @@
   const pin = document.getElementById("m-pin");
   const updateItem = document.getElementById("m-update");
   const extensionsItem = document.getElementById("m-extensions");
+  const homeItem = document.getElementById("m-home");
+  const popupsItem = document.getElementById("m-ext-popups");
   const readerItem = document.getElementById("m-reader");
   const containersItem = document.getElementById("m-containers");
   // The keyboard stops, in order: the update row is one only while it shows,
@@ -49,8 +51,12 @@
   // container row (it has neither).
   // `reader`: "on" while the tab has a reader view (the row leaves it), "off"
   // where one can be opened, else the row is greyed.
-  function show(percent, pinned, update, inPrivate, reader) {
+  /** `home` and `popups`: the rows that stand in for toolbar buttons turned
+   *  off in Settings. */
+  function show(percent, pinned, update, inPrivate, reader, home, popups) {
     menu.hidden = false;
+    homeItem.hidden = home !== true;
+    popupsItem.hidden = popups !== true;
     extensionsItem.hidden = inPrivate === true;
     containersItem.hidden = inPrivate === true;
     readerItem.disabled = reader !== "on" && reader !== "off";
@@ -74,6 +80,22 @@
 
   function hide() {
     menu.hidden = true;
+  }
+
+  // The rows' keys and the zoom buttons' tooltips, as the user has them
+  // (`inUse` is { action id: "Ctrl+T" }, keymap.rs). Rust sends it before
+  // every menu it shows.
+  function keys(inUse) {
+    for (const el of document.querySelectorAll("[data-shortcut]")) {
+      const now = inUse[el.dataset.shortcut] || "";
+      if (el.tagName === "KBD") {
+        el.textContent = now;
+        el.hidden = !now;
+      } else {
+        el.dataset.tip ??= el.title;
+        el.title = now ? xbT("common.tip-keys", { label: el.dataset.tip, keys: now }) : el.dataset.tip;
+      }
+    }
   }
 
   function move(delta) {
@@ -345,6 +367,6 @@
     groupId = null;
   });
 
-  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers, nav });
+  window.xbm = Object.freeze({ show, zoom: setZoom, tab, containers, nav, keys });
   window.xbg = Object.freeze({ show: showGroup, color: checkColor });
 })();

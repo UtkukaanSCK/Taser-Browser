@@ -22,9 +22,9 @@
 //!   `rank`, by match kind, frequency and recency. The address bar's inline
 //!   completion is taken from the same ranked rows (`completion`).
 
-use crate::store;
+use crate::store::{self, Answer};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -60,6 +60,16 @@ const RETITLE_WINDOW: u64 = 30;
 /// latest repeat, so a page reloading itself every few seconds stays one
 /// visit however long it runs.
 const REPEAT_WINDOW: u64 = 10;
+
+/// What `History::import` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Imported {
+    Added(usize),
+    /// Everything was cleared in this run: nothing is brought back.
+    Cleared,
+    /// There are new addresses, and no room for them beside what is there.
+    Full,
+}
 
 /// Kinds of line (`Visit::k`).
 pub const VISIT_USER: u8 = 0;
@@ -721,16 +731,22 @@ fn load(path: &Path, now: u64) -> Loaded {
     Loaded { visits: parsed.visits, bytes: size, skipped: parsed.skipped, unread: None }
 }
 
+/// Told whether a write reached the disk.
+type Ack = Box<dyn FnOnce(bool) + Send>;
+
 enum Io {
     Load(mpsc::Sender<Loaded>),
     Append(Vec<u8>),
-    Rewrite(Vec<u8>),
-    Flush(mpsc::Sender<()>),
+    Rewrite(Vec<u8>, Option<Ack>),
+    Flush(Answer),
 }
 
 /// Does one piece of file work; a failed write sets `failed`, so the next
-/// write replaces the whole file instead of appending to a torn one.
-fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
+/// write replaces the whole file instead of appending to a torn one. It also
+/// sets `behind`, which only this function writes and which a `Flush` answers
+/// from: only a whole rewrite that gets through clears it, never an append.
+fn run_io(path: &Path, io: Io, failed: &AtomicBool, behind: &AtomicBool) {
+    let rewrite = matches!(io, Io::Rewrite(..));
     let result = match io {
         Io::Load(done) => {
             let _ = done.send(load(path, now_secs()));
@@ -739,15 +755,26 @@ fn run_io(path: &Path, io: Io, failed: &AtomicBool) {
         Io::Append(bytes) => {
             std::fs::OpenOptions::new().create(true).append(true).open(path).and_then(|mut f| f.write_all(&bytes))
         }
-        Io::Rewrite(bytes) => store::write_atomic(path, &bytes, false),
-        Io::Flush(done) => {
-            let _ = done.send(());
+        Io::Rewrite(bytes, ack) => {
+            let written = store::write_atomic(path, &bytes, false);
+            if let Some(ack) = ack {
+                ack(written.is_ok());
+            }
+            written
+        }
+        Io::Flush(answer) => {
+            answer.send(!behind.load(Ordering::Relaxed));
             Ok(())
         }
     };
-    if let Err(e) = result {
-        failed.store(true, Ordering::Relaxed);
-        log!("cannot write {}: {e}", path.display());
+    match result {
+        Ok(()) if rewrite => behind.store(false, Ordering::Relaxed),
+        Ok(()) => {}
+        Err(e) => {
+            failed.store(true, Ordering::Relaxed);
+            behind.store(true, Ordering::Relaxed);
+            log!("cannot write {}: {e}", path.display());
+        }
     }
 }
 
@@ -787,12 +814,22 @@ pub struct History {
     deleted: Vec<(u64, String)>,
     /// Visits from this time on were cleared before the load was merged.
     cleared_since: Option<u64>,
+    /// Addresses the user deleted in this run, which `import` must not bring
+    /// back.
+    gone: HashSet<String>,
+    /// The earliest time the user cleared from in this run (`clear_since`):
+    /// `import` brings nothing from then on.
+    gone_since: Option<u64>,
     /// The last look at the file could not read it: it may hold visits this
     /// run does not know of. Nothing is written until a later look can
     /// (`loaded` stays false), except by a clear of everything.
     unread: bool,
     /// A write failed: the next one rewrites the whole file.
     write_failed: Arc<AtomicBool>,
+    /// The file may not hold what it was last given (`run_io`).
+    behind: Arc<AtomicBool>,
+    /// Asked by `on_written` while a clear or delete waits for the load.
+    awaiting: Vec<Answer>,
     /// Oldest first; `visits[pending..]` are not in the file yet.
     visits: Vec<Visit>,
     pending: usize,
@@ -867,6 +904,7 @@ impl History {
         let thread_path = path.clone();
         let waker = self.waker.take();
         let failed = self.write_failed.clone();
+        let behind = self.behind.clone();
         let spawned = std::thread::Builder::new().name("xb-history".into()).spawn(move || {
             let _ = loaded_tx.send(load(&thread_path, now_secs()));
             if let Some(wake) = &waker {
@@ -874,7 +912,7 @@ impl History {
             }
             while let Ok(io) = rx.recv() {
                 let load = matches!(io, Io::Load(_));
-                run_io(&thread_path, io, &failed);
+                run_io(&thread_path, io, &failed, &behind);
                 if let (true, Some(wake)) = (load, &waker) {
                     wake();
                 }
@@ -949,6 +987,8 @@ impl History {
                 log!("cannot read {FILE}, asking again every {} s: {why}", RETRY_LOAD.as_secs());
             }
             self.due = Some(Instant::now() + RETRY_LOAD);
+            // The file still has what was cleared: no.
+            self.awaiting.clear();
             return;
         }
         self.loaded = true;
@@ -959,6 +999,7 @@ impl History {
             // Cleared meanwhile: that rewrite already replaced the file
             // (queued behind the load); the old visits stay gone.
             self.deleted.clear();
+            self.answer_awaiting();
             return;
         }
         if std::mem::take(&mut self.unread) {
@@ -985,6 +1026,30 @@ impl History {
             // The file still has the deleted visits.
             self.rewrite();
         }
+        self.answer_awaiting();
+    }
+
+    /// Asks the file for the answers that waited for the load, behind
+    /// whatever the merge wrote.
+    fn answer_awaiting(&mut self) {
+        for answer in std::mem::take(&mut self.awaiting) {
+            self.send(Io::Flush(answer));
+        }
+    }
+
+    /// Gives `answer`, without waiting, whether what the file was to hold so
+    /// far (a clear included) is on disk.
+    pub fn on_written(&mut self, answer: Answer) {
+        self.poll();
+        if !self.loaded && (self.cleared_since.is_some() || !self.deleted.is_empty()) {
+            // Nothing is written for these until the load is merged. A file
+            // that cannot be read keeps them: the answer, dropped, says no.
+            if !self.unread {
+                self.awaiting.push(answer);
+            }
+            return;
+        }
+        self.send(Io::Flush(answer));
     }
 
     fn send(&self, io: Io) {
@@ -996,9 +1061,13 @@ impl History {
             None => io,
         };
         if let Some(path) = &self.path {
-            run_io(path, io, &self.write_failed);
-        } else if let Io::Flush(done) = io {
-            let _ = done.send(());
+            run_io(path, io, &self.write_failed, &self.behind);
+            return;
+        }
+        match io {
+            Io::Flush(answer) => answer.send(true),
+            Io::Rewrite(_, Some(ack)) => ack(false),
+            Io::Rewrite(_, None) | Io::Load(_) | Io::Append(_) => {}
         }
     }
 
@@ -1118,17 +1187,103 @@ impl History {
 
     /// Writes every visit to the file, replacing it atomically.
     fn rewrite(&mut self) {
+        self.rewrite_then(None);
+    }
+
+    fn rewrite_then(&mut self, ack: Option<Ack>) {
         let bytes = encode(&self.visits);
         self.file_bytes = bytes.len() as u64;
         self.pending = self.visits.len();
         self.due = None;
-        self.send(Io::Rewrite(bytes));
+        self.send(Io::Rewrite(bytes, ack));
+    }
+
+    /// Adds visits brought over from another browser (`import`) and says how
+    /// that went. Only addresses history does not have are taken, so doing it
+    /// twice adds nothing; the newest first, as many as fit beside what is
+    /// there without pushing any of it out. They are put in by their time.
+    /// What the user deleted or cleared in this run is not brought back, and
+    /// after a clear of everything nothing is. `Err` gives them back: the file
+    /// is not read yet, so what it holds is not known. Else `written` is told
+    /// whether the file holds what was added (at once when nothing was).
+    pub fn import(
+        &mut self,
+        mut visits: Vec<Visit>,
+        written: impl FnOnce(bool) + Send + 'static,
+    ) -> Result<Imported, Vec<Visit>> {
+        self.poll();
+        if !self.loaded {
+            return Err(visits);
+        }
+        if self.cleared.is_some() {
+            written(true);
+            return Ok(Imported::Cleared);
+        }
+        let now = now_secs();
+        let room = COMPACT_TO.saturating_sub(self.visits.len());
+        let unwritten = encode(&self.visits[self.pending..]).len();
+        let mut bytes = COMPACT_BYTES.saturating_sub(unwritten.saturating_add(self.file_bytes as usize));
+        let mut seen = HashSet::new();
+        let mut new = Vec::new();
+        let mut full = false;
+        visits.sort_by_key(|v| std::cmp::Reverse(v.ts));
+        for v in visits {
+            let Some(v) = clean(v, now) else { continue };
+            if self.gone.contains(&v.u) || self.gone_since.is_some_and(|since| v.ts >= since) {
+                continue;
+            }
+            if self.index.map.contains_key(&v.u) || !seen.insert(v.u.clone()) {
+                continue;
+            }
+            let len = line(&v).len();
+            if new.len() >= room || len > bytes {
+                full = true;
+                break;
+            }
+            bytes -= len;
+            new.push(v);
+        }
+        let added = new.len();
+        if added == 0 {
+            written(true);
+            return Ok(if full { Imported::Full } else { Imported::Added(0) });
+        }
+        new.reverse(); // oldest first, as `visits` is
+        let mut new = new.into_iter().peekable();
+        let mut merged = Vec::with_capacity(self.visits.len() + added);
+        for old in std::mem::take(&mut self.visits) {
+            while let Some(v) = new.next_if(|v| v.ts < old.ts) {
+                merged.push(v);
+            }
+            merged.push(old);
+        }
+        merged.extend(new);
+        self.visits = merged;
+        self.index = Index::build(&self.visits);
+        // Lists and suggestions that are open lack them.
+        self.merged = true;
+        self.rewrite_then(Some(Box::new(written)));
+        Ok(Imported::Added(added))
+    }
+
+    /// Forgets that this run cleared everything: an earlier suite's clear must
+    /// not decide what the self-test's import steps find.
+    #[cfg(feature = "selftest")]
+    pub fn forget_clear(&mut self) {
+        self.cleared = None;
+        self.gone.clear();
+        self.gone_since = None;
+    }
+
+    /// Whether the last look at the file could not read it.
+    pub fn is_unreadable(&self) -> bool {
+        self.unread && !self.loaded
     }
 
     /// Writes what is buffered and waits (at most `timeout`, the load
-    /// included) until it is on disk. False on timeout, or if the file cannot
-    /// be read. With nothing to write it never starts (or waits for) the
-    /// load.
+    /// included) until it is on disk. False on timeout, if the file cannot be
+    /// read, or if a write failed and no rewrite has replaced the file since.
+    /// With nothing to write it never starts (or waits for) the load.
     pub fn flush_now(&mut self, timeout: Duration) -> bool {
         let start = Instant::now();
         self.poll();
@@ -1148,12 +1303,12 @@ impl History {
         if self.loaded {
             self.write_pending();
         }
-        if self.tx.is_none() {
-            return true;
-        }
         let (done_tx, done_rx) = mpsc::channel();
-        self.send(Io::Flush(done_tx));
-        done_rx.recv_timeout(timeout.saturating_sub(start.elapsed())).is_ok()
+        self.send(Io::Flush(Answer::new(move |ok| {
+            // The waiter may have given up.
+            let _ = done_tx.send(ok);
+        })));
+        done_rx.recv_timeout(timeout.saturating_sub(start.elapsed())) == Ok(true)
     }
 
     /// Removes every visit to `url` (never waits for the load: the file's
@@ -1163,6 +1318,7 @@ impl History {
         let url = normalize(url);
         self.preload();
         self.generation += 1;
+        self.gone.insert(url.clone());
         // The rows, not the index: a title line whose visit was compacted away
         // is not in the index, and dropping it moves `pending` too.
         let known = self.visits.iter().any(|v| v.u == url);
@@ -1207,6 +1363,7 @@ impl History {
     pub fn clear_since(&mut self, start: u64) -> bool {
         self.preload();
         self.generation += 1;
+        self.gone_since = Some(self.gone_since.map_or(start, |since| since.min(start)));
         // The page last seen may be recorded again at once.
         self.chain = None;
         let before = self.visits.len();
@@ -1547,6 +1704,103 @@ mod tests {
         // The own host is found even after the list is full.
         assert_eq!(urls(&h.top_sites(2)), ["https://www.d.com/", "https://youtube.com/"]);
         assert_eq!(h.top_sites(2)[1].t, "YouTube");
+    }
+
+    #[test]
+    fn imported_visits_fill_in_by_time_and_only_once() {
+        let (dir, mut h) = loading("import", &[visit("https://have.example/", "Mine", 1_000)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        let new = vec![
+            visit("https://new.example/", "Newest", 2_000),
+            visit("https://have.example/", "Theirs", 3_000),
+            visit("https://old.example/#part", "Oldest", 500),
+            visit("https://old.example/", "The same again", 400),
+            visit("file:///C:/secret", "Not a web page", 600),
+        ];
+        assert_eq!(h.import(new.clone(), |_| {}), Ok(Imported::Added(2)));
+        let (list, total) = h.list("");
+        assert_eq!(total, 3);
+        let got: Vec<_> = list.iter().map(|e| (e.u.as_str(), e.t.as_str())).collect();
+        assert_eq!(
+            got,
+            [("https://new.example/", "Newest"), ("https://have.example/", "Mine"), ("https://old.example/", "Oldest")],
+            "newest first; what was there is left alone"
+        );
+        assert_eq!(h.import(new, |_| {}), Ok(Imported::Added(0)), "twice adds nothing");
+        assert!(h.flush_now(Duration::from_secs(5)));
+        let (kept, _) = load_file(&dir.join(FILE));
+        assert_eq!(kept.iter().map(|v| v.ts).collect::<Vec<_>>(), [500, 1_000, 2_000], "in time order on disk");
+        h.clear();
+        assert_eq!(h.import(vec![visit("https://late.example/", "", 10)], |_| {}), Ok(Imported::Cleared));
+        // The clear's rewrite is done with the folder before it goes.
+        assert!(h.flush_now(Duration::from_secs(5)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_import_says_whether_it_reached_the_file() {
+        let (dir, mut h) = loading("import-written", &[visit("https://have.example/", "", 1_000)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        let ask = |h: &mut History, url: &str| {
+            let (tx, rx) = mpsc::channel();
+            let got = h.import(vec![visit(url, "", 500)], move |ok| {
+                let _ = tx.send(ok);
+            });
+            (got, rx.recv_timeout(Duration::from_secs(10)))
+        };
+        // A folder where the temp file goes makes the write fail.
+        let block = dir.join(format!("{FILE}.tmp"));
+        std::fs::create_dir(&block).unwrap();
+        assert_eq!(ask(&mut h, "https://lost.example/"), (Ok(Imported::Added(1)), Ok(false)));
+        std::fs::remove_dir(&block).unwrap();
+        assert_eq!(ask(&mut h, "https://kept.example/"), (Ok(Imported::Added(1)), Ok(true)));
+        assert_eq!(ask(&mut h, "https://kept.example/"), (Ok(Imported::Added(0)), Ok(true)), "nothing to write");
+        assert!(h.flush_now(Duration::from_secs(5)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_deleted_or_cleared_is_not_imported() {
+        let (dir, mut h) = loading("import-gone", &[visit("https://have.example/", "", 100)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        // One address deleted (whether history had it or not), then the time
+        // from 5,000 on cleared, and a later clear of less.
+        h.delete_url("https://deleted.example/#part");
+        h.clear_since(5_000);
+        h.clear_since(9_000);
+        let new = vec![
+            visit("https://deleted.example/", "", 200),
+            visit("https://recent.example/", "", 5_000),
+            visit("https://kept.example/", "", 4_999),
+        ];
+        assert_eq!(h.import(new, |_| {}), Ok(Imported::Added(1)));
+        let (list, _) = h.list("");
+        let got: Vec<_> = list.iter().map(|e| e.u.as_str()).collect();
+        assert_eq!(got, ["https://kept.example/", "https://have.example/"]);
+        assert!(h.flush_now(Duration::from_secs(5)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_full_history_says_it_took_nothing() {
+        let have = vec![visit("https://have.example/", "", 100)];
+        let index = Index::build(&have);
+        let mut h =
+            History { loaded: true, visits: have, index, file_bytes: COMPACT_BYTES as u64, ..History::default() };
+        assert_eq!(
+            h.import(vec![visit("https://have.example/", "", 1)], |_| {}),
+            Ok(Imported::Added(0)),
+            "nothing new"
+        );
+        assert_eq!(h.import(vec![visit("https://new.example/", "", 1)], |_| {}), Ok(Imported::Full));
+    }
+
+    #[test]
+    fn nothing_is_imported_before_the_file_is_read() {
+        let dir = std::env::temp_dir().join(format!("taser-history-import-early-{}", std::process::id()));
+        let mut h = History::new(Some(&dir));
+        let visits = vec![visit("https://a.example/", "", 1)];
+        assert_eq!(h.import(visits.clone(), |_| {}), Err(visits), "given back to try later");
     }
 
     #[test]
@@ -1902,6 +2156,86 @@ mod tests {
         assert!(h.clear_since(200));
         assert!(h.flush_now(Duration::from_secs(5)));
         assert_eq!(urls_of(&h.reload()), ["https://a.com/"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder where the temporary file goes: every rewrite fails and the
+    /// file stays as it was. Returns it, to take it away again.
+    fn block_rewrites(h: &History) -> PathBuf {
+        let tmp = store::sibling(h.path.as_ref().unwrap(), ".tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        tmp
+    }
+
+    /// Asks `on_written` and gives the channel its answer comes on.
+    fn ask_written(h: &mut History) -> mpsc::Receiver<bool> {
+        let (tx, rx) = mpsc::channel();
+        h.on_written(Answer::new(move |ok| tx.send(ok).unwrap()));
+        rx
+    }
+
+    #[test]
+    fn a_failed_clear_is_not_on_disk_until_a_rewrite_gets_through() {
+        let (dir, mut h) = loading("history-clear-fails", &[visit("https://a.com/", "A", 100)]);
+        assert!(h.wait_loaded(Duration::from_secs(5)));
+        let tmp = block_rewrites(&h);
+        h.clear();
+        assert_eq!(ask_written(&mut h).recv_timeout(Duration::from_secs(5)), Ok(false));
+        assert!(!h.flush_now(Duration::from_secs(5)));
+        assert_eq!(urls_of(&h.reload()), ["https://a.com/"], "the old history is still on disk");
+        std::fs::remove_dir(tmp).unwrap();
+        assert!(h.flush_now(Duration::from_secs(5)));
+        assert!(h.reload().is_empty());
+        assert_eq!(ask_written(&mut h).recv_timeout(Duration::from_secs(5)), Ok(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_append_does_not_hide_a_failed_clear() {
+        let dir = temp_dir("history-append-after-fail");
+        let path = dir.join(FILE);
+        std::fs::write(&path, encode(&[visit("https://a.com/", "A", 100)])).unwrap();
+        let (failed, behind) = (AtomicBool::new(false), AtomicBool::new(false));
+        let io = |io| run_io(&path, io, &failed, &behind);
+        let written = || {
+            let (tx, rx) = mpsc::channel();
+            io(Io::Flush(Answer::new(move |ok| tx.send(ok).unwrap())));
+            rx.recv().unwrap()
+        };
+        let tmp = store::sibling(&path, ".tmp");
+        std::fs::create_dir(&tmp).unwrap();
+        io(Io::Rewrite(Vec::new(), None));
+        io(Io::Append(encode(&[visit("https://b.com/", "B", 200)])));
+        assert!(!written());
+        std::fs::remove_dir(&tmp).unwrap();
+        io(Io::Rewrite(Vec::new(), None));
+        assert!(written());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_range_clear_before_the_load_answers_after_its_rewrite() {
+        let visits = [visit("https://a.com/", "A", 100), visit("https://b.com/", "B", 300)];
+        for blocked in [false, true] {
+            let (dir, mut h) = loading(&format!("history-clear-early-{blocked}"), &visits);
+            if blocked {
+                block_rewrites(&h);
+            }
+            h.clear_since(200);
+            let answer = ask_written(&mut h);
+            assert!(h.wait_loaded(Duration::from_secs(5)));
+            assert_eq!(answer.recv_timeout(Duration::from_secs(5)), Ok(!blocked));
+            let kept: &[&str] = if blocked { &["https://a.com/", "https://b.com/"] } else { &["https://a.com/"] };
+            assert_eq!(urls_of(&h.reload()), kept);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn a_range_clear_of_an_unread_file_is_not_on_disk() {
+        let (dir, mut h) = unread("history-unread-answer");
+        h.clear_since(200);
+        assert_eq!(ask_written(&mut h).recv_timeout(Duration::from_secs(5)), Ok(false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

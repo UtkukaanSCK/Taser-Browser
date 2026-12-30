@@ -27,6 +27,15 @@ const ui = {
   focusTab: () => {},
   /** Puts the keyboard on tab group `id`'s chip; set by strip.js. */
   focusGroup: () => {},
+  /** The keys in use, as { action id: "Ctrl+T" }, pushed by Rust (xb.keys). */
+  keys: {},
+  /** `label` as `el`'s tooltip, with the keys of its data-shortcut behind it. */
+  setTip(el, label) {
+    el.dataset.tip = label;
+    const keys = ui.keys[el.dataset.shortcut];
+    const title = keys && label ? xbT("common.tip-keys", { label, keys }) : label;
+    if (el.title !== title) el.title = title;
+  },
 };
 
 (() => {
@@ -44,6 +53,7 @@ const ui = {
   const zoomBtn = $("zoom");
   const zoomLevel = $("zoom-level");
   const downloadsBtn = $("downloads-btn");
+  const customizeBtn = $("customize-btn");
   const menuBtn = $("menu-btn");
   const containerChip = $("container-chip");
   const containerName = $("container-name");
@@ -56,12 +66,30 @@ const ui = {
   const sideToggle = $("side-toggle");
   const grip = $("side-grip");
   const root = document.documentElement;
+  const wallImg = $("wall-img");
+  // The picture shows once it can be drawn, and not at all if it cannot.
+  wallImg.addEventListener("load", () => root.setAttribute("data-wall", ""));
+  wallImg.addEventListener("error", () => root.removeAttribute("data-wall"));
+  /** The buttons Settings > Appearance can move, by their names there. */
+  const movable = new Map([
+    ["home", $("home")],
+    ["extensions", $("ext-btn")],
+    ["downloads", downloadsBtn],
+  ]);
 
   /** The user is working in the address bar (focused it, or typed into it). */
   let editing = false;
   let blockedTimer = 0;
 
   const activeTab = () => ui.state.tabs.find((t) => t.id === ui.state.active);
+
+  // The menu's tooltip has its keys inside the sentence about an update.
+  function menuTip() {
+    const label = xbT("strip.menu");
+    const menu = ui.keys.menu ? xbT("common.tip-keys", { label, keys: ui.keys.menu }) : label;
+    menuBtn.title = menuBtn.hasAttribute("data-update") ? xbT("strip.menu.tip-update", { menu }) : menu;
+  }
+  let keysText = "";
 
   // The page's URL never replaces what the user is editing; only leaving the
   // field (blur, Escape) or switching tabs does.
@@ -102,7 +130,10 @@ const ui = {
     fwd.disabled = !(t && t.fwd);
     const loading = !!(t && t.loading);
     reload.toggleAttribute("data-loading", loading);
-    reload.title = loading ? xbT("strip.stop") : xbT("strip.reload.tip");
+    // While a page loads the button stops it, which is not the reload keys.
+    if (loading) reload.removeAttribute("data-shortcut");
+    else reload.dataset.shortcut = "reload";
+    ui.setTip(reload, loading ? xbT("strip.stop") : xbT("strip.reload"));
     reload.setAttribute("aria-label", loading ? xbT("strip.stop") : xbT("strip.reload"));
     loadbar.toggleAttribute("data-on", loading);
     maxBtn.toggleAttribute("data-max", maximized);
@@ -116,7 +147,7 @@ const ui = {
     zoomBtn.hidden = usual;
     if (!usual) {
       zoomLevel.textContent = xbT("common.percent", { n: zoom });
-      zoomBtn.title = xbT("strip.zoom.tip", { zoom });
+      ui.setTip(zoomBtn, xbT("strip.zoom.tip", { zoom }));
       zoomBtn.setAttribute("aria-label", xbT("strip.zoom", { zoom }));
     }
     syncAddress(switched);
@@ -186,6 +217,16 @@ const ui = {
     }
   });
 
+  /** Puts the named buttons, in this order, just before `next`. */
+  function placeBefore(names, next) {
+    for (let i = names.length - 1; i >= 0; i--) {
+      const el = movable.get(names[i]);
+      if (!el) continue;
+      if (el.nextElementSibling !== next) next.before(el);
+      next = el;
+    }
+  }
+
   // Toolbar.
   back.addEventListener("click", () => send("back"));
   fwd.addEventListener("click", () => send("forward"));
@@ -208,6 +249,7 @@ const ui = {
   }
   $("home").addEventListener("click", () => send("home"));
   menuBtn.addEventListener("click", () => send("menu-toggle"));
+  customizeBtn.addEventListener("click", () => send("cz-toggle"));
   downloadsBtn.addEventListener("click", () => send("menu-pick:downloads"));
   zoomBtn.addEventListener("click", () => {
     if (ui.state.active != null) send("zoom-reset:" + ui.state.active);
@@ -284,6 +326,18 @@ const ui = {
 
   window.xb = Object.freeze({
     render,
+    /** The keys in use: every tooltip that names keys is written again. */
+    keys(next) {
+      const text = JSON.stringify(next);
+      if (text === keysText) return;
+      keysText = text;
+      ui.keys = next;
+      // The tab template too, so that a new tab's close button is right.
+      for (const root of [document, $("tab-tpl").content]) {
+        for (const el of root.querySelectorAll("[data-shortcut]")) ui.setTip(el, el.dataset.tip ?? el.title);
+      }
+      menuTip();
+    },
     /** The tab column: its `width` in CSS px, 0 for none (the tabs along the
      *  top), whether it is folded to the icons, and the `widest` this window
      *  has room for. Sent before the state drawn with it, which measures the
@@ -310,6 +364,44 @@ const ui = {
       else list.removeAttribute("aria-orientation");
       if (turned) ui.turned();
     },
+    /** The heights of the rows along the top (TopRows), which the page and
+     *  the popups are placed from, and whether they are the compact ones. */
+    rows(tabs, toolbar, bar, compact) {
+      if (!Number.isFinite(tabs) || !Number.isFinite(toolbar) || !Number.isFinite(bar)) return;
+      root.style.setProperty("--tabs-h", tabs + "px");
+      root.style.setProperty("--toolbar-h", toolbar + "px");
+      root.style.setProperty("--bar-h", bar + "px");
+      root.toggleAttribute("data-compact", compact === true);
+      // The bookmarks bar (bar.js fills it).
+      root.toggleAttribute("data-bmbar", bar > 0);
+      $("bmbar").hidden = !(bar > 0);
+    },
+    /** The picture behind the tabs and toolbar (Settings > Appearance): `src`
+     *  is its address on xb.ui, null for none, and `height` the window's,
+     *  which it is laid over so that the new tab page's continues it. */
+    wall(src, height) {
+      if (typeof src !== "string" || !src.startsWith("/wall/") || !Number.isFinite(height)) {
+        root.removeAttribute("data-wall");
+        wallImg.removeAttribute("src");
+        return;
+      }
+      root.style.setProperty("--wall-h", height + "px");
+      if (wallImg.getAttribute("src") !== src) wallImg.src = src;
+    },
+    /** The toolbar as chosen in Settings: `order` names the buttons that move
+     *  and the address field ("address"), `home` whether Home is there. The
+     *  buttons themselves move, so Tab and a screen reader follow what is
+     *  seen; the field stays where it is, with its caret and selection. */
+    toolbar(order, home) {
+      if (!Array.isArray(order)) return;
+      const at = order.indexOf("address");
+      if (at < 0) return;
+      $("home").hidden = home !== true;
+      placeBefore(order.slice(0, at), addrBox);
+      placeBefore(order.slice(at + 1), menuBtn);
+      // The field may have moved without changing size (bookmarks.js).
+      window.dispatchEvent(new Event("xb-toolbar"));
+    },
     /** A tab's context menu closed: the keyboard goes back to that tab. */
     focusTab(id) {
       ui.focusTab(id);
@@ -319,10 +411,11 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of six names Rust
+     *  keyboard goes back to that button. `which` is one of eight names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
-      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
+      if (which === "bar") return xbBar.focus();
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward", customize: "customize-btn" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
     },
@@ -357,10 +450,23 @@ const ui = {
     },
     /** The downloads button: shown once there was a download; `busy`: one is running. */
     downloads(show, busy) {
+      // Turned off in Settings, it goes when the last download ends: the
+      // keyboard does not go with it.
+      const held = show !== true && document.activeElement === downloadsBtn;
       downloadsBtn.hidden = show !== true;
+      if (held) menuBtn.focus();
       downloadsBtn.toggleAttribute("data-busy", busy === true);
-      downloadsBtn.title = busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads.tip");
+      ui.setTip(downloadsBtn, busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads"));
       downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));
+    },
+    /** The "Customize" button: there beside a new tab page only; `open`: its
+     *  panel is up. */
+    customize(shown, open) {
+      // The keyboard does not go away with it.
+      const held = shown !== true && document.activeElement === customizeBtn;
+      customizeBtn.hidden = shown !== true;
+      if (held) menuBtn.focus();
+      customizeBtn.setAttribute("aria-expanded", String(open === true));
     },
     /** A private window's mark at the start of the tab bar (a normal window never sets it). */
     private(on) {
@@ -370,7 +476,7 @@ const ui = {
     update(on) {
       const dot = on === true;
       menuBtn.toggleAttribute("data-update", dot);
-      menuBtn.title = dot ? xbT("strip.menu.tip-update") : xbT("strip.menu.tip");
+      menuTip();
       menuBtn.setAttribute("aria-label", dot ? xbT("strip.menu-update") : xbT("strip.menu"));
     },
     /** Fullscreen notice: `site` (or null) and `text`; `notice(null)` hides it.

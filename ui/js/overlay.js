@@ -487,6 +487,10 @@
     status.textContent = ok ? xbT("browsing-data.cleared") : xbT("browsing-data.cleared-partly");
   }
 
+  function deleted(ok) {
+    status.textContent = ok ? xbT("history.deleted") : xbT("history.delete-failed");
+  }
+
   search.addEventListener("input", () => send("ov-filter:" + search.value));
   // A held Enter repeats as presses. On a row, after its × has removed it, they
   // would land on the next row and open that one.
@@ -501,7 +505,8 @@
     const cmd = confirming;
     hideConfirm();
     if (!cmd) return;
-    status.textContent = cmd === "ov-clear-data" ? xbT("browsing-data.clearing") : xbT("history.deleted");
+    // Either way Rust says how it went, once it knows.
+    status.textContent = xbT("browsing-data.clearing");
     send(cmd);
     search.focus();
   });
@@ -582,7 +587,7 @@
   // Tab inside a panel wraps instead of leaving it: leaving by Tab would
   // blur the window, which closes the page. Only the step that would leave is
   // taken over; everywhere else Tab goes where the browser sends it.
-  const TRAPPED = ["history", "bm-edit", "bm-list", "extensions", "site", "downloads", "close-ask", "group-menu"].map($);
+  const TRAPPED = ["history", "bm-edit", "bm-list", "extensions", "site", "downloads", "close-ask", "group-menu", "customize"].map($);
   const TAB_STOPS = "a[href], button, input, select, textarea, [tabindex]";
   const stops = (panel) =>
     [...panel.querySelectorAll(TAB_STOPS)].filter((e) => {
@@ -631,7 +636,7 @@
     if (head) titles.observe(head, { subtree: true, childList: true, characterData: true });
   }
 
-  window.xbo = Object.freeze({ suggest, select, history, launch, launchGuard, launchFailed, closeAsk, clear, cleared });
+  window.xbo = Object.freeze({ suggest, select, history, launch, launchGuard, launchFailed, closeAsk, clear, cleared, deleted });
   // Ready once every script of the page has run (they are deferred, and this
   // one is not the last): Rust then draws what was waiting with the other
   // scripts' calls (`xbs.show`, `xbm.show`, ...), which must exist by then.

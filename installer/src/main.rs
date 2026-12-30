@@ -24,6 +24,11 @@ mod autostart;
 #[allow(dead_code)]
 mod store;
 
+/// Taser's list of the browsers it can import from, for the import page.
+#[path = "../../src/browsers.rs"]
+#[allow(dead_code)]
+mod browsers;
+
 /// The build scripts' resource writer, here only for its unit tests.
 #[cfg(test)]
 #[path = "../../build/res.rs"]

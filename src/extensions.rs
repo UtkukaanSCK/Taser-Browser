@@ -28,6 +28,9 @@
 //!   another id, that one is taken out again and the entry dropped. One
 //!   WebView2 has but the record does not (Edge's own install dialog, say)
 //!   is listed with an unknown source and turned off.
+//! - WebView2 installs every extension turned on. One to be left off (an
+//!   update of one that is off, or one an import holds, `Held`) is turned
+//!   off before its add ends; a held one found on at start is turned off.
 //! - The two extensions every WebView2 profile has built in are never
 //!   listed or recorded (`BUILTIN`).
 //! - Operations complete asynchronously: each returns an `Op` whose result
@@ -81,6 +84,26 @@ pub enum Source {
     Cws,
 }
 
+/// Why an import left an extension off (`import::hold_for`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Held {
+    /// It can change the proxy (`cws::Traits::proxy`).
+    Proxy,
+    /// Another content blocker was on (`cws::Traits::blocker`).
+    Blocker,
+}
+
+/// How an extension being added is to end up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    On,
+    /// Off, as it was before.
+    Off,
+    /// Off because an import holds it.
+    Held(Held),
+}
+
 /// One recorded extension.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -104,6 +127,10 @@ pub struct Entry {
     /// (`Extensions::open`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub removed: bool,
+    /// Set while an import's reason keeps it off; cleared when it is turned
+    /// on.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_held")]
+    pub held: Option<Held>,
 }
 
 fn yes() -> bool {
@@ -135,6 +162,11 @@ pub struct ExtFile {
 /// fractional number): one bad field does not cost the file.
 fn lenient_secs<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_u64())
+}
+
+/// A reason this version knows, else none: a bad one does not cost the entry.
+fn lenient_held<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Held>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
 }
 
 /// The items of an array, each read on its own: one that is not an entry
@@ -441,7 +473,7 @@ pub enum Event {
         op: Op,
         dir: String,
         source: Source,
-        enabled: bool,
+        switch: Switch,
         manifest: Manifest,
         expect: Option<Expect>,
         result: Result<ExtensionInfo, String>,
@@ -450,6 +482,12 @@ pub enum Event {
         op: Op,
         id: String,
         on: bool,
+        result: Result<bool, String>,
+    },
+    /// The turning off that ends an add (`Switch`).
+    LeftOff {
+        op: Op,
+        id: String,
         result: Result<bool, String>,
     },
     Removed {
@@ -545,9 +583,9 @@ impl Extensions {
         dir: String,
         source: Source,
         manifest: Manifest,
+        switch: Switch,
         expect: Option<&Expect>,
-        now: u64,
-    ) -> Result<(), Refused> {
+    ) -> Result<Then, Refused> {
         let had =
             self.live.iter().any(|l| l.id == info.id) || self.file.items.iter().any(|e| e.id == info.id && !e.removed);
         if let Some(want) = expect
@@ -572,8 +610,13 @@ impl Extensions {
             version: manifest.version,
             name: clean_text(&info.name),
             enabled: info.enabled,
-            installed: old.map_or(now, |i| self.file.items[i].installed),
+            installed: old.map_or_else(crate::history::now_secs, |i| self.file.items[i].installed),
             removed: false,
+            held: match switch {
+                Switch::On => None,
+                Switch::Off => old.and_then(|i| self.file.items[i].held),
+                Switch::Held(why) => Some(why),
+            },
         };
         match old {
             Some(i) => self.file.items[i] = entry,
@@ -582,7 +625,70 @@ impl Extensions {
         self.live.retain(|l| l.id != info.id);
         self.live.push(info.clone());
         self.save();
-        Ok(())
+        // WebView2 adds every extension turned on.
+        Ok(if switch != Switch::On && info.enabled { Then::TurnOff } else { Then::Nothing })
+    }
+
+    /// WebView2's answer to turning off what was just added. The add stands
+    /// either way: one still on stays held, for `import::on_install_result`
+    /// to take out and `turn_off_held` to try again.
+    fn record_left_off(&mut self, id: &str, result: Result<bool, String>) {
+        match result {
+            Ok(true) => self.record_switched(id, false),
+            Ok(false) => log!("extension {id} could not be turned off: not installed"),
+            Err(e) => log!("extension {id} could not be turned off: {e}"),
+        }
+    }
+
+    /// WebView2 switched `id`: the record and the live list follow. One
+    /// turned on is no longer held.
+    fn record_switched(&mut self, id: &str, on: bool) {
+        if let Some(e) = self.file.items.iter_mut().find(|e| e.id == id) {
+            e.enabled = on;
+            if on {
+                e.held = None;
+            }
+        }
+        if let Some(l) = self.live.iter_mut().find(|l| l.id == id) {
+            l.enabled = on;
+        }
+        self.save();
+    }
+
+    /// Why an import left `id` off, while it has not been turned on.
+    pub fn held(&self, id: &str) -> Option<Held> {
+        self.file.items.iter().find(|e| e.id == id && !e.removed).and_then(|e| e.held)
+    }
+
+    /// The folders of the recorded extensions that are on (or are being
+    /// loaded again as on), `except` left out.
+    pub fn folders_on(&self, except: &str) -> Vec<PathBuf> {
+        self.file
+            .items
+            .iter()
+            .filter(|e| !e.removed && e.id != except)
+            .filter(|e| {
+                let live = self.live.iter().find(|l| l.id == e.id);
+                live.map_or(e.enabled && e.held.is_none(), |l| l.enabled)
+            })
+            .map(|e| PathBuf::from(&e.dir))
+            .collect()
+    }
+
+    /// Recorded entries that are held but on in WebView2.
+    fn held_but_on(&self) -> Vec<String> {
+        self.file
+            .items
+            .iter()
+            .filter(|e| !e.removed && e.held.is_some())
+            .filter(|e| self.live.iter().any(|l| l.id == e.id && l.enabled))
+            .map(|e| e.id.clone())
+            .collect()
+    }
+
+    /// Whether `id` is held by an import but on in WebView2.
+    pub fn is_held_but_on(&self, id: &str) -> bool {
+        self.held_but_on().iter().any(|held| held == id)
     }
 
     /// Drops `id` after a removal. `confirmed`: WebView2 removed it, so its
@@ -756,6 +862,14 @@ impl Extensions {
     }
 }
 
+/// What is left to do once an add is recorded.
+#[derive(Debug, PartialEq, Eq)]
+enum Then {
+    /// It is to be off, and WebView2 has it on (`leave_off`).
+    TurnOff,
+    Nothing,
+}
+
 /// Why `Extensions::record_added` refused an install.
 #[derive(Debug, PartialEq, Eq)]
 struct Refused {
@@ -791,24 +905,30 @@ fn send(proxy: &crate::native::Proxy, ev: Event) {
 #[cfg_attr(not(feature = "selftest"), allow(dead_code))]
 pub fn add(app: &mut App, dir: &Path, source: Source) -> Op {
     let op = app.extensions.start_op();
-    add_as(app, op, dir, source, true, None);
+    add_as(app, op, dir, source, Switch::On, None);
     op
 }
 
 /// Installs the unpacked store package in `dir` (see `webstore`), which
 /// must come back as extension `id`. Nothing is recorded unless it does; a
 /// version recorded before is then left as it was. Once it does, `webstore`
-/// deletes the folder of the version replaced (`webstore::retire`).
-pub fn add_from_store(app: &mut App, dir: &Path, id: &str) -> Op {
+/// deletes the folder of the version replaced (`webstore::retire`). `held`:
+/// an import's reason to leave it off.
+pub fn add_from_store(app: &mut App, dir: &Path, id: &str, held: Option<Held>) -> Op {
     let op = app.extensions.start_op();
-    // An update keeps an extension the user turned off, off.
-    let enabled = app.extensions.list().iter().find(|l| l.id == id).is_none_or(|l| l.enabled);
-    add_as(app, op, dir, Source::Cws, enabled, Some(Expect::Install(id.to_owned())));
+    // An update keeps an extension that is off (or still held), off.
+    let off = app.extensions.held(id).is_some() || app.extensions.list().iter().any(|l| l.id == id && !l.enabled);
+    let switch = match held {
+        Some(why) => Switch::Held(why),
+        None if off => Switch::Off,
+        None => Switch::On,
+    };
+    add_as(app, op, dir, Source::Cws, switch, Some(Expect::Install(id.to_owned())));
     op
 }
 
 /// Returns whether WebView2 was asked: if not, `op` has ended already.
-fn add_as(app: &mut App, op: Op, dir: &Path, source: Source, enabled: bool, expect: Option<Expect>) -> bool {
+fn add_as(app: &mut App, op: Op, dir: &Path, source: Source, switch: Switch, expect: Option<Expect>) -> bool {
     let checked = match dir.to_str() {
         Some(d) if valid_dir(d) => read_manifest(dir).map(|m| (d.to_owned(), m)),
         _ => Err("not an absolute folder path".into()),
@@ -826,7 +946,7 @@ fn add_as(app: &mut App, op: Op, dir: &Path, source: Source, enabled: bool, expe
     };
     let proxy = app.proxy().clone();
     native::add_extension(view, dir, move |result| {
-        send(&proxy, Event::Added { op, dir: dir_text, source, enabled, manifest, expect, result });
+        send(&proxy, Event::Added { op, dir: dir_text, source, switch, manifest, expect, result });
     });
     true
 }
@@ -849,12 +969,24 @@ fn set_enabled_as(app: &mut App, op: Op, id: &str, on: bool) {
     native::enable_extension(view, id, on, move |result| send(&proxy, Event::Enabled { op, id: owned, on, result }));
 }
 
+/// Turns off the extension just added, then ends `op`.
+fn leave_off(app: &mut App, op: Op, id: String) {
+    let Some(view) = content_view(app) else {
+        log!("extension {id} could not be turned off: no content webview");
+        return app.extensions.finish(op, Ok(id));
+    };
+    let (proxy, owned) = (app.proxy().clone(), id.clone());
+    native::enable_extension(view, &id, false, move |result| send(&proxy, Event::LeftOff { op, id: owned, result }));
+}
+
 /// Uninstalls extension `id` from WebView2, drops it from the record and,
 /// once WebView2 confirms, deletes its folder if Taser owns it
 /// (`owned_folder`; see `Extensions::record_removed`).
 /// This is the user's removal: a removed uBOL is never installed again by
 /// the first run (`firstrun::on_removed`).
 pub fn remove(app: &mut App, id: &str) -> Op {
+    // Nor may an import from another browser bring it back.
+    crate::import::on_removed(app, id);
     let op = app.extensions.start_op();
     remove_as(app, op, id);
     op
@@ -878,13 +1010,26 @@ fn remove_as(app: &mut App, op: Op, id: &str) {
     native::remove_extension(view, id, move |result| send(&proxy, Event::Removed { op, id: owned, result }));
 }
 
+/// Turns off what an import holds but WebView2 still has on: Taser ended
+/// between adding it and turning it off, or that failed. Run when the
+/// reconcile has listed them and again for each content webview made; what
+/// fails again waits for the next of those, so nothing loops.
+fn turn_off_held(app: &mut App) {
+    for id in app.extensions.held_but_on() {
+        log!("extension {id} is held by an import; turning it off");
+        set_enabled_as(app, 0, &id, false);
+    }
+}
+
 /// A content webview was made: runs the reconcile if the UI came up while
 /// there was none (the restored tab's webview could not be made).
 pub fn on_view_created(app: &mut App) {
     if app.win().ui_ready {
         on_ui_ready(app);
     }
+    turn_off_held(app);
     crate::firstrun::on_view_created(app);
+    crate::import::pump(app);
 }
 
 /// The start-up reconcile, once the UI is up and a content tab exists (else
@@ -932,6 +1077,7 @@ pub fn on_event(app: &mut App, ev: Event) {
             log!("cannot list extensions: {e}");
             app.extensions.reconcile = Reconcile::Done;
             crate::firstrun::on_reconcile_done(app);
+            crate::import::on_reconcile_done(app);
         }
         Event::Listed(Ok(all)) => {
             let x = &mut app.extensions;
@@ -952,7 +1098,8 @@ pub fn on_event(app: &mut App, ev: Event) {
                 p.unknown.into_iter().filter(|id| x.live.iter().any(|l| l.id == *id && l.enabled)).collect();
             x.reconcile = Reconcile::Done;
             for e in again {
-                if add_as(app, 0, Path::new(&e.dir), e.source, e.enabled, Some(Expect::Readd(e.id))) {
+                let switch = if e.enabled && e.held.is_none() { Switch::On } else { Switch::Off };
+                if add_as(app, 0, Path::new(&e.dir), e.source, switch, Some(Expect::Readd(e.id))) {
                     app.extensions.readding += 1;
                 }
             }
@@ -961,22 +1108,18 @@ pub fn on_event(app: &mut App, ev: Event) {
                 log!("extension {id} was not installed by Taser; turned off");
                 set_enabled_as(app, 0, &id, false);
             }
+            turn_off_held(app);
             crate::firstrun::on_reconcile_done(app);
+            crate::import::on_reconcile_done(app);
         }
         Event::Added { op, result: Err(e), .. } => app.extensions.finish(op, Err(e)),
-        Event::Added { op, dir, source, enabled, manifest, expect, result: Ok(info) } => {
+        Event::Added { op, dir, source, switch, manifest, expect, result: Ok(info) } => {
             if manifest.key_id.as_ref().is_some_and(|k| *k != info.id) {
                 log!("extension id {} differs from its manifest key's", info.id);
             }
-            let now = crate::history::now_secs();
-            match app.extensions.record_added(&info, dir, source, manifest, expect.as_ref(), now) {
-                Ok(()) => {
-                    app.extensions.finish(op, Ok(info.id.clone()));
-                    // A re-added extension that was off stays off.
-                    if !enabled && info.enabled {
-                        set_enabled_as(app, 0, &info.id, false);
-                    }
-                }
+            match app.extensions.record_added(&info, dir, source, manifest, switch, expect.as_ref()) {
+                Ok(Then::TurnOff) => leave_off(app, op, info.id),
+                Ok(Then::Nothing) => app.extensions.finish(op, Ok(info.id)),
                 Err(Refused { why, undo }) => {
                     if undo {
                         undo_add(app, &info.id);
@@ -989,18 +1132,17 @@ pub fn on_event(app: &mut App, ev: Event) {
             let x = &mut app.extensions;
             match result {
                 Ok(true) => {
-                    if let Some(e) = x.file.items.iter_mut().find(|e| e.id == id) {
-                        e.enabled = on;
-                    }
-                    if let Some(l) = x.live.iter_mut().find(|l| l.id == id) {
-                        l.enabled = on;
-                    }
-                    x.save();
+                    x.record_switched(&id, on);
                     x.finish(op, Ok(id));
                 }
                 Ok(false) => x.finish(op, Err(format!("{id} is not installed"))),
                 Err(e) => x.finish(op, Err(e)),
             }
+        }
+        Event::LeftOff { op, id, result } => {
+            let x = &mut app.extensions;
+            x.record_left_off(&id, result);
+            x.finish(op, Ok(id));
         }
         Event::Removed { op, result: Err(e), .. } => app.extensions.finish(op, Err(e)),
         Event::Removed { op, id, result: Ok(confirmed) } => {
@@ -1044,6 +1186,7 @@ mod tests {
             enabled: true,
             installed: 1,
             removed: false,
+            held: None,
         }
     }
 
@@ -1211,11 +1354,12 @@ mod tests {
     fn adds_match_by_id_and_are_refused_when_wrong_or_full() {
         let (_dir, mut x) = opened("ext-added", vec![entry(ID, r"C:\a")]);
         // Same folder, another id: a new entry, the old one untouched.
-        x.record_added(&info(ID2), r"C:\a".into(), Source::Unpacked, manifest(), None, 50).unwrap();
+        x.record_added(&info(ID2), r"C:\a".into(), Source::Unpacked, manifest(), Switch::On, None).unwrap();
         assert_eq!(x.records().len(), 2);
         assert_eq!((x.records()[0].id.as_str(), x.records()[0].version.as_str()), (ID, "1.0"));
         // Same id again: replaced in place, install time kept.
-        x.record_added(&info(ID2), r"C:\b".into(), Source::Cws, manifest(), None, 60).unwrap();
+        x.file.items[1].installed = 50;
+        x.record_added(&info(ID2), r"C:\b".into(), Source::Cws, manifest(), Switch::On, None).unwrap();
         assert_eq!((x.records()[1].dir.as_str(), x.records()[1].installed), (r"C:\b", 50));
         // A re-add that came back as another id: the entry is dropped.
         let new = "cccccccccccccccccccccccccccccccc";
@@ -1224,8 +1368,8 @@ mod tests {
             r"C:\a".into(),
             Source::Unpacked,
             manifest(),
+            Switch::On,
             Some(&Expect::Readd(ID.into())),
-            70,
         );
         assert!(r.as_ref().is_err_and(|r| r.undo), "{r:?}");
         let ids: Vec<&str> = x.records().iter().map(|e| e.id.as_str()).collect();
@@ -1236,23 +1380,105 @@ mod tests {
             r"C:\a".into(),
             Source::Unpacked,
             manifest(),
+            Switch::On,
             Some(&Expect::Readd(new.into())),
-            70,
         );
         assert!(r.as_ref().is_err_and(|r| !r.undo), "{r:?}");
         // A store install that came back as another id: refused, and the
         // version recorded before keeps its entry and folder.
         let before = x.records().to_vec();
-        let r =
-            x.record_added(&info(new), r"C:\z".into(), Source::Cws, manifest(), Some(&Expect::Install(ID2.into())), 75);
+        let r = x.record_added(
+            &info(new),
+            r"C:\z".into(),
+            Source::Cws,
+            manifest(),
+            Switch::On,
+            Some(&Expect::Install(ID2.into())),
+        );
         assert!(r.as_ref().is_err_and(|r| r.undo), "{r:?}");
         assert_eq!(x.records(), &before[..]);
         // Full: refused, nothing dropped to make room.
         x.file.items = (0..MAX_ITEMS).map(|i| entry(&format!("{i:0>32}"), r"C:\x")).collect();
-        let r = x.record_added(&info(new), r"C:\n".into(), Source::Unpacked, manifest(), None, 80);
+        let r = x.record_added(&info(new), r"C:\n".into(), Source::Unpacked, manifest(), Switch::On, None);
         assert!(r.as_ref().is_err_and(|r| r.undo), "{r:?}");
         assert_eq!(x.records().len(), MAX_ITEMS);
         assert!(x.records().iter().all(|e| e.id != new));
+    }
+
+    #[test]
+    fn a_held_entry_stays_held_until_it_is_turned_on() {
+        let (_dir, mut x) = opened("ext-held", vec![entry(ID, r"C:\a")]);
+        let add = |x: &mut Extensions, switch| {
+            x.record_added(&info(ID2), r"C:\b".into(), Source::Cws, manifest(), switch, None).unwrap();
+        };
+        add(&mut x, Switch::Held(Held::Proxy));
+        assert_eq!((x.held(ID2), x.held(ID)), (Some(Held::Proxy), None));
+        // WebView2 has it on until it answers the turning off.
+        assert_eq!(x.held_but_on(), [ID2]);
+        x.record_switched(ID2, false);
+        assert!(x.held_but_on().is_empty());
+        // An update of it keeps the reason.
+        add(&mut x, Switch::Off);
+        assert_eq!(x.held(ID2), Some(Held::Proxy));
+        x.record_switched(ID2, true);
+        assert_eq!(x.held(ID2), None);
+        add(&mut x, Switch::Off);
+        assert_eq!(x.held(ID2), None);
+    }
+
+    #[test]
+    fn one_to_be_off_is_turned_off_and_stays_to_be_retried_until_it_is() {
+        let (_dir, mut x) = opened("ext-leave-off", vec![]);
+        let add = |x: &mut Extensions, switch, enabled| {
+            let info = ExtensionInfo { enabled, ..info(ID) };
+            x.record_added(&info, r"C:\a".into(), Source::Cws, manifest(), switch, None)
+        };
+        assert_eq!(add(&mut x, Switch::On, true), Ok(Then::Nothing));
+        assert_eq!(add(&mut x, Switch::Off, true), Ok(Then::TurnOff), "off before, so off again");
+        assert_eq!(add(&mut x, Switch::Held(Held::Proxy), false), Ok(Then::Nothing), "off already");
+        assert_eq!(add(&mut x, Switch::Held(Held::Proxy), true), Ok(Then::TurnOff));
+        for failed in [Err("no".into()), Ok(false)] {
+            x.record_left_off(ID, failed);
+            assert!(x.is_held_but_on(ID) && !x.is_held_but_on(ID2));
+            assert_eq!(x.held_but_on(), [ID]);
+        }
+        x.record_left_off(ID, Ok(true));
+        assert!(!x.is_held_but_on(ID));
+        assert_eq!(x.held(ID), Some(Held::Proxy), "off, and still held");
+        assert!(!x.records()[0].enabled);
+    }
+
+    #[test]
+    fn folders_on_leaves_out_what_is_off_or_held() {
+        let held = Entry { held: Some(Held::Blocker), ..entry(ID2, r"C:\held") };
+        let off = Entry { enabled: false, ..entry("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", r"C:\off") };
+        let (_dir, mut x) = opened("ext-on", vec![entry(ID, r"C:\on"), held, off]);
+        // Not loaded yet: the record decides.
+        assert_eq!(x.folders_on(""), [PathBuf::from(r"C:\on")]);
+        assert!(x.folders_on(ID).is_empty());
+        // Loaded: WebView2 does.
+        x.live = vec![ExtensionInfo { enabled: false, ..info(ID) }, info(ID2)];
+        assert_eq!(x.folders_on(""), [PathBuf::from(r"C:\held")]);
+    }
+
+    #[test]
+    fn a_held_reason_is_read_leniently_and_written_only_when_set() {
+        let item = |held: &str| format!(r#"{{"id":"{ID}","dir":"C:\\a","source":"cws"{held}}}"#);
+        for (field, want) in [
+            (r#","held":"proxy""#, Some(Held::Proxy)),
+            (r#","held":"blocker""#, Some(Held::Blocker)),
+            (r#","held":"other""#, None),
+            (r#","held":7"#, None),
+            (r#","held":null"#, None),
+            ("", None),
+        ] {
+            let file: ExtFile = serde_json::from_str(&format!(r#"{{"items":[{}]}}"#, item(field))).unwrap();
+            assert_eq!(file.items.len(), 1, "{field}");
+            assert_eq!(file.items[0].held, want, "{field}");
+        }
+        assert!(!serde_json::to_string(&entry(ID, r"C:\a")).unwrap().contains("held"));
+        let held = Entry { held: Some(Held::Blocker), ..entry(ID, r"C:\a") };
+        assert!(serde_json::to_string(&held).unwrap().contains(r#""held":"blocker""#));
     }
 
     #[test]

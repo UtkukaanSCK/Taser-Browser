@@ -259,7 +259,7 @@ fn on_command(app: &mut App, id: TabId, cmd: ReaderCmd) {
             if let Some(url) = link(n) {
                 // The link stays in the article's container.
                 let container = app.container_of(id);
-                if let Err(e) = app.open_tab_contained(&url, Placement::After(id), false, container) {
+                if let Err(e) = app.open_tab_contained(&url, Placement::OpenedBy(id), false, container) {
                     log!("tab {id}: the link's tab was not opened: {e}");
                 }
             }

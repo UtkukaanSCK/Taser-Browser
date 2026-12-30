@@ -30,10 +30,11 @@
 //!   page is not given it in between (WebView2 would hand it over after
 //!   the popup took it, and the popup would close).
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::commands::UiCommand;
 use crate::ext_ui::ExtCmd;
 use crate::native;
+use crate::top_rows::TopRows;
 use crate::win::WinId;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,6 +86,8 @@ pub struct Popup {
     /// Bumped at each open: a close event from an earlier popup is stale.
     generation: u32,
     placed: Option<Place>,
+    /// The rows it was opened under.
+    under: Option<TopRows>,
     /// The right edge it hangs from (logical px).
     anchor: f64,
     /// Its page's last measured size (CSS px); `None` until measured.
@@ -101,10 +104,10 @@ fn place(app: &App) -> Place {
 
 /// Where a popup of `w` x `h` goes in a window of `size`: under the strip,
 /// its right edge at `right`, within Chrome's limits and the window.
-pub fn popup_rect(size: tao::dpi::LogicalSize<f64>, right: f64, w: f64, h: f64) -> wry::Rect {
+pub fn popup_rect(size: tao::dpi::LogicalSize<f64>, right: f64, (w, h): (f64, f64), top: TopRows) -> wry::Rect {
     let w = w.clamp(MIN_W, MAX_W).min((size.width - 2.0 * EDGE).max(1.0));
     let x = (right - w).min(size.width - w - EDGE).max(0.0);
-    let y = UI_HEIGHT + 2.0;
+    let y = top.toolbar_bottom() + 2.0;
     let h = h.clamp(MIN_H, MAX_H).min((size.height - y - EDGE).max(1.0));
     crate::overlay::rect(x, y, w, h)
 }
@@ -199,7 +202,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     }
     let prefix = format!("chrome-extension://{id}/");
     let url = format!("{prefix}{path}");
-    let bounds = popup_rect(crate::overlay::win_size(app), right, POPUP_W, POPUP_H);
+    let bounds = popup_rect(crate::overlay::win_size(app), right, (POPUP_W, POPUP_H), app.top_rows());
     let script = shim(app);
     let builder = WebViewBuilder::new_with_web_context(&mut app.context)
         .with_bounds(bounds)
@@ -226,6 +229,9 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     };
     app.win_mut().popup.generation = app.win().popup.generation.wrapping_add(1);
     let generation = app.win().popup.generation;
+    if let Err(e) = native::attach_popup_process_failed(&view) {
+        log!("the extension popup's failures are not logged: {e:?}");
+    }
     // Not one event may be missed, nor may a page load before the doors
     // are shut: the page loads last.
     // The switches are the profile's, and may have changed with no page of it
@@ -250,6 +256,7 @@ pub fn open(app: &mut App, id: &str, path: &str, right: f64) {
     app.win_mut().popup.view = Some(view);
     app.win_mut().popup.ext = Some(id.to_owned());
     app.win_mut().popup.placed = Some(place(app));
+    app.win_mut().popup.under = Some(app.top_rows());
     app.win_mut().popup.anchor = right;
     app.win_mut().popup.size = None;
     app.win_mut().popup.alive = Some(start_measuring(app.proxy().clone(), app.win_id(), generation));
@@ -306,7 +313,8 @@ pub fn on_size(app: &mut App, generation: u32, w: u32, h: u32) {
     }
     let first = app.win().popup.size.is_none();
     app.win_mut().popup.size = Some((w, h));
-    let bounds = popup_rect(crate::overlay::win_size(app), app.win().popup.anchor, f64::from(w), f64::from(h));
+    let bounds =
+        popup_rect(crate::overlay::win_size(app), app.win().popup.anchor, (f64::from(w), f64::from(h)), app.top_rows());
     let Some(v) = &app.win().popup.view else { return };
     let _ = v.set_bounds(bounds);
     if first {
@@ -333,6 +341,7 @@ pub fn close(app: &mut App, refocus: bool) {
     let p = &mut app.win_mut().popup;
     p.ext = None;
     p.placed = None;
+    p.under = None;
     p.size = None;
     if let Some(alive) = p.alive.take() {
         alive.store(false, Ordering::Relaxed);
@@ -394,6 +403,13 @@ pub fn on_window_changed(app: &mut App) {
     }
 }
 
+/// The rows changed height: closes a popup opened under the old ones.
+pub fn on_rows_changed(app: &mut App) {
+    if app.win().popup.view.is_some() && app.win().popup.under != Some(app.top_rows()) {
+        close(app, app.in_front());
+    }
+}
+
 /// The window lost activation to another window.
 pub fn on_window_unfocused(app: &mut App) {
     if app.win().popup.view.is_some() && !app.in_front() {
@@ -418,12 +434,13 @@ mod tests {
     #[test]
     fn popup_hangs_under_the_button_inside_the_window() {
         let size = tao::dpi::LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(popup_rect(size, 1100.0, POPUP_W, POPUP_H)), (740.0, 78.0, 360.0, 480.0));
-        assert_eq!(parts(popup_rect(size, 1200.0, POPUP_W, POPUP_H)).0, 832.0);
-        assert_eq!(parts(popup_rect(size, 10.0, POPUP_W, POPUP_H)).0, 0.0);
+        assert_eq!(parts(popup_rect(size, 1100.0, (POPUP_W, POPUP_H), TopRows::NORMAL)), (740.0, 78.0, 360.0, 480.0));
+        assert_eq!(parts(popup_rect(size, 1200.0, (POPUP_W, POPUP_H), TopRows::NORMAL)).0, 832.0);
+        assert_eq!(parts(popup_rect(size, 10.0, (POPUP_W, POPUP_H), TopRows::NORMAL)).0, 0.0);
         for (w, h, right) in [(480.0, 240.0, 400.0), (300.0, 200.0, 290.0), (1920.0, 1080.0, 1900.0)] {
             for (pw, ph) in [(POPUP_W, POPUP_H), (800.0, 600.0), (25.0, 25.0)] {
-                let (x, y, pw, ph) = parts(popup_rect(tao::dpi::LogicalSize::new(w, h), right, pw, ph));
+                let (x, y, pw, ph) =
+                    parts(popup_rect(tao::dpi::LogicalSize::new(w, h), right, (pw, ph), TopRows::NORMAL));
                 assert!(x >= 0.0 && y >= 0.0 && x + pw <= w && y + ph <= h, "{w}x{h}");
             }
         }
@@ -433,9 +450,9 @@ mod tests {
     fn popup_takes_its_pages_size_within_chromes_limits() {
         let size = tao::dpi::LogicalSize::new(1200.0, 800.0);
         // Its right edge stays under the button whatever its width.
-        assert_eq!(parts(popup_rect(size, 1100.0, 216.0, 90.0)), (884.0, 78.0, 216.0, 90.0));
-        assert_eq!(parts(popup_rect(size, 1100.0, 3.0, 0.0)), (1075.0, 78.0, 25.0, 25.0));
-        assert_eq!(parts(popup_rect(size, 1100.0, 5000.0, 5000.0)), (300.0, 78.0, 800.0, 600.0));
+        assert_eq!(parts(popup_rect(size, 1100.0, (216.0, 90.0), TopRows::NORMAL)), (884.0, 78.0, 216.0, 90.0));
+        assert_eq!(parts(popup_rect(size, 1100.0, (3.0, 0.0), TopRows::NORMAL)), (1075.0, 78.0, 25.0, 25.0));
+        assert_eq!(parts(popup_rect(size, 1100.0, (5000.0, 5000.0), TopRows::NORMAL)), (300.0, 78.0, 800.0, 600.0));
     }
 
     #[test]

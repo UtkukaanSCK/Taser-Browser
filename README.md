@@ -16,7 +16,7 @@ Windows), built with `wry` + `tao` only.**
 
 </div>
 
-**Status:** early. Version 0.5.0 is the latest release; 0.3.0 was the first
+**Status:** early. Version 0.6.0 is the latest release; 0.3.0 was the first
 public one. Taser runs on Windows only, and `taser-setup.exe` is not
 code-signed, so Windows SmartScreen may warn before it runs.
 
@@ -162,6 +162,12 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 
 ## Keyboard shortcuts
 
+These are the keys Taser comes with. The keys of Taser's own actions can be
+changed or turned off in Settings, under "Keyboard shortcuts", and tooltips
+and menus then show the new ones. Find (Ctrl+F) and print (Ctrl+P) are
+WebView2's (their keys can be given to another action); Esc, Enter with Ctrl
+or Alt, Shift+F10, the Menu key and the mouse combinations cannot be changed.
+
 | Keys | Action |
 | --- | --- |
 | Ctrl+T | new tab |
@@ -196,12 +202,14 @@ The checks CI runs, the self-tests, the stylesheet build and releasing are in
 | Ctrl+H | history list |
 | Ctrl+D | bookmark the page and open its editor; on a bookmarked page, open the editor with Remove focused (Ctrl+D, Enter removes it) |
 | Ctrl+Shift+O | bookmark list, with folders and a filter |
+| Ctrl+Shift+B | show or hide the bookmarks bar |
 | Ctrl+J | downloads list (Ctrl+J again closes it) |
 | Alt+F / Alt+E | main menu (also the strip's ⋮ button) |
 
-Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
-always types its character. Keys in the tab strip, the suggestion list and the
-menu, pinned tabs and tab groups, are described in
+No shortcut is Ctrl+Alt, neither as Taser comes nor as you change it: that is
+AltGr on e.g. Turkish layouts, and it always types its character. Changing
+shortcuts, the keys in the tab strip, the suggestion list and the menu, pinned
+tabs and tab groups are described in
 [docs/features.md](docs/features.md#keyboard-shortcuts).
 
 ## Documentation

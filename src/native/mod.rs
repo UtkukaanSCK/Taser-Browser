@@ -84,6 +84,7 @@ mod favicon;
 mod fullscreen;
 #[cfg(windows)]
 mod identity;
+mod picture;
 #[cfg(all(windows, feature = "selftest"))]
 pub mod pixels;
 mod policy;
@@ -108,6 +109,7 @@ pub use favicon::*;
 pub use fullscreen::*;
 #[cfg(windows)]
 pub use identity::*;
+pub use picture::*;
 pub use policy::*;
 pub use popup::*;
 pub use privacy::*;
@@ -139,8 +141,12 @@ mod imp {
     use super::*;
     use crate::app::Failure;
     use crate::commands::{Mods, Shortcut};
+    use crate::exit_log::{Cause, ExitLog, Process, Webview};
+    use crate::keymap::{self, Chord};
+    use crate::win::WinId;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::*;
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
     use wry::WebViewExtWindows;
 
@@ -173,6 +179,24 @@ mod imp {
                         shift: down(VK_SHIFT.0),
                         alt: status.IsMenuKeyDown.as_bool() || down(VK_MENU.0),
                     };
+                    // A new shortcut is being chosen in this view: the keys
+                    // are read, and do nothing else.
+                    if keymap::capturing(origin) {
+                        if !keymap::is_modifier(key) {
+                            args.SetHandled(true)?;
+                            if !status.WasKeyDown.as_bool() {
+                                keymap::read_press(key);
+                                let chord = Chord { vk: key, mods };
+                                let _ = p.send_event(UserEvent::KeyCaptured(origin, chord));
+                            }
+                        }
+                        return Ok(());
+                    }
+                    // Keys just chosen and still held down do not run yet.
+                    if keymap::still_read(key, status.WasKeyDown.as_bool()) {
+                        args.SetHandled(true)?;
+                        return Ok(());
+                    }
                     let esc_exits = crate::page_tools::esc_exits_fullscreen(origin);
                     if let Some(sc) = Shortcut::from_key_in(key, mods, esc_exits) {
                         // Swallow it either way so the page / WebView defaults
@@ -180,6 +204,15 @@ mod imp {
                         args.SetHandled(true)?;
                         if !status.WasKeyDown.as_bool() || sc.repeats() {
                             let _ = p.send_event(UserEvent::Shortcut(origin, sc));
+                        }
+                    } else if keymap::freed(key, mods) {
+                        // The web view has actions of its own on some of
+                        // these (F5, Alt+Left): they are switched off too, or
+                        // turning a shortcut off would not. The page gets the
+                        // key; a runtime too old for that does not.
+                        match windows::core::Interface::cast::<ICoreWebView2AcceleratorKeyPressedEventArgs2>(&args) {
+                            Ok(args) => args.SetIsBrowserAcceleratorKeyEnabled(false)?,
+                            Err(_) => args.SetHandled(true)?,
                         }
                     }
                     Ok(())
@@ -190,11 +223,32 @@ mod imp {
         Ok(())
     }
 
-    /// Reports WebView2 process failures of a tab's webview, or of a
-    /// window's strip or overlay (`origin`).
+    /// Reports WebView2 process failures of a tab's webview, a reader view or
+    /// a window's strip (`origin`).
     pub fn attach_process_failed(view: &WebView, origin: Origin, proxy: &Proxy) -> windows::core::Result<()> {
+        let webview = match origin {
+            Origin::Win(_) => Webview::Strip,
+            Origin::Tab(_) => Webview::Tab,
+            Origin::Reader(_) => Webview::Reader,
+        };
+        watch_processes(view, webview, Some((origin, proxy.clone())))
+    }
+
+    /// The same for the overlay of window `win`, whose failures the app takes
+    /// as the strip's.
+    pub fn attach_overlay_process_failed(view: &WebView, win: WinId, proxy: &Proxy) -> windows::core::Result<()> {
+        watch_processes(view, Webview::Overlay, Some((Origin::Win(win), proxy.clone())))
+    }
+
+    /// An extension popup's failures are only logged.
+    pub fn attach_popup_process_failed(view: &WebView) -> windows::core::Result<()> {
+        watch_processes(view, Webview::Popup, None)
+    }
+
+    /// Writes the failures `view` hears of to the log, and tells the app of
+    /// those it acts on, if `tell` says whose they are.
+    fn watch_processes(view: &WebView, webview: Webview, tell: Option<(Origin, Proxy)>) -> windows::core::Result<()> {
         let mut token = 0i64;
-        let p = proxy.clone();
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
         // (module docs).
         unsafe {
@@ -203,19 +257,26 @@ mod imp {
                     let Some(args) = args else { return Ok(()) };
                     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                     args.ProcessFailedKind(&mut kind)?;
-                    let failure = match kind {
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Failure::Browser,
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => Failure::RendererExited,
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => Failure::RendererUnresponsive,
-                        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => {
-                            log_gpu_exit(&args);
-                            return Ok(());
+                    let (process, failure) = match kind {
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => {
+                            (Process::Browser, Some(Failure::Browser))
                         }
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
+                            (Process::Renderer(webview), Some(Failure::RendererExited))
+                        }
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                            (Process::Hung(webview), Some(Failure::RendererUnresponsive))
+                        }
+                        // WebView2 starts it again by itself.
+                        COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => (Process::Gpu, None),
                         // Utility/frame processes: WebView2 recovers or only
                         // a subframe is affected.
                         _ => return Ok(()),
                     };
-                    let _ = p.send_event(UserEvent::ProcessFailed { origin, failure });
+                    log_process_failure(process, &args);
+                    if let (Some(failure), Some((origin, p))) = (failure, &tell) {
+                        let _ = p.send_event(UserEvent::ProcessFailed { origin: *origin, failure });
+                    }
                     Ok(())
                 })),
                 &mut token,
@@ -225,33 +286,14 @@ mod imp {
     }
 
     thread_local! {
-        /// When a GPU process exit was last logged (UI thread only).
-        static GPU_EXIT_LOGGED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+        /// What has been logged of failed processes (UI thread only).
+        static EXITS: std::cell::RefCell<ExitLog> = std::cell::RefCell::default();
     }
 
-    /// Reports closer together than this to the last logged one are not
-    /// logged: WebView2 tells every webview of the environment of one exit.
-    /// Several real exits within it are so logged as one line too.
-    const GPU_EXIT_SAME: std::time::Duration = std::time::Duration::from_secs(2);
-
-    /// Whether an exit reported at `now` is a new one, given when the last
-    /// one was logged.
-    fn new_gpu_exit(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
-        last.is_none_or(|t| now.saturating_duration_since(t) >= GPU_EXIT_SAME)
-    }
-
-    /// WebView2 starts a GPU process that exited again by itself and draws
-    /// every page with the new one, so Taser does nothing but write it down:
-    /// a report of stutters or drawing glitches can then be told apart from
-    /// one of a GPU process that keeps restarting. One line can stand for
-    /// several exits within `GPU_EXIT_SAME`. The exit code is written in hex
-    /// as well, where an NTSTATUS (`0xc0000005`) is recognisable.
-    fn log_gpu_exit(args: &ICoreWebView2ProcessFailedEventArgs) {
-        let now = std::time::Instant::now();
-        if !new_gpu_exit(GPU_EXIT_LOGGED.get(), now) {
-            return;
-        }
-        GPU_EXIT_LOGGED.set(Some(now));
+    /// Writes a failed process to the log, within `ExitLog`'s bounds. Only the
+    /// reason and the exit code are read from the report: its other fields
+    /// name paths and frames.
+    fn log_process_failure(process: Process, args: &ICoreWebView2ProcessFailedEventArgs) {
         let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
         let mut code = 0i32;
         let known = windows::core::Interface::cast::<ICoreWebView2ProcessFailedEventArgs2>(args).is_ok_and(|a| {
@@ -267,11 +309,10 @@ mod imp {
             COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY => "out of memory",
             _ => "other",
         };
-        if known {
-            let hex = code as u32;
-            log!("the WebView2 GPU process exited ({reason}, exit code {code} = {hex:#x}); WebView2 starts it again");
-        } else {
-            log!("the WebView2 GPU process exited; WebView2 starts it again");
+        let cause = known.then_some(Cause { reason, code });
+        let line = EXITS.with_borrow_mut(|exits| exits.line(process, cause, std::time::Instant::now()));
+        if let Some(line) = line {
+            log!("{line}");
         }
     }
 
@@ -457,6 +498,13 @@ mod imp {
         unsafe { GetAsyncKeyState(VK_CONTROL.0.into()) < 0 }
     }
 
+    /// `ctrl_down` for Alt.
+    pub fn alt_down() -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        // SAFETY: GetAsyncKeyState takes a key code and only reads key state.
+        unsafe { GetAsyncKeyState(VK_MENU.0.into()) < 0 }
+    }
+
     /// Whether `window` is the foreground window (not some other program's).
     pub fn is_foreground(window: &tao::window::Window) -> bool {
         use tao::platform::windows::WindowExtWindows;
@@ -560,6 +608,43 @@ mod imp {
     /// wait for WebView2 before going on (clearing data at exit and start);
     /// tao holds back its own events meanwhile, as when wry makes a webview.
     pub fn pump_until(timeout: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
+        pump(timeout, done, |_| true)
+    }
+
+    /// `pump_until` once tao's event loop is over (Windows is ending the
+    /// session). tao panics if its hidden window is then handed the message
+    /// that ends a timed wait ("cannot move state from Destroyed"), so that
+    /// window's messages are taken off the queue and dropped: nothing of
+    /// Taser's would run for them any more.
+    pub fn pump_until_loop_over(timeout: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
+        pump(timeout, done, |window| !is_tao_target(window))
+    }
+
+    /// An event loop for a test. Every test that makes one takes it from here:
+    /// tao registers its window class with the callback of the first loop's
+    /// event type, so a second type in one process is read as the first (the
+    /// test binary then crashes).
+    #[cfg(test)]
+    pub fn test_event_loop() -> tao::event_loop::EventLoop<&'static str> {
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        tao::event_loop::EventLoopBuilder::with_user_event().with_any_thread(true).build()
+    }
+
+    /// The class of the hidden window tao's event loop takes its own messages
+    /// through (tao 0.37; a test says if an update renames it).
+    const TAO_TARGET_CLASS: &str = "Tao Thread Event Target";
+
+    fn is_tao_target(window: HWND) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+        let mut name = [0u16; 64];
+        // SAFETY: the call writes at most the length of the local buffer it is
+        // given, and fails (0) for no window or one that is gone.
+        let len = unsafe { GetClassNameW(window, &mut name) };
+        let name = name.get(..usize::try_from(len).unwrap_or(0));
+        name.is_some_and(|name| name.iter().copied().eq(TAO_TARGET_CLASS.encode_utf16()))
+    }
+
+    fn pump(timeout: std::time::Duration, done: &dyn Fn() -> bool, hands_on: impl Fn(HWND) -> bool) -> bool {
         use windows::Win32::UI::WindowsAndMessaging::{
             DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, PostQuitMessage, QS_ALLINPUT,
             TranslateMessage, WM_QUIT,
@@ -578,11 +663,15 @@ mod imp {
             // loop does, and the wait passes no handles.
             unsafe {
                 let mut msg = MSG::default();
-                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                // A queue that never empties must not outlast the wait either.
+                while std::time::Instant::now() < end && PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                     if msg.message == WM_QUIT {
                         // Not ours to take: put it back for the event loop.
                         PostQuitMessage(msg.wParam.0 as i32);
                         return done();
+                    }
+                    if !hands_on(msg.hwnd) {
+                        continue;
                     }
                     let _ = TranslateMessage(&msg);
                     DispatchMessageW(&msg);
@@ -590,7 +679,8 @@ mod imp {
                         return true;
                     }
                 }
-                let wait = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).clamp(1, 50);
+                let left = end.saturating_duration_since(std::time::Instant::now());
+                let wait = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).min(50);
                 MsgWaitForMultipleObjects(None, false, wait, QS_ALLINPUT);
             }
         }
@@ -633,15 +723,6 @@ mod imp {
         use std::cell::Cell;
         use windows::Win32::UI::WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, PostQuitMessage, WM_QUIT};
         use windows::core::HRESULT;
-
-        #[test]
-        fn one_gpu_exit_reported_by_every_webview_is_logged_once() {
-            let t = std::time::Instant::now();
-            assert!(new_gpu_exit(None, t), "the first one is logged");
-            assert!(!new_gpu_exit(Some(t), t), "the same exit from the next webview");
-            assert!(!new_gpu_exit(Some(t), t + GPU_EXIT_SAME / 2));
-            assert!(new_gpu_exit(Some(t), t + GPU_EXIT_SAME), "a later exit is a new one");
-        }
 
         #[test]
         fn clears_only_the_named_kinds() {
@@ -703,6 +784,98 @@ mod imp {
             assert!(start.elapsed() >= std::time::Duration::from_millis(30));
         }
 
+        /// What `pump` does not hand on is taken off the queue and dropped.
+        #[test]
+        fn pumping_hands_on_only_what_it_is_told_to() {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, HWND_MESSAGE, IsWindow, PostMessageW, WINDOW_EX_STYLE, WINDOW_STYLE,
+                WM_CLOSE,
+            };
+            use windows::core::w;
+
+            let window = || {
+                // SAFETY: a message-only window of a system class, made on this
+                // thread; the class name is a static string.
+                unsafe {
+                    CreateWindowExW(
+                        WINDOW_EX_STYLE::default(),
+                        w!("STATIC"),
+                        None,
+                        WINDOW_STYLE::default(),
+                        0,
+                        0,
+                        0,
+                        0,
+                        Some(HWND_MESSAGE),
+                        None,
+                        None,
+                        None,
+                    )
+                }
+                .expect("a test window")
+            };
+            let (allowed, held) = (window(), window());
+            for target in [held, allowed] {
+                // SAFETY: posts to a window this thread made; no data goes with it.
+                unsafe { PostMessageW(Some(target), WM_CLOSE, WPARAM(0), LPARAM(0)) }.expect("posted");
+            }
+            // A window that gets WM_CLOSE is destroyed: it shows what it got.
+            // SAFETY: IsWindow only looks the handle up.
+            let open = |window| unsafe { IsWindow(Some(window)) }.as_bool();
+            assert!(pump(std::time::Duration::from_secs(5), &|| !open(allowed), |w| w != held));
+            assert!(open(held), "the message held back did not reach its window");
+            // SAFETY: a window this thread made.
+            unsafe { DestroyWindow(held) }.expect("destroyed");
+        }
+
+        #[test]
+        fn pumping_ends_on_time_with_a_queue_that_never_empties() {
+            use windows::Win32::Foundation::{LPARAM, WPARAM};
+            use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
+
+            let start = std::time::Instant::now();
+            // Every message handed on brings the next one (for 5 s at most, so
+            // that a pump without a deadline fails here and does not hang).
+            let again = || {
+                if start.elapsed() < std::time::Duration::from_secs(5) {
+                    // SAFETY: a message to this thread's own queue, without data.
+                    let _ = unsafe { PostMessageW(None, WM_APP, WPARAM(0), LPARAM(0)) };
+                }
+                false
+            };
+            assert!(!pump_until(std::time::Duration::from_millis(50), &again));
+            assert!(start.elapsed() < std::time::Duration::from_secs(2), "{:?}", start.elapsed());
+        }
+
+        /// `pump_until_loop_over` knows tao's hidden window by its class name,
+        /// which is tao's own affair and may change with an update.
+        #[test]
+        fn tao_still_names_its_hidden_window_as_expected() {
+            use windows::Win32::Foundation::LPARAM;
+            use windows::Win32::System::Threading::GetCurrentThreadId;
+            use windows::Win32::UI::WindowsAndMessaging::EnumThreadWindows;
+            use windows::core::BOOL;
+
+            unsafe extern "system" fn look(window: HWND, found: LPARAM) -> BOOL {
+                if is_tao_target(window) {
+                    // SAFETY: `found` is the address of the test's `found`,
+                    // alive for the whole enumeration, on this thread.
+                    unsafe { *(found.0 as *mut bool) = true };
+                }
+                true.into()
+            }
+            let _event_loop = test_event_loop();
+            let mut found = false;
+            // SAFETY: `look` only writes through the address of `found`, and
+            // the call returns after its last use of it.
+            unsafe {
+                let _ = EnumThreadWindows(GetCurrentThreadId(), Some(look), LPARAM(&raw mut found as isize));
+            }
+            assert!(found, "no window of class {TAO_TARGET_CLASS:?}");
+            assert!(!is_tao_target(HWND::default()), "a thread message has no window");
+        }
+
         #[test]
         fn pumping_leaves_wm_quit_for_the_event_loop() {
             // SAFETY: posts to this test thread's own queue.
@@ -722,11 +895,18 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     use super::*;
+    use crate::win::WinId;
 
     pub fn attach_accelerators(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
         Ok(())
     }
     pub fn attach_process_failed(_: &WebView, _: Origin, _: &Proxy) -> Result<(), ()> {
+        Ok(())
+    }
+    pub fn attach_overlay_process_failed(_: &WebView, _: WinId, _: &Proxy) -> Result<(), ()> {
+        Ok(())
+    }
+    pub fn attach_popup_process_failed(_: &WebView) -> Result<(), ()> {
         Ok(())
     }
     pub fn stop(view: &WebView) {
@@ -755,6 +935,9 @@ mod imp {
     pub fn ctrl_down() -> bool {
         false
     }
+    pub fn alt_down() -> bool {
+        false
+    }
     pub fn is_foreground(_: &tao::window::Window) -> bool {
         true
     }
@@ -765,6 +948,9 @@ mod imp {
         done(false);
     }
     pub fn pump_until(_: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
+        done()
+    }
+    pub fn pump_until_loop_over(_: std::time::Duration, done: &dyn Fn() -> bool) -> bool {
         done()
     }
     #[cfg(feature = "selftest")]

@@ -137,7 +137,7 @@ impl Failure {
 }
 
 /// Longest `LastError::message` kept, in characters.
-const MAX_ERROR_TEXT: usize = 300;
+pub(crate) const MAX_ERROR_TEXT: usize = 300;
 
 /// The last install that failed after its question was gone, so nobody saw
 /// why (`finish`). Kept in `extensions.json` (`ExtFile::last_error`, one
@@ -188,6 +188,9 @@ pub struct Info {
     pub version: String,
     /// `cws::describe_permissions`: lines of our own, never the manifest's text.
     pub permissions: Vec<String>,
+    /// What an import weighs before leaving it on (`import::hold_for`).
+    #[serde(skip)]
+    pub traits: cws::Traits,
 }
 
 /// A checked download. `widened`: an update that wants a permission the
@@ -217,6 +220,9 @@ pub enum Event {
     Unpacked {
         serial: u64,
         result: Result<Unpacked, Failure>,
+        /// A content blocker is on already; looked for only when an import
+        /// brings another (`import::hold_for`).
+        blocker_on: bool,
     },
     /// The update check's answer (`check_updates`).
     Checked {
@@ -338,20 +344,23 @@ pub enum StoreCmd {
     Button,
     /// "Add" / "Remove".
     Yes,
-    /// "Cancel", "Close", the page's own timeout, or the question lost focus.
+    /// "Cancel" or "Close", pressed (Esc comes as `ov-esc`).
     No,
+    /// The page's own timeout, or the question lost focus: no answer.
+    Lapse,
     /// A press inside the question that came too early.
     Press,
 }
 
 impl StoreCmd {
-    pub const NAMES: [&'static str; 4] = ["ext-store", "ext-yes", "ext-no", "ext-press"];
+    pub const NAMES: [&'static str; 5] = ["ext-store", "ext-yes", "ext-no", "ext-lapse", "ext-press"];
 
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "ext-store" => Some(Self::Button),
             "ext-yes" => Some(Self::Yes),
             "ext-no" => Some(Self::No),
+            "ext-lapse" => Some(Self::Lapse),
             "ext-press" => Some(Self::Press),
             _ => None,
         }
@@ -486,7 +495,8 @@ fn ask_remove(app: &mut App, tab: TabId, id: &str) {
     if crate::extensions::is_builtin(id) {
         return;
     }
-    let info = Info { name: clean_name(&l.name), version: l.version, permissions: Vec::new() };
+    let name = clean_name(&l.name);
+    let info = Info { name, version: l.version, permissions: Vec::new(), traits: Default::default() };
     new_job(app, id, Action::Remove, true, Some(tab), Stage::Asking { bytes: None, info });
     show(app);
     app.mark_all_dirty();
@@ -584,6 +594,14 @@ fn read_manifest_bytes(dir: &Path) -> Option<Vec<u8>> {
     (out.len() as u64 <= crate::extensions::MAX_MANIFEST_BYTES).then_some(out)
 }
 
+/// Whether one of these extensions, all of them on, is a content blocker.
+/// One whose manifest cannot be read (not there, linked, oversized, not
+/// JSON) counts as one: it cannot be ruled out.
+fn any_blocker(dirs: &[PathBuf]) -> bool {
+    let traits = |dir: &PathBuf| read_manifest_bytes(dir).and_then(|m| cws::parse_traits(&m));
+    dirs.iter().any(|dir| traits(dir).is_none_or(|t| t.blocker))
+}
+
 /// A GET through `net` (worker thread); the self-test build asks its fake
 /// store instead, so it never reaches the network.
 fn http_get(url: &str, limits: &crate::net::Limits) -> Result<crate::net::Response, String> {
@@ -623,7 +641,8 @@ fn read_package(bytes: &[u8], id: &str, policy: Policy) -> Result<(Info, Vec<u8>
     let locale = m.get("default_locale").and_then(|v| v.as_str());
     let name = clean_name(&resolve_name(raw, locale, |path| payload.file(path, MAX_MESSAGES_BYTES).ok().flatten()));
     let permissions = cws::describe_permissions(&manifest);
-    Ok((Info { name, version: version.to_owned(), permissions }, manifest))
+    let traits = cws::traits(&manifest);
+    Ok((Info { name, version: version.to_owned(), permissions, traits }, manifest))
 }
 
 /// A locale folder name: `en`, `pt_BR`, `zh_CN`.
@@ -668,7 +687,7 @@ fn is_invisible(c: char) -> bool {
 
 /// A name as the question shows it: no control or invisible characters,
 /// runs of white space as one space, at most `MAX_NAME_CHARS` characters.
-fn clean_name(s: &str) -> String {
+pub(crate) fn clean_name(s: &str) -> String {
     let kept: String = s.chars().filter(|c| !c.is_control() && !is_invisible(*c)).collect();
     let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out: String = joined.chars().take(MAX_NAME_CHARS).collect();
@@ -733,7 +752,9 @@ pub fn on_event(app: &mut App, ev: Event) {
     let current = app.webstore.job.as_ref().map(|j| j.serial);
     match ev {
         Event::Fetched { serial, result } if Some(serial) == current => fetched(app, result),
-        Event::Unpacked { serial, result } if Some(serial) == current => unpacked(app, result),
+        Event::Unpacked { serial, result, blocker_on } if Some(serial) == current => {
+            unpacked(app, result, blocker_on);
+        }
         Event::Checked { result } => checked(app, result),
         // The download of a job cancelled meanwhile: one fewer running,
         // which may let the next update start.
@@ -787,10 +808,22 @@ fn fetched(app: &mut App, result: Result<Fetched, Failure>) {
     }
 }
 
+/// Whether the job is an import's install: what it brings may be left off.
+/// The user's own installs ask first, and updates keep their switch.
+fn imports(app: &App) -> bool {
+    let job = app.webstore.job.as_ref();
+    job.is_some_and(|j| !j.confirm && j.offered.is_none() && app.import.is_installing(&j.id))
+}
+
 fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     let Some(root) = app.extensions.root().map(Path::to_path_buf) else { return end(app, Err(Failure::NoView)) };
     let Some(id) = app.webstore.job.as_ref().map(|j| j.id.clone()) else { return };
     let recorded = recorded_dir(app, &id);
+    // Only a blocker an import brings is weighed against the others, whose
+    // manifests are read on the thread.
+    let weigh = info.traits.blocker && imports(app);
+    let others = if weigh { app.extensions.folders_on(&id) } else { Vec::new() };
+    let to_come = weigh && crate::firstrun::still_to_join(&app.extensions, app.settings.value.first_run_ublock, &id);
     let Some(job) = app.webstore.job.as_mut() else { return };
     let (serial, version) = (job.serial, info.version.clone());
     job.stage = Stage::Unpacking { info };
@@ -798,7 +831,8 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     let proxy = app.proxy().clone();
     let spawned = std::thread::Builder::new().name("xb-store-unpack".into()).spawn(move || {
         let result = unpack_to(&root, &bytes, &id, &version, recorded.as_deref(), STORE_POLICY);
-        let _ = proxy.send_event(UserEvent::Store(Event::Unpacked { serial, result }));
+        let blocker_on = to_come || any_blocker(&others);
+        let _ = proxy.send_event(UserEvent::Store(Event::Unpacked { serial, result, blocker_on }));
     });
     if let Err(e) = spawned {
         return end(app, Err(Failure::Install(e.to_string())));
@@ -808,7 +842,8 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     }
 }
 
-fn unpacked(app: &mut App, result: Result<Unpacked, Failure>) {
+fn unpacked(app: &mut App, result: Result<Unpacked, Failure>, blocker_on: bool) {
+    let imported = imports(app);
     let Some(job) = app.webstore.job.as_mut() else { return };
     let Stage::Unpacking { info } = &job.stage else { return };
     let info = info.clone();
@@ -825,7 +860,8 @@ fn unpacked(app: &mut App, result: Result<Unpacked, Failure>) {
         }
         return end(app, Err(Failure::Cancelled));
     }
-    let op = crate::extensions::add_from_store(app, &unpacked.dir, &id);
+    let held = if imported { crate::import::hold_for(info.traits, blocker_on) } else { None };
+    let op = crate::extensions::add_from_store(app, &unpacked.dir, &id, held);
     if let Some(job) = app.webstore.job.as_mut() {
         job.stage = Stage::Adding { op, unpacked, info };
     }
@@ -897,7 +933,20 @@ fn job_progress(app: &mut App) {
 /// one retry after a busy answer), removals and stale downloads directly.
 fn job_ended(app: &mut App) {
     next_update(app);
+    crate::import::pump(app);
     run_pending_check(app);
+}
+
+/// Whether an install asked for now would be taken up: none is under way,
+/// there is a webview and a folder for it, and the start-up work on
+/// extensions is over.
+pub fn idle(app: &App) -> bool {
+    app.webstore.job.is_none()
+        && app.webstore.fetching.load(Ordering::Relaxed) < MAX_FETCHES
+        && app.content_view().is_some()
+        && app.extensions.root().is_some()
+        && app.extensions.settled()
+        && app.extensions.first_run.run != crate::firstrun::Run::Installing
 }
 
 /// Deletes a version folder this job unpacked, after a failed add, off the
@@ -1032,6 +1081,7 @@ pub fn on_installed(app: &mut App, id: &str, result: &Result<String, Failure>) {
     }
     // First-run uBOL waits on every install's result, not only its own.
     crate::firstrun::on_install_result(app, id, result.clone());
+    crate::import::on_install_result(app, id, result);
     // Then the next update, or a check the timer asked for, if first-run
     // did not start an install.
     job_ended(app);
@@ -1291,7 +1341,8 @@ struct View<'a> {
 /// Draws the job's stage in the overlay (`overlay::show_store`).
 fn show(app: &mut App) {
     let Some(job) = app.webstore.job.as_ref() else { return };
-    let empty = Info { name: String::new(), version: String::new(), permissions: Vec::new() };
+    let empty =
+        Info { name: String::new(), version: String::new(), permissions: Vec::new(), traits: Default::default() };
     let (stage, info) = match &job.stage {
         Stage::Fetching => ("fetch", &empty),
         Stage::Asking { info, .. } => ("ask", info),
@@ -1352,6 +1403,18 @@ pub fn on_question_shown(app: &mut App) {
     }
 }
 
+/// The user said no to the question, with its button or Esc: an import under
+/// way does not install that extension over it. Nothing else that closes the
+/// question is taken for a "no".
+pub fn on_user_no(app: &mut App) {
+    let Some(job) = app.webstore.job.as_ref() else { return };
+    let asked = matches!(job.stage, Stage::Fetching | Stage::Asking { .. });
+    if asked && job.action == Action::Install && job.confirm && job.offered.is_none() {
+        let id = job.id.clone();
+        crate::import::on_refused(app, &id);
+    }
+}
+
 /// The overlay stopped showing the question, whatever the reason. Before
 /// the user said yes, that is "no"; after it, the job goes on unseen.
 pub fn on_question_closed(app: &mut App) {
@@ -1400,7 +1463,11 @@ pub fn on_command(app: &mut App, cmd: StoreCmd) {
                 job.guard = Some(now);
             }
         }
-        StoreCmd::No => crate::overlay::dismiss(app),
+        StoreCmd::No => {
+            on_user_no(app);
+            crate::overlay::dismiss(app);
+        }
+        StoreCmd::Lapse => crate::overlay::dismiss(app),
         StoreCmd::Yes => yes(app, now),
     }
 }
@@ -1464,6 +1531,12 @@ pub mod fake {
     type Answer = (String, u16, Vec<u8>);
     static ANSWERS: Mutex<Vec<Answer>> = Mutex::new(Vec::new());
     static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    static REFUSED: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
+
+    /// URLs holding `part` get `status`, whatever `serve` says of them.
+    pub fn refuse(part: &str, status: u16) {
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((part.to_owned(), status));
+    }
 
     /// URLs starting with `prefix` get `status` and `body` (the latest
     /// `serve` for a prefix wins); any other URL fails as offline.
@@ -1477,6 +1550,7 @@ pub mod fake {
     pub fn clear() {
         ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        REFUSED.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
     /// The URLs asked for since the last `clear`, in order.
@@ -1490,6 +1564,10 @@ pub mod fake {
             return Err(crate::net::NetError::Cancelled.to_string());
         }
         ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(url.to_owned());
+        let refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(_, status)) = refused.iter().find(|(part, _)| url.contains(part.as_str())) {
+            return Ok(crate::net::Response { final_url: url.to_owned(), status, body: Vec::new() });
+        }
         let answers = ANSWERS.lock().unwrap_or_else(|e| e.into_inner());
         let (_, status, body) =
             answers.iter().find(|(p, ..)| url.starts_with(p.as_str())).ok_or("fake store: offline")?;

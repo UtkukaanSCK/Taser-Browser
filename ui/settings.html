@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <title>{{settings.title}}</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/theme.css">
 <script src="/js/strings.js" defer></script>
 <script src="/js/i18n.js" defer></script>
+<script src="/js/wallpapers.js" defer></script>
 <script src="/js/settings.js" defer></script>
 </head>
 <!-- The settings page, shown in a tab of its own (taser://settings;
@@ -27,6 +29,7 @@
     <nav aria-label="{{settings.nav}}" class="flex-none overflow-x-auto border-b border-line bg-surface p-2 sm:w-56 sm:overflow-y-auto sm:border-r sm:border-b-0">
       <ul class="flex gap-1 sm:flex-col">
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="appearance" class="nav-item">{{settings.nav.appearance}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="newtab" class="nav-item">{{settings.nav.newtab}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="search" class="nav-item">{{settings.nav.search}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="startup" class="nav-item">{{settings.nav.startup}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="tabs" class="nav-item">{{settings.nav.tabs}}</button></li>
@@ -34,6 +37,7 @@
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="privacy" class="nav-item">{{settings.nav.privacy}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="sites" class="nav-item">{{settings.nav.sites}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="downloads" class="nav-item">{{settings.nav.downloads}}</button></li>
+        <li class="shrink-0 sm:w-full"><button type="button" data-nav="shortcuts" class="nav-item">{{settings.nav.shortcuts}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="languages" class="nav-item">{{settings.nav.languages}}</button></li>
         <li class="shrink-0 sm:w-full"><button type="button" data-nav="about" class="nav-item">{{settings.nav.about}}</button></li>
       </ul>
@@ -43,6 +47,8 @@
         <!-- How many settings the search found, told to a screen reader. -->
         <p id="s-found" role="status" class="sr-only"></p>
         <p id="s-none" class="py-10 text-center text-muted" hidden>{{settings.search.none}}</p>
+        <!-- What the shortcut row being changed says, told to a screen reader. -->
+        <p id="s-keys-live" role="status" class="sr-only"></p>
 
         <section data-section="appearance" aria-labelledby="sec-appearance" class="flex flex-col gap-5" hidden>
           <h2 id="sec-appearance" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.appearance}}</h2>
@@ -55,6 +61,92 @@
             </div>
             <p class="set-hint px-1 pt-2">{{settings.appearance.hint}}</p>
           </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.theme}}</legend>
+            <div class="set-card">
+              <div class="set-row flex-wrap gap-x-4 gap-y-2">
+                <label class="theme-choice"><input type="radio" name="s-theme" value="default" class="radio"><span class="theme-dot" data-theme-dot="default" aria-hidden="true"></span>{{settings.theme.default}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="blue" class="radio"><span class="theme-dot" data-theme-dot="blue" aria-hidden="true"></span>{{settings.theme.blue}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="green" class="radio"><span class="theme-dot" data-theme-dot="green" aria-hidden="true"></span>{{settings.theme.green}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="teal" class="radio"><span class="theme-dot" data-theme-dot="teal" aria-hidden="true"></span>{{settings.theme.teal}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="purple" class="radio"><span class="theme-dot" data-theme-dot="purple" aria-hidden="true"></span>{{settings.theme.purple}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="pink" class="radio"><span class="theme-dot" data-theme-dot="pink" aria-hidden="true"></span>{{settings.theme.pink}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="red" class="radio"><span class="theme-dot" data-theme-dot="red" aria-hidden="true"></span>{{settings.theme.red}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="orange" class="radio"><span class="theme-dot" data-theme-dot="orange" aria-hidden="true"></span>{{settings.theme.orange}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="yellow" class="radio"><span class="theme-dot" data-theme-dot="yellow" aria-hidden="true"></span>{{settings.theme.yellow}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="custom" class="radio"><span class="theme-dot" data-theme-dot="custom" aria-hidden="true"></span>{{settings.theme.custom}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="background" class="radio"><span class="theme-dot" data-theme-dot="background" aria-hidden="true"></span>{{settings.theme.background}}</label>
+              </div>
+              <div class="set-row flex-wrap">
+                <div class="set-text"><label for="s-theme-code">{{settings.theme.code}}</label></div>
+                <input id="s-theme-pick" type="color" aria-label="{{settings.theme.custom}}" class="theme-pick">
+                <input id="s-theme-code" type="text" maxlength="7" spellcheck="false" autocomplete="off" class="field w-24">
+              </div>
+            </div>
+          </fieldset>
+          <fieldset data-setting aria-describedby="s-wall-hint">
+            <legend class="set-title">{{settings.wallpaper}}</legend>
+            <div class="set-card">
+              <div id="s-wallpapers" class="wall-grid"></div>
+              <label class="set-row justify-between">{{settings.wallpaper.behind}}<input id="s-wallbehind" type="checkbox" role="switch" class="switch"></label>
+            </div>
+            <p id="s-wall-hint" class="set-hint px-1 pt-2">{{settings.wallpaper.hint}}</p>
+          </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.corners}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-corners" value="square" class="radio">{{settings.corners.square}}</label>
+              <label class="set-row"><input type="radio" name="s-corners" value="normal" class="radio">{{settings.corners.normal}}</label>
+              <label class="set-row"><input type="radio" name="s-corners" value="round" class="radio">{{settings.corners.round}}</label>
+            </div>
+          </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.density}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-density" value="normal" class="radio">{{settings.density.normal}}</label>
+              <label class="set-row"><input type="radio" name="s-density" value="compact" class="radio">{{settings.density.compact}}</label>
+            </div>
+          </fieldset>
+          <div data-setting class="flex flex-wrap items-center justify-between gap-2 px-1">
+            <p id="s-theme-reset-hint" class="set-hint">{{settings.theme.reset.hint}}</p>
+            <button id="s-theme-reset" type="button" aria-describedby="s-theme-reset-hint" class="btn btn-secondary">{{settings.theme.reset}}</button>
+          </div>
+          <fieldset data-setting>
+            <legend class="set-title">{{bookmarks.bar}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-bmbar" value="never" class="radio">{{settings.bmbar.never}}</label>
+              <label class="set-row"><input type="radio" name="s-bmbar" value="always" class="radio">{{settings.bmbar.always}}</label>
+              <label class="set-row"><input type="radio" name="s-bmbar" value="newtab" class="radio">{{settings.bmbar.newtab}}</label>
+            </div>
+          </fieldset>
+          <fieldset data-setting aria-describedby="s-tb-hint">
+            <legend class="set-title">{{settings.toolbar}}</legend>
+            <ul id="s-tblist" class="set-card">
+              <li data-tb="home" class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="checkbox" role="switch" class="switch"><span data-name>{{strip.home}}</span></label>
+                <button type="button" data-act="up" class="btn btn-secondary">{{settings.newtab.up}}</button>
+                <button type="button" data-act="down" class="btn btn-secondary">{{settings.newtab.down}}</button>
+              </li>
+              <li data-tb="address" class="set-row justify-between gap-2">
+                <span>{{settings.toolbar.address}}</span>
+                <span class="set-hint">{{settings.toolbar.fixed}}</span>
+              </li>
+              <li data-tb="extensions" class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="checkbox" role="switch" class="switch"><span data-name>{{strip.extensions}}</span></label>
+                <button type="button" data-act="up" class="btn btn-secondary">{{settings.newtab.up}}</button>
+                <button type="button" data-act="down" class="btn btn-secondary">{{settings.newtab.down}}</button>
+              </li>
+              <li data-tb="downloads" class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="checkbox" role="switch" class="switch"><span data-name>{{strip.downloads}}</span></label>
+                <button type="button" data-act="up" class="btn btn-secondary">{{settings.newtab.up}}</button>
+                <button type="button" data-act="down" class="btn btn-secondary">{{settings.newtab.down}}</button>
+              </li>
+            </ul>
+            <div class="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
+              <p id="s-tb-hint" class="set-hint flex-1">{{settings.toolbar.hint}}</p>
+              <button id="s-tbreset" type="button" aria-describedby="s-tb-hint" class="btn btn-secondary">{{settings.toolbar.reset}}</button>
+            </div>
+          </fieldset>
           <div data-setting>
             <h3 class="set-title">{{settings.zoom}}</h3>
             <div class="set-card">
@@ -64,6 +156,71 @@
                   <p id="s-zoom-hint" class="set-hint">{{settings.zoom.default.hint}}</p>
                 </div>
                 <select id="s-zoom" aria-describedby="s-zoom-hint" class="field"></select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section data-section="newtab" aria-labelledby="sec-newtab" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-newtab" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.newtab}}</h2>
+          <fieldset data-setting aria-describedby="s-ntbg-hint">
+            <legend class="set-title">{{settings.newtab.background}}</legend>
+            <div class="set-card">
+              <label class="set-row"><input type="radio" name="s-ntbg" value="theme" class="radio">{{settings.newtab.theme}}</label>
+              <div class="set-row justify-between">
+                <label class="flex flex-1 items-center gap-3"><input type="radio" name="s-ntbg" value="colour" class="radio">{{settings.newtab.colour}}</label>
+                <input id="s-ntcolour" type="color" aria-label="{{settings.newtab.colour-pick}}" class="h-7 w-12 shrink-0 rounded-lg border border-edge bg-surface px-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+              </div>
+              <div class="set-row flex-wrap gap-2">
+                <label class="mr-auto flex items-center gap-3"><input type="radio" name="s-ntbg" value="picture" class="radio">{{settings.newtab.picture}}</label>
+                <button id="s-ntpick" type="button" class="btn btn-secondary">{{settings.newtab.choose}}</button>
+                <button id="s-ntnopic" type="button" class="btn btn-secondary" hidden>{{settings.newtab.remove-picture}}</button>
+              </div>
+              <label class="set-row"><input type="radio" name="s-ntbg" value="wallpaper" class="radio">{{settings.newtab.wallpaper}}</label>
+            </div>
+            <p id="s-ntbg-hint" class="set-hint px-1 pt-2">{{settings.newtab.picture.hint}}</p>
+            <p id="s-ntbroken" class="set-hint px-1 pt-2" hidden>{{settings.newtab.picture.unreadable}}</p>
+          </fieldset>
+          <fieldset data-setting>
+            <legend class="set-title">{{settings.newtab.show}}</legend>
+            <div class="set-card">
+              <label class="set-row justify-between">{{settings.newtab.name}}<input type="checkbox" role="switch" name="s-ntshow" value="name" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.clock}}<input type="checkbox" role="switch" name="s-ntshow" value="clock" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.search}}<input type="checkbox" role="switch" name="s-ntshow" value="search" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.sites}}<input type="checkbox" role="switch" name="s-ntshow" value="sites" class="switch"></label>
+              <label class="set-row justify-between">{{settings.newtab.bookmarks}}<input type="checkbox" role="switch" name="s-ntshow" value="bookmarks" class="switch"></label>
+              <div class="set-row">
+                <div class="set-text">
+                  <label for="s-ntrows">{{settings.newtab.rows}}</label>
+                  <p id="s-ntrows-hint" class="set-hint">{{settings.newtab.rows.hint}}</p>
+                </div>
+                <select id="s-ntrows" aria-describedby="s-ntrows-hint" class="field">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                </select>
+              </div>
+            </div>
+          </fieldset>
+          <div data-setting>
+            <h3 id="s-ntlist-title" class="set-title">{{settings.newtab.shortcuts}}</h3>
+            <ul id="s-ntlist" aria-labelledby="s-ntlist-title" class="set-card mb-2" hidden></ul>
+            <p id="s-ntempty" class="set-hint px-1 pb-2" hidden>{{settings.newtab.shortcuts.empty}}</p>
+            <div class="set-card">
+              <div class="set-row flex-wrap gap-2">
+                <input id="s-ntadd-title" type="text" maxlength="64" spellcheck="false" autocomplete="off"
+                  aria-label="{{settings.newtab.title}}" placeholder="{{settings.newtab.title}}" class="field w-40">
+                <input id="s-ntadd-address" type="text" maxlength="2048" spellcheck="false" autocomplete="off"
+                  aria-label="{{settings.newtab.address}}" placeholder="{{settings.newtab.address}}" class="field flex-1">
+                <button id="s-ntadd" type="button" class="btn btn-secondary">{{settings.newtab.add}}</button>
+              </div>
+            </div>
+          </div>
+          <div data-setting>
+            <div class="set-card">
+              <div class="set-row justify-between">
+                <p id="s-ntreset-hint" class="set-hint">{{settings.newtab.reset.hint}}</p>
+                <button id="s-ntreset" type="button" aria-describedby="s-ntreset-hint" class="btn btn-secondary">{{settings.newtab.reset}}</button>
               </div>
             </div>
           </div>
@@ -369,6 +526,18 @@
               </div>
             </div>
           </div>
+        </section>
+
+        <!-- Keyboard shortcuts (src/keymap.rs): a row per action, built by
+             settings.js. "Change" waits for the next keys, which Rust reads
+             from the key event itself; this page only names the action. -->
+        <section data-section="shortcuts" aria-labelledby="sec-shortcuts" class="flex flex-col gap-5" hidden>
+          <h2 id="sec-shortcuts" tabindex="-1" class="text-[16px] font-semibold">{{settings.nav.shortcuts}}</h2>
+          <div data-setting class="flex flex-col items-start gap-3">
+            <p class="set-hint px-1">{{settings.shortcuts.hint}}</p>
+            <button id="s-keys-reset" type="button" class="btn btn-secondary" aria-disabled="true">{{settings.shortcuts.reset-all}}</button>
+          </div>
+          <ul id="s-keys" aria-labelledby="sec-shortcuts" class="set-card"></ul>
         </section>
 
         <section data-section="languages" aria-labelledby="sec-languages" class="flex flex-col gap-5" hidden>

@@ -15,12 +15,15 @@
 //! - The UI webview shows the star (`xbBm.star`); the overlay webview shows
 //!   the editor and the list (`xbBm.editor`, `xbBm.list`). Both are drawn by
 //!   `ui/js/bookmarks.js`, which keeps no state of its own.
+//! - The bookmarks bar under the toolbar is `bar` (`ui/js/bar.js`).
 
+mod bar;
 mod folders;
 
+pub use bar::{BarCmd, BarState, sync as sync_bar};
 pub use folders::FolderCmd;
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::bookmarks_html::{self, Transfer};
 use crate::commands::{Mods, UiCommand};
 use crate::downloads;
@@ -30,6 +33,8 @@ use crate::overlay::{self, Mode, win_size};
 use crate::page_tools;
 use crate::store::{Store, Stored};
 use crate::tabs::Placement;
+use crate::top_rows::TopRows;
+use bar::Scope;
 use folders::{Focus, Line, Listed, Pick, Question};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -260,7 +265,12 @@ enum View {
     None,
     Editor,
     List,
+    /// The menu of an item of the bookmarks bar.
+    BarMenu,
 }
+
+/// Told, on the writer thread, whether a save reached the file.
+type Saved = Box<dyn FnOnce(bool) + Send>;
 
 /// What `preload`'s thread hands back.
 type Loading = (Store<BookmarkFile>, Vec<Bookmark>, Listed);
@@ -268,6 +278,9 @@ type Loading = (Store<BookmarkFile>, Vec<Bookmark>, Listed);
 #[derive(Default)]
 pub struct Bookmarks {
     store: Option<Store<BookmarkFile>>,
+    /// While an import's bookmarks are not known to be on disk: what each
+    /// save of the file is to call with how it went (`import_then`).
+    import_saved: Option<Box<dyn Fn() -> Saved>>,
     file: BookmarkFile,
     urls: HashSet<String>,
     /// What the items take on disk, the file's frame not counted (see `BUDGET`).
@@ -283,6 +296,10 @@ pub struct Bookmarks {
     /// The rows of the list drawn as `serial`.
     shown: Vec<Pick>,
     filter: String,
+    /// Counts the changes to the bookmarks (`revision`).
+    revision: u64,
+    /// What the bookmarks bar's popups show and remember.
+    popups: bar::Popups,
     /// The file being read on its own thread (`preload`): the store comes
     /// back with the items.
     loading: Option<mpsc::Receiver<Loading>>,
@@ -398,9 +415,15 @@ impl Bookmarks {
 
     /// Replaces the items (already within the limits).
     fn set(&mut self, items: Vec<Bookmark>) {
+        self.revision += 1;
         self.urls = items.iter().map(|b| b.url.clone()).collect();
         self.bytes = items.iter().map(encoded_len).sum();
         self.file.items = items;
+    }
+
+    /// Differs from an earlier value once a bookmark or a folder has changed.
+    fn revision(&self) -> u64 {
+        self.revision.wrapping_add(self.folders.revision())
     }
 
     /// The bookmarks, in the order of the list.
@@ -430,8 +453,11 @@ impl Bookmarks {
     }
 
     fn save(&mut self) {
-        if let Some(store) = &mut self.store {
-            store.save(&self.file);
+        self.revision += 1;
+        let Some(store) = &mut self.store else { return };
+        match &self.import_saved {
+            Some(saved) => store.save_then(&self.file, saved()),
+            None => store.save(&self.file),
         }
     }
 
@@ -465,6 +491,34 @@ impl Bookmarks {
     /// date gets today's) and saved once. (added, skipped): skipped are those not fit to keep,
     /// already bookmarked, repeated, or over the file's limits.
     pub fn import(&mut self, items: Vec<Bookmark>) -> (usize, usize) {
+        let (added, skipped) = self.take_in(items);
+        if added > 0 {
+            self.save();
+        }
+        (added, skipped)
+    }
+
+    /// `import`, then what `saved` makes is told whether the file holds what
+    /// was added (at once when nothing was), on another thread; so is that of
+    /// every later save, until `import_kept`. The number added.
+    pub fn import_then(&mut self, items: Vec<Bookmark>, saved: impl Fn() -> Saved + 'static) -> usize {
+        let (added, _) = self.take_in(items);
+        if added > 0 && self.store.is_some() {
+            self.import_saved = Some(Box::new(saved));
+            self.save();
+        } else {
+            saved()(added == 0);
+        }
+        added
+    }
+
+    /// The file holds what `import_then` added: nothing more to tell.
+    pub fn import_kept(&mut self) {
+        self.import_saved = None;
+    }
+
+    /// `import`'s work in memory.
+    fn take_in(&mut self, items: Vec<Bookmark>) -> (usize, usize) {
         self.ensure_loaded();
         let now = history::now_secs();
         let (mut added, mut skipped) = (0, 0);
@@ -483,9 +537,6 @@ impl Bookmarks {
             self.urls.insert(b.url.clone());
             self.file.items.push(b);
             added += 1;
-        }
-        if added > 0 {
-            self.save();
         }
         (added, skipped)
     }
@@ -621,6 +672,8 @@ pub enum BookmarkCmd {
     Export,
     /// Making, renaming, deleting and choosing folders (`bm-folder-…`).
     Folder(FolderCmd),
+    /// The bookmarks bar and its popups (`bm-bar-…`).
+    Bar(BarCmd),
     /// Internal, never parsed: the import or export thread's result.
     Transferred(Transfer),
 }
@@ -643,6 +696,12 @@ impl BookmarkCmd {
         "bm-folder-delete",
         "bm-folder-cancel",
         "bm-folder-pick",
+        "bm-bar-open",
+        "bm-bar-folder",
+        "bm-bar-more",
+        "bm-bar-menu",
+        "bm-bar-press",
+        "bm-bar-do",
     ];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
@@ -686,12 +745,13 @@ impl BookmarkCmd {
             ("bm-import", None) => Self::Import,
             ("bm-export", None) => Self::Export,
             (n, a) if n.starts_with("bm-folder-") => Self::Folder(FolderCmd::parse(n, a)?),
+            (n, a) if n.starts_with("bm-bar-") => Self::Bar(BarCmd::parse(n, a)?),
             _ => return None,
         })
     }
 }
 
-/// Keys: Ctrl+D and Ctrl+Shift+O. Mapped here from a native key event, so
+/// Keys: Ctrl+D, Ctrl+Shift+O and Ctrl+Shift+B. Mapped here from a native key event, so
 /// content pages cannot inject one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BookmarkKey {
@@ -699,10 +759,13 @@ pub enum BookmarkKey {
     Toggle,
     /// Ctrl+Shift+O: the list.
     List,
+    /// Ctrl+Shift+B: shows or hides the bookmarks bar.
+    Bar,
 }
 
 impl BookmarkKey {
     pub fn from_key(vk: u32, m: Mods) -> Option<Self> {
+        const B: u32 = 0x42;
         const D: u32 = 0x44;
         const O: u32 = 0x4F;
         // Ctrl+Alt is AltGr: never a shortcut.
@@ -710,6 +773,7 @@ impl BookmarkKey {
         match vk {
             D if ctrl && !m.shift => Some(Self::Toggle),
             O if ctrl && m.shift => Some(Self::List),
+            B if ctrl && m.shift => Some(Self::Bar),
             _ => None,
         }
     }
@@ -719,13 +783,15 @@ pub fn on_key(app: &mut App, key: BookmarkKey) {
     match key {
         BookmarkKey::Toggle => star(app, true),
         BookmarkKey::List => {
-            if showing(app, View::List) {
+            // (A folder's list from the bar gives way to the whole one.)
+            if showing(app, View::List) && app.bookmarks.popups.scope == Scope::All {
                 overlay::close(app);
                 app.focus_after_switch();
             } else {
                 open_list(app);
             }
         }
+        BookmarkKey::Bar => bar::toggle(app),
     }
 }
 
@@ -770,7 +836,8 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
             }
         }
         BookmarkCmd::Filter(text) => {
-            if showing(app, View::List) {
+            // A list from the bar has no search.
+            if showing(app, View::List) && app.bookmarks.popups.scope == Scope::All {
                 app.bookmarks.filter = text;
                 render_list(app, true);
             }
@@ -787,14 +854,7 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
                 }
                 None => return,
             };
-            overlay::close(app);
-            if tab {
-                if app.open_tab(&url, Placement::End, true).is_ok() {
-                    app.focus_after_switch();
-                }
-            } else {
-                app.navigate(&url);
-            }
+            open_link(app, &url, tab);
         }
         BookmarkCmd::Delete { serial, i } => {
             if !showing(app, View::List) || serial != app.bookmarks.serial {
@@ -813,6 +873,19 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
         BookmarkCmd::Export => start_transfer(app, true),
         BookmarkCmd::Transferred(done) => transferred(app, done),
         BookmarkCmd::Folder(cmd) => folders::on_command(app, cmd),
+        BookmarkCmd::Bar(cmd) => bar::on_command(app, cmd),
+    }
+}
+
+/// Shows a bookmarked address; `tab`: in a new tab.
+fn open_link(app: &mut App, url: &str, tab: bool) {
+    overlay::close(app);
+    if tab {
+        if app.open_tab(url, Placement::End, true).is_ok() {
+            app.focus_after_switch();
+        }
+    } else {
+        app.navigate(url);
     }
 }
 
@@ -821,6 +894,8 @@ pub fn on_command(app: &mut App, cmd: BookmarkCmd) {
 pub fn closing_on_blur(app: &mut App) {
     if showing(app, View::Editor) {
         app.bookmarks.blurred = Some(Instant::now());
+    } else if showing(app, View::List) {
+        app.bookmarks.popups.blurred();
     }
 }
 
@@ -927,7 +1002,7 @@ fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
     let js = format!("xbBm.editor({json})");
     b.editing = Some(url);
     b.view = View::Editor;
-    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, height);
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, height, app.top_rows());
     if app.win().overlay.mode != Mode::Bookmarks {
         overlay::close(app);
     }
@@ -936,18 +1011,18 @@ fn open_editor(app: &mut App, url: String, added: bool, remove: bool) {
 
 /// The editor hangs under the star, its right edge at the star's, kept
 /// inside the window.
-fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16), height: f64) -> Rect {
+fn editor_rect(size: LogicalSize<f64>, (x, w): (u16, u16), height: f64, top: TopRows) -> Rect {
     let width = EDITOR_W.min(size.width - 16.0).max(1.0);
     let right = if w == 0 { size.width - 8.0 } else { f64::from(x) + f64::from(w) };
     let left = (right - width).min(size.width - width - 8.0).max(0.0);
-    let y = UI_HEIGHT - 2.0;
+    let y = top.toolbar_bottom() - 2.0;
     overlay::rect(left, y, width, height.min((size.height - y - 8.0).max(1.0)))
 }
 
 /// The chosen folder did not take the bookmark, the file being full: the
 /// editor stays and says so, taller by the line.
 fn refuse_move(app: &mut App) {
-    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, EDITOR_FOLDERS_H + EDITOR_ERROR_H);
+    let bounds = editor_rect(win_size(app), app.bookmarks.anchor, EDITOR_FOLDERS_H + EDITOR_ERROR_H, app.top_rows());
     overlay::show(app, Mode::Bookmarks, "xbBm.full()".into(), bounds);
 }
 
@@ -998,16 +1073,20 @@ struct ListView<'a> {
     ask: Option<folders::AskView>,
     /// There are folder rows among them.
     tree: bool,
+    /// The list is a part of the tree, opened from the bookmarks bar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<bar::ScopeView>,
 }
 
 /// Opens the bookmarks list (Ctrl+Shift+O; the menu). One already open is
 /// drawn afresh.
 pub fn open_list(app: &mut App) {
-    show_list(app, None);
+    show_list(app, |_| ());
 }
 
-/// The list, with `note` under it.
-fn show_list(app: &mut App, note: Option<Note>) {
+/// The list: the whole tree with no search, note or question, then as
+/// `start` makes it.
+fn show_list(app: &mut App, start: impl FnOnce(&mut Bookmarks)) {
     // The list belongs to the browser frame: fullscreen gives way first.
     if app.win().fullscreen.on() {
         page_tools::leave_fullscreen(app);
@@ -1016,11 +1095,14 @@ fn show_list(app: &mut App, note: Option<Note>) {
     if app.win().overlay.mode != Mode::Hidden && !showing(app, View::List) {
         overlay::close(app);
     }
-    app.bookmarks.ensure_loaded();
-    app.bookmarks.filter.clear();
-    app.bookmarks.note = note;
-    app.bookmarks.question = None;
-    app.bookmarks.focus = None;
+    let b = &mut app.bookmarks;
+    b.ensure_loaded();
+    b.popups.scope = Scope::All;
+    b.filter.clear();
+    b.note = None;
+    b.question = None;
+    b.focus = None;
+    start(b);
     render_list(app, false);
 }
 
@@ -1034,19 +1116,16 @@ fn render_list(app: &mut App, keep: bool) {
     let focus = b.focus.take();
     // The tree; a search is one flat list of what matches.
     let found;
-    let (lines, total) = if b.filter.trim().is_empty() {
-        folders::lines(b.folders.paths(), &b.file.items, &b.open, focus.as_ref().and_then(Focus::folder))
+    let root = b.popups.scope.root();
+    let (mut lines, mut total) = if b.filter.trim().is_empty() {
+        let keep = focus.as_ref().and_then(Focus::folder);
+        folders::lines(b.folders.paths(), &b.file.items, &b.open, keep, root)
     } else {
         found = b.list(&b.filter);
         (found.0.iter().map(Line::Link).collect(), found.1)
     };
-    let shown = lines
-        .iter()
-        .map(|line| match *line {
-            Line::Link(x) => Pick::Link(x.url.clone()),
-            Line::Folder { path, .. } => Pick::Folder(path.into()),
-        })
-        .collect();
+    b.popups.scope.drop_on_bar(&mut lines, &mut total);
+    let shown = lines.iter().map(Pick::of).collect();
     let rows: Vec<Row> = lines.iter().map(Row::new).collect();
     let view = ListView {
         serial: b.serial,
@@ -1058,11 +1137,13 @@ fn render_list(app: &mut App, keep: bool) {
         new: focus == Some(Focus::NewButton),
         ask,
         tree: lines.iter().any(|l| matches!(l, Line::Folder { .. })),
+        scope: b.popups.scope.view(),
     };
     let Ok(json) = serde_json::to_string(&view) else { return };
+    let height = bar::list_height(&rows, view.ask.is_some());
     b.shown = shown;
     let js = format!("xbBm.list({json},{keep})");
-    let bounds = overlay::panel_rect(win_size(app));
+    let bounds = bar::list_rect(&app.bookmarks.popups.scope, win_size(app), height, app.top_rows());
     overlay::show(app, Mode::Bookmarks, js, bounds);
 }
 
@@ -1151,7 +1232,7 @@ fn transferred(app: &mut App, done: Transfer) {
         Transfer::WriteFailed => note("write-failed", 0, 0),
     };
     if app.win().overlay.mode == Mode::Hidden || showing(app, View::List) {
-        show_list(app, note);
+        show_list(app, |b| b.note = note);
     }
 }
 
@@ -1305,6 +1386,57 @@ mod tests {
         let mut again = Bookmarks::new(Some(&dir));
         again.ensure_loaded();
         assert_eq!(again.items(), b.items());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_later_save_says_that_a_failed_import_is_on_disk_after_all() {
+        let dir = temp_dir("bm-import-later");
+        let mut b = Bookmarks::new(Some(&dir));
+        b.ensure_loaded();
+        let (tx, rx) = std::sync::mpsc::channel();
+        // A folder where the file goes: it cannot be written.
+        let path = dir.join("bookmarks.json");
+        std::fs::create_dir_all(&path).unwrap();
+        b.import_then(vec![bm("https://a.example/", "A", 1)], move || {
+            let tx = tx.clone();
+            Box::new(move |ok| {
+                let _ = tx.send(ok);
+            })
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(false));
+        std::fs::remove_dir(&path).unwrap();
+        assert!(b.add("https://b.example/", "B"));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+        b.import_kept();
+        assert!(b.remove("https://b.example/"));
+        assert!(crate::store::flush(Duration::from_secs(10)));
+        assert!(rx.try_recv().is_err(), "nothing more to tell");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_import_says_whether_it_reached_the_file() {
+        let dir = temp_dir("bm-import-written");
+        let ask = |b: &mut Bookmarks, url: &str| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let added = b.import_then(vec![bm(url, "T", 1)], move || {
+                let tx = tx.clone();
+                Box::new(move |ok| {
+                    let _ = tx.send(ok);
+                })
+            });
+            (added, rx.recv_timeout(Duration::from_secs(10)))
+        };
+        let mut b = Bookmarks::new(Some(&dir));
+        assert_eq!(ask(&mut b, "https://a.example/"), (1, Ok(true)));
+        assert_eq!(ask(&mut b, "https://a.example/"), (0, Ok(true)), "nothing to write");
+        // A newer version's file is left alone, so nothing was brought over.
+        let newer = r#"{"v":99,"items":[]}"#;
+        std::fs::write(dir.join(FILE), newer).unwrap();
+        let mut b = Bookmarks::new(Some(&dir));
+        assert_eq!(ask(&mut b, "https://b.example/"), (1, Ok(false)));
+        assert_eq!(std::fs::read_to_string(dir.join(FILE)).unwrap(), newer);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1650,14 +1782,14 @@ mod tests {
         };
         let size = LogicalSize::new(1200.0, 800.0);
         // Right edge at the star's right edge (700 + 20).
-        assert_eq!(parts(editor_rect(size, (700, 20), EDITOR_H)), (400.0, 74.0, 320.0, 156.0));
+        assert_eq!(parts(editor_rect(size, (700, 20), EDITOR_H, TopRows::NORMAL)), (400.0, 74.0, 320.0, 156.0));
         // Star unknown: at the window's right.
-        assert_eq!(parts(editor_rect(size, (0, 0), EDITOR_H)), (872.0, 74.0, 320.0, 156.0));
+        assert_eq!(parts(editor_rect(size, (0, 0), EDITOR_H, TopRows::NORMAL)), (872.0, 74.0, 320.0, 156.0));
         // Star near the left edge or the right edge: never outside.
-        assert_eq!(parts(editor_rect(size, (100, 20), EDITOR_H)).0, 0.0);
-        assert_eq!(parts(editor_rect(size, (1190, 20), EDITOR_H)).0, 872.0);
+        assert_eq!(parts(editor_rect(size, (100, 20), EDITOR_H, TopRows::NORMAL)).0, 0.0);
+        assert_eq!(parts(editor_rect(size, (1190, 20), EDITOR_H, TopRows::NORMAL)).0, 872.0);
         // A small window: narrower, shorter.
         let small = LogicalSize::new(300.0, 120.0);
-        assert_eq!(parts(editor_rect(small, (250, 20), EDITOR_FOLDERS_H)), (0.0, 74.0, 284.0, 38.0));
+        assert_eq!(parts(editor_rect(small, (250, 20), EDITOR_FOLDERS_H, TopRows::NORMAL)), (0.0, 74.0, 284.0, 38.0));
     }
 }

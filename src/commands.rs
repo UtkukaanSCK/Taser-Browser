@@ -10,6 +10,7 @@
 use crate::app::SideCmd;
 use crate::bookmarks::{BookmarkCmd, BookmarkKey};
 use crate::close_ask::CloseAskCmd;
+use crate::customize::CustomizeCmd;
 use crate::ext_ui::ExtCmd;
 use crate::menu::MenuCmd;
 use crate::overlay::OverlayCmd;
@@ -72,6 +73,8 @@ pub enum UiCommand {
     Update(crate::update::page::UpdateCmd),
     /// The downloads page (see `downloads`).
     Downloads(crate::downloads::DlCmd),
+    /// The "Customize" panel and the strip's button for it (see `customize`).
+    Customize(CustomizeCmd),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,6 +121,7 @@ impl UiCommand {
             ("side-collapse", None) => Self::Side(SideCmd::Collapse),
             ("zoom-reset", Some(a)) => Self::Page(PageCmd::parse(name, a)?),
             (n, a) if OverlayCmd::NAMES.contains(&n) => Self::Overlay(OverlayCmd::parse(n, a)?),
+            (n, a) if CustomizeCmd::NAMES.contains(&n) => Self::Customize(CustomizeCmd::parse(n, a)?),
             (n, a) if GroupCmd::NAMES.contains(&n) => Self::Group(GroupCmd::parse(n, a)?),
             (n, a) if BookmarkCmd::NAMES.contains(&n) => Self::Bookmark(BookmarkCmd::parse(n, a)?),
             (n, a) if MenuCmd::NAMES.contains(&n) => Self::Menu(MenuCmd::parse(n, a)?),
@@ -275,11 +279,16 @@ impl Shortcut {
         Self::from_key_in(vk, m, false)
     }
 
-    /// Maps a key-down to a shortcut. Ctrl+Alt (AltGr on e.g. Turkish layouts)
-    /// never matches, so typing characters like `@` or `€` is unaffected.
-    /// `esc_exits`: the window is in F11 fullscreen, where Esc leaves it
-    /// (`page_tools::esc_exits_fullscreen`).
+    /// Maps a key-down to a shortcut, by the keys in use (`keymap`). Ctrl+Alt
+    /// (AltGr on e.g. Turkish layouts) never matches, so typing characters like
+    /// `@` or `€` is unaffected. `esc_exits`: the window is in F11 fullscreen,
+    /// where Esc leaves it (`page_tools::esc_exits_fullscreen`).
     pub fn from_key_in(vk: u32, m: Mods, esc_exits: bool) -> Option<Self> {
+        crate::keymap::lookup(vk, m, esc_exits)
+    }
+
+    /// The keys Taser comes with, before the user's own (`keymap`).
+    pub(crate) fn default_from_key(vk: u32, m: Mods, esc_exits: bool) -> Option<Self> {
         use vk::*;
         let ctrl_only = m.ctrl && !m.alt;
         let alt_only = m.alt && !m.ctrl;
@@ -482,6 +491,7 @@ mod tests {
             "ov-close:1",
             "ov-cleared:1",
             "ov-data-cleared",
+            "ov-history-deleted",
             "menu-toggle:1",
             "menu-pick",
             "menu-pick:",

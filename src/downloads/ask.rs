@@ -83,6 +83,11 @@ impl Asks {
         None
     }
 
+    /// Whether a question, open or waiting, is one `of` picks.
+    pub fn any(&self, of: impl Fn(&Question) -> bool) -> bool {
+        self.open.iter().chain(&self.waiting).any(of)
+    }
+
     /// The dialog for download `id` closed: its question, unless that is not
     /// the one open.
     pub fn close(&mut self, id: u64) -> Option<Question> {

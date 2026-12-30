@@ -7,6 +7,102 @@ version's section into its GitHub release.
 
 ### Added
 
+- A "Customize" panel beside the new tab page, with the wallpapers, light or
+  dark, the theme color, corners, density and what the page shows. Each choice
+  is seen at once. It opens from a button beside a new tab page and from the
+  menu.
+- Keyboard shortcuts can be changed or turned off, in Settings under
+  "Keyboard shortcuts". Tooltips and menus show the keys in use.
+- Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
+  Extensions and Downloads and set their order, also to either side of the
+  address bar. A hidden button is still in the menu, and the downloads button
+  still appears while a download is running, paused or waiting for you.
+- A bookmarks bar under the toolbar (Settings, "Appearance", or Ctrl+Shift+B):
+  always, only on the new tab page, or never (the default). Folders open as a
+  list, what does not fit is behind "»", and a right click has the list's
+  actions. Items cannot be reordered by dragging.
+- A compact density under Settings, "Appearance": a lower tab bar and toolbar,
+  so the page gets more room. Click areas stay at least 24 by 24 px.
+- A theme color and a corner shape under Settings, "Appearance": the default
+  grays, eight ready colors or your own, in light and dark, and square, normal
+  or round corners. Text stays readable with any color.
+- Twelve ready wallpapers under Settings, "Appearance". One dresses the new tab
+  page and, unless you turn it off, the tabs and toolbar too, as your own new
+  tab picture now can. Choosing one sets the theme color to "Match the
+  background", which takes its color from the wallpaper, your one color or
+  your picture. Private windows keep plain tabs and toolbar, and Windows
+  contrast themes plain colors everywhere.
+- Over a color or a picture, the new tab page no longer covers it with one
+  solid panel: the content sits on it, the search box and tiles on frosted
+  surfaces.
+- A large download (50 MiB or more) is fetched over several connections at
+  once when the server allows it.
+- Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
+  one is on the PC: bookmarks, history, and the extensions you added from the
+  Chrome Web Store, downloaded from the store again. It is off unless you pick
+  a browser. Passwords, cookies and sign-ins are not brought over. An extension
+  that can change the proxy, and a second content blocker while one is on, are
+  installed but left turned off; the Extensions page says why.
+- The new tab page can be your own, in the settings tab's "New tab page" section: a
+  colour or a picture behind it, the name, clock, search box, most visited and
+  bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
+  you add yourself.
+
+### Changed
+
+- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
+  user agent has no "Edg" token and the client hints name "Taser". Shared and
+  service workers still see Edge, and so can a frame of another site just
+  after it starts ("What sites see" in docs/privacy-and-security.md).
+- `taser.log` now says how each run ended, and when WebView2's browser
+  process or a page's process exits or stops responding, with the reason and
+  exit code, so that a crash can be told from a normal close. No address or
+  title is written.
+- A tab that a page opens (a link in a new tab, a pop-up) goes to the end of
+  the strip, like Ctrl+T, and no longer right after the page's own tab. In a
+  tab group it goes to the end of the group.
+- Starting Taser while it is already open opens a new window, as Ctrl+N does,
+  instead of only bringing the open one forward.
+- The "Taser is already open" message now says to close the open Taser and
+  start it again.
+
+### Fixed
+
+- When Windows signed out or shut down with Taser open, the last second or two
+  of tab and history changes were lost, and "Clear browsing data on exit" did
+  not run until the next start. Taser now saves and clears in the few seconds
+  Windows gives it; what does not finish then is still cleared at the next
+  start.
+- A page or site icon that arrived while "Clear browsing data on exit" was
+  clearing could be written back to history after the clear.
+- A download that a site opens in a new tab stayed at 0 in the downloads list
+  and could not be cancelled, although the file arrived. It is now followed to
+  its end like any other.
+- Opening a link from another program said "Taser is already open" when the
+  Taser in use was another copy than the installed one (a portable one, say).
+  The link now opens in the one in use, once both copies have this fix.
+- A site with no icon could get the icon of the site before it on the new tab
+  page, now and then, when its page loaded very quickly.
+- "Clear browsing data" could say the history was cleared although its file
+  could not be written (a full disk, a file held by another program). It now
+  says so only once the files are written, and clearing at quit that fails
+  this way is tried again at the next start.
+- Starting Taser while the open one could not be verified (one run as
+  administrator, say) wrote the same "skipped the IPC windows" line to
+  `taser.log` many times a second. It is now written once per process.
+- "Delete all history" said "History deleted." before the file was written. It
+  now says it once it is, and says so when the history list could not delete
+  something from the disk.
+
+## [0.6.0] - 2026-12-26
+
+Tabs in a column on the left, tab groups, containers that keep two accounts of
+one site apart, a list of recently closed tabs, a reader view, picture in
+picture and screenshots; unused tabs sleep, the address bar completes what you
+type, and a sign-in pop-up can answer the page that opened it.
+
+### Added
+
 - More on a tab's right-click menu: "Reload", "Duplicate tab", "Close other
   tabs" and "Close tabs to the right". Pinned tabs stay open. Tabs closed
   together are one entry in "Recently closed", so one Ctrl+Shift+T brings them
@@ -18,6 +114,10 @@ version's section into its GitHub release.
   brings the whole window back, with its tabs, their order, pins, groups and
   containers, until you quit Taser. Private windows are never kept. The list
   holds at most 2,000 tabs in all, the oldest entries making room.
+- Folders in the bookmark list (Ctrl+Shift+O): open and close them, make new
+  ones, rename and delete them. Deleting one that is not empty asks first and
+  says how many bookmarks go with it. The bookmark editor (Ctrl+D) moves a
+  bookmark to another folder.
 - "Make Taser the default" under "Startup" in the settings: it opens Windows'
   Default apps settings at Taser, where you choose. Not offered for a portable
   copy, which Windows does not know.
@@ -129,13 +229,24 @@ version's section into its GitHub release.
 
 ### Changed
 
-- Sites now see Taser as Chromium and Taser, no longer as Microsoft Edge: the
-  user agent has no "Edg" token and the client hints name "Taser". Shared and
-  service workers still see Edge, and so can a frame of another site just
-  after it starts ("What sites see" in docs/privacy-and-security.md).
+- The settings open in a tab of their own (`taser://settings`), with an address
+  for each section, instead of a panel over the page. The tab can be reloaded,
+  kept open beside a page, and comes back with your session.
+- A new look for the tab strip, menus and panels, new tab page, error pages and
+  Setup's dark theme: the grey "Neutral" theme of the Astryx design system,
+  with clearer borders.
+- A tab's close button is larger, and its click area reaches the top of the tab
+  bar, so in a maximized window a click at the very top of the screen hits it.
 
 ### Fixed
 
+- The address bar no longer names a page before it has opened: while an address
+  Taser cleaned of tracking codes or moved to `https` was loading, and in a
+  window a page had just opened, it showed the new address over the old or a
+  blank page.
+- Measuring an open extension popup and writing Taser's error page no longer
+  count as a click on the page, which it could use to do what only a click
+  allows.
 - A history file that another program kept open while Taser started could be
   replaced later by the visits of that run alone, losing the older ones. Taser
   now asks for it again and writes nothing to it before it was read.

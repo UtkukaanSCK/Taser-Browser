@@ -5,21 +5,26 @@
 use crate::commands::{Shortcut, TopEdge, UiCommand};
 use crate::containers::ContainerId;
 use crate::i18n;
+use crate::keymap::Chord;
 use crate::native::{self, Proxy};
 use crate::page_tools;
+use crate::settings::BookmarksBar;
 use crate::strip::{self, ClosedTabs};
 use crate::tabs::{Placement, Rest, TabId, TabIds};
+use crate::top_rows::TopRows;
 use crate::ui;
 use crate::url::{self, Resolved};
+use crate::wallpaper::Backdrop;
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
 use std::time::Instant;
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::window::{ResizeDirection, Theme, Window};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
-/// Height of the UI webview (tab bar + toolbar) in logical pixels. Must match
-/// `#strip` (h-[76px]: a 36px tab bar over a 40px toolbar) in ui/index.html.
-pub const UI_HEIGHT: f64 = 76.0;
+/// The rows' height as Taser starts: what the self-test measures against.
+/// Everything else asks `App::top_rows`.
+#[cfg(feature = "selftest")]
+pub const UI_HEIGHT: f64 = TopRows::NORMAL.height();
 /// The tab column's widths (logical px): as it starts, the range a chosen
 /// one is kept in, and folded to its icons.
 pub const SIDE_WIDTH: u16 = 220;
@@ -67,6 +72,8 @@ pub enum UserEvent {
     PasswordsDeleted(bool),
     /// From a native key event in one of our webviews: where it was pressed.
     Shortcut(Origin, Shortcut),
+    /// Keys pressed where a new shortcut is being waited for (`shortcut_page`).
+    KeyCaptured(Origin, Chord),
     /// From a content webview. Untrusted: only updates that tab's display state.
     Page(TabId, PageEvent),
     /// A page asked for a new window (user-initiated, http/https only);
@@ -92,17 +99,22 @@ pub enum UserEvent {
     /// Whether the download folder `dir` is there, looked up off this thread
     /// by look number `look` (`settings`).
     FolderLooked { look: u64, dir: String, there: bool },
+    /// A thread of the new tab page's picture is done (`newtab_look`).
+    NewTabPicture(crate::newtab_look::PictureEvent),
     /// From a content webview's policy hooks (see `policy`). Untrusted.
     Policy(TabId, crate::policy::Event),
     /// A tab's reader view: its extraction has answered, or its page said
     /// something (see `reader`; already origin-checked and parsed).
     Reader(TabId, crate::reader::Event),
     /// Taser was started again (see `instance`): open this checked web
-    /// address in a new tab of the window focused last, or with None just
-    /// bring it to the front.
+    /// address in a new tab of the window focused last, or with None open a
+    /// blank new window.
     OpenFromOtherInstance(Option<String>),
     /// The history file has been read in the background (see `history`).
     HistoryLoaded,
+    /// What was read from the browser things are brought over from
+    /// (`import`).
+    Import(Box<crate::import::Event>),
     /// The bookmarks file has been read in the background (see `bookmarks`).
     BookmarksLoaded,
     /// The site icons file has been read in the background (see `siteicons`).
@@ -163,7 +175,9 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::Pip(win, _)
         | UserEvent::Screenshot(win, _)
         | UserEvent::NavHistory(win, _) => Route::Win(*win),
-        UserEvent::Shortcut(o, _) | UserEvent::ProcessFailed { origin: o, .. } => origin(o),
+        UserEvent::Shortcut(o, _) | UserEvent::KeyCaptured(o, _) | UserEvent::ProcessFailed { origin: o, .. } => {
+            origin(o)
+        }
         UserEvent::Page(tab, _)
         | UserEvent::SettingsPage(tab, _)
         | UserEvent::Reader(tab, _)
@@ -173,6 +187,7 @@ fn route(event: &UserEvent) -> Route {
         UserEvent::OpenFromOtherInstance(_)
         | UserEvent::ExtTimeout(_)
         | UserEvent::HistoryLoaded
+        | UserEvent::Import(_)
         | UserEvent::BookmarksLoaded
         | UserEvent::IconsLoaded
         | UserEvent::Download(_)
@@ -183,6 +198,7 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::ContainerCleared(_, _)
         | UserEvent::PasswordsDeleted(_)
         | UserEvent::FolderLooked { .. }
+        | UserEvent::NewTabPicture(_)
         | UserEvent::FullPage(_) => Route::Profile,
         #[cfg(feature = "selftest")]
         UserEvent::Test(_) => Route::Keep,
@@ -206,7 +222,8 @@ pub enum PageEvent {
     /// The page's icon as a checked PNG `data:` URL (see `native::png_data_url`);
     /// None while a new document has none yet. `site` is the site (see
     /// `history::site_of`) of the page WebView2 gave the icon for: the key the
-    /// icon is kept under for the new tab page (see `siteicons`). Empty with no icon.
+    /// icon is kept under for the new tab page (see `siteicons`). Empty with no icon,
+    /// or if it may be another site's.
     Favicon {
         icon: Option<String>,
         site: String,
@@ -311,16 +328,17 @@ pub struct App {
     /// The tab last kept awake for a picture-in-picture window.
     #[cfg(feature = "selftest")]
     pub kept_floating: Option<TabId>,
-    /// Self-test only: what `ctrl_held` answers instead of asking Windows.
+    /// Self-test only: what `walk_held` answers instead of asking Windows.
     #[cfg(feature = "selftest")]
     pub ctrl: Option<bool>,
     /// When the next tab is to sleep (`sleep::tick`).
     pub sleep_due: Option<Instant>,
-    /// Self-test only: the window `bring_to_front` was last asked for.
+    /// Self-test only: the window `bring_to_front` was last asked for, or the
+    /// one made to come to the front (`NewWindow::to_front`).
     #[cfg(feature = "selftest")]
     pub brought_forward: Option<WinId>,
     /// Set when the app must quit with an error dialog (after the loop ends).
-    pub fatal: Option<&'static str>,
+    pub fatal: Option<crate::exit_log::Fatal>,
     /// session.json / window.json (see `session`).
     pub persist: crate::session::Persist,
     /// history.jsonl (see `history`).
@@ -346,12 +364,14 @@ pub struct App {
     pub extensions: crate::extensions::Extensions,
     /// The Web Store install or removal under way (see `webstore`).
     pub webstore: crate::webstore::State,
+    /// What this start is bringing over from another browser.
+    pub import: crate::import::Session,
     /// The Extensions page: the operations under way and its status line
     /// (see `ext_ui`).
     pub ext_ui: crate::ext_ui::ExtUi,
     /// update.json and the check for a newer Taser (see `update`).
     pub update: crate::update::State,
-    /// Addresses from other starts, to drop a late duplicate.
+    /// What other starts handed over, to drop a late or double one.
     handovers: crate::instance::Repeats,
     /// Windows asked for and not made yet (see `NewWindow`).
     new_windows: Vec<NewWindow>,
@@ -381,24 +401,27 @@ pub struct NewWindow {
     /// address another program handed over when no normal window was left
     /// to take it.
     pub url: Option<String>,
+    /// Bring the window in front of other programs' once it is made: it was
+    /// asked for by a start of Taser, which is what the user is looking at.
+    pub to_front: bool,
 }
 
-/// Palette background, so nothing flashes white in dark mode before first paint.
+/// Palette background (the frame's color, `theme`), so nothing flashes white
+/// in dark mode before first paint.
 pub fn background(theme: Theme) -> (u8, u8, u8, u8) {
-    match theme {
-        Theme::Dark => (0x11, 0x11, 0x11, 0xff),
-        _ => (0xe2, 0xe2, 0xe2, 0xff),
-    }
+    palette(theme).frame.rgba()
+}
+
+/// The colors in use, in the window's light or dark.
+fn palette(theme: Theme) -> crate::theme::Palette {
+    crate::theme::current().palette(matches!(theme, Theme::Dark))
 }
 
 /// The new tab page's background (`--page` in `newtab`'s style). A blank
 /// tab's webview starts with it, so the tab does not show WebView2's white
 /// before that page is written in (`App::create_view`).
 pub fn blank_background(theme: Theme) -> (u8, u8, u8, u8) {
-    match theme {
-        Theme::Dark => (0x26, 0x26, 0x26, 0xff),
-        _ => (0xf1, 0xf1, 0xf1, 0xff),
-    }
+    palette(theme).toolbar.rgba()
 }
 
 /// WebView2's own default background: what a page that sets none is drawn on.
@@ -418,7 +441,13 @@ impl App {
                 None,
                 &proxy,
                 WinId::FIRST,
-                ui_rect(size, side),
+                // No tab yet: a bar for the new tab page only comes with the
+                // first pass (`sync_rows`).
+                ui_rect(
+                    size,
+                    side,
+                    TopRows::of(settings.value.density, settings.value.bookmarks_bar == BookmarksBar::Always),
+                ),
                 background(window.theme()),
             )
         };
@@ -467,7 +496,7 @@ impl App {
             closed: ClosedTabs::default(),
             proxy,
             context,
-            handovers: crate::instance::Repeats::default(),
+            handovers: crate::instance::Repeats::at_start(std::time::Instant::now()),
             new_windows: Vec::new(),
             #[cfg(feature = "selftest")]
             sleep_after_override: None,
@@ -490,6 +519,7 @@ impl App {
             full_pages: Default::default(),
             extensions: Default::default(),
             webstore: Default::default(),
+            import: Default::default(),
             ext_ui: Default::default(),
             update: Default::default(),
             quit: false,
@@ -589,6 +619,7 @@ impl App {
         let id = self.wins.next_id();
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         let side = side_of(&self.settings.value, size.width);
+        let rows = self.top_rows();
         let ui = ui::build(
             &window,
             &mut self.context,
@@ -596,7 +627,7 @@ impl App {
             Some(&self.environment),
             &self.proxy,
             id,
-            ui_rect(size, side),
+            ui_rect(size, side, rows),
             background(window.theme()),
         )?;
         crate::settings::give_appearance(&ui);
@@ -919,10 +950,31 @@ impl App {
         side_of(&self.settings.value, self.size().width)
     }
 
+    /// The current window's rows along the top: the one place their heights
+    /// come from.
+    pub fn top_rows(&self) -> TopRows {
+        TopRows::of(self.settings.value.density, self.bar_shown())
+    }
+
+    /// Whether the current window has the bookmarks bar.
+    pub fn bar_shown(&self) -> bool {
+        match self.settings.value.bookmarks_bar {
+            BookmarksBar::Never => false,
+            BookmarksBar::Always => true,
+            BookmarksBar::NewTab => {
+                let tabs = &self.win().tabs;
+                tabs.active().and_then(|id| tabs.get(id)).is_some_and(crate::newtab::shows_new_tab)
+            }
+        }
+    }
+
     /// Where the page goes: below the strip and beside the tab column, or the
     /// whole window in fullscreen.
     pub fn content_bounds(&self) -> Rect {
-        if self.win().fullscreen.on() { full_rect(self.size()) } else { content_rect(self.size(), self.side()) }
+        if self.win().fullscreen.on() {
+            return full_rect(self.size());
+        }
+        content_rect(self.size(), self.side(), self.top_rows())
     }
 
     /// Puts a new tab, with an id from the one counter, in the current window's
@@ -985,7 +1037,7 @@ impl App {
             t.container = container.filter(|_| !private && t.is_web());
             t.user_nav_next = true;
             // Not a tab a page opened.
-            t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::After(_));
+            t.new_tab_page = url == url::BLANK && !matches!(placement, Placement::OpenedBy(_));
         }
         if let Err(e) = self.create_view(id, activate, window) {
             self.win_mut().tabs.close(id);
@@ -1055,7 +1107,10 @@ impl App {
         // so it starts on the page's own colour. White comes back once the
         // page is in (`PageEvent::BlankWritten`): a site that sets no background
         // of its own is drawn on white, as in any browser.
-        let tint = blank.then(|| blank_background(self.win().window.theme()));
+        let tint = blank.then(|| {
+            let own = self.settings.value.newtab.blank_colour();
+            own.unwrap_or_else(|| blank_background(self.win().window.theme()))
+        });
         // No `with_url`: the content settings below must be in place before
         // the first navigation starts, so `load_url` comes last.
         let builder = WebViewBuilder::new_with_web_context(&mut self.context);
@@ -1441,8 +1496,8 @@ impl App {
         // message is up, or with the tab column the whole window.
         let ui = match (full, notice) {
             (true, true) => notice_rect(size),
-            (false, true) if side == 0.0 => message_rect(size),
-            _ => ui_rect(size, side),
+            (false, true) if side == 0.0 => message_rect(size, self.top_rows()),
+            _ => ui_rect(size, side, self.top_rows()),
         };
         let _ = self.win().ui.set_bounds(ui);
         if let Some(v) = self.active_view() {
@@ -1468,6 +1523,8 @@ impl App {
     /// file work is queued behind each one's load, as `History::clear` and
     /// `SiteIcons::clear` have it.
     pub fn clear_history(&mut self, since: Option<u64>) -> bool {
+        // An import under way must not bring history back.
+        crate::import::on_history_cleared(self);
         self.icons.clear();
         match since {
             Some(start) => self.history.clear_since(start),
@@ -1492,6 +1549,7 @@ impl App {
         }
         self.wins.select(keep);
         self.end_walks();
+        crate::shortcut_page::check(self);
         crate::session::save_if_due(self);
         self.history.flush_if_due(std::time::Instant::now());
         self.icons.flush_if_due(std::time::Instant::now());
@@ -1512,6 +1570,8 @@ impl App {
         }
         // (The star the same way: `bookmarks::sync_star` takes the file.)
         self.each_window(crate::bookmarks::sync_star);
+        // After `flush_window`: the page has the row before what goes in it.
+        self.each_window(crate::bookmarks::sync_bar);
     }
 
     /// `flush` for the current window.
@@ -1522,13 +1582,22 @@ impl App {
             // saves are skipped (see `store`).
             self.persist.changed();
         }
+        // Whether or not the strip is up: the page and the popups are placed
+        // from the rows too.
+        self.sync_rows();
+        crate::customize::keep(self);
         if self.win().ui_ready {
             self.send_side();
+            self.sync_toolbar();
+            self.send_wall();
+            self.send_customize();
         }
+        self.place_new_tab();
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
-                "xb.render({},{},{},{});{};{}",
+                "{};xb.render({},{},{},{});{};{}",
+                crate::keymap::keys_js("xb"),
                 self.win().tabs.render_json(),
                 self.win().window.is_maximized(),
                 self.settings.value.default_zoom.percent(),
@@ -1572,6 +1641,98 @@ impl App {
         }
     }
 
+    /// What the current window's strip shows behind the tabs and toolbar:
+    /// nothing in a private window (which keeps its own marks), in
+    /// fullscreen (no strip), or with the setting off.
+    pub fn strip_backdrop(&self) -> Option<Backdrop> {
+        let choice = &self.settings.value.newtab;
+        if !choice.behind_tabs || self.win().private || self.win().fullscreen.on() {
+            return None;
+        }
+        self.settings.new_tab.backdrop(choice)
+    }
+
+    /// Tells the current window's strip what to wear (`xb.wall`: the image's
+    /// address on `xb.ui` and the window's height, which it is laid over),
+    /// when that is not what it was last told.
+    fn send_wall(&mut self) {
+        let shown = self.strip_backdrop();
+        let height = if shown.is_some() { self.size().height } else { 0.0 };
+        if self.win().wall_sent == Some((shown, height)) {
+            return;
+        }
+        // (A JSON string or null is JavaScript's.)
+        let src = serde_json::json!(shown.map(Backdrop::src));
+        if self.win().ui.evaluate_script(&format!("xb.wall({src},{height})")).is_ok() {
+            self.win_mut().wall_sent = Some((shown, height));
+        }
+    }
+
+    /// Tells the current window's strip whether to show the "Customize"
+    /// button (beside a new tab page only) and whether its panel is open.
+    fn send_customize(&mut self) {
+        let shown = crate::customize::target(self).is_some() && !self.win().fullscreen.on();
+        let told = (shown, crate::customize::up(self));
+        if self.win().customize_sent != Some(told)
+            && self.win().ui.evaluate_script(&format!("xb.customize({},{})", told.0, told.1)).is_ok()
+        {
+            self.win_mut().customize_sent = Some(told);
+        }
+    }
+
+    /// Tells the current window's blank tab where it sits in the window, so
+    /// that the picture behind it continues the strip's.
+    fn place_new_tab(&self) {
+        let tabs = &self.win().tabs;
+        let Some(id) = tabs.active() else { return };
+        let Some(tab) = tabs.get(id).filter(|t| crate::newtab::shows_new_tab(t)) else { return };
+        let place = if self.strip_backdrop().is_some() {
+            [self.side(), self.top_rows().height(), self.win().window.scale_factor()]
+        } else {
+            [0.0; 3]
+        };
+        let told = place.map(f64::to_bits);
+        if tab.new_tab_placed.get() != told
+            && let Some(view) = self.view(id)
+            && view.evaluate_script(&crate::newtab::place_script(place)).is_ok()
+        {
+            tab.new_tab_placed.set(told);
+        }
+    }
+
+    /// Lays the current window out again when its rows have changed, closing
+    /// what hangs under the old ones, and tells the strip their heights.
+    fn sync_rows(&mut self) {
+        let rows = self.top_rows();
+        if self.win().laid_rows != Some(rows) {
+            crate::overlay::on_rows_changed(self);
+            crate::popup::on_rows_changed(self);
+            self.win_mut().laid_rows = Some(rows);
+            self.layout();
+        }
+        let compact = self.settings.value.density == crate::settings::Density::Compact;
+        if self.win().rows_sent != Some((rows, compact))
+            && self
+                .win()
+                .ui
+                .evaluate_script(&format!("xb.rows({},{},{},{compact})", rows.tabs, rows.toolbar, rows.bar))
+                .is_ok()
+        {
+            self.win_mut().rows_sent = Some((rows, compact));
+        }
+    }
+
+    /// Tells the current window's strip how its toolbar is chosen, when that
+    /// has changed, and shows or hides the buttons that also come and go.
+    fn sync_toolbar(&mut self) {
+        let toolbar = self.settings.value.toolbar;
+        if self.win().toolbar_sent != Some(toolbar) && self.win().ui.evaluate_script(&toolbar.strip_script()).is_ok() {
+            self.win_mut().toolbar_sent = Some(toolbar);
+            crate::ext_ui::sync_button(self);
+            crate::downloads::sync_ui(self);
+        }
+    }
+
     /// Window caption (taskbar, Alt+Tab) follows the active tab.
     fn update_title(&mut self) {
         let active = self.win().tabs.active().and_then(|id| self.win().tabs.get(id));
@@ -1604,7 +1765,7 @@ impl App {
             (Failure::Browser, _) => {
                 if self.fatal.is_none() && !self.quit {
                     // The WebView2 browser process died under us.
-                    self.fatal = Some(i18n::t("fatal.browser-died"));
+                    self.fatal = Some(crate::exit_log::Fatal::BrowserDied);
                 }
                 self.quit = true;
             }
@@ -1621,7 +1782,7 @@ impl App {
                     }
                     if self.fatal.is_none() && !self.quit {
                         // The UI renderer keeps dying or hanging, so reloading it is futile.
-                        self.fatal = Some(i18n::t("fatal.ui-failed"));
+                        self.fatal = Some(crate::exit_log::Fatal::UiFailed);
                     }
                     self.quit = true;
                     return;
@@ -1638,6 +1799,8 @@ impl App {
                     self.win_mut().dirty = true;
                 }
                 page_tools::on_page_failed(self, id);
+                // A settings page that was waiting for keys no longer is.
+                self.settings.key_edit.forget(id);
                 // One that only hangs may still answer: that has a time limit.
                 if failure == Failure::RendererExited {
                     crate::full_page::forget_view(self, id, Some(crate::full_page::Target::Page));
@@ -1669,6 +1832,7 @@ impl App {
             }
             UserEvent::SiteList(done) => crate::site_list::on_done(self, done),
             UserEvent::Shortcut(_, sc) => self.on_shortcut(sc),
+            UserEvent::KeyCaptured(origin, chord) => crate::shortcut_page::on_captured(self, origin, chord),
             UserEvent::Page(id, ev) => self.on_page(id, ev),
             UserEvent::Reader(id, ev) => crate::reader::on_event(self, id, ev),
             UserEvent::OpenTab { opener, url, background, window } => {
@@ -1682,7 +1846,7 @@ impl App {
                 if !opener_gone && self.win().tabs.get(opener).is_some() && crate::url::is_tab_url(&url) {
                     // In the opener's container: its page stays in its session.
                     let container = self.win().tabs.get(opener).and_then(|t| t.container);
-                    let _ = self.open_tab_in(&url, Placement::After(opener), !background, container, window);
+                    let _ = self.open_tab_in(&url, Placement::OpenedBy(opener), !background, container, window);
                     if !background && let Some(v) = self.active_view() {
                         let _ = v.focus();
                     }
@@ -1695,10 +1859,14 @@ impl App {
             UserEvent::NavHistory(_, answer) => crate::nav_list::on_answer(self, answer),
             UserEvent::FullPage(event) => crate::full_page::on_event(self, event),
             UserEvent::FolderLooked { look, dir, there } => crate::settings::on_folder_looked(self, look, dir, there),
+            UserEvent::NewTabPicture(event) => crate::newtab_look::on_picture(self, event),
             // Only a wake-up: `flush`, at the end of this pass, merges the
             // load and redraws what it changes.
             // (The star the same way: `bookmarks::sync_star` takes the file.)
-            UserEvent::HistoryLoaded | UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
+            UserEvent::BookmarksLoaded | UserEvent::IconsLoaded => {}
+            // An import may be waiting for the file (`import::pump`).
+            UserEvent::HistoryLoaded => crate::import::pump(self),
+            UserEvent::Import(event) => crate::import::on_event(self, *event),
             UserEvent::ContainerCleared(id, ok) => crate::containers::cleared(self, id, ok),
             UserEvent::PasswordsDeleted(ok) => crate::settings::on_passwords_deleted(self, ok),
             UserEvent::Download(ev) => crate::downloads::on_event(self, ev),
@@ -1706,11 +1874,13 @@ impl App {
             UserEvent::Extension(ev) => {
                 crate::extensions::on_event(self, ev);
                 crate::webstore::after_extension_event(self);
+                crate::import::pump(self);
                 crate::ext_ui::on_changed(self);
             }
             UserEvent::Policy(tab, ev) => crate::policy::on_event(self, tab, ev),
             UserEvent::ExtTimeout(op) => crate::ext_ui::on_command(self, crate::ext_ui::ExtCmd::Timeout(op)),
             UserEvent::OpenFromOtherInstance(url) => {
+                let blank = url.is_none();
                 if let Some(url) = url
                     && crate::url::is_tab_url(&url)
                     && self.handovers.fresh(&url, std::time::Instant::now())
@@ -1741,7 +1911,17 @@ impl App {
                 if let Some(id) = self.wins.focused_where(|w| !w.private) {
                     self.wins.select(id);
                 }
-                crate::instance::bring_forward(&self.win().window);
+                // A start with no address gets a blank window, as Ctrl+N makes,
+                // which comes to the front itself. When none is made (the app
+                // is still starting, a double click, `MAX_WINDOWS` are open),
+                // the window used last comes forward instead.
+                let asked = blank
+                    && self.win().ui_ready
+                    && self.handovers.fresh("", std::time::Instant::now())
+                    && self.request_window(NewWindow { to_front: true, ..NewWindow::default() });
+                if !asked {
+                    crate::instance::bring_forward(&self.win().window);
+                }
             }
             UserEvent::Store(ev) => crate::webstore::on_event(self, ev),
             UserEvent::StoreInstalled { id, result } => crate::webstore::on_installed(self, &id, &result),
@@ -1761,6 +1941,11 @@ impl App {
                 self.win_mut().ui_ready = true;
                 // A strip just loaded knows nothing of the column.
                 self.win_mut().side_sent = None;
+                self.win_mut().rows_sent = None;
+                self.win_mut().toolbar_sent = None;
+                self.win_mut().wall_sent = None;
+                self.win_mut().customize_sent = None;
+                self.win_mut().bar.redraw();
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
                 self.history.on_loaded(move || {
@@ -1852,6 +2037,7 @@ impl App {
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
             UiCommand::Update(cmd) => crate::update::page::on_command(self, cmd),
             UiCommand::Downloads(cmd) => crate::downloads::on_command(self, cmd),
+            UiCommand::Customize(cmd) => crate::customize::on_command(self, cmd),
         }
     }
 
@@ -1930,19 +2116,22 @@ impl App {
         self.wins.iter().any(|(_, w)| w.tabs.walking())
     }
 
-    fn ctrl_held(&self) -> bool {
+    /// Whether a modifier of the keys that walk the tabs is still down (Ctrl,
+    /// unless the user chose other keys).
+    fn walk_held(&self) -> bool {
         #[cfg(feature = "selftest")]
         if let Some(held) = self.ctrl {
             return held;
         }
-        native::ctrl_down()
+        let (ctrl, alt) = self.settings.value.shortcuts.walk_mods();
+        (ctrl && native::ctrl_down()) || (alt && native::alt_down())
     }
 
     /// Ends the Ctrl+Tab walks once Ctrl is up. No event is waited for: a
     /// key-up goes to whatever has the keyboard by then, which may be another
     /// app or a page just made. `walk_due` has the loop look instead.
     fn end_walks(&mut self) {
-        if !self.walking() || self.ctrl_held() {
+        if !self.walking() || self.walk_held() {
             return;
         }
         for (_, w) in self.wins.iter_mut() {
@@ -1963,7 +2152,7 @@ impl App {
             // The page's own window.close(): not something to reopen. A window
             // the user is looking at that closes itself (a finished sign-in)
             // gives the screen back to the page that opened it, not to the
-            // tab on its right.
+            // tab next to it.
             let back_to = self
                 .win()
                 .tabs
@@ -2060,7 +2249,12 @@ impl App {
                     && !matches!(
                         self.win().overlay.mode,
                         // A page cannot take the close question away either.
-                        crate::overlay::Mode::Extensions | crate::overlay::Mode::CloseAsk
+                        // The "Customize" panel is opened beside a new tab
+                        // page whose blank load is still on its way; a real
+                        // page closes it (`customize::keep`).
+                        crate::overlay::Mode::Extensions
+                            | crate::overlay::Mode::CloseAsk
+                            | crate::overlay::Mode::Customize
                     ) =>
             {
                 crate::overlay::dismiss(self)
@@ -2258,7 +2452,7 @@ impl App {
 
     /// The strip's home button: the home address in the active tab; with
     /// none set, the new tab page there, the address bar focused (as Ctrl+T).
-    fn go_home(&mut self) {
+    pub(crate) fn go_home(&mut self) {
         let home = self.settings.home_url().to_string();
         self.navigate(&home);
         if home == url::BLANK {
@@ -2405,21 +2599,22 @@ fn side_of(settings: &crate::settings::Settings, window_width: f64) -> f64 {
 
 /// The UI webview: the strip along the top, or, with a tab column (`side`),
 /// the whole window, the page lying over it.
-pub fn ui_rect(size: LogicalSize<f64>, side: f64) -> Rect {
+pub fn ui_rect(size: LogicalSize<f64>, side: f64, top: TopRows) -> Rect {
     if side > 0.0 {
         return full_rect(size);
     }
     Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(size.width, UI_HEIGHT.min(size.height)).into(),
+        size: LogicalSize::new(size.width, top.height().min(size.height)).into(),
     }
 }
 
 /// The page: below the strip, right of the tab column.
-pub fn content_rect(size: LogicalSize<f64>, side: f64) -> Rect {
+pub fn content_rect(size: LogicalSize<f64>, side: f64, top: TopRows) -> Rect {
+    let y = top.height();
     Rect {
-        position: LogicalPosition::new(side, UI_HEIGHT).into(),
-        size: LogicalSize::new((size.width - side).max(0.0), (size.height - UI_HEIGHT).max(0.0)).into(),
+        position: LogicalPosition::new(side, y).into(),
+        size: LogicalSize::new((size.width - side).max(0.0), (size.height - y).max(0.0)).into(),
     }
 }
 
@@ -2432,11 +2627,11 @@ pub fn full_rect(size: LogicalSize<f64>) -> Rect {
 pub const MESSAGE_HEIGHT: f64 = 32.0;
 
 /// The UI webview while it shows a message: the strip, and the line over the
-/// top of the page (`ui/index.html` puts it at `UI_HEIGHT`).
-pub fn message_rect(size: LogicalSize<f64>) -> Rect {
+/// top of the page (`ui/index.html` puts it under the rows).
+pub fn message_rect(size: LogicalSize<f64>, top: TopRows) -> Rect {
     Rect {
         position: LogicalPosition::new(0.0, 0.0).into(),
-        size: LogicalSize::new(size.width, (UI_HEIGHT + MESSAGE_HEIGHT).min(size.height)).into(),
+        size: LogicalSize::new(size.width, (top.height() + MESSAGE_HEIGHT).min(size.height)).into(),
     }
 }
 
@@ -2474,7 +2669,7 @@ mod tests {
         // The colour a new tab's webview starts on is the one its page then
         // draws (`--page`), light and dark: the tab never changes colour as
         // the page goes in.
-        let js = crate::newtab::script("https://duckduckgo.com/?q=", &[], &[], false);
+        let js = crate::newtab::script("https://duckduckgo.com/?q=", &[], &[], false, &Default::default());
         let page = |(r, g, b, a): (u8, u8, u8, u8)| {
             assert_eq!(a, 0xff, "WebView2 takes no translucent background");
             format!("--page: #{r:02x}{g:02x}{b:02x};")
@@ -2517,19 +2712,19 @@ mod tests {
         };
         let size = LogicalSize::new(1280.0, 800.0);
         // No column: the strip and the page under it.
-        assert_eq!(parts(ui_rect(size, 0.0)), (0.0, 0.0, 1280.0, 76.0));
-        assert_eq!(parts(content_rect(size, 0.0)), (0.0, 76.0, 1280.0, 724.0));
-        assert_eq!(parts(ui_rect(size, 220.0)), (0.0, 0.0, 1280.0, 800.0));
-        assert_eq!(parts(content_rect(size, 220.0)), (220.0, 76.0, 1060.0, 724.0));
+        assert_eq!(parts(ui_rect(size, 0.0, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 76.0));
+        assert_eq!(parts(content_rect(size, 0.0, TopRows::NORMAL)), (0.0, 76.0, 1280.0, 724.0));
+        assert_eq!(parts(ui_rect(size, 220.0, TopRows::NORMAL)), (0.0, 0.0, 1280.0, 800.0));
+        assert_eq!(parts(content_rect(size, 220.0, TopRows::NORMAL)), (220.0, 76.0, 1060.0, 724.0));
         // A window smaller than the column and the strip leaves no page, not
         // a negative one.
-        let parts = parts(content_rect(LogicalSize::new(100.0, 50.0), 160.0));
+        let parts = parts(content_rect(LogicalSize::new(100.0, 50.0), 160.0, TopRows::NORMAL));
         assert_eq!((parts.2, parts.3), (0.0, 0.0));
     }
 
     #[test]
     fn a_message_line_adds_to_the_strip_and_stays_in_the_window() {
-        let size = |w, h| message_rect(LogicalSize::new(w, h)).size.to_logical::<f64>(1.0);
+        let size = |w, h| message_rect(LogicalSize::new(w, h), TopRows::NORMAL).size.to_logical::<f64>(1.0);
         assert_eq!((size(1280.0, 800.0).width, size(1280.0, 800.0).height), (1280.0, 108.0));
         assert_eq!(size(1280.0, 90.0).height, 90.0);
     }

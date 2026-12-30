@@ -9,7 +9,7 @@
 //! deactivation, resize, move, scale change, tab switch, navigation and a UI
 //! renderer failure.
 
-use crate::app::{App, UI_HEIGHT, UserEvent};
+use crate::app::{App, UserEvent};
 use crate::bookmarks::Marked;
 use crate::commands::{MAX_NAV_INPUT, UiCommand};
 use crate::containers::ContainerId;
@@ -17,8 +17,10 @@ use crate::history::Entry;
 use crate::native;
 use crate::search::{CustomEngine, Search};
 use crate::settings::Engine;
+use crate::store::Answer;
 use crate::strip::{Closed, ClosedKey, ClosedTabs};
 use crate::tabs::TabId;
+use crate::top_rows::TopRows;
 use crate::ui;
 use crate::win::Origin;
 use serde::Serialize;
@@ -113,6 +115,9 @@ pub enum OverlayCmd {
     ClearData,
     /// Internal: ClearBrowsingData finished (true: it succeeded). Never parsed.
     DataCleared(bool),
+    /// Internal: a delete in the history list is on disk (true), or could not
+    /// be written. Never parsed.
+    HistoryDeleted(bool),
 }
 
 impl OverlayCmd {
@@ -217,6 +222,8 @@ pub enum Mode {
     Update,
     /// The downloads page (see `downloads`).
     Downloads,
+    /// The "Customize" panel beside the new tab page (see `customize`).
+    Customize,
 }
 
 impl Mode {
@@ -229,6 +236,31 @@ impl Mode {
             | Mode::History
             | Mode::Bookmarks
             | Mode::Menu
+            | Mode::Extensions
+            | Mode::ExtActions
+            | Mode::SiteInfo
+            | Mode::TabMenu
+            | Mode::GroupMenu
+            | Mode::Update
+            | Mode::Downloads
+            | Mode::Customize => false,
+        }
+    }
+
+    /// Stays up while the window is moved or resized, its rows change or
+    /// another window comes in front (a file dialog of its own): it is moved
+    /// with them, and closed by what it is beside (`customize::keep`).
+    pub(crate) fn stays(self) -> bool {
+        match self {
+            Mode::Customize => true,
+            Mode::Hidden
+            | Mode::Suggest
+            | Mode::History
+            | Mode::Bookmarks
+            | Mode::Menu
+            | Mode::Launch
+            | Mode::CloseAsk
+            | Mode::Store
             | Mode::Extensions
             | Mode::ExtActions
             | Mode::SiteInfo
@@ -258,6 +290,7 @@ impl Mode {
                 | Mode::GroupMenu
                 | Mode::Update
                 | Mode::Downloads
+                | Mode::Customize
         )
     }
 }
@@ -276,6 +309,10 @@ pub enum Opener {
     /// The Back and Forward buttons: the tab's history (`nav_list`).
     Back,
     Forward,
+    /// An item of the bookmarks bar: its menu or list (`bookmarks::bar`).
+    Bar,
+    /// The "Customize" button, beside the new tab page's address.
+    Customize,
 }
 
 impl Opener {
@@ -288,6 +325,8 @@ impl Opener {
             Self::NewTab => "new-tab",
             Self::Back => "back",
             Self::Forward => "forward",
+            Self::Bar => "bar",
+            Self::Customize => "customize",
         }
     }
 }
@@ -324,6 +363,8 @@ pub struct Overlay {
     filter: String,
     /// The window's place (position, size, scale) when it was last shown.
     placed: Option<Place>,
+    /// The rows it was last shown under.
+    under: Option<TopRows>,
     /// Shown once the page is ready: script and bounds.
     pending: Option<(String, Rect)>,
     built_at: Option<Instant>,
@@ -344,6 +385,9 @@ pub struct Overlay {
     /// page was not opened by the button, so Esc there puts the keyboard where
     /// a tab switch would.
     pub opener: Option<Opener>,
+    /// Where a docked page (`Mode::stays`) was last moved to (`follow`), and
+    /// the window then.
+    followed: Option<(Place, crate::customize::Area)>,
     /// Result of the last ClearBrowsingData.
     #[cfg(feature = "selftest")]
     pub cleared: Option<bool>,
@@ -477,10 +521,7 @@ struct HistoryView<'a> {
 
 /// Background before the first paint: the panel's surface colour.
 pub(crate) fn surface(theme: Theme) -> (u8, u8, u8, u8) {
-    match theme {
-        Theme::Dark => (0x26, 0x26, 0x26, 0xff),
-        _ => (0xff, 0xff, 0xff, 0xff),
-    }
+    crate::theme::current().palette(matches!(theme, Theme::Dark)).surface.rgba()
 }
 
 pub(crate) fn win_size(app: &App) -> LogicalSize<f64> {
@@ -492,18 +533,18 @@ pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> Rect {
 }
 
 /// Where `rows` suggestions go, under an address box at `x` of width `w`.
-fn suggest_rect(size: LogicalSize<f64>, x: f64, w: f64, rows: usize) -> Rect {
+fn suggest_rect(size: LogicalSize<f64>, x: f64, w: f64, rows: usize, top: TopRows) -> Rect {
     let w = w.max(SUGGEST_MIN_W).min(size.width);
     let x = x.min(size.width - w).max(0.0);
-    let y = UI_HEIGHT - 4.0;
+    let y = top.toolbar_bottom() - 4.0;
     let h = (rows as f64 * ROW_H + LIST_PAD).min((size.height - y).max(1.0));
     rect(x, y, w, h)
 }
 
 /// The history panel: at the right, under the strip.
-pub(crate) fn panel_rect(size: LogicalSize<f64>) -> Rect {
+pub(crate) fn panel_rect(size: LogicalSize<f64>, top: TopRows) -> Rect {
     let w = PANEL_W.min(size.width - 16.0);
-    let y = UI_HEIGHT + 4.0;
+    let y = top.height() + 4.0;
     rect((size.width - w - 8.0).max(0.0), y, w, PANEL_H.min(size.height - y - 8.0))
 }
 
@@ -530,7 +571,7 @@ fn ensure_view(app: &mut App) -> bool {
     };
     // Its renderer is the UI's kind: a failure reloads the UI (and drops it).
     let _ = native::attach_accelerators(&view, Origin::Win(id), &proxy);
-    let _ = native::attach_process_failed(&view, Origin::Win(id), &proxy);
+    let _ = native::attach_overlay_process_failed(&view, id, &proxy);
     let o = &mut app.win_mut().overlay;
     o.view = Some(view);
     o.ready = false;
@@ -538,8 +579,11 @@ fn ensure_view(app: &mut App) -> bool {
     true
 }
 
-/// The radius of the overlay's corners: that of `body` in `overlay.html`.
-pub(crate) const CORNER: f64 = 10.0;
+/// The radius of the overlay's corners: that of `body` in `overlay.html`
+/// (`--panel-radius`).
+pub(crate) fn corner() -> f64 {
+    crate::theme::current().corners.panel_radius()
+}
 
 /// The window's outer position, inner size and scale factor.
 type Place = (Option<(i32, i32)>, (u32, u32), u64);
@@ -550,6 +594,32 @@ fn place(app: &App) -> Place {
     (pos, (size.width, size.height), app.win().window.scale_factor().to_bits())
 }
 
+/// The radius the webview is clipped to in `mode`, in physical pixels: none
+/// for a docked page, which runs into the window's edges.
+fn clip_radius(mode: Mode, scale: f64) -> i32 {
+    if mode.stays() { 0 } else { (corner() * scale).round() as i32 }
+}
+
+/// Moves the docked page that is up to `area`, if the window or its place in
+/// it changed since it was last moved there. (A page still loading gets its
+/// place when it is drawn, and is moved on the next pass.)
+pub(crate) fn follow(app: &mut App, area: crate::customize::Area) {
+    let now = (place(app), area);
+    let top = app.top_rows();
+    let scale = app.win().window.scale_factor();
+    let o = &mut app.win_mut().overlay;
+    if !o.mode.stays() || o.pending.is_some() || o.followed == Some(now) {
+        return;
+    }
+    let Some(view) = &o.view else { return };
+    let _ = view.set_bounds(area.rect());
+    native::round(view, clip_radius(o.mode, scale));
+    native::raise(view);
+    o.followed = Some(now);
+    o.placed = Some(now.0);
+    o.under = Some(top);
+}
+
 /// Draws `js` in the overlay at `bounds` in `mode` (once the page is ready).
 pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
     if !ensure_view(app) {
@@ -557,6 +627,7 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         return;
     }
     app.win_mut().overlay.placed = Some(place(app));
+    app.win_mut().overlay.under = Some(app.top_rows());
     let was = app.win().overlay.mode;
     app.win_mut().overlay.mode = mode;
     if was == Mode::Launch && mode != Mode::Launch {
@@ -570,6 +641,16 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
     if was == Mode::CloseAsk && mode != Mode::CloseAsk {
         // And for the close question.
         crate::close_ask::on_question_closed(app);
+    }
+    if was.stays() && mode != was {
+        // The panel does not close by itself, so a page that takes its place
+        // clears it (for the others `reset` has done that).
+        let o = &mut app.win_mut().overlay;
+        o.opener = None;
+        o.followed = None;
+        if let Some(view) = &o.view {
+            let _ = view.evaluate_script("xbo.clear()");
+        }
     }
     if !app.win().overlay.ready {
         // The page is (re)loading: whatever focus was handed over went with
@@ -616,7 +697,7 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
     let Some(view) = &o.view else { return };
     let _ = view.evaluate_script(js);
     let _ = view.set_bounds(bounds);
-    native::round(view, (CORNER * scale).round() as i32);
+    native::round(view, clip_radius(o.mode, scale));
     native::raise(view);
     if was == Mode::Hidden {
         let _ = view.set_visible(true);
@@ -645,14 +726,17 @@ pub(crate) fn run(app: &App, mode: Mode, js: &str) {
 /// The launch question (`policy`): under the strip, near the middle. `at`
 /// says where in the room around the middle (`LAUNCH_SHIFT_X`, `_Y`), each
 /// from 0 to 1.
-fn launch_rect(size: LogicalSize<f64>, at: (f64, f64)) -> Rect {
-    question_rect(size, at, LAUNCH_W, LAUNCH_H)
+fn launch_rect(size: LogicalSize<f64>, at: (f64, f64), top: TopRows) -> Rect {
+    question_rect(size, at, (LAUNCH_W, LAUNCH_H), top)
 }
 
-/// A question of `w` × `h` placed as `launch_rect` says.
-fn question_rect(size: LogicalSize<f64>, at: (f64, f64), w: f64, h: f64) -> Rect {
+/// A question of `w` × `h` placed as `launch_rect` says. In a window too low
+/// for all of it under the bookmarks bar, it covers the bar and starts at the
+/// toolbar's lower edge.
+fn question_rect(size: LogicalSize<f64>, at: (f64, f64), (w, h): (f64, f64), top: TopRows) -> Rect {
     let w = w.min(size.width - 16.0);
-    let top = UI_HEIGHT + 4.0;
+    let under_bar = top.height() + 4.0;
+    let top = if size.height - under_bar - 8.0 < h { top.toolbar_bottom() + 4.0 } else { under_bar };
     let room = size.height - top - 8.0;
     let h = h.min(room);
     let free_x = (size.width - w).max(0.0);
@@ -686,7 +770,7 @@ pub fn show_launch(app: &mut App, js: String) {
     }
     // Somewhere new each time: a page that makes the user click one spot
     // again and again cannot know that "Open" will be there.
-    let bounds = launch_rect(win_size(app), launch_spot());
+    let bounds = launch_rect(win_size(app), launch_spot(), app.top_rows());
     show(app, Mode::Launch, js, bounds);
 }
 
@@ -697,7 +781,7 @@ pub fn show_close_ask(app: &mut App, js: String) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let bounds = question_rect(win_size(app), (0.5, 0.0), LAUNCH_W, CLOSE_ASK_H);
+    let bounds = question_rect(win_size(app), (0.5, 0.0), (LAUNCH_W, CLOSE_ASK_H), app.top_rows());
     show(app, Mode::CloseAsk, js, bounds);
     let o = &app.win().overlay;
     if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
@@ -721,7 +805,7 @@ pub fn show_store(app: &mut App, js: String, spot: (f64, f64)) {
     if app.win().fullscreen.on() {
         crate::page_tools::leave_fullscreen(app);
     }
-    let bounds = question_rect(win_size(app), spot, STORE_W, STORE_H);
+    let bounds = question_rect(win_size(app), spot, (STORE_W, STORE_H), app.top_rows());
     show(app, Mode::Store, js, bounds);
 }
 
@@ -747,6 +831,11 @@ pub fn close(app: &mut App) {
 /// after the new page is up, would close it again). The caller must show
 /// something.
 pub(crate) fn hand_over(app: &mut App) {
+    // The panel stays up while the keyboard is elsewhere, so whether it is in
+    // the overlay is not known: closed, and the next page takes it itself.
+    if app.win().overlay.mode.stays() {
+        return close(app);
+    }
     // Only a page that owns the keyboard is handed over; Suggest leaves the
     // keyboard in the address input, so the next page must take it.
     let was_up = app.win().overlay.mode.owns_keyboard() && app.win().overlay.view.is_some();
@@ -754,6 +843,14 @@ pub(crate) fn hand_over(app: &mut App) {
     app.win_mut().overlay.opener = None;
     // (`|=`: a second hand-over of the same page, now Hidden, keeps the first.)
     app.win_mut().overlay.handed |= was_up;
+}
+
+/// As `hand_over`, for a page asked for from a row of another overlay page,
+/// whose Esc goes back to the strip button `opener`: the keyboard is in the
+/// overlay, so it stays where it is.
+pub(crate) fn hand_over_for(app: &mut App, opener: Opener) {
+    hand_over(app);
+    app.win_mut().overlay.opener = Some(opener);
 }
 
 /// As `hand_over`, for a page asked for from the strip (its ⋮ button): the
@@ -787,6 +884,7 @@ fn reset(app: &mut App, hide: bool) {
     o.pending = None;
     o.sel = None;
     o.nav = None;
+    o.followed = None;
     // (Hidden: nothing is up, or a handed-over webview waits for its next
     // page, which must still find `handed`; a `close` before that show
     // leaves it as it is.)
@@ -842,7 +940,18 @@ pub fn dismiss(app: &mut App) {
 /// for Ctrl+H resizes it before the list is drawn, and those events arrive
 /// after it.
 pub fn on_window_changed(app: &mut App) {
-    if app.win().overlay.mode != Mode::Hidden && app.win().overlay.placed != Some(place(app)) {
+    let mode = app.win().overlay.mode;
+    if mode != Mode::Hidden && !mode.stays() && app.win().overlay.placed != Some(place(app)) {
+        dismiss(app);
+    }
+}
+
+/// The rows changed height: closes what was drawn under the old ones. A
+/// question stays where it is, as closing it would answer it.
+pub fn on_rows_changed(app: &mut App) {
+    let overlay = &app.win().overlay;
+    let closes = overlay.mode != Mode::Hidden && !overlay.mode.asks() && !overlay.mode.stays();
+    if closes && overlay.under != Some(app.top_rows()) {
         dismiss(app);
     }
 }
@@ -851,7 +960,8 @@ pub fn on_window_changed(app: &mut App) {
 /// tao also reports a child webview taking focus; so only close when another
 /// window really is in front.
 pub fn on_window_unfocused(app: &mut App) {
-    if app.win().overlay.mode != Mode::Hidden && !app.in_front() {
+    let mode = app.win().overlay.mode;
+    if mode != Mode::Hidden && !mode.stays() && !app.in_front() {
         close(app);
     }
 }
@@ -933,14 +1043,17 @@ fn render_history(app: &mut App, keep: bool) {
     let view = HistoryView { serial: o.serial, closed: &closed, items: &items, total, filter: &o.filter, private };
     let Ok(json) = serde_json::to_string(&view) else { return };
     let js = format!("xbo.history({json},{keep})");
-    let bounds = panel_rect(win_size(app));
+    let bounds = panel_rect(win_size(app), app.top_rows());
     show(app, Mode::History, js, bounds);
 }
 
 fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     // No page that holds the keyboard gives way to suggestions (the launch
-    // question would be answered by a keystroke).
-    if app.win().fullscreen.on() || app.win().overlay.mode.owns_keyboard() {
+    // question would be answered by a keystroke). The panel does: it stays up
+    // while the keyboard is in the address box, and typing there starts a
+    // visit.
+    let mode = app.win().overlay.mode;
+    if app.win().fullscreen.on() || (mode.owns_keyboard() && !mode.stays()) {
         return;
     }
     // "?words" asks for a search: the rows are matched on the words, and the
@@ -1003,7 +1116,7 @@ fn suggest(app: &mut App, x: u16, w: u16, text: String) {
     o.search = view.search.is_some();
     let view = SuggestView { serial: o.serial, ..view };
     let Ok(json) = serde_json::to_string(&view) else { return };
-    let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), rows);
+    let bounds = suggest_rect(win_size(app), f64::from(x), f64::from(w), rows, app.top_rows());
     show(app, Mode::Suggest, format!("xbo.suggest({json})"), bounds);
     if app.win().overlay.mode == Mode::Suggest {
         // The row count, no row chosen: the strip announces "N suggestions".
@@ -1042,7 +1155,7 @@ fn search_row(search: &Search, text: &str) -> Option<TypedSearch> {
 /// tab page finds it (the site's own, else the registrable domain's): a
 /// `data:image/png;base64,` URL, which is all the overlay page puts in an
 /// image, so it is checked here once more.
-fn site_icon(app: &App, url: &str) -> Option<String> {
+pub(crate) fn site_icon(app: &App, url: &str) -> Option<String> {
     if !crate::url::is_web_url(url) {
         return None;
     }
@@ -1221,6 +1334,8 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             if let Some((js, bounds)) = o.pending.take() {
                 present(o, Mode::Hidden, &js, bounds, scale);
                 presented(app);
+                // A setting may have changed while the page loaded.
+                crate::customize::redraw(app);
             }
         }
         OverlayCmd::Open { serial, i, tab } => {
@@ -1250,6 +1365,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             let pretend = false;
             if !pretend
                 && app.win().overlay.mode.owns_keyboard()
+                && !app.win().overlay.mode.stays()
                 && !matches!(app.win().overlay.mode, Mode::Launch | Mode::CloseAsk | Mode::Store)
             {
                 crate::bookmarks::closing_on_blur(app);
@@ -1261,6 +1377,9 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
         // While it downloads, Esc is "Cancel"; else it closes the page.
         OverlayCmd::Esc if app.win().overlay.mode == Mode::Update => crate::update::page::on_esc(app),
         OverlayCmd::Esc => {
+            if app.win().overlay.mode == Mode::Store {
+                crate::webstore::on_user_no(app);
+            }
             // Back to the strip button that opened the page, if one did.
             let opener = app.win().overlay.opener;
             close(app);
@@ -1281,9 +1400,17 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 && let Some(url) = o.items.get(i).cloned()
             {
                 app.history.delete_url(&url);
+                crate::import::on_history_deleted(app);
                 // Nor may Ctrl+Shift+T bring back the address just deleted.
                 app.closed.forget(&url);
                 render_history(app, true);
+                // The row is gone from the list: only a failure is said.
+                let tell = history_deleted(app);
+                app.history.on_written(Answer::new(move |ok| {
+                    if !ok {
+                        tell(false);
+                    }
+                }));
             }
         }
         OverlayCmd::DeleteAll => {
@@ -1292,6 +1419,10 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 // Ctrl+Shift+T must not bring back what was just deleted.
                 app.closed.clear();
                 render_history(app, true);
+                // Said to be deleted once both files are written.
+                let [history, icons] = Answer::new(history_deleted(app)).split();
+                app.history.on_written(history);
+                app.icons.on_written(icons);
             }
         }
         // The row names a tab, not a place in the stack (another window may
@@ -1332,6 +1463,21 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
                 let _ = view.evaluate_script(&format!("xbo.cleared({ok})"));
             }
         }
+        OverlayCmd::HistoryDeleted(ok) => {
+            if let Some(view) = &app.win().overlay.view {
+                let _ = view.evaluate_script(&format!("xbo.deleted({ok})"));
+            }
+        }
+    }
+}
+
+/// Sends the window's history list the outcome of a delete it asked for, from
+/// whichever thread learns it.
+fn history_deleted(app: &App) -> impl FnOnce(bool) + Send + 'static {
+    let proxy = app.proxy().clone();
+    let win = app.win_id();
+    move |ok| {
+        let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::HistoryDeleted(ok))));
     }
 }
 
@@ -1360,8 +1506,10 @@ pub fn refresh(app: &mut App) {
         | Mode::TabMenu
         | Mode::GroupMenu
         | Mode::Update
-        // The downloads page is redrawn by `downloads` itself on every change.
-        | Mode::Downloads => {}
+        // The downloads page is redrawn by `downloads` itself on every change,
+        // the panel with the settings it shows (`customize::render`).
+        | Mode::Downloads
+        | Mode::Customize => {}
     }
 }
 
@@ -1375,19 +1523,26 @@ pub fn clear_data(app: &mut App, range: crate::settings::ClearRange) {
     app.closed.clear();
     let proxy = app.proxy().clone();
     let win = app.win_id();
-    let done = move |ok| {
+    // Told once the two files are written and WebView2 has answered, so that
+    // nothing is called cleared while the disk still has it.
+    let done = Answer::new(move |ok| {
         let _ = proxy.send_event(UserEvent::Ui(win, UiCommand::Overlay(OverlayCmd::DataCleared(ok && history))));
-    };
+    });
+    let [history_file, icons_file, profiles] = done.split();
+    app.history.on_written(history_file);
+    app.icons.on_written(icons_file);
     // The pages' profiles (the default one and the containers'), never the
     // UI's own (`ui::UI_PROFILE`). Where a profile has no page open, a hidden
     // blank one is made for it and kept until the answer comes
     // (`settings::on_cleared`).
-    app.settings.scratch = crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, since, done);
+    app.settings.scratch =
+        crate::exit_clear::clear_all_profiles(app, native::ClearKinds::ALL, since, move |ok| profiles.send(ok));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::Density;
 
     #[test]
     fn only_pages_that_own_the_keyboard_are_handed_over() {
@@ -1408,6 +1563,7 @@ mod tests {
             Mode::GroupMenu,
             Mode::Update,
             Mode::Downloads,
+            Mode::Customize,
         ] {
             assert!(m.owns_keyboard());
         }
@@ -1647,34 +1803,57 @@ mod tests {
     #[test]
     fn suggestion_list_sits_under_the_address_box_inside_the_window() {
         let size = LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(suggest_rect(size, 120.0, 600.0, 8)), (120.0, 72.0, 600.0, 250.0));
+        assert_eq!(parts(suggest_rect(size, 120.0, 600.0, 8, TopRows::NORMAL)), (120.0, 72.0, 600.0, 250.0));
         // Never narrower than the minimum, never past the right edge.
-        assert_eq!(parts(suggest_rect(size, 1000.0, 100.0, 1)), (840.0, 72.0, 360.0, 40.0));
+        assert_eq!(parts(suggest_rect(size, 1000.0, 100.0, 1, TopRows::NORMAL)), (840.0, 72.0, 360.0, 40.0));
         let small = LogicalSize::new(480.0, 240.0);
-        assert_eq!(parts(suggest_rect(small, 300.0, 600.0, 8)), (0.0, 72.0, 480.0, 168.0));
+        assert_eq!(parts(suggest_rect(small, 300.0, 600.0, 8, TopRows::NORMAL)), (0.0, 72.0, 480.0, 168.0));
     }
 
     #[test]
     fn history_panel_fits_the_window() {
-        assert_eq!(parts(panel_rect(LogicalSize::new(1200.0, 800.0))), (672.0, 80.0, 520.0, 560.0));
-        assert_eq!(parts(panel_rect(LogicalSize::new(480.0, 240.0))), (8.0, 80.0, 464.0, 152.0));
+        assert_eq!(parts(panel_rect(LogicalSize::new(1200.0, 800.0), TopRows::NORMAL)), (672.0, 80.0, 520.0, 560.0));
+        assert_eq!(parts(panel_rect(LogicalSize::new(480.0, 240.0), TopRows::NORMAL)), (8.0, 80.0, 464.0, 152.0));
     }
 
     #[test]
     fn launch_question_moves_but_stays_in_the_window() {
         let size = LogicalSize::new(1200.0, 800.0);
-        assert_eq!(parts(launch_rect(size, (0.5, 0.0))), (380.0, 80.0, 440.0, 230.0), "the middle, under the strip");
-        assert_eq!(parts(launch_rect(size, (0.0, 0.0))), (260.0, 80.0, 440.0, 230.0));
-        assert_eq!(parts(launch_rect(size, (1.0, 1.0))), (500.0, 140.0, 440.0, 230.0));
-        assert_eq!(parts(launch_rect(size, (7.0, -3.0))), (500.0, 80.0, 440.0, 230.0), "out of range is clamped");
+        assert_eq!(
+            parts(launch_rect(size, (0.5, 0.0), TopRows::NORMAL)),
+            (380.0, 80.0, 440.0, 230.0),
+            "the middle, under the strip"
+        );
+        assert_eq!(parts(launch_rect(size, (0.0, 0.0), TopRows::NORMAL)), (260.0, 80.0, 440.0, 230.0));
+        assert_eq!(parts(launch_rect(size, (1.0, 1.0), TopRows::NORMAL)), (500.0, 140.0, 440.0, 230.0));
+        assert_eq!(
+            parts(launch_rect(size, (7.0, -3.0), TopRows::NORMAL)),
+            (500.0, 80.0, 440.0, 230.0),
+            "out of range is clamped"
+        );
         // A small window leaves less room, never a place outside it.
         let small = LogicalSize::new(480.0, 240.0);
-        assert_eq!(parts(launch_rect(small, (0.0, 1.0))), (0.0, 80.0, 440.0, 152.0));
-        assert_eq!(parts(launch_rect(small, (1.0, 1.0))), (40.0, 80.0, 440.0, 152.0));
+        assert_eq!(parts(launch_rect(small, (0.0, 1.0), TopRows::NORMAL)), (0.0, 80.0, 440.0, 152.0));
+        assert_eq!(parts(launch_rect(small, (1.0, 1.0), TopRows::NORMAL)), (40.0, 80.0, 440.0, 152.0));
         // A new place from one question to the next.
         let spots: Vec<_> = (0..8).map(|_| launch_spot()).collect();
         assert!(spots.iter().all(|&(x, y)| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)));
         assert!(spots.windows(2).any(|w| w[0] != w[1]));
+    }
+
+    #[test]
+    fn a_question_covers_the_bookmarks_bar_only_for_want_of_room() {
+        let y_and_height = |width, height, density| {
+            let size = LogicalSize::new(width, height);
+            let (_, y, _, h) = parts(launch_rect(size, (0.5, 0.0), TopRows::of(density, true)));
+            (y, h)
+        };
+        // The lowest window there can be (main.rs): from the toolbar down.
+        assert_eq!(y_and_height(570.0, 240.0, Density::Normal), (80.0, 152.0));
+        assert_eq!(y_and_height(570.0, 240.0, Density::Compact), (68.0, 164.0));
+        // All of it fits under the bar, to the pixel: it starts there.
+        assert_eq!(y_and_height(1200.0, 350.0, Density::Normal), (112.0, 230.0));
+        assert_eq!(y_and_height(1200.0, 349.0, Density::Normal), (80.0, 230.0));
     }
 
     /// A page says it is ready only once all its deferred scripts have run:

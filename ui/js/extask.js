@@ -120,14 +120,14 @@
     no.focus();
     if (stage === "ask") {
       guard(d && d.guard);
-      timer = setTimeout(() => send("ext-no"), num(d && d.ms) || 60000);
+      timer = setTimeout(() => send("ext-lapse"), num(d && d.ms) || 60000);
     }
   }
 
   // Whatever else the overlay shows, or its clearing, hides the question.
   document.addEventListener("xb-clear", hide);
   window.addEventListener("blur", () => {
-    if (on) setTimeout(() => on && !document.hasFocus() && send("ext-no"), 100);
+    if (on) setTimeout(() => on && !document.hasFocus() && send("ext-lapse"), 100);
   });
   document.addEventListener("pointerdown", pressed, true);
   document.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && pressed(e), true);

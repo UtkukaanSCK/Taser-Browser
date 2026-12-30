@@ -25,6 +25,10 @@
 //!   `exit_clear_cache` (all on by default; see `exit_clear`).
 //! - `appearance`: light or dark for the window, the UI and what sites are
 //!   told (system, light or dark; default system, which follows Windows).
+//! - `theme`, `theme_color`, `corners`: the colour the interface is tinted
+//!   with (`default`, a ready one or `custom`), the own colour as `#rrggbb`,
+//!   and square, normal or round corners (`theme`; default `default` and
+//!   `normal`).
 //! - `language`: the interface language (`system`, `en` or `tr`; default
 //!   `system`, which is Turkish when Windows is shown in Turkish and English
 //!   otherwise). A change applies at once: `i18n` switches, and the strip and
@@ -46,14 +50,21 @@
 
 use crate::app::{App, SIDE_MAX, SIDE_MIN, SIDE_WIDTH, SideCmd, UserEvent};
 use crate::autostart;
+use crate::browsers::Browser;
 use crate::containers::{self, ContainerCmd};
 use crate::default_browser;
 use crate::i18n::{self, Language};
+use crate::keymap::{self, Keymap};
+use crate::newtab_look::{self, NewTabCmd, NewTabSettings};
 use crate::page_tools::{DefaultZoom, ZOOM_STEPS, zoom_percent};
 use crate::search::{self, CustomEngine, Search};
+use crate::shortcut_page::{self, KeyCmd, KeyEdit};
 use crate::site_list;
 use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
+use crate::theme::{self, Corners, Look, Rgb, ThemeId};
+use crate::toolbar::{Toolbar, ToolbarCmd};
+use crate::wallpaper;
 use crate::win::Win;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -67,6 +78,9 @@ pub const MAX_DIR: usize = 1024;
 
 /// Longest home address kept or accepted (characters).
 pub const MAX_HOME: usize = 2048;
+
+/// Longest text read as a color (`#rrggbb`).
+const MAX_COLOUR: usize = 7;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -232,6 +246,56 @@ impl Appearance {
     }
 }
 
+/// How high the rows along the top of a window are (`top_rows`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Normal,
+    Compact,
+}
+
+impl Density {
+    pub const ALL: [Density; 2] = [Density::Normal, Density::Compact];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Density::Normal => "normal",
+            Density::Compact => "compact",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|d| d.id() == id)
+    }
+}
+
+/// When the bookmarks bar is under the toolbar (`bookmarks::bar`).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BookmarksBar {
+    #[default]
+    Never,
+    Always,
+    NewTab,
+}
+
+impl BookmarksBar {
+    pub const ALL: [BookmarksBar; 3] = [BookmarksBar::Never, BookmarksBar::Always, BookmarksBar::NewTab];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            BookmarksBar::Never => "never",
+            BookmarksBar::Always => "always",
+            BookmarksBar::NewTab => "newtab",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.id() == id)
+    }
+}
+
 /// The language of the interface: Windows' own, or always one of ours
 /// (`i18n`). Each language is shown under its own name, never translated.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -365,6 +429,8 @@ impl ClearRange {
 pub enum Section {
     #[default]
     Appearance,
+    /// "New tab page" (`newtab_look`).
+    NewTab,
     Search,
     Startup,
     Tabs,
@@ -374,13 +440,16 @@ pub enum Section {
     /// "Site permissions" (`site_list`).
     Sites,
     Downloads,
+    /// "Keyboard shortcuts" (`shortcut_page`).
+    Shortcuts,
     Languages,
     About,
 }
 
 impl Section {
-    pub const ALL: [Section; 10] = [
+    pub const ALL: [Section; 12] = [
         Section::Appearance,
+        Section::NewTab,
         Section::Search,
         Section::Startup,
         Section::Tabs,
@@ -388,6 +457,7 @@ impl Section {
         Section::Privacy,
         Section::Sites,
         Section::Downloads,
+        Section::Shortcuts,
         Section::Languages,
         Section::About,
     ];
@@ -396,6 +466,7 @@ impl Section {
     pub fn id(self) -> &'static str {
         match self {
             Section::Appearance => "appearance",
+            Section::NewTab => "newtab",
             Section::Search => "search",
             Section::Startup => "startup",
             Section::Tabs => "tabs",
@@ -403,6 +474,7 @@ impl Section {
             Section::Privacy => "privacy",
             Section::Sites => "sites",
             Section::Downloads => "downloads",
+            Section::Shortcuts => "shortcuts",
             Section::Languages => "languages",
             Section::About => "about",
         }
@@ -452,6 +524,18 @@ pub struct Settings {
     pub exit_clear_cache: bool,
     #[serde(deserialize_with = "lenient_default")]
     pub appearance: Appearance,
+    /// The colour the interface is tinted with (`theme`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub theme: ThemeId,
+    /// The own colour, kept while a ready theme is chosen.
+    #[serde(deserialize_with = "lenient_default")]
+    pub theme_color: Rgb,
+    #[serde(deserialize_with = "lenient_default")]
+    pub corners: Corners,
+    #[serde(deserialize_with = "lenient_default")]
+    pub density: Density,
+    #[serde(deserialize_with = "lenient_default")]
+    pub bookmarks_bar: BookmarksBar,
     #[serde(deserialize_with = "lenient_default")]
     pub language: LanguageChoice,
     /// The daily check for a new version (`update`).
@@ -486,6 +570,95 @@ pub struct Settings {
     /// The column folded to its icons.
     #[serde(deserialize_with = "lenient_off")]
     pub side_collapsed: bool,
+    /// What is still to be brought from another browser (`import`). Setup
+    /// writes it; Taser takes each part off once it is done.
+    #[serde(deserialize_with = "lenient_default")]
+    pub import: Import,
+    /// The user's own keyboard shortcuts, over the defaults (`keymap`).
+    #[serde(skip_serializing_if = "Keymap::is_default")]
+    pub shortcuts: Keymap,
+    /// How the new tab page looks and the user's shortcuts on it
+    /// (`newtab_look`).
+    #[serde(deserialize_with = "lenient_default")]
+    pub newtab: NewTabSettings,
+    /// The toolbar's optional buttons (`toolbar`), lenient by itself.
+    pub toolbar: Toolbar,
+}
+
+/// The `import` object of settings.json: asked for on Setup's import page,
+/// worked off by `src/import.rs`. The default asks for nothing.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct Import {
+    #[serde(deserialize_with = "lenient_default")]
+    pub from: Option<Browser>,
+    #[serde(deserialize_with = "lenient_off")]
+    pub bookmarks: bool,
+    #[serde(deserialize_with = "lenient_off")]
+    pub history: bool,
+    #[serde(deserialize_with = "lenient_off")]
+    pub extensions: bool,
+    /// Starts that have worked on it, counted before the work, so one that
+    /// never ends is given up.
+    #[serde(deserialize_with = "lenient_default")]
+    pub tries: u8,
+    /// The extensions still to be installed, kept from the first read of the
+    /// other browser's list: a later start installs from this and never reads
+    /// the list again, so what was removed since does not come back. None
+    /// until the list has been read.
+    #[serde(deserialize_with = "lenient_pending", skip_serializing_if = "Option::is_none")]
+    pub pending: Option<Vec<PendingExtension>>,
+}
+
+/// Extensions kept in `Import::pending`, at most (Taser installs no more from
+/// another browser).
+pub const MAX_PENDING: usize = 100;
+/// Characters of a pending extension's name that are kept (`PAGE_NAMES` in
+/// `import` shows no more).
+const MAX_PENDING_NAME: usize = 60;
+
+/// One extension of `Import::pending`: its id, checked, and a name fit to show.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct PendingExtension {
+    id: String,
+    name: String,
+}
+
+impl PendingExtension {
+    /// None unless `id` has the form of an extension id. The name is cleaned
+    /// and cut; the id stands for an empty one.
+    pub fn new(id: &str, name: &str) -> Option<Self> {
+        if !crate::crx::is_extension_id(id) {
+            return None;
+        }
+        let name: String = crate::webstore::clean_name(name).chars().take(MAX_PENDING_NAME).collect();
+        let name = if name.is_empty() { id.to_owned() } else { name };
+        Some(Self { id: id.to_owned(), name })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+/// A list that is there but is not sound keeps its good entries, or none: it
+/// stays a list, so the other browser is never read again because of it.
+fn lenient_pending<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<PendingExtension>>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    let items = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    let text =
+        |item: &serde_json::Value, key: &str| item.get(key).and_then(serde_json::Value::as_str).map(str::to_owned);
+    Ok(Some(
+        items
+            .iter()
+            .filter_map(|item| PendingExtension::new(&text(item, "id")?, &text(item, "name").unwrap_or_default()))
+            .take(MAX_PENDING)
+            .collect(),
+    ))
 }
 
 pub(crate) fn lenient_default<'de, D, T>(d: D) -> Result<T, D::Error>
@@ -498,7 +671,7 @@ where
 }
 
 /// Anything but a boolean reads as on (the default of every switch here).
-fn lenient_on<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+pub(crate) fn lenient_on<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
     Ok(serde_json::Value::deserialize(d)?.as_bool().unwrap_or(true))
 }
 
@@ -533,6 +706,11 @@ impl Default for Settings {
             exit_clear_cookies: true,
             exit_clear_cache: true,
             appearance: Appearance::default(),
+            theme: ThemeId::default(),
+            theme_color: Rgb::default(),
+            corners: Corners::default(),
+            density: Density::default(),
+            bookmarks_bar: BookmarksBar::default(),
             language: LanguageChoice::default(),
             update_check: true,
             first_run_ublock: true,
@@ -544,6 +722,10 @@ impl Default for Settings {
             vertical_tabs: false,
             side_width: SIDE_WIDTH,
             side_collapsed: false,
+            import: Import::default(),
+            shortcuts: Keymap::default(),
+            newtab: NewTabSettings::default(),
+            toolbar: Toolbar::default(),
         }
     }
 }
@@ -553,6 +735,13 @@ impl Settings {
     /// forms, and offer to save passwords. A private window's never do either.
     pub fn page_offers(&self, private: bool) -> (bool, bool) {
         (self.autofill && !private, self.save_passwords && !private)
+    }
+
+    /// The theme colour and corners, as `theme` draws them. A theme that
+    /// follows a kept picture has its colour in `State::look` only.
+    pub fn look(&self) -> Look {
+        let background = (self.theme == ThemeId::Background).then(|| self.newtab.seed()).flatten();
+        Look { theme: self.theme, own: self.theme_color, background, corners: self.corners }
     }
 }
 
@@ -681,7 +870,9 @@ fn os_downloads() -> Option<String> {
 
 impl Stored for Settings {
     const NAME: &'static str = "settings.json";
-    const MAX_BYTES: u64 = 64 * 1024;
+    // Room for every field at its longest at once: a file over this is
+    // neither written nor read.
+    const MAX_BYTES: u64 = 128 * 1024;
 
     fn sanitize(&mut self) {
         // A profile written with `C:/x` reads as `C:\x` and is saved so.
@@ -814,6 +1005,10 @@ pub struct State {
     password_delete: Option<PasswordDelete>,
     /// The sites with saved permissions, as last read.
     pub sites: site_list::SiteList,
+    /// A change of keyboard shortcuts under way.
+    pub key_edit: KeyEdit,
+    /// The new tab page's picture.
+    pub new_tab: newtab_look::State,
 }
 
 /// A deletion of every saved password whose answer is awaited.
@@ -932,8 +1127,10 @@ impl State {
         }
         search::set(loaded.value.search());
         set_appearance(loaded.value.appearance);
+        theme::set(loaded.value.look());
         set_language(loaded.value.language);
         set_privacy(&loaded.value);
+        keymap::publish(&loaded.value.shortcuts);
         Self {
             value: loaded.value,
             store: Some(store),
@@ -951,12 +1148,48 @@ impl State {
             scratch: Vec::new(),
             password_delete: None,
             sites: site_list::SiteList::default(),
+            key_edit: KeyEdit::default(),
+            new_tab: newtab_look::State::default(),
         }
     }
 
-    fn save(&mut self) {
+    pub(crate) fn save(&mut self) {
         if let Some(s) = &mut self.store {
             s.save(&self.value);
+        }
+    }
+
+    /// Puts `map` in use and keeps it. False when it already was.
+    pub fn set_shortcuts(&mut self, map: Keymap) -> bool {
+        if self.value.shortcuts == map {
+            return false;
+        }
+        keymap::publish(&map);
+        self.value.shortcuts = map;
+        self.save();
+        true
+    }
+
+    /// Records how far the import has got. While the last write failed it is
+    /// written even if unchanged: a later start must not act on the file's
+    /// older answer (install again what was removed, bring back history that
+    /// was cleared).
+    pub fn set_import(&mut self, import: Import) {
+        let behind = self.store.as_ref().is_some_and(Store::behind);
+        if self.value.import != import || behind {
+            self.value.import = import;
+            self.save();
+        }
+    }
+
+    /// `set_import`, then `done` with whether settings.json holds it, on
+    /// another thread (`Store::save_then`): nothing is installed or read that
+    /// a later start would not know of.
+    pub fn set_import_then(&mut self, import: Import, done: impl FnOnce(bool) + Send + 'static) {
+        self.value.import = import;
+        match &mut self.store {
+            Some(store) => store.save_then(&self.value, done),
+            None => done(false),
         }
     }
 
@@ -1037,6 +1270,29 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
         log!("appearance not set");
     }
     ok
+}
+
+/// Takes the theme colour and the corners to every window at once: the native
+/// backgrounds, the pages of `xb://ui` that are up (a page loaded from now on
+/// gets them as `theme.css`) and the blank new tabs. Nothing reloads; an error
+/// page already shown keeps its colours until it is loaded again.
+pub(crate) fn apply_look(app: &mut App) {
+    let look = app.settings.value.look();
+    theme::set(look);
+    let js = look.restyle_script();
+    app.each_window(|app| {
+        app.on_theme(app.win().window.theme());
+        let win = app.win();
+        let settings_pages =
+            win.views.iter().filter(|(id, _)| win.tabs.get(*id).is_some_and(|t| !t.is_web())).map(|(_, v)| v);
+        let readers = win.readers.iter().filter_map(|(id, _)| crate::reader::view(app, *id));
+        for view in std::iter::once(&win.ui).chain(win.overlay.view()).chain(settings_pages).chain(readers) {
+            if let Err(e) = view.evaluate_script(&js) {
+                log!("the theme was not applied to a view: {e}");
+            }
+        }
+    });
+    crate::newtab::refresh(app);
 }
 
 /// Sets the preferred colour scheme of `view`'s profile.
@@ -1250,7 +1506,10 @@ struct View<'a> {
     exit_history: bool,
     exit_cookies: bool,
     exit_cache: bool,
-    appearance: &'a str,
+    #[serde(flatten)]
+    look: LookView<'a>,
+    bookmarks_bar: &'a str,
+    toolbar: Toolbar,
     language: &'a str,
     updates: bool,
     sleep_tabs: &'a str,
@@ -1283,6 +1542,48 @@ struct View<'a> {
     sites: site_list::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
+    shortcuts: shortcut_page::View,
+}
+
+/// What a page that offers the look's choices is told of them: the settings
+/// page (part of its `View`) and the "Customize" panel (`customize`).
+#[derive(Serialize)]
+pub(crate) struct LookView<'a> {
+    appearance: &'a str,
+    theme: &'a str,
+    /// The own colour as `#rrggbb`.
+    theme_color: String,
+    corners: &'a str,
+    density: &'a str,
+    /// The gallery: each wallpaper's id and name.
+    wallpapers: Vec<(&'static str, &'static str)>,
+    /// The ready themes' colours, for the dots beside their names.
+    swatches: Vec<(&'a str, String)>,
+    newtab: newtab_look::View<'a>,
+}
+
+impl LookView<'_> {
+    /// Without your own new tab shortcuts, which the panel has no use for.
+    pub(crate) fn without_shortcuts(self) -> Self {
+        Self { newtab: self.newtab.without_shortcuts(), ..self }
+    }
+}
+
+pub(crate) fn look_view(s: &State) -> LookView<'_> {
+    LookView {
+        appearance: s.value.appearance.id(),
+        theme: s.value.theme.id(),
+        theme_color: s.value.theme_color.hex(),
+        corners: s.value.corners.id(),
+        density: s.value.density.id(),
+        wallpapers: wallpaper::choices(),
+        swatches: ThemeId::ALL
+            .iter()
+            .filter_map(|t| Some((t.id(), t.preset()?.hex())))
+            .chain(s.value.newtab.seed().map(|c| (ThemeId::Background.id(), c.hex())))
+            .collect(),
+        newtab: newtab_look::view(&s.value.newtab, &s.new_tab),
+    }
 }
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
@@ -1317,7 +1618,9 @@ fn view_script(
         exit_history: s.value.exit_clear_history,
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
-        appearance: s.value.appearance.id(),
+        look: look_view(s),
+        bookmarks_bar: s.value.bookmarks_bar.id(),
+        toolbar: s.value.toolbar,
         language: s.value.language.id(),
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
@@ -1338,6 +1641,7 @@ fn view_script(
         default_other: default.other(),
         sites: s.sites.view(win.private),
         containers: (!win.private).then(|| app.containers.view()),
+        shortcuts: s.key_edit.view(&s.value.shortcuts, tab),
     };
     let json = serde_json::to_string(&view).ok()?;
     Some(format!("xbs.show({json},{keep})"))
@@ -1363,10 +1667,12 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
     }
 }
 
-/// Draws the settings in every settings tab of every window: a setting
-/// changed in one is seen in the others. `status` is told to tab `from`
-/// only, the one the user is working in.
-fn render_all(app: &App, from: TabId, status: &str) {
+/// Draws the settings in every settings tab of every window, and in the
+/// "Customize" panel where one is up: a setting changed in one is seen in the
+/// others. `status` is told to tab `from` only (or to the panel beside it),
+/// the one the user is working in.
+pub(crate) fn render_all(app: &App, from: TabId, status: &str) {
+    crate::customize::render(app, from, status);
     // The same for every page: read once.
     let default = default_browser::status();
     for (_, win) in app.wins.iter() {
@@ -1405,10 +1711,22 @@ pub fn on_side_command(app: &mut App, cmd: SideCmd) {
     });
 }
 
+/// Ctrl+Shift+B (`bookmarks`): saved, and shown in every open settings tab.
+pub fn set_bookmarks_bar(app: &mut App, bar: BookmarksBar) {
+    app.settings.value.bookmarks_bar = bar;
+    app.settings.save();
+    render_pages(app);
+}
+
 /// "Don't ask again", ticked in the close question (`close_ask`).
 pub fn stop_asking_before_close(app: &mut App) {
     app.settings.value.confirm_close = false;
     app.settings.save();
+    render_pages(app);
+}
+
+/// Every open settings tab draws a change made outside them.
+fn render_pages(app: &mut App) {
     let pages: Vec<TabId> = app.wins.iter().flat_map(|(_, w)| w.tabs.settings_tabs()).collect();
     for id in pages {
         render_tab(app, id, true, "");
@@ -1453,6 +1771,7 @@ pub fn open_at(app: &mut App, section: Option<Section>, place: Placement) {
 /// The page of settings tab `tab` has loaded (it said `st-ready`): draws it,
 /// at the section the tab is at.
 fn on_ready(app: &mut App, tab: TabId) {
+    app.settings.key_edit.forget(tab);
     let language = app.settings.language_notice.take_if(|t| *t == tab).is_some();
     render_tab(app, tab, false, if language { "language-ok" } else { "" });
     if let Some(section) = app.win().tabs.get(tab).and_then(|t| t.settings_section()) {
@@ -1556,6 +1875,18 @@ pub enum SettingsCmd {
     ExitCache(bool),
     /// "Appearance".
     Appearance(Appearance),
+    /// "Theme color": a ready one, or the own colour.
+    Theme(ThemeId),
+    /// The own colour, which chooses it too; None for text that is no colour.
+    ThemeColour(Option<Rgb>),
+    /// "Corners".
+    Corners(Corners),
+    /// "Density".
+    Density(Density),
+    /// "Bookmarks bar".
+    BookmarksBar(BookmarksBar),
+    /// The theme colour and the corners "Back to default" (not light or dark).
+    ThemeReset,
     /// "Language": the interface language, at once.
     Language(LanguageChoice),
     /// "Check for new versions once a day".
@@ -1593,6 +1924,12 @@ pub enum SettingsCmd {
     SiteClear(String),
     /// Add, rename, recolour or delete a container.
     Container(ContainerCmd),
+    /// "Keyboard shortcuts".
+    Key(KeyCmd),
+    /// The "New tab page" section.
+    NewTab(NewTabCmd),
+    /// "Toolbar buttons".
+    Toolbar(ToolbarCmd),
 }
 
 impl SettingsCmd {
@@ -1614,6 +1951,12 @@ impl SettingsCmd {
         "st-exitcookies",
         "st-exitcache",
         "st-appearance",
+        "st-theme",
+        "st-themecolor",
+        "st-corners",
+        "st-density",
+        "st-bmbar",
+        "st-themereset",
         "st-language",
         "st-updates",
         "st-sleep",
@@ -1635,7 +1978,37 @@ impl SettingsCmd {
         "st-cname",
         "st-ccolor",
         "st-cdel",
+        "st-keychange",
+        "st-keyoff",
+        "st-keyreset",
+        "st-keyresetall",
+        "st-keytake",
+        "st-keycancel",
+        "st-keyplain",
+        "st-ntbg",
+        "st-ntcolor",
+        "st-ntwall",
+        "st-ntbehind",
+        "st-ntshow",
+        "st-ntrows",
+        "st-ntpick",
+        "st-ntnopic",
+        "st-ntadd",
+        "st-ntedit",
+        "st-ntmove",
+        "st-ntdel",
+        "st-ntreset",
+        "st-tbshow",
+        "st-tbmove",
+        "st-tbreset",
     ];
+
+    /// Whether it ends a wait for new shortcut keys. The shortcut commands see
+    /// to that themselves, and a page drawn again (shown after Alt+Tab, or
+    /// loaded: `KeyEdit::forget`) does not.
+    fn ends_key_wait(&self) -> bool {
+        !matches!(self, Self::Key(_) | Self::Shown | Self::Ready)
+    }
 
     /// The command a message from the settings page is: `name` or `name:arg`.
     /// Anything unknown or malformed is None.
@@ -1651,6 +2024,9 @@ impl SettingsCmd {
     }
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
+        if KeyCmd::NAMES.contains(&name) {
+            return KeyCmd::parse(name, arg).map(Self::Key);
+        }
         let Some(arg) = arg else {
             return match name {
                 "st-ready" => Some(Self::Ready),
@@ -1658,7 +2034,9 @@ impl SettingsCmd {
                 "st-shown" => Some(Self::Shown),
                 "st-default" => Some(Self::DefaultBrowser),
                 "st-customremove" => Some(Self::CustomEngineRemove),
-                _ => None,
+                "st-themereset" => Some(Self::ThemeReset),
+                "st-tbreset" => ToolbarCmd::parse(name, None).map(Self::Toolbar),
+                _ => NewTabCmd::parse(name, None).map(Self::NewTab),
             };
         };
         Some(match (name, arg) {
@@ -1684,6 +2062,12 @@ impl SettingsCmd {
             ("st-exitcookies", a) => Self::ExitCookies(switch(a)?),
             ("st-exitcache", a) => Self::ExitCache(switch(a)?),
             ("st-appearance", a) => Self::Appearance(Appearance::from_id(a)?),
+            ("st-theme", a) => Self::Theme(ThemeId::from_id(a)?),
+            // No longer than the field it is typed in.
+            ("st-themecolor", a) if a.chars().count() <= MAX_COLOUR => Self::ThemeColour(Rgb::parse(a)),
+            ("st-corners", a) => Self::Corners(Corners::from_id(a)?),
+            ("st-density", a) => Self::Density(Density::from_id(a)?),
+            ("st-bmbar", a) => Self::BookmarksBar(BookmarksBar::from_id(a)?),
             ("st-language", a) => Self::Language(LanguageChoice::from_id(a)?),
             ("st-updates", a) => Self::Updates(switch(a)?),
             ("st-sleep", a) => Self::SleepTabs(Sleep::from_id(a)?),
@@ -1697,6 +2081,8 @@ impl SettingsCmd {
             ("st-sitereset", a) if site_list::is_site(a) => Self::SiteReset(a.to_string()),
             ("st-siteclear", a) if site_list::is_site(a) => Self::SiteClear(a.to_string()),
             ("st-cadd" | "st-cname" | "st-ccolor" | "st-cdel", a) => Self::Container(ContainerCmd::parse(name, a)?),
+            (name, a) if name.starts_with("st-nt") => Self::NewTab(NewTabCmd::parse(name, Some(a))?),
+            ("st-tbshow" | "st-tbmove", a) => Self::Toolbar(ToolbarCmd::parse(name, Some(a))?),
             _ => return None,
         })
     }
@@ -1749,8 +2135,22 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     if app.win().tabs.get(tab).and_then(|t| t.settings_section()).is_none() {
         return;
     }
+    run(app, tab, cmd);
+}
+
+/// Carries out a command asked for in tab `tab`: in its settings page, or in
+/// the "Customize" panel beside its new tab page (`customize`, which takes
+/// only the look's).
+pub(crate) fn run(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     let mut status = "";
     let mut language_changed = false;
+    // Another tab's page may have been the one asking: it is drawn again.
+    if cmd.ends_key_wait()
+        && let Some(asking) = app.settings.key_edit.cancel()
+        && asking != tab
+    {
+        render_tab(app, asking, true, "");
+    }
     let exit_changed = matches!(
         cmd,
         SettingsCmd::ExitClear(_)
@@ -1760,6 +2160,7 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     );
     match cmd {
         SettingsCmd::Ready => return on_ready(app, tab),
+        SettingsCmd::Key(cmd) => return shortcut_page::on_command(app, tab, cmd),
         SettingsCmd::Section(section) => {
             app.win_mut().tabs.set_section(tab, section);
             // (Not saved: where the page is is not a setting.)
@@ -1792,6 +2193,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         SettingsCmd::Container(_) if app.win().private => return,
         SettingsCmd::Container(cmd) => {
             let status = containers::on_command(app, tab, cmd);
+            return render_all(app, tab, status);
+        }
+        // (Saved and drawn there; a private window's page has the section
+        // too, as it has the look.)
+        SettingsCmd::NewTab(cmd) => {
+            let status = newtab_look::on_command(app, tab, cmd);
             return render_all(app, tab, status);
         }
         // Not from a private window, whose page has no button for it (a
@@ -1897,6 +2304,33 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
                 status = "appearance-failed";
             }
         }
+        SettingsCmd::Theme(id) => {
+            app.settings.value.theme = id;
+            apply_look(app);
+        }
+        SettingsCmd::ThemeColour(Some(colour)) => {
+            app.settings.value.theme_color = colour;
+            app.settings.value.theme = ThemeId::Custom;
+            apply_look(app);
+        }
+        SettingsCmd::ThemeColour(None) => status = "theme-color-bad",
+        SettingsCmd::Corners(corners) => {
+            app.settings.value.corners = corners;
+            apply_look(app);
+        }
+        // Each window is laid out again at the end of the pass (`sync_rows`).
+        SettingsCmd::Density(density) => app.settings.value.density = density,
+        SettingsCmd::BookmarksBar(bar) => app.settings.value.bookmarks_bar = bar,
+        // Each window's strip is told at the end of the pass (`sync_toolbar`).
+        SettingsCmd::Toolbar(cmd) => status = app.settings.value.toolbar.apply(cmd),
+        // The choices only: an own color stays, for "Custom" to go back to,
+        // and so does a kept picture.
+        SettingsCmd::ThemeReset => {
+            let default = Look::DEFAULT;
+            (app.settings.value.theme, app.settings.value.corners) = (default.theme, default.corners);
+            app.settings.value.newtab.reset_wallpaper();
+            apply_look(app);
+        }
         // Kept like the others; when the language in use is another one, the
         // pages that drew their text in the old one are loaded again below.
         SettingsCmd::Language(l) => {
@@ -1939,6 +2373,37 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A removal or a "no" the disk did not take: the same answer set again
+    /// is written.
+    #[test]
+    fn an_import_answer_the_disk_did_not_take_is_written_again() {
+        let dir = crate::store::tests::temp_dir("import-behind");
+        let file = dir.join("settings.json");
+        let block = dir.join("settings.json.tmp");
+        let mut state = State { store: Some(Store::new(&dir)), ..State::default() };
+        let pending = |ids: &[&str]| Import {
+            from: Some(crate::browsers::Browser::Chrome),
+            extensions: true,
+            pending: Some(ids.iter().filter_map(|id| PendingExtension::new(id, "X")).collect()),
+            ..Import::default()
+        };
+        let (kept, removed) = ("a".repeat(32), "b".repeat(32));
+        let on_disk = || std::fs::read_to_string(&file).unwrap();
+        state.set_import(pending(&[&kept, &removed]));
+        assert!(crate::store::flush(std::time::Duration::from_secs(5)));
+        assert!(on_disk().contains(&removed));
+        // A folder where the temp file goes makes the write fail.
+        std::fs::create_dir(&block).unwrap();
+        state.set_import(pending(&[&kept]));
+        assert!(crate::store::flush(std::time::Duration::from_secs(5)));
+        assert!(on_disk().contains(&removed), "the write failed");
+        std::fs::remove_dir(&block).unwrap();
+        state.set_import(pending(&[&kept]));
+        assert!(crate::store::flush(std::time::Duration::from_secs(5)));
+        assert!(!on_disk().contains(&removed), "nothing changed in memory, but the disk was behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn read(json: &str) -> Settings {
         let mut s: Settings = serde_json::from_str(json).unwrap();
@@ -2340,6 +2805,49 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Every field at its longest at once, in the bytes it takes in JSON, is
+    /// still written and read back.
+    #[cfg(windows)]
+    #[test]
+    fn the_longest_settings_are_still_written_and_read() {
+        use crate::newtab_look::{MAX_ADDRESS, MAX_SHORTCUTS, MAX_TITLE, OwnShortcut};
+        use crate::search::{MAX_NAME, MAX_TEMPLATE};
+        // Four bytes each in UTF-8; a quote takes two in JSON.
+        let wide = |n: usize| "\u{1F600}".repeat(n);
+        let filled =
+            |start: &str, fill: &str, chars: usize| format!("{start}{}", fill.repeat(chars - start.chars().count()));
+        let address = filled("https://a.test/?q=", "\"", MAX_ADDRESS);
+        let shortcut = OwnShortcut::new(&wide(MAX_TITLE), &address).expect("the longest shortcut");
+        let template = filled("https://a.test/?q=%s", "\u{1F600}", MAX_TEMPLATE);
+        let id = |n: usize| {
+            format!("{}{}{}", "a".repeat(30), char::from(b'a' + (n / 16) as u8), char::from(b'a' + (n % 16) as u8))
+        };
+        let mut full = Settings {
+            engine: Engine::Custom,
+            custom_engine: Some(CustomEngine::new(&wide(MAX_NAME), &template).expect("the longest engine")),
+            download_dir: filled("C:\\", "\u{1F600}", MAX_DIR),
+            home: filled("https://a.test/?q=", "\u{1F600}", MAX_HOME),
+            import: Import {
+                from: Some(Browser::Chrome),
+                bookmarks: true,
+                history: true,
+                extensions: true,
+                tries: u8::MAX,
+                pending: Some((0..MAX_PENDING).filter_map(|n| PendingExtension::new(&id(n), &wide(60))).collect()),
+            },
+            ..Settings::default()
+        };
+        full.newtab.shortcuts = vec![shortcut; MAX_SHORTCUTS];
+
+        let dir = crate::store::tests::temp_dir("settings-longest");
+        Store::<Settings>::new(&dir).save_now(&full).expect("written");
+        let bytes = std::fs::metadata(dir.join(Settings::NAME)).expect("the file").len();
+        // Over the limit before the shortcuts, and within the one now.
+        assert!(bytes > 64 * 1024 && bytes <= Settings::MAX_BYTES, "{bytes} bytes");
+        assert_eq!(Store::<Settings>::new(&dir).load().value, full);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_folder_is_inside_another_by_windows_rules() {
         let root = r"C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup";
@@ -2398,6 +2906,57 @@ mod tests {
     }
 
     #[test]
+    fn the_import_answer_is_read_leniently_and_kept() {
+        let s =
+            read(r#"{"v":1,"import":{"from":"edge","bookmarks":true,"history":false,"extensions":true,"tries":2}}"#);
+        let want = Import {
+            from: Some(Browser::Edge),
+            bookmarks: true,
+            history: false,
+            extensions: true,
+            tries: 2,
+            pending: None,
+        };
+        assert_eq!(s.import, want);
+        assert_eq!(read(&serde_json::to_string(&s).unwrap()).import, want, "kept when Taser saves");
+        assert_eq!(read(r#"{"v":1}"#).import, Import::default(), "a file without it imports nothing");
+        // As Setup writes it: no count yet.
+        assert_eq!(read(r#"{"import":{"from":"chrome","bookmarks":true}}"#).import.tries, 0);
+        for bad in [r#""chrome""#, "true", "null", "7", "{}"] {
+            let s = read(&format!(r#"{{"import":{bad},"engine":"bing"}}"#));
+            assert!(s.import == Import::default() && s.engine == Engine::Bing, "{bad}");
+        }
+        let s = read(r#"{"import":{"from":"..\\x","bookmarks":"yes","history":1,"extensions":[],"tries":999}}"#);
+        assert_eq!(s.import, Import::default(), "an unknown browser or value asks for nothing");
+    }
+
+    #[test]
+    fn the_extensions_still_to_install_are_bounded_and_stay_a_list() {
+        let id = |n: usize| {
+            let letter = |v: usize| char::from(b'a' + (v % 16) as u8);
+            std::iter::repeat_n('a', 30).chain([letter(n / 16), letter(n)]).collect::<String>()
+        };
+        let one = PendingExtension::new(&id(1), "  One\u{202e} \n two ").unwrap();
+        assert_eq!((one.id(), one.name()), (id(1).as_str(), "One two"));
+        assert_eq!(PendingExtension::new(&id(2), "").unwrap().name(), id(2));
+        assert_eq!(PendingExtension::new(&id(3), &"x".repeat(500)).unwrap().name().chars().count(), MAX_PENDING_NAME);
+        assert!(PendingExtension::new("../../evil", "Path").is_none());
+        let pending =
+            |list: &str| read(&format!(r#"{{"import":{{"from":"chrome","pending":{list}}}}}"#)).import.pending;
+        let many: Vec<String> = (0..MAX_PENDING + 5).map(|n| format!(r#"{{"id":"{}","name":"x"}}"#, id(n))).collect();
+        assert_eq!(pending(&format!("[{}]", many.join(","))).map(|l| l.len()), Some(MAX_PENDING));
+        let mixed = format!(r#"[7,{{"id":"../x","name":"y"}},{{"id":"{}"}}]"#, id(4));
+        assert_eq!(pending(&mixed), Some(vec![PendingExtension::new(&id(4), "").unwrap()]));
+        for bad in ["null", "true", r#""all""#, "{}"] {
+            assert_eq!(pending(bad), Some(Vec::new()), "{bad}: read once already, never again");
+        }
+        assert_eq!(read(r#"{"import":{"from":"chrome"}}"#).import.pending, None, "not read yet");
+        let kept = Import { from: Some(Browser::Chrome), pending: Some(vec![one]), ..Import::default() };
+        let written = serde_json::to_string(&Settings { import: kept.clone(), ..Settings::default() }).unwrap();
+        assert_eq!(read(&written).import, kept);
+    }
+
+    #[test]
     fn defaults_are_duckduckgo_last_session_autofill_and_privacy_on() {
         let s = Settings::default();
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::DuckDuckGo, Startup::Last, true));
@@ -2420,7 +2979,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn reads_what_was_saved() {
         let s = read(
-            r#"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false}"#,
+            r##"{"v":1,"engine":"bing","startup":"blank","autofill":false,"save_passwords":true,"download_dir":"C:\\Users\\x\\Downloads","tracking":"strict","https_only":false,"strip_params":false,"gpc":false,"exit_clear":true,"exit_clear_history":false,"exit_clear_cookies":true,"exit_clear_cache":false,"appearance":"dark","language":"tr","updates":false,"first_run_ublock":false,"theme":"custom","theme_color":"#102030","corners":"round","density":"compact","bookmarks_bar":"newtab","toolbar":{"order":["downloads","address","home","extensions"],"hidden":["home"]}}"##,
         );
         assert_eq!((s.engine, s.startup, s.autofill), (Engine::Bing, Startup::Blank, false));
         assert!(s.save_passwords);
@@ -2436,6 +2995,14 @@ mod tests {
         assert_eq!((s.exit_clear_history, s.exit_clear_cookies, s.exit_clear_cache), (false, true, false));
         assert_eq!(s.tracking, Tracking::Strict);
         assert_eq!(s.download_dir, "C:\\Users\\x\\Downloads");
+        assert!(!s.toolbar.shows(crate::toolbar::Button::Home));
+        assert!(
+            serde_json::to_string(&s).unwrap().contains(r#""toolbar":{"order":["downloads","address","#),
+            "kept when Taser saves"
+        );
+        let want =
+            Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), background: None, corners: Corners::Round };
+        assert_eq!(s.look(), want);
         let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(again, s);
     }
@@ -2444,7 +3011,7 @@ mod tests {
     #[cfg_attr(not(windows), ignore = "Windows folders: drive letters and UNC paths")]
     fn hostile_values_cost_only_their_field() {
         let s = read(
-            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no"}"#,
+            r#"{"engine":"evil","startup":7,"autofill":"yes","save_passwords":"yes","download_dir":"..\\x","tracking":"none","https_only":0,"strip_params":null,"gpc":"off","exit_clear":"yes","exit_clear_history":0,"exit_clear_cookies":"off","exit_clear_cache":null,"appearance":"Dark","language":"Türkçe","updates":"off","first_run_ublock":"no","theme":"Blue","theme_color":"red","corners":1,"density":"Compact","bookmarks_bar":"newTab","toolbar":["home"]}"#,
         );
         assert_eq!(s, Settings::default(), "unknown or mistyped values read as the defaults");
         // A forward-slash folder is not hostile: it reads as its backslash form
@@ -2481,6 +3048,25 @@ mod tests {
             assert_eq!((s.language, s.engine), (LanguageChoice::System, Engine::Bing), "{bad}");
         }
         assert_eq!(read(r#"{"language":"en"}"#).language, LanguageChoice::English);
+        for bad in [r##""#36f""##, r##""#3366ff00""##, r#""3366ff""#, "3368447", "null", "[51,102,255]", "{}"] {
+            let s = read(&format!(r#"{{"theme_color":{bad},"theme":"teal","corners":"square"}}"#));
+            assert_eq!(s.look(), Look { theme: ThemeId::Teal, corners: Corners::Square, ..Look::DEFAULT }, "{bad}");
+        }
+        // The theme that follows the background takes its colour from it, and
+        // a wallpaper that is not one of ours reads as the first.
+        let s = read(r#"{"theme":"background","newtab":{"background":"wallpaper","wallpaper":"evil"}}"#);
+        assert_eq!(s.look().background, Some(crate::wallpaper::Wallpaper::Aurora.seed()));
+        let s = read(r#"{"theme":"background","newtab":{"background":"video"}}"#);
+        assert_eq!((s.theme, s.look().background), (ThemeId::Background, None));
+    }
+
+    #[test]
+    fn the_first_paint_has_the_colour_kept_for_the_picture() {
+        // What `State::open` paints with, before the picture has been read.
+        let s = read(r##"{"theme":"background","newtab":{"background":"picture","picture_colour":"#0a141e"}}"##);
+        assert_eq!(s.look().background, Some(Rgb([0x0a, 0x14, 0x1e])));
+        let s = read(r#"{"theme":"background","newtab":{"background":"picture","picture_colour":"teal"}}"#);
+        assert_eq!(s.look().background, None);
     }
 
     #[test]
@@ -2596,6 +3182,27 @@ mod tests {
         assert_eq!(p("st-exithistory", Some("0")), Some(SettingsCmd::ExitHistory(false)));
         assert_eq!(p("st-exitcookies", Some("1")), Some(SettingsCmd::ExitCookies(true)));
         assert_eq!(p("st-exitcache", Some("0")), Some(SettingsCmd::ExitCache(false)));
+        for theme in ThemeId::ALL {
+            assert_eq!(p("st-theme", Some(theme.id())), Some(SettingsCmd::Theme(theme)));
+        }
+        for corners in Corners::ALL {
+            assert_eq!(p("st-corners", Some(corners.id())), Some(SettingsCmd::Corners(corners)));
+        }
+        for density in Density::ALL {
+            assert_eq!(p("st-density", Some(density.id())), Some(SettingsCmd::Density(density)));
+        }
+        for bar in BookmarksBar::ALL {
+            assert_eq!(p("st-bmbar", Some(bar.id())), Some(SettingsCmd::BookmarksBar(bar)));
+            // The file has the same word.
+            assert_eq!(serde_json::to_value(bar).unwrap(), bar.id());
+        }
+        assert_eq!(
+            p("st-tbshow", Some("home:0")),
+            Some(SettingsCmd::Toolbar(ToolbarCmd::Show(crate::toolbar::Button::Home, false)))
+        );
+        assert_eq!(p("st-tbreset", None), Some(SettingsCmd::Toolbar(ToolbarCmd::Reset)));
+        assert_eq!(p("st-themecolor", Some("#3366ff")), Some(SettingsCmd::ThemeColour(Some(Rgb([0x33, 0x66, 0xff])))));
+        assert_eq!(p("st-themereset", None), Some(SettingsCmd::ThemeReset));
         assert_eq!(p("st-appearance", Some("system")), Some(SettingsCmd::Appearance(Appearance::System)));
         assert_eq!(p("st-language", Some("system")), Some(SettingsCmd::Language(LanguageChoice::System)));
         assert_eq!(p("st-language", Some("en")), Some(SettingsCmd::Language(LanguageChoice::English)));
@@ -2633,6 +3240,23 @@ mod tests {
             ("st-exitcookies", Some("2")),
             ("st-exitcache", Some("01")),
             ("st-theme", Some("dark")),
+            ("st-theme", Some("Blue")),
+            ("st-theme", Some("")),
+            ("st-theme", None),
+            ("st-themecolor", None),
+            ("st-corners", Some("rounded")),
+            ("st-corners", None),
+            ("st-density", Some("Compact")),
+            ("st-bmbar", Some("Always")),
+            ("st-bmbar", Some("")),
+            ("st-bmbar", None),
+            ("st-density", Some("")),
+            ("st-density", None),
+            ("st-themereset", Some("")),
+            ("st-tbshow", None),
+            ("st-tbshow", Some("menu:0")),
+            ("st-tbmove", Some("address:up")),
+            ("st-tbreset", Some("")),
             ("st-appearance", None),
             ("st-appearance", Some("")),
             ("st-appearance", Some("auto")),
@@ -2649,8 +3273,15 @@ mod tests {
         }
         assert_eq!(p("st-folder", Some(&"a".repeat(MAX_DIR + 1))), None);
         for n in SettingsCmd::NAMES {
-            assert!(p(n, Some("x")).is_none() || *n == "st-folder" || *n == "st-home", "{n}");
+            // A folder, an address and a color code are typed text: what they
+            // hold is judged (and the page told) when they are handled.
+            let typed = ["st-folder", "st-home", "st-themecolor"];
+            assert!(p(n, Some("x")).is_none() || typed.contains(n), "{n}");
         }
+        assert_eq!(p("st-themecolor", Some("x")), Some(SettingsCmd::ThemeColour(None)));
+        assert_eq!(p("st-themecolor", Some("#3366ff0")), None, "longer than the field");
+        // Counted in characters, as the field counts: seven that are more bytes.
+        assert_eq!(p("st-themecolor", Some("kırmızı")), Some(SettingsCmd::ThemeColour(None)));
     }
 
     #[test]
@@ -2660,6 +3291,7 @@ mod tests {
             ids,
             [
                 "appearance",
+                "newtab",
                 "search",
                 "startup",
                 "tabs",
@@ -2667,6 +3299,7 @@ mod tests {
                 "privacy",
                 "sites",
                 "downloads",
+                "shortcuts",
                 "languages",
                 "about"
             ]
@@ -2746,6 +3379,9 @@ mod tests {
         assert_eq!(m("st-signin:1"), Some(SettingsCmd::SignIn(true)));
         assert_eq!(m("st-signin:0"), Some(SettingsCmd::SignIn(false)));
         assert_eq!(m("st-shown"), Some(SettingsCmd::Shown));
+        // A question about shortcuts is still there after Alt+Tab and back.
+        assert!(!SettingsCmd::Shown.ends_key_wait() && !SettingsCmd::Ready.ends_key_wait());
+        assert!(SettingsCmd::Section(Section::About).ends_key_wait());
         assert_eq!(m("st-shown:"), None);
         assert_eq!(m("st-shown:sites"), None);
         // No argument: the address Windows is asked to open is never the page's.

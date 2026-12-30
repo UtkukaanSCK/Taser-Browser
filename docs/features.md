@@ -6,7 +6,41 @@ in [extensions.md](extensions.md).
 
 ## Keyboard shortcuts
 
-The shortcuts table is in the [README](../README.md#keyboard-shortcuts).
+The shortcuts table is in the [README](../README.md#keyboard-shortcuts). It
+lists the keys Taser comes with.
+
+**Changing shortcuts.** Settings, "Keyboard shortcuts", lists Taser's actions
+with their keys. "Change" waits for the next keys pressed in the settings
+tab, which run nothing while it waits; Esc, "Cancel", moving the focus to
+something else or leaving the section ends the wait. "Turn off" leaves an
+action without keys, "Reset" gives it its default keys back (an action that
+had been given one of them goes back to its own, and is named), and "Reset all
+shortcuts" does that for every action, without asking. An action given new
+keys has those alone, where some come with several.
+
+- Keys that can be chosen are Ctrl or Ctrl+Shift with a key, Alt or Alt+Shift
+  with a key, and F1 to F12. An action's own default keys can always be given
+  back to it.
+- Refused, with the reason said: Ctrl+Alt (AltGr); what text boxes need
+  (Ctrl+A, C, X, Y and Delete, Ctrl+V and Z with or without Shift, Ctrl with
+  Backspace, Insert, Home, End or an arrow, Alt with the number pad); Tab
+  without Ctrl; Esc; Enter with Ctrl or Alt (the address bar and the lists
+  open in a new tab with it); Alt+F4, Alt+Space and Shift+F10; a key alone or
+  with Shift.
+- Keys just chosen run nothing until they are pressed again, however long they
+  are held.
+- Known limit: "Switch tabs" goes further back through the tabs used last while
+  Ctrl or Alt is held. A function key alone has nothing to hold, so each press
+  is a walk of its own: pressed again, it goes back to the tab it came from.
+- Keys another action has (or Find or Print) are named with that action, and
+  move only if you say so.
+- The main menu always keeps a key, so the settings can always be reached.
+- Default keys that no action has any more go to the page, and WebView2's own
+  action for them is off: with "Reload" turned off, F5 does not reload.
+  Keys given to no action and never Taser's behave as before.
+- Tooltips, the menu and the tab menu show the keys in use (the first, when an
+  action has several), and nothing for an action without keys. The menu
+  WebView2 shows on a right click in a page keeps its own labels.
 
 In the tab strip, with a tab focused: ←/→/Home/End (↑/↓/Home/End in the tab
 column) move focus over tabs and
@@ -18,13 +52,14 @@ choose, Enter opens, Esc takes back a completion shown in the box and then
 closes the list and restores what was typed. In the menu:
 ↑/↓/Home/End move, Enter picks, Esc closes.
 
-Shortcuts are Ctrl without Alt only: AltGr (Ctrl+Alt) on e.g. Turkish layouts
-always types its character. Alt+D is Alt without Ctrl, for the same reason.
+No shortcut is Ctrl+Alt: AltGr (Ctrl+Alt) on e.g. Turkish layouts always types
+its character. Alt+D is Alt without Ctrl, for the same reason.
 
 A shortcut of Taser's is taken before the page sees it, so a web app that uses
 the same keys does not get them: for Ctrl+K (the command or link palette of
 many sites) and Ctrl+E this means the app's own action is not reachable from
-the keyboard.
+the keyboard, unless "Search from the address bar" is given other keys or
+turned off.
 
 **Searching from the keyboard.** Ctrl+K and Ctrl+E put "? " in the address bar.
 Text after a "?" at the start of the address bar, typed or left there by these
@@ -103,8 +138,8 @@ the number, and its expanded state the rest.
   (see "Containers"; a group may hold tabs of several). Closing a group of two tabs or more asks first (see "Ask before
   closing several tabs"). When the group holds every tab of the window, the
   window stays, with a new tab.
-- A tab that a grouped tab's page opens joins the group; Ctrl+T and the strip's
-  + do not. A tab dragged to just after an open group's chip, or between two of
+- A tab that a grouped tab's page opens joins the group, at its end;
+  Ctrl+T and the strip's + do not. A tab dragged to just after an open group's chip, or between two of
   its tabs, is in the group; dragged away, it leaves. A group's last tab leaves
   it when dragged past the group's end, also at the end of the strip or column.
   Ctrl+Shift+PageUp/PageDown move one step, and at a group's edge the step is
@@ -144,8 +179,8 @@ buttons, and drags the window wherever it is empty.
 The width and whether it is folded are kept in `settings.json` and are the same
 in every window.
 
-**Where a click on a tab lands.** A tab is as tall as the tab bar (36 px); its
-visible pill is inset 4 px from the top, but the strip above the pill belongs
+**Where a click on a tab lands.** A tab is as tall as the tab bar (36 px, 30
+in the compact density); its visible pill is inset 4 px from the top (3), but the strip above the pill belongs
 to the tab, so a click at the very top edge of a maximized window selects the
 tab or, above its close button, closes it. In a window that is not maximized
 the top 3 px stay the resize handle. A tab's close button is 24 px with a 14 px
@@ -305,7 +340,8 @@ lists them); such a tab is asked again after the same time.
 
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
 Every entry shows a notice over the top centre for 3.5 s: the site's host (from
-the tab's URL, not from the page) and the way out. Known trade-offs:
+the tab's URL, not from the page) and the way out (Esc; for window fullscreen
+also the key "Full screen" has, if it has one). Known trade-offs:
 
 - For those 3.5 s the notice band (600x40 at the top centre) takes clicks
   there instead of the page.
@@ -343,7 +379,8 @@ tab belongs to the window it was opened in. Closing a window (its x, Alt+F4)
 closes only that window; a normal one can be brought back from another normal
 window with Ctrl+Shift+T or "Recently closed" (see "A closed window" below).
 Closing the last tab of a window closes the window, and closing the last window
-quits, as before. More than 20 windows are not opened.
+quits, as before. More than 20 windows are not opened. Starting Taser again
+with no address opens a window the same way (below).
 
 **Ask before closing several tabs** (a setting under "Tabs", on by
 default). Closing a window or quitting asks first when at least two tabs would
@@ -385,9 +422,9 @@ that window still ran for a tab closed earlier is dropped with it. A tab of a
 normal window is never offered a private one, nor the other way round.
 
 **Windows a page opens.** A page's `window.open` or a link with
-`target="_blank"` opens a tab right after the page's own tab (Ctrl+click and
-middle click open it behind), when the user asked for it with a click or a key
-press and the address is `http` or `https` of at most 8 KiB. The tab is the
+`target="_blank"` opens a tab at the end of the strip, or at the end of the page's
+tab group (Ctrl+click and middle click open it behind), when the user asked for
+it with a click or a key press and the address is `http` or `https` of at most 8 KiB. The tab is the
 window the page asked for, not an unrelated tab: `window.open` returns it, and
 the new page has `window.opener`, so `postMessage`, `closed` and `close()`
 work between the two, which a pop-up that reports back to its page needs, a
@@ -489,11 +526,21 @@ from a newer version is read but never overwritten. What is read back is
 treated as untrusted: only `http`/`https` URLs up to 8 KiB, titles cut to 512
 characters, zoom 25–500 %, and at most 500 tabs (the rest are dropped).
 
-Only one Taser runs per profile. Starting it again, with or without an
-address, hands the address (web URLs and search text only) to the running
-window, which opens it in a new tab and comes to the front; the second process
-then exits. It hands over only to a window whose process is the same
-`taser.exe`, run by the same user at no lower integrity level; the
+Only one Taser runs per profile. Starting it again hands over to the running
+one, and the second process then exits. With an address (web URLs and search
+text only), the running Taser opens it in a new tab of the normal window used
+last, which comes to the front. With none (or an argument that is no such
+address), it opens a new normal window, as Ctrl+N does, and that one comes to
+the front. It opens none within 3 seconds of the last one a start asked for or
+of its own start (a double click is one window), while the window used last is
+still loading, or with 20 windows open: that window comes forward instead.
+The running Taser can be another copy of the program (a portable
+one, while links from other programs start the installed one). It hands over
+only to a window whose process is the same `taser.exe`, or the process and
+program that `running.json` in the profile names, run by the same user at no
+lower integrity level. A copy from before that file existed is not known this
+way: a start of another copy then ends in the "already running" message, or,
+beside an elevated one, starts anyway as below. The
 instance lock is open to the current user only, and not at all to that user's
 lower-integrity processes. If the lock exists but was not made by Taser
 (another owner, or an integrity label below Medium) or cannot be opened at
@@ -683,6 +730,14 @@ each time it opens. A shorter range removes the visits, cookies, site data and
 cache of that time; the recently closed tabs and the new tab page's icons carry
 no time, so any range forgets all of them. "Delete all history" and clearing
 at quit are always all time.
+"Clear browsing data" says it is done only once the history file and the icon
+file are written and WebView2 has answered; if a write fails (a full disk, a
+file held by another program) it says that some of the data could not be
+cleared. The history file is then written again with the next visit or at
+quit, the icon file with the next new icon; neither is owed to the next start.
+"Delete all history" likewise says "History deleted." only once both files are
+written, and otherwise that not all of the history could be deleted from the
+disk; a single row's × says nothing unless its write fails.
 In the list, ↓ from the search box goes to the first row and ↑/↓ move between
 rows (↑ from the first goes back to the search box); Enter in the search box
 opens the first visit. After a row is deleted the focus goes to the row that took
@@ -741,14 +796,27 @@ site data, as above; sites sign you out) and "Cache" (the disk cache).
 Extensions with their own storage and on/off state, bookmarks, settings, saved
 passwords, autofill and the download list are kept. The clear runs after the
 window is hidden and waits at most about 5 s for each part (the history file,
-then WebView2); what does not finish in time is logged and cleared
-at the next start.
+then WebView2); what does not finish in time, or cannot be written, is logged
+and cleared at the next start.
 
 While the switch is on, `exit-clear.json` says what a quit would still owe.
 A start that finds it owing something (Taser crashed, was ended from Task
 Manager or the power went) clears those kinds before any tab loads, again
 waiting at most about 5 s for each part; what still does not finish is tried
-again at quit. A clean quit leaves it owing nothing.
+again at quit. A clean quit leaves it owing nothing. Once a quit has done its
+work, nothing more is recorded or written: a page that finishes loading while
+the clear waits does not come back into history.
+
+**Signing out and shutting down.** When Windows ends the session (a sign-out,
+a shutdown or restart, an installer that closes programs through Restart
+Manager), Taser does a quit's work in the few seconds Windows gives it: it
+saves the open tabs, history and site icons, then clears on exit. Nothing is
+asked and the sign-out is not held up; a cancelled one leaves Taser running.
+It waits 4 s at most, in all, for what is written in the background and for
+WebView2; the file work on its own thread is not timed. No new webview is made for the clear,
+so when a profile has no awake tab (only private windows open, or a container
+without one), or something does not finish in time, the ticked kinds stay owed
+and the next start clears them.
 
 With "History and open tabs" ticked, the open tabs are not saved: "On startup: Open the last session" then opens one blank tab (or the address Taser was started
 with), as there is no last session to open; the window's place is still kept.
@@ -805,11 +873,53 @@ save. Removing or moving a bookmark out of a folder lists that folder even
 when it still holds other bookmarks, and each one listed counts toward the
 1,000.
 
-**Not there.** Taser has no bookmarks bar, so there are no folder buttons in
-the window. No drag and drop, and no way to move a folder into another one.
+**Not there.** No drag and drop, and no way to move a folder into another one.
 The editor offers the first 200 folders (and always the bookmark's own). If
 the chosen folder cannot take the bookmark (the 4 MiB of `bookmarks.json`),
 the editor says there is no room and stays open.
+
+## Bookmarks bar
+
+A row under the toolbar with the top level of the bookmarks, in the list's
+order: the folders by name, then the bookmarks, newest first. Off unless
+chosen: under "Appearance", "Bookmarks bar" is Never (the default), Always or
+Only on the new tab page. Ctrl+Shift+B hides the bar where it shows and else
+sets Always (so it replaces "Only on the new tab page"); the keys can be
+changed or turned off ("Keyboard shortcuts"). The choice reaches every window
+at once. With "Only on the new tab page" each window follows its own active
+tab: the bar goes as soon as the tab starts for another address, and the page
+is resized under it. Full screen hides it with the rest of the strip.
+
+Each item is a button with an icon (a bookmark's site icon once one has been
+seen) and its name, cut at 160 px. What does not fit is behind "»" at the end,
+which lists it in the order it has; the bar takes at most 100 items.
+
+- A bookmark opens in this tab; middle click, Ctrl+click or Ctrl+Enter in a
+  new one.
+- A folder opens the bookmark list on that folder, under its button: the same
+  rows, keys and row buttons as in Ctrl+Shift+O, without the search box and the
+  list's foot. A second press on the button closes it.
+- A right click (or Shift+F10, the Menu key) opens the item's menu: Open, Open
+  in new tab and Delete for a bookmark; Open, New folder, Rename and Delete for
+  a folder. Delete asks as it does in the list; New folder and Rename ask in the
+  list itself.
+- **Keyboard and screen readers.** The bar is one Tab stop; Left, Right, Home
+  and End move along it. It is a toolbar named "Bookmarks bar", a folder is
+  read as "Folder: <name>", and a folder's button and "»" say whether their
+  list is open. Esc from a list or menu the bar opened puts the keyboard back
+  on the bar.
+- With the tab column the bar is beside it: the column starts under the
+  toolbar whether the bar shows or not, so that it never moves as the bar
+  comes and goes.
+
+A private window shows the same bookmarks, as its list does, with icons only
+from what normal browsing has already seen; nothing is fetched or recorded for
+the bar. Web pages cannot reach it.
+
+**Known limits.** No drag and drop: items cannot be reordered, and a page or a
+link cannot be dragged onto the bar (Ctrl+D adds). The overflow list shows what
+did not fit when it was opened. The empty part of the bar does not drag the
+window.
 
 ## Bookmark import and export
 
@@ -842,6 +952,122 @@ result code and counts come back, shown under the list ("3 bookmarks added, 1 sk
   paths count toward the 4 MiB of `bookmarks.json`, so a file of long
   paths reaches that limit with fewer bookmarks (those over it are
   skipped and counted).
+
+## Importing from another browser
+
+Setup can ask Taser to bring bookmarks, history and extensions over from
+Google Chrome, Microsoft Edge or Brave
+([install.md](install.md), `src/import.rs`). Taser does it at its next start,
+after that start's check of the installed extensions, with the other browser's
+files read on a thread of their own; the extension downloads also wait for the
+first-run install of uBlock Origin Lite. The browser stays usable meanwhile.
+
+The profile is the one that browser used last (`profile.last_used` in its
+`Local State`), if that names a folder there; else `Default`, if there is no
+`Profile <n>` folder beside it. Otherwise which profile is meant is unclear.
+At the first start nothing is imported then, the message below says so and the
+question is not asked again (run Setup to choose again). If that happens only
+at a later start, what still needs the profile is reported as not read, and
+the extensions listed before are still installed.
+
+- **Bookmarks** from `Bookmarks` and `AccountBookmarks`, with their folders
+  (the bookmarks bar and the mobile bookmarks as folders of those names,
+  "Other bookmarks" at the top level), `http`
+  and `https` only, under the limits of
+  ["Bookmark import and export"](#bookmark-import-and-export) for addresses
+  already bookmarked and for the 10,000-bookmark limit.
+- **History**: the newest web addresses, one entry each with the time of the
+  last visit, up to what Taser keeps (40,000). Addresses history has already
+  are left alone. An address you delete from history during the import is not
+  brought back, nor is anything from a time you cleared; after such a delete
+  or clear (also the one at quit), a later start brings no history.
+  Taser copies `History` (with its `-wal` or `-journal`) into `import-tmp` in
+  its data folder, reads the copy with Windows' own SQLite and deletes it. The
+  copy also goes when history is cleared, when Taser quits and when it is
+  uninstalled with the data kept; one a crash left is deleted at the next
+  start. A link or junction in the folder's place is refused.
+- **Extensions** that were installed from the Chrome Web Store by the user and
+  are switched on: each is downloaded from the store again and installed as
+  from the Extensions page (signature checked), one after another, at most
+  100, those Taser has already left out. The ids come from `Preferences` and
+  `Secure Preferences`; once the latter lists extensions, only those count,
+  and one that either file blocks is left out. Nothing is copied from the other
+  browser's folder. Setup's ticked box stands for the install question, so
+  they get the access to pages they ask for without it, and limits set on
+  that access in the other browser are not carried over. Built-in, unpacked,
+  policy-installed and blocklisted ones, themes and apps are not taken, nor
+  is one that only Edge's own store has.
+
+**Left turned off.** Two kinds are installed but not switched on, since either
+may keep pages from loading:
+
+- one whose manifest lists `proxy` in `permissions`: it can send all traffic
+  through another server. Only that list counts (Chrome does not allow `proxy`
+  as an optional permission, and none of the other browser's grants come over);
+- a content blocker, while another one is on (uBlock Origin Lite or any
+  other). Here a content blocker is an extension with `declarativeNetRequest`
+  or `declarativeNetRequestWithHostAccess` in `permissions`, at least one rule
+  list (`rule_resources`, on or off as installed), and access to every site
+  (`<all_urls>`, or `*://*/*` and its `http` and `https` forms, as a host
+  permission, an optional one or a content script's match). uBlock Origin Lite
+  also counts as on while its first install is still to come (its download
+  failed, say), since it joins at a later start; not once you removed or
+  turned it off, or cleared Setup's box. An extension that is on but whose
+  manifest cannot be read counts as a blocker too.
+
+The blocker rule wants a rule list so that password managers and page
+restylers are not caught. It misses blockers that work through `webRequest`
+(Manifest V2), add all their rules at run time or only hide elements. It also
+holds an extension with another purpose that ships a rule list and reaches
+every site (one that rewrites headers, say). It goes by what is on when the
+extension is installed: a blocker that arrives while no other is on or to come
+is switched on.
+
+The Extensions page says under each why it is off, until it is turned on with
+its switch like any other. What you install yourself is not affected.
+
+If one to be left off cannot be turned off, Taser removes it again and the
+Extensions page's "last error" line says so, before the names of any that
+failed. Should the removal fail too, Taser tries to turn it off again whenever
+it makes a normal tab's page, and at its next start.
+
+Not brought over: passwords, cookies and sign-ins (their files are not
+opened), and the extensions' own settings and data.
+
+**What it says.** At the end a message under the tab strip (over the tab's
+title with the tab column) stays for ten seconds, on two lines when it needs
+them. What did not come over is said first, for example "2 extensions not
+installed (see Extensions). 1 extension left turned off (see Extensions).
+Could not be read: history. Taser tries again at
+its next start. Imported from Google Chrome: 12 bookmarks, 340 history
+entries, 3 extensions." (only the parts that apply). It also says when history
+was full, when you cleared it, when the bookmarks or history file or
+`settings.json` could not be saved, and when Taser gave up after three starts;
+else "Nothing new to import from Google
+Chrome.", or "Nothing was imported from Google Chrome: it is not clear which
+of its profiles to use." While a private window is in front it waits until a
+normal one is. The names of the extensions that failed (up to ten, then how
+many more) are kept for the Extensions page's "last error" line.
+
+**If it does not finish.** Each part's mark in `settings.json` is cleared
+when that part is done: for bookmarks and history, once their file is written
+(bookmarks that could not be saved count as written once a later save of the
+file, after any change to your bookmarks, takes them along).
+When Taser is closed or crashes before that, the next start does the parts
+still marked again; bookmarks, history and extensions already there are not
+added twice. A part is also kept for the next start when it may go better then
+(the history file is held by another program, a file of Taser's cannot be
+written, the store is not reached). A part still not done at the third start
+is given up, and the message says so.
+
+The extensions still to install are written into `settings.json` as soon as
+they are read, before bookmarks and history, and later starts work from that
+list: the other browser's is not read again, so an extension you removed, or
+said no to in the Web Store's question (its Cancel button or Esc), stays out;
+a question that closes any other way (another tab or window, the window moved,
+its time run out) is not a no. If `settings.json` cannot be saved, no
+more extensions are installed; a removal or a no is written with its next
+save that works, at the latest tried again as Taser quits.
 
 ## Reader view
 
@@ -892,18 +1118,21 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 | --- | --- | --- |
 | `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
 | `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
+| `running.json` | the running Taser's process id (`pid`) and program path (`exe`), by which another copy of Taser finds it; file at most 128 KiB | at start; left behind at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
 | `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off); file at most 64 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking` and `first_run_ublock` and keeps the rest |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom, background; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour, picture or wallpaper, `colour` as `#rrggbb`, `wallpaper` (aurora, dunes, peaks, waves, night, sunset, forest, ocean, blossom, neon, mono, paper; default and anything else aurora; see "Wallpapers"), `behind_tabs` (on/off, default on: the wallpaper or picture behind the tabs and toolbar too), `picture_colour` (`#rrggbb`: the colour the kept picture has most of, written when it is set or found different on reading, removed with it; anything else reads as none), `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
+| `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
 | `update.json` | the daily update check: `checked` (seconds, when the last check started; 0: never), `latest` (a newer version as `x.y.z`, or empty) and its `notes` (plain text without control or invisible direction characters, at most 16,384 characters and 32 KiB; empty with an empty or unreadable `latest`) and its `repo` (`<owner>/<repo>` on GitHub, as the check's answer named it: owner 1 to 39 letters, digits and single hyphens, repository 1 to 100 letters, digits, `-`, `_` and `.`; the update and "Release page" use it). A `latest` with an unreadable or missing `repo` (a file from before it was kept) empties `latest`, `notes` and `repo` and sets `checked` to 0, so the next tick checks again; an unreadable `latest` empties `notes` and `repo`; a `checked` more than a day ahead reads as 0; file at most 64 KiB | when a check starts and when it ends |
 | `exit-clear.json` | what a quit still owes, as `history`, `cookies`, `cache` (each on/off; missing or unreadable: everything "Clear browsing data on exit" has ticked); file at most 1 KiB | when the switch or its kinds change, at start and at quit |
-| `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
+| `extensions.json` | extensions Taser installed (id, name, version, folder, source, on/off, and `held`: `proxy` or `blocker`, why an import left it off, gone once it is turned on), at most 500, `first_run_ubol` (`pending`, `done` or `user_removed`), `last_update_check` (seconds) and `last_error` (the last install error nobody saw: id, message of at most 300 characters, time); file at most 1 MiB | on each install, removal or change |
 | `extensions\<id>\<version>\` | unpacked extensions Taser owns | on install, update and removal |
-| `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, and at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) |
+| `taser.log` | Taser's log: one `YYYY-MM-DD HH:MM:SSZ <message>` line (UTC) per event, each message cut to 2 KiB, with addresses and the user folder hidden and extensions named by their ID (see ["Privacy"](privacy-and-security.md#privacy)); also written to stderr. At 512 KiB it is renamed over `taser.old.log`, so the two stay near 1 MiB together. UTF-8 text, not JSON: appended directly, not through the JSON files' tmp/`.bak`/`.corrupt` path, and never read back | appended at start (`Taser <version> started (pid <n>)`, also by a start that only hands an address over), at each logged event, when WebView2's browser, GPU or renderer process exits, or a renderer stops responding (the browser's once; else at most 10 lines in ten minutes for the GPU, and as many for the exits and for the hangs of each sort of webview), at a panic (`panic at <file>:<line>:<column> in thread <name>: <message>`) and when Windows ends the session (`Windows is ending the session`, before the work that takes), at the end of a run (`Taser ended (pid <n>)`, followed by `: Windows closed it`, `: handed over to the running Taser` or ` on an error: <message key>` when it did not simply quit). A `started` line with no `ended` line of the same pid is a run that was cut off: a panic, a crash that leaves no line, the process ended from outside (Windows too, if the work at a session's end takes it too long), or one that still runs |
 
 The JSON files carry `"v": 1` and are written as tmp → flush → rename, with a
 `.bak` of the previous good file and a `.corrupt` copy of a file that could
@@ -1044,9 +1273,10 @@ uninstall), else the Windows display language; see [install.md](install.md).
 
 The strip's ⋮ button, Alt+F or Alt+E opens the main menu: "Update to Taser
 x.y.z" (first, only while a newer version is offered; see "Updating"
-below), new tab, pin or unpin the active tab, the reader view (see "Reader view"
+below), new tab, "Home page" and "Extension pop-ups" (each only while its
+toolbar button is turned off; see "Toolbar buttons" below), pin or unpin the active tab, the reader view (see "Reader view"
 below), find, zoom (−, +, reset),
-print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, settings, "Extensions" (see
+print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, "Customize" (see "Customize" below), settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information
@@ -1089,6 +1319,9 @@ downloaded script gets Windows's security question first).
   let go when the download is called stuck and its row shows "Not followed". (One
   held for a decision in WebView2's download window keeps it: the decision is
   made there.) Rows that had ended keep their buttons.
+- **A download that opens in a new tab** leaves that tab empty, and WebView2 has
+  it closed at once. Its webview is kept in the same way, so the row counts the
+  bytes and can be paused and cancelled.
 - **Programs and installers** keep WebView2's own download window, because
   WebView2 holds a file that SmartScreen does not know until it is decided there.
   Whether a file is one is decided by the last extension of the name WebView2
@@ -1104,6 +1337,31 @@ downloaded script gets Windows's security question first).
 - The list is kept in memory only: it ends with Taser. WebView2's own download
   window (a program's, or "Show download window" on the page) still lists what
   the profile has downloaded before.
+
+**Several connections.** A file of 50 MiB or more is fetched over three
+connections at once, each taking its own part (Chromium's parallel
+downloading, always on: there is no setting, and `ui::BROWSER_ARGS` turns it
+on). The parts after the first are range requests that carry the file's
+`If-Match` and `If-Unmodified-Since`. Pause, resume, cancel and the progress in
+the list cover all of them as one download. Known limits, seen with runtime
+159.0.4402.78 against a local HTTP/1.1 server:
+
+- A smaller file uses one connection.
+- So does a server that ignores ranges or answers the extra requests with 200,
+  429, 503 or 412: they are asked, then dropped, and the first connection
+  brings the whole file.
+- A file without a `Content-Length`, one with neither a `Last-Modified` nor a
+  strong `ETag`, and the answer to a form sent with `POST` are not split.
+- When the server cut the extra connections part way, the file still arrived
+  whole, but the browser asked for it from the start again.
+- A server that ignores `If-Match` and `If-Unmodified-Since` and serves a
+  different file to the later requests leaves a file mixed from both, shown as
+  done. Nothing in Taser can see it.
+- Chromium's current main source (`download_job_factory.cc`,
+  `download_features.cc`) allows splitting a download over HTTP/2 and HTTP/3
+  too, which most sites use over https, with `UseParallelRequestsForHTTP2`
+  and `UseParallelRequestsForQUIC` on by default. Neither has been tried in
+  WebView2.
 
 **Asking where to save** ("Always ask where to save files", a setting under
 "Downloads", off by default). With it on, each download waits, and the system's
@@ -1123,7 +1381,8 @@ Windows' recent documents. An extension's popup has nothing to ask about: its
 downloads are refused ([extensions.md](extensions.md)).
 
 The strip's downloads button
-appears once the session has had a download, and its tooltip says
+appears once the session has had a download (turned off under "Toolbar
+buttons", only while one is unfinished), and its tooltip says
 "downloading" while a download is running. A download you pause counts as not
 running, not as failed; once you resume it, it counts as running again. A
 download that completes ends as done; one that stops with an error, or that
@@ -1135,8 +1394,35 @@ nothing for 30 seconds counts as not running until bytes arrive again, so a
 download that is dead, or whose server stays silent, does not keep the button
 showing "downloading". Settings (search engine, startup,
 home page, autofill, saving passwords, download folder, tracker blocking, the three privacy
-switches, clearing at quit, appearance, language, the update check) are saved on each
+switches, clearing at quit, appearance, theme color, corners, density, the bookmarks bar, language, the update check) are saved on each
 change and take effect at once.
+
+**Density** (under "Appearance"): normal (the default) or compact. Compact
+lowers the tab bar from 36 to 30 px and the toolbar from 40 to 34; the toolbar
+buttons go from 32 to 28 px, the address box from 30 to 28, and what is in the
+address box keeps its 24 px. Every click area stays at least 24 by 24 px. The
+page gets the room. The tab column's rows, menus and panels do not change. The
+choice reaches every window at once; a menu or panel open under the old rows is
+closed, a question stays. In a window too low for all of a question under the
+bookmarks bar, the question covers the bar.
+
+**Toolbar buttons** (under "Appearance"). Home, Extensions and Downloads can
+each be turned off, and moved: the list holds them and the address bar, so a
+button can stand before or after it. Each row has its switch and "Move up" and
+"Move down" buttons (no drag and drop); the keyboard stays on the button
+pressed, the move is announced, and Tab goes through the toolbar in the order it
+is seen. "Back to default" shows them all where they began. A change reaches
+every window at once. Back, Forward and Reload, the address bar with everything
+in it (the security mark, the container chip, the zoom, the store button, the
+star) and the menu button are always there: a tab's history lists open only from
+Back and Forward, Reload is the only "Stop", and the marks say what a page is. A
+button that is off is still reached: Home as "Home page" in the menu; Extensions
+as "Extension pop-ups" in the menu, there while an extension has a popup (the
+list opens under the menu button, and Esc gives the keyboard back to it);
+Downloads with Ctrl+J or the menu, and its button still appears while a download
+of that kind of window (private or not) is unfinished: running or stalled,
+paused, held for your decision, or waiting to be told where to save. A failed
+one does not keep it there; the list has it.
 
 **Default zoom** (under "Appearance"; one of the zoom levels of Ctrl+plus and
 minus, 100% unless changed). A web tab with no zoom of its own has it, on
@@ -1267,8 +1553,10 @@ shows Taser's new tab page, one centred column a little above the middle
 of the window: the "Taser" wordmark (the product's name, not translated),
 a pill-shaped search box (46 px tall, a magnifier at its start, a soft
 shadow; it searches with the chosen engine, or goes to what looks like an
-address; it does not read the address bar's search keywords), below it the eight most visited sites (one shortcut per site)
-and the first eight bookmarks, in rows of round shortcuts, five to a row,
+address; it does not read the address bar's search keywords), below it your
+own shortcuts, the most visited sites (one shortcut per site) and the first
+bookmarks (eight of each unless the settings say otherwise, see "The new tab
+page's look"), in rows of round shortcuts, five to a row,
 each in a 112 px cell with its label on one line (cut with an ellipsis). The
 sites have no visible heading, the bookmarks a small one; both lists keep
 their heading for a screen reader ("Most visited", "Bookmarks"). Hovering
@@ -1299,8 +1587,12 @@ the PNG the tab strip draws too, kept by site in `site-icons.json` (see
 you have not opened since this was added shows its letter, and drawing the
 page still loads nothing. An icon larger than 16 KiB as a PNG is shown in
 the tab strip (which takes up to 32 KiB) but not kept, so its site's tile
-keeps the letter. Known limit: a pure white logo on the light theme's grey
-has low contrast; it is not corrected. The icons go to the page as `data:`
+keeps the letter. An icon with the same address as on the site just before
+it in the tab is not kept either: it may be left over from that site. Known
+limits: of two sites that share one icon address, opened one right after the
+other in a tab, only the first gets it, until the second is opened in a new
+tab or after a page with another icon or none; a pure white logo on the
+light theme's grey has low contrast, which is not corrected. The icons go to the page as `data:`
 images with the lists (the blank document has no content policy that would
 refuse them) and are drawn as `<img>` elements with no alternative text, as
 the label already names the site; the bookmarks' tiles use the same icons,
@@ -1308,14 +1600,96 @@ by site. A private window never adds to them: its icons are not recorded,
 and its page shows the ones the normal windows saw. "Clear browsing data",
 clearing history at quit and "Delete all history" clear the icons with
 the history; deleting a single history entry leaves its site's icon. The
-strip's home button, next to reload, goes to the home address set in settings
+strip's home button (next to reload unless moved; see "Toolbar buttons") goes
+to the home address set in settings
 ("Home page"; it takes what the address bar would go to, as long as that
 is a web address, not a search) or, with none, to the new tab page. "On
 startup: Open the home page" starts with it instead of the last session.
 
+**The new tab page's look.** The settings tab's "New tab page" section says what
+the page shows; each default is the page as described above. "Background" is
+the theme's (the default), one colour, a ready wallpaper (see "Wallpapers"), or
+a picture of your own. The name,
+the clock (hours and minutes; off by default), the search box, most visited
+and bookmarks are each shown or hidden. "Rows" is 1, 2 or 3 per list of
+sites and bookmarks: five, eight (the default) or fifteen shortcuts. Your own
+shortcuts, at most 20, come before the two lists: add, rename, change the
+address, move up or down, remove. An address is read as the home page's is
+and kept only when it is a web address of at most 1,024 bytes (a longer one is
+refused and said to be too long, never cut); a name is at
+most 64 characters, without control characters; without one the shortcut is
+named after its site. "Back to default" resets the background, the colour,
+the wallpaper and its switch, what is shown and the rows, and keeps your
+shortcuts and the stored picture. Over a colour, a wallpaper or a picture the
+page's content sits directly on it, with the name, the clock, the search box,
+the tiles and the captions on frosted surfaces of their own: the theme's
+surface colour at 46% (light) or 66% (dark) over a blur, the least at which a
+unit test finds text at 4.5:1 and the focus outline at 3:1 over a black and a
+white pixel, the two ends of any picture. In a Windows contrast theme the
+wallpaper and the picture are not shown. A private window's page
+follows the same look and records nothing of its own. The settings are the
+normal profile's there too: a shortcut or a picture added from a private
+window is kept in it.
+
+**The new tab page's picture.** "Choose picture…" opens the system's file
+dialog; the settings page never sends a path. PNG, JPEG and WebP are taken,
+told apart by their first bytes and not their name. Anything else (SVG and
+GIF included), an animated PNG or WebP and a file whose headers do not hold
+together is refused with a message, and so is a JPEG of more than 100 scans.
+At most 25 MiB, 16,384 pixels a side and
+50 million pixels: checked in the headers before anything decodes it, and
+again on the size Windows' decoder reports. The decoding is Windows' own (a
+codec another program added is not used), off the UI thread; WebP needs Windows' WebP codec, and without it the file is
+refused. The picture is turned as a JPEG's EXIF orientation says, put on
+white where it is transparent, scaled to at most 2,560 pixels a side (1,920
+or 1,280, scaled from the one decoding, if the copy would be over 3 MiB) and
+kept as a JPEG,
+`newtab-background.jpg` in the profile. The original's path, its metadata
+and its colour profile are not kept. "Remove picture" deletes the copy, and
+goes back to the theme's background if the picture was shown. A copy that is
+there but cannot be read is not shown: the log says why, the settings say so,
+and "Remove picture" is offered all the same. The copy goes
+to the page inside its script as a `data:` image, so the page still loads
+nothing. It is read once at startup, off the UI thread; a new tab opened
+before that shows the theme's background until it has been read. Known
+limits, left as they are: a PNG with damaged image data is shown as far as
+Windows' decoder reads it; a picture with a wide-gamut colour profile can
+look duller in the copy.
+
+**Wallpapers.** Twelve ready wallpapers come with Taser: Aurora, Dunes, Peaks,
+Waves, Night, Sunset, Forest, Ocean, Blossom, Neon, Monochrome and Paper. They
+are drawings built into the program (SVG from `assets/make_wallpapers.py`);
+an SVG of your own is still refused. Settings shows them as a gallery under
+"Appearance", and "Wallpaper" is also a "Background" of the new tab page.
+Choosing one puts it on the new tab page and switches the theme color to
+"Match the background", which you can change again afterwards. With "Show
+behind the tabs and toolbar" on (the default) the strip wears the wallpaper,
+or your own picture, as well: the tabs, the toolbar, the bookmarks bar and,
+with vertical tabs, the tab column. It is laid over the whole window's size,
+so the strip's part and the new tab page's part are one picture, and it
+follows the window's size, the density, the bookmarks bar and the column.
+
+So that text stays readable over any picture, the strip lays a veil of the
+theme's surface colour over it (49% in the light theme, 61% of the frame
+colour in the dark one: again the least a unit test finds enough for 4.5:1
+text and 3:1 control edges and focus rings over black and white pixels). What
+is written straight on the picture uses the text colour, not the muted grey or
+the accent; the address field keeps its own surface; the selected tab is a
+solid pill of its own, not joined to the toolbar. Private windows (which keep
+their own marks), fullscreen and Windows contrast themes show no wallpaper in
+the strip. The strip loads the image from Taser's own `xb://ui` origin, which
+web pages and extensions cannot reach.
+
+"Match the background" takes the theme color from what is behind the new tab
+page: a wallpaper's own color, the one color you picked, or the color your
+picture has most of (vivid pixels counting for more than grey ones), worked
+out off the UI thread when the picture is read and kept in `settings.json`, so
+the next start has it from the first paint. With none of these, as with the
+theme's own background, the palette is the neutral gray one.
+
 A new tab is shown before its page is written in. Until then its webview shows
-the page's own background (#f1f1f1 light, #262626 dark), not WebView2's white,
-so a new tab does not flash white in the dark theme. This is for a tab opened
+the page's own background (#f1f1f1 light, #262626 dark; with one colour chosen
+as the background, that colour in both themes), not WebView2's white, so a new tab does not flash white in the dark theme. This is for a tab opened
 as a new tab page (Ctrl+T, the strip's +, a new window's first tab, a blank
 tab of the last session when it is first shown). Once the page is in, the tab
 goes back to white underneath, and at once if an address is typed or loaded
@@ -1344,6 +1718,32 @@ before its first page loads, so nothing flashes in the other theme at start.
 A profile that already has the scheme is not written again. `settings.json`
 stores it as system, light or dark.
 
+**Theme color and corners.** Under "Appearance" the settings tab also picks a
+theme color: the default grays, one of eight ready colors, your own (the
+color picker, or a `#rrggbb` code; anything else is refused and the settings
+tab says so), or "Match the background" (see "Wallpapers"). From that one color Taser works out both the light and the dark
+palette: every surface keeps the brightness of its gray and takes the color's
+hue, and the accent takes the color itself, held to a brightness that reads on
+every surface. Text therefore keeps 4.5:1 and control edges and the focus ring
+3:1 whatever is chosen; a unit test checks this over many colors. A gray as
+your own color leaves the surfaces gray. The danger red, the fullscreen
+notice, tab group colors and container colors do not change, and a private
+window keeps its own marks. "Corners" is square, normal or round. "Back to
+default" goes back to the default theme and normal corners, the first
+wallpaper and its switch on, and takes a wallpaper off the new tab page; your
+own color, a colour or a picture as the background and the stored picture are
+kept.
+
+The choice reaches every window at once: the strip, menus and panels, the
+settings tab, the reader view, open new tab pages and the window's background,
+and it is there from the first paint at the next start. An error page that is
+already shown keeps its colors until it is loaded again. Web pages are not
+touched. A new tab page background of your own (a colour, a wallpaper or a
+picture, see "The new tab page's look") stays in place of the theme's; the
+frosted surfaces on it then take the theme's surface colour, and the corner
+choice reaches them too. The colors are worked out in Rust (`src/theme.rs`); pages get them as
+a style sheet (`theme.css`) or a constructed one, never as inline style.
+
 Both themes use the Neutral theme of the Astryx design system
 ([meta/astryx](https://github.com/meta/astryx), MIT): grayscale surfaces, a
 near-black accent (near-white in the dark theme), Neutral's status red, its
@@ -1357,6 +1757,33 @@ the focus ring 3:1 in both themes. Known limit: the address field at rest and
 the new tab page's search box are told by their fill and shadow, which are
 under 3:1 against what is around them, as before. The
 font stays Segoe UI: Neutral's Figtree would have to ship inside Taser.
+
+**Customize.** A panel at the right edge of the window, full height below the
+strip, for the choices that change what Taser looks like, with the new tab page
+still in view to its left and nothing dimmed, so each choice shows at once. It
+opens from the strip's "Customize" button, which is there only while the active
+tab is a new tab page, and from the main menu's "Customize", which opens a new
+tab page first when the active tab is none. Web pages have no way to open it.
+It has, in this order: the wallpaper gallery with the theme's background, one
+colour and your own picture ("Choose picture…"); "Show behind the tabs and
+toolbar"; light, dark or Same as Windows; the theme color, with "Match the
+background"; corners; density; what the new tab page shows; "Back to default"
+(of the theme color, corners and wallpaper, as in the settings); and "All
+settings", which opens the settings tab at "Appearance". These are the
+settings page's own choices: they are saved, reach every window and behave the
+same there.
+
+The panel is 340 px wide, or as wide as the window leaves beside the tab
+column, and its contents scroll. Choices are radio groups, switches and
+buttons, all reached with the keyboard. It stays up while the theme, the
+density, the bookmarks bar, the tab column or the window's size changes, and
+while the system's picture dialog has the keyboard. Its close button, or Esc
+while the keyboard is in the panel, closes it and puts the keyboard back on the
+button that opened it (the menu button, when the menu did); switching the tab or leaving the new tab page
+closes it too. Typing in the address bar puts the suggestions in its place,
+and so does a shortcut that opens another panel. A private window has it as
+well: its choices are Taser's settings, the same ones its settings tab offers,
+and its strip still shows no wallpaper.
 
 "Updates" shows the running version and "Check for new versions once a
 day" (on by default, `updates` in `settings.json`). While it is on, Taser
