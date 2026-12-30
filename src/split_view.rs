@@ -262,6 +262,8 @@ impl App {
         self.give_keyboard_back();
         if self.has_keyboard(id) {
             log!("tab {id}: the keyboard could not be handed back, the strip takes it");
+            // Nothing in it that reads text or Enter may get what is typed.
+            let _ = self.win().ui.evaluate_script("xb.park()");
             self.focus_strip();
         }
     }

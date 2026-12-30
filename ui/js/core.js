@@ -75,8 +75,11 @@ const ui = {
   /** The user is working in the address bar (focused it, or typed into it). */
   let editing = false;
   let blockedTimer = 0;
-  // What the last blur took out of the address bar, for `resume`.
+  // What the last blur took out of the address bar and the tab it was typed
+  // for, for `resume`; then a draft it could not put back yet, which the
+  // field's next focus does.
   let lost = null;
+  let owed = null;
 
   const activeTab = () => ui.state.tabs.find((t) => t.id === ui.state.active);
 
@@ -167,7 +170,16 @@ const ui = {
     // What Ctrl+K left stays, with the caret after it.
     if (addr.value === SEARCH_MARK) addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
     else addr.select();
+    restore(owed);
+    owed = null;
   });
+  /** Puts a draft back, if its tab is still the one shown. */
+  function restore(draft) {
+    if (!draft || draft.tab !== ui.state.active) return;
+    addr.value = draft.value;
+    addr.setSelectionRange(draft.start, draft.end, draft.direction);
+    editing = true;
+  }
   // Whether the box was edited since its menu opened: "Paste and go" opens
   // nothing when its paste brought nothing.
   let editedByMenu = false;
@@ -179,7 +191,8 @@ const ui = {
     editedByMenu = true;
   });
   addr.addEventListener("blur", () => {
-    lost = editing ? [addr.value, addr.selectionStart, addr.selectionEnd, addr.selectionDirection] : null;
+    const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = addr;
+    lost = editing ? { tab: ui.state.active, value, start, end, direction } : null;
     editing = false;
     editedByMenu = false;
     syncAddress(true);
@@ -481,15 +494,20 @@ const ui = {
     /** The keyboard was taken by a page nobody pressed and is back here: what
      *  was being typed, and the caret, come back with it. */
     resume() {
-      if (!lost || document.activeElement !== addr) return;
-      const [value, start, end, direction] = lost;
+      const draft = lost;
       lost = null;
-      const put = () => addr.setSelectionRange(start, end, direction);
-      addr.value = value;
-      put();
-      editing = true;
-      // The field's focus handler, which selects all, may be yet to run.
-      if (!document.hasFocus()) addr.addEventListener("focus", put, { once: true });
+      if (!draft || document.activeElement !== addr) return;
+      // Without the keyboard yet, the field's focus handler, which selects
+      // all, is still to run: it puts the draft back after that.
+      if (document.hasFocus()) restore(draft);
+      else owed = draft;
+    },
+    /** The strip takes the keyboard because it could not be given back:
+     *  nothing that reads text or Enter keeps the focus, or what is being
+     *  typed goes there. */
+    park() {
+      document.activeElement?.blur();
+      lost = owed = null;
     },
     focusAddress() {
       editing = true;
@@ -499,6 +517,7 @@ const ui = {
     /** Ctrl+K and Ctrl+E: only the "?" that makes what follows a search. */
     focusSearch() {
       editing = true;
+      owed = null;
       addr.value = SEARCH_MARK;
       addr.focus();
       addr.setSelectionRange(SEARCH_MARK.length, SEARCH_MARK.length);
