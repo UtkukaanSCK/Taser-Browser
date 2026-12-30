@@ -15,8 +15,10 @@
 //! - The UI webview shows the star (`xbBm.star`); the overlay webview shows
 //!   the editor and the list (`xbBm.editor`, `xbBm.list`). Both are drawn by
 //!   `ui/js/bookmarks.js`, which keeps no state of its own.
-//! - The bookmarks bar under the toolbar is `bar` (`ui/js/bar.js`).
+//! - The bookmarks bar under the toolbar is `bar` (`ui/js/bar.js`); the order
+//!   the user gives it by dragging is `arrange`.
 
+mod arrange;
 mod bar;
 mod folders;
 
@@ -472,9 +474,12 @@ impl Bookmarks {
         else {
             return false;
         };
-        if self.urls.contains(&b.url) {
-            return true;
-        }
+        self.urls.contains(&b.url) || self.insert(b)
+    }
+
+    /// Appends `b`, fit to keep and not yet there, and saves. False when the
+    /// file is full.
+    fn insert(&mut self, b: Bookmark) -> bool {
         let n = encoded_len(&b);
         if self.file.items.len() >= MAX_ITEMS || self.bytes + n > BUDGET {
             return false;
@@ -702,6 +707,9 @@ impl BookmarkCmd {
         "bm-bar-menu",
         "bm-bar-press",
         "bm-bar-do",
+        "bm-bar-move",
+        "bm-bar-page",
+        "bm-bar-link",
     ];
 
     pub fn parse(name: &str, arg: Option<&str>) -> Option<Self> {
@@ -950,6 +958,12 @@ pub fn sync_star(app: &mut App) {
     }
 }
 
+/// What the active tab calls its page.
+fn page_title(app: &App) -> String {
+    let tab = app.win().tabs.active().and_then(|id| app.win().tabs.get(id));
+    tab.map(|t| t.title.clone()).unwrap_or_default()
+}
+
 /// The star or Ctrl+D: bookmarks the page if it is not yet, then opens the
 /// editor. `key`: from Ctrl+D, where an existing bookmark opens with Remove
 /// focused (Ctrl+D, Enter removes it).
@@ -965,8 +979,7 @@ fn star(app: &mut App, key: bool) {
     app.bookmarks.ensure_loaded();
     let added = !app.bookmarks.contains(&url);
     if added {
-        let title =
-            app.win().tabs.active().and_then(|id| app.win().tabs.get(id)).map(|t| t.title.clone()).unwrap_or_default();
+        let title = page_title(app);
         if !app.bookmarks.add(&url, &title) {
             let _ = app.win().ui.evaluate_script("xb.blocked()");
             return;
@@ -1119,7 +1132,7 @@ fn render_list(app: &mut App, keep: bool) {
     let root = b.popups.scope.root();
     let (mut lines, mut total) = if b.filter.trim().is_empty() {
         let keep = focus.as_ref().and_then(Focus::folder);
-        folders::lines(b.folders.paths(), &b.file.items, &b.open, keep, root)
+        folders::lines(b.folders.paths(), &b.file.items, b.folders.order(), &b.open, keep, root)
     } else {
         found = b.list(&b.filter);
         (found.0.iter().map(Line::Link).collect(), found.1)

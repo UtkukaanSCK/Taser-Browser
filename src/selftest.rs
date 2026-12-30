@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1630;
+const EXPECTED_CHECKS: u32 = 1643;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1128;
+const FINAL_STEP: u32 = 1148;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -124,7 +124,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
-    Suite { name: "wallpapers", first: 1111, last: 1128, needs_overlay: false, checks: 20 },
+    Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
+    Suite { name: "bookmarks-drag", first: 1128, last: 1148, needs_overlay: true, checks: 15 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1490,7 +1491,27 @@ const DELAYS: &[u64] = &[
     900, // 1125 another ready wallpaper (gate: the picture gone)
     900, // 1126 "Back to default" (gate: the choice taken)
     900, // 1127 bare again; light or dark as before (gate: the defaults)
-    900, // 1128 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1128 drag fixtures at the front of the bar; the bar on; a page
+    900, // 1129 an item dragged over another: the mark (gate: the fixtures drawn)
+    600, // 1130 dropped in front of it
+    900, // 1131 reordered and saved (gate: the new order read out)
+    600, // 1132 an item dragged over a folder
+    600, // 1133 dropped into it
+    900, // 1134 it is in the folder (gate: off the bar, read out)
+    600, // 1135 a drag left and a drag cancelled
+    600, // 1136 a link dropped on the bar
+    900, // 1137 bookmarked where it landed (gate: drawn, read out)
+    600, // 1138 a script link dropped
+    900, // 1139 refused (gate: read out)
+    600, // 1140 a drop on the rest of the strip
+    600, // 1141 the page icon dropped on the bar
+    900, // 1142 the page bookmarked there (gate: drawn, read out)
+    600, // 1143 an item's menu
+    900, // 1144 it offers the moves (gate: the menu)
+    600, // 1145 "Move left"
+    900, // 1146 moved, focus with it (gate: the list closed, read out)
+    900, // 1147 the order in the file; the bar off again; a second tab
+    900, // 1148 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4195,6 +4216,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| bookmarks_bar_gate(n))
                 .or_else(|| toolbar_buttons_gate(n))
                 .or_else(|| wallpaper_gate(n))
+                .or_else(|| bookmarks_drag_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12283,6 +12305,7 @@ fn run(app: &mut App, n: u32) {
         1076..=1091 => bookmarks_bar_step(app, n),
         1092..=1110 => toolbar_buttons_step(app, n),
         1111..=1127 => wallpaper_step(app, n),
+        1128..=1147 => bookmarks_drag_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -26982,7 +27005,7 @@ fn bookmarks_bar_step(app: &mut App, n: u32) {
                 check("bar-icon-keeps-the-buttons", r == BAR_ICON, &r);
             });
             overlay_eval(app, "bar-item-menu-has-the-list-actions", BAR_LIST_JS, |r| {
-                let menu = field(&r, "list") == "false" && field(&r, "actions") == "otd";
+                let menu = field(&r, "list") == "false" && field(&r, "actions") == "otlgd";
                 check("bar-item-menu-has-the-list-actions", menu, &r);
             });
             overlay_js(app, "document.querySelector('#bm-menu [data-action=o]').click()");
@@ -27622,8 +27645,247 @@ fn wallpaper_step(app: &mut App, n: u32) {
             let before = usize::try_from(recall("wp-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
             settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
             close_settings(app);
-            // The finale closes two tabs.
+            // Back to the suite's own tab.
             app.activate(recalled_tab("wp-tab"));
+        }
+        _ => {}
+    }
+}
+
+// ---- Dragging on the bookmarks bar (suite `bookmarks-drag`) ----
+
+const DRAG_BOX: &str = "0 drag box";
+const DRAG_A: &str = "https://example.com/?drag=a";
+const DRAG_B: &str = "https://example.com/?drag=b";
+const DRAG_C: &str = "https://example.com/?drag=c";
+const DRAG_PAGE: &str = "https://example.com/?drag=page";
+const DRAG_LINK: &str = "https://example.org/?drag=link";
+
+/// Drag events of one made-up drag at a time, for the steps to send to the
+/// strip (`window.xbD`): no pointer of the system is moved.
+const DRAG_HELPERS: &str = "window.xbD = (() => { let dt = new DataTransfer(); \
+    const by = (t) => [...document.getElementById('bm-items').children].find((b) => b.textContent === t), \
+    fire = (el, type, part, more) => { const r = el.getBoundingClientRect(), \
+        e = new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, \
+            clientX: r.left + r.width * part, ...more }); \
+        el.dispatchEvent(e); return e.defaultPrevented; }; \
+    return Object.freeze({ by, fire, mark: document.getElementById('bm-mark'), \
+        fresh: () => { dt = new DataTransfer(); }, data: (type, text) => dt.setData(type, text) }); })()";
+
+/// Where the suite's entries are on the bar, and what it last read out.
+const DRAG_STRIP_JS: &str = "(() => { const items = [...document.getElementById('bm-items').children], \
+    at = (t) => items.findIndex((b) => b.textContent === t), now = document.activeElement; \
+    return 'box=' + at('0 drag box') + ';a=' + at('Drag A') + ';b=' + at('Drag B') \
+    + ';link=' + at('Dropped link') \
+    + ';page=' + items.findIndex((b) => b.title.endsWith('/?drag=page')) \
+    + ';mark=' + !document.getElementById('bm-mark').hidden \
+    + ';focus=' + (now?.closest('#bm-items') ? now.textContent : '') \
+    + ';said=' + document.getElementById('bm-bar-status').textContent; })()";
+
+fn drag_strip_js() -> String {
+    DRAG_STRIP_JS.to_string()
+}
+
+/// The strip's `said` is what moving "Drag B" reads out.
+fn drag_said_b(r: &str) -> bool {
+    field(r, "said").starts_with("Drag B")
+}
+
+/// The top level's order as `bookmark-folders.json` has it.
+fn drag_saved_order() -> Vec<String> {
+    crate::store::flush(Duration::from_secs(2));
+    let file = crate::store::data_dir().map(|d| d.join("bookmark-folders.json"));
+    let text = file.and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let order = json["order"].as_array().cloned().unwrap_or_default();
+    order.iter().filter_map(|k| k["f"].as_str().or_else(|| k["u"].as_str()).map(str::to_owned)).collect()
+}
+
+/// The titles and folders of the bookmarks of `url`.
+fn drag_bookmarked(app: &App, url: &str) -> Vec<(String, String)> {
+    let of = app.bookmarks.items().iter().filter(|b| b.url == url);
+    of.map(|b| (b.title.clone(), b.folder.join("/"))).collect()
+}
+
+fn bookmarks_drag_gate(n: u32) -> Option<Gate> {
+    use crate::settings::BookmarksBar;
+    let settled = || Gate::app(|_| answered());
+    let strip = |ok: fn(&str) -> bool| Gate::app(|_| answered()).and(in_ui(drag_strip_js, ok));
+    Some(match n {
+        1128 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
+        1129 => Gate::app(|app| {
+            let up = app.settings.value.bookmarks_bar == BookmarksBar::Always;
+            up && loaded(app, DRAG_PAGE) && answered()
+        })
+        .and(in_ui(drag_strip_js, |r| field(r, "box") == "0" && field(r, "a") == "1" && field(r, "b") == "2")),
+        1131 => strip(|r| field(r, "b") == "1" && drag_said_b(r)),
+        1134 => strip(|r| field(r, "a") == "-1" && field(r, "said").starts_with("Drag A")),
+        1137 => strip(|r| field(r, "link") == "1" && field(r, "said").starts_with("Dropped link")),
+        1139 => strip(|r| field(r, "said") == crate::i18n::t("bookmarks.bar.not-added")),
+        1142 => strip(|r| field(r, "page") == "2" && field(r, "said") != crate::i18n::t("bookmarks.bar.not-added")),
+        1144 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered())
+            .and(in_overlay(bar_list_js, |r| field(r, "menu") == "true")),
+        1146 => Gate::app(|app| overlay_closed(app) && answered())
+            .and(in_ui(drag_strip_js, |r| field(r, "b") == "2" && drag_said_b(r))),
+        1130 | 1132 | 1133 | 1135 | 1136 | 1138 | 1140 | 1141 | 1143 | 1145 | 1147 => settled(),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+/// The drags are events made in the strip: what a real pointer gives it,
+/// across WebView2's webviews too, is for the manual checklist.
+fn bookmarks_drag_step(app: &mut App, n: u32) {
+    use crate::bookmarks::Folder;
+    use crate::settings::BookmarksBar;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1128 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            let b = &mut app.bookmarks;
+            b.ensure_loaded();
+            let made = b.create_folder(&Folder::default(), DRAG_BOX);
+            b.add(DRAG_A, "Drag A");
+            b.add(DRAG_B, "Drag B");
+            // So that "Drag B" has a neighbour on the right to the end.
+            b.add(DRAG_C, "Drag C");
+            if !made.is_ok_and(|folder| b.bring_forward(&folder, &[DRAG_A, DRAG_B, DRAG_C])) {
+                log("INFO step 1128: the drag fixtures are not at the front of the bar");
+            }
+            crate::settings::set_bookmarks_bar(app, BookmarksBar::Always);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(DRAG_PAGE.into())));
+        }
+        1129 => {
+            ui_js(app, DRAG_HELPERS);
+            let js = "(() => { const d = window.xbD, a = d.by('Drag A'); d.fresh(); \
+                d.fire(d.by('Drag B'), 'dragstart', 0.5); const taken = d.fire(a, 'dragover', 0.1); \
+                const off = d.mark.getBoundingClientRect().left - a.getBoundingClientRect().left; \
+                return 'taken=' + taken + ';shown=' + !d.mark.hidden + ';at=' + (Math.abs(off) < 6); })()";
+            ui_eval(app, "drag-shows-where-it-lands", js, |r| {
+                let marked = field(&r, "taken") == "true" && field(&r, "shown") == "true" && field(&r, "at") == "true";
+                check("drag-shows-where-it-lands", marked, &r);
+            });
+        }
+        1130 => ui_js(
+            app,
+            "(() => { const d = window.xbD; d.fire(d.by('Drag A'), 'drop', 0.1); \
+             d.fire(d.by('Drag B'), 'dragend', 0.5); })()",
+        ),
+        1131 => {
+            ui_eval(app, "drag-reorders-the-bar", DRAG_STRIP_JS, |r| {
+                let moved = field(&r, "b") == "1" && field(&r, "a") == "2" && field(&r, "mark") == "false";
+                check("drag-reorders-the-bar", moved && drag_said_b(&r), &r);
+            });
+            let order = drag_saved_order();
+            let saved = order.iter().take(3).eq([DRAG_BOX, DRAG_B, DRAG_A]);
+            check("drag-order-is-saved", saved, format!("{order:?}"));
+        }
+        1132 => {
+            let js = "(() => { const d = window.xbD, box = d.by('0 drag box'); d.fresh(); \
+                d.fire(d.by('Drag A'), 'dragstart', 0.5); d.fire(box, 'dragover', 0.5); \
+                return 'folder=' + box.hasAttribute('data-drop') + ';line=' + !d.mark.hidden; })()";
+            ui_eval(app, "drag-over-a-folder-marks-it", js, |r| {
+                let marked = field(&r, "folder") == "true" && field(&r, "line") == "false";
+                check("drag-over-a-folder-marks-it", marked, &r);
+            });
+        }
+        1133 => ui_js(
+            app,
+            "(() => { const d = window.xbD; d.fire(d.by('0 drag box'), 'drop', 0.5); \
+             d.fire(d.by('Drag A'), 'dragend', 0.5); })()",
+        ),
+        1134 => {
+            let held = drag_bookmarked(app, DRAG_A);
+            let moved = held == [("Drag A".to_string(), DRAG_BOX.to_string())];
+            check("drag-into-a-folder-moves-it", moved, format!("{held:?}"));
+        }
+        1135 => {
+            let js = "(() => { const d = window.xbD, box = d.by('0 drag box'), b = d.by('Drag B'); d.fresh(); \
+                d.fire(b, 'dragstart', 0.5); d.fire(box, 'dragover', 0.1); const shown = !d.mark.hidden; \
+                d.fire(box, 'dragleave', 0.1, { relatedTarget: document.body }); const left = d.mark.hidden; \
+                d.fire(box, 'dragover', 0.1); const again = !d.mark.hidden; \
+                d.fire(b, 'dragend', 0.5); \
+                return 'shown=' + shown + ';left=' + left + ';again=' + again + ';ended=' + d.mark.hidden; })()";
+            ui_eval(app, "drag-cancelled-takes-the-mark-away", js, |r| {
+                let gone = ["shown", "left", "again", "ended"].iter().all(|k| field(&r, k) == "true");
+                check("drag-cancelled-takes-the-mark-away", gone, &r);
+            });
+        }
+        1136 => {
+            let js = format!(
+                "(() => {{ const d = window.xbD, b = d.by('Drag B'); d.fresh(); \
+                 d.data('text/uri-list', '{DRAG_LINK}'); \
+                 d.data('text/html', '<a href=\"{DRAG_LINK}\">Dropped <b>link</b></a>'); \
+                 d.fire(b, 'dragover', 0.1); d.fire(b, 'drop', 0.1); }})()"
+            );
+            ui_js(app, &js);
+        }
+        1137 => {
+            let held = drag_bookmarked(app, DRAG_LINK);
+            let added = held == [("Dropped link".to_string(), String::new())];
+            check("drag-a-link-onto-the-bar-bookmarks-it", added, format!("{held:?}"));
+        }
+        1138 => {
+            remember("drag-count", app.bookmarks.items().len() as i64);
+            ui_js(
+                app,
+                "(() => { const d = window.xbD, b = d.by('Drag B'); d.fresh(); \
+                 d.data('text/uri-list', 'javascript:alert(1)'); \
+                 d.fire(b, 'dragover', 0.1); d.fire(b, 'drop', 0.1); })()",
+            );
+        }
+        1139 => {
+            let count = app.bookmarks.items().len() as i64;
+            let refused = count == recall("drag-count");
+            check("drag-a-script-link-is-refused", refused, format!("{count} bookmarks"));
+        }
+        1140 => {
+            let js = format!(
+                "(() => {{ const d = window.xbD, bar = document.getElementById('toolbar'); d.fresh(); \
+                 d.data('text/uri-list', '{DRAG_LINK}'); \
+                 const over = d.fire(bar, 'dragover', 0.5), drop = d.fire(bar, 'drop', 0.5), \
+                 field = d.fire(document.getElementById('address'), 'drop', 0.5); \
+                 return 'over=' + over + ';drop=' + drop + ';field=' + field; }})()"
+            );
+            ui_eval(app, "drag-elsewhere-on-the-strip-goes-nowhere", &js, |r| {
+                let stopped = field(&r, "over") == "true" && field(&r, "drop") == "true";
+                check("drag-elsewhere-on-the-strip-goes-nowhere", stopped && field(&r, "field") == "false", &r);
+            });
+        }
+        1141 => ui_js(
+            app,
+            "(() => { const d = window.xbD, icon = document.getElementById('site-info'), b = d.by('Drag B'); \
+             d.fresh(); d.fire(icon, 'dragstart', 0.5); d.fire(b, 'dragover', 0.1); d.fire(b, 'drop', 0.1); \
+             d.fire(icon, 'dragend', 0.5); })()",
+        ),
+        1142 => {
+            let held = drag_bookmarked(app, DRAG_PAGE);
+            let added = matches!(&held[..], [(title, folder)] if !title.is_empty() && folder.is_empty());
+            check("drag-the-page-icon-onto-the-bar-bookmarks-it", added, format!("{held:?}"));
+        }
+        1143 => ui_js(
+            app,
+            "window.xbD.by('Drag B').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))",
+        ),
+        1144 => overlay_eval(app, "drag-menu-offers-the-moves", BAR_LIST_JS, |r| {
+            let actions = field(&r, "actions");
+            check("drag-menu-offers-the-moves", actions == "otlgd", &r);
+        }),
+        1145 => overlay_js(app, "document.querySelector('#bm-menu [data-action=l]').click()"),
+        1146 => ui_eval(app, "drag-menu-move-left-keeps-the-focus", DRAG_STRIP_JS, |r| {
+            let moved = field(&r, "b") == "2" && field(&r, "page") == "3";
+            let told = field(&r, "focus") == "Drag B" && drag_said_b(&r);
+            check("drag-menu-move-left-keeps-the-focus", moved && told, &r);
+        }),
+        1147 => {
+            let order = drag_saved_order();
+            let kept = order.iter().take(4).eq([DRAG_BOX, DRAG_LINK, DRAG_B, DRAG_PAGE]);
+            check("drag-order-is-kept-in-the-file", kept, format!("{order:?}"));
+            crate::settings::set_bookmarks_bar(app, BookmarksBar::Never);
+            // The finale closes two tabs.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
     }
@@ -27730,6 +27992,7 @@ mod tests {
                 "theme",
                 "bookmarks-bar",
                 "toolbar-buttons",
+                "bookmarks-drag",
             ]
         );
     }
@@ -27798,8 +28061,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("wallpapers,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1111..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("bookmarks-drag,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1128..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }
