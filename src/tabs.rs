@@ -145,6 +145,10 @@ pub struct Tab {
     /// The number of the new tab page's picture that page was last sent, 0
     /// for none (`newtab::refresh`).
     pub new_tab_picture: std::cell::Cell<u32>,
+    /// Where the new tab page was last told it sits in the window
+    /// (`newtab::place_script`), the numbers as bits (a tab is `Eq`); all 0
+    /// for a page not told.
+    pub new_tab_placed: std::cell::Cell<[u64; 3]>,
     /// The tab's webview was made with the new tab page's background in
     /// place of WebView2's white, and has not had white back yet (see
     /// `App::create_view`).
@@ -394,6 +398,7 @@ impl Tabs {
             pending: None,
             new_tab_page: false,
             new_tab_picture: Default::default(),
+            new_tab_placed: Default::default(),
             title_stale: false,
             blank_tint: false,
             reading: false,

@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/theme.css">
 <script src="/js/strings.js" defer></script>
 <script src="/js/i18n.js" defer></script>
+<script src="/js/wallpapers.js" defer></script>
 <script src="/js/settings.js" defer></script>
 </head>
 <!-- The settings page, shown in a tab of its own (taser://settings;
@@ -74,6 +75,7 @@
                 <label class="theme-choice"><input type="radio" name="s-theme" value="orange" class="radio"><span class="theme-dot" data-theme-dot="orange" aria-hidden="true"></span>{{settings.theme.orange}}</label>
                 <label class="theme-choice"><input type="radio" name="s-theme" value="yellow" class="radio"><span class="theme-dot" data-theme-dot="yellow" aria-hidden="true"></span>{{settings.theme.yellow}}</label>
                 <label class="theme-choice"><input type="radio" name="s-theme" value="custom" class="radio"><span class="theme-dot" data-theme-dot="custom" aria-hidden="true"></span>{{settings.theme.custom}}</label>
+                <label class="theme-choice"><input type="radio" name="s-theme" value="background" class="radio"><span class="theme-dot" data-theme-dot="background" aria-hidden="true"></span>{{settings.theme.background}}</label>
               </div>
               <div class="set-row flex-wrap">
                 <div class="set-text"><label for="s-theme-code">{{settings.theme.code}}</label></div>
@@ -81,6 +83,14 @@
                 <input id="s-theme-code" type="text" maxlength="7" spellcheck="false" autocomplete="off" class="field w-24">
               </div>
             </div>
+          </fieldset>
+          <fieldset data-setting aria-describedby="s-wall-hint">
+            <legend class="set-title">{{settings.wallpaper}}</legend>
+            <div class="set-card">
+              <div id="s-wallpapers" class="wall-grid"></div>
+              <label class="set-row justify-between">{{settings.wallpaper.behind}}<input id="s-wallbehind" type="checkbox" role="switch" class="switch"></label>
+            </div>
+            <p id="s-wall-hint" class="set-hint px-1 pt-2">{{settings.wallpaper.hint}}</p>
           </fieldset>
           <fieldset data-setting>
             <legend class="set-title">{{settings.corners}}</legend>
@@ -166,6 +176,7 @@
                 <button id="s-ntpick" type="button" class="btn btn-secondary">{{settings.newtab.choose}}</button>
                 <button id="s-ntnopic" type="button" class="btn btn-secondary" hidden>{{settings.newtab.remove-picture}}</button>
               </div>
+              <label class="set-row"><input type="radio" name="s-ntbg" value="wallpaper" class="radio">{{settings.newtab.wallpaper}}</label>
             </div>
             <p id="s-ntbg-hint" class="set-hint px-1 pt-2">{{settings.newtab.picture.hint}}</p>
             <p id="s-ntbroken" class="set-hint px-1 pt-2" hidden>{{settings.newtab.picture.unreadable}}</p>

@@ -127,10 +127,12 @@ impl Drawn {
 
 impl App {
     /// The pair on screen: the active tab's, unless the window is in
-    /// fullscreen (the active tab has it all) or has no room for two.
+    /// fullscreen (the active tab has it all), has the "Customize" panel up
+    /// (docked at the right, it would lie over one of the two, or over half
+    /// of the new tab page it is for) or has no room for two.
     pub fn split_shown(&self) -> Option<Split> {
         let win = self.win();
-        if win.fullscreen.on() {
+        if win.fullscreen.on() || crate::customize::up(self) {
             return None;
         }
         let pair = win.tabs.split_of(win.tabs.active()?)?;

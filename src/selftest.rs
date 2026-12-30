@@ -47,17 +47,16 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1655;
+const EXPECTED_CHECKS: u32 = 1707;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1161;
+const FINAL_STEP: u32 = 1221;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
 /// one tab and a window of 1200x800, with no overlay open (`policy` after
 /// step 211, which leaves a second tab with the print preview that its first
-/// step closes, and `split-view` after step 1110, which leaves a second tab
-/// too), and `enter` makes that state, with a page loaded, for a
+/// step closes), and `enter` makes that state, with a page loaded, for a
 /// suite that does not follow the one before it. The workflow reads these
 /// lines with `sed` (one `Suite` per line, the format below, kept by a unit
 /// test): `docs/development.md` "Suites".
@@ -125,7 +124,9 @@ const SUITES: &[Suite] = &[
     Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
-    Suite { name: "split-view", first: 1111, last: 1161, needs_overlay: true, checks: 45 },
+    Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
+    Suite { name: "customize", first: 1128, last: 1165, needs_overlay: true, checks: 29 },
+    Suite { name: "split-view", first: 1166, last: 1221, needs_overlay: true, checks: 50 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1474,57 +1475,117 @@ const DELAYS: &[u64] = &[
     300, // 1108 the keyboard on the menu button; the menu (gate: the list gone)
     300, // 1109 its Home row (gate: the menu up)
     300, // 1110 home; the defaults back; a second tab (gate: the home page)
-    300, // 1111 two tabs, each with a page (gate: one window, idle)
-    300, // 1112 right-click the second in the strip (gate: both loaded)
-    300, // 1113 check the menu; "Open in split view" (gate: the tab menu is up)
-    500, // 1114 check both panes; press in the other page (gate: the panes drawn)
-    500, // 1115 check it is active; the other-pane shortcut (gate: the strip says so)
-    300, // 1116 check back; move the divider (gate: the strip says so)
-    500, // 1117 check 30 per cent; double-click the divider (gate: drawn)
-    500, // 1118 check halves; Right on the divider (gate: drawn)
-    500, // 1119 check 52 per cent; a third tab (gate: drawn)
-    500, // 1120 check it is alone; back to the pair (gate: loaded, no panes drawn)
-    500, // 1121 check the pair; dark (gate: the panes drawn)
-    600, // 1122 check the outlines, picture; light (gate: the strip is dark)
-    600, // 1123 picture; session file; narrow window (gate: the strip is light)
-    600, // 1124 check one page; wide again (gate: 600 wide, no panes drawn)
-    600, // 1125 check both; F11 (gate: 1200 wide, panes drawn)
-    500, // 1126 check the active page has the window; F11 (gate: covers it)
-    600, // 1127 check both; close the active half (gate: restored, panes drawn)
-    500, // 1128 check the other is whole; a second window (gate: no panes drawn)
-    300, // 1129 a pair in it at 30 per cent (gate: the window is ready)
-    500, // 1130 close it; reopen it (gate: both pages loaded)
-    500, // 1131 check the pair is back; close it (gate: ready, panes there)
-    500, // 1132 a pair of two loaded pages again (gate: one window)
-    300, // 1133 the keyboard to the active page (gate: both loaded)
-    500, // 1134 whether it got it
-    300, // 1135 the other page takes the keyboard (gate: answered)
-    700, // 1136 check nothing changed; keys typed in the other page (gate: answered)
-    600, // 1137 the address bar
-    600, // 1138 whether it got the keyboard
-    300, // 1139 the other page takes it (gate: answered)
-    700, // 1140 check the address bar has it still
-    300, // 1141 the question before quitting (gate: answered)
-    600, // 1142 the other page takes the keyboard (gate: the question is up)
-    900, // 1143 check the question is still up; "no" (the delay lets a blur arrive)
-    600, // 1144 the menu
-    600, // 1145 the other page takes the keyboard (gate: the menu up)
-    900, // 1146 check the menu is still up; close it (the delay lets a blur arrive)
-    600, // 1147 a page on its own, to open a window from
-    300, // 1148 it opens one (gate: loaded)
-    300, // 1149 that window beside the first page (gate: loaded)
-    300, // 1150 the keyboard to the active page (gate: the pair, loaded)
-    500, // 1151 whether it got it
-    300, // 1152 the opener calls focus() on the window beside (gate: answered)
-    900, // 1153 check nothing changed (gate: answered)
-    500, // 1154 the window beside takes the keyboard (gate: answered)
-    600, // 1155 again
-    600, // 1156 and a third time
-    700, // 1157 check the pair is separated
-    500, // 1158 check the active page is alone; focus() on the hidden tab
-    500, // 1159 check it kept nothing; the pane beside opens a window, no press
-    700, // 1160 check it stayed behind; close it (gate: opened)
-    900, // 1161 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1111 light; a ready wallpaper from the settings' gallery (gate: one tab's worth of quiet)
+    900, // 1112 gallery, file and theme; a new tab page (gate: the choice drawn)
+    900, // 1113 strip and page wear it and line up; screenshot; a page asks for it (gate: page placed)
+    600, // 1114 the page was refused; dark (gate: that answer)
+    900, // 1115 the dark scrim; screenshot (gate: the strip dark)
+    600, // 1116 vertical tabs
+    900, // 1117 lined up beside the column; screenshot (gate: page placed)
+    900, // 1118 horizontal again; the strip's switch off
+    900, // 1119 off the strip (gate: strip bare); back to the new tab page
+    900, // 1120 the page's own picture stays; switch on, a private window (gate: page placed alone)
+    900, // 1121 not on the private strip (gate: that window ready)
+    900, // 1122 the private window closed; an own picture (gate: its strip answered)
+    900, // 1123 worn, continued, and its colour taken; screenshot (gate: the strip has it)
+    900, // 1124 remove the picture
+    900, // 1125 another ready wallpaper (gate: the picture gone)
+    900, // 1126 "Back to default" (gate: the choice taken)
+    900, // 1127 bare again; light or dark as before (gate: the defaults)
+    900, // 1128 the defaults, light; a web page in the first tab
+    900, // 1129 no strip button there; a new tab page (gate: the page loaded)
+    900, // 1130 the button shows; click it (gate: it is shown)
+    900, // 1131 docked, focused, what is set; screenshot (gate: the gallery drawn)
+    300, // 1132 dark (gate: the screenshot taken)
+    900, // 1133 dark at once; screenshot (gate: the panel dark)
+    300, // 1134 compact (gate: the screenshot taken)
+    900, // 1135 it follows the rows; a wallpaper (gate: compact, placed)
+    900, // 1136 strip and page wear it; a blur (gate: the choice drawn)
+    600, // 1137 still up; vertical tabs
+    900, // 1138 beside the column; screenshot (gate: placed)
+    300, // 1139 narrow (gate: the screenshot taken)
+    900, // 1140 whole and scrolls; screenshot (gate: placed)
+    300, // 1141 wide again (gate: the screenshot taken)
+    600, // 1142 Esc (gate: placed)
+    900, // 1143 the button has the keyboard; the menu from a web page (gate: closed)
+    600, // 1144 its Customize row (gate: the menu up)
+    900, // 1145 a new tab page with the panel; the close button (gate: the panel up)
+    900, // 1146 the menu button has the keyboard; open again (gate: closed)
+    900, // 1147 another tab (gate: the panel up)
+    900, // 1148 closed by it; open again (gate: closed)
+    900, // 1149 an address followed on the page (gate: the panel up)
+    900, // 1150 closed by it; a new tab page; open again (gate: the page loaded)
+    900, // 1151 an own picture, the panel up (gate: the panel up)
+    900, // 1152 taken, still up; "Back to default" (gate: the picture drawn)
+    900, // 1153 the theme bare again, the own picture kept; type an address (gate: that)
+    900, // 1154 suggestions in its place (gate: the list up)
+    600, // 1155 open again
+    600, // 1156 Ctrl+J (gate: the panel up)
+    900, // 1157 downloads in its place (gate: the page up)
+    600, // 1158 the settings tab at another part; open again
+    900, // 1159 "All settings" (gate: the panel up)
+    900, // 1160 the appearance section (gate: it is shown)
+    900, // 1161 a private window
+    900, // 1162 its button; click it (gate: that window ready)
+    900, // 1163 its panel; a choice from the first window (gate: that panel up)
+    900, // 1164 one window, two tabs, the look as before (gate: scripts answered)
+    300, // 1165 back to one tab (gate: scripts answered)
+    300, // 1166 two tabs, each with a page (gate: one window, idle)
+    300, // 1167 right-click the second in the strip (gate: both loaded)
+    300, // 1168 check the menu; "Open in split view" (gate: the tab menu is up)
+    500, // 1169 check both panes; press in the other page (gate: the panes drawn)
+    500, // 1170 check it is active; the other-pane shortcut (gate: the strip says so)
+    300, // 1171 check back; move the divider (gate: the strip says so)
+    500, // 1172 check 30 per cent; double-click the divider (gate: drawn)
+    500, // 1173 check halves; Right on the divider (gate: drawn)
+    500, // 1174 check 52 per cent; a third tab (gate: drawn)
+    500, // 1175 check it is alone; back to the pair (gate: loaded, no panes drawn)
+    500, // 1176 check the pair; dark (gate: the panes drawn)
+    600, // 1177 check the outlines, picture; light (gate: the strip is dark)
+    600, // 1178 picture; session file; narrow window (gate: the strip is light)
+    600, // 1179 check one page; wide again (gate: 600 wide, no panes drawn)
+    600, // 1180 check both; F11 (gate: 1200 wide, panes drawn)
+    500, // 1181 check the active page has the window; F11 (gate: covers it)
+    600, // 1182 check both; close the active half (gate: restored, panes drawn)
+    500, // 1183 check the other is whole; a second window (gate: no panes drawn)
+    300, // 1184 a pair in it at 30 per cent (gate: the window is ready)
+    500, // 1185 close it; reopen it (gate: both pages loaded)
+    500, // 1186 check the pair is back; close it (gate: ready, panes there)
+    500, // 1187 a pair of two loaded pages again (gate: one window)
+    300, // 1188 the keyboard to the active page (gate: both loaded)
+    500, // 1189 whether it got it
+    300, // 1190 the other page takes the keyboard (gate: answered)
+    700, // 1191 check nothing changed; keys typed in the other page (gate: answered)
+    600, // 1192 the address bar
+    600, // 1193 whether it got the keyboard
+    300, // 1194 the other page takes it (gate: answered)
+    700, // 1195 check the address bar has it still
+    300, // 1196 the question before quitting (gate: answered)
+    600, // 1197 the other page takes the keyboard (gate: the question is up)
+    900, // 1198 check the question is still up; "no" (the delay lets a blur arrive)
+    600, // 1199 the menu
+    600, // 1200 the other page takes the keyboard (gate: the menu up)
+    900, // 1201 check the menu is still up; close it (the delay lets a blur arrive)
+    600, // 1202 a page on its own, to open a window from
+    300, // 1203 it opens one (gate: loaded)
+    300, // 1204 that window beside the first page (gate: loaded)
+    300, // 1205 the keyboard to the active page (gate: the pair, loaded)
+    500, // 1206 whether it got it
+    300, // 1207 the opener calls focus() on the window beside (gate: answered)
+    900, // 1208 check nothing changed (gate: answered)
+    500, // 1209 the window beside takes the keyboard (gate: answered)
+    600, // 1210 again
+    600, // 1211 and a third time
+    700, // 1212 check the pair is separated
+    500, // 1213 check the active page is alone; focus() on the hidden tab
+    500, // 1214 check it kept nothing; the pane beside opens a window, no press
+    700, // 1215 check it stayed behind; close it (gate: opened)
+    300, // 1216 a new tab page on the right of a pair (gate: scripts answered)
+    500, // 1217 check the pair; "Customize" (gate: both loaded, the panes drawn)
+    500, // 1218 check one page and the panel; the hidden half's view (gate: the panel up)
+    500, // 1219 check the panel has the keyboard; close it (gate: scripts answered)
+    500, // 1220 check both pages; separate (gate: the panes drawn)
+    900, // 1221 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4228,6 +4289,8 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| shortcuts_gate(n))
                 .or_else(|| bookmarks_bar_gate(n))
                 .or_else(|| toolbar_buttons_gate(n))
+                .or_else(|| wallpaper_gate(n))
+                .or_else(|| customize_gate(n))
                 .or_else(|| split_view_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
@@ -12316,7 +12379,9 @@ fn run(app: &mut App, n: u32) {
         1063..=1075 => shortcuts_step(app, n),
         1076..=1091 => bookmarks_bar_step(app, n),
         1092..=1110 => toolbar_buttons_step(app, n),
-        1111..=1160 => split_view_step(app, n),
+        1111..=1127 => wallpaper_step(app, n),
+        1128..=1165 => customize_step(app, n),
+        1166..=1220 => split_view_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -25797,13 +25862,13 @@ fn newtab_bookmarks() -> impl Iterator<Item = String> {
 /// What the new tab page shows of the user's choices. `main`: it is written;
 /// `width` is the decoded picture's, 0 while there is none.
 const NT_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id), m = g('xb-newtab'); \
-    const a = document.querySelector('#xb-own a.tile'), c = g('xb-clock'), b = g('xb-bg'), p = g('xb-panel'); \
+    const a = document.querySelector('#xb-own a.tile'), c = g('xb-clock'), b = g('xb-bg'), t = document.querySelector('.over input'); \
     const bg = (e) => (e ? getComputedStyle(e).backgroundColor : ''); \
     const shown = (e) => !!e && !e.hidden; \
     const src = (b && b.getAttribute('src')) || ''; \
     return ['main=' + !!m, 'own=' + (a ? a.href : ''), 'label=' + (a ? a.querySelector('.label').textContent : ''), \
       'clock=' + (!!c && !c.hidden && /[0-9]/.test(c.textContent)), 'body=' + bg(document.body), \
-      'framed=' + (!!m && m.classList.contains('framed')), 'panel=' + bg(p), 'img=' + (!!b && !b.hidden), \
+      'over=' + (!!m && m.classList.contains('over')), 'frost=' + (t ? getComputedStyle(t).backdropFilter : ''), 'img=' + (!!b && !b.hidden), \
       'jpeg=' + src.startsWith('data:image/jpeg;base64,'), \
       'width=' + (b && !b.hidden && b.complete ? b.naturalWidth : 0), \
       'name=' + shown(m && m.querySelector('h1')), 'search=' + shown(g('xb-search')), \
@@ -25846,7 +25911,7 @@ fn newtab_look_gate(n: u32) -> Option<Gate> {
         )),
         1043 => Gate::app(|_| answered()),
         1044 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered())
-            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "clock") == "true" && field(r, "framed") == "true")),
+            .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "clock") == "true" && field(r, "over") == "true")),
         1045 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
             .and(in_page(|| NT_PAGE_JS.to_string(), |r| field(r, "width") != "0")),
         1046 => Gate::app(|app| {
@@ -25871,7 +25936,7 @@ fn newtab_look_gate(n: u32) -> Option<Gate> {
             .and(in_settings(|| NT_SETTINGS_JS.to_string(), |r| field(r, "rows") == "0")),
         1051 => Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered()).and(in_page(
             || NT_PAGE_JS.to_string(),
-            |r| field(r, "main") == "true" && field(r, "img") == "false" && field(r, "framed") == "false",
+            |r| field(r, "main") == "true" && field(r, "img") == "false" && field(r, "over") == "false",
         )),
         _ => return None,
     })
@@ -25915,7 +25980,7 @@ fn newtab_look_step(app: &mut App, n: u32) {
                     field(&r, "own") == "https://example.org/own"
                         && field(&r, "label") == "Ornek"
                         && field(&r, "body") == "rgb(16, 32, 48)"
-                        && field(&r, "panel").starts_with("rgb(")
+                        && field(&r, "frost") == "blur(16px)"
                         && field(&r, "img") == "false"
                         && field(&r, "sites") == "true",
                     &r,
@@ -25935,8 +26000,8 @@ fn newtab_look_step(app: &mut App, n: u32) {
                     "newtab-page-shows-the-picked-picture",
                     field(&r, "jpeg") == "true"
                         && field(&r, "width") == "2560"
-                        && field(&r, "framed") == "true"
-                        && field(&r, "panel").starts_with("rgb("),
+                        && field(&r, "over") == "true"
+                        && field(&r, "frost") == "blur(16px)",
                     &r,
                 );
             });
@@ -27107,9 +27172,11 @@ fn bar_esc(app: &mut App) {
 
 const TB_PAGE: &str = "https://example.com/?toolbar";
 
-/// The strip's toolbar: its children in order, and which buttons show.
+/// The strip's toolbar: its children in order, and which buttons show (the
+/// "Customize" button, which comes and goes with the new tab page, is left out).
 const TB_STRIP_JS: &str = "(() => { const el = (id) => document.getElementById(id); \
-    return 'order=' + [...el('toolbar').children].map((e) => e.id).filter((id) => id !== 'loadbar').join() \
+    return 'order=' + [...el('toolbar').children].map((e) => e.id) \
+        .filter((id) => id !== 'loadbar' && id !== 'customize-btn').join() \
     + ';home=' + !el('home').hidden + ';ext=' + !el('ext-btn').hidden \
     + ';downloads=' + !el('downloads-btn').hidden \
     + ';busy=' + el('downloads-btn').hasAttribute('data-busy'); })()";
@@ -27368,9 +27435,696 @@ fn toolbar_buttons_step(app: &mut App, n: u32) {
             let home = app.settings.home_url().to_string();
             check("toolbar-menu-home-goes-home", url.starts_with(&home) && url != TB_PAGE, format!("{url} {home}"));
             settings_cmd(app, SettingsCmd::Toolbar(ToolbarCmd::Reset));
-            // The finale closes two tabs.
+            // What comes next starts from two tabs.
             app.handle(UserEvent::Shortcut(here(app), Shortcut::NewTab));
         }
+        _ => {}
+    }
+}
+
+// ---- The wallpaper behind the whole window (suite `wallpapers`) ----
+
+/// The settings page's gallery, the theme colour chosen and the strip's switch.
+const WP_SETTINGS_JS: &str = "(() => { const box = document.getElementById('s-wallpapers'), \
+    radios = [...box.querySelectorAll('input[type=radio]')], theme = document.querySelector('input[name=s-theme]:checked'); \
+    return ['tiles=' + radios.length, 'chosen=' + (radios.find((r) => r.checked)?.value ?? ''), \
+      'named=' + radios.filter((r) => r.parentElement.textContent.trim()).length, \
+      'thumbs=' + [...box.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth > 0).length, \
+      'theme=' + (theme ? theme.value : ''), 'behind=' + document.getElementById('s-wallbehind').checked].join(';'); })()";
+
+/// What the strip wears, and where its picture is.
+const WP_STRIP_JS: &str = "(() => { const root = document.documentElement, img = document.getElementById('wall-img'), \
+    b = img.getBoundingClientRect(); \
+    return ['wall=' + root.hasAttribute('data-wall'), 'src=' + (img.getAttribute('src') ?? ''), \
+      'loaded=' + (img.complete && img.naturalWidth > 0), 'left=' + b.left, 'top=' + b.top, 'w=' + b.width, \
+      'h=' + b.height, 'scrim=' + Number(getComputedStyle(root).getPropertyValue('--wall-scrim')), \
+      'dark=' + matchMedia('(prefers-color-scheme: dark)').matches, \
+      'bar=' + getComputedStyle(document.getElementById('toolbar')).backgroundColor, \
+      'side=' + document.getElementById('strip').hasAttribute('data-side')].join(';'); })()";
+
+/// The same of the new tab page.
+const WP_PAGE_JS: &str = "(() => { const g = (id) => document.getElementById(id), m = g('xb-newtab'), b = g('xb-bg'), \
+    r = b && !b.hidden ? b.getBoundingClientRect() : null, box = document.querySelector('.over input'), \
+    src = (b && b.getAttribute('src')) || ''; \
+    return ['over=' + (!!m && m.classList.contains('over')), 'art=' + src.startsWith('data:image/svg+xml;base64,'), \
+      'jpeg=' + src.startsWith('data:image/jpeg;base64,'), 'loaded=' + (!!r && b.complete && b.naturalWidth > 0), \
+      'left=' + (r ? r.left : ''), 'top=' + (r ? r.top : ''), 'w=' + (r ? r.width : ''), 'h=' + (r ? r.height : ''), \
+      'frost=' + (box ? getComputedStyle(box).backdropFilter : '')].join(';'); })()";
+
+/// Asks for the strip's picture from a web page's place, which has to be
+/// refused: `xb.ui` is the interface's own.
+const WP_PROBE_JS: &str = "(() => { window.xbProbe = 'waiting'; const i = new Image(); \
+    i.onload = () => { window.xbProbe = 'loaded'; }; i.onerror = () => { window.xbProbe = 'refused'; }; \
+    i.src = 'http://xb.ui/wall/dunes.svg'; })()";
+
+/// The strip's bar with nothing behind it.
+const WP_CLEAR: &str = "rgba(0, 0, 0, 0)";
+
+/// The picture box `r` reports starts at (`x`, `y`) and has the window's size.
+fn wp_spans(r: &str, x: f64, y: f64, (w, h): (f64, f64)) -> bool {
+    [("left", x), ("top", y), ("w", w), ("h", h)].iter().all(|(key, want)| (num(r, key) - want).abs() <= 1.5)
+}
+
+/// `wallpaper` is the background now.
+fn wp_chosen(app: &App, wallpaper: crate::wallpaper::Wallpaper) -> bool {
+    let choice = &app.settings.value.newtab;
+    choice.background == crate::newtab_look::Background::Wallpaper && choice.wallpaper == wallpaper
+}
+
+fn wp_private_strip(app: &App) -> Option<&wry::WebView> {
+    private_window(app).and_then(|id| strip_of(app, id))
+}
+
+fn wallpaper_gate(n: u32) -> Option<Gate> {
+    use crate::newtab_look::Background;
+    use crate::theme::ThemeId;
+    use crate::wallpaper::Wallpaper;
+    let strip = |ok: fn(&str) -> bool| in_ui(|| WP_STRIP_JS.to_string(), ok);
+    let page = |ok: fn(&str) -> bool| in_page(|| WP_PAGE_JS.to_string(), ok);
+    let blank = || Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered());
+    Some(match n {
+        1111 => Gate::app(|app| app.wins.len() == 1 && settings_gone(app) && idle(app) && answered()),
+        1112 => Gate::app(|app| wp_chosen(app, Wallpaper::Dunes) && settings_shows(app) && answered()).and(
+            in_settings(|| WP_SETTINGS_JS.to_string(), |r| field(r, "chosen") == "dunes" && field(r, "thumbs") == "12"),
+        ),
+        1113 => blank().and(page(|r| field(r, "loaded") == "true" && num(r, "top") < 0.0)),
+        1114 => Gate::app(|_| answered()).and(in_page(|| "String(window.xbProbe)".into(), |r| r != "waiting")),
+        1115 => Gate::app(|_| answered()).and(strip(|r| field(r, "dark") == "true")),
+        1116 | 1118 => Gate::app(|_| answered()),
+        1117 => {
+            Gate::app(|app| app.side() > 0.0 && laid_out_beside(app) && answered()).and(page(|r| num(r, "left") < 0.0))
+        }
+        1119 => Gate::app(|app| {
+            !app.settings.value.newtab.behind_tabs && app.side() == 0.0 && settings_shows(app) && answered()
+        })
+        .and(strip(|r| field(r, "wall") == "false")),
+        1120 => blank().and(page(|r| field(r, "loaded") == "true" && num(r, "top").abs() < 0.5)),
+        1121 => Gate::app(|app| private_ready(app) && answered()),
+        1122 => Gate::app(|_| answered()),
+        1123 => Gate::app(|app| {
+            let picked = app.settings.value.newtab.background == Background::Picture;
+            picked && app.settings.new_tab.picture().is_some() && answered()
+        })
+        .and(strip(|r| field(r, "src").starts_with("/wall/picture.jpg") && field(r, "loaded") == "true")),
+        1124 => Gate::app(|_| answered()),
+        1125 => Gate::app(|app| app.settings.new_tab.picture().is_none() && answered()),
+        1126 => Gate::app(|app| wp_chosen(app, Wallpaper::Night) && settings_shows(app) && answered()),
+        1127 => Gate::app(|app| {
+            app.settings.value.theme == ThemeId::Default
+                && app.settings.value.newtab.background == Background::Theme
+                && answered()
+        })
+        .and(strip(|r| field(r, "wall") == "false")),
+        _ => return None,
+    })
+}
+
+fn wallpaper_step(app: &mut App, n: u32) {
+    use crate::newtab_look::{Background, NewTabCmd};
+    use crate::settings::{Appearance, Section, SettingsCmd};
+    use crate::theme::ThemeId;
+    use crate::wallpaper::Wallpaper;
+    app.wins.select(WinId::FIRST);
+    let size = logical_size(app);
+    let (side, top) = (app.side(), app.top_rows().height());
+    match n {
+        1111 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_extra_tabs(app);
+            let before = Appearance::ALL.iter().position(|a| *a == app.settings.value.appearance);
+            remember("wp-appearance", before.map_or(0, |i| i as i64));
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
+            open_settings_then(
+                app,
+                Some(Section::Appearance),
+                "document.querySelector('#s-wallpapers input[value=dunes]').click()",
+            );
+        }
+        1112 => {
+            settings_eval(app, "wallpaper-gallery-offers-twelve-and-marks-the-chosen", WP_SETTINGS_JS, |r| {
+                let all = ["tiles", "named", "thumbs"].iter().all(|k| field(&r, k) == "12");
+                let ok = all && field(&r, "chosen") == "dunes" && field(&r, "behind") == "true";
+                check("wallpaper-gallery-offers-twelve-and-marks-the-chosen", ok, &r);
+            });
+            crate::store::flush(Duration::from_secs(2));
+            let file = settings_file();
+            check(
+                "wallpaper-choice-is-saved",
+                file.contains("\"background\":\"wallpaper\"") && file.contains("\"wallpaper\":\"dunes\""),
+                &file,
+            );
+            let look = crate::theme::current();
+            check(
+                "wallpaper-choice-takes-the-theme",
+                look.theme == ThemeId::Background && look.background == Some(Wallpaper::Dunes.seed()),
+                format!("{look:?}"),
+            );
+            // The settings tab closes in the next step: closed here, it would
+            // take the gallery's answer with it.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            remember("wp-tab", app.win().tabs.active().map_or(-1, i64::from));
+        }
+        1113 => {
+            close_settings(app);
+            ui_eval(app, "wallpaper-strip-wears-it", WP_STRIP_JS, |r| {
+                let worn = field(&r, "wall") == "true" && field(&r, "src") == "/wall/dunes.svg";
+                let shown = field(&r, "loaded") == "true" && field(&r, "bar") == WP_CLEAR;
+                let light = field(&r, "dark") == "false" && field(&r, "scrim") == "0.49";
+                check("wallpaper-strip-wears-it", worn && shown && light, &r);
+            });
+            ui_eval(app, "wallpaper-strip-spans-the-window", WP_STRIP_JS, move |r| {
+                check("wallpaper-strip-spans-the-window", wp_spans(&r, 0.0, 0.0, size), format!("{r} {size:?}"));
+            });
+            page_eval(app, "wallpaper-new-tab-page-wears-it", WP_PAGE_JS, |r| {
+                let worn = field(&r, "art") == "true" && field(&r, "loaded") == "true";
+                let frosted = field(&r, "over") == "true" && field(&r, "frost") == "blur(16px)";
+                check("wallpaper-new-tab-page-wears-it", worn && frosted, &r);
+            });
+            page_eval(app, "wallpaper-page-continues-the-strip", WP_PAGE_JS, move |r| {
+                let ok = wp_spans(&r, -side, -top, size);
+                check("wallpaper-page-continues-the-strip", ok, format!("{r} {size:?} {side} {top}"));
+            });
+            capture(app, "wallpaper-light");
+            page_js(app, WP_PROBE_JS);
+        }
+        1114 => {
+            page_eval(app, "wallpaper-a-page-cannot-load-it", "String(window.xbProbe)", |r| {
+                check("wallpaper-a-page-cannot-load-it", r == "refused", &r);
+            });
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Dark));
+            app.activate(recalled_tab("wp-tab"));
+        }
+        1115 => {
+            ui_eval(app, "wallpaper-dark-has-its-own-scrim", WP_STRIP_JS, |r| {
+                let worn = field(&r, "wall") == "true" && field(&r, "bar") == WP_CLEAR;
+                check("wallpaper-dark-has-its-own-scrim", worn && field(&r, "scrim") == "0.61", &r);
+            });
+            capture(app, "wallpaper-dark");
+        }
+        1116 => {
+            settings_cmd(app, SettingsCmd::VerticalTabs(true));
+            app.activate(recalled_tab("wp-tab"));
+        }
+        1117 => {
+            ui_eval(app, "wallpaper-strip-spans-the-tab-column", WP_STRIP_JS, move |r| {
+                let ok = field(&r, "side") == "true" && wp_spans(&r, 0.0, 0.0, size);
+                check("wallpaper-strip-spans-the-tab-column", ok, format!("{r} {size:?}"));
+            });
+            page_eval(app, "wallpaper-page-continues-the-tab-column", WP_PAGE_JS, move |r| {
+                let ok = side > 0.0 && wp_spans(&r, -side, -top, size);
+                check("wallpaper-page-continues-the-tab-column", ok, format!("{r} {size:?} {side} {top}"));
+            });
+            capture(app, "wallpaper-vertical");
+        }
+        1118 => {
+            settings_cmd(app, SettingsCmd::VerticalTabs(false));
+            open_settings_then(app, Some(Section::Appearance), "document.getElementById('s-wallbehind').click()");
+        }
+        1119 => {
+            crate::store::flush(Duration::from_secs(2));
+            let saved = settings_file().contains("\"behind_tabs\":false");
+            ui_eval(app, "wallpaper-switch-takes-it-off-the-strip", WP_STRIP_JS, move |r| {
+                let bare = field(&r, "wall") == "false" && field(&r, "src").is_empty();
+                let ok = saved && bare && field(&r, "bar") != WP_CLEAR;
+                check("wallpaper-switch-takes-it-off-the-strip", ok, format!("{r} saved={saved}"));
+            });
+            close_settings(app);
+            app.activate(recalled_tab("wp-tab"));
+        }
+        1120 => {
+            page_eval(app, "wallpaper-stays-on-the-new-tab-page-alone", WP_PAGE_JS, |r| {
+                let own = num(&r, "left").abs() < 0.5 && num(&r, "top").abs() < 0.5;
+                check("wallpaper-stays-on-the-new-tab-page-alone", own && field(&r, "loaded") == "true", &r);
+            });
+            settings_cmd(app, SettingsCmd::NewTab(NewTabCmd::BehindTabs(true)));
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        1121 => {
+            let first = app.strip_backdrop().is_some();
+            let Some(private) = private_window(app) else {
+                return check("wallpaper-not-in-a-private-window", false, "no private window");
+            };
+            app.wins.select(private);
+            let none = app.strip_backdrop().is_none();
+            eval(wp_private_strip(app), "wallpaper-not-in-a-private-window", WP_STRIP_JS, move |r| {
+                let bare = field(&r, "wall") == "false" && field(&r, "src").is_empty();
+                let ok = first && none && bare;
+                check("wallpaper-not-in-a-private-window", ok, format!("{r} first={first} none={none}"));
+            });
+            app.wins.select(WinId::FIRST);
+        }
+        1122 => {
+            if let Some(private) = private_window(app) {
+                app.close_window(private);
+                app.wins.select(WinId::FIRST);
+            }
+            app.activate(recalled_tab("wp-tab"));
+            match write_newtab_source() {
+                Some(path) => crate::newtab_look::pick_without_a_dialog(app, recalled_tab("wp-tab"), path),
+                None => log("INFO the made-up picture was not written"),
+            }
+        }
+        1123 => {
+            ui_eval(app, "wallpaper-own-picture-is-worn", WP_STRIP_JS, move |r| {
+                let worn = field(&r, "wall") == "true" && field(&r, "loaded") == "true";
+                let ok = worn && field(&r, "src").starts_with("/wall/picture.jpg?n=") && wp_spans(&r, 0.0, 0.0, size);
+                check("wallpaper-own-picture-is-worn", ok, format!("{r} {size:?}"));
+            });
+            page_eval(app, "wallpaper-own-picture-continues-on-the-page", WP_PAGE_JS, move |r| {
+                let worn = field(&r, "jpeg") == "true" && field(&r, "loaded") == "true";
+                let ok = worn && wp_spans(&r, -side, -top, size);
+                check("wallpaper-own-picture-continues-on-the-page", ok, format!("{r} {size:?} {top}"));
+            });
+            let choice = &app.settings.value.newtab;
+            let look = crate::theme::current();
+            let seed = choice.seed();
+            check(
+                "wallpaper-own-picture-seeds-the-theme",
+                choice.background == Background::Picture && seed.is_some() && look.background == seed,
+                format!("{look:?} {seed:?}"),
+            );
+            capture(app, "wallpaper-picture");
+            let _ = std::fs::remove_file(dir().join(NT_SOURCE));
+        }
+        1124 => settings_cmd(app, SettingsCmd::NewTab(NewTabCmd::RemovePicture)),
+        1125 => open_settings_then(
+            app,
+            Some(Section::Appearance),
+            "document.querySelector('#s-wallpapers input[value=night]').click()",
+        ),
+        1126 => settings_click(app, "#s-theme-reset"),
+        1127 => {
+            let choice = app.settings.value.newtab.clone();
+            ui_eval(app, "wallpaper-back-to-default-takes-it-off", WP_STRIP_JS, move |r| {
+                let ok = choice.wallpaper == Wallpaper::Aurora && choice.behind_tabs && field(&r, "wall") == "false";
+                check("wallpaper-back-to-default-takes-it-off", ok, format!("{r} {choice:?}"));
+            });
+            let before = usize::try_from(recall("wp-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
+            settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
+            close_settings(app);
+        }
+        _ => {}
+    }
+}
+
+// ---- The "Customize" panel (suite `customize`) ----
+
+/// The panel, in the overlay's page.
+const CZ_JS: &str = "(() => { const p = document.getElementById('customize'), g = document.getElementById('cz-wallpapers'), \
+    on = (n) => p.querySelector(`input[name=${n}]:checked`)?.value ?? '', body = p.querySelector('header + div'), \
+    seen = (id) => { const b = document.getElementById(id).getBoundingClientRect(); \
+      return b.width > 0 && b.top >= 0 && b.bottom <= innerHeight && b.left >= 0 && b.right <= innerWidth; }; \
+    return ['shown=' + !p.hidden, 'focus=' + document.activeElement.id, 'keyboard=' + document.hasFocus(), \
+      'tiles=' + g.querySelectorAll('input[type=radio]').length, \
+      'thumbs=' + [...g.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth > 0).length, \
+      'wall=' + on('s-wallpaper'), 'appearance=' + on('cz-appearance'), 'theme=' + on('cz-theme'), \
+      'corners=' + on('cz-corners'), 'density=' + on('cz-density'), 'dark=' + matchMedia('(prefers-color-scheme: dark)').matches, \
+      'scrolls=' + (body.scrollHeight > body.clientHeight), 'wide=' + (body.scrollWidth > body.clientWidth), \
+      'close=' + seen('cz-close'), 'all=' + seen('cz-all')].join(';'); })()";
+
+/// The strip's button, and what has the strip's focus.
+const CZ_STRIP_JS: &str = "(() => { const b = document.getElementById('customize-btn'); \
+    return ['hidden=' + b.hidden, 'open=' + b.getAttribute('aria-expanded'), \
+      'focus=' + document.activeElement.id, 'keyboard=' + document.hasFocus()].join(';'); })()";
+
+const CZ_CLICK: &str = "document.getElementById('customize-btn').click()";
+
+/// Whether Taser is in front: a page has the keyboard only then, so a check
+/// does not ask for it otherwise (as step 1107). The gates wait for it, and
+/// run their step all the same after `GATE_MAX`.
+fn cz_front(app: &App, step: u32) -> bool {
+    let front = crate::native::is_foreground(&app.win().window);
+    if !front {
+        log(&format!("INFO step {step}: Taser is not in front, where the keyboard is is not checked"));
+    }
+    front
+}
+
+/// The panel is at the right edge, from under the rows to the bottom, 340 wide
+/// or what the tab column leaves.
+fn cz_docked(app: &App) -> bool {
+    let Some(v) = app.win().overlay.view().filter(|v| visible(v)) else { return false };
+    let (x, y, w, h) = bounds_of(app, v);
+    let (win_w, win_h) = logical_size(app);
+    let width = 340f64.min(win_w - app.side());
+    let top = app.top_rows().height();
+    [(x, win_w - width), (y, top), (w, width), (h, win_h - top)].iter().all(|(is, want)| (is - want).abs() <= 1.5)
+}
+
+/// Screenshots: the strip, the new tab page and the panel. The next step
+/// waits for them (`cz_captured`), then changes the look.
+fn cz_capture(app: &App, name: &str) {
+    remember("cz-captures", crate::native::captures_open());
+    capture(app, name);
+    if let Some(v) = app.win().overlay.view() {
+        let _ = crate::native::capture_png(v, &dir().join(format!("{name}-panel.png")));
+    }
+}
+
+/// `cz_capture`'s screenshots are taken. One an earlier suite started on a
+/// webview since closed may never finish, so only the new ones count.
+fn cz_captured() -> bool {
+    crate::native::captures_open() <= recall("cz-captures")
+}
+
+/// Runs a settings command beside the panel (opening the settings tab would
+/// close it).
+fn cz_set(app: &mut App, cmd: crate::settings::SettingsCmd) {
+    if let Some(tab) = app.win().tabs.active() {
+        crate::settings::run(app, tab, cmd);
+    }
+}
+
+/// The overlay's page in the private window.
+fn cz_private_panel(app: &App) -> Option<&wry::WebView> {
+    private_window(app).and_then(|id| app.wins.get(id)).and_then(|w| w.overlay.view())
+}
+
+/// A new tab page, remembered as `cz-tab`.
+fn cz_new_tab(app: &mut App) {
+    app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+    remember("cz-tab", app.win().tabs.active().map_or(-1, i64::from));
+}
+
+fn customize_gate(n: u32) -> Option<Gate> {
+    use crate::newtab_look::Background;
+    use crate::settings::{Appearance, Density};
+    use crate::theme::ThemeId;
+    let panel = |ok: fn(&str) -> bool| in_overlay(|| CZ_JS.to_string(), ok);
+    let strip = |ok: fn(&str) -> bool| in_ui(|| CZ_STRIP_JS.to_string(), ok);
+    let up = || Gate::app(|app| overlay_shows(app, Mode::Customize) && answered());
+    let shown = || up().and(panel(|r| field(r, "shown") == "true"));
+    let shut = || Gate::app(|app| overlay_closed(app) && answered());
+    let blank = || Gate::app(|app| active_url(app) == crate::url::BLANK && idle(app) && answered());
+    Some(match n {
+        1128 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1129 => Gate::app(|app| loaded(app, "https://example.net/") && answered()),
+        1130 => blank().and(strip(|r| field(r, "hidden") == "false")),
+        1131 => up().and(panel(|r| {
+            field(r, "shown") == "true" && field(r, "thumbs") == "12" && field(r, "keyboard") == "true"
+        })),
+        1133 => Gate::app(|app| {
+            app.settings.value.appearance == Appearance::Dark && overlay_shows(app, Mode::Customize) && answered()
+        })
+        .and(panel(|r| field(r, "dark") == "true")),
+        1135 => Gate::app(|app| app.settings.value.density == Density::Compact && cz_docked(app) && answered()),
+        1136 => Gate::app(|app| wp_chosen(app, crate::wallpaper::Wallpaper::Dunes) && answered())
+            .and(in_page(|| WP_PAGE_JS.to_string(), |r| field(r, "loaded") == "true")),
+        1132 | 1134 | 1139 | 1141 => Gate::app(|_| answered() && cz_captured()),
+        1137 | 1155 | 1158 | 1161 | 1164 | 1165 => Gate::app(|_| answered()),
+        1138 => Gate::app(|app| app.side() > 0.0 && laid_out_beside(app) && cz_docked(app) && answered())
+            .and(in_page(|| WP_PAGE_JS.to_string(), |r| num(r, "left") < 0.0)),
+        1140 => Gate::app(|app| app.side() == 0.0 && window_is(app, MIN_W, 400.0) && cz_docked(app) && answered())
+            .and(panel(|r| field(r, "scrolls") == "true")),
+        1142 => Gate::app(|app| window_is(app, 1200.0, 800.0) && cz_docked(app) && answered()),
+        1143 => shut().and(strip(|r| field(r, "focus") == "customize-btn" && field(r, "keyboard") == "true")),
+        1144 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1145 => Gate::app(|app| {
+            overlay_shows(app, Mode::Customize) && active_url(app) == crate::url::BLANK && idle(app) && answered()
+        })
+        .and(panel(|r| field(r, "shown") == "true" && field(r, "keyboard") == "true")),
+        1146 => shut().and(strip(|r| field(r, "focus") == "menu-btn" && field(r, "keyboard") == "true")),
+        1147 | 1149 | 1151 | 1156 | 1159 => shown(),
+        1148 => shut().and(strip(|r| field(r, "hidden") == "true")),
+        1150 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
+        1152 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
+            .and(panel(|r| field(r, "wall") == "picture")),
+        1153 => Gate::app(|app| {
+            app.settings.value.theme == ThemeId::Default
+                && app.settings.value.newtab.background == Background::Picture
+                && answered()
+        })
+        .and(panel(|r| field(r, "theme") == "default")),
+        1154 => Gate::app(|app| overlay_shows(app, Mode::Suggest) && answered()),
+        1157 => Gate::app(|app| overlay_shows(app, Mode::Downloads) && answered()),
+        1160 => Gate::app(|app| settings_shows(app) && overlay_closed(app) && answered())
+            .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| r == "current=appearance;shown=appearance")),
+        1162 => Gate::app(|app| private_ready(app) && answered()),
+        1163 => Gate::app(|app| {
+            private_window(app)
+                .and_then(|id| app.wins.get(id))
+                .is_some_and(|w| w.overlay.mode == Mode::Customize && w.overlay.view().is_some_and(visible))
+                && answered()
+        }),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn customize_step(app: &mut App, n: u32) {
+    use crate::newtab_look::NewTabCmd;
+    use crate::settings::{Appearance, Density, SettingsCmd};
+    use crate::theme::Corners;
+    app.wins.select(WinId::FIRST);
+    match n {
+        1128 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            let before = Appearance::ALL.iter().position(|a| *a == app.settings.value.appearance);
+            remember("cz-appearance", before.map_or(0, |i| i as i64));
+            settings_cmd(app, SettingsCmd::ThemeReset);
+            settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
+            remember("cz-first", app.win().tabs.active().map_or(-1, i64::from));
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate("https://example.net/".into())));
+        }
+        1129 => {
+            ui_eval(app, "customize-button-hidden-on-a-web-page", CZ_STRIP_JS, |r| {
+                check("customize-button-hidden-on-a-web-page", field(&r, "hidden") == "true", &r);
+            });
+            cz_new_tab(app);
+        }
+        1130 => {
+            ui_eval(app, "customize-button-shows-on-a-new-tab-page", CZ_STRIP_JS, |r| {
+                let ok = field(&r, "hidden") == "false" && field(&r, "open") == "false";
+                check("customize-button-shows-on-a-new-tab-page", ok, &r);
+            });
+            ui_js(app, CZ_CLICK);
+        }
+        1131 => {
+            let page = app.active_view().is_some_and(visible);
+            let docked = cz_docked(app);
+            check(
+                "customize-is-docked-beside-the-new-tab-page",
+                docked && page,
+                format!("docked={docked} page={page}"),
+            );
+            let front = cz_front(app, n);
+            overlay_eval(app, "customize-takes-the-keyboard", CZ_JS, move |r| {
+                let ok = field(&r, "focus") == "cz-title" && (!front || field(&r, "keyboard") == "true");
+                check("customize-takes-the-keyboard", ok, format!("{r}, Taser in front {front}"));
+            });
+            overlay_eval(app, "customize-shows-what-is-set", CZ_JS, |r| {
+                let set = [("tiles", "12"), ("wall", "theme"), ("appearance", "light"), ("theme", "default")];
+                let ok = set.iter().all(|(k, v)| field(&r, k) == *v) && field(&r, "density") == "normal";
+                check("customize-shows-what-is-set", ok, &r);
+            });
+            ui_eval(app, "customize-button-says-it-is-open", CZ_STRIP_JS, |r| {
+                check("customize-button-says-it-is-open", field(&r, "open") == "true", &r);
+            });
+            cz_capture(app, "customize-light");
+        }
+        1132 => overlay_click(app, "[name=cz-appearance][value=dark]"),
+        1133 => {
+            let up = overlay_shows(app, Mode::Customize);
+            ui_eval(app, "customize-appearance-applies-at-once", WP_STRIP_JS, move |r| {
+                check(
+                    "customize-appearance-applies-at-once",
+                    up && field(&r, "dark") == "true",
+                    format!("{r} up={up}"),
+                );
+            });
+            cz_capture(app, "customize-dark");
+        }
+        1134 => overlay_click(app, "[name=cz-density][value=compact]"),
+        1135 => {
+            let docked = cz_docked(app);
+            check("customize-follows-the-rows", docked, format!("top {}", app.top_rows().height()));
+            overlay_click(app, "#cz-wallpapers input[value=dunes]");
+        }
+        1136 => {
+            ui_eval(app, "customize-wallpaper-reaches-the-strip", WP_STRIP_JS, |r| {
+                let ok = field(&r, "wall") == "true" && field(&r, "src") == "/wall/dunes.svg";
+                check("customize-wallpaper-reaches-the-strip", ok, &r);
+            });
+            page_eval(app, "customize-wallpaper-reaches-the-page", WP_PAGE_JS, |r| {
+                let ok = field(&r, "art") == "true" && field(&r, "loaded") == "true";
+                check("customize-wallpaper-reaches-the-page", ok, &r);
+            });
+            overlay_eval(app, "customize-theme-follows-the-background", CZ_JS, |r| {
+                check("customize-theme-follows-the-background", field(&r, "theme") == "background", &r);
+            });
+            // What the other pages send when they lose the focus.
+            overlay_js(app, "window.ipc.postMessage('ov-close')");
+        }
+        1137 => {
+            let mode = app.win().overlay.mode;
+            check("customize-stays-without-the-focus", mode == Mode::Customize, format!("{mode:?}"));
+            cz_set(app, SettingsCmd::VerticalTabs(true));
+        }
+        1138 => {
+            let docked = cz_docked(app);
+            check("customize-stays-beside-the-tab-column", docked, format!("side {}", app.side()));
+            cz_capture(app, "customize-vertical");
+        }
+        1139 => {
+            cz_set(app, SettingsCmd::VerticalTabs(false));
+            app.win().window.set_inner_size(LogicalSize::new(MIN_W, 400.0));
+        }
+        1140 => {
+            let docked = cz_docked(app);
+            check("customize-keeps-its-width-in-a-narrow-window", docked, format!("{:?}", logical_size(app)));
+            overlay_eval(app, "customize-scrolls-in-a-low-window", CZ_JS, |r| {
+                let ok = [("scrolls", "true"), ("wide", "false"), ("close", "true"), ("all", "true")];
+                check("customize-scrolls-in-a-low-window", ok.iter().all(|(k, v)| field(&r, k) == *v), &r);
+            });
+            cz_capture(app, "customize-narrow");
+        }
+        1141 => app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0)),
+        1142 => overlay_js(
+            app,
+            "document.getElementById('cz-title').dispatchEvent(\
+             new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))",
+        ),
+        1143 => {
+            let front = cz_front(app, n);
+            ui_eval(app, "customize-escape-gives-the-button-the-keyboard", CZ_STRIP_JS, move |r| {
+                let ok = field(&r, "focus") == "customize-btn"
+                    && field(&r, "open") == "false"
+                    && (!front || field(&r, "keyboard") == "true");
+                check("customize-escape-gives-the-button-the-keyboard", ok, format!("{r}, Taser in front {front}"));
+            });
+            app.activate(recalled_tab("cz-first"));
+            remember("cz-count", app.win().tabs.len() as i64);
+            crate::menu::toggle(app);
+        }
+        1144 => overlay_click(app, "[data-item=customize]"),
+        1145 => {
+            let count = app.win().tabs.len() as i64;
+            let ok = count == recall("cz-count") + 1 && active_url(app) == crate::url::BLANK;
+            check("customize-from-the-menu-opens-a-new-tab-page", ok, format!("{count} {}", active_url(app)));
+            remember("cz-menu-tab", app.win().tabs.active().map_or(-1, i64::from));
+            let front = cz_front(app, n);
+            overlay_eval(app, "customize-from-the-menu-takes-the-keyboard", CZ_JS, move |r| {
+                let ok = field(&r, "focus") == "cz-title" && (!front || field(&r, "keyboard") == "true");
+                check("customize-from-the-menu-takes-the-keyboard", ok, format!("{r}, Taser in front {front}"));
+            });
+            overlay_click(app, "#cz-close");
+        }
+        1146 => {
+            let front = cz_front(app, n);
+            ui_eval(app, "customize-close-gives-the-menu-button-the-keyboard", CZ_STRIP_JS, move |r| {
+                let ok = field(&r, "focus") == "menu-btn" && (!front || field(&r, "keyboard") == "true");
+                check("customize-close-gives-the-menu-button-the-keyboard", ok, format!("{r}, Taser in front {front}"));
+            });
+            app.close_tab(recalled_tab("cz-menu-tab"), true);
+            app.activate(recalled_tab("cz-tab"));
+            ui_js(app, CZ_CLICK);
+        }
+        1147 => app.activate(recalled_tab("cz-first")),
+        1148 => {
+            ui_eval(app, "customize-closes-on-a-tab-switch", CZ_STRIP_JS, |r| {
+                check("customize-closes-on-a-tab-switch", field(&r, "hidden") == "true", &r);
+            });
+            app.activate(recalled_tab("cz-tab"));
+            ui_js(app, CZ_CLICK);
+        }
+        1149 => page_js(app, "location.href = 'https://example.org/'"),
+        1150 => {
+            let mode = app.win().overlay.mode;
+            check("customize-closes-on-leaving-the-new-tab-page", mode == Mode::Hidden, format!("{mode:?}"));
+            let left = recalled_tab("cz-tab");
+            cz_new_tab(app);
+            app.close_tab(left, true);
+            ui_js(app, CZ_CLICK);
+        }
+        1151 => match write_newtab_source() {
+            Some(path) => crate::newtab_look::pick_without_a_dialog(app, recalled_tab("cz-tab"), path),
+            None => log("INFO the made-up picture was not written"),
+        },
+        1152 => {
+            let _ = std::fs::remove_file(dir().join(NT_SOURCE));
+            let mode = app.win().overlay.mode;
+            check("customize-stays-while-a-picture-is-taken", mode == Mode::Customize, format!("{mode:?}"));
+            overlay_click(app, "#cz-reset");
+        }
+        1153 => {
+            // The reset keeps a picture of your own; a wallpaper goes (1126).
+            overlay_eval(app, "customize-back-to-default-keeps-your-picture", CZ_JS, |r| {
+                let ok = field(&r, "theme") == "default" && field(&r, "wall") == "picture";
+                check("customize-back-to-default-keeps-your-picture", ok, &r);
+            });
+            cz_set(app, SettingsCmd::NewTab(NewTabCmd::RemovePicture));
+            type_in_focused_address(app, "exam");
+        }
+        1154 => overlay_eval(app, "customize-gives-way-to-suggestions", CZ_JS, |r| {
+            check("customize-gives-way-to-suggestions", field(&r, "shown") == "false", &r);
+        }),
+        1155 => {
+            crate::overlay::close(app);
+            ui_js(app, CZ_CLICK);
+        }
+        1158 => {
+            // A settings tab left at another part, for "All settings" to bring
+            // to "Appearance" (a new one starts there anyway).
+            crate::settings::open(app, Some(crate::settings::Section::Search));
+            app.activate(recalled_tab("cz-tab"));
+            ui_js(app, CZ_CLICK);
+        }
+        1156 => {
+            press(app, vk::J, CTRL);
+        }
+        1157 => overlay_eval(app, "customize-gives-way-to-a-shortcuts-page", CZ_JS, |r| {
+            check("customize-gives-way-to-a-shortcuts-page", field(&r, "shown") == "false", &r);
+        }),
+        1159 => overlay_click(app, "#cz-all"),
+        1160 => {
+            settings_eval(app, "customize-opens-all-settings-at-appearance", SETTINGS_SECTION_JS, |r| {
+                check("customize-opens-all-settings-at-appearance", field(&r, "current") == "appearance", &r);
+            });
+        }
+        1161 => {
+            close_settings(app);
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        1162 => {
+            eval(wp_private_strip(app), "customize-button-in-a-private-window", CZ_STRIP_JS, |r| {
+                check("customize-button-in-a-private-window", field(&r, "hidden") == "false", &r);
+            });
+            if let Some(private) = private_window(app) {
+                app.wins.select(private);
+                ui_js(app, CZ_CLICK);
+                app.wins.select(WinId::FIRST);
+            }
+        }
+        1163 => {
+            eval(cz_private_panel(app), "customize-works-in-a-private-window", CZ_JS, |r| {
+                let ok = field(&r, "shown") == "true" && field(&r, "corners") == "normal";
+                check("customize-works-in-a-private-window", ok, &r);
+            });
+            // A choice made in the first window: the private window's panel is
+            // drawn again, before the script below runs in it.
+            cz_set(app, SettingsCmd::Corners(Corners::Square));
+            eval(cz_private_panel(app), "customize-redraws-in-a-second-window", CZ_JS, |r| {
+                check("customize-redraws-in-a-second-window", field(&r, "corners") == "square", &r);
+            });
+        }
+        1164 => {
+            if let Some(private) = private_window(app) {
+                app.close_window(private);
+                app.wins.select(WinId::FIRST);
+            }
+            let before = usize::try_from(recall("cz-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
+            settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
+            close_settings(app);
+            // The finale closes two tabs.
+            app.activate(recalled_tab("cz-tab"));
+            cz_set(app, SettingsCmd::Corners(Corners::Normal));
+            cz_set(app, SettingsCmd::Density(Density::Normal));
+        }
+        1165 => close_extra_tabs(app),
         _ => {}
     }
 }
@@ -27454,55 +28208,55 @@ fn split_view_gate(n: u32) -> Option<Gate> {
     let paired: fn(&App) -> bool =
         |app| split_on_screen(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered();
     Some(match n {
-        1111 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
-        1112 => Gate::app(|app| split_loaded(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered()),
-        1113 => Gate::app(|app| tab_menu_up(app, "split-b") && answered()),
-        1114 => drawn(
+        1166 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1167 => Gate::app(|app| split_loaded(app, recalled_tab("split-a"), recalled_tab("split-b")) && answered()),
+        1168 => Gate::app(|app| tab_menu_up(app, "split-b") && answered()),
+        1169 => drawn(
             |app| {
                 let pair = split_on_screen(app, recalled_tab("split-a"), recalled_tab("split-b"));
                 pair && overlay_closed(app) && answered()
             },
             |r| field(r, "on") == "true" && field(r, "active") == "0" && field(r, "tabs") == "left,right",
         ),
-        1115 => drawn(
+        1170 => drawn(
             |app| app.win().tabs.active() == Some(recalled_tab("split-b")) && answered(),
             |r| field(r, "active") == "1" && field(r, "address").contains("split-b"),
         ),
-        1116 => drawn(
+        1171 => drawn(
             |app| app.win().tabs.active() == Some(recalled_tab("split-a")) && answered(),
             |r| field(r, "active") == "0" && field(r, "address").contains("split-a"),
         ),
-        1117 => drawn(paired, |r| field(r, "now") == "30"),
-        1118 => drawn(paired, |r| field(r, "now") == "50"),
-        1119 => drawn(paired, |r| field(r, "now") == "52"),
-        1120 => {
+        1172 => drawn(paired, |r| field(r, "now") == "30"),
+        1173 => drawn(paired, |r| field(r, "now") == "50"),
+        1174 => drawn(paired, |r| field(r, "now") == "52"),
+        1175 => {
             drawn(|app| app.win().panes.is_none() && loaded(app, SPLIT_C) && answered(), |r| field(r, "on") == "false")
         }
-        1121 => drawn(paired, |r| field(r, "on") == "true" && field(r, "active") == "1"),
-        1122 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "true"),
-        1123 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "false"),
-        1124 => drawn(
+        1176 => drawn(paired, |r| field(r, "on") == "true" && field(r, "active") == "1"),
+        1177 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "true"),
+        1178 => drawn(paired, |r| field(r, "on") == "true" && field(r, "dark") == "false"),
+        1179 => drawn(
             |app| window_is(app, 600.0, 800.0) && app.win().panes.is_none() && answered(),
             |r| field(r, "on") == "false",
         ),
-        1125 => drawn(
+        1180 => drawn(
             |app| window_is(app, 1200.0, 800.0) && app.win().panes.is_some() && answered(),
             |r| field(r, "on") == "true",
         ),
-        1126 => Gate::app(|app| app.win().fullscreen.on() && fullscreen_layout(app).is_ok() && answered()),
-        1127 => drawn(
+        1181 => Gate::app(|app| app.win().fullscreen.on() && fullscreen_layout(app).is_ok() && answered()),
+        1182 => drawn(
             |app| {
                 let back = !app.win().fullscreen.on() && !app.win().fullscreen.notice_up();
                 back && window_is(app, 1200.0, 800.0) && app.win().panes.is_some() && answered()
             },
             |r| field(r, "on") == "true",
         ),
-        1128 => drawn(
+        1183 => drawn(
             |app| app.win().tabs.get(recalled_tab("split-b")).is_none() && app.win().panes.is_none() && answered(),
             |r| field(r, "on") == "false",
         ),
-        1129 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
-        1130 => Gate::app(|app| {
+        1184 => Gate::app(|app| app.wins.len() == 2 && window_ready(app, newest_window(app)) && answered()),
+        1185 => Gate::app(|app| {
             let (d, e) = (recalled_tab("split-d"), recalled_tab("split-e"));
             app.wins.get(newest_window(app)).is_some_and(|w| {
                 [(d, SPLIT_D), (e, SPLIT_E)]
@@ -27510,34 +28264,51 @@ fn split_view_gate(n: u32) -> Option<Gate> {
                     .all(|(id, url)| w.tabs.get(*id).is_some_and(|t| t.url == *url && !t.loading))
             }) && answered()
         }),
-        1131 => Gate::app(|app| {
+        1186 => Gate::app(|app| {
             let back = newest_window(app);
             app.wins.len() == 2
                 && window_ready(app, back)
                 && app.wins.get(back).is_some_and(|w| w.panes.is_some())
                 && answered()
         }),
-        1132 => Gate::app(|app| app.wins.len() == 1 && answered()),
-        1133 => Gate::app(|app| {
+        1187 => Gate::app(|app| app.wins.len() == 1 && answered()),
+        1188 => Gate::app(|app| {
             let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
             split_on_screen(app, a, b) && split_loaded(app, a, b) && answered()
         }),
-        1135 | 1139 | 1141 | 1152 | 1154 | 1159 => Gate::app(|_| answered()),
+        1190 | 1194 | 1196 | 1207 | 1209 | 1214 => Gate::app(|_| answered()),
         // After a take: its focus event has come and been handed back. (A
         // gate that stays shut runs its step all the same, and it fails.)
-        1136 | 1140 | 1143 | 1146 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-b")) > 0 && answered()),
-        1153 | 1155 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 0 && answered()),
-        1156 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 1 && answered()),
-        1157 => Gate::app(|app| app.win().tabs.split_of(recalled_tab("split-a")).is_none() && answered()),
-        1142 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()),
-        1145 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
-        1148 => Gate::app(|app| tab_loaded(app, recalled_tab("split-e"), SPLIT_E) && answered()),
-        1149 => Gate::app(|app| split_tab_at(app, SPLIT_W).is_some_and(|w| tab_loaded(app, w, SPLIT_W)) && answered()),
-        1150 => Gate::app(|app| {
+        1191 | 1195 | 1198 | 1201 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-b")) > 0 && answered()),
+        1208 | 1210 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 0 && answered()),
+        1211 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 1 && answered()),
+        1212 => Gate::app(|app| app.win().tabs.split_of(recalled_tab("split-a")).is_none() && answered()),
+        1197 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()),
+        1200 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1203 => Gate::app(|app| tab_loaded(app, recalled_tab("split-e"), SPLIT_E) && answered()),
+        1204 => Gate::app(|app| split_tab_at(app, SPLIT_W).is_some_and(|w| tab_loaded(app, w, SPLIT_W)) && answered()),
+        1205 => Gate::app(|app| {
             let (a, w) = (recalled_tab("split-a"), recalled_tab("split-w"));
             split_on_screen(app, a, w) && tab_loaded(app, a, SPLIT_A) && answered()
         }),
-        1160 => Gate::app(|app| split_tab_at(app, SPLIT_BESIDE).is_some() && answered()),
+        1215 => Gate::app(|app| split_tab_at(app, SPLIT_BESIDE).is_some() && answered()),
+        1216 => Gate::app(|_| answered()),
+        1217 => drawn(
+            |app| {
+                let (a, p) = (recalled_tab("split-a"), recalled_tab("split-p"));
+                let new_tab = active_url(app) == crate::url::BLANK && idle(app);
+                split_on_screen(app, a, p) && tab_loaded(app, a, SPLIT_A) && new_tab && answered()
+            },
+            |r| field(r, "on") == "true" && field(r, "active") == "1",
+        ),
+        1218 => Gate::app(|app| {
+            overlay_shows(app, Mode::Customize) && app.win().panes.is_none() && cz_docked(app) && answered()
+        })
+        .and(in_overlay(|| CZ_JS.to_string(), |r| field(r, "focus") == "cz-title")),
+        1219 => Gate::app(|_| answered()),
+        1220 => {
+            drawn(|app| overlay_closed(app) && app.win().panes.is_some() && answered(), |r| field(r, "on") == "true")
+        }
         // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
         _ => return None,
     })
@@ -27578,12 +28349,12 @@ fn overlay_has_keyboard(app: &App) -> bool {
 fn split_view_step(app: &mut App, n: u32) {
     use crate::settings::{Appearance, SettingsCmd};
     // The last steps work in a second window; the others are the first's.
-    if !matches!(n, 1131) {
+    if !matches!(n, 1186) {
         app.wins.select(WinId::FIRST);
     }
     let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
     match n {
-        1111 => {
+        1166 => {
             crate::overlay::close(app);
             app.foreground = None;
             close_settings(app);
@@ -27595,18 +28366,18 @@ fn split_view_step(app: &mut App, n: u32) {
             remember("split-a", a.map_or(-1, |id| id as i64));
             remember("split-b", b as i64);
         }
-        1112 => {
+        1167 => {
             app.activate(a);
             tab_context_menu(app, b);
         }
-        1113 => {
+        1168 => {
             overlay_eval(app, "split-tab-menu-offers-to-open-beside", SPLIT_MENU_JS, |r| {
                 let good = field(&r, "open") == "true" && field(&r, "separate") == "false";
                 check("split-tab-menu-offers-to-open-beside", good && field(&r, "swap") == "false", &r);
             });
             overlay_click(app, "#t-split");
         }
-        1114 => {
+        1169 => {
             let order = tab_order(app);
             check(
                 "split-joining-keeps-the-active-tab",
@@ -27628,7 +28399,7 @@ fn split_view_step(app: &mut App, n: u32) {
             let pressed = app.view(b).and_then(|v| crate::native::simulate_press(v, false));
             remember("split-pressed", i64::from(pressed == Some(false)));
         }
-        1115 => {
+        1170 => {
             let bounds = split_bounds(app, a, b, 500);
             let pressed = recall("split-pressed");
             check(
@@ -27642,7 +28413,7 @@ fn split_view_step(app: &mut App, n: u32) {
             });
             app.handle(UserEvent::Shortcut(here(app), Shortcut::OtherPane));
         }
-        1116 => {
+        1171 => {
             check(
                 "split-other-pane-shortcut-goes-back",
                 app.win().tabs.active() == Some(a) && split_on_screen(app, a, b),
@@ -27650,7 +28421,7 @@ fn split_view_step(app: &mut App, n: u32) {
             );
             send_ui(app, "split-ratio:300");
         }
-        1117 => {
+        1172 => {
             let bounds = split_bounds(app, a, b, 300);
             ui_eval(app, "split-ratio-moves-the-pages-and-the-outlines", SPLIT_JS, move |r| {
                 let drawn = field(&r, "a").split(',').nth(2) == Some("357");
@@ -27662,7 +28433,7 @@ fn split_view_step(app: &mut App, n: u32) {
             });
             ui_js(app, "document.getElementById('divider').dispatchEvent(new MouseEvent('dblclick'))");
         }
-        1118 => {
+        1173 => {
             let bounds = split_bounds(app, a, b, 500);
             check("split-double-click-on-the-divider-halves-them", bounds.is_ok(), format!("{bounds:?}"));
             ui_js(
@@ -27670,13 +28441,13 @@ fn split_view_step(app: &mut App, n: u32) {
                 "document.getElementById('divider').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))",
             );
         }
-        1119 => {
+        1174 => {
             let bounds = split_bounds(app, a, b, 520);
             check("split-divider-moves-with-the-arrows", bounds.is_ok(), format!("{bounds:?}"));
             let c = app.add_tab(SPLIT_C, crate::tabs::Placement::End);
             app.activate(c);
         }
-        1120 => {
+        1175 => {
             check(
                 "split-another-tab-is-shown-alone",
                 only_active_visible(app) && laid_out_now(app),
@@ -27684,7 +28455,7 @@ fn split_view_step(app: &mut App, n: u32) {
             );
             app.activate(b);
         }
-        1121 => {
+        1176 => {
             let bounds = split_bounds(app, a, b, 520);
             check(
                 "split-coming-back-shows-the-pair-as-it-was",
@@ -27696,7 +28467,7 @@ fn split_view_step(app: &mut App, n: u32) {
             settings_cmd(app, SettingsCmd::Appearance(Appearance::Dark));
             app.activate(b);
         }
-        1122 => {
+        1177 => {
             ui_eval(app, "split-active-outline-is-thicker-than-the-other", SPLIT_JS, |r| {
                 // The right pane is the active one.
                 let widths: Vec<f64> = field(&r, "edges").split(',').filter_map(|w| w.parse().ok()).collect();
@@ -27707,7 +28478,7 @@ fn split_view_step(app: &mut App, n: u32) {
             settings_cmd(app, SettingsCmd::Appearance(Appearance::Light));
             app.activate(b);
         }
-        1123 => {
+        1178 => {
             vt_save(app.win(), "split-light");
             let was = usize::try_from(recall("split-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
             settings_cmd(app, SettingsCmd::Appearance(was.unwrap_or_default()));
@@ -27717,7 +28488,7 @@ fn split_view_step(app: &mut App, n: u32) {
             check("split-session-file-keeps-the-pair", marks == [Some(520), None, None], format!("{saved:?}"));
             app.win().window.set_inner_size(LogicalSize::new(600.0, 800.0));
         }
-        1124 => {
+        1179 => {
             check(
                 "split-narrow-window-shows-the-active-page-alone",
                 only_active_visible(app) && laid_out_now(app) && app.win().tabs.split_of(b).is_some(),
@@ -27725,12 +28496,12 @@ fn split_view_step(app: &mut App, n: u32) {
             );
             app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
-        1125 => {
+        1180 => {
             let bounds = split_bounds(app, a, b, 520);
             check("split-wide-window-shows-both-again", bounds.is_ok(), format!("{bounds:?}"));
             press(app, crate::page_tools::keys::F11, NONE);
         }
-        1126 => {
+        1181 => {
             let other = app.view(a).is_some_and(visible);
             let layout = fullscreen_layout(app);
             check(
@@ -27740,12 +28511,12 @@ fn split_view_step(app: &mut App, n: u32) {
             );
             press(app, crate::page_tools::keys::F11, NONE);
         }
-        1127 => {
+        1182 => {
             let bounds = split_bounds(app, a, b, 520);
             check("split-comes-back-after-fullscreen", bounds.is_ok(), format!("{bounds:?}"));
             app.handle(UserEvent::Shortcut(here(app), Shortcut::CloseTab));
         }
-        1128 => {
+        1183 => {
             check(
                 "split-closing-one-half-leaves-the-other-whole",
                 app.win().tabs.active() == Some(a)
@@ -27757,7 +28528,7 @@ fn split_view_step(app: &mut App, n: u32) {
             );
             app.handle(UserEvent::Shortcut(here(app), Shortcut::NewWindow));
         }
-        1129 => {
+        1184 => {
             let second = newest_window(app);
             app.wins.select(second);
             app.handle(UserEvent::Ui(second, UiCommand::Navigate(SPLIT_D.into())));
@@ -27768,14 +28539,14 @@ fn split_view_step(app: &mut App, n: u32) {
             remember("split-d", d.map_or(-1, |id| id as i64));
             remember("split-e", e as i64);
         }
-        1130 => {
+        1185 => {
             let second = newest_window(app);
             app.closed.clear();
             app.close_window(second);
             app.wins.select(WinId::FIRST);
             app.handle(UserEvent::Shortcut(here(app), Shortcut::Tab(crate::strip::TabKey::Reopen)));
         }
-        1131 => {
+        1186 => {
             let back = newest_window(app);
             app.wins.select(back);
             let ids = tab_order(app);
@@ -27795,6 +28566,7 @@ fn split_view_step(app: &mut App, n: u32) {
             app.close_window(back);
             app.wins.select(WinId::FIRST);
         }
+        1216..=1220 => split_panel_step(app, n),
         _ => split_focus_step(app, n),
     }
 }
@@ -27811,7 +28583,7 @@ fn split_focus_step(app: &mut App, n: u32) {
     let draft = "(() => { const a = document.getElementById('address'); \
         return [a.value, a.selectionStart, a.selectionEnd].join('|'); })()";
     match n {
-        1132 => {
+        1187 => {
             close_extra_tabs(app);
             app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
             let a = app.win().tabs.active();
@@ -27820,10 +28592,10 @@ fn split_focus_step(app: &mut App, n: u32) {
             remember("split-a", a.map_or(-1, |id| id as i64));
             remember("split-b", b as i64);
         }
-        1133 | 1150 => app.focus_after_switch(),
-        1134 => split_had(app.view(a), "split-page-had", has_focus),
-        1135 => split_take_keyboard(app, b),
-        1136 => {
+        1188 | 1205 => app.focus_after_switch(),
+        1189 => split_had(app.view(a), "split-page-had", has_focus),
+        1190 => split_take_keyboard(app, b),
+        1191 => {
             let had = recall("split-page-had") == 1;
             split_real_take(app, "split-take-from-the-page-is-a-real-one", b, had);
             let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, b);
@@ -27850,10 +28622,10 @@ fn split_focus_step(app: &mut App, n: u32) {
             );
             app.activate(a);
         }
-        1137 => app.handle(UserEvent::Shortcut(here(app), Shortcut::FocusAddress)),
-        1138 => split_had(Some(&app.win().ui), "split-address-had", type_draft),
-        1139 => split_take_keyboard(app, b),
-        1140 => {
+        1192 => app.handle(UserEvent::Shortcut(here(app), Shortcut::FocusAddress)),
+        1193 => split_had(Some(&app.win().ui), "split-address-had", type_draft),
+        1194 => split_take_keyboard(app, b),
+        1195 => {
             let had = recall("split-address-had") == 1;
             split_real_take(app, "split-take-from-the-address-bar-is-a-real-one", b, had);
             let kept = app.win().tabs.active() == Some(a);
@@ -27865,7 +28637,7 @@ fn split_focus_step(app: &mut App, n: u32) {
                 check("split-address-bar-keeps-what-was-typed", r == "half typed|2|4", &r);
             });
         }
-        1141 => {
+        1196 => {
             // Asked with settings under which it is a question, so that
             // nothing quits here whatever the run's settings are.
             let (ask, startup) = (app.settings.value.confirm_close, app.settings.value.startup);
@@ -27875,11 +28647,11 @@ fn split_focus_step(app: &mut App, n: u32) {
             app.settings.value.confirm_close = ask;
             app.settings.value.startup = startup;
         }
-        1142 | 1145 => {
+        1197 | 1200 => {
             remember("split-overlay-had", i64::from(overlay_has_keyboard(app)));
             split_take_keyboard(app, b);
         }
-        1143 => {
+        1198 => {
             let there = recall("split-overlay-had") == 1 && overlay_has_keyboard(app);
             split_real_take(app, "split-take-from-the-question-is-a-real-one", b, there);
             let up = overlay_shows(app, Mode::CloseAsk) && app.win().close_ask.is_some();
@@ -27891,8 +28663,8 @@ fn split_focus_step(app: &mut App, n: u32) {
             crate::overlay::close(app);
             app.focus_after_switch();
         }
-        1144 => app.handle(UserEvent::Shortcut(here(app), Shortcut::Menu)),
-        1146 => {
+        1199 => app.handle(UserEvent::Shortcut(here(app), Shortcut::Menu)),
+        1201 => {
             let there = recall("split-overlay-had") == 1 && overlay_has_keyboard(app);
             split_real_take(app, "split-take-from-the-menu-is-a-real-one", b, there);
             check(
@@ -27903,7 +28675,7 @@ fn split_focus_step(app: &mut App, n: u32) {
             crate::overlay::close(app);
             app.focus_after_switch();
         }
-        1147 => {
+        1202 => {
             app.separate_split(a);
             close_extra_tabs(app);
             let e = app.add_tab(SPLIT_E, crate::tabs::Placement::End);
@@ -27911,8 +28683,8 @@ fn split_focus_step(app: &mut App, n: u32) {
             remember("split-e", e as i64);
         }
         // `evaluate_script` lends the gesture a popup needs.
-        1148 => page_js(app, &format!("window.__w = window.open('{SPLIT_W}')")),
-        1149 => {
+        1203 => page_js(app, &format!("window.__w = window.open('{SPLIT_W}')")),
+        1204 => {
             let w = split_tab_at(app, SPLIT_W);
             app.activate(a);
             if let Some(w) = w {
@@ -27920,8 +28692,8 @@ fn split_focus_step(app: &mut App, n: u32) {
             }
             remember("split-w", w.map_or(-1, |id| id as i64));
         }
-        1151 => split_had(app.view(a), "split-page-had", has_focus),
-        1152 => {
+        1206 => split_had(app.view(a), "split-page-had", has_focus),
+        1207 => {
             app.win_mut().tabs.forget_grabs(w);
             // The attack: a third page, which opened the one beside, moves the
             // keyboard there without anyone's press.
@@ -27929,7 +28701,7 @@ fn split_focus_step(app: &mut App, n: u32) {
                 check("split-opener-calls-focus", r == "called", &r);
             });
         }
-        1153 => {
+        1208 => {
             let had = recall("split-page-had") == 1;
             split_real_take(app, "split-opener-focus-is-a-real-take", w, had);
             let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
@@ -27943,13 +28715,13 @@ fn split_focus_step(app: &mut App, n: u32) {
                 check("split-opener-focus-takes-no-keys", !left && r == "true", seen);
             });
         }
-        1154 => split_take_keyboard(app, w),
-        1155 | 1156 => {
+        1209 => split_take_keyboard(app, w),
+        1210 | 1211 => {
             if let Some(v) = app.view(w) {
                 let _ = v.focus();
             }
         }
-        1157 => {
+        1212 => {
             // The three takes before this step, and nothing else.
             let seen = app.win().tabs.grabs(w);
             check(
@@ -27958,7 +28730,7 @@ fn split_focus_step(app: &mut App, n: u32) {
                 format!("hand-backs seen {seen}; {}", app.win().tabs.to_json()),
             );
         }
-        1158 => {
+        1213 => {
             check(
                 "split-separated-pane-leaves-the-active-page-alone",
                 only_active_visible(app) && laid_out_now(app),
@@ -27970,7 +28742,7 @@ fn split_focus_step(app: &mut App, n: u32) {
         }
         // `eval` lends the pane beside the gesture a popup needs: what a
         // stray key in it would be.
-        1159 => {
+        1214 => {
             let left = app.view(w).is_some_and(crate::native::has_keyboard);
             quiet_eval(app.view(a), "split-a-hidden-tab-does-not-keep-the-keyboard", has_focus, move |r| {
                 let seen = format!("the hidden tab has it: {left}; the active page has it: {r}");
@@ -27983,7 +28755,7 @@ fn split_focus_step(app: &mut App, n: u32) {
                 check("split-beside-calls-open", r == "called", &r);
             });
         }
-        1160 => {
+        1215 => {
             let new = split_tab_at(app, SPLIT_BESIDE);
             let behind = new.is_some() && app.win().tabs.active() == Some(a) && split_on_screen(app, a, e);
             check("split-a-window-opened-beside-stays-behind", behind, app.win().tabs.to_json());
@@ -27991,6 +28763,63 @@ fn split_focus_step(app: &mut App, n: u32) {
             if let Some(new) = new {
                 app.close_tab(new, false);
             }
+        }
+        _ => {}
+    }
+}
+
+/// The "Customize" panel beside a pair, with the new tab page in the right
+/// pane: where the panel would lie over it.
+fn split_panel_step(app: &mut App, n: u32) {
+    let (a, p) = (recalled_tab("split-a"), recalled_tab("split-p"));
+    match n {
+        1216 => {
+            close_extra_tabs(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(SPLIT_A.into())));
+            let a = app.win().tabs.active();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+            let p = app.win().tabs.active();
+            if let (Some(a), Some(p)) = (a, p) {
+                app.activate(a);
+                app.split_with(p);
+                app.activate(p);
+            }
+            remember("split-a", a.map_or(-1, i64::from));
+            remember("split-p", p.map_or(-1, i64::from));
+        }
+        1217 => {
+            let paired = split_on_screen(app, a, p) && app.win().tabs.active() == Some(p);
+            check("split-a-new-tab-page-can-be-a-half", paired, app.win().tabs.to_json());
+            ui_js(app, CZ_CLICK);
+        }
+        1218 => {
+            let alone = only_active_visible(app) && laid_out_now(app);
+            let kept = app.win().tabs.split_of(p).is_some() && app.win().tabs.active() == Some(p);
+            let docked = cz_docked(app);
+            ui_eval(app, "split-panel-leaves-the-new-tab-page-alone-beside-it", SPLIT_JS, move |r| {
+                let good = alone && kept && docked && field(&r, "on") == "false";
+                let seen = format!("alone {alone}, pair kept {kept}, docked {docked}; {r}");
+                check("split-panel-leaves-the-new-tab-page-alone-beside-it", good, seen);
+            });
+            // The half out of sight reaches for the keyboard.
+            split_take_keyboard(app, a);
+        }
+        1219 => {
+            let front = cz_front(app, n);
+            let up = overlay_shows(app, Mode::Customize) && app.win().tabs.active() == Some(p);
+            let left = app.view(a).is_some_and(crate::native::has_keyboard);
+            overlay_eval(app, "split-panel-keeps-the-keyboard-from-the-hidden-half", CZ_JS, move |r| {
+                let keys = !front || field(&r, "keyboard") == "true";
+                let seen = format!("up {up}, the hidden half has it: {left}, Taser in front {front}; {r}");
+                check("split-panel-keeps-the-keyboard-from-the-hidden-half", up && !left && keys, seen);
+            });
+            ui_js(app, CZ_CLICK);
+        }
+        1220 => {
+            let bounds = split_bounds(app, a, p, 500);
+            check("split-closing-the-panel-brings-both-pages-back", bounds.is_ok(), format!("{bounds:?}"));
+            // The finale closes two tabs.
+            app.separate_split(p);
         }
         _ => {}
     }
@@ -28123,6 +28952,7 @@ mod tests {
                 "theme",
                 "bookmarks-bar",
                 "toolbar-buttons",
+                "customize",
                 "split-view",
             ]
         );
@@ -28193,7 +29023,7 @@ mod tests {
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
         let plan = plan_for(&parse_suites(Some("split-view,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1111..=FINAL_STEP).collect();
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1166..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

@@ -12,6 +12,7 @@
 @source "./js/bar.js";
 @source "./js/menu.js";
 @source "./js/settings.js";
+@source "./js/wallpapers.js";
 @source "./js/webstore.js";
 @source "./js/extask.js";
 @source "./js/extensions.js";
@@ -19,6 +20,7 @@
 @source "./js/site.js";
 @source "./js/update.js";
 @source "./js/downloads.js";
+@source "./js/customize.js";
 @source "../installer/ui/setup.html";
 @source "../installer/ui/setup.js";
 
@@ -570,6 +572,28 @@
     @apply h-3.5 w-3.5 flex-none rounded-full border border-edge;
     background: var(--dot, #808080);
     forced-color-adjust: none;
+  }
+  /* The ready wallpapers (js/wallpapers.js): the radio says which is chosen,
+     an outline around its picture too. */
+  .wall-grid {
+    @apply grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3 p-3;
+  }
+  /* Two beside each other in the panel, so what follows is not far down. */
+  #cz-wallpapers {
+    @apply grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))];
+  }
+  .wall-choice {
+    @apply flex min-w-0 flex-col gap-1.5;
+  }
+  .wall-thumb {
+    @apply aspect-video w-full rounded-lg border border-edge object-cover;
+  }
+  .wall-choice:has(input:checked) .wall-thumb {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  .wall-name {
+    @apply flex items-center gap-2;
   }
   .theme-pick {
     @apply h-7 w-10 flex-none cursor-pointer rounded-lg border border-edge bg-surface p-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
@@ -1271,6 +1295,99 @@
   :where(.focus\:border-accent:focus, .focus-visible\:border-accent:focus-visible, .zbtn:focus, .field:focus) {
     box-shadow: inset 0 0 0 1px var(--color-accent);
   }
+}
+
+/* The wallpaper or own picture behind the tabs and toolbar (Settings >
+   Appearance; core.js sets data-wall once it has loaded). It is laid over the
+   whole window's size, of which this webview shows the top (and, with the tab
+   column, the left), so the new tab page's picture continues it. A scrim of a
+   theme surface keeps text and focus rings readable over any pixel: the test
+   in src/theme.rs holds --wall-scrim to the least that does. Unlayered, so
+   these win over the utilities; none of it in a contrast theme. */
+:root {
+  --wall-scrim: 0.49;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --wall-scrim: 0.61;
+  }
+}
+#wall {
+  display: none;
+}
+@media (forced-colors: none) {
+  :root[data-wall] #wall {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: var(--wall-h, 100vh);
+    overflow: hidden;
+    z-index: -1;
+    pointer-events: none;
+  }
+  #wall img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  #wall::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--color-surface);
+    opacity: var(--wall-scrim);
+  }
+  /* In the dark theme the frame is the darker surface. */
+  @media (prefers-color-scheme: dark) {
+    #wall::after {
+      background: var(--color-frame);
+    }
+  }
+  :root[data-wall] :is(#toolbar, #bmbar) {
+    background-color: transparent;
+  }
+  /* What is drawn straight on the picture is drawn in the text colour: the
+     muted grey and the accent were measured against plain surfaces only. The
+     address field keeps its own surface, and so its own colours. */
+  :root[data-wall] :is(#tabbar, #toolbar > .nav, #bmbar, #loadbar, #split) {
+    --color-muted: var(--color-ink);
+    --color-accent: var(--color-ink);
+    --color-accent-text: var(--color-ink);
+  }
+  :root[data-wall] #address-box:focus-within:not([data-blocked]) {
+    border-color: var(--color-ink);
+  }
+  :root[data-wall] #strip[data-side] #tablist {
+    scrollbar-color: var(--color-ink) transparent;
+  }
+  :root[data-wall] .tab .gline {
+    box-shadow: 0 0 0 1px var(--color-frame);
+  }
+  /* The toolbar the selected tab joined is see-through here, so the tab is a
+     solid pill of its own, without feet. */
+  :root[data-wall] .tab[aria-selected="true"] .tab-body {
+    bottom: 4px;
+    padding-bottom: 0;
+    border-radius: var(--tab-radius);
+  }
+  :root[data-wall][data-compact] .tab[aria-selected="true"] .tab-body {
+    bottom: 3px;
+  }
+  :root[data-wall] .tab[aria-selected="true"]::before,
+  :root[data-wall] .tab[aria-selected="true"]::after {
+    content: none;
+  }
+}
+
+/* The "Customize" panel is docked to the window's edge (customize.rs): square,
+   with a line along the page's side only. Unlayered, so it wins over the
+   overlay's rounded body. */
+body:has(> #customize:not([hidden])) {
+  border-width: 0 0 0 1px;
+  border-radius: 0;
 }
 
 /* Windows contrast themes (forced colors) drop shadows and replace author

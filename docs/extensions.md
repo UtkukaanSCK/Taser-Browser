@@ -51,6 +51,12 @@ own dialog, say) is turned off at the next start and listed as "Installed outsid
 removed there; turned on, it is still not recorded, so the next start turns it
 off again.
 
+**Left off by an import.** An import from another browser installs, but does
+not switch on, an extension that can change the proxy and a second content
+blocker ([features.md](features.md#importing-from-another-browser) has the
+rule and what it misses). Its row says which of the two it is, until it is
+turned on.
+
 **Toolbar button and popups.** While a turned-on extension has a popup
 (`action.default_popup`), the strip shows a puzzle-piece button. It lists
 those extensions, and a pick opens the popup under the button. With the button

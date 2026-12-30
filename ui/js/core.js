@@ -53,6 +53,7 @@ const ui = {
   const zoomBtn = $("zoom");
   const zoomLevel = $("zoom-level");
   const downloadsBtn = $("downloads-btn");
+  const customizeBtn = $("customize-btn");
   const menuBtn = $("menu-btn");
   const containerChip = $("container-chip");
   const containerName = $("container-name");
@@ -65,6 +66,10 @@ const ui = {
   const sideToggle = $("side-toggle");
   const grip = $("side-grip");
   const root = document.documentElement;
+  const wallImg = $("wall-img");
+  // The picture shows once it can be drawn, and not at all if it cannot.
+  wallImg.addEventListener("load", () => root.setAttribute("data-wall", ""));
+  wallImg.addEventListener("error", () => root.removeAttribute("data-wall"));
   /** The buttons Settings > Appearance can move, by their names there. */
   const movable = new Map([
     ["home", $("home")],
@@ -263,6 +268,7 @@ const ui = {
   }
   $("home").addEventListener("click", () => send("home"));
   menuBtn.addEventListener("click", () => send("menu-toggle"));
+  customizeBtn.addEventListener("click", () => send("cz-toggle"));
   downloadsBtn.addEventListener("click", () => send("menu-pick:downloads"));
   zoomBtn.addEventListener("click", () => {
     if (ui.state.active != null) send("zoom-reset:" + ui.state.active);
@@ -463,6 +469,18 @@ const ui = {
       root.toggleAttribute("data-bmbar", bar > 0);
       $("bmbar").hidden = !(bar > 0);
     },
+    /** The picture behind the tabs and toolbar (Settings > Appearance): `src`
+     *  is its address on xb.ui, null for none, and `height` the window's,
+     *  which it is laid over so that the new tab page's continues it. */
+    wall(src, height) {
+      if (typeof src !== "string" || !src.startsWith("/wall/") || !Number.isFinite(height)) {
+        root.removeAttribute("data-wall");
+        wallImg.removeAttribute("src");
+        return;
+      }
+      root.style.setProperty("--wall-h", height + "px");
+      if (wallImg.getAttribute("src") !== src) wallImg.src = src;
+    },
     /** The toolbar as chosen in Settings: `order` names the buttons that move
      *  and the address field ("address"), `home` whether Home is there. The
      *  buttons themselves move, so Tab and a screen reader follow what is
@@ -486,11 +504,11 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of seven names Rust
+     *  keyboard goes back to that button. `which` is one of eight names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
       if (which === "bar") return xbBar.focus();
-      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward", customize: "customize-btn" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
     },
@@ -553,6 +571,15 @@ const ui = {
       downloadsBtn.toggleAttribute("data-busy", busy === true);
       ui.setTip(downloadsBtn, busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads"));
       downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));
+    },
+    /** The "Customize" button: there beside a new tab page only; `open`: its
+     *  panel is up. */
+    customize(shown, open) {
+      // The keyboard does not go away with it.
+      const held = shown !== true && document.activeElement === customizeBtn;
+      customizeBtn.hidden = shown !== true;
+      if (held) menuBtn.focus();
+      customizeBtn.setAttribute("aria-expanded", String(open === true));
     },
     /** A private window's mark at the start of the tab bar (a normal window never sets it). */
     private(on) {

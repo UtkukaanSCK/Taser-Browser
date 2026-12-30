@@ -188,6 +188,9 @@ pub struct Info {
     pub version: String,
     /// `cws::describe_permissions`: lines of our own, never the manifest's text.
     pub permissions: Vec<String>,
+    /// What an import weighs before leaving it on (`import::hold_for`).
+    #[serde(skip)]
+    pub traits: cws::Traits,
 }
 
 /// A checked download. `widened`: an update that wants a permission the
@@ -217,6 +220,9 @@ pub enum Event {
     Unpacked {
         serial: u64,
         result: Result<Unpacked, Failure>,
+        /// A content blocker is on already; looked for only when an import
+        /// brings another (`import::hold_for`).
+        blocker_on: bool,
     },
     /// The update check's answer (`check_updates`).
     Checked {
@@ -489,7 +495,8 @@ fn ask_remove(app: &mut App, tab: TabId, id: &str) {
     if crate::extensions::is_builtin(id) {
         return;
     }
-    let info = Info { name: clean_name(&l.name), version: l.version, permissions: Vec::new() };
+    let name = clean_name(&l.name);
+    let info = Info { name, version: l.version, permissions: Vec::new(), traits: Default::default() };
     new_job(app, id, Action::Remove, true, Some(tab), Stage::Asking { bytes: None, info });
     show(app);
     app.mark_all_dirty();
@@ -587,6 +594,14 @@ fn read_manifest_bytes(dir: &Path) -> Option<Vec<u8>> {
     (out.len() as u64 <= crate::extensions::MAX_MANIFEST_BYTES).then_some(out)
 }
 
+/// Whether one of these extensions, all of them on, is a content blocker.
+/// One whose manifest cannot be read (not there, linked, oversized, not
+/// JSON) counts as one: it cannot be ruled out.
+fn any_blocker(dirs: &[PathBuf]) -> bool {
+    let traits = |dir: &PathBuf| read_manifest_bytes(dir).and_then(|m| cws::parse_traits(&m));
+    dirs.iter().any(|dir| traits(dir).is_none_or(|t| t.blocker))
+}
+
 /// A GET through `net` (worker thread); the self-test build asks its fake
 /// store instead, so it never reaches the network.
 fn http_get(url: &str, limits: &crate::net::Limits) -> Result<crate::net::Response, String> {
@@ -626,7 +641,8 @@ fn read_package(bytes: &[u8], id: &str, policy: Policy) -> Result<(Info, Vec<u8>
     let locale = m.get("default_locale").and_then(|v| v.as_str());
     let name = clean_name(&resolve_name(raw, locale, |path| payload.file(path, MAX_MESSAGES_BYTES).ok().flatten()));
     let permissions = cws::describe_permissions(&manifest);
-    Ok((Info { name, version: version.to_owned(), permissions }, manifest))
+    let traits = cws::traits(&manifest);
+    Ok((Info { name, version: version.to_owned(), permissions, traits }, manifest))
 }
 
 /// A locale folder name: `en`, `pt_BR`, `zh_CN`.
@@ -736,7 +752,9 @@ pub fn on_event(app: &mut App, ev: Event) {
     let current = app.webstore.job.as_ref().map(|j| j.serial);
     match ev {
         Event::Fetched { serial, result } if Some(serial) == current => fetched(app, result),
-        Event::Unpacked { serial, result } if Some(serial) == current => unpacked(app, result),
+        Event::Unpacked { serial, result, blocker_on } if Some(serial) == current => {
+            unpacked(app, result, blocker_on);
+        }
         Event::Checked { result } => checked(app, result),
         // The download of a job cancelled meanwhile: one fewer running,
         // which may let the next update start.
@@ -790,10 +808,22 @@ fn fetched(app: &mut App, result: Result<Fetched, Failure>) {
     }
 }
 
+/// Whether the job is an import's install: what it brings may be left off.
+/// The user's own installs ask first, and updates keep their switch.
+fn imports(app: &App) -> bool {
+    let job = app.webstore.job.as_ref();
+    job.is_some_and(|j| !j.confirm && j.offered.is_none() && app.import.is_installing(&j.id))
+}
+
 fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     let Some(root) = app.extensions.root().map(Path::to_path_buf) else { return end(app, Err(Failure::NoView)) };
     let Some(id) = app.webstore.job.as_ref().map(|j| j.id.clone()) else { return };
     let recorded = recorded_dir(app, &id);
+    // Only a blocker an import brings is weighed against the others, whose
+    // manifests are read on the thread.
+    let weigh = info.traits.blocker && imports(app);
+    let others = if weigh { app.extensions.folders_on(&id) } else { Vec::new() };
+    let to_come = weigh && crate::firstrun::still_to_join(&app.extensions, app.settings.value.first_run_ublock, &id);
     let Some(job) = app.webstore.job.as_mut() else { return };
     let (serial, version) = (job.serial, info.version.clone());
     job.stage = Stage::Unpacking { info };
@@ -801,7 +831,8 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     let proxy = app.proxy().clone();
     let spawned = std::thread::Builder::new().name("xb-store-unpack".into()).spawn(move || {
         let result = unpack_to(&root, &bytes, &id, &version, recorded.as_deref(), STORE_POLICY);
-        let _ = proxy.send_event(UserEvent::Store(Event::Unpacked { serial, result }));
+        let blocker_on = to_come || any_blocker(&others);
+        let _ = proxy.send_event(UserEvent::Store(Event::Unpacked { serial, result, blocker_on }));
     });
     if let Err(e) = spawned {
         return end(app, Err(Failure::Install(e.to_string())));
@@ -811,7 +842,8 @@ fn start_unpack(app: &mut App, bytes: Vec<u8>, info: Info) {
     }
 }
 
-fn unpacked(app: &mut App, result: Result<Unpacked, Failure>) {
+fn unpacked(app: &mut App, result: Result<Unpacked, Failure>, blocker_on: bool) {
+    let imported = imports(app);
     let Some(job) = app.webstore.job.as_mut() else { return };
     let Stage::Unpacking { info } = &job.stage else { return };
     let info = info.clone();
@@ -828,7 +860,8 @@ fn unpacked(app: &mut App, result: Result<Unpacked, Failure>) {
         }
         return end(app, Err(Failure::Cancelled));
     }
-    let op = crate::extensions::add_from_store(app, &unpacked.dir, &id);
+    let held = if imported { crate::import::hold_for(info.traits, blocker_on) } else { None };
+    let op = crate::extensions::add_from_store(app, &unpacked.dir, &id, held);
     if let Some(job) = app.webstore.job.as_mut() {
         job.stage = Stage::Adding { op, unpacked, info };
     }
@@ -1308,7 +1341,8 @@ struct View<'a> {
 /// Draws the job's stage in the overlay (`overlay::show_store`).
 fn show(app: &mut App) {
     let Some(job) = app.webstore.job.as_ref() else { return };
-    let empty = Info { name: String::new(), version: String::new(), permissions: Vec::new() };
+    let empty =
+        Info { name: String::new(), version: String::new(), permissions: Vec::new(), traits: Default::default() };
     let (stage, info) = match &job.stage {
         Stage::Fetching => ("fetch", &empty),
         Stage::Asking { info, .. } => ("ask", info),

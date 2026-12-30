@@ -14,6 +14,7 @@ use crate::tabs::{Placement, Rest, Split, TabId, TabIds};
 use crate::top_rows::TopRows;
 use crate::ui;
 use crate::url::{self, Resolved};
+use crate::wallpaper::Backdrop;
 use crate::win::{MAX_WINDOWS, Origin, Win, WinId, Windows};
 use std::time::Instant;
 use tao::dpi::{LogicalPosition, LogicalSize};
@@ -1397,16 +1398,18 @@ impl App {
     /// shown is resized first, so it never appears at a stale size.
     pub(crate) fn sync_visibility(&mut self) {
         let want = self.win().tabs.active();
-        let panes = self.split_shown();
         let switched = want != self.win().shown;
-        if !switched && panes == self.win().panes {
-            return;
-        }
         if switched {
             page_tools::on_switch(self, want);
             crate::overlay::close(self);
             crate::popup::close(self, false);
             crate::policy::on_switch(self);
+        }
+        // Asked after those: fullscreen or the "Customize" panel, just left or
+        // closed, would have kept the pair off the screen.
+        let panes = self.split_shown();
+        if !switched && panes == self.win().panes {
+            return;
         }
         let was = on_screen(self.win().shown, self.win().panes);
         let now = on_screen(want, panes);
@@ -1633,8 +1636,9 @@ impl App {
         // Whether or not the strip is up: the page and the popups are placed
         // from the rows too.
         self.sync_rows();
-        // A window made narrow or wide enough, or in or out of fullscreen,
-        // loses or gets its second pane.
+        crate::customize::keep(self);
+        // A window made narrow or wide enough, in or out of fullscreen, or with
+        // the "Customize" panel up or gone, loses or gets its second pane.
         if self.split_shown() != self.win().panes {
             self.sync_visibility();
         }
@@ -1642,7 +1646,10 @@ impl App {
             self.send_side();
             self.send_split();
             self.sync_toolbar();
+            self.send_wall();
+            self.send_customize();
         }
+        self.place_new_tabs();
         if self.win().dirty && self.win().ui_ready {
             self.win_mut().dirty = false;
             let js = format!(
@@ -1688,6 +1695,74 @@ impl App {
             && self.win().ui.evaluate_script(&format!("xb.side({width},{collapsed},{widest})")).is_ok()
         {
             self.win_mut().side_sent = Some(side);
+        }
+    }
+
+    /// What the current window's strip shows behind the tabs and toolbar:
+    /// nothing in a private window (which keeps its own marks), in
+    /// fullscreen (no strip), or with the setting off.
+    pub fn strip_backdrop(&self) -> Option<Backdrop> {
+        let choice = &self.settings.value.newtab;
+        if !choice.behind_tabs || self.win().private || self.win().fullscreen.on() {
+            return None;
+        }
+        self.settings.new_tab.backdrop(choice)
+    }
+
+    /// Tells the current window's strip what to wear (`xb.wall`: the image's
+    /// address on `xb.ui` and the window's height, which it is laid over),
+    /// when that is not what it was last told.
+    fn send_wall(&mut self) {
+        let shown = self.strip_backdrop();
+        let height = if shown.is_some() { self.size().height } else { 0.0 };
+        if self.win().wall_sent == Some((shown, height)) {
+            return;
+        }
+        // (A JSON string or null is JavaScript's.)
+        let src = serde_json::json!(shown.map(Backdrop::src));
+        if self.win().ui.evaluate_script(&format!("xb.wall({src},{height})")).is_ok() {
+            self.win_mut().wall_sent = Some((shown, height));
+        }
+    }
+
+    /// Tells the current window's strip whether to show the "Customize"
+    /// button (beside a new tab page only) and whether its panel is open.
+    fn send_customize(&mut self) {
+        let shown = crate::customize::target(self).is_some() && !self.win().fullscreen.on();
+        let told = (shown, crate::customize::up(self));
+        if self.win().customize_sent != Some(told)
+            && self.win().ui.evaluate_script(&format!("xb.customize({},{})", told.0, told.1)).is_ok()
+        {
+            self.win_mut().customize_sent = Some(told);
+        }
+    }
+
+    /// Tells the current window's blank tabs on screen where they sit in the
+    /// window, so that the picture behind them continues the strip's. A pane
+    /// of a split view is not told: the page sizes the picture to its own
+    /// right and bottom edges, which are not the window's there, so it draws
+    /// it for itself.
+    fn place_new_tabs(&self) {
+        let pair = self.split_shown();
+        let shown = match pair {
+            Some(pair) => [Some(pair.left), Some(pair.right)],
+            None => [self.win().tabs.active(), None],
+        };
+        let place = if pair.is_none() && self.strip_backdrop().is_some() {
+            [self.side(), self.top_rows().height(), self.win().window.scale_factor()]
+        } else {
+            [0.0; 3]
+        };
+        let told = place.map(f64::to_bits);
+        for id in shown.into_iter().flatten() {
+            let tab = self.win().tabs.get(id).filter(|t| crate::newtab::shows_new_tab(t));
+            if let Some(tab) = tab
+                && tab.new_tab_placed.get() != told
+                && let Some(view) = self.view(id)
+                && view.evaluate_script(&crate::newtab::place_script(place)).is_ok()
+            {
+                tab.new_tab_placed.set(told);
+            }
         }
     }
 
@@ -1944,6 +2019,8 @@ impl App {
                 self.win_mut().split_sent = None;
                 self.win_mut().rows_sent = None;
                 self.win_mut().toolbar_sent = None;
+                self.win_mut().wall_sent = None;
+                self.win_mut().customize_sent = None;
                 self.win_mut().bar.redraw();
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
@@ -2040,6 +2117,7 @@ impl App {
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
             UiCommand::Update(cmd) => crate::update::page::on_command(self, cmd),
             UiCommand::Downloads(cmd) => crate::downloads::on_command(self, cmd),
+            UiCommand::Customize(cmd) => crate::customize::on_command(self, cmd),
         }
     }
 
@@ -2253,7 +2331,12 @@ impl App {
                     && !matches!(
                         self.win().overlay.mode,
                         // A page cannot take the close question away either.
-                        crate::overlay::Mode::Extensions | crate::overlay::Mode::CloseAsk
+                        // The "Customize" panel is opened beside a new tab
+                        // page whose blank load is still on its way; a real
+                        // page closes it (`customize::keep`).
+                        crate::overlay::Mode::Extensions
+                            | crate::overlay::Mode::CloseAsk
+                            | crate::overlay::Mode::Customize
                     ) =>
             {
                 crate::overlay::dismiss(self)

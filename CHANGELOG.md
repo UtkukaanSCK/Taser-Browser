@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- A "Customize" panel beside the new tab page, with the wallpapers, light or
+  dark, the theme color, corners, density and what the page shows. Each choice
+  is seen at once. It opens from a button beside a new tab page and from the
+  menu.
 - Split view: two tabs side by side in one window, with a divider you can drag
   or move from the keyboard. "Open in split view" in a tab's menu puts it
   beside the tab you are on; the pair comes back with the last session. A click
@@ -14,7 +18,8 @@ version's section into its GitHub release.
   on. A page that takes the keyboard from the other side by itself has it
   handed back, but keys typed before that can reach it; the third time, the
   pair is separated. Two shortcuts, without keys until you choose them, open
-  or separate a pair and go to its other side.
+  or separate a pair and go to its other side. While the "Customize" panel is
+  open, the active tab is shown alone.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
@@ -30,12 +35,23 @@ version's section into its GitHub release.
 - A theme color and a corner shape under Settings, "Appearance": the default
   grays, eight ready colors or your own, in light and dark, and square, normal
   or round corners. Text stays readable with any color.
+- Twelve ready wallpapers under Settings, "Appearance". One dresses the new tab
+  page and, unless you turn it off, the tabs and toolbar too, as your own new
+  tab picture now can. Choosing one sets the theme color to "Match the
+  background", which takes its color from the wallpaper, your one color or
+  your picture. Private windows keep plain tabs and toolbar, and Windows
+  contrast themes plain colors everywhere.
+- Over a color or a picture, the new tab page no longer covers it with one
+  solid panel: the content sits on it, the search box and tiles on frosted
+  surfaces.
 - A large download (50 MiB or more) is fetched over several connections at
   once when the server allows it.
 - Setup can bring things over from Google Chrome, Microsoft Edge or Brave when
   one is on the PC: bookmarks, history, and the extensions you added from the
   Chrome Web Store, downloaded from the store again. It is off unless you pick
-  a browser. Passwords, cookies and sign-ins are not brought over.
+  a browser. Passwords, cookies and sign-ins are not brought over. An extension
+  that can change the proxy, and a second content blocker while one is on, are
+  installed but left turned off; the Extensions page says why.
 - The new tab page can be your own, in the settings tab's "New tab page" section: a
   colour or a picture behind it, the name, clock, search box, most visited and
   bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
@@ -79,6 +95,9 @@ version's section into its GitHub release.
   could not be written (a full disk, a file held by another program). It now
   says so only once the files are written, and clearing at quit that fails
   this way is tried again at the next start.
+- Starting Taser while the open one could not be verified (one run as
+  administrator, say) wrote the same "skipped the IPC windows" line to
+  `taser.log` many times a second. It is now written once per process.
 - "Delete all history" said "History deleted." before the file was written. It
   now says it once it is, and says so when the history list could not delete
   something from the disk.

@@ -10,6 +10,7 @@ for what you are changing first, and update it in the same change.
 | [privacy-and-security.md](privacy-and-security.md) | HTTPS-only, tracking parameters, Global Privacy Control, the security indicator, the site information panel, external applications, error pages |
 | [extensions.md](extensions.md) | Chrome extensions: first-run uBlock Origin Lite, installing, the Extensions page, popups, updates, network, licence |
 | [development.md](development.md) | build and run, checks, releasing, the self-tests, startup timing, icon and pictures, interface text and its languages, the file layout |
+| [roadmap.md](roadmap.md) | what is planned next, in order; plans, not features |
 
 The keyboard shortcuts table is in the [README](../README.md#keyboard-shortcuts).
 

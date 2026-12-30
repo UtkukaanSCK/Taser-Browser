@@ -19,6 +19,7 @@ mod close_ask;
 mod commands;
 mod containers;
 mod crx;
+mod customize;
 mod cws;
 mod default_browser;
 mod downloads;
@@ -76,6 +77,7 @@ mod ui;
 mod update;
 mod url;
 mod url_clean;
+mod wallpaper;
 mod webstore;
 mod win;
 

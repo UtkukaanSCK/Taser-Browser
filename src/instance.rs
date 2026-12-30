@@ -231,6 +231,17 @@ mod imp {
     /// Windows of our class walked per search at most.
     const MAX_WINDOWS: usize = 4096;
 
+    /// Whether `pid` is new to `told`, which it joins. A start searches again
+    /// and again, and says once that a process is not this Taser, for at most
+    /// `MAX_REFUSED` processes.
+    fn first_time(told: &mut Vec<u32>, pid: u32) -> bool {
+        if told.len() >= MAX_REFUSED || told.contains(&pid) {
+            return false;
+        }
+        told.push(pid);
+        true
+    }
+
     /// The process owning a window (0 if it is gone).
     fn window_pid(hwnd: HWND) -> u32 {
         let mut pid = 0u32;
@@ -270,7 +281,6 @@ mod imp {
             if let Some(v) = verify(hwnd, pid) {
                 return Some((hwnd, pid, v));
             }
-            log!("skipped the IPC windows of process {pid}: not this Taser");
             refused.push(pid);
             if refused.len() >= MAX_REFUSED {
                 return None;
@@ -707,6 +717,8 @@ mod imp {
         let seen = std::cell::Cell::new(false);
         // Processes whose window was probed already (once each).
         let probed = RefCell::new(Vec::<u32>::new());
+        // Processes the log was told about: every round refuses them again.
+        let told = RefCell::new(Vec::<u32>::new());
         loop {
             // Not ours: held only for this round, as keeping it open would
             // keep the name alive after the first instance exits. None: it
@@ -733,7 +745,12 @@ mod imp {
                 }
                 match examined {
                     Examined::Verified(process) => Some(process),
-                    _ => None,
+                    Examined::OursUnreadable | Examined::Other => {
+                        if first_time(&mut told.borrow_mut(), pid) {
+                            log!("skipped the IPC windows of process {pid}: not this Taser");
+                        }
+                        None
+                    }
                 }
             };
             // Only a verified Taser gets foreground rights or the address.
@@ -1204,6 +1221,19 @@ mod imp {
 
         // The windows of these tests are of this thread, so a send runs their
         // procedure here: `plain_proc` answers 0, as a quitting Taser does.
+
+        #[test]
+        fn a_refused_process_is_logged_once_a_start() {
+            let mut told = Vec::new();
+            assert!(first_time(&mut told, 7));
+            assert!(!first_time(&mut told, 7));
+            assert!(first_time(&mut told, 8));
+            for pid in 100..100 + MAX_REFUSED as u32 {
+                first_time(&mut told, pid);
+            }
+            assert_eq!(told.len(), MAX_REFUSED);
+            assert!(!first_time(&mut told, 9), "no more lines once full");
+        }
 
         #[test]
         fn a_relaunch_outlasts_an_instance_that_is_closing() {

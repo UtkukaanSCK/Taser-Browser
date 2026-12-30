@@ -64,6 +64,7 @@ use crate::store::{self, Store, Stored};
 use crate::tabs::{Placement, TabId};
 use crate::theme::{self, Corners, Look, Rgb, ThemeId};
 use crate::toolbar::{Toolbar, ToolbarCmd};
+use crate::wallpaper;
 use crate::win::Win;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -736,9 +737,11 @@ impl Settings {
         (self.autofill && !private, self.save_passwords && !private)
     }
 
-    /// The theme colour and corners, as `theme` draws them.
+    /// The theme colour and corners, as `theme` draws them. A theme that
+    /// follows a kept picture has its colour in `State::look` only.
     pub fn look(&self) -> Look {
-        Look { theme: self.theme, own: self.theme_color, corners: self.corners }
+        let background = (self.theme == ThemeId::Background).then(|| self.newtab.seed()).flatten();
+        Look { theme: self.theme, own: self.theme_color, background, corners: self.corners }
     }
 }
 
@@ -1273,7 +1276,7 @@ pub(crate) fn apply_appearance(app: &mut App) -> bool {
 /// backgrounds, the pages of `xb://ui` that are up (a page loaded from now on
 /// gets them as `theme.css`) and the blank new tabs. Nothing reloads; an error
 /// page already shown keeps its colours until it is loaded again.
-fn apply_look(app: &mut App) {
+pub(crate) fn apply_look(app: &mut App) {
     let look = app.settings.value.look();
     theme::set(look);
     let js = look.restyle_script();
@@ -1503,16 +1506,10 @@ struct View<'a> {
     exit_history: bool,
     exit_cookies: bool,
     exit_cache: bool,
-    appearance: &'a str,
-    theme: &'a str,
-    /// The own colour as `#rrggbb`.
-    theme_color: String,
-    corners: &'a str,
-    density: &'a str,
+    #[serde(flatten)]
+    look: LookView<'a>,
     bookmarks_bar: &'a str,
     toolbar: Toolbar,
-    /// The ready themes' colours, for the dots beside their names.
-    swatches: Vec<(&'a str, String)>,
     language: &'a str,
     updates: bool,
     sleep_tabs: &'a str,
@@ -1543,10 +1540,50 @@ struct View<'a> {
     default_browser: &'a str,
     default_other: &'a str,
     sites: site_list::View<'a>,
-    newtab: newtab_look::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
     shortcuts: shortcut_page::View,
+}
+
+/// What a page that offers the look's choices is told of them: the settings
+/// page (part of its `View`) and the "Customize" panel (`customize`).
+#[derive(Serialize)]
+pub(crate) struct LookView<'a> {
+    appearance: &'a str,
+    theme: &'a str,
+    /// The own colour as `#rrggbb`.
+    theme_color: String,
+    corners: &'a str,
+    density: &'a str,
+    /// The gallery: each wallpaper's id and name.
+    wallpapers: Vec<(&'static str, &'static str)>,
+    /// The ready themes' colours, for the dots beside their names.
+    swatches: Vec<(&'a str, String)>,
+    newtab: newtab_look::View<'a>,
+}
+
+impl LookView<'_> {
+    /// Without your own new tab shortcuts, which the panel has no use for.
+    pub(crate) fn without_shortcuts(self) -> Self {
+        Self { newtab: self.newtab.without_shortcuts(), ..self }
+    }
+}
+
+pub(crate) fn look_view(s: &State) -> LookView<'_> {
+    LookView {
+        appearance: s.value.appearance.id(),
+        theme: s.value.theme.id(),
+        theme_color: s.value.theme_color.hex(),
+        corners: s.value.corners.id(),
+        density: s.value.density.id(),
+        wallpapers: wallpaper::choices(),
+        swatches: ThemeId::ALL
+            .iter()
+            .filter_map(|t| Some((t.id(), t.preset()?.hex())))
+            .chain(s.value.newtab.seed().map(|c| (ThemeId::Background.id(), c.hex())))
+            .collect(),
+        newtab: newtab_look::view(&s.value.newtab, &s.new_tab),
+    }
 }
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
@@ -1581,14 +1618,9 @@ fn view_script(
         exit_history: s.value.exit_clear_history,
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
-        appearance: s.value.appearance.id(),
-        theme: s.value.theme.id(),
-        theme_color: s.value.theme_color.hex(),
-        corners: s.value.corners.id(),
-        density: s.value.density.id(),
+        look: look_view(s),
         bookmarks_bar: s.value.bookmarks_bar.id(),
         toolbar: s.value.toolbar,
-        swatches: ThemeId::ALL.iter().filter_map(|t| Some((t.id(), t.preset()?.hex()))).collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
@@ -1608,7 +1640,6 @@ fn view_script(
         default_browser: default.id(),
         default_other: default.other(),
         sites: s.sites.view(win.private),
-        newtab: newtab_look::view(&s.value.newtab, &s.new_tab),
         containers: (!win.private).then(|| app.containers.view()),
         shortcuts: s.key_edit.view(&s.value.shortcuts, tab),
     };
@@ -1636,10 +1667,12 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
     }
 }
 
-/// Draws the settings in every settings tab of every window: a setting
-/// changed in one is seen in the others. `status` is told to tab `from`
-/// only, the one the user is working in.
+/// Draws the settings in every settings tab of every window, and in the
+/// "Customize" panel where one is up: a setting changed in one is seen in the
+/// others. `status` is told to tab `from` only (or to the panel beside it),
+/// the one the user is working in.
 pub(crate) fn render_all(app: &App, from: TabId, status: &str) {
+    crate::customize::render(app, from, status);
     // The same for every page: read once.
     let default = default_browser::status();
     for (_, win) in app.wins.iter() {
@@ -1954,6 +1987,8 @@ impl SettingsCmd {
         "st-keyplain",
         "st-ntbg",
         "st-ntcolor",
+        "st-ntwall",
+        "st-ntbehind",
         "st-ntshow",
         "st-ntrows",
         "st-ntpick",
@@ -2100,6 +2135,13 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     if app.win().tabs.get(tab).and_then(|t| t.settings_section()).is_none() {
         return;
     }
+    run(app, tab, cmd);
+}
+
+/// Carries out a command asked for in tab `tab`: in its settings page, or in
+/// the "Customize" panel beside its new tab page (`customize`, which takes
+/// only the look's).
+pub(crate) fn run(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     let mut status = "";
     let mut language_changed = false;
     // Another tab's page may have been the one asking: it is drawn again.
@@ -2281,10 +2323,12 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
         SettingsCmd::BookmarksBar(bar) => app.settings.value.bookmarks_bar = bar,
         // Each window's strip is told at the end of the pass (`sync_toolbar`).
         SettingsCmd::Toolbar(cmd) => status = app.settings.value.toolbar.apply(cmd),
-        // The choices only: an own color stays, for "Custom" to go back to.
+        // The choices only: an own color stays, for "Custom" to go back to,
+        // and so does a kept picture.
         SettingsCmd::ThemeReset => {
             let default = Look::DEFAULT;
             (app.settings.value.theme, app.settings.value.corners) = (default.theme, default.corners);
+            app.settings.value.newtab.reset_wallpaper();
             apply_look(app);
         }
         // Kept like the others; when the language in use is another one, the
@@ -2956,7 +3000,9 @@ mod tests {
             serde_json::to_string(&s).unwrap().contains(r#""toolbar":{"order":["downloads","address","#),
             "kept when Taser saves"
         );
-        assert_eq!(s.look(), Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), corners: Corners::Round });
+        let want =
+            Look { theme: ThemeId::Custom, own: Rgb([0x10, 0x20, 0x30]), background: None, corners: Corners::Round };
+        assert_eq!(s.look(), want);
         let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(again, s);
     }
@@ -3006,6 +3052,21 @@ mod tests {
             let s = read(&format!(r#"{{"theme_color":{bad},"theme":"teal","corners":"square"}}"#));
             assert_eq!(s.look(), Look { theme: ThemeId::Teal, corners: Corners::Square, ..Look::DEFAULT }, "{bad}");
         }
+        // The theme that follows the background takes its colour from it, and
+        // a wallpaper that is not one of ours reads as the first.
+        let s = read(r#"{"theme":"background","newtab":{"background":"wallpaper","wallpaper":"evil"}}"#);
+        assert_eq!(s.look().background, Some(crate::wallpaper::Wallpaper::Aurora.seed()));
+        let s = read(r#"{"theme":"background","newtab":{"background":"video"}}"#);
+        assert_eq!((s.theme, s.look().background), (ThemeId::Background, None));
+    }
+
+    #[test]
+    fn the_first_paint_has_the_colour_kept_for_the_picture() {
+        // What `State::open` paints with, before the picture has been read.
+        let s = read(r##"{"theme":"background","newtab":{"background":"picture","picture_colour":"#0a141e"}}"##);
+        assert_eq!(s.look().background, Some(Rgb([0x0a, 0x14, 0x1e])));
+        let s = read(r#"{"theme":"background","newtab":{"background":"picture","picture_colour":"teal"}}"#);
+        assert_eq!(s.look().background, None);
     }
 
     #[test]

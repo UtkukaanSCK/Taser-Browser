@@ -21,6 +21,9 @@
      space, window buttons) over the toolbar (navigation, the address field,
      extensions, downloads, menu). The active tab takes the
      toolbar's color and joins it, so the page it shows reads as one piece. -->
+<!-- The wallpaper or own picture behind the tabs and toolbar (xb.wall), laid
+     over the whole window's size; input.css puts a scrim over it. -->
+<div id="wall" aria-hidden="true"><img id="wall-img" alt="" draggable="false"></div>
 <div id="strip" class="relative flex h-(--strip-h) flex-col overflow-hidden">
   <!-- Top-edge resize handles (the native window has no top border to grab). -->
   <div id="resizer" class="absolute inset-x-0 top-0 z-10 flex h-[3px]">
@@ -149,6 +152,12 @@
         <svg class="size-4 group-aria-pressed:fill-current" viewBox="0 0 16 16"><path d="M8 1.5l1.95 4.1 4.55.6-3.3 3.15.8 4.45L8 11.55 3.99 13.8l.8-4.45L1.5 6.2l4.55-.6z"/></svg>
       </button>
     </div>
+
+    <!-- The "Customize" panel (core.js, xb.customize): only beside a new tab
+         page. -->
+    <button id="customize-btn" class="nav aria-expanded:bg-hover" title="{{strip.customize}}" aria-label="{{strip.customize}}" aria-haspopup="dialog" aria-expanded="false" hidden>
+      <svg viewBox="0 0 16 16"><path d="M2.5 4.5h7m3 0h1M2.5 11.5h1m3 0h7"/><circle cx="11" cy="4.5" r="1.5"/><circle cx="5" cy="11.5" r="1.5"/></svg>
+    </button>
 
     <!-- Extensions with a popup (shown only while an enabled one has one;
          ext-button.js, src/ext_ui.rs). -->
