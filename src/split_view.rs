@@ -295,6 +295,8 @@ impl App {
             self.win_mut().grab_blur = Some(Instant::now());
         } else if win.keyboard == KeyboardIn::Strip && !win.fullscreen.on() {
             let _ = win.ui.focus();
+            // Losing it reset the address bar: what was typed there comes back.
+            let _ = win.ui.evaluate_script("xb.resume()");
         } else if let Some(v) = self.active_view() {
             let _ = v.focus();
         }

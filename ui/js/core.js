@@ -75,6 +75,8 @@ const ui = {
   /** The user is working in the address bar (focused it, or typed into it). */
   let editing = false;
   let blockedTimer = 0;
+  // What the last blur took out of the address bar, for `resume`.
+  let lost = null;
 
   const activeTab = () => ui.state.tabs.find((t) => t.id === ui.state.active);
 
@@ -177,6 +179,7 @@ const ui = {
     editedByMenu = true;
   });
   addr.addEventListener("blur", () => {
+    lost = editing ? [addr.value, addr.selectionStart, addr.selectionEnd, addr.selectionDirection] : null;
     editing = false;
     editedByMenu = false;
     syncAddress(true);
@@ -474,6 +477,19 @@ const ui = {
       const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
+    },
+    /** The keyboard was taken by a page nobody pressed and is back here: what
+     *  was being typed, and the caret, come back with it. */
+    resume() {
+      if (!lost || document.activeElement !== addr) return;
+      const [value, start, end, direction] = lost;
+      lost = null;
+      const put = () => addr.setSelectionRange(start, end, direction);
+      addr.value = value;
+      put();
+      editing = true;
+      // The field's focus handler, which selects all, may be yet to run.
+      if (!document.hasFocus()) addr.addEventListener("focus", put, { once: true });
     },
     focusAddress() {
       editing = true;
