@@ -28342,6 +28342,17 @@ fn split_real_take(app: &App, name: &'static str, id: TabId, there: bool) {
     check(name, there && seen > 0, format!("the keyboard was there: {there}; hand-backs seen: {seen}"));
 }
 
+/// For the log: where the keyboard is after the opener's `focus()` on the pane
+/// beside (tabs: active, beside, opener), and what that page saw of it.
+fn split_opener_trace(app: &App, tabs: [TabId; 3]) {
+    let held = tabs.map(|id| app.view(id).is_some_and(crate::native::has_keyboard));
+    trace(&format!("opener focus: has the keyboard {held:?}, {}", crate::native::focus_class()));
+    let seen = "[document.hasFocus(), window.__got, document.visibilityState].join('|')";
+    quiet_eval(app.view(tabs[1]), "split-opener-trace", seen, |r| {
+        trace(&format!("opener focus: the page beside has focus|focus events|visibility {r}"));
+    });
+}
+
 fn overlay_has_keyboard(app: &App) -> bool {
     app.win().overlay.view().is_some_and(crate::native::has_keyboard)
 }
@@ -28483,7 +28494,10 @@ fn split_view_step(app: &mut App, n: u32) {
             let was = usize::try_from(recall("split-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
             settings_cmd(app, SettingsCmd::Appearance(was.unwrap_or_default()));
             app.activate(b);
+            // The full run has "clear on exit" on, which keeps the tabs out of the file.
+            let held_clear = std::mem::replace(&mut app.settings.value.exit_clear, false);
             let saved = saved_tabs(app);
+            app.settings.value.exit_clear = held_clear;
             let marks: Vec<Option<u64>> = saved.iter().map(|t| t["split"].as_u64()).collect();
             check("split-session-file-keeps-the-pair", marks == [Some(520), None, None], format!("{saved:?}"));
             app.win().window.set_inner_size(LogicalSize::new(600.0, 800.0));
@@ -28692,7 +28706,12 @@ fn split_focus_step(app: &mut App, n: u32) {
             }
             remember("split-w", w.map_or(-1, |id| id as i64));
         }
-        1206 => split_had(app.view(a), "split-page-had", has_focus),
+        1206 => {
+            split_had(app.view(a), "split-page-had", has_focus);
+            // For the log: whether the opener's `focus()` reaches the page at all.
+            let count = "window.__got = 0; addEventListener('focus', () => window.__got++); 'ok'";
+            quiet_eval(app.view(w), "split-opener-trace-set", count, |_| {});
+        }
         1207 => {
             app.win_mut().tabs.forget_grabs(w);
             // The attack: a third page, which opened the one beside, moves the
@@ -28703,6 +28722,7 @@ fn split_focus_step(app: &mut App, n: u32) {
         }
         1208 => {
             let had = recall("split-page-had") == 1;
+            split_opener_trace(app, [a, w, e]);
             split_real_take(app, "split-opener-focus-is-a-real-take", w, had);
             let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
             ui_eval(app, "split-opener-focus-changes-nothing", SPLIT_JS, move |r| {

@@ -225,6 +225,14 @@ impl App {
     /// typing. A screen reader's focus alone does not switch either; the
     /// other-pane shortcut and the tab strip do.
     pub fn on_view_focused(&mut self, id: TabId) {
+        #[cfg(feature = "selftest")]
+        if self.win().tabs.active() != Some(id) {
+            crate::selftest::trace(&format!(
+                "focus event of tab {id}, not the active one: has the keyboard {}, switch pending {}",
+                self.has_keyboard(id),
+                self.win().focus_pending
+            ));
+        }
         if self.win().tabs.active() == Some(id) {
             // An event can be out of date, and the overlay up by now.
             if self.has_keyboard(id) {
