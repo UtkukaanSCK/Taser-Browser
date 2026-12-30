@@ -1506,18 +1506,10 @@ struct View<'a> {
     exit_history: bool,
     exit_cookies: bool,
     exit_cache: bool,
-    appearance: &'a str,
-    theme: &'a str,
-    /// The own colour as `#rrggbb`.
-    theme_color: String,
-    corners: &'a str,
-    density: &'a str,
+    #[serde(flatten)]
+    look: LookView<'a>,
     bookmarks_bar: &'a str,
     toolbar: Toolbar,
-    /// The gallery: each wallpaper's id and name.
-    wallpapers: Vec<(&'static str, &'static str)>,
-    /// The ready themes' colours, for the dots beside their names.
-    swatches: Vec<(&'a str, String)>,
     language: &'a str,
     updates: bool,
     sleep_tabs: &'a str,
@@ -1548,10 +1540,50 @@ struct View<'a> {
     default_browser: &'a str,
     default_other: &'a str,
     sites: site_list::View<'a>,
-    newtab: newtab_look::View<'a>,
     /// None in a private window, which has no containers.
     containers: Option<containers::View<'a>>,
     shortcuts: shortcut_page::View,
+}
+
+/// What a page that offers the look's choices is told of them: the settings
+/// page (part of its `View`) and the "Customize" panel (`customize`).
+#[derive(Serialize)]
+pub(crate) struct LookView<'a> {
+    appearance: &'a str,
+    theme: &'a str,
+    /// The own colour as `#rrggbb`.
+    theme_color: String,
+    corners: &'a str,
+    density: &'a str,
+    /// The gallery: each wallpaper's id and name.
+    wallpapers: Vec<(&'static str, &'static str)>,
+    /// The ready themes' colours, for the dots beside their names.
+    swatches: Vec<(&'a str, String)>,
+    newtab: newtab_look::View<'a>,
+}
+
+impl LookView<'_> {
+    /// Without your own new tab shortcuts, which the panel has no use for.
+    pub(crate) fn without_shortcuts(self) -> Self {
+        Self { newtab: self.newtab.without_shortcuts(), ..self }
+    }
+}
+
+pub(crate) fn look_view(s: &State) -> LookView<'_> {
+    LookView {
+        appearance: s.value.appearance.id(),
+        theme: s.value.theme.id(),
+        theme_color: s.value.theme_color.hex(),
+        corners: s.value.corners.id(),
+        density: s.value.density.id(),
+        wallpapers: wallpaper::choices(),
+        swatches: ThemeId::ALL
+            .iter()
+            .filter_map(|t| Some((t.id(), t.preset()?.hex())))
+            .chain(s.value.newtab.seed().map(|c| (ThemeId::Background.id(), c.hex())))
+            .collect(),
+        newtab: newtab_look::view(&s.value.newtab, &s.new_tab),
+    }
 }
 
 /// What tab `tab` of window `win` is told, as the script that draws it. None
@@ -1586,19 +1618,9 @@ fn view_script(
         exit_history: s.value.exit_clear_history,
         exit_cookies: s.value.exit_clear_cookies,
         exit_cache: s.value.exit_clear_cache,
-        appearance: s.value.appearance.id(),
-        theme: s.value.theme.id(),
-        theme_color: s.value.theme_color.hex(),
-        corners: s.value.corners.id(),
-        density: s.value.density.id(),
+        look: look_view(s),
         bookmarks_bar: s.value.bookmarks_bar.id(),
         toolbar: s.value.toolbar,
-        wallpapers: wallpaper::choices(),
-        swatches: ThemeId::ALL
-            .iter()
-            .filter_map(|t| Some((t.id(), t.preset()?.hex())))
-            .chain(s.value.newtab.seed().map(|c| (ThemeId::Background.id(), c.hex())))
-            .collect(),
         language: s.value.language.id(),
         updates: s.value.update_check,
         sleep_tabs: s.value.sleep_tabs.id(),
@@ -1618,7 +1640,6 @@ fn view_script(
         default_browser: default.id(),
         default_other: default.other(),
         sites: s.sites.view(win.private),
-        newtab: newtab_look::view(&s.value.newtab, &s.new_tab),
         containers: (!win.private).then(|| app.containers.view()),
         shortcuts: s.key_edit.view(&s.value.shortcuts, tab),
     };
@@ -1646,10 +1667,12 @@ fn render_tab(app: &App, tab: TabId, keep: bool, status: &str) {
     }
 }
 
-/// Draws the settings in every settings tab of every window: a setting
-/// changed in one is seen in the others. `status` is told to tab `from`
-/// only, the one the user is working in.
+/// Draws the settings in every settings tab of every window, and in the
+/// "Customize" panel where one is up: a setting changed in one is seen in the
+/// others. `status` is told to tab `from` only (or to the panel beside it),
+/// the one the user is working in.
 pub(crate) fn render_all(app: &App, from: TabId, status: &str) {
+    crate::customize::render(app, from, status);
     // The same for every page: read once.
     let default = default_browser::status();
     for (_, win) in app.wins.iter() {
@@ -2112,6 +2135,13 @@ pub fn on_command(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     if app.win().tabs.get(tab).and_then(|t| t.settings_section()).is_none() {
         return;
     }
+    run(app, tab, cmd);
+}
+
+/// Carries out a command asked for in tab `tab`: in its settings page, or in
+/// the "Customize" panel beside its new tab page (`customize`, which takes
+/// only the look's).
+pub(crate) fn run(app: &mut App, tab: TabId, cmd: SettingsCmd) {
     let mut status = "";
     let mut language_changed = false;
     // Another tab's page may have been the one asking: it is drawn again.

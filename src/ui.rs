@@ -45,6 +45,7 @@ const EXT_BUTTON_JS: &str = include_str!("../ui/js/ext-button.js");
 const SITE_JS: &str = include_str!("../ui/js/site.js");
 const UPDATE_JS: &str = include_str!("../ui/js/update.js");
 const DOWNLOADS_JS: &str = include_str!("../ui/js/downloads.js");
+const CUSTOMIZE_JS: &str = include_str!("../ui/js/customize.js");
 const APP_CSS: &str = include_str!("../ui/dist/app.css");
 
 /// No network, no inline script, no eval, no frames, no forms, no plugins.
@@ -138,6 +139,7 @@ fn asset(path: &str) -> Option<(Cow<'static, str>, &'static str)> {
         "/js/site.js" => (SITE_JS.into(), JS),
         "/js/update.js" => (UPDATE_JS.into(), JS),
         "/js/downloads.js" => (DOWNLOADS_JS.into(), JS),
+        "/js/customize.js" => (CUSTOMIZE_JS.into(), JS),
         "/app.css" => (APP_CSS.into(), "text/css; charset=utf-8"),
         // The theme colour and corners, over app.css; empty by default.
         "/theme.css" => (crate::theme::current().app_css().into(), "text/css; charset=utf-8"),
@@ -175,8 +177,9 @@ fn serve(req: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
 /// handler is only installed on our own webviews; the message must also
 /// come from our own page, in case it was navigated. The launch and close
 /// questions are answered from the overlay (`overlay`) only. The settings page has a channel
-/// of its own (`settings_command`): nothing it sends is a `UiCommand`, and no
-/// `UiCommand` can be a settings change.
+/// of its own (`settings_command`): nothing it sends is a `UiCommand`. The
+/// one `UiCommand` that changes settings is the "Customize" panel's, a closed
+/// part of the look's, from the overlay only (`customize`).
 fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
     if !is_ui_origin(origin) {
         return None;
@@ -187,6 +190,7 @@ fn ipc_command(origin: &str, body: &str, overlay: bool) -> Option<UiCommand> {
     UiCommand::parse(body).filter(|cmd| match cmd {
         UiCommand::Launch(_) | UiCommand::CloseAsk(_) | UiCommand::Update(_) => overlay,
         UiCommand::Store(c) => overlay == c.is_answer(),
+        UiCommand::Customize(c) => overlay == c.sent_by_overlay(),
         UiCommand::Ext(x) => overlay || x.strip_may_send(),
         // The tab column's grip and button are in the strip, and so is the
         // address bar's Alt+Enter, with the list closed or open.
@@ -870,6 +874,18 @@ mod tests {
                 assert_eq!(ipc_command(&ui, body, overlay), None, "{body} {overlay}");
             }
         }
+    }
+
+    #[test]
+    fn the_customize_panels_commands_each_have_one_sender() {
+        let ui = page("overlay.html");
+        for body in ["cz-set:st-themereset", "cz-set:st-ntwall:aurora", "cz-settings"] {
+            assert!(ipc_command(&ui, body, true).is_some(), "{body}: the panel");
+            assert_eq!(ipc_command(&ui, body, false), None, "{body}: not the strip");
+            assert_eq!(settings_command(&page("settings.html"), body), None, "{body}: not the settings page");
+        }
+        assert!(ipc_command(&ui, "cz-toggle", false).is_some(), "the strip's button");
+        assert_eq!(ipc_command(&ui, "cz-toggle", true), None);
     }
 
     #[test]

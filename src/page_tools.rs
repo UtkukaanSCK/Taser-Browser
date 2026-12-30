@@ -629,7 +629,8 @@ pub fn on_side_changed(app: &mut App) {
     if !app.win().fullscreen.on() {
         hide_notice(app);
     }
-    if !app.win().overlay.mode.asks() {
+    let mode = app.win().overlay.mode;
+    if !mode.asks() && !mode.stays() {
         crate::overlay::dismiss(app);
     }
     crate::popup::close(app, app.in_front());

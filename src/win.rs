@@ -140,6 +140,9 @@ pub struct Win {
     /// What the strip was last told to wear and the height it is laid over
     /// (`App::send_wall`); None before it was told.
     pub wall_sent: Option<(Option<Backdrop>, f64)>,
+    /// Whether the strip was told to show the "Customize" button and that its
+    /// panel is open (`App::send_customize`); None before it was told.
+    pub customize_sent: Option<(bool, bool)>,
     /// The bookmarks bar's items (`bookmarks::bar`).
     pub bar: crate::bookmarks::BarState,
 }
@@ -195,6 +198,7 @@ impl Win {
             rows_sent: None,
             toolbar_sent: None,
             wall_sent: None,
+            customize_sent: None,
             bar: Default::default(),
         }
     }

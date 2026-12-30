@@ -778,8 +778,20 @@ pub struct View<'a> {
     sites: bool,
     bookmarks: bool,
     rows: u8,
-    shortcuts: &'a [OwnShortcut],
-    max_shortcuts: usize,
+    /// Your own shortcuts and how many there may be: for the settings page,
+    /// which lists them (`without_shortcuts`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shortcuts: Option<&'a [OwnShortcut]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_shortcuts: Option<usize>,
+}
+
+impl View<'_> {
+    /// The same for a page with no list of your shortcuts (the "Customize"
+    /// panel).
+    pub fn without_shortcuts(self) -> Self {
+        Self { shortcuts: None, max_shortcuts: None, ..self }
+    }
 }
 
 pub fn view<'a>(choice: &'a NewTabSettings, state: &State) -> View<'a> {
@@ -797,8 +809,8 @@ pub fn view<'a>(choice: &'a NewTabSettings, state: &State) -> View<'a> {
         sites: choice.sites,
         bookmarks: choice.bookmarks,
         rows: choice.rows.number(),
-        shortcuts: &choice.shortcuts,
-        max_shortcuts: MAX_SHORTCUTS,
+        shortcuts: Some(&choice.shortcuts),
+        max_shortcuts: Some(MAX_SHORTCUTS),
     }
 }
 
