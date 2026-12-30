@@ -335,15 +335,17 @@ moment: to an open menu or question if that had it last, which stays open,
 else to the address bar (with what was half typed in it) or the rest of the
 strip if that had it last, else to the active page. Keys typed in that moment
 reach the other page. The third time a pane takes it, the pair is separated,
-however far apart the three are. The count starts again only when you go to
-that pane: a press in it, the other-side shortcut, or its tab in the strip or
-the tab search (Ctrl+Tab and Ctrl with a number do not). A screen reader that
-moves the keyboard focus into the other pane counts the same way.
+however far apart the three are. A take while Taser is behind another
+program is not counted. The count starts again only when you go to that
+pane: a press in it, the other-side shortcut, or its tab in the strip (a
+"Switch to tab" row of the address bar or the tab search, Ctrl+Tab and Ctrl
+with a number do not). A screen reader that moves the keyboard focus into the
+other pane counts the same way.
 
 Shortcuts pressed in a pane that is not the active one are ignored, except "Go
-to the other side of split view". A new tab a page opens comes to the front
-only if that page's tab is the active one; from the pane beside it opens
-behind, unless a press made that pane active first.
+to the other side of split view". A new tab that the pane beside opens stays
+behind, unless a press made that pane active first (see "Windows a page
+opens").
 
 **The divider** starts in the middle. Drag it, or double-click it to go back to
 half and half. With the keyboard (Tab reaches it): ← and → move it by 2 % of
@@ -374,7 +376,8 @@ menu on a right click in a page is WebView2's own. About the keyboard:
 
 - It is handed back after the other pane has it, so what is typed in the
   instant between the two reaches that page, which can take it for your own
-  input (to play sound, say, or to open a tab behind).
+  input (to play sound, say, to open a tab behind or a file dialog, or to
+  write to the clipboard).
 - While the address bar has it, the typed text and the caret come back, but
   the suggestions close until the next key; an extension's popup closes.
 - A link opened in the other pane without a press (a screen reader's "click",
@@ -517,9 +520,11 @@ normal window is never offered a private one, nor the other way round.
 **Windows a page opens.** A page's `window.open` or a link with
 `target="_blank"` opens a tab at the end of the strip, or at the end of the page's
 tab group (Ctrl+click and middle click open it behind), when the user asked for
-it with a click or a key press and the address is `http` or `https` of at most 8 KiB. The tab is the
-window the page asked for, not an unrelated tab: `window.open` returns it, and
-the new page has `window.opener`, so `postMessage`, `closed` and `close()`
+it with a click or a key press and the address is `http` or `https` of at most
+8 KiB. It comes to the front only if the page's own tab is the active one: from
+any other tab, in split view or not, it opens behind. The tab is the window the
+page asked for, not an unrelated tab: `window.open` returns it, and the new
+page has `window.opener`, so `postMessage`, `closed` and `close()`
 work between the two, which a pop-up that reports back to its page needs, a
 sign-in one for example. A window opened with `noopener` (a
 `target="_blank"` link has it by default) has no `window.opener`, as in other
