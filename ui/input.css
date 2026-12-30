@@ -578,6 +578,10 @@
   .wall-grid {
     @apply grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3 p-3;
   }
+  /* Two beside each other in the panel, so what follows is not far down. */
+  #cz-wallpapers {
+    @apply grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))];
+  }
   .wall-choice {
     @apply flex min-w-0 flex-col gap-1.5;
   }

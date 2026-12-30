@@ -689,6 +689,16 @@ mod imp {
     /// Saves a PNG of what the webview currently shows (self-test only).
     #[cfg(feature = "selftest")]
     pub fn capture_png(view: &WebView, path: &std::path::Path) -> windows::core::Result<()> {
+        CAPTURES_OPEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let started = start_capture(view, path);
+        if started.is_err() {
+            CAPTURES_OPEN.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        started
+    }
+
+    #[cfg(feature = "selftest")]
+    fn start_capture(view: &WebView, path: &std::path::Path) -> windows::core::Result<()> {
         use windows::Win32::System::Com::{STGM_CREATE, STGM_WRITE};
         use windows::Win32::UI::Shell::SHCreateStreamOnFileEx;
         use windows::core::HSTRING;
@@ -709,6 +719,7 @@ mod imp {
                 &stream,
                 &CapturePreviewCompletedHandler::create(Box::new(move |_| {
                     drop(keep); // flush + close the file
+                    CAPTURES_OPEN.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
                     Ok(())
                 })),
             )
@@ -960,6 +971,16 @@ mod imp {
 }
 
 pub use imp::*;
+
+/// Screenshots started and not finished: WebView2 takes them later, so what
+/// is on screen must not change before (self-test only).
+#[cfg(feature = "selftest")]
+static CAPTURES_OPEN: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+#[cfg(feature = "selftest")]
+pub fn captures_open() -> i64 {
+    CAPTURES_OPEN.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 // Keeps "every unsafe block has a SAFETY comment, and every file has tests"
 // true. The comments themselves are clippy's to check (the `deny` above
