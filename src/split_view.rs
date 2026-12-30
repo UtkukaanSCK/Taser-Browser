@@ -246,7 +246,7 @@ impl App {
 
     /// Tab `id`, not the active one, has taken the keyboard without a press:
     /// it goes back, and a pane that keeps taking it is separated.
-    pub fn refuse_focus(&mut self, id: TabId) {
+    fn refuse_focus(&mut self, id: TabId) {
         self.take_back_keyboard(id);
         if self.win().panes.is_some_and(|p| p.holds(id)) && self.win_mut().tabs.note_grab(id) {
             log!("tab {id}: it kept taking the keyboard, its split view is separated");
