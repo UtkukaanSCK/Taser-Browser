@@ -233,10 +233,36 @@ impl App {
     /// Tab `id`, not the active one, has taken the keyboard without a press:
     /// it goes back, and a pane that keeps taking it is separated.
     pub fn refuse_focus(&mut self, id: TabId) {
-        self.give_keyboard_back();
+        self.take_back_keyboard(id);
         if self.win().panes.is_some_and(|p| p.holds(id)) && self.win_mut().tabs.note_grab(id) {
             log!("tab {id}: it kept taking the keyboard, its split view is separated");
             self.separate_split(id);
+        }
+    }
+
+    /// Takes the keyboard out of tab `id`'s page. A hand-back can fail (there
+    /// may be no view to take it), and it must not stay there: the strip is
+    /// ours and takes it then.
+    fn take_back_keyboard(&mut self, id: TabId) {
+        self.give_keyboard_back();
+        if self.has_keyboard(id) {
+            log!("tab {id}: the keyboard could not be handed back, the strip takes it");
+            let _ = self.win().ui.focus();
+        }
+    }
+
+    /// The pane beside the active one, if the keyboard is in it.
+    fn pane_beside_with_keyboard(&self) -> Option<TabId> {
+        let pair = self.win().panes?;
+        let active = self.win().tabs.active();
+        [pair.left, pair.right].into_iter().find(|&id| Some(id) != active && self.has_keyboard(id))
+    }
+
+    /// The current window has become the focused one: the keyboard must not
+    /// have stayed beside (a hand-back that failed raises no second event).
+    pub fn check_pane_keyboard(&mut self) {
+        if let Some(id) = self.pane_beside_with_keyboard() {
+            self.take_back_keyboard(id);
         }
     }
 
@@ -263,11 +289,7 @@ impl App {
     /// been taken back from it.
     pub fn blur_from_a_grab(&mut self) -> bool {
         let echo = self.win_mut().grab_blur.take().is_some_and(|at| at.elapsed() < GRAB_BLUR);
-        let active = self.win().tabs.active();
-        echo || self
-            .win()
-            .panes
-            .is_some_and(|p| [p.left, p.right].into_iter().any(|id| Some(id) != active && self.has_keyboard(id)))
+        echo || self.pane_beside_with_keyboard().is_some()
     }
 
     /// The keyboard went into the current window's strip (the address bar).
