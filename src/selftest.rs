@@ -50,7 +50,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 const EXPECTED_CHECKS: u32 = 1659;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1161;
+const FINAL_STEP: u32 = 1165;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -125,7 +125,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
-    Suite { name: "customize", first: 1128, last: 1161, needs_overlay: true, checks: 31 },
+    Suite { name: "customize", first: 1128, last: 1165, needs_overlay: true, checks: 31 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1494,37 +1494,41 @@ const DELAYS: &[u64] = &[
     900, // 1128 the defaults, light; a web page in the first tab
     900, // 1129 no strip button there; a new tab page (gate: the page loaded)
     900, // 1130 the button shows; click it (gate: it is shown)
-    900, // 1131 docked, focused, what is set; screenshot; dark (gate: the gallery drawn)
-    900, // 1132 dark at once; screenshot; compact (gate: the panel dark)
-    900, // 1133 it follows the rows; a wallpaper (gate: compact, placed)
-    900, // 1134 strip and page wear it; a blur (gate: the choice drawn)
-    600, // 1135 still up; vertical tabs
-    900, // 1136 beside the column; screenshot; narrow (gate: placed)
-    900, // 1137 whole and scrolls; screenshot; wide again (gate: placed)
-    600, // 1138 Esc (gate: placed)
-    900, // 1139 the button has the keyboard; the menu from a web page (gate: closed)
-    600, // 1140 its Customize row (gate: the menu up)
-    900, // 1141 a new tab page with the panel; the close button (gate: the panel up)
-    900, // 1142 the menu button has the keyboard; open again (gate: closed)
-    900, // 1143 another tab (gate: the panel up)
-    900, // 1144 closed by it; open again (gate: closed)
-    900, // 1145 an address followed on the page (gate: the panel up)
-    900, // 1146 closed by it; a new tab page; open again (gate: the page loaded)
-    900, // 1147 an own picture, the panel up (gate: the panel up)
-    900, // 1148 taken, still up; "Back to default" (gate: the picture drawn)
-    900, // 1149 bare again; type an address (gate: the defaults)
-    900, // 1150 suggestions in its place (gate: the list up)
-    600, // 1151 open again
-    600, // 1152 Ctrl+J (gate: the panel up)
-    900, // 1153 downloads in its place (gate: the page up)
-    600, // 1154 the settings tab at another part; open again
-    900, // 1155 "All settings" (gate: the panel up)
-    900, // 1156 the appearance section (gate: it is shown)
-    900, // 1157 a private window
-    900, // 1158 its button; click it (gate: that window ready)
-    900, // 1159 its panel; a choice from the first window (gate: that panel up)
-    900, // 1160 one window, two tabs, the look as before (gate: scripts answered)
-    900, // 1161 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1131 docked, focused, what is set; screenshot (gate: the gallery drawn)
+    300, // 1132 dark (gate: the screenshot taken)
+    900, // 1133 dark at once; screenshot (gate: the panel dark)
+    300, // 1134 compact (gate: the screenshot taken)
+    900, // 1135 it follows the rows; a wallpaper (gate: compact, placed)
+    900, // 1136 strip and page wear it; a blur (gate: the choice drawn)
+    600, // 1137 still up; vertical tabs
+    900, // 1138 beside the column; screenshot (gate: placed)
+    300, // 1139 narrow (gate: the screenshot taken)
+    900, // 1140 whole and scrolls; screenshot (gate: placed)
+    300, // 1141 wide again (gate: the screenshot taken)
+    600, // 1142 Esc (gate: placed)
+    900, // 1143 the button has the keyboard; the menu from a web page (gate: closed)
+    600, // 1144 its Customize row (gate: the menu up)
+    900, // 1145 a new tab page with the panel; the close button (gate: the panel up)
+    900, // 1146 the menu button has the keyboard; open again (gate: closed)
+    900, // 1147 another tab (gate: the panel up)
+    900, // 1148 closed by it; open again (gate: closed)
+    900, // 1149 an address followed on the page (gate: the panel up)
+    900, // 1150 closed by it; a new tab page; open again (gate: the page loaded)
+    900, // 1151 an own picture, the panel up (gate: the panel up)
+    900, // 1152 taken, still up; "Back to default" (gate: the picture drawn)
+    900, // 1153 the theme bare again, the own picture kept; type an address (gate: that)
+    900, // 1154 suggestions in its place (gate: the list up)
+    600, // 1155 open again
+    600, // 1156 Ctrl+J (gate: the panel up)
+    900, // 1157 downloads in its place (gate: the page up)
+    600, // 1158 the settings tab at another part; open again
+    900, // 1159 "All settings" (gate: the panel up)
+    900, // 1160 the appearance section (gate: it is shown)
+    900, // 1161 a private window
+    900, // 1162 its button; click it (gate: that window ready)
+    900, // 1163 its panel; a choice from the first window (gate: that panel up)
+    900, // 1164 one window, two tabs, the look as before (gate: scripts answered)
+    900, // 1165 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -12318,7 +12322,7 @@ fn run(app: &mut App, n: u32) {
         1076..=1091 => bookmarks_bar_step(app, n),
         1092..=1110 => toolbar_buttons_step(app, n),
         1111..=1127 => wallpaper_step(app, n),
-        1128..=1160 => customize_step(app, n),
+        1128..=1164 => customize_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -27708,12 +27712,20 @@ fn cz_docked(app: &App) -> bool {
     [(x, win_w - width), (y, top), (w, width), (h, win_h - top)].iter().all(|(is, want)| (is - want).abs() <= 1.5)
 }
 
-/// Screenshots: the strip, the new tab page and the panel.
+/// Screenshots: the strip, the new tab page and the panel. The next step
+/// waits for them (`cz_captured`), then changes the look.
 fn cz_capture(app: &App, name: &str) {
+    remember("cz-captures", crate::native::captures_open());
     capture(app, name);
     if let Some(v) = app.win().overlay.view() {
         let _ = crate::native::capture_png(v, &dir().join(format!("{name}-panel.png")));
     }
+}
+
+/// `cz_capture`'s screenshots are taken. One an earlier suite started on a
+/// webview since closed may never finish, so only the new ones count.
+fn cz_captured() -> bool {
+    crate::native::captures_open() <= recall("cz-captures")
 }
 
 /// Runs a settings command beside the panel (opening the settings tab would
@@ -27752,43 +27764,44 @@ fn customize_gate(n: u32) -> Option<Gate> {
         1131 => up().and(panel(|r| {
             field(r, "shown") == "true" && field(r, "thumbs") == "12" && field(r, "keyboard") == "true"
         })),
-        1132 => Gate::app(|app| {
+        1133 => Gate::app(|app| {
             app.settings.value.appearance == Appearance::Dark && overlay_shows(app, Mode::Customize) && answered()
         })
         .and(panel(|r| field(r, "dark") == "true")),
-        1133 => Gate::app(|app| app.settings.value.density == Density::Compact && cz_docked(app) && answered()),
-        1134 => Gate::app(|app| wp_chosen(app, crate::wallpaper::Wallpaper::Dunes) && answered())
+        1135 => Gate::app(|app| app.settings.value.density == Density::Compact && cz_docked(app) && answered()),
+        1136 => Gate::app(|app| wp_chosen(app, crate::wallpaper::Wallpaper::Dunes) && answered())
             .and(in_page(|| WP_PAGE_JS.to_string(), |r| field(r, "loaded") == "true")),
-        1135 | 1151 | 1154 | 1157 | 1160 => Gate::app(|_| answered()),
-        1136 => Gate::app(|app| app.side() > 0.0 && laid_out_beside(app) && cz_docked(app) && answered())
+        1132 | 1134 | 1139 | 1141 => Gate::app(|_| answered() && cz_captured()),
+        1137 | 1155 | 1158 | 1161 | 1164 => Gate::app(|_| answered()),
+        1138 => Gate::app(|app| app.side() > 0.0 && laid_out_beside(app) && cz_docked(app) && answered())
             .and(in_page(|| WP_PAGE_JS.to_string(), |r| num(r, "left") < 0.0)),
-        1137 => Gate::app(|app| app.side() == 0.0 && window_is(app, MIN_W, 400.0) && cz_docked(app) && answered())
+        1140 => Gate::app(|app| app.side() == 0.0 && window_is(app, MIN_W, 400.0) && cz_docked(app) && answered())
             .and(panel(|r| field(r, "scrolls") == "true")),
-        1138 => Gate::app(|app| window_is(app, 1200.0, 800.0) && cz_docked(app) && answered()),
-        1139 => shut().and(strip(|r| field(r, "focus") == "customize-btn" && field(r, "keyboard") == "true")),
-        1140 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
-        1141 => Gate::app(|app| {
+        1142 => Gate::app(|app| window_is(app, 1200.0, 800.0) && cz_docked(app) && answered()),
+        1143 => shut().and(strip(|r| field(r, "focus") == "customize-btn" && field(r, "keyboard") == "true")),
+        1144 => Gate::app(|app| overlay_shows(app, Mode::Menu) && answered()),
+        1145 => Gate::app(|app| {
             overlay_shows(app, Mode::Customize) && active_url(app) == crate::url::BLANK && idle(app) && answered()
         })
         .and(panel(|r| field(r, "shown") == "true" && field(r, "keyboard") == "true")),
-        1142 => shut().and(strip(|r| field(r, "focus") == "menu-btn" && field(r, "keyboard") == "true")),
-        1143 | 1145 | 1147 | 1152 | 1155 => shown(),
-        1144 => shut().and(strip(|r| field(r, "hidden") == "true")),
-        1146 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
-        1148 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
+        1146 => shut().and(strip(|r| field(r, "focus") == "menu-btn" && field(r, "keyboard") == "true")),
+        1147 | 1149 | 1151 | 1156 | 1159 => shown(),
+        1148 => shut().and(strip(|r| field(r, "hidden") == "true")),
+        1150 => Gate::app(|app| loaded(app, "https://example.org/") && overlay_closed(app) && answered()),
+        1152 => Gate::app(|app| app.settings.new_tab.picture().is_some() && answered())
             .and(panel(|r| field(r, "wall") == "picture")),
-        1149 => Gate::app(|app| {
+        1153 => Gate::app(|app| {
             app.settings.value.theme == ThemeId::Default
-                && app.settings.value.newtab.background == Background::Theme
+                && app.settings.value.newtab.background == Background::Picture
                 && answered()
         })
-        .and(panel(|r| field(r, "wall") == "theme")),
-        1150 => Gate::app(|app| overlay_shows(app, Mode::Suggest) && answered()),
-        1153 => Gate::app(|app| overlay_shows(app, Mode::Downloads) && answered()),
-        1156 => Gate::app(|app| settings_shows(app) && overlay_closed(app) && answered())
+        .and(panel(|r| field(r, "theme") == "default")),
+        1154 => Gate::app(|app| overlay_shows(app, Mode::Suggest) && answered()),
+        1157 => Gate::app(|app| overlay_shows(app, Mode::Downloads) && answered()),
+        1160 => Gate::app(|app| settings_shows(app) && overlay_closed(app) && answered())
             .and(in_settings(|| SETTINGS_SECTION_JS.to_string(), |r| r == "current=appearance;shown=appearance")),
-        1158 => Gate::app(|app| private_ready(app) && answered()),
-        1159 => Gate::app(|app| {
+        1162 => Gate::app(|app| private_ready(app) && answered()),
+        1163 => Gate::app(|app| {
             private_window(app)
                 .and_then(|id| app.wins.get(id))
                 .is_some_and(|w| w.overlay.mode == Mode::Customize && w.overlay.view().is_some_and(visible))
@@ -27852,9 +27865,9 @@ fn customize_step(app: &mut App, n: u32) {
                 check("customize-button-says-it-is-open", field(&r, "open") == "true", &r);
             });
             cz_capture(app, "customize-light");
-            overlay_click(app, "[name=cz-appearance][value=dark]");
         }
-        1132 => {
+        1132 => overlay_click(app, "[name=cz-appearance][value=dark]"),
+        1133 => {
             let up = overlay_shows(app, Mode::Customize);
             ui_eval(app, "customize-appearance-applies-at-once", WP_STRIP_JS, move |r| {
                 check(
@@ -27864,14 +27877,14 @@ fn customize_step(app: &mut App, n: u32) {
                 );
             });
             cz_capture(app, "customize-dark");
-            overlay_click(app, "[name=cz-density][value=compact]");
         }
-        1133 => {
+        1134 => overlay_click(app, "[name=cz-density][value=compact]"),
+        1135 => {
             let docked = cz_docked(app);
             check("customize-follows-the-rows", docked, format!("top {}", app.top_rows().height()));
             overlay_click(app, "#cz-wallpapers input[value=dunes]");
         }
-        1134 => {
+        1136 => {
             ui_eval(app, "customize-wallpaper-reaches-the-strip", WP_STRIP_JS, |r| {
                 let ok = field(&r, "wall") == "true" && field(&r, "src") == "/wall/dunes.svg";
                 check("customize-wallpaper-reaches-the-strip", ok, &r);
@@ -27886,19 +27899,21 @@ fn customize_step(app: &mut App, n: u32) {
             // What the other pages send when they lose the focus.
             overlay_js(app, "window.ipc.postMessage('ov-close')");
         }
-        1135 => {
+        1137 => {
             let mode = app.win().overlay.mode;
             check("customize-stays-without-the-focus", mode == Mode::Customize, format!("{mode:?}"));
             cz_set(app, SettingsCmd::VerticalTabs(true));
         }
-        1136 => {
+        1138 => {
             let docked = cz_docked(app);
             check("customize-stays-beside-the-tab-column", docked, format!("side {}", app.side()));
             cz_capture(app, "customize-vertical");
+        }
+        1139 => {
             cz_set(app, SettingsCmd::VerticalTabs(false));
             app.win().window.set_inner_size(LogicalSize::new(MIN_W, 400.0));
         }
-        1137 => {
+        1140 => {
             let docked = cz_docked(app);
             check("customize-keeps-its-width-in-a-narrow-window", docked, format!("{:?}", logical_size(app)));
             overlay_eval(app, "customize-scrolls-in-a-low-window", CZ_JS, |r| {
@@ -27906,14 +27921,14 @@ fn customize_step(app: &mut App, n: u32) {
                 check("customize-scrolls-in-a-low-window", ok.iter().all(|(k, v)| field(&r, k) == *v), &r);
             });
             cz_capture(app, "customize-narrow");
-            app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0));
         }
-        1138 => overlay_js(
+        1141 => app.win().window.set_inner_size(LogicalSize::new(1200.0, 800.0)),
+        1142 => overlay_js(
             app,
             "document.getElementById('cz-title').dispatchEvent(\
              new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))",
         ),
-        1139 => {
+        1143 => {
             let front = cz_front(app, n);
             ui_eval(app, "customize-escape-gives-the-button-the-keyboard", CZ_STRIP_JS, move |r| {
                 let ok = field(&r, "focus") == "customize-btn"
@@ -27925,8 +27940,8 @@ fn customize_step(app: &mut App, n: u32) {
             remember("cz-count", app.win().tabs.len() as i64);
             crate::menu::toggle(app);
         }
-        1140 => overlay_click(app, "[data-item=customize]"),
-        1141 => {
+        1144 => overlay_click(app, "[data-item=customize]"),
+        1145 => {
             let count = app.win().tabs.len() as i64;
             let ok = count == recall("cz-count") + 1 && active_url(app) == crate::url::BLANK;
             check("customize-from-the-menu-opens-a-new-tab-page", ok, format!("{count} {}", active_url(app)));
@@ -27938,7 +27953,7 @@ fn customize_step(app: &mut App, n: u32) {
             });
             overlay_click(app, "#cz-close");
         }
-        1142 => {
+        1146 => {
             let front = cz_front(app, n);
             ui_eval(app, "customize-close-gives-the-menu-button-the-keyboard", CZ_STRIP_JS, move |r| {
                 let ok = field(&r, "focus") == "menu-btn" && (!front || field(&r, "keyboard") == "true");
@@ -27948,16 +27963,16 @@ fn customize_step(app: &mut App, n: u32) {
             app.activate(recalled_tab("cz-tab"));
             ui_js(app, CZ_CLICK);
         }
-        1143 => app.activate(recalled_tab("cz-first")),
-        1144 => {
+        1147 => app.activate(recalled_tab("cz-first")),
+        1148 => {
             ui_eval(app, "customize-closes-on-a-tab-switch", CZ_STRIP_JS, |r| {
                 check("customize-closes-on-a-tab-switch", field(&r, "hidden") == "true", &r);
             });
             app.activate(recalled_tab("cz-tab"));
             ui_js(app, CZ_CLICK);
         }
-        1145 => page_js(app, "location.href = 'https://example.org/'"),
-        1146 => {
+        1149 => page_js(app, "location.href = 'https://example.org/'"),
+        1150 => {
             let mode = app.win().overlay.mode;
             check("customize-closes-on-leaving-the-new-tab-page", mode == Mode::Hidden, format!("{mode:?}"));
             let left = recalled_tab("cz-tab");
@@ -27965,55 +27980,56 @@ fn customize_step(app: &mut App, n: u32) {
             app.close_tab(left, true);
             ui_js(app, CZ_CLICK);
         }
-        1147 => match write_newtab_source() {
+        1151 => match write_newtab_source() {
             Some(path) => crate::newtab_look::pick_without_a_dialog(app, recalled_tab("cz-tab"), path),
             None => log("INFO the made-up picture was not written"),
         },
-        1148 => {
+        1152 => {
             let _ = std::fs::remove_file(dir().join(NT_SOURCE));
             let mode = app.win().overlay.mode;
             check("customize-stays-while-a-picture-is-taken", mode == Mode::Customize, format!("{mode:?}"));
             overlay_click(app, "#cz-reset");
         }
-        1149 => {
-            overlay_eval(app, "customize-back-to-default", CZ_JS, |r| {
-                let ok = field(&r, "theme") == "default" && field(&r, "wall") == "theme";
-                check("customize-back-to-default", ok, &r);
+        1153 => {
+            // The reset keeps a picture of your own; a wallpaper goes (1126).
+            overlay_eval(app, "customize-back-to-default-keeps-your-picture", CZ_JS, |r| {
+                let ok = field(&r, "theme") == "default" && field(&r, "wall") == "picture";
+                check("customize-back-to-default-keeps-your-picture", ok, &r);
             });
             cz_set(app, SettingsCmd::NewTab(NewTabCmd::RemovePicture));
             type_in_focused_address(app, "exam");
         }
-        1150 => overlay_eval(app, "customize-gives-way-to-suggestions", CZ_JS, |r| {
+        1154 => overlay_eval(app, "customize-gives-way-to-suggestions", CZ_JS, |r| {
             check("customize-gives-way-to-suggestions", field(&r, "shown") == "false", &r);
         }),
-        1151 => {
+        1155 => {
             crate::overlay::close(app);
             ui_js(app, CZ_CLICK);
         }
-        1154 => {
+        1158 => {
             // A settings tab left at another part, for "All settings" to bring
             // to "Appearance" (a new one starts there anyway).
             crate::settings::open(app, Some(crate::settings::Section::Search));
             app.activate(recalled_tab("cz-tab"));
             ui_js(app, CZ_CLICK);
         }
-        1152 => {
+        1156 => {
             press(app, vk::J, CTRL);
         }
-        1153 => overlay_eval(app, "customize-gives-way-to-a-shortcuts-page", CZ_JS, |r| {
+        1157 => overlay_eval(app, "customize-gives-way-to-a-shortcuts-page", CZ_JS, |r| {
             check("customize-gives-way-to-a-shortcuts-page", field(&r, "shown") == "false", &r);
         }),
-        1155 => overlay_click(app, "#cz-all"),
-        1156 => {
+        1159 => overlay_click(app, "#cz-all"),
+        1160 => {
             settings_eval(app, "customize-opens-all-settings-at-appearance", SETTINGS_SECTION_JS, |r| {
                 check("customize-opens-all-settings-at-appearance", field(&r, "current") == "appearance", &r);
             });
         }
-        1157 => {
+        1161 => {
             close_settings(app);
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
         }
-        1158 => {
+        1162 => {
             eval(wp_private_strip(app), "customize-button-in-a-private-window", CZ_STRIP_JS, |r| {
                 check("customize-button-in-a-private-window", field(&r, "hidden") == "false", &r);
             });
@@ -28023,7 +28039,7 @@ fn customize_step(app: &mut App, n: u32) {
                 app.wins.select(WinId::FIRST);
             }
         }
-        1159 => {
+        1163 => {
             eval(cz_private_panel(app), "customize-works-in-a-private-window", CZ_JS, |r| {
                 let ok = field(&r, "shown") == "true" && field(&r, "corners") == "normal";
                 check("customize-works-in-a-private-window", ok, &r);
@@ -28035,7 +28051,7 @@ fn customize_step(app: &mut App, n: u32) {
                 check("customize-redraws-in-a-second-window", field(&r, "corners") == "square", &r);
             });
         }
-        1160 => {
+        1164 => {
             if let Some(private) = private_window(app) {
                 app.close_window(private);
                 app.wins.select(WinId::FIRST);
