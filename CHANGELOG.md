@@ -11,9 +11,11 @@ version's section into its GitHub release.
   or move from the keyboard. "Open in split view" in a tab's menu puts it
   beside the tab you are on; the pair comes back with the last session. A click
   or a tap in a side makes it the one the address bar and the shortcuts act
-  on; a page cannot take the keyboard from the other side by itself. Two
-  shortcuts, without keys until you choose them, open or separate a pair and go
-  to its other side.
+  on. A page that takes the keyboard from the other side by itself has it
+  handed back, but keys typed before that can reach it; the third time, the
+  pair is separated. A new tab the other side's page opens without a press
+  stays behind. Two shortcuts, without keys until you choose them, open or
+  separate a pair and go to its other side.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,

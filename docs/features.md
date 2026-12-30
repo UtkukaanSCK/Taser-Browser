@@ -328,11 +328,22 @@ tab in the strip, which are the ways in from the keyboard. The keyboard going
 into the other pane by itself does not switch, and neither does a screen
 reader's focus: a page can call `focus()` on a window it opened with nobody
 touching anything, and would become the tab in the address bar, under what is
-being typed. Taser hands the keyboard back: to an open menu or question that
-had it, which stays open, else to the address bar or the rest of the strip if
-that had it, else to the active page. A pane that takes it three times within
-ten seconds is separated. Shortcuts pressed in a pane that is not the active
-one are ignored, except "Go to the other side of split view".
+being typed.
+
+Taser hands such a keyboard back, after the other pane has had it for a
+moment: to an open menu or question if that had it last, which stays open,
+else to the address bar (with what was half typed in it) or the rest of the
+strip if that had it last, else to the active page. Keys typed in that moment
+reach the other page. The third time a pane takes it, the pair is separated,
+however far apart the three are. The count starts again only when you go to
+that pane: a press in it, the other-side shortcut, or its tab in the strip or
+the tab search (Ctrl+Tab and Ctrl with a number do not). A screen reader that
+moves the keyboard focus into the other pane counts the same way.
+
+Shortcuts pressed in a pane that is not the active one are ignored, except "Go
+to the other side of split view". A new tab a page opens comes to the front
+only if that page's tab is the active one; from the pane beside it opens
+behind, unless a press made that pane active first.
 
 **The divider** starts in the middle. Drag it, or double-click it to go back to
 half and half. With the keyboard (Tab reaches it): ← and → move it by 2 % of
@@ -362,9 +373,12 @@ dragged onto a page to split it; a link has no "open in split view", as the
 menu on a right click in a page is WebView2's own. About the keyboard:
 
 - It is handed back after the other pane has it, so what is typed in the
-  instant between the two reaches that pane.
-- When that happens while the address bar has it, the typed text goes back to
-  the page's address and the suggestions close; an extension's popup closes.
+  instant between the two reaches that page, which can take it for your own
+  input (to play sound, say, or to open a tab behind).
+- While the address bar has it, the typed text and the caret come back, but
+  the suggestions close until the next key; an extension's popup closes.
+- A link opened in the other pane without a press (a screen reader's "click",
+  say) opens its new tab behind.
 - A tap or a pen press has not been tried on a touch screen.
 - A page's own question (`alert`, a sign-in, a permission) in the other pane
   is WebView2's: whether it can take an Enter meant for the active page has
