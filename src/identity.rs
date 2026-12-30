@@ -38,7 +38,13 @@ pub struct Identity {
     /// The parameters of `Emulation.setUserAgentOverride` and
     /// `Network.setUserAgentOverride`, which are the same.
     params: String,
+    /// The request headers that name the browser or its version, with what
+    /// the override makes of them.
+    hints: [(&'static str, String); 3],
 }
+
+/// The request header every request with client hints carries: the brands.
+pub const BRANDS_HEADER: &str = "Sec-CH-UA";
 
 /// Why the engine's answer is not used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,7 +130,12 @@ impl Identity {
         }
         let params = serde_json::to_string(&Override { user_agent: &user_agent, user_agent_metadata: &data })
             .map_err(|_| Unexpected::Values)?;
-        Ok(Self { user_agent, params })
+        let hints = [
+            (BRANDS_HEADER, brand_list(&data.brands)),
+            ("Sec-CH-UA-Full-Version-List", brand_list(&data.full_version_list)),
+            ("Sec-CH-UA-Full-Version", quoted(&data.full_version)),
+        ];
+        Ok(Self { user_agent, params, hints })
     }
 
     pub fn user_agent(&self) -> &str {
@@ -134,6 +145,29 @@ impl Identity {
     pub fn params(&self) -> &str {
         &self.params
     }
+
+    /// Name and value of each request header to replace where a request still
+    /// names Edge (`names_edge`); only those the request already has.
+    pub fn hints(&self) -> &[(&'static str, String)] {
+        &self.hints
+    }
+}
+
+/// Whether the value of a request's `Sec-CH-UA` is the engine's own.
+pub fn names_edge(brands: &str) -> bool {
+    brands.contains(EDGE)
+}
+
+/// A string of a structured header field (RFC 8941). `text` is printable
+/// ASCII (`is_text`, `is_version`).
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The value of a brand list header.
+fn brand_list(list: &[Brand]) -> String {
+    let brands: Vec<_> = list.iter().map(|b| format!("{};v={}", quoted(&b.brand), quoted(&b.version))).collect();
+    brands.join(", ")
 }
 
 /// Printable ASCII, not too long (it may be empty, as `model` is on a PC).
@@ -269,6 +303,38 @@ mod tests {
                 },
             })
         );
+    }
+
+    #[test]
+    fn the_request_headers_say_what_the_override_says() {
+        let identity = Identity::from_engine(engine()).expect("the engine's own answer");
+        assert_eq!(
+            identity.hints(),
+            [
+                (BRANDS_HEADER, r#""Chromium";v="159", "Not/A)Brand";v="8", "Taser";v="159""#.to_owned()),
+                (
+                    "Sec-CH-UA-Full-Version-List",
+                    r#""Chromium";v="159.0.8154.113", "Not/A)Brand";v="8.0.0.0", "Taser";v="159.0.8154.113""#
+                        .to_owned()
+                ),
+                ("Sec-CH-UA-Full-Version", r#""159.0.8154.113""#.to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_quote_or_a_backslash_in_a_brand_is_escaped() {
+        let list = [Brand { brand: r#"a"b\c"#.into(), version: "1".into() }];
+        assert_eq!(brand_list(&list), r#""a\"b\\c";v="1""#);
+    }
+
+    #[test]
+    fn only_the_engine_s_own_brands_name_edge() {
+        let identity = Identity::from_engine(engine()).expect("the engine's own answer");
+        assert!(!names_edge(&identity.hints()[0].1));
+        assert!(names_edge(r#""Chromium";v="159", "Microsoft Edge";v="159""#));
+        assert!(names_edge(r#""Microsoft Edge WebView2";v="159""#));
+        assert!(!names_edge(""));
     }
 
     #[test]

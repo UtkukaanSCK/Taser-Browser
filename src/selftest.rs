@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1665;
+const EXPECTED_CHECKS: u32 = 1666;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1165;
+const FINAL_STEP: u32 = 1171;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -83,13 +83,13 @@ const SUITES: &[Suite] = &[
     Suite { name: "overlay", first: 145, last: 211, needs_overlay: true, checks: 136 },
     Suite { name: "policy", first: 212, last: 257, needs_overlay: true, checks: 71 },
     Suite { name: "extensions", first: 258, last: 318, needs_overlay: true, checks: 104 },
-    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 137 },
+    Suite { name: "settings", first: 319, last: 376, needs_overlay: true, checks: 132 },
     Suite { name: "tab-search", first: 377, last: 399, needs_overlay: true, checks: 28 },
     Suite { name: "language", first: 400, last: 416, needs_overlay: true, checks: 25 },
     Suite { name: "downloads", first: 417, last: 421, needs_overlay: false, checks: 17 },
     Suite { name: "windows", first: 422, last: 448, needs_overlay: false, checks: 59 },
     Suite { name: "downloads-list", first: 449, last: 475, needs_overlay: false, checks: 39 },
-    Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 49 },
+    Suite { name: "private-window", first: 476, last: 495, needs_overlay: false, checks: 48 },
     Suite { name: "newtab", first: 496, last: 500, needs_overlay: false, checks: 8 },
     Suite { name: "popups", first: 501, last: 515, needs_overlay: false, checks: 28 },
     Suite { name: "tab-hit", first: 516, last: 517, needs_overlay: false, checks: 9 },
@@ -125,7 +125,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
-    Suite { name: "customize", first: 1128, last: 1165, needs_overlay: true, checks: 31 },
+    Suite { name: "customize", first: 1128, last: 1164, needs_overlay: true, checks: 29 },
+    Suite { name: "identity", first: 1165, last: 1171, needs_overlay: false, checks: 9 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1528,7 +1529,13 @@ const DELAYS: &[u64] = &[
     900, // 1162 its button; click it (gate: that window ready)
     900, // 1163 its panel; a choice from the first window (gate: that panel up)
     900, // 1164 one window, two tabs, the look as before (gate: scripts answered)
-    900, // 1165 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1165 a loopback page (gate: scripts answered)
+    900, // 1166 what it and the server were told; a worker and a frame (gate: page and image)
+    900, // 1167 what those were told; a private window (gate: they have said)
+    900, // 1168 the same page in it (gate: its new tab page)
+    900, // 1169 what it is told there (gate: the page loaded)
+    900, // 1170 one window again, two tabs (gate: scripts answered)
+    900, // 1171 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -3778,11 +3785,6 @@ fn settings_gate(n: u32) -> Option<Gate> {
         }),
         // The server was asked for the address as typed, and it has loaded.
         336 => Gate::app(|app| idle(app) && privacy_hits().iter().any(|(p, _)| p.starts_with("/gpc?utm_source=x"))),
-        // The frame and the worker of step 336 have said what they read.
-        337 => Gate::script(in_page(
-            || IDENTITY_TARGETS_SAID_JS.to_string(),
-            |r| ["frame", "worker"].iter().all(|k| !matches!(field(r, k), "undefined" | "<missing>")),
-        )),
         // The panel is up for the page's origin, drawn, and the button says so.
         338 => Gate::app(|app| {
             overlay_shows(app, Mode::SiteInfo)
@@ -4239,6 +4241,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| toolbar_buttons_gate(n))
                 .or_else(|| wallpaper_gate(n))
                 .or_else(|| customize_gate(n))
+                .or_else(|| identity_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -10883,14 +10886,6 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "gpc-seen-by-pages", "`gpc=${navigator.globalPrivacyControl}`", |r| {
                 check("gpc-seen-by-pages", field(&r, "gpc") == "true", &r);
             });
-            // What the server was told the browser is, and what the page reads.
-            let sent = PRIVACY_IDENTITY.lock().unwrap().clone();
-            check(
-                "identity-headers-name-taser-not-edge",
-                sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
-                format!("{sent:?}"),
-            );
-            page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| check_identity("identity-seen-by-pages", &r));
             PRIVACY_HITS.lock().unwrap().clear();
             page_js(app, "location.href = '/gpc?utm_source=z&b=2&gclid=w';");
         }
@@ -11029,23 +11024,8 @@ fn run(app: &mut App, n: u32) {
             page_eval(app, "gpc-off-hidden-from-new-pages", "`gpc=${navigator.globalPrivacyControl}`", |r| {
                 check("gpc-off-hidden-from-new-pages", field(&r, "gpc") != "true", &r);
             });
-            // Each is a DevTools target of its own, given the identity apart.
-            page_js(app, IDENTITY_TARGETS_JS);
         }
         337 => {
-            page_eval(app, "identity-seen-by-a-cross-site-frame", IDENTITY_TARGETS_SAID_JS, |r| {
-                check("identity-seen-by-a-cross-site-frame", field(&r, "frame") == "taser", &r);
-            });
-            page_eval(app, "identity-seen-by-a-worker", IDENTITY_TARGETS_SAID_JS, |r| {
-                check("identity-seen-by-a-worker", field(&r, "worker") == "taser", &r);
-            });
-            let sent = PRIVACY_IDENTITY.lock().unwrap().clone();
-            let frame: Vec<_> = sent.iter().filter(|h| h.starts_with("/id-frame ")).collect();
-            check(
-                "identity-headers-of-a-cross-site-frame",
-                !frame.is_empty() && frame.iter().all(|h| names_taser(h)),
-                format!("{sent:?}"),
-            );
             // The site information panel, on the loopback page of the privacy
             // steps: something stored first, for the deletion to remove.
             page_js(app, "localStorage.setItem('xbsite', '1'); document.cookie = 'xbsite=1; max-age=3600; path=/';");
@@ -12351,6 +12331,7 @@ fn run(app: &mut App, n: u32) {
         1092..=1110 => toolbar_buttons_step(app, n),
         1111..=1127 => wallpaper_step(app, n),
         1128..=1164 => customize_step(app, n),
+        1165..=1170 => identity_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -13140,7 +13121,8 @@ fn privacy_hits() -> Vec<(String, bool)> {
 }
 
 /// The address, then the `User-Agent` and `Sec-CH-UA` lines, lowercased, of
-/// each request for the privacy steps' page, image and cross-site frame.
+/// each request for the loopback page, its image, the cross-site frame and
+/// what that frame names.
 static PRIVACY_IDENTITY: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// What a page reads about the browser's name. Booleans only: a brand list's
@@ -13177,8 +13159,9 @@ const IDENTITY_TARGETS_JS: &str = "(() => { const said = window.xbid = {}; \
 
 const IDENTITY_TARGETS_SAID_JS: &str = "`frame=${window.xbid?.frame};worker=${window.xbid?.worker}`";
 
-const IDENTITY_FRAME: &str = "<!doctype html><script>setTimeout(() => \
-  parent.postMessage(navigator.userAgentData.brands.map((b) => b.brand), '*'), 300)</script>";
+/// Its script and image are asked for before the override reaches the frame.
+const IDENTITY_FRAME: &str = "<!doctype html><script src=\"/id-frame-script\"></script><img src=\"/id-frame-image\">\
+  <script>setTimeout(() => parent.postMessage(navigator.userAgentData.brands.map((b) => b.brand), '*'), 300)</script>";
 
 const IDENTITY_WORKER: &str = "setTimeout(() => postMessage(navigator.userAgentData.brands.map((b) => b.brand)), 300)";
 
@@ -13207,8 +13190,10 @@ fn serve_privacy_page() -> std::io::Result<u16> {
             PRIVACY_IDENTITY.lock().unwrap().push(format!("{target} {}", named.join(" ")));
         }
         PRIVACY_HITS.lock().unwrap().push((target.clone(), gpc));
-        let (kind, body) = if target.starts_with("/gpc-img") {
+        let (kind, body) = if target.starts_with("/gpc-img") || target.starts_with("/id-frame-image") {
             ("image/svg+xml", "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1\" height=\"1\"/>")
+        } else if target.starts_with("/id-frame-script") {
+            ("text/javascript", "0")
         } else if target.starts_with("/id-frame") {
             ("text/html", IDENTITY_FRAME)
         } else if target.starts_with("/id-worker.js") {
@@ -15729,9 +15714,6 @@ fn private_window_step(app: &mut App, n: u32) {
         }
         480 => {
             let Some(p) = p else { return };
-            eval(view_in(app, p), "identity-seen-in-a-private-tab", IDENTITY_JS, |r| {
-                check_identity("identity-seen-in-a-private-tab", &r);
-            });
             let cookies = private_hits("/read?priv-marker");
             check(
                 "private-a-cookie-set-in-a-private-window-is-sent-back",
@@ -28179,6 +28161,116 @@ fn customize_step(app: &mut App, n: u32) {
     }
 }
 
+// ---- What sites are told the browser is (suite `identity`) ----
+// src/identity.rs and src/native/identity.rs, against the privacy server.
+
+/// What the server has recorded (`PRIVACY_IDENTITY`).
+fn identity_sent() -> Vec<String> {
+    PRIVACY_IDENTITY.lock().unwrap().clone()
+}
+
+fn identity_url() -> String {
+    format!("http://127.0.0.1:{}/gpc", recall("identity-port"))
+}
+
+/// The gates of the identity suite.
+fn identity_gate(n: u32) -> Option<Gate> {
+    Some(match n {
+        // What the suite before left asked for has answered.
+        1165 => Gate::app(|_| answered()),
+        // The page has loaded and its image has been asked for.
+        1166 => Gate::app(|app| {
+            loaded(app, "http://127.0.0.1:") && identity_sent().iter().any(|h| h.starts_with("/gpc-img "))
+        }),
+        // The frame and the worker have said what they read, and what the
+        // frame names has been asked for.
+        1167 => Gate::app(|_| {
+            let sent = identity_sent();
+            ["/id-frame-script ", "/id-frame-image "].iter().all(|t| sent.iter().any(|h| h.starts_with(t)))
+        })
+        .and(in_page(
+            || IDENTITY_TARGETS_SAID_JS.to_string(),
+            |r| ["frame", "worker"].iter().all(|k| !matches!(field(r, k), "undefined" | "<missing>")),
+        )),
+        // The new tab page has been written into the private window's tab.
+        1168 => Gate::app(|app| private_ready(app) && answered()).and(Script {
+            view: private_page_view,
+            js: || PRIVATE_NEWTAB_JS.to_string(),
+            ok: |r| r.starts_with("shown;"),
+        }),
+        1169 => Gate::app(|app| private_window(app).is_some_and(|p| page_is_in(app, p, "/gpc", "Privacy"))),
+        1170 => Gate::app(|_| answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn identity_step(app: &mut App, n: u32) {
+    app.wins.select(WinId::FIRST);
+    match n {
+        1165 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            remember("identity-port", i64::from(serve_privacy_page().unwrap_or(0)));
+            PRIVACY_IDENTITY.lock().unwrap().clear();
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::Navigate(identity_url())));
+        }
+        1166 => {
+            let sent = identity_sent();
+            check(
+                "identity-headers-name-taser-not-edge",
+                sent.len() >= 2 && sent.iter().all(|h| names_taser(h)),
+                format!("{sent:?}"),
+            );
+            page_eval(app, "identity-seen-by-pages", IDENTITY_JS, |r| check_identity("identity-seen-by-pages", &r));
+            // Each is a DevTools target of its own, given the identity apart.
+            page_js(app, IDENTITY_TARGETS_JS);
+        }
+        1167 => {
+            page_eval(app, "identity-seen-by-a-cross-site-frame", IDENTITY_TARGETS_SAID_JS, |r| {
+                check("identity-seen-by-a-cross-site-frame", field(&r, "frame") == "taser", &r);
+            });
+            page_eval(app, "identity-seen-by-a-worker", IDENTITY_TARGETS_SAID_JS, |r| {
+                check("identity-seen-by-a-worker", field(&r, "worker") == "taser", &r);
+            });
+            let sent = identity_sent();
+            let asked = |target: &str| {
+                let of: Vec<_> = sent.iter().filter(|h| h.starts_with(target)).collect();
+                !of.is_empty() && of.iter().all(|h| names_taser(h))
+            };
+            check("identity-headers-of-a-cross-site-frame", asked("/id-frame "), format!("{sent:?}"));
+            check(
+                "identity-headers-of-what-a-cross-site-frame-names",
+                asked("/id-frame-script ") && asked("/id-frame-image "),
+                format!("{sent:?}"),
+            );
+            app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
+        }
+        1168 => {
+            if let Some(private) = private_window(app) {
+                app.handle(UserEvent::Ui(private, UiCommand::Navigate(identity_url())));
+            }
+        }
+        1169 => {
+            let view = private_window(app).and_then(|p| view_in(app, p));
+            eval(view, "identity-seen-in-a-private-tab", IDENTITY_JS, |r| {
+                check_identity("identity-seen-in-a-private-tab", &r);
+            });
+        }
+        1170 => {
+            if let Some(private) = private_window(app) {
+                app.close_window(private);
+                app.wins.select(WinId::FIRST);
+            }
+            // The finale closes two tabs.
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -28349,8 +28441,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("customize,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1128..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("identity,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1165..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

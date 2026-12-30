@@ -1,30 +1,35 @@
 //! Puts the browser identity (`crate::identity`: Chromium and Taser, not
 //! Microsoft Edge) on the webviews that show web content.
 //!
-//! Two things are set on each, before its first navigation: the user agent
-//! setting, which also reaches requests the DevTools protocol does not, and
-//! the protocol's override, which alone changes `Sec-CH-UA` and
-//! `navigator.userAgentData`. A frame of another site and a dedicated worker
-//! are protocol targets of their own, so each is attached to as it appears
-//! and given the override too. None is paused for that: pausing (or attaching
-//! to service workers) left pages waiting forever.
+//! Three things are set on each, before its first navigation: the user agent
+//! setting, which also reaches requests the DevTools protocol does not; the
+//! protocol's override, which alone changes `navigator.userAgentData` and
+//! what `Sec-CH-UA` the engine writes; and a request hook that puts right the
+//! client hint headers still naming Edge. A frame of another site and a
+//! dedicated worker are protocol targets of their own, so each is attached to
+//! as it appears and given the override too. None is paused for that: pausing
+//! (or attaching to service workers) left pages waiting forever. What such a
+//! frame's HTML names is asked for before the override is there, which is
+//! what the hook is for.
 //!
-//! What still says Microsoft Edge: shared and service workers, the request
-//! for the script of a worker started by a worker, and a frame of another
-//! site or a worker just after it starts, before the override reaches it:
-//! the `Sec-CH-UA` of what such a frame's HTML names, every time, and now
-//! and then what its first script reads (docs/privacy-and-security.md).
+//! What still says Microsoft Edge: scripts in shared and service workers; a
+//! script of a frame of another site or of a worker that reads the brands as
+//! it starts, now and then; and the hints of requests the hook is not told
+//! of, as of what a frame inside a frame of another site loads before the
+//! override reaches it (docs/privacy-and-security.md).
 //!
 //! The engine is asked what it is once a run, by a hidden page of Taser's own
-//! in the UI's profile. That page has no IPC handler, is served by us and
-//! reaches no network.
+//! in the UI's profile, and the override is tried on that page first: an
+//! engine that refuses it keeps its own identity on every content view. The
+//! page has no IPC handler, is served by us and reaches no network.
 //!
 //! Self-test checks: `identity-headers-name-taser-not-edge`,
 //! `identity-seen-by-pages`, `identity-seen-by-a-cross-site-frame`,
 //! `identity-seen-by-a-worker`, `identity-headers-of-a-cross-site-frame`,
+//! `identity-headers-of-what-a-cross-site-frame-names`,
 //! `identity-seen-in-a-private-tab`.
 
-use crate::identity::{Identity, PROBE_JS, attached_session};
+use crate::identity::{BRANDS_HEADER, Identity, PROBE_JS, attached_session, names_edge};
 use crate::native::DevTools;
 use crate::native::devtools::value;
 use std::cell::{Cell, OnceCell};
@@ -33,13 +38,13 @@ use std::sync::Once;
 use std::time::{Duration, Instant};
 use tao::window::Window;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2_11, ICoreWebView2Environment, ICoreWebView2Settings2,
+    ICoreWebView2, ICoreWebView2_11, ICoreWebView2Environment, ICoreWebView2HttpRequestHeaders, ICoreWebView2Settings2,
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
-    NavigationCompletedEventHandler, take_pwstr,
+    NavigationCompletedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
-use windows::core::{HSTRING, Interface, PWSTR, w};
+use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 /// The probe's page. `.invalid` never resolves, so should the request not
@@ -158,15 +163,34 @@ fn probe(
 
 fn ask_page(webview: ICoreWebView2, found: Answer) {
     let params = serde_json::json!({ "expression": PROBE_JS, "awaitPromise": true, "returnByValue": true });
+    let tools = DevTools::of(webview.clone());
     DevTools::of(webview).call("Runtime.evaluate", &params.to_string(), move |reply| {
         let identity = match reply.as_deref().and_then(value) {
             Some(reply) => Identity::from_engine(reply).map_err(|why| why.to_string()),
             None => Err("it gave no answer".to_owned()),
         };
-        let identity =
-            identity.inspect_err(|why| log!("the engine's identity is left as it is: {why}")).ok().map(Rc::new);
-        // A second load of the page would answer the same.
-        let _ = found.set(identity);
+        // A second load of the page would answer the same: `found` keeps the
+        // first.
+        match identity {
+            Ok(identity) => try_override(&tools, Rc::new(identity), found),
+            Err(why) => {
+                log!("the engine's identity is left as it is: {why}");
+                let _ = found.set(None);
+            }
+        }
+    });
+}
+
+/// Tries the override on the probe's own page, before any content view is
+/// touched. Refused, the identity is not used at all, so the user agent
+/// string, the headers and the page's scripts keep agreeing on Edge.
+fn try_override(tools: &DevTools, identity: Rc<Identity>, found: Answer) {
+    let tried = identity.clone();
+    tools.call("Emulation.setUserAgentOverride", tried.params(), move |reply| {
+        if reply.is_none() {
+            log!("Emulation.setUserAgentOverride is refused, pages see Microsoft Edge");
+        }
+        let _ = found.set(reply.map(|_| identity));
     });
 }
 
@@ -183,6 +207,7 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     let tools = DevTools::of(webview.clone());
     let refused = Rc::new(Cell::new(false));
     tools.call("Emulation.setUserAgentOverride", identity.params(), put_back(settings, own, refused.clone()));
+    rewrite_hints(webview, identity.clone(), refused.clone())?;
     // Without sessions there is no override to give an attached target,
     // and attaching alone would make workers say Edge.
     webview.cast::<ICoreWebView2_11>()?;
@@ -217,10 +242,66 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     Ok(())
 }
 
-/// For the reply to the root override. If it was refused, the engine's own
-/// user agent goes back: the new one alone would name Taser where
-/// `Sec-CH-UA` names Edge. A load already on its way keeps the new one.
-/// Frames and workers are then left alone too.
+/// Hooks the view's requests, those of its frames and workers too, and puts
+/// right the client hint headers that still name Edge. A frame of another
+/// site asks for what its HTML names before the override has reached it.
+fn rewrite_hints(
+    webview: &ICoreWebView2,
+    identity: Rc<Identity>,
+    refused: Rc<Cell<bool>>,
+) -> windows::core::Result<()> {
+    let handler = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+        if !refused.get()
+            && let Some(args) = args
+        {
+            // SAFETY: UI thread, the handler's own arguments.
+            let headers = unsafe { args.Request()?.Headers()? };
+            rewrite(&headers, &identity)?;
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: UI thread, owned interfaces and handlers (module docs of
+    // `native`); `token` is a local out parameter. The handler goes with the
+    // webview.
+    unsafe { webview.add_WebResourceRequested(&handler, &mut token)? };
+    // A filter of its own beside GPC's: each is removed only by who added it.
+    crate::native::filter_every_request(webview, true)
+}
+
+fn rewrite(headers: &ICoreWebView2HttpRequestHeaders, identity: &Identity) -> windows::core::Result<()> {
+    let has = |name: &HSTRING| {
+        let mut there = BOOL(0);
+        // SAFETY: UI thread, an owned interface; the name outlives the call
+        // and `there` is a local out parameter.
+        unsafe { headers.Contains(name, &mut there) }.map(|()| there.as_bool())
+    };
+    let brands = HSTRING::from(BRANDS_HEADER);
+    if !has(&brands)? {
+        return Ok(());
+    }
+    let mut value = PWSTR::null();
+    // SAFETY: as above; `value` is the out parameter.
+    unsafe { headers.GetHeader(&brands, &mut value)? };
+    if !names_edge(&take_pwstr(value)) {
+        return Ok(());
+    }
+    for (name, ours) in identity.hints() {
+        let name = HSTRING::from(*name);
+        if has(&name)? {
+            // SAFETY: UI thread, an owned interface; both HSTRINGs outlive
+            // the call.
+            unsafe { headers.SetHeader(&name, &HSTRING::from(ours.as_str()))? };
+        }
+    }
+    Ok(())
+}
+
+/// For the reply to a view's own override, which the probe's page has already
+/// accepted. If it was refused after all, the engine's own user agent goes
+/// back: the new one alone would name Taser where `Sec-CH-UA` names Edge. A
+/// load already on its way keeps the new one. Frames, workers and the request
+/// headers are then left alone too.
 fn put_back(
     settings: ICoreWebView2Settings2,
     own: HSTRING,
