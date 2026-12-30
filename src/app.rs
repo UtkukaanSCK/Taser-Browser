@@ -1572,10 +1572,12 @@ impl App {
         // Whether or not the strip is up: the page and the popups are placed
         // from the rows too.
         self.sync_rows();
+        crate::customize::keep(self);
         if self.win().ui_ready {
             self.send_side();
             self.sync_toolbar();
             self.send_wall();
+            self.send_customize();
         }
         self.place_new_tab();
         if self.win().dirty && self.win().ui_ready {
@@ -1650,6 +1652,18 @@ impl App {
         let src = serde_json::json!(shown.map(Backdrop::src));
         if self.win().ui.evaluate_script(&format!("xb.wall({src},{height})")).is_ok() {
             self.win_mut().wall_sent = Some((shown, height));
+        }
+    }
+
+    /// Tells the current window's strip whether to show the "Customize"
+    /// button (beside a new tab page only) and whether its panel is open.
+    fn send_customize(&mut self) {
+        let shown = crate::customize::target(self).is_some() && !self.win().fullscreen.on();
+        let told = (shown, crate::customize::up(self));
+        if self.win().customize_sent != Some(told)
+            && self.win().ui.evaluate_script(&format!("xb.customize({},{})", told.0, told.1)).is_ok()
+        {
+            self.win_mut().customize_sent = Some(told);
         }
     }
 
@@ -1917,6 +1931,7 @@ impl App {
                 self.win_mut().rows_sent = None;
                 self.win_mut().toolbar_sent = None;
                 self.win_mut().wall_sent = None;
+                self.win_mut().customize_sent = None;
                 self.win_mut().bar.redraw();
                 // Read in the background, ready before the first suggestion.
                 let proxy = self.proxy.clone();
@@ -2009,6 +2024,7 @@ impl App {
             UiCommand::Site(cmd) => crate::site_info::on_command(self, cmd),
             UiCommand::Update(cmd) => crate::update::page::on_command(self, cmd),
             UiCommand::Downloads(cmd) => crate::downloads::on_command(self, cmd),
+            UiCommand::Customize(cmd) => crate::customize::on_command(self, cmd),
         }
     }
 
@@ -2220,7 +2236,12 @@ impl App {
                     && !matches!(
                         self.win().overlay.mode,
                         // A page cannot take the close question away either.
-                        crate::overlay::Mode::Extensions | crate::overlay::Mode::CloseAsk
+                        // The "Customize" panel is opened beside a new tab
+                        // page whose blank load is still on its way; a real
+                        // page closes it (`customize::keep`).
+                        crate::overlay::Mode::Extensions
+                            | crate::overlay::Mode::CloseAsk
+                            | crate::overlay::Mode::Customize
                     ) =>
             {
                 crate::overlay::dismiss(self)
