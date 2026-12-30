@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1653;
+const EXPECTED_CHECKS: u32 = 1655;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1161;
@@ -125,7 +125,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "shortcuts", first: 1063, last: 1075, needs_overlay: false, checks: 13 },
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
-    Suite { name: "split-view", first: 1111, last: 1161, needs_overlay: true, checks: 43 },
+    Suite { name: "split-view", first: 1111, last: 1161, needs_overlay: true, checks: 45 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1521,8 +1521,8 @@ const DELAYS: &[u64] = &[
     600, // 1155 again
     600, // 1156 and a third time
     700, // 1157 check the pair is separated
-    500, // 1158 check the active page is alone; close the third tab
-    500, // 1159 the pane beside opens a window, with a gesture and no press
+    500, // 1158 check the active page is alone; focus() on the hidden tab
+    500, // 1159 check it kept nothing; the pane beside opens a window, no press
     700, // 1160 check it stayed behind; close it (gate: opened)
     900, // 1161 close one tab; last tab close quits (gate: restored, two tabs)
 ];
@@ -27400,6 +27400,10 @@ const SPLIT_JS: &str = "(() => { const el = (id) => document.getElementById(id);
     + ';address=' + el('address').value \
     + ';dark=' + matchMedia('(prefers-color-scheme: dark)').matches; })()";
 
+/// Run in the page that opened `window.__w`: it takes the keyboard there.
+const SPLIT_OPENER_FOCUS_JS: &str =
+    "(() => { const w = window.__w; if (!w || w.closed) return 'none'; w.focus(); return 'called'; })()";
+
 /// Which of the split items the tab menu offers.
 const SPLIT_MENU_JS: &str = "(() => { const shown = (id) => !document.getElementById(id).hidden; \
     return 'open=' + shown('t-split') + ';separate=' + shown('t-separate') + ';swap=' + shown('t-swap'); })()";
@@ -27921,9 +27925,7 @@ fn split_focus_step(app: &mut App, n: u32) {
             app.win_mut().tabs.forget_grabs(w);
             // The attack: a third page, which opened the one beside, moves the
             // keyboard there without anyone's press.
-            let js =
-                "(() => { const w = window.__w; if (!w || w.closed) return 'none'; w.focus(); return 'called'; })()";
-            quiet_eval(app.view(e), "split-opener-calls-focus", js, |r| {
+            quiet_eval(app.view(e), "split-opener-calls-focus", SPLIT_OPENER_FOCUS_JS, |r| {
                 check("split-opener-calls-focus", r == "called", &r);
             });
         }
@@ -27962,11 +27964,19 @@ fn split_focus_step(app: &mut App, n: u32) {
                 only_active_visible(app) && laid_out_now(app),
                 app.win().tabs.to_json(),
             );
-            app.close_tab(w, false);
+            // The tab is out of sight now.
+            let name = "split-opener-calls-focus-on-the-hidden-tab";
+            quiet_eval(app.view(e), name, SPLIT_OPENER_FOCUS_JS, move |r| check(name, r == "called", &r));
         }
         // `eval` lends the pane beside the gesture a popup needs: what a
         // stray key in it would be.
         1159 => {
+            let left = app.view(w).is_some_and(crate::native::has_keyboard);
+            quiet_eval(app.view(a), "split-a-hidden-tab-does-not-keep-the-keyboard", has_focus, move |r| {
+                let seen = format!("the hidden tab has it: {left}; the active page has it: {r}");
+                check("split-a-hidden-tab-does-not-keep-the-keyboard", !left && r == "true", seen);
+            });
+            app.close_tab(w, false);
             app.split_with(e);
             let js = format!("(() => {{ window.open('{SPLIT_BESIDE}'); return 'called'; }})()");
             eval(app.view(e), "split-beside-calls-open", &js, |r| {
