@@ -109,6 +109,15 @@ pub enum Dest {
     Into(Folder),
 }
 
+/// Why a dropped link was not bookmarked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropError {
+    /// Not a web address, or what it was dropped at is gone.
+    NotKept,
+    /// The bookmarks file can take no more.
+    Full,
+}
+
 /// What a dropped link became.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dropped {
@@ -225,31 +234,31 @@ impl Bookmarks {
 
     /// A link dropped on the bar: bookmarked (one that is already moves, and
     /// stays one) and put where it was dropped. The address and title are
-    /// untrusted and go through the same rules as the star's. None when
-    /// nothing was done: not a web address, the file is full, or what it was
-    /// dropped at is gone.
-    pub fn drop_link(&mut self, url: &str, title: &str, to: &Dest) -> Option<Dropped> {
+    /// untrusted and go through the same rules as the star's. An error leaves
+    /// everything as it was.
+    pub fn drop_link(&mut self, url: &str, title: &str, to: &Dest) -> Result<Dropped, DropError> {
         self.ensure_loaded();
         if !self.reachable(to) {
-            return None;
+            return Err(DropError::NotKept);
         }
         let folder = match to {
             Dest::Into(folder) => folder.clone(),
             Dest::Before(_) | Dest::After(_) | Dest::End => Folder::default(),
         };
         let now = history::now_secs();
-        let new = clean(Bookmark { url: url.into(), title: title.into(), added: now, folder }, now)?;
+        let new = Bookmark { url: url.into(), title: title.into(), added: now, folder };
+        let new = clean(new, now).ok_or(DropError::NotKept)?;
         let url = new.url.clone();
         let fresh = !self.contains(&url);
         if !fresh {
-            self.move_to(&url, &new.folder).ok()?;
+            self.move_to(&url, &new.folder).map_err(|_| DropError::Full)?;
         } else if !self.insert(new) {
-            return None;
+            return Err(DropError::Full);
         }
         if !matches!(to, Dest::Into(_)) {
             self.place(&Pick::Link(url.clone()), to);
         }
-        Some(Dropped { url, new: fresh })
+        Ok(Dropped { url, new: fresh })
     }
 
     /// Puts `folder` and then `urls` in front of whatever else is on the bar,
@@ -282,7 +291,7 @@ mod tests {
         path.iter().map(|s| (*s).to_owned()).collect()
     }
 
-    fn url_of(dropped: Option<Dropped>) -> Option<(String, bool)> {
+    fn url_of(dropped: Result<Dropped, DropError>) -> Result<(String, bool), DropError> {
         dropped.map(|d| (d.url, d.new))
     }
 
@@ -352,6 +361,127 @@ mod tests {
         let again = reloaded(&dir);
         assert_eq!(top(&again), [A, B, "Dir"]);
         assert_eq!(held(&again), all_three("Dir", "", ""));
+    }
+
+    /// The folders file as it is on disk.
+    fn kept(dir: &Path) -> String {
+        assert!(crate::store::flush(Duration::from_secs(10)));
+        std::fs::read_to_string(dir.join(folders::FILE)).expect("it was saved")
+    }
+
+    fn folder_key(name: &str) -> Key {
+        Key::Folder(name.to_owned())
+    }
+
+    fn link_key(url: &str) -> Key {
+        Key::Link(url.to_owned())
+    }
+
+    #[test]
+    fn what_leaves_the_top_level_leaves_the_order_too() {
+        // From the order A, Dir, Other, B.
+        type Case = (&'static str, fn(&mut Bookmarks), [Key; 3], Option<&'static str>);
+        let cases: [Case; 4] = [
+            ("removed", |b| assert!(b.remove(A)), [folder_key("Dir"), folder_key("Other"), link_key(B)], Some(A)),
+            (
+                "folder deleted",
+                |b| b.delete_folder(&folder(&["Dir"])),
+                [link_key(A), folder_key("Other"), link_key(B)],
+                Some("Dir"),
+            ),
+            (
+                "moved into a folder",
+                |b| b.move_to(A, &folder(&["Dir"])).expect("room in Dir"),
+                [folder_key("Dir"), folder_key("Other"), link_key(B)],
+                Some(A),
+            ),
+            (
+                "folder moved",
+                |b| assert!(b.move_folder(&folder(&["Dir"]), &folder(&["Other"])).is_ok()),
+                [link_key(A), folder_key("Other"), link_key(B)],
+                // Its name is still in the listed path "Other/Dir".
+                None,
+            ),
+        ];
+        for (i, (what, change, left, gone)) in cases.into_iter().enumerate() {
+            let dir = temp_dir(&format!("bm-order-leave-{i}"));
+            let mut b = fixture(&dir);
+            b.create_folder(&Folder::default(), "Other").expect("a new name");
+            assert_eq!(b.move_entry(&link(A), &Dest::Before(dir_pick("Dir"))), Ok(true));
+            change(&mut b);
+            assert_eq!(b.folders.order(), left, "{what}");
+            let file = kept(&dir);
+            if let Some(gone) = gone {
+                assert!(!file.contains(gone), "{what}: {file}");
+            }
+            assert_eq!(reloaded(&dir).folders.order(), left, "{what}");
+        }
+    }
+
+    #[test]
+    fn a_rename_onto_a_name_the_order_still_has_does_not_double_it() {
+        let dir = temp_dir("bm-order-rename-onto");
+        let mut b = fixture(&dir);
+        // No folder is called "New": an older Taser can leave such a key.
+        b.folders.arrange(vec![folder_key("New"), link_key(B), folder_key("Dir"), link_key(A)]);
+        b.rename_folder(&folder(&["Dir"]), "New").expect("a new name");
+        assert_eq!(b.folders.order(), [link_key(B), folder_key("New"), link_key(A)]);
+        assert_eq!(top(&b), [B, "New", A]);
+        assert_eq!(top(&reloaded(&dir)), [B, "New", A]);
+    }
+
+    #[test]
+    fn a_hand_written_order_is_read_leniently() {
+        let dir = temp_dir("bm-order-hand");
+        let long = format!(r#"{{"u":"https://long.example/{}"}}"#, "x".repeat(crate::url::MAX_URL_LEN));
+        let mut order: Vec<String> = [
+            "7",
+            "null",
+            r#""https://text.example/""#,
+            "[]",
+            "{}",
+            r#"{"x":"y"}"#,
+            r#"{"f":7}"#,
+            r#"{"u":null}"#,
+            r#"{"f":"Two","u":"https://two.example/"}"#,
+            r#"{"f":""}"#,
+            r#"{"f":" padded "}"#,
+            r#"{"f":"a\u0001b"}"#,
+            r#"{"u":"javascript:alert(1)"}"#,
+            r#"{"u":"file:///C:/x"}"#,
+            r#"{"u":"https://user:pw@secret.example/"}"#,
+            &long,
+            r#"{"f":"Dir"}"#,
+            r#"{"u":"https://a.example/"}"#,
+            r#"{"f":"Dir"}"#,
+            r#"{"u":"https://a.example/"}"#,
+        ]
+        .map(str::to_owned)
+        .into();
+        order.extend((0..MAX_ORDER + 20).map(|i| format!(r#"{{"u":"https://{i}.example/"}}"#)));
+        let text = format!(r#"{{"v":1,"folders":[["Dir"]],"order":[{}]}}"#, order.join(","));
+        std::fs::write(dir.join(folders::FILE), text).expect("the folder is there");
+        let mut b = Bookmarks::new(Some(&dir));
+        b.ensure_loaded();
+        let mut expected = vec![folder_key("Dir"), link_key(A)];
+        expected.extend((0..MAX_ORDER - 2).map(|i| link_key(&format!("https://{i}.example/"))));
+        assert_eq!(b.folders.order(), expected);
+        assert_eq!(b.folders.paths(), [folder(&["Dir"])]);
+    }
+
+    #[test]
+    fn an_order_that_is_no_array_reads_as_none_and_keeps_the_folders() {
+        for (i, order) in [r#""Dir""#, "7", "null", r#"{"f":"Dir"}"#, "true"].into_iter().enumerate() {
+            let dir = temp_dir(&format!("bm-order-no-array-{i}"));
+            let text = format!(r#"{{"v":1,"folders":[["Dir"]],"order":{order}}}"#);
+            std::fs::write(dir.join(folders::FILE), text).expect("the folder is there");
+            let mut b = Bookmarks::new(Some(&dir));
+            b.ensure_loaded();
+            assert!(b.folders.order().is_empty(), "{order}");
+            assert_eq!(b.folders.paths(), [folder(&["Dir"])], "{order}");
+            let aside = crate::store::sibling(&dir.join(folders::FILE), ".corrupt");
+            assert!(!aside.exists(), "{order}");
+        }
     }
 
     #[test]
@@ -498,14 +628,14 @@ mod tests {
         let mut b = fixture(&dir);
         let new = "https://drop.example/";
         let got = b.drop_link("https://user:pw@drop.example/", " Dropped\u{1} ", &Dest::Before(link(B)));
-        assert_eq!(url_of(got), Some((new.into(), true)));
+        assert_eq!(url_of(got), Ok((new.into(), true)));
         assert_eq!(top(&b), ["Dir", new, B, A]);
         assert_eq!(b.title_of(new), "Dropped");
         // One already there moves, from a folder too, and is not doubled.
-        assert_eq!(url_of(b.drop_link(C, "other", &Dest::After(link(A)))), Some((C.into(), false)));
+        assert_eq!(url_of(b.drop_link(C, "other", &Dest::After(link(A)))), Ok((C.into(), false)));
         assert_eq!(top(&b), ["Dir", new, B, A, C]);
         assert_eq!(b.title_of(C), "", "its title stays");
-        assert_eq!(url_of(b.drop_link(C, "", &Dest::Into(folder(&["Dir"])))), Some((C.into(), false)));
+        assert_eq!(url_of(b.drop_link(C, "", &Dest::Into(folder(&["Dir"])))), Ok((C.into(), false)));
         let again = reloaded(&dir);
         assert_eq!(top(&again), ["Dir", new, B, A]);
         assert_eq!(again.items().len(), 4);
@@ -518,11 +648,15 @@ mod tests {
         let mut b = fixture(&dir);
         let long = format!("https://long.example/{}", "x".repeat(crate::url::MAX_URL_LEN));
         for url in ["javascript:alert(1)", "file:///C:/x", "data:text/html,x", "", "not a url", &long] {
-            assert_eq!(b.drop_link(url, "t", &Dest::End), None, "{url:.40}");
+            assert_eq!(b.drop_link(url, "t", &Dest::End), Err(DropError::NotKept), "{url:.40}");
         }
         for to in [Dest::Into(folder(&["Gone"])), Dest::Before(link("https://gone.example/"))] {
-            assert_eq!(b.drop_link("https://ok.example/", "t", &to), None, "{to:?}");
+            assert_eq!(b.drop_link("https://ok.example/", "t", &to), Err(DropError::NotKept), "{to:?}");
         }
+        // A file with no room takes neither a new one nor a longer path.
+        b.bytes = super::super::BUDGET;
+        assert_eq!(b.drop_link("https://ok.example/", "t", &Dest::End), Err(DropError::Full));
+        assert_eq!(b.drop_link(A, "", &Dest::Into(folder(&["Dir"]))), Err(DropError::Full));
         assert_eq!(held(&b), all_three("Dir", "", ""));
     }
 
@@ -548,7 +682,7 @@ mod tests {
         assert_eq!(b.folders.order().len(), MAX_ORDER);
         // A link dropped past the bar's end lands there, and nothing is lost.
         let dropped = b.drop_link("https://new.example/", "", &Dest::After(link("https://6.example/")));
-        assert!(dropped.is_some_and(|d| d.new));
+        assert!(dropped.is_ok_and(|d| d.new));
         assert_eq!(b.folders.order().len(), MAX_ORDER);
         assert_eq!(b.items().len(), MAX_ORDER + 6);
     }

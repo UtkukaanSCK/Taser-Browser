@@ -17,8 +17,9 @@
   /** What our own drags carry, and no address: dropped on a page they give it
    *  nothing. */
   const OWN = "application/x-xb-bar";
-  /** The most of a dropped link's text that is read and sent (Rust cuts it too). */
-  const MAX_HTML = 65536;
+  /** The most of what a drag carries that is read, and of a dropped link's
+   *  text that is sent (Rust cuts it too). */
+  const MAX_READ = 65536;
   const MAX_TEXT = 512;
   /** What of ours is being dragged: an item ({kind: "move", from, gen}) or the
    *  page ({kind: "page"}). */
@@ -130,7 +131,8 @@
 
   function pick(e, what, effect) {
     held = what;
-    e.dataTransfer.setData(OWN, what.kind);
+    // Only the type says it is ours: `held` says what it is.
+    e.dataTransfer.setData(OWN, "1");
     e.dataTransfer.effectAllowed = effect;
   }
 
@@ -186,13 +188,14 @@
   const effect = (allowed) => (/^(all|uninitialized|copy)/.test(allowed) ? "copy" : /^link/.test(allowed) ? "link" : "move");
 
   /** The first address of a dragged list of them. */
-  const address = (list) => str(list).split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#")) || "";
+  const address = (list) =>
+    str(list).slice(0, MAX_READ).split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith("#")) || "";
 
   /** The text of a dragged link: what its page wrote in it. Parsed into a
    *  document of its own, where nothing runs or loads. */
   function linkText(html) {
     if (!html) return "";
-    const parsed = new DOMParser().parseFromString(html.slice(0, MAX_HTML), "text/html");
+    const parsed = new DOMParser().parseFromString(html.slice(0, MAX_READ), "text/html");
     return (parsed.querySelector("a")?.textContent ?? "").trim().slice(0, MAX_TEXT);
   }
 
@@ -243,9 +246,6 @@
       case "moved-into": return xbT("bookmarks.bar.moved-into", { name, folder });
       case "added": return xbT("bookmarks.bar.added", { name });
       case "added-into": return xbT("bookmarks.bar.added-into", { name, folder });
-      case "taken": return xbT("bookmarks.bar.taken", { name, folder });
-      case "not-moved": return xbT("bookmarks.bar.not-moved", { name });
-      case "not-added": return xbT("bookmarks.bar.not-added");
       default: return "";
     }
   }
@@ -271,11 +271,13 @@
     // keeps its active element while a page has the keyboard, and a redraw
     // then must not ask for it back.
     const stop = [...box.children].findIndex((b) => b.tabIndex === 0);
-    const held = box.contains(document.activeElement) && document.hasFocus();
+    const keyboard = box.contains(document.activeElement) && document.hasFocus();
     gen = serial;
     beyond = !!(data && data.more);
     unmark();
     box.replaceChildren(...items.map((it, i) => item(it || {}, i)));
+    // A dragged button that was replaced hears no `dragend`.
+    if (held?.kind === "move") held = null;
     box.hidden = items.length === 0;
     empty.hidden = items.length > 0;
     fit();
@@ -285,7 +287,7 @@
       const to = shown[Math.min(stop, shown.length - 1)];
       if (!to) return;
       rove(to);
-      if (held) to.focus();
+      if (keyboard) to.focus();
     }
   }
 

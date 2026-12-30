@@ -6,7 +6,7 @@
 //! page or a link on it and the menu's "Move left" and "Move right" change
 //! what is on it (`arrange`).
 
-use super::arrange::{Dest, Dropped};
+use super::arrange::{Dest, DropError, Dropped};
 use super::folders::{self, Focus, FolderError, Form, Line, Pick};
 use super::{
     Bookmarks, CLICK_WINDOW, Folder, MAX_TITLE_ARG, PRESS_WINDOW, Row, View, finish, open_link, page_key, page_title,
@@ -17,6 +17,7 @@ use crate::overlay::{self, Mode, Opener, win_size};
 use crate::settings::BookmarksBar;
 use crate::top_rows::TopRows;
 use crate::url::MAX_URL_LEN;
+use crate::{i18n, page_tools};
 use serde::Serialize;
 use std::collections::HashSet;
 use std::time::Instant;
@@ -255,6 +256,8 @@ pub enum BarCmd {
     /// A link dropped on the bar. Its address and title are whatever a page
     /// put in the drag: untrusted.
     Link { serial: u32, to: Spot, url: String, title: String },
+    /// A link with an address over `MAX_URL_LEN`: only said to be refused.
+    LongLink,
 }
 
 impl BarCmd {
@@ -275,10 +278,14 @@ impl BarCmd {
             "bm-bar-link" => {
                 let (to, dropped) = rest.split_once(':')?;
                 let (url, title) = dropped.split_once('\n')?;
-                if url.len() > MAX_URL_LEN || title.len() > MAX_TITLE_ARG {
+                let to = Spot::parse(to)?;
+                if url.len() > MAX_URL_LEN {
+                    return Some(Self::LongLink);
+                }
+                if title.len() > MAX_TITLE_ARG {
                     return None;
                 }
-                return Some(Self::Link { serial, to: Spot::parse(to)?, url: url.into(), title: title.into() });
+                return Some(Self::Link { serial, to, url: url.into(), title: title.into() });
             }
             _ => {}
         }
@@ -330,9 +337,10 @@ pub(super) fn on_command(app: &mut App, cmd: BarCmd) {
                 let title = page_title(app);
                 drop_on(app, serial, to, &url, &title);
             }
-            None => say(app, &Said::NotAdded, None),
+            None => refuse(app, Refused::NotAdded),
         },
         BarCmd::Link { serial, to, url, title } => drop_on(app, serial, to, &url, &title),
+        BarCmd::LongLink => refuse(app, Refused::NotAdded),
     }
 }
 
@@ -367,32 +375,38 @@ fn dest(shown: &[Pick], spot: Spot) -> Option<Dest> {
 #[derive(Serialize, Debug, PartialEq, Eq)]
 #[serde(tag = "k", rename_all = "kebab-case")]
 enum Said {
-    Moved {
-        name: String,
-        n: usize,
-        total: usize,
-    },
-    MovedInto {
-        name: String,
-        folder: String,
-    },
-    Added {
-        name: String,
-    },
-    AddedInto {
-        name: String,
-        folder: String,
-    },
+    Moved { name: String, n: usize, total: usize },
+    MovedInto { name: String, folder: String },
+    Added { name: String },
+    AddedInto { name: String, folder: String },
+}
+
+/// Why a move or a drop did nothing. It is shown in the strip's message line,
+/// so it has no name in it that a page or an imported file chose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refused {
     /// The folder has a folder of that name already.
-    Taken {
-        name: String,
-        folder: String,
-    },
-    /// Too deep, or the file is full.
-    NotMoved {
-        name: String,
-    },
+    Taken,
+    /// The folder is too deep.
+    NotMoved,
+    /// Not a web address that can be kept.
     NotAdded,
+    Full,
+}
+
+impl Refused {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Taken => i18n::t("bookmarks.bar.taken"),
+            Self::NotMoved => i18n::t("bookmarks.bar.not-moved"),
+            Self::NotAdded => i18n::t("bookmarks.bar.not-added"),
+            Self::Full => i18n::t("bookmarks.bar.full"),
+        }
+    }
+}
+
+fn refuse(app: &mut App, why: Refused) {
+    page_tools::say(app, why.text());
 }
 
 /// Draws the change, then has the strip read out what happened; `at`: the item
@@ -418,12 +432,9 @@ fn drag(app: &mut App, serial: u32, from: usize, to: Spot) {
             let Some((at, total)) = app.bookmarks.place_of(&what) else { return };
             Said::Moved { name, n: at + 1, total }
         }
-        (Err(FolderError::Taken), Dest::Into(folder)) => {
-            Said::Taken { name, folder: app.bookmarks.entry_name(&Pick::Folder(folder)) }
-        }
-        (Err(FolderError::Taken | FolderError::Empty | FolderError::Deep | FolderError::Full), _) => {
-            Said::NotMoved { name }
-        }
+        (Err(FolderError::Taken), _) => return refuse(app, Refused::Taken),
+        (Err(FolderError::Full), _) => return refuse(app, Refused::Full),
+        (Err(FolderError::Empty | FolderError::Deep), _) => return refuse(app, Refused::NotMoved),
     };
     say(app, &said, None);
 }
@@ -432,8 +443,9 @@ fn drag(app: &mut App, serial: u32, from: usize, to: Spot) {
 fn drop_on(app: &mut App, serial: u32, to: Spot, url: &str, title: &str) {
     let Some(to) = drawn(app, serial).and_then(|shown| dest(shown, to)) else { return };
     let said = match app.bookmarks.drop_link(url, title, &to) {
-        None => Said::NotAdded,
-        Some(Dropped { url, new }) => {
+        Err(DropError::NotKept) => return refuse(app, Refused::NotAdded),
+        Err(DropError::Full) => return refuse(app, Refused::Full),
+        Ok(Dropped { url, new }) => {
             let what = Pick::Link(url);
             let name = app.bookmarks.entry_name(&what);
             match to {
@@ -844,7 +856,9 @@ mod tests {
         }
         let long = |url: usize, title: usize| format!("1:b0:{}\n{}", "u".repeat(url), "t".repeat(title));
         assert!(BookmarkCmd::parse("bm-bar-link", Some(&long(MAX_URL_LEN, MAX_TITLE_ARG))).is_some());
-        assert_eq!(BookmarkCmd::parse("bm-bar-link", Some(&long(MAX_URL_LEN + 1, 0))), None);
+        // An address too long is not passed on, only said to be refused.
+        let over = BookmarkCmd::parse("bm-bar-link", Some(&long(MAX_URL_LEN + 1, 0)));
+        assert_eq!(over, Some(BookmarkCmd::Bar(BarCmd::LongLink)));
         assert_eq!(BookmarkCmd::parse("bm-bar-link", Some(&long(1, MAX_TITLE_ARG + 1))), None);
         let names = ["open", "folder", "more", "menu", "press", "do", "move", "page", "link"];
         for name in names.map(|n| format!("bm-bar-{n}")) {

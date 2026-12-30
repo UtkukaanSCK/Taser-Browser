@@ -48,15 +48,24 @@ pub struct FolderFile {
     #[serde(deserialize_with = "lenient")]
     pub folders: Vec<Vec<String>>,
     /// Left out until the bar has been arranged.
-    #[serde(deserialize_with = "lenient", skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "lenient_order", skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<Key>,
 }
 
-/// The entries of an array, each read on its own: one of the wrong shape is
-/// skipped, not fatal to the file.
-fn lenient<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<Vec<T>, D::Error> {
+/// The paths of an array, each read on its own: one that is not an array of
+/// strings is skipped, not fatal to the file.
+fn lenient<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Vec<String>>, D::Error> {
     let raw = Vec::<serde_json::Value>::deserialize(d)?;
     Ok(raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+}
+
+/// The order, read the same way; what is not an array at all reads as none,
+/// so that it cannot take the folders with it.
+fn lenient_order<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Key>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Array(raw) => raw.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(),
+        _ => Vec::new(),
+    })
 }
 
 impl Stored for FolderFile {
@@ -74,7 +83,7 @@ impl Stored for FolderFile {
         // A name no folder or bookmark can have names nothing.
         let now = history::now_secs();
         let fit = |key: &Key| match key {
-            Key::Folder(name) => clean_folder(&vec![name.clone()].into()).first() == Some(name),
+            Key::Folder(name) => !name.is_empty() && clean_folder(&vec![name.clone()].into()).first() == Some(name),
             Key::Link(url) => {
                 let link = Bookmark { url: url.clone(), title: String::new(), added: 0, folder: Folder::default() };
                 clean(link, now).is_some_and(|b| b.url == *url)
@@ -432,6 +441,7 @@ impl Bookmarks {
         // Only now: what was listed in the moved folder stood for the one it
         // left until here.
         self.keep_folder(parent);
+        self.forget_gone();
         Ok(new)
     }
 
@@ -470,6 +480,8 @@ impl Bookmarks {
             std::mem::take(&mut self.open).into_iter().map(|f| if f.starts_with(path) { to(&f) } else { f }).collect();
         // A renamed folder of the top level keeps its place on the bar.
         if let ([old], [name]) = (path, &new[..]) {
+            // A key left over under the new name would make two of it.
+            self.folders.order.retain(|key| !matches!(key, Key::Folder(n) if n == name));
             for key in &mut self.folders.order {
                 if matches!(key, Key::Folder(n) if n == old) {
                     *key = Key::Folder(name.clone());
@@ -508,6 +520,7 @@ impl Bookmarks {
         self.folders.paths.retain(|f| !f.starts_with(path));
         // Only now: a listed folder in `path` stood for the parent until here.
         self.keep_folder(parent);
+        self.forget_gone();
         self.folders.save();
         self.open.retain(|f| !f.starts_with(path));
     }
@@ -530,8 +543,29 @@ impl Bookmarks {
         self.keep_folder(&from);
         self.bytes = bytes;
         self.file.items[i] = next;
+        self.forget_gone();
         self.save();
         Ok(())
+    }
+
+    /// Drops from the bar's order what is no longer on the top level, so that
+    /// the folders file keeps no address or name of what was deleted.
+    pub(super) fn forget_gone(&mut self) {
+        if self.folders.order.is_empty() {
+            return;
+        }
+        let top = self.file.items.iter().filter(|b| b.folder.is_empty());
+        let links: HashSet<&str> = top.map(|b| b.url.as_str()).collect();
+        let paths = self.folders.paths.iter().chain(self.file.items.iter().map(|b| &b.folder));
+        let names: HashSet<&str> = paths.filter_map(|f| f.first()).map(String::as_str).collect();
+        let before = self.folders.order.len();
+        self.folders.order.retain(|key| match key {
+            Key::Folder(name) => names.contains(name.as_str()),
+            Key::Link(url) => links.contains(url.as_str()),
+        });
+        if self.folders.order.len() != before {
+            self.folders.save();
+        }
     }
 }
 

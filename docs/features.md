@@ -911,18 +911,21 @@ which lists it in the order it has; the bar takes at most 100 items.
 - **Arrange.** Drag an item along the bar: a line shows where it lands. Esc, or
   letting go off the bar, changes nothing. Dropped on the middle half of a
   folder (which is outlined) it moves into that folder; nearer the folder's
-  edges it goes beside it. A folder is not moved into one that already has a
-  folder of its name. "Move left" and "Move right" reorder from the keyboard,
-  which stays on the item. Screen readers are told what a move or a drop did,
-  the refused folder included.
+  edges it goes beside it. "Move left" and "Move right" reorder from the
+  keyboard, which stays on the item. Screen readers are told what each move or
+  drop did. One that is refused says why in a line over the top of the page: a
+  folder is not moved into one that already has a folder of its name, a folder
+  path has its limit, an address may not be one that can be kept, and
+  `bookmarks.json` may be full.
 - **Add.** Drag the page's icon at the start of the address bar (the one that
   opens the site information) onto the bar to bookmark the page there, or drop
   a link on it. Only `http` and `https` addresses are taken. An address that is
   bookmarked already moves to where it was dropped and keeps its title.
 - **The order** is of the top level, folders and bookmarks together, and the
   bookmark list's top level follows it. Once the bar has been arranged, what is
-  added later goes after the arranged items. The places of the first 100 are
-  kept.
+  added later goes after the arranged items, so on a full bar new bookmarks are
+  under the "»" button. The places of the first 100 are kept. A bookmark or a
+  folder that leaves the top level is taken out of the saved order.
 - **Keyboard and screen readers.** The bar is one Tab stop; Left, Right, Home
   and End move along it. It is a toolbar named "Bookmarks bar", a folder is
   read as "Folder: <name>", and a folder's button and "»" say whether their

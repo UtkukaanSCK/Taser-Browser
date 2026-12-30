@@ -554,6 +554,7 @@ impl Bookmarks {
         self.urls.remove(&b.url);
         self.bytes = self.bytes.saturating_sub(encoded_len(&b));
         self.keep_folder(&b.folder);
+        self.forget_gone();
         self.save();
         true
     }

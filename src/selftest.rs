@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1643;
+const EXPECTED_CHECKS: u32 = 1645;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1148;
@@ -125,7 +125,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
-    Suite { name: "bookmarks-drag", first: 1128, last: 1148, needs_overlay: true, checks: 15 },
+    Suite { name: "bookmarks-drag", first: 1128, last: 1148, needs_overlay: true, checks: 17 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -27672,7 +27672,8 @@ const DRAG_HELPERS: &str = "window.xbD = (() => { let dt = new DataTransfer(); \
     return Object.freeze({ by, fire, mark: document.getElementById('bm-mark'), \
         fresh: () => { dt = new DataTransfer(); }, data: (type, text) => dt.setData(type, text) }); })()";
 
-/// Where the suite's entries are on the bar, and what it last read out.
+/// Where the suite's entries are on the bar, what it last read out, and the
+/// message line's text (empty while it is down).
 const DRAG_STRIP_JS: &str = "(() => { const items = [...document.getElementById('bm-items').children], \
     at = (t) => items.findIndex((b) => b.textContent === t), now = document.activeElement; \
     return 'box=' + at('0 drag box') + ';a=' + at('Drag A') + ';b=' + at('Drag B') \
@@ -27680,7 +27681,9 @@ const DRAG_STRIP_JS: &str = "(() => { const items = [...document.getElementById(
     + ';page=' + items.findIndex((b) => b.title.endsWith('/?drag=page')) \
     + ';mark=' + !document.getElementById('bm-mark').hidden \
     + ';focus=' + (now?.closest('#bm-items') ? now.textContent : '') \
-    + ';said=' + document.getElementById('bm-bar-status').textContent; })()";
+    + ';said=' + document.getElementById('bm-bar-status').textContent \
+    + ';notice=' + (document.getElementById('fs-notice').hidden ? '' \
+        : document.getElementById('fs-notice-text').textContent); })()";
 
 fn drag_strip_js() -> String {
     DRAG_STRIP_JS.to_string()
@@ -27721,8 +27724,8 @@ fn bookmarks_drag_gate(n: u32) -> Option<Gate> {
         1131 => strip(|r| field(r, "b") == "1" && drag_said_b(r)),
         1134 => strip(|r| field(r, "a") == "-1" && field(r, "said").starts_with("Drag A")),
         1137 => strip(|r| field(r, "link") == "1" && field(r, "said").starts_with("Dropped link")),
-        1139 => strip(|r| field(r, "said") == crate::i18n::t("bookmarks.bar.not-added")),
-        1142 => strip(|r| field(r, "page") == "2" && field(r, "said") != crate::i18n::t("bookmarks.bar.not-added")),
+        1139 => strip(|r| field(r, "notice") == crate::i18n::t("bookmarks.bar.not-added")),
+        1142 => strip(|r| field(r, "page") == "2"),
         1144 => Gate::app(|app| overlay_shows(app, Mode::Bookmarks) && answered())
             .and(in_overlay(bar_list_js, |r| field(r, "menu") == "true")),
         1146 => Gate::app(|app| overlay_closed(app) && answered())
@@ -27763,6 +27766,11 @@ fn bookmarks_drag_step(app: &mut App, n: u32) {
                 d.fire(d.by('Drag B'), 'dragstart', 0.5); const taken = d.fire(a, 'dragover', 0.1); \
                 const off = d.mark.getBoundingClientRect().left - a.getBoundingClientRect().left; \
                 return 'taken=' + taken + ';shown=' + !d.mark.hidden + ';at=' + (Math.abs(off) < 6); })()";
+            let draggable = "[...document.getElementById('bm-items').children, document.getElementById('site-info')]\
+                .every((el) => el.getAttribute('draggable') === 'true')";
+            ui_eval(app, "drag-items-and-page-icon-are-draggable", draggable, |r| {
+                check("drag-items-and-page-icon-are-draggable", r == "true", &r);
+            });
             ui_eval(app, "drag-shows-where-it-lands", js, |r| {
                 let marked = field(&r, "taken") == "true" && field(&r, "shown") == "true" && field(&r, "at") == "true";
                 check("drag-shows-where-it-lands", marked, &r);
@@ -27840,6 +27848,10 @@ fn bookmarks_drag_step(app: &mut App, n: u32) {
             let count = app.bookmarks.items().len() as i64;
             let refused = count == recall("drag-count");
             check("drag-a-script-link-is-refused", refused, format!("{count} bookmarks"));
+            ui_eval(app, "drag-a-refusal-is-shown", DRAG_STRIP_JS, |r| {
+                let shown = field(&r, "notice") == crate::i18n::t("bookmarks.bar.not-added");
+                check("drag-a-refusal-is-shown", shown, &r);
+            });
         }
         1140 => {
             let js = format!(
