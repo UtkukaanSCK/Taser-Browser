@@ -2415,7 +2415,7 @@ impl App {
                     let _ = self.win().ui.evaluate_script("xb.blocked()");
                     return;
                 }
-                let _ = v.focus();
+                self.focus_view(v);
                 if let Some(t) = self.win_mut().tabs.get_mut(id) {
                     t.set_url(u);
                     t.loading = true;
@@ -2530,7 +2530,7 @@ impl App {
                 crate::popup::raise(self);
             }
             if self.win().tabs.active() == Some(id) {
-                let _ = v.focus();
+                self.focus_view(v);
             }
         }
         self.win_mut().dirty = true;

@@ -82,6 +82,7 @@ const ui = {
   let owed = null;
 
   const activeTab = () => ui.state.tabs.find((t) => t.id === ui.state.active);
+  const urlOf = (state, id) => state.tabs.find((t) => t.id === id)?.url;
 
   // The menu's tooltip has its keys inside the sentence about an update.
   function menuTip() {
@@ -119,6 +120,8 @@ const ui = {
 
   function render(next, maximized, defaultZoom, containers) {
     const switched = next.active !== ui.state.active;
+    // What is still owed to the field was typed over an address that has gone.
+    if (owed && urlOf(ui.state, owed.tab) !== urlOf(next, owed.tab)) owed = null;
     ui.state = next;
     ui.containers = containers || {};
     ui.renderTabs();
@@ -511,6 +514,7 @@ const ui = {
     },
     focusAddress() {
       editing = true;
+      owed = null;
       addr.focus();
       addr.select();
     },

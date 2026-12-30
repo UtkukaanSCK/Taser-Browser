@@ -629,7 +629,7 @@ pub fn raise(app: &App) {
     }
 }
 
-/// Draws the page. True when the keyboard is the overlay's now.
+/// Draws the page. True when the keyboard has become the overlay's.
 fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) -> bool {
     let Some(view) = &o.view else { return false };
     let _ = view.evaluate_script(js);
@@ -647,10 +647,7 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) -> bo
     // would blur the page, and the blur would close it.)
     let handed = std::mem::take(&mut o.handed);
     let takes = o.mode.owns_keyboard() && was != o.mode;
-    if takes && !handed {
-        let _ = view.focus();
-    }
-    takes
+    takes && (handed || view.focus().is_ok())
 }
 
 /// Runs `js` in the overlay while it shows `mode` (a menu redrawing a number).
@@ -723,8 +720,9 @@ pub fn show_close_ask(app: &mut App, js: String) {
     let bounds = question_rect(win_size(app), (0.5, 0.0), (LAUNCH_W, CLOSE_ASK_H), app.top_rows());
     show(app, Mode::CloseAsk, js, bounds);
     let o = &app.win().overlay;
-    if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
-        let _ = view.focus();
+    if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view)
+        && view.focus().is_ok()
+    {
         app.win().keyboard.set(KeyboardIn::Overlay);
     }
 }
