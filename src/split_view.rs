@@ -11,8 +11,8 @@ use crate::native;
 use crate::tabs::{Ratio, Split, TabId};
 use crate::win::Origin;
 use std::time::{Duration, Instant};
-use wry::Rect;
 use wry::dpi::{LogicalPosition, LogicalSize};
+use wry::{Rect, WebView};
 
 /// The narrowest a pane is drawn (logical px). A window with less room than
 /// two of these shows the active half alone.
@@ -199,7 +199,8 @@ impl App {
             return;
         }
         let win = self.win_mut();
-        win.keyboard = KeyboardIn::Page;
+        // Said here too: the press stands even if the view cannot be focused.
+        win.keyboard.set(KeyboardIn::Page);
         win.grab_blur = None;
         win.tabs.forget_grabs(id);
         if win.tabs.active() == Some(id) || !win.tabs.activate(id) {
@@ -211,7 +212,7 @@ impl App {
         // been handed back from this view since it went down.
         self.win_mut().focus_pending = false;
         if let Some(v) = self.shown_view(id) {
-            let _ = v.focus();
+            self.focus_view(v);
         }
     }
 
@@ -225,7 +226,7 @@ impl App {
         if self.win().tabs.active() == Some(id) {
             // An event can be out of date, and the overlay up by now.
             if self.has_keyboard(id) {
-                self.win_mut().keyboard = KeyboardIn::Page;
+                self.win().keyboard.set(KeyboardIn::Page);
             }
             return;
         }
@@ -261,7 +262,22 @@ impl App {
         self.give_keyboard_back();
         if self.has_keyboard(id) {
             log!("tab {id}: the keyboard could not be handed back, the strip takes it");
-            let _ = self.win().ui.focus();
+            self.focus_strip();
+        }
+    }
+
+    /// Moves the keyboard to the current window's strip and records that it
+    /// is there.
+    pub fn focus_strip(&self) {
+        if self.win().ui.focus().is_ok() {
+            self.win().keyboard.set(KeyboardIn::Strip);
+        }
+    }
+
+    /// As `focus_strip`, for a page or reader view.
+    pub fn focus_view(&self, view: &WebView) {
+        if view.focus().is_ok() {
+            self.win().keyboard.set(KeyboardIn::Page);
         }
     }
 
@@ -287,18 +303,18 @@ impl App {
     /// nothing of what is being typed.
     fn give_keyboard_back(&mut self) {
         let win = self.win();
-        let overlay = (win.keyboard == KeyboardIn::Overlay && win.overlay.mode.owns_keyboard())
+        let overlay = (win.keyboard.get() == KeyboardIn::Overlay && win.overlay.mode.owns_keyboard())
             .then(|| win.overlay.view())
             .flatten();
         if let Some(v) = overlay {
             let _ = v.focus();
             self.win_mut().grab_blur = Some(Instant::now());
-        } else if win.keyboard == KeyboardIn::Strip && !win.fullscreen.on() {
-            let _ = win.ui.focus();
+        } else if win.keyboard.get() == KeyboardIn::Strip && !win.fullscreen.on() {
+            self.focus_strip();
             // Losing it reset the address bar: what was typed there comes back.
             let _ = win.ui.evaluate_script("xb.resume()");
         } else if let Some(v) = self.active_view() {
-            let _ = v.focus();
+            self.focus_view(v);
         }
     }
 
@@ -314,14 +330,14 @@ impl App {
     /// The keyboard went into the current window's strip (the address bar).
     pub fn on_strip_focused(&mut self) {
         let win = self.win_mut();
-        win.keyboard = KeyboardIn::Strip;
+        win.keyboard.set(KeyboardIn::Strip);
         win.grab_blur = None;
     }
 
     /// The keyboard went into the current window's overlay. (`grab_blur`
     /// stays: this can be the event of the hand-back that set it.)
     pub fn on_overlay_focused(&mut self) {
-        self.win_mut().keyboard = KeyboardIn::Overlay;
+        self.win().keyboard.set(KeyboardIn::Overlay);
     }
 
     /// An app shortcut typed in a webview (see `stray`).

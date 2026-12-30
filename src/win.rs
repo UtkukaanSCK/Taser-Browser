@@ -21,6 +21,7 @@ use crate::site_info::SiteInfo;
 use crate::tabs::{Split, Tab, TabId, Tabs};
 use crate::toolbar::Toolbar;
 use crate::top_rows::TopRows;
+use std::cell::Cell;
 use tao::window::Window;
 use wry::WebView;
 
@@ -130,8 +131,10 @@ pub struct Win {
     /// Keyboard focus follows a tab switch at the end of the pass (`flush`).
     pub focus_pending: bool,
     /// Where a keyboard taken without a press goes back to: the view that
-    /// last had it by right (`split_view`).
-    pub keyboard: crate::split_view::KeyboardIn,
+    /// last had it by right (`split_view`). Set where Taser moves the focus
+    /// itself (`App::focus_strip`, `App::focus_view`), as the focus event
+    /// that says so can come after a page's `focus()`.
+    pub keyboard: Cell<crate::split_view::KeyboardIn>,
     /// When the keyboard was last put back into the overlay: the blur it then
     /// reports closes nothing (`App::blur_from_a_grab`).
     pub grab_blur: Option<std::time::Instant>,

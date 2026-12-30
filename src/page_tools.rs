@@ -358,7 +358,7 @@ pub fn on_command(app: &mut App, cmd: PageCmd) {
             if app.win().tabs.active() == Some(id)
                 && let Some(v) = app.shown_view(id)
             {
-                let _ = v.focus();
+                app.focus_view(v);
             }
         }
     }
@@ -552,7 +552,7 @@ fn apply(app: &mut App) {
 
 fn focus_page(app: &App) {
     if let Some(v) = app.active_view() {
-        let _ = v.focus();
+        app.focus_view(v);
     }
 }
 

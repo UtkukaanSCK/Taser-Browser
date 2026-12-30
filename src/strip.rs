@@ -641,7 +641,7 @@ pub fn focus_tab(app: &App, id: TabId) -> bool {
     if app.win().tabs.get(id).is_none() || app.win().fullscreen.on() {
         return false;
     }
-    let _ = app.win().ui.focus();
+    app.focus_strip();
     let _ = app.win().ui.evaluate_script(&format!("xb.focusTab({id})"));
     true
 }
@@ -928,7 +928,7 @@ fn reopen_tab(app: &mut App, tab: &ClosedTab) -> Reopened {
         };
         let Some(id) = opened else { return Reopened::Refused };
         if let Some(v) = app.view(id) {
-            let _ = v.focus();
+            app.focus_view(v);
         }
         Some(id)
     };

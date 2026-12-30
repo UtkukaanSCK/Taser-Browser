@@ -1510,12 +1510,12 @@ impl App {
         if blank && !self.win().fullscreen.on() {
             self.focus_address();
         } else if let Some(v) = self.active_view() {
-            let _ = v.focus();
+            self.focus_view(v);
         }
     }
 
     fn focus_address(&self) {
-        let _ = self.win().ui.focus();
+        self.focus_strip();
         let _ = self.win().ui.evaluate_script("xb.focusAddress()");
     }
 
@@ -1848,7 +1848,7 @@ impl App {
                     let background = background || self.win().tabs.active() != Some(opener);
                     let _ = self.open_tab_in(&url, Placement::OpenedBy(opener), !background, container, window);
                     if !background && let Some(v) = self.active_view() {
-                        let _ = v.focus();
+                        self.focus_view(v);
                     }
                 }
             }
@@ -2023,7 +2023,7 @@ impl App {
             }
             UiCommand::FocusContent => {
                 if let Some(v) = self.active_view() {
-                    let _ = v.focus();
+                    self.focus_view(v);
                 }
             }
             UiCommand::Strip(cmd) => strip::on_command(self, cmd),
@@ -2074,7 +2074,7 @@ impl App {
                 if self.win().overlay.mode == crate::overlay::Mode::Suggest {
                     crate::overlay::close(self);
                 }
-                let _ = self.win().ui.focus();
+                self.focus_strip();
                 let _ = self.win().ui.evaluate_script("xb.focusSearch()");
             }
             Shortcut::Reload => self.reload_active(),

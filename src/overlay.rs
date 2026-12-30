@@ -595,7 +595,7 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
     }
     let scale = app.win().window.scale_factor();
     if present(&mut app.win_mut().overlay, was, &js, bounds, scale) {
-        app.win_mut().keyboard = KeyboardIn::Overlay;
+        app.win().keyboard.set(KeyboardIn::Overlay);
     }
     presented(app);
 }
@@ -725,7 +725,7 @@ pub fn show_close_ask(app: &mut App, js: String) {
     let o = &app.win().overlay;
     if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
         let _ = view.focus();
-        app.win_mut().keyboard = KeyboardIn::Overlay;
+        app.win().keyboard.set(KeyboardIn::Overlay);
     }
 }
 
@@ -806,7 +806,7 @@ fn focus_opener(app: &App, opener: Option<Opener>) -> bool {
     if app.win().fullscreen.on() {
         return false;
     }
-    let _ = app.win().ui.focus();
+    app.focus_strip();
     app.win().ui.evaluate_script(&format!("xb.focusButton('{}')", opener.name())).is_ok()
 }
 
@@ -1261,7 +1261,7 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             o.ready = true;
             if let Some((js, bounds)) = o.pending.take() {
                 if present(o, Mode::Hidden, &js, bounds, scale) {
-                    app.win_mut().keyboard = KeyboardIn::Overlay;
+                    app.win().keyboard.set(KeyboardIn::Overlay);
                 }
                 presented(app);
             }
