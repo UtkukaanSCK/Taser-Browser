@@ -12316,7 +12316,7 @@ fn run(app: &mut App, n: u32) {
         1063..=1075 => shortcuts_step(app, n),
         1076..=1091 => bookmarks_bar_step(app, n),
         1092..=1110 => toolbar_buttons_step(app, n),
-        1111..=1131 => split_view_step(app, n),
+        1111..=1160 => split_view_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -28035,6 +28035,32 @@ mod tests {
             assert!(s.first <= s.last, "{}", s.name);
             assert!(s.name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'), "{}", s.name);
         }
+    }
+
+    /// `run` hands every step to someone. An arm that stops short of its
+    /// suite's last step would leave the ones after it out without a word.
+    #[test]
+    fn every_step_is_dispatched() {
+        let source = include_str!("selftest.rs");
+        let (_, body) = source.split_once("\nfn run(app: &mut App, n: u32) {\n").expect("`run` is in this file");
+        let (body, _) = body.split_once("\n}\n").expect("`run` ends");
+        let number = |text: &str| match text {
+            "FINAL_STEP" => FINAL_STEP,
+            _ => text.parse().unwrap_or_else(|_| panic!("an arm of `run` this test cannot read: {text:?}")),
+        };
+        let mut dispatched = vec![false; FINAL_STEP as usize + 1];
+        // The arms of `run`'s `match` are two levels in.
+        let arms = body.lines().filter_map(|l| l.strip_prefix("        ")).filter(|l| !l.starts_with([' ', '}', '/']));
+        for (patterns, _) in arms.filter_map(|arm| arm.split_once(" => ")) {
+            for pattern in patterns.split(" | ").filter(|p| *p != "_") {
+                let (first, last) = pattern.split_once("..=").unwrap_or((pattern, pattern));
+                for n in number(first)..=number(last) {
+                    dispatched[n as usize] = true;
+                }
+            }
+        }
+        let missed: Vec<usize> = (0..dispatched.len()).filter(|&n| !dispatched[n]).collect();
+        assert_eq!(missed, [0usize; 0], "steps no arm of `run` takes");
     }
 
     /// The three are sent as steps but are not: they must not be a step
