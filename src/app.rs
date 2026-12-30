@@ -109,6 +109,8 @@ pub enum UserEvent {
     ViewPressed(TabId),
     /// The keyboard went into this window's strip.
     StripFocused(WinId),
+    /// The keyboard went into this window's overlay.
+    OverlayFocused(WinId),
     /// A tab's reader view: its extraction has answered, or its page said
     /// something (see `reader`; already origin-checked and parsed).
     Reader(TabId, crate::reader::Event),
@@ -181,7 +183,8 @@ fn route(event: &UserEvent) -> Route {
         | UserEvent::Pip(win, _)
         | UserEvent::Screenshot(win, _)
         | UserEvent::NavHistory(win, _)
-        | UserEvent::StripFocused(win) => Route::Win(*win),
+        | UserEvent::StripFocused(win)
+        | UserEvent::OverlayFocused(win) => Route::Win(*win),
         UserEvent::Shortcut(o, _) | UserEvent::KeyCaptured(o, _) | UserEvent::ProcessFailed { origin: o, .. } => {
             origin(o)
         }
@@ -1826,6 +1829,7 @@ impl App {
             UserEvent::ViewFocused(id) => self.on_view_focused(id),
             UserEvent::ViewPressed(id) => self.on_view_pressed(id),
             UserEvent::StripFocused(_) => self.on_strip_focused(),
+            UserEvent::OverlayFocused(_) => self.on_overlay_focused(),
             UserEvent::OpenTab { opener, url, background, window } => {
                 // Checked where it is raised too; over-long URLs are refused, not cut.
                 // A ticket not used here is dropped, which refuses the request.

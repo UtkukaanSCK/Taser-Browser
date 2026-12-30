@@ -17,6 +17,7 @@ use crate::history::Entry;
 use crate::native;
 use crate::search::{CustomEngine, Search};
 use crate::settings::Engine;
+use crate::split_view::KeyboardIn;
 use crate::store::Answer;
 use crate::strip::{Closed, ClosedKey, ClosedTabs};
 use crate::tabs::TabId;
@@ -538,6 +539,9 @@ fn ensure_view(app: &mut App) -> bool {
     // Its renderer is the UI's kind: a failure reloads the UI (and drops it).
     let _ = native::attach_accelerators(&view, Origin::Win(id), &proxy);
     let _ = native::attach_overlay_process_failed(&view, id, &proxy);
+    if let Err(e) = native::attach_focus(&view, move || UserEvent::OverlayFocused(id), &proxy) {
+        log!("cannot watch the overlay's focus: {e}");
+    }
     let o = &mut app.win_mut().overlay;
     o.view = Some(view);
     o.ready = false;
@@ -590,7 +594,9 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         return;
     }
     let scale = app.win().window.scale_factor();
-    present(&mut app.win_mut().overlay, was, &js, bounds, scale);
+    if present(&mut app.win_mut().overlay, was, &js, bounds, scale) {
+        app.win_mut().keyboard = KeyboardIn::Overlay;
+    }
     presented(app);
 }
 
@@ -623,8 +629,9 @@ pub fn raise(app: &App) {
     }
 }
 
-fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
-    let Some(view) = &o.view else { return };
+/// Draws the page. True when the keyboard is the overlay's now.
+fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) -> bool {
+    let Some(view) = &o.view else { return false };
     let _ = view.evaluate_script(js);
     let _ = view.set_bounds(bounds);
     native::round(view, (corner() * scale).round() as i32);
@@ -639,9 +646,11 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
     // (A handed-over webview has the focus already; moving it there again
     // would blur the page, and the blur would close it.)
     let handed = std::mem::take(&mut o.handed);
-    if o.mode.owns_keyboard() && was != o.mode && !handed {
+    let takes = o.mode.owns_keyboard() && was != o.mode;
+    if takes && !handed {
         let _ = view.focus();
     }
+    takes
 }
 
 /// Runs `js` in the overlay while it shows `mode` (a menu redrawing a number).
@@ -716,6 +725,7 @@ pub fn show_close_ask(app: &mut App, js: String) {
     let o = &app.win().overlay;
     if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
         let _ = view.focus();
+        app.win_mut().keyboard = KeyboardIn::Overlay;
     }
 }
 
@@ -1250,7 +1260,9 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             let o = &mut app.win_mut().overlay;
             o.ready = true;
             if let Some((js, bounds)) = o.pending.take() {
-                present(o, Mode::Hidden, &js, bounds, scale);
+                if present(o, Mode::Hidden, &js, bounds, scale) {
+                    app.win_mut().keyboard = KeyboardIn::Overlay;
+                }
                 presented(app);
             }
         }

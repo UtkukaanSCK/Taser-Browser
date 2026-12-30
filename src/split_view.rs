@@ -26,6 +26,17 @@ pub const EDGE: f64 = 3.0;
 /// reports is taken as the echo of having lost it.
 const GRAB_BLUR: Duration = Duration::from_millis(500);
 
+/// Which of a window's webviews last had the keyboard by right: where
+/// `give_keyboard_back` puts it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum KeyboardIn {
+    /// The active tab's page or reader view.
+    #[default]
+    Page,
+    Strip,
+    Overlay,
+}
+
 /// Whether an app shortcut typed in the view of tab `from` is ignored. Only
 /// the active tab's keys act: a page that has taken the keyboard must not
 /// have the next ones act on the tab beside it. Honoured all the same: keys
@@ -188,7 +199,7 @@ impl App {
             return;
         }
         let win = self.win_mut();
-        win.strip_keyboard = false;
+        win.keyboard = KeyboardIn::Page;
         win.grab_blur = None;
         win.tabs.forget_grabs(id);
         if win.tabs.active() == Some(id) || !win.tabs.activate(id) {
@@ -212,7 +223,10 @@ impl App {
     /// other-pane shortcut and the tab strip do.
     pub fn on_view_focused(&mut self, id: TabId) {
         if self.win().tabs.active() == Some(id) {
-            self.win_mut().strip_keyboard = false;
+            // An event can be out of date, and the overlay up by now.
+            if self.has_keyboard(id) {
+                self.win_mut().keyboard = KeyboardIn::Page;
+            }
             return;
         }
         // A switch of this pass has yet to place the keyboard.
@@ -266,18 +280,21 @@ impl App {
         }
     }
 
-    /// Puts the keyboard back where it was last wanted: an overlay that owns
-    /// it (a question stays open and unanswered), else the strip if that held
-    /// it (`strip_keyboard`), else the active tab's view.
+    /// Puts the keyboard back where it last was by right: the overlay while it
+    /// still owns it (a question stays open and unanswered), the strip, else
+    /// the active tab's view. An overlay that is up without having had the
+    /// keyboard since (the close question after a press on a page) gets
+    /// nothing of what is being typed.
     fn give_keyboard_back(&mut self) {
-        let overlay = &self.win().overlay;
-        if overlay.mode.owns_keyboard()
-            && let Some(v) = overlay.view()
-        {
+        let win = self.win();
+        let overlay = (win.keyboard == KeyboardIn::Overlay && win.overlay.mode.owns_keyboard())
+            .then(|| win.overlay.view())
+            .flatten();
+        if let Some(v) = overlay {
             let _ = v.focus();
             self.win_mut().grab_blur = Some(Instant::now());
-        } else if self.win().strip_keyboard && !self.win().fullscreen.on() {
-            let _ = self.win().ui.focus();
+        } else if win.keyboard == KeyboardIn::Strip && !win.fullscreen.on() {
+            let _ = win.ui.focus();
         } else if let Some(v) = self.active_view() {
             let _ = v.focus();
         }
@@ -295,8 +312,14 @@ impl App {
     /// The keyboard went into the current window's strip (the address bar).
     pub fn on_strip_focused(&mut self) {
         let win = self.win_mut();
-        win.strip_keyboard = true;
+        win.keyboard = KeyboardIn::Strip;
         win.grab_blur = None;
+    }
+
+    /// The keyboard went into the current window's overlay. (`grab_blur`
+    /// stays: this can be the event of the hand-back that set it.)
+    pub fn on_overlay_focused(&mut self) {
+        self.win_mut().keyboard = KeyboardIn::Overlay;
     }
 
     /// An app shortcut typed in a webview (see `stray`).
