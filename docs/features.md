@@ -1303,7 +1303,7 @@ x.y.z" (first, only while a newer version is offered; see "Updating"
 below), new tab, "Home page" and "Extension pop-ups" (each only while its
 toolbar button is turned off; see "Toolbar buttons" below), pin or unpin the active tab, the reader view (see "Reader view"
 below), find, zoom (−, +, reset),
-print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, settings, "Extensions" (see
+print, picture in picture, screenshot, full-page screenshot, history, bookmarks, downloads, "Customize" (see "Customize" below), settings, "Extensions" (see
 ["Extensions"](extensions.md)) and "Exit" (last; Ctrl+Shift+Q), which quits with
 every window open. Each item calls what its own shortcut
 calls. Esc closes the menu (and the extensions list and the site information
@@ -1784,6 +1784,33 @@ the focus ring 3:1 in both themes. Known limit: the address field at rest and
 the new tab page's search box are told by their fill and shadow, which are
 under 3:1 against what is around them, as before. The
 font stays Segoe UI: Neutral's Figtree would have to ship inside Taser.
+
+**Customize.** A panel at the right edge of the window, full height below the
+strip, for the choices that change what Taser looks like, with the new tab page
+still in view to its left and nothing dimmed, so each choice shows at once. It
+opens from the strip's "Customize" button, which is there only while the active
+tab is a new tab page, and from the main menu's "Customize", which opens a new
+tab page first when the active tab is none. Web pages have no way to open it.
+It has, in this order: the wallpaper gallery with the theme's background, one
+colour and your own picture ("Choose picture…"); "Show behind the tabs and
+toolbar"; light, dark or Same as Windows; the theme color, with "Match the
+background"; corners; density; what the new tab page shows; "Back to default"
+(of the theme color, corners and wallpaper, as in the settings); and "All
+settings", which opens the settings tab at "Appearance". These are the
+settings page's own choices: they are saved, reach every window and behave the
+same there.
+
+The panel is 340 px wide, or as wide as the window leaves beside the tab
+column, and its contents scroll. Choices are radio groups, switches and
+buttons, all reached with the keyboard. It stays up while the theme, the
+density, the bookmarks bar, the tab column or the window's size changes, and
+while the system's picture dialog has the keyboard. Its close button, or Esc
+while the keyboard is in the panel, closes it and puts the keyboard back on the
+button that opened it (the menu button, when the menu did); switching the tab or leaving the new tab page
+closes it too. Typing in the address bar puts the suggestions in its place,
+and so does a shortcut that opens another panel. A private window has it as
+well: its choices are Taser's settings, the same ones its settings tab offers,
+and its strip still shows no wallpaper.
 
 "Updates" shows the running version and "Check for new versions once a
 day" (on by default, `updates` in `settings.json`). While it is on, Taser

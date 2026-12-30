@@ -19,6 +19,7 @@ mod close_ask;
 mod commands;
 mod containers;
 mod crx;
+mod customize;
 mod cws;
 mod default_browser;
 mod downloads;

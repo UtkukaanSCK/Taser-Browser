@@ -53,6 +53,7 @@ const ui = {
   const zoomBtn = $("zoom");
   const zoomLevel = $("zoom-level");
   const downloadsBtn = $("downloads-btn");
+  const customizeBtn = $("customize-btn");
   const menuBtn = $("menu-btn");
   const containerChip = $("container-chip");
   const containerName = $("container-name");
@@ -248,6 +249,7 @@ const ui = {
   }
   $("home").addEventListener("click", () => send("home"));
   menuBtn.addEventListener("click", () => send("menu-toggle"));
+  customizeBtn.addEventListener("click", () => send("cz-toggle"));
   downloadsBtn.addEventListener("click", () => send("menu-pick:downloads"));
   zoomBtn.addEventListener("click", () => {
     if (ui.state.active != null) send("zoom-reset:" + ui.state.active);
@@ -409,11 +411,11 @@ const ui = {
       ui.focusGroup(id);
     },
     /** An overlay page opened from one of the strip's buttons closed with Esc: the
-     *  keyboard goes back to that button. `which` is one of seven names Rust
+     *  keyboard goes back to that button. `which` is one of eight names Rust
      *  sends; anything else does nothing. */
     focusButton(which) {
       if (which === "bar") return xbBar.focus();
-      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward" }[which];
+      const id = { menu: "menu-btn", extensions: "ext-btn", site: "site-info", "new-tab": "new-tab", back: "back", forward: "forward", customize: "customize-btn" }[which];
       const el = id ? document.getElementById(id) : null;
       if (el && !el.hidden) el.focus();
     },
@@ -456,6 +458,15 @@ const ui = {
       downloadsBtn.toggleAttribute("data-busy", busy === true);
       ui.setTip(downloadsBtn, busy === true ? xbT("strip.downloads.tip-busy") : xbT("strip.downloads"));
       downloadsBtn.setAttribute("aria-label", busy === true ? xbT("strip.downloads-busy") : xbT("strip.downloads"));
+    },
+    /** The "Customize" button: there beside a new tab page only; `open`: its
+     *  panel is up. */
+    customize(shown, open) {
+      // The keyboard does not go away with it.
+      const held = shown !== true && document.activeElement === customizeBtn;
+      customizeBtn.hidden = shown !== true;
+      if (held) menuBtn.focus();
+      customizeBtn.setAttribute("aria-expanded", String(open === true));
     },
     /** A private window's mark at the start of the tab bar (a normal window never sets it). */
     private(on) {

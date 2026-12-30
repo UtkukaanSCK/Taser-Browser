@@ -15,6 +15,8 @@
 <script src="/js/site.js" defer></script>
 <script src="/js/update.js" defer></script>
 <script src="/js/downloads.js" defer></script>
+<script src="/js/wallpapers.js" defer></script>
+<script src="/js/customize.js" defer></script>
 </head>
 <body class="bg-surface text-ink font-sans text-[13px] leading-none rounded-[var(--panel-radius)] border border-line">
 <!-- Address-bar suggestions: 30px rows (ROW_H in overlay.rs), 4px padding. -->
@@ -147,6 +149,7 @@
   <button type="button" role="menuitem" data-item="history" data-stop class="mi">{{menu.history}}<kbd data-shortcut="history">Ctrl+H</kbd></button>
   <button type="button" role="menuitem" data-item="bookmarks" data-stop class="mi">{{menu.bookmarks}}<kbd data-shortcut="bookmarks">Ctrl+Shift+O</kbd></button>
   <button type="button" role="menuitem" data-item="downloads" data-stop class="mi">{{menu.downloads}}<kbd data-shortcut="downloads">Ctrl+J</kbd></button>
+  <button type="button" role="menuitem" data-item="customize" data-stop class="mi">{{menu.customize}}</button>
   <button type="button" role="menuitem" data-item="settings" data-stop class="mi">{{menu.settings}}</button>
   <button id="m-ext-popups" type="button" role="menuitem" aria-haspopup="menu" data-item="ext-popups" data-stop class="mi" hidden>{{menu.extension-popups}}</button>
   <button id="m-extensions" type="button" role="menuitem" data-item="extensions" data-stop class="mi">{{menu.extensions}}</button>
@@ -355,6 +358,109 @@
   <p id="d-empty" class="flex-1 px-4 py-10 text-center text-muted" hidden>{{downloads.empty}}</p>
   <footer class="flex items-center border-t border-line px-4 py-2.5">
     <p id="d-status" role="status" class="min-h-4 min-w-0 flex-1 leading-snug text-muted"></p>
+  </footer>
+</section>
+
+<!-- The "Customize" panel (customize.js, src/customize.rs), docked at the
+     right edge beside the new tab page: the look's choices, each shown at
+     once. The wallpaper radios and the three plain backgrounds under them are
+     one group: what is behind the new tab page. -->
+<section id="customize" role="dialog" aria-labelledby="cz-title" class="flex h-full flex-col" hidden>
+  <header class="panel-head">
+    <h1 id="cz-title" tabindex="-1" class="panel-title mr-auto outline-none">{{customize.title}}</h1>
+    <button id="cz-close" type="button" title="{{common.close}}" aria-label="{{common.close}}" class="btn btn-secondary w-7 px-0"><svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M1 1l8 8M9 1L1 9"/></svg></button>
+  </header>
+  <div class="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-3">
+    <fieldset aria-describedby="cz-wall-hint">
+      <legend class="set-title">{{settings.wallpaper}}</legend>
+      <div class="set-card">
+        <div id="cz-wallpapers" class="wall-grid"></div>
+        <label class="set-row"><input type="radio" name="s-wallpaper" value="theme" class="radio" data-cz-bg>{{settings.newtab.theme}}</label>
+        <div class="set-row justify-between">
+          <label class="flex flex-1 items-center gap-3"><input type="radio" name="s-wallpaper" value="colour" class="radio" data-cz-bg>{{settings.newtab.colour}}</label>
+          <input id="cz-colour" type="color" aria-label="{{settings.newtab.colour-pick}}" class="theme-pick">
+        </div>
+        <div class="set-row flex-wrap gap-2">
+          <label class="mr-auto flex items-center gap-3"><input type="radio" name="s-wallpaper" value="picture" class="radio" data-cz-bg>{{settings.newtab.picture}}</label>
+          <button id="cz-pick" type="button" class="btn btn-secondary">{{settings.newtab.choose}}</button>
+        </div>
+        <label class="set-row justify-between">{{settings.wallpaper.behind}}<input id="cz-behind" type="checkbox" role="switch" class="switch"></label>
+      </div>
+      <p id="cz-wall-hint" class="set-hint px-1 pt-2">{{settings.wallpaper.hint}}</p>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.appearance}}</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="cz-appearance" value="system" class="radio">{{settings.appearance.system}}</label>
+        <label class="set-row"><input type="radio" name="cz-appearance" value="light" class="radio">{{settings.appearance.light}}</label>
+        <label class="set-row"><input type="radio" name="cz-appearance" value="dark" class="radio">{{settings.appearance.dark}}</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.theme}}</legend>
+      <div class="set-card">
+        <div class="set-row flex-wrap gap-x-4 gap-y-2">
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="default" class="radio"><span class="theme-dot" data-theme-dot="default" aria-hidden="true"></span>{{settings.theme.default}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="blue" class="radio"><span class="theme-dot" data-theme-dot="blue" aria-hidden="true"></span>{{settings.theme.blue}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="green" class="radio"><span class="theme-dot" data-theme-dot="green" aria-hidden="true"></span>{{settings.theme.green}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="teal" class="radio"><span class="theme-dot" data-theme-dot="teal" aria-hidden="true"></span>{{settings.theme.teal}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="purple" class="radio"><span class="theme-dot" data-theme-dot="purple" aria-hidden="true"></span>{{settings.theme.purple}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="pink" class="radio"><span class="theme-dot" data-theme-dot="pink" aria-hidden="true"></span>{{settings.theme.pink}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="red" class="radio"><span class="theme-dot" data-theme-dot="red" aria-hidden="true"></span>{{settings.theme.red}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="orange" class="radio"><span class="theme-dot" data-theme-dot="orange" aria-hidden="true"></span>{{settings.theme.orange}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="yellow" class="radio"><span class="theme-dot" data-theme-dot="yellow" aria-hidden="true"></span>{{settings.theme.yellow}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="custom" class="radio"><span class="theme-dot" data-theme-dot="custom" aria-hidden="true"></span>{{settings.theme.custom}}</label>
+          <label class="theme-choice"><input type="radio" name="cz-theme" value="background" class="radio"><span class="theme-dot" data-theme-dot="background" aria-hidden="true"></span>{{settings.theme.background}}</label>
+        </div>
+        <div class="set-row justify-between">
+          <label for="cz-theme-pick">{{settings.theme.custom}}</label>
+          <input id="cz-theme-pick" type="color" class="theme-pick">
+        </div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.corners}}</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="cz-corners" value="square" class="radio">{{settings.corners.square}}</label>
+        <label class="set-row"><input type="radio" name="cz-corners" value="normal" class="radio">{{settings.corners.normal}}</label>
+        <label class="set-row"><input type="radio" name="cz-corners" value="round" class="radio">{{settings.corners.round}}</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.density}}</legend>
+      <div class="set-card">
+        <label class="set-row"><input type="radio" name="cz-density" value="normal" class="radio">{{settings.density.normal}}</label>
+        <label class="set-row"><input type="radio" name="cz-density" value="compact" class="radio">{{settings.density.compact}}</label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.newtab.show}}</legend>
+      <div class="set-card">
+        <label class="set-row justify-between">{{settings.newtab.name}}<input type="checkbox" role="switch" name="cz-ntshow" value="name" class="switch"></label>
+        <label class="set-row justify-between">{{settings.newtab.clock}}<input type="checkbox" role="switch" name="cz-ntshow" value="clock" class="switch"></label>
+        <label class="set-row justify-between">{{settings.newtab.search}}<input type="checkbox" role="switch" name="cz-ntshow" value="search" class="switch"></label>
+        <label class="set-row justify-between">{{settings.newtab.sites}}<input type="checkbox" role="switch" name="cz-ntshow" value="sites" class="switch"></label>
+        <label class="set-row justify-between">{{settings.newtab.bookmarks}}<input type="checkbox" role="switch" name="cz-ntshow" value="bookmarks" class="switch"></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend class="set-title">{{settings.newtab.rows}}</legend>
+      <div class="set-card">
+        <div class="set-row gap-x-5">
+          <label class="theme-choice"><input type="radio" name="cz-ntrows" value="1" class="radio">1</label>
+          <label class="theme-choice"><input type="radio" name="cz-ntrows" value="2" class="radio">2</label>
+          <label class="theme-choice"><input type="radio" name="cz-ntrows" value="3" class="radio">3</label>
+        </div>
+      </div>
+    </fieldset>
+    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+      <p id="cz-reset-hint" class="set-hint">{{settings.theme.reset.hint}}</p>
+      <button id="cz-reset" type="button" aria-describedby="cz-reset-hint" class="btn btn-secondary">{{settings.theme.reset}}</button>
+    </div>
+  </div>
+  <footer class="flex flex-none flex-col items-start gap-1 border-t border-line px-4 py-2.5">
+    <p id="cz-status" role="status" class="leading-snug text-muted empty:hidden"></p>
+    <button id="cz-all" type="button" class="rounded-sm py-1 text-accent-text underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">{{customize.all-settings}}</button>
   </footer>
 </section>
 </body>

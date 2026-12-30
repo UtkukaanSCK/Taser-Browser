@@ -7,6 +7,10 @@ version's section into its GitHub release.
 
 ### Added
 
+- A "Customize" panel beside the new tab page, with the wallpapers, light or
+  dark, the theme color, corners, density and what the page shows. Each choice
+  is seen at once. It opens from a button beside a new tab page and from the
+  menu.
 - Keyboard shortcuts can be changed or turned off, in Settings under
   "Keyboard shortcuts". Tooltips and menus show the keys in use.
 - Choose the toolbar's buttons under Settings, "Appearance": show or hide Home,
