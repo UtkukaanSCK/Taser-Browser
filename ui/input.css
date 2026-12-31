@@ -327,6 +327,14 @@
   .bar-item {
     @apply flex h-6 max-w-40 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent;
   }
+  /* Where a dragged entry or link would go on the bar, and the folder it
+     would go into (bar.js). */
+  .bm-mark {
+    @apply pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-accent;
+  }
+  .bar-item[data-drop] {
+    @apply bg-hover outline-2 -outline-offset-2 outline-accent;
+  }
   .mi kbd {
     @apply ml-auto font-sans text-[12px] text-muted;
   }

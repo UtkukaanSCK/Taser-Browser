@@ -291,7 +291,7 @@ What it does and does not do, so the name is not taken for more:
 | The profile's folder `EBWebView\WV2Profile_xbprivate\` | created: databases with no data rows and preferences, about 0.9 MB. It stays after the window closes. |
 | Downloads | the file you save is in the download folder, as in other browsers' private modes; Taser's list of them ends with the last private window, the file does not |
 | Screenshots | the picture you take is in the download folder, under a name of the date and time; no list and no history has it |
-| Bookmarks | a bookmark you add is kept in `bookmarks.json`, a folder you make in `bookmark-folders.json`: adding one is your choice |
+| Bookmarks | a bookmark you add is kept in `bookmarks.json`, a folder you make in `bookmark-folders.json`: adding one is your choice. Once you arrange the bookmarks bar, `bookmark-folders.json` also holds the addresses and folder names of up to 100 of its items; what you delete or move off the bar is taken out of it |
 | New tab page | a shortcut of your own added in the settings there is kept in the normal profile's `settings.json`, a picture chosen there is copied into the normal profile as `newtab-background.jpg`: the settings are one for all windows |
 | `taser.log` | as everywhere: addresses written as `<url>`, titles never |
 | Crash dumps (`EBWebView\Crashpad\`) | browser-wide: a dump of a crashed renderer may hold page content. Not tested. |

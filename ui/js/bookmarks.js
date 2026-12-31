@@ -458,7 +458,8 @@
       itemMenu.setAttribute("aria-label", xbT("bookmarks.bar.menu", { name: menuName }));
       for (const b of actions) {
         const action = b.dataset.action;
-        b.hidden = folder ? action === "t" : action === "n" || action === "r";
+        b.hidden = (folder ? action === "t" : action === "n" || action === "r")
+          || (action === "l" && data.left !== true) || (action === "g" && data.right !== true);
       }
       disarm();
       itemMenu.hidden = false;
