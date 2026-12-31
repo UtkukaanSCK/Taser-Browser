@@ -664,7 +664,7 @@ fn open_options(app: &mut App, id: &str) {
     if app.open_tab(&format!("{SCHEME}://{id}/{path}"), Placement::End, true).is_ok()
         && let Some(v) = app.active_view()
     {
-        let _ = v.focus();
+        app.focus_view(v);
     }
 }
 
@@ -757,7 +757,7 @@ fn open_store(app: &mut App) {
     if app.open_tab(crate::cws::STORE_URL, Placement::End, true).is_ok()
         && let Some(v) = app.active_view()
     {
-        let _ = v.focus();
+        app.focus_view(v);
     }
 }
 
@@ -849,7 +849,7 @@ pub fn focus_button(app: &App) -> bool {
     if app.win().fullscreen.on() {
         return false;
     }
-    let _ = app.win().ui.focus();
+    app.focus_strip();
     let _ = app.win().ui.evaluate_script(script);
     true
 }

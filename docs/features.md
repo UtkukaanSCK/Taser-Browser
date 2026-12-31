@@ -74,7 +74,8 @@ data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
-which has no page to mute), "Reload", "Duplicate tab", the tab group items,
+which has no page to mute), "Reload", "Duplicate tab", the split view items
+(see "Split view"), the tab group items,
 "Move to new window" (not for a window's only tab, nor at 20 windows), one
 "Move to window: …" per other window, "Close
 tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
@@ -295,6 +296,104 @@ reader reads the name with the tab.
 - The page's right-click menu has no "Open link in container", and sites are
   not put into containers on their own.
 
+## Split view
+
+Two tabs of one window side by side. The two are a pair: neighbours in the
+strip (or the tab column), neither pinned, both in the same group or in none,
+and a tab is in one pair at most. A window may have several pairs; the one the
+active tab is in is on screen.
+
+**Ways in.** "Open in split view" in a tab's context menu puts that tab to the
+right of the active tab, which stays active; the chosen tab moves next to it
+and into its group, and leaves a pair it was in. It is not offered for the
+active tab itself, for a pinned tab, beside a pinned tab, or for the other
+half of the active tab's own pair. A tab of a pair also has "Separate tabs"
+and "Swap sides". The shortcut actions "Split view: open or separate" and
+"Go to the other side of split view" have no keys until you choose them (see
+"Keyboard shortcuts"): the first separates the active tab's pair, or opens a
+new tab to the right of the active one, with the keyboard in the address bar
+(it does nothing on a pinned tab).
+
+**On screen.** The pages lie side by side under the toolbar, each in an
+outline, with an 8 px divider between them. One of the two is the active tab:
+its outline is thicker as well as in the theme color, and the address bar, the
+toolbar, find, zoom and every shortcut act on it. In the strip the two tabs
+carry a line, and their accessible names end in "(split view, left)" or
+"(split view, right)".
+
+**Which side is active.** A press in a pane (a mouse button, a finger or a
+pen), in its page, reader view or settings page, makes its tab the active
+one. So do the "Go to the other side of split view" shortcut and choosing the
+tab in the strip, which are the ways in from the keyboard. The keyboard going
+into the other pane by itself does not switch, and neither does a screen
+reader's focus: a page that got the keyboard with nobody touching anything
+would become the tab in the address bar, under what is being typed. In the
+WebView2 the self-test runs on, a page has not been seen to do that: `focus()`
+from the page that opened it, its own `focus()`, a field with `autofocus` and a
+navigation all left the keyboard where it was. Taser does not rely on it.
+
+Taser hands such a keyboard back, after the other pane has had it for a
+moment: to an open menu or question if that had it last, which stays open,
+else to the address bar (with what was half typed in it) or the rest of the
+strip if that had it last, else to the active page. Keys typed in that moment
+reach the other page. The third time a pane takes it, the pair is separated,
+however far apart the three are. A take while Taser is behind another
+program is not counted. The count starts again only when you go to that
+pane: a press in it, the other-side shortcut, or its tab in the strip (a
+"Switch to tab" row of the address bar or the tab search, Ctrl+Tab and Ctrl
+with a number do not). A screen reader that moves the keyboard focus into the
+other pane counts the same way.
+
+Shortcuts pressed in a pane that is not the active one are ignored, except "Go
+to the other side of split view". A new tab that the pane beside opens stays
+behind, unless a press made that pane active first (see "Windows a page
+opens").
+
+**The divider** starts in the middle. Drag it, or double-click it to go back to
+half and half. With the keyboard (Tab reaches it): ← and → move it by 2 % of
+the two pages' width, with Shift by 10 %, Home and End as far as it goes. A
+page gets 15 % to 85 % of the width and, while the window has room for two
+such pages, at least 300 px.
+
+**Closing, moving, pinning.** Closing one half leaves the other as an ordinary
+tab, the active one if the closed tab was. Dragging a half, or moving it with
+Ctrl+Shift+PageUp/PageDown, moves the pair; nothing opens or is dropped
+between the two. Adding a half to a group or taking it out does so for both.
+Pinning a half, or moving it to another window, separates them.
+
+- A window with less than 608 px beside the tab column shows the active tab
+  alone; the other comes back when there is room again.
+- Full screen, the window's or a page's, is the active tab's alone.
+- While the "Customize" panel is up, the active tab's page has the window to
+  itself, as the panel would lie over one of the two. The other comes back when
+  the panel closes.
+- A wallpaper behind the tabs and toolbar also shows around the panes. A new
+  tab page in a pane draws it for itself, not as a continuation of the strip's.
+- Without the tab column, a message line moves both pages down while it is up.
+- The page beside the active one is on screen, so it does not sleep, and it is
+  loaded when a saved pair is first shown.
+- A page's own questions (a permission, `alert`) are WebView2's and show in the
+  pane of the page that asks. Taser's own, about opening another program or
+  adding from the Web Store, are taken from the active tab only, as before.
+- A private window has split view too; like its tabs, its pairs are not saved.
+
+Known limits, left as they are: two panes, side by side only; a tab cannot be
+dragged onto a page to split it; a link has no "open in split view", as the
+menu on a right click in a page is WebView2's own. About the keyboard:
+
+- It is handed back after the other pane has it, so what is typed in the
+  instant between the two reaches that page, which can take it for your own
+  input (to play sound, say, to open a tab behind or a file dialog, or to
+  write to the clipboard).
+- While the address bar has it, the typed text and the caret come back, but
+  the suggestions close until the next key; an extension's popup closes.
+- A link opened in the other pane without a press (a screen reader's "click",
+  say) opens its new tab behind.
+- A tap or a pen press has not been tried on a touch screen.
+- A page's own question (`alert`, a sign-in, a permission) in the other pane
+  is WebView2's: whether it can take an Enter meant for the active page has
+  not been checked.
+
 ## Sleeping tabs
 
 A tab left unused is put to sleep: WebView2 suspends its page, which keeps
@@ -305,7 +404,8 @@ wakes it, and so does anything that loads another page in it.
 "Put unused tabs to sleep", under "Tabs" in the settings: never, or after 5
 minutes, 30 minutes (the default) or 2 hours of not being used.
 
-A tab stays awake while it is the active tab of its window, is not a web page
+A tab stays awake while it is the active tab of its window or beside it in
+split view, is not a web page
 (`http` or `https`: the new tab page, the settings, extensions' pages), is
 loading, plays sound (muted or not), has a download under way or waiting to be
 asked where to save it, has asked for
@@ -341,7 +441,8 @@ lists them); such a tab is asked again after the same time.
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
 Every entry shows a notice over the top centre for 3.5 s: the site's host (from
 the tab's URL, not from the page) and the way out (Esc; for window fullscreen
-also the key "Full screen" has, if it has one). Known trade-offs:
+also the key "Full screen" has, if it has one). In split view the active tab
+has the window to itself. Known trade-offs:
 
 - For those 3.5 s the notice band (600x40 at the top centre) takes clicks
   there instead of the page.
@@ -361,10 +462,12 @@ also the key "Full screen" has, if it has one). Known trade-offs:
 
 ## Session, window and single instance
 
-The open tabs (order, active tab, titles, zoom, pinned, tab groups) and the window's size,
+The open tabs (order, active tab, titles, zoom, pinned, tab groups, split view
+pairs and where their divider is) and the window's size,
 position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
-not kept either. Only the active tab loads at start; the others show their
+not kept either. Only the active tab loads at start (in split view, with
+the tab beside it); the others show their
 saved titles and load when first selected. Closing the last tab of the last window quits and
 keeps that tab for the next start. While "Clear browsing data on exit" clears history, the tabs are not kept at all (see "Clearing at
 quit").
@@ -424,9 +527,11 @@ normal window is never offered a private one, nor the other way round.
 **Windows a page opens.** A page's `window.open` or a link with
 `target="_blank"` opens a tab at the end of the strip, or at the end of the page's
 tab group (Ctrl+click and middle click open it behind), when the user asked for
-it with a click or a key press and the address is `http` or `https` of at most 8 KiB. The tab is the
-window the page asked for, not an unrelated tab: `window.open` returns it, and
-the new page has `window.opener`, so `postMessage`, `closed` and `close()`
+it with a click or a key press and the address is `http` or `https` of at most
+8 KiB. It comes to the front only if the page's own tab is the active one: from
+any other tab, in split view or not, it opens behind. The tab is the window the
+page asked for, not an unrelated tab: `window.open` returns it, and the new
+page has `window.opener`, so `postMessage`, `closed` and `close()`
 work between the two, which a pop-up that reports back to its page needs, a
 sign-in one for example. A window opened with `noopener` (a
 `target="_blank"` link has it by default) has no `window.opener`, as in other
@@ -1143,7 +1248,7 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`; on the left tab of a split view pair `"split"`, its share of the two pages' width in thousandths, brought into 150 to 850: the tab after it is the right one, and anything but a whole number from 0, or a mark with no tab after it, on or before a pinned tab, on a tab that is already a right half, or across two groups, is no pair) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
 | `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
 | `running.json` | the running Taser's process id (`pid`) and program path (`exe`), by which another copy of Taser finds it; file at most 128 KiB | at start; left behind at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |

@@ -133,13 +133,20 @@ mod imp {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_SHIFT};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{
-        WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCDESTROY, WM_PARENTNOTIFY, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
+        WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_NCDESTROY, WM_PARENTNOTIFY, WM_POINTERDOWN, WM_RBUTTONDOWN, WM_XBUTTONDOWN,
     };
     use windows::core::{BOOL, Interface, PWSTR};
     use wry::WebViewExtWindows;
 
-    /// The last mouse button pressed over the page (`true` = middle), and when.
-    type LastPress = Cell<Option<(bool, Instant)>>;
+    /// What is kept of the presses a webview's host window hears of.
+    struct Watch {
+        /// The last mouse button pressed over the page (`true` = middle), and
+        /// when.
+        last: Cell<Option<(bool, Instant)>>,
+        /// Told of every press: a mouse button, a touch or a pen. It runs
+        /// inside the window procedure, so it may only post.
+        pressed: Box<dyn Fn()>,
+    }
 
     const PRESS_SUBCLASS_ID: usize = 0x5842_5052; // "XBPR"
 
@@ -153,13 +160,14 @@ mod imp {
 
     /// Button presses on a child window reach every ancestor as
     /// WM_PARENTNOTIFY (the page's windows live in the WebView2 browser
-    /// process; the message still arrives here). Only which button and when
-    /// is kept, nothing about the page.
+    /// process; the message still arrives here). A touch or a pen is
+    /// announced the same way, as WM_POINTERDOWN, with no button. Only which
+    /// button and when is kept, nothing about the page.
     ///
     /// # Safety
     ///
     /// Only Windows calls it, as the subclass `watch_window` installed:
-    /// `data` is then the `Rc<LastPress>` that `Rc::into_raw` gave, and the
+    /// `data` is then the `Rc<Watch>` that `Rc::into_raw` gave, and the
     /// call comes on the window's thread, the one that holds the `Rc`'s
     /// other references.
     unsafe extern "system" fn press_proc(
@@ -174,12 +182,20 @@ mod imp {
             WM_PARENTNOTIFY => {
                 // SAFETY: until WM_NCDESTROY, `data` holds a strong
                 // reference (the contract above), so it points at a live
-                // LastPress; a Cell, used on this thread only.
-                let last = unsafe { &*(data as *const LastPress) };
-                match (wparam.0 & 0xFFFF) as u32 {
-                    WM_MBUTTONDOWN => last.set(Some((true, Instant::now()))),
-                    WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONDOWN => last.set(Some((false, Instant::now()))),
-                    _ => {}
+                // Watch; used on this thread only.
+                let watch = unsafe { &*(data as *const Watch) };
+                // The low word; for a pointer the high word is its id.
+                let event = (wparam.0 & 0xFFFF) as u32;
+                let middle = match event {
+                    WM_MBUTTONDOWN => Some(true),
+                    WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_XBUTTONDOWN => Some(false),
+                    _ => None,
+                };
+                if let Some(middle) = middle {
+                    watch.last.set(Some((middle, Instant::now())));
+                }
+                if middle.is_some() || event == WM_POINTERDOWN {
+                    (watch.pressed)();
                 }
             }
             WM_NCDESTROY => {
@@ -188,7 +204,7 @@ mod imp {
                 // `watch_window` gave it is taken back, once.
                 unsafe {
                     let _ = RemoveWindowSubclass(hwnd, Some(press_proc), id);
-                    drop(Rc::from_raw(data as *const LastPress));
+                    drop(Rc::from_raw(data as *const Watch));
                 }
             }
             _ => {}
@@ -198,35 +214,56 @@ mod imp {
         unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
     }
 
-    /// Starts recording button presses over the tab's page. Without it (no
-    /// host window) middle-clicked links simply open in front.
-    fn watch_presses(view: &WebView) -> Rc<LastPress> {
-        let Some(hwnd) = host(view) else { return Rc::new(LastPress::new(None)) };
-        let last = watch_window(hwnd);
+    /// Reports each press in the view of tab `tab` as
+    /// `UserEvent::ViewPressed`, which is what makes the other side of a
+    /// split view the active tab (the keyboard merely going there does not).
+    /// For a view that is not a content tab's (settings, reader); a content
+    /// tab's is watched by `attach_content_events`.
+    pub fn attach_presses(view: &WebView, tab: TabId, proxy: &Proxy) {
+        watch_presses(view, tab, proxy);
+    }
+
+    /// Starts watching button presses over the tab's page. Without it (no
+    /// host window, or no subclass) middle-clicked links simply open in front
+    /// and a press does not make its side of a split view the active one.
+    fn watch_presses(view: &WebView, tab: TabId, proxy: &Proxy) -> Rc<Watch> {
+        let p = proxy.clone();
+        let pressed = Box::new(move || {
+            // Fails only when the loop is gone, and then nothing is to do.
+            let _ = p.send_event(UserEvent::ViewPressed(tab));
+        });
+        let Some(hwnd) = host(view) else {
+            log!("tab {tab}: presses in its view are not seen: it has no host window");
+            return Rc::new(Watch { last: Cell::new(None), pressed });
+        };
+        let watch = watch_window(hwnd, pressed);
+        if Rc::strong_count(&watch) < 2 {
+            log!("tab {tab}: presses in its view are not seen: the window was not subclassed");
+        }
         #[cfg(feature = "selftest")]
         WATCHED.with_borrow_mut(|w| {
             w.retain(|(_, l)| l.strong_count() > 0);
-            w.push((hwnd.0 as isize, Rc::downgrade(&last)));
+            w.push((hwnd.0 as isize, Rc::downgrade(&watch)));
         });
-        last
+        watch
     }
 
-    /// Records the button presses `hwnd` hears of until it is destroyed. The
+    /// Watches the presses `hwnd` hears of until it is destroyed. The
     /// subclass holds one reference to the record and gives it back on
     /// WM_NCDESTROY. A window of another thread is not watched: its
     /// procedure would run there, and the record is not `Send`. Once per
     /// window: a second call would replace the first record, whose
     /// reference would then never be given back.
-    fn watch_window(hwnd: HWND) -> Rc<LastPress> {
+    fn watch_window(hwnd: HWND, pressed: Box<dyn Fn()>) -> Rc<Watch> {
         use windows::Win32::System::Threading::GetCurrentThreadId;
         use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
-        let last = Rc::new(LastPress::new(None));
+        let watch = Rc::new(Watch { last: Cell::new(None), pressed });
         // SAFETY: both only read; no process id is asked for. A handle that
         // is no window gives thread 0, never this thread's id.
         if unsafe { GetWindowThreadProcessId(hwnd, None) != GetCurrentThreadId() } {
-            return last;
+            return watch;
         }
-        let data = Rc::into_raw(last.clone());
+        let data = Rc::into_raw(watch.clone());
         // SAFETY: `press_proc`'s contract: `data` is the `Rc::into_raw` just
         // above, and `hwnd` is this thread's (checked above), so the
         // subclass runs here, where the record's other references are.
@@ -236,7 +273,7 @@ mod imp {
             // back once.
             drop(unsafe { Rc::from_raw(data) });
         }
-        last
+        watch
     }
 
     /// Self-test only. Sends the host window the WM_PARENTNOTIFY a real press
@@ -251,9 +288,9 @@ mod imp {
         // SAFETY: a message with plain numbers for arguments, to this
         // thread's host window, handled at once by `press_proc`.
         unsafe { SendMessageW(hwnd, WM_PARENTNOTIFY, Some(WPARAM(button as usize)), Some(LPARAM(0))) };
-        let last =
+        let watch =
             WATCHED.with_borrow(|w| w.iter().find(|(h, _)| *h == hwnd.0 as isize).and_then(|(_, l)| l.upgrade()))?;
-        last.get().filter(|(_, at)| at.elapsed() < Duration::from_secs(1)).map(|(m, _)| m)
+        watch.last.get().filter(|(_, at)| at.elapsed() < Duration::from_secs(1)).map(|(m, _)| m)
     }
 
     // Self-test only: the press record of each watched host window, to read
@@ -261,7 +298,7 @@ mod imp {
     // name from the comctl32 the app loads).
     #[cfg(feature = "selftest")]
     thread_local! {
-        static WATCHED: std::cell::RefCell<Vec<(isize, std::rc::Weak<LastPress>)>> = const { std::cell::RefCell::new(Vec::new()) };
+        static WATCHED: std::cell::RefCell<Vec<(isize, std::rc::Weak<Watch>)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
     /// Self-test only: every window under the host, as (class name, has
@@ -513,7 +550,7 @@ mod imp {
         if let Err(e) = crate::native::attach_fullscreen(view, tab, proxy) {
             log!("tab {tab}: no fullscreen events: {e}");
         }
-        let last_press = watch_presses(view);
+        let presses = watch_presses(view, tab, proxy);
         // SAFETY: UI thread, owned interfaces, out parameters and handlers
         // (module docs); GetKeyState and GetAsyncKeyState only read key
         // states.
@@ -734,7 +771,7 @@ mod imp {
                         // The thread's key state, or the key physically down now
                         // (the press may not have reached this thread's queue yet).
                         let down = |vk: u16| GetKeyState(vk as i32) < 0 || GetAsyncKeyState(vk as i32) < 0;
-                        let (ctrl, shift, last) = (down(VK_CONTROL.0), down(VK_SHIFT.0), last_press.get());
+                        let (ctrl, shift, last) = (down(VK_CONTROL.0), down(VK_SHIFT.0), presses.last.get());
                         // The self-test fixes Ctrl here, not in the key state.
                         #[cfg(feature = "selftest")]
                         let (ctrl, fixed) = match ctrl_override() {
@@ -802,20 +839,25 @@ mod imp {
         #[test]
         fn records_presses_and_lets_go_when_the_window_goes() {
             let hwnd = message_window();
-            let last = watch_window(hwnd);
-            assert_eq!(Rc::strong_count(&last), 2, "the subclass holds one");
+            let told = Rc::new(Cell::new(0));
+            let count = told.clone();
+            let watch = watch_window(hwnd, Box::new(move || count.set(count.get() + 1)));
+            let last = || watch.last.get().map(|(middle, _)| middle);
+            assert_eq!(Rc::strong_count(&watch), 2, "the subclass holds one");
             notify(hwnd, WM_CREATE);
-            assert_eq!(last.get(), None, "a child created is no press");
+            assert_eq!((last(), told.get()), (None, 0), "a child created is no press");
+            notify(hwnd, WM_POINTERDOWN);
+            assert_eq!((last(), told.get()), (None, 1), "a touch is a press, with no button");
             notify(hwnd, WM_MBUTTONDOWN);
-            assert_eq!(last.get().map(|(middle, _)| middle), Some(true));
+            assert_eq!((last(), told.get()), (Some(true), 2));
             notify(hwnd, WM_LBUTTONDOWN);
-            assert_eq!(last.get().map(|(middle, _)| middle), Some(false));
+            assert_eq!((last(), told.get()), (Some(false), 3));
             notify(hwnd, WM_MBUTTONDOWN);
             notify(hwnd, WM_RBUTTONDOWN);
-            assert_eq!(last.get().map(|(middle, _)| middle), Some(false));
+            assert_eq!((last(), told.get()), (Some(false), 5));
             // SAFETY: this thread's window, destroyed once.
             unsafe { DestroyWindow(hwnd) }.expect("destroyed");
-            assert_eq!(Rc::strong_count(&last), 1, "WM_NCDESTROY gave its reference back");
+            assert_eq!(Rc::strong_count(&watch), 1, "WM_NCDESTROY gave its reference back");
         }
 
         // SetWindowSubclass may refuse another thread's window by itself;
@@ -832,8 +874,8 @@ mod imp {
                 unsafe { DestroyWindow(hwnd) }.expect("destroyed");
             });
             let hwnd = HWND(hwnd.recv().unwrap() as _);
-            let last = watch_window(hwnd);
-            assert_eq!(Rc::strong_count(&last), 1, "no subclass holds it");
+            let watch = watch_window(hwnd, Box::new(|| {}));
+            assert_eq!(Rc::strong_count(&watch), 1, "no subclass holds it");
             finish.send(()).unwrap();
             other.join().unwrap();
         }

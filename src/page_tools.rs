@@ -358,7 +358,7 @@ pub fn on_command(app: &mut App, cmd: PageCmd) {
             if app.win().tabs.active() == Some(id)
                 && let Some(v) = app.shown_view(id)
             {
-                let _ = v.focus();
+                app.focus_view(v);
             }
         }
     }
@@ -552,7 +552,7 @@ fn apply(app: &mut App) {
 
 fn focus_page(app: &App) {
     if let Some(v) = app.active_view() {
-        let _ = v.focus();
+        app.focus_view(v);
     }
 }
 
@@ -609,11 +609,12 @@ fn say_waiting(app: &mut App) {
 }
 
 /// The UI webview, as the notice or the message line, above the page, and
-/// what is open over the page still above it. With the tab column the UI
-/// webview covers the whole window unless it is the fullscreen notice band,
-/// so only the band is raised: a message line stays under the page.
+/// what is open over the page still above it. With the tab column or two
+/// panes the UI webview covers the whole window unless it is the fullscreen
+/// notice band, so only the band is raised: a message line stays under the
+/// pages (two panes without a column make room for it, `split_view`).
 pub fn raise_notice(app: &App) {
-    if app.side() == 0.0 || app.win().fullscreen.on() {
+    if (app.side() == 0.0 && app.split_shown().is_none()) || app.win().fullscreen.on() {
         native::raise(&app.win().ui);
     }
     crate::overlay::raise(app);

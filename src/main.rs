@@ -62,6 +62,7 @@ mod site_info;
 mod site_list;
 mod siteicons;
 mod sleep;
+mod split_view;
 mod store;
 mod strip;
 mod tab_groups;
@@ -418,6 +419,7 @@ fn run(dir: Option<&Path>, arg: Option<&str>) -> wry::Result<()> {
                     }
                     // A result held back while a private window was in front.
                     import::on_window_focused(&mut app);
+                    app.check_pane_keyboard();
                 }
                 WindowEvent::Focused(false) => {
                     overlay::on_window_unfocused(&mut app);

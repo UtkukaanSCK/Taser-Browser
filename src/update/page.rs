@@ -599,7 +599,7 @@ fn open_release_page(app: &mut App) {
     if app.open_tab(&page, Placement::End, true).is_ok()
         && let Some(v) = app.active_view()
     {
-        let _ = v.focus();
+        app.focus_view(v);
     }
 }
 
