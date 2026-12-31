@@ -37,9 +37,12 @@ This page lists plans, not features: what Taser does today is in
 
 ## Stage 4: privacy and battery
 
-- [ ] A choice for how much of the local network address WebRTC shows to
+- [x] A choice for how much of the local network address WebRTC shows to
       sites.
-- [ ] A choice of secure DNS provider.
+- A choice of secure DNS provider: not possible. WebView2 has no setting for
+  it (asked for in WebView2Feedback #4089), the browser engine has no
+  command-line switch for it, and changing the engine's own `Local State` file
+  is not supported. Windows has its own setting, for every program.
 - [ ] A battery saver: hidden tabs sleep sooner and wallpapers stay still when
       the computer is not plugged in.
 - [ ] Deleting data says so only once it is gone, everywhere it is offered.

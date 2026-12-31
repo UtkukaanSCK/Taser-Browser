@@ -18,6 +18,7 @@
   const customRemove = $("s-custom-remove");
   const startups = [...document.querySelectorAll('input[name="s-startup"]')];
   const trackings = [...document.querySelectorAll('input[name="s-tracking"]')];
+  const webrtcs = [...document.querySelectorAll('input[name="s-webrtc"]')];
   const appearances = [...document.querySelectorAll('input[name="s-appearance"]')];
   const themes = [...document.querySelectorAll('input[name="s-theme"]')];
   const themeDots = [...document.querySelectorAll("[data-theme-dot]")];
@@ -751,6 +752,7 @@
     for (const r of engines) r.checked = r.value === d.engine;
     for (const r of startups) r.checked = r.value === d.startup;
     for (const r of trackings) r.checked = r.value === d.tracking;
+    for (const r of webrtcs) r.checked = r.value === d.webrtc;
     for (const r of appearances) r.checked = r.value === d.appearance;
     showTheme(d, keep);
     for (const r of densities) r.checked = r.value === d.density;
@@ -860,6 +862,7 @@
   });
   for (const r of startups) r.addEventListener("change", () => r.checked && send("st-startup:" + r.value));
   for (const r of trackings) r.addEventListener("change", () => r.checked && send("st-tracking:" + r.value));
+  for (const r of webrtcs) r.addEventListener("change", () => r.checked && send("st-webrtc:" + r.value));
   for (const r of appearances) r.addEventListener("change", () => r.checked && send("st-appearance:" + r.value));
   for (const r of themes) r.addEventListener("change", () => r.checked && send("st-theme:" + r.value));
   themePick.addEventListener("change", () => send("st-themecolor:" + themePick.value));

@@ -88,6 +88,7 @@ fn allowed(cmd: &SettingsCmd) -> bool {
         | SettingsCmd::HttpsOnly(_)
         | SettingsCmd::StripParams(_)
         | SettingsCmd::Gpc(_)
+        | SettingsCmd::WebRtc(_)
         | SettingsCmd::ExitClear(_)
         | SettingsCmd::ExitHistory(_)
         | SettingsCmd::ExitCookies(_)
@@ -304,6 +305,7 @@ mod tests {
             "st-bmbar:always",
             "st-tracking:off",
             "st-https:0",
+            "st-webrtc:hide-local",
             "st-language:en",
             "st-ready",
             "st-section:privacy",

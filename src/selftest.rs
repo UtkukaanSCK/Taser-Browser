@@ -47,10 +47,10 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1659;
+const EXPECTED_CHECKS: u32 = 1664;
 
 /// The last step: it closes the last tab and ends a full run.
-const FINAL_STEP: u32 = 1165;
+const FINAL_STEP: u32 = 1170;
 
 /// A run of consecutive steps that starts from a state of its own and can run
 /// alone (`XB_SELFTEST_SUITES`). Each begins right after a step that leaves
@@ -125,7 +125,8 @@ const SUITES: &[Suite] = &[
     Suite { name: "bookmarks-bar", first: 1076, last: 1091, needs_overlay: true, checks: 22 },
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
-    Suite { name: "customize", first: 1128, last: 1165, needs_overlay: true, checks: 31 },
+    Suite { name: "customize", first: 1128, last: 1164, needs_overlay: true, checks: 29 },
+    Suite { name: "webrtc", first: 1165, last: 1170, needs_overlay: false, checks: 7 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1528,7 +1529,12 @@ const DELAYS: &[u64] = &[
     900, // 1162 its button; click it (gate: that window ready)
     900, // 1163 its panel; a choice from the first window (gate: that panel up)
     900, // 1164 one window, two tabs, the look as before (gate: scripts answered)
-    900, // 1165 close one tab; last tab close quits (gate: restored, two tabs)
+    900, // 1165 one tab; the settings at "Privacy" (gate: scripts answered)
+    900, // 1166 the standard choice; click "Hide local address" (gate: drawn)
+    900, // 1167 held and saved; click "Only through the proxy" (gate: held)
+    900, // 1168 held and saved; click "Standard" (gate: held)
+    900, // 1169 saved again; two tabs (gate: held)
+    900, // 1170 close one tab; last tab close quits (gate: restored, two tabs)
 ];
 
 /// What a new tab page shows: `main` (it is there), `ph` (the search box's
@@ -4234,6 +4240,7 @@ fn gate(n: u32) -> Option<Gate> {
                 .or_else(|| toolbar_buttons_gate(n))
                 .or_else(|| wallpaper_gate(n))
                 .or_else(|| customize_gate(n))
+                .or_else(|| webrtc_gate(n))
                 .or_else(|| vertical_list_gate(n))
                 .or_else(|| gesture_pins_gate(n))
                 .or_else(|| group_details_gate(n))
@@ -12323,6 +12330,7 @@ fn run(app: &mut App, n: u32) {
         1092..=1110 => toolbar_buttons_step(app, n),
         1111..=1127 => wallpaper_step(app, n),
         1128..=1164 => customize_step(app, n),
+        1165..=1169 => webrtc_step(app, n),
         FINAL_STEP => {
             app.wins.select(WinId::FIRST);
             crate::overlay::close(app);
@@ -28059,10 +28067,84 @@ fn customize_step(app: &mut App, n: u32) {
             let before = usize::try_from(recall("cz-appearance")).ok().and_then(|i| Appearance::ALL.get(i).copied());
             settings_cmd(app, SettingsCmd::Appearance(before.unwrap_or_default()));
             close_settings(app);
-            // The finale closes two tabs.
             app.activate(recalled_tab("cz-tab"));
             cz_set(app, SettingsCmd::Corners(Corners::Normal));
             cz_set(app, SettingsCmd::Density(Density::Normal));
+        }
+        _ => {}
+    }
+}
+
+// ---- The WebRTC setting (suite `webrtc`) ----
+
+/// The choice the page has marked, and whether its hint has text. What the
+/// choice does needs a restart: the unit tests of `ui` check the arguments.
+const WEBRTC_JS: &str = "(() => { const c = document.querySelector('input[name=s-webrtc]:checked'); \
+    const h = document.getElementById('s-webrtc-hint'); \
+    return `checked=${c ? c.value : 'none'};hint=${!!h && h.textContent.length > 0}`; })()";
+
+/// `webrtc` as `settings.json` has it now.
+fn webrtc_on_disk() -> String {
+    crate::store::flush(Duration::from_secs(2));
+    let v: serde_json::Value = serde_json::from_str(&settings_file()).unwrap_or_default();
+    v["webrtc"].as_str().unwrap_or("none").to_string()
+}
+
+fn webrtc_gate(n: u32) -> Option<Gate> {
+    use crate::settings::{Section, WebRtc};
+    Some(match n {
+        1165 => Gate::app(|app| app.wins.len() == 1 && idle(app) && answered()),
+        1166 => Gate::app(|app| settings_shows(app) && settings_section_is(app, Section::Privacy) && answered())
+            .and(in_settings(|| WEBRTC_JS.to_string(), |r| field(r, "checked") != "none")),
+        1167 => Gate::app(|app| app.settings.value.webrtc == WebRtc::HideLocal && answered()),
+        1168 => Gate::app(|app| app.settings.value.webrtc == WebRtc::ProxyOnly && answered()),
+        1169 => Gate::app(|app| app.settings.value.webrtc == WebRtc::Standard && answered()),
+        // The finale's gate is `address_bar_gate`'s `FINAL_STEP`.
+        _ => return None,
+    })
+}
+
+fn webrtc_step(app: &mut App, n: u32) {
+    use crate::settings::{Section, WebRtc};
+    app.wins.select(WinId::FIRST);
+    match n {
+        1165 => {
+            crate::overlay::close(app);
+            app.foreground = None;
+            close_settings(app);
+            close_extra_tabs(app);
+            crate::settings::open(app, Some(Section::Privacy));
+        }
+        1166 => {
+            settings_eval(app, "webrtc-is-standard-at-first", WEBRTC_JS, |r| {
+                let ok = field(&r, "checked") == "standard" && field(&r, "hint") == "true";
+                check("webrtc-is-standard-at-first", ok, &r);
+            });
+            settings_click(app, "input[name=s-webrtc][value=hide-local]");
+        }
+        1167 => {
+            let (held, disk) = (app.settings.value.webrtc, webrtc_on_disk());
+            let ok = held == WebRtc::HideLocal && disk == "hide-local";
+            check("webrtc-hide-local-is-saved", ok, format!("{held:?}, on disk {disk}"));
+            settings_click(app, "input[name=s-webrtc][value=proxy-only]");
+        }
+        1168 => {
+            let (held, disk) = (app.settings.value.webrtc, webrtc_on_disk());
+            let ok = held == WebRtc::ProxyOnly && disk == "proxy-only";
+            check("webrtc-proxy-only-is-saved", ok, format!("{held:?}, on disk {disk}"));
+            // Drawn anew from what Rust holds, not only as it was clicked.
+            crate::settings::open(app, Some(Section::Privacy));
+            settings_eval(app, "webrtc-choice-is-drawn", WEBRTC_JS, |r| {
+                check("webrtc-choice-is-drawn", field(&r, "checked") == "proxy-only", &r);
+            });
+            settings_click(app, "input[name=s-webrtc][value=standard]");
+        }
+        1169 => {
+            let disk = webrtc_on_disk();
+            check("webrtc-standard-is-saved-again", disk == "standard", format!("on disk {disk}"));
+            // The finale closes two tabs.
+            close_settings(app);
+            app.handle(UserEvent::Ui(WinId::FIRST, UiCommand::NewTab));
         }
         _ => {}
     }
@@ -28238,8 +28320,8 @@ mod tests {
 
     #[test]
     fn a_gap_is_entered_and_the_last_suite_ends_the_run() {
-        let plan = plan_for(&parse_suites(Some("customize,navigation")).unwrap(), true);
-        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1128..=FINAL_STEP).collect();
+        let plan = plan_for(&parse_suites(Some("webrtc,navigation")).unwrap(), true);
+        let want: Vec<u32> = (0..=20).chain([ENTER, SETTLED]).chain(1165..=FINAL_STEP).collect();
         assert_eq!(steps(&plan), want);
         assert_eq!(plan.items.iter().filter(|(n, _)| *n == ENTER).count(), 1);
     }

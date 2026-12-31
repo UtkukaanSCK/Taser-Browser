@@ -47,6 +47,10 @@ version's section into its GitHub release.
   colour or a picture behind it, the name, clock, search box, most visited and
   bookmarks each shown or hidden, one to three rows, and up to 20 shortcuts
   you add yourself.
+- "Network address in calls (WebRTC)" in Settings under "Privacy": keep your
+  computer's local network address from sites, or let calls go only through a
+  proxy or relay, where they may fail. It takes effect after a restart, and
+  sites still see your public address.
 
 ### Changed
 
