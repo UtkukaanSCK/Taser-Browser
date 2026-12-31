@@ -197,6 +197,50 @@ Known limits, left as they are:
   memory, or a fault in native code (WebView2's own, or Windows') ends Taser
   without a line about it: the log then stops after its last ordinary line.
 
+## Network address in calls (WebRTC)
+
+Pages make calls and send data straight to another computer with WebRTC, and
+the page learns the network addresses that could be used. "Network address in
+calls (WebRTC)", under "Privacy" in the settings, limits which (`webrtc` in
+`settings.json`):
+
+| Choice | What a page gets |
+| --- | --- |
+| Standard (default) | the browser engine's own behaviour, no switch added. A page without the microphone sees made-up local names (`….local`) and, through a server it picks, the public address. Once it may use the microphone it sees the real addresses of every network adapter |
+| Hide local address | no local address or name, also with the microphone allowed. The public address is still shown |
+| Only through the proxy (calls may fail) | no address, and nothing is sent over UDP outside a proxy. Calls work only through a relay reached over TCP |
+
+It is one setting for all windows, private ones and containers included,
+because all of them share one browser process. That process gets it when it
+starts (`--webrtc-ip-handling-policy`, `ui::release_args`), so a change takes
+effect after Taser is restarted. Only two fixed texts can be added to the
+process's arguments; an unknown value in the file reads as Standard.
+
+What each choice does was tried with WebView2 runtime 159.0.4402.78, against
+servers on the same computer, without extensions.
+
+Known limits, left as they are:
+
+- It is about WebRTC only. Every site sees the public address you connect
+  from, whatever is chosen.
+- With "Hide local address" a call straight between two computers of the same
+  network has no local address to use, and may fail.
+- "Only through the proxy" does not set up a proxy. With none in Windows'
+  settings, a page can still reach a relay over TCP directly, and the relay
+  sees the public address.
+- An extension that sets this itself, as some VPN extensions do, probably
+  takes precedence. This was not tried.
+- Started again right after a change, Taser waits up to about 10 seconds for
+  the old browser process to end. If it is still there, a message says the
+  previous Taser is still closing; the choice is kept for the next start.
+- A later runtime could drop the switch; it would then act like Standard, with
+  no message.
+
+There is no choice of a secure DNS provider: WebView2 has no setting for it,
+and the browser engine reads it only from an internal file that is not meant
+to be edited. Windows has a setting of its own (DNS over HTTPS, in the network
+adapter's DNS settings), which serves every program.
+
 ## Saved passwords
 
 "Offer to save passwords", under "Forms and passwords" in the settings, is off
