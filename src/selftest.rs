@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1707;
+const EXPECTED_CHECKS: u32 = 1706;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1221;
@@ -126,7 +126,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
     Suite { name: "customize", first: 1128, last: 1165, needs_overlay: true, checks: 29 },
-    Suite { name: "split-view", first: 1166, last: 1221, needs_overlay: true, checks: 50 },
+    Suite { name: "split-view", first: 1166, last: 1221, needs_overlay: true, checks: 49 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -1572,7 +1572,7 @@ const DELAYS: &[u64] = &[
     300, // 1205 the keyboard to the active page (gate: the pair, loaded)
     500, // 1206 whether it got it
     300, // 1207 the opener calls focus() on the window beside (gate: answered)
-    900, // 1208 check nothing changed (gate: answered)
+    900, // 1208 check nothing changed (the delay lets a take arrive)
     500, // 1209 the window beside takes the keyboard (gate: answered)
     600, // 1210 again
     600, // 1211 and a third time
@@ -28154,7 +28154,10 @@ const SPLIT_JS: &str = "(() => { const el = (id) => document.getElementById(id);
     + ';address=' + el('address').value \
     + ';dark=' + matchMedia('(prefers-color-scheme: dark)').matches; })()";
 
-/// Run in the page that opened `window.__w`: it takes the keyboard there.
+/// Run in the page that opened `window.__w`: it asks for the keyboard there.
+/// WebView2 moves nothing for it from one view to another (seen on x64 and
+/// ARM64, with a gesture and without), so what follows is checked as a
+/// result, not as a take that was handed back.
 const SPLIT_OPENER_FOCUS_JS: &str =
     "(() => { const w = window.__w; if (!w || w.closed) return 'none'; w.focus(); return 'called'; })()";
 
@@ -28276,11 +28279,11 @@ fn split_view_gate(n: u32) -> Option<Gate> {
             let (a, b) = (recalled_tab("split-a"), recalled_tab("split-b"));
             split_on_screen(app, a, b) && split_loaded(app, a, b) && answered()
         }),
-        1190 | 1194 | 1196 | 1207 | 1209 | 1214 => Gate::app(|_| answered()),
+        1190 | 1194 | 1196 | 1207..=1209 | 1214 => Gate::app(|_| answered()),
         // After a take: its focus event has come and been handed back. (A
         // gate that stays shut runs its step all the same, and it fails.)
         1191 | 1195 | 1198 | 1201 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-b")) > 0 && answered()),
-        1208 | 1210 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 0 && answered()),
+        1210 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 0 && answered()),
         1211 => Gate::app(|app| app.win().tabs.grabs(recalled_tab("split-w")) > 1 && answered()),
         1212 => Gate::app(|app| app.win().tabs.split_of(recalled_tab("split-a")).is_none() && answered()),
         1197 => Gate::app(|app| overlay_shows(app, Mode::CloseAsk) && answered()),
@@ -28340,17 +28343,6 @@ fn split_take_keyboard(app: &mut App, id: TabId) {
 fn split_real_take(app: &App, name: &'static str, id: TabId, there: bool) {
     let seen = app.win().tabs.grabs(id);
     check(name, there && seen > 0, format!("the keyboard was there: {there}; hand-backs seen: {seen}"));
-}
-
-/// For the log: where the keyboard is after the opener's `focus()` on the pane
-/// beside (tabs: active, beside, opener), and what that page saw of it.
-fn split_opener_trace(app: &App, tabs: [TabId; 3]) {
-    let held = tabs.map(|id| app.view(id).is_some_and(crate::native::has_keyboard));
-    trace(&format!("opener focus: has the keyboard {held:?}, {}", crate::native::focus_class()));
-    let seen = "[document.hasFocus(), window.__got, document.visibilityState].join('|')";
-    quiet_eval(app.view(tabs[1]), "split-opener-trace", seen, |r| {
-        trace(&format!("opener focus: the page beside has focus|focus events|visibility {r}"));
-    });
 }
 
 fn overlay_has_keyboard(app: &App) -> bool {
@@ -28706,24 +28698,18 @@ fn split_focus_step(app: &mut App, n: u32) {
             }
             remember("split-w", w.map_or(-1, |id| id as i64));
         }
-        1206 => {
-            split_had(app.view(a), "split-page-had", has_focus);
-            // For the log: whether the opener's `focus()` reaches the page at all.
-            let count = "window.__got = 0; addEventListener('focus', () => window.__got++); 'ok'";
-            quiet_eval(app.view(w), "split-opener-trace-set", count, |_| {});
-        }
+        1206 => split_had(app.view(a), "split-page-had", has_focus),
         1207 => {
             app.win_mut().tabs.forget_grabs(w);
-            // The attack: a third page, which opened the one beside, moves the
-            // keyboard there without anyone's press.
+            // A third page, which opened the one beside, asks for the keyboard
+            // there without anyone's press.
             quiet_eval(app.view(e), "split-opener-calls-focus", SPLIT_OPENER_FOCUS_JS, |r| {
                 check("split-opener-calls-focus", r == "called", &r);
             });
         }
         1208 => {
             let had = recall("split-page-had") == 1;
-            split_opener_trace(app, [a, w, e]);
-            split_real_take(app, "split-opener-focus-is-a-real-take", w, had);
+            trace(&format!("the opener's focus(): hand-backs seen {}", app.win().tabs.grabs(w)));
             let kept = app.win().tabs.active() == Some(a) && split_on_screen(app, a, w);
             ui_eval(app, "split-opener-focus-changes-nothing", SPLIT_JS, move |r| {
                 let drawn = field(&r, "active") == "0" && field(&r, "address").contains("split-a");
@@ -28731,8 +28717,8 @@ fn split_focus_step(app: &mut App, n: u32) {
             });
             let left = app.view(w).is_some_and(crate::native::has_keyboard);
             quiet_eval(app.view(a), "split-opener-focus-takes-no-keys", has_focus, move |r| {
-                let seen = format!("the window beside has it: {left}; the active page has it: {r}");
-                check("split-opener-focus-takes-no-keys", !left && r == "true", seen);
+                let seen = format!("had {had}; the window beside has it: {left}; the active page has it: {r}");
+                check("split-opener-focus-takes-no-keys", had && !left && r == "true", seen);
             });
         }
         1209 => split_take_keyboard(app, w),
