@@ -275,7 +275,7 @@ pub fn leave_menu(app: &mut App) {
     }
     match group.filter(|&g| app.win().tabs.tab_group(g).is_some() && !app.win().fullscreen.on()) {
         Some(g) => {
-            let _ = app.win().ui.focus();
+            app.focus_strip();
             let _ = app.win().ui.evaluate_script(&format!("xb.focusGroup({})", g.0));
         }
         None => app.focus_after_switch(),

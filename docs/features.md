@@ -74,7 +74,8 @@ data" (a private window's settings have no such button).
 
 **Pinned tabs.** A tab's context menu (right-click, or Shift+F10 / the Menu
 key on a focused tab) has "Pin tab" (or "Unpin tab"), "Mute tab" (or "Unmute tab"; not for a restored tab nobody has shown yet,
-which has no page to mute), "Reload", "Duplicate tab", the tab group items,
+which has no page to mute), "Reload", "Duplicate tab", the split view items
+(see "Split view"), the tab group items,
 "Move to new window" (not for a window's only tab, nor at 20 windows), one
 "Move to window: …" per other window, "Close
 tab", "Close other tabs" and "Close tabs to the right"; the main menu's "Pin tab" does the same
@@ -295,6 +296,104 @@ reader reads the name with the tab.
 - The page's right-click menu has no "Open link in container", and sites are
   not put into containers on their own.
 
+## Split view
+
+Two tabs of one window side by side. The two are a pair: neighbours in the
+strip (or the tab column), neither pinned, both in the same group or in none,
+and a tab is in one pair at most. A window may have several pairs; the one the
+active tab is in is on screen.
+
+**Ways in.** "Open in split view" in a tab's context menu puts that tab to the
+right of the active tab, which stays active; the chosen tab moves next to it
+and into its group, and leaves a pair it was in. It is not offered for the
+active tab itself, for a pinned tab, beside a pinned tab, or for the other
+half of the active tab's own pair. A tab of a pair also has "Separate tabs"
+and "Swap sides". The shortcut actions "Split view: open or separate" and
+"Go to the other side of split view" have no keys until you choose them (see
+"Keyboard shortcuts"): the first separates the active tab's pair, or opens a
+new tab to the right of the active one, with the keyboard in the address bar
+(it does nothing on a pinned tab).
+
+**On screen.** The pages lie side by side under the toolbar, each in an
+outline, with an 8 px divider between them. One of the two is the active tab:
+its outline is thicker as well as in the theme color, and the address bar, the
+toolbar, find, zoom and every shortcut act on it. In the strip the two tabs
+carry a line, and their accessible names end in "(split view, left)" or
+"(split view, right)".
+
+**Which side is active.** A press in a pane (a mouse button, a finger or a
+pen), in its page, reader view or settings page, makes its tab the active
+one. So do the "Go to the other side of split view" shortcut and choosing the
+tab in the strip, which are the ways in from the keyboard. The keyboard going
+into the other pane by itself does not switch, and neither does a screen
+reader's focus: a page that got the keyboard with nobody touching anything
+would become the tab in the address bar, under what is being typed. In the
+WebView2 the self-test runs on, a page has not been seen to do that: `focus()`
+from the page that opened it, its own `focus()`, a field with `autofocus` and a
+navigation all left the keyboard where it was. Taser does not rely on it.
+
+Taser hands such a keyboard back, after the other pane has had it for a
+moment: to an open menu or question if that had it last, which stays open,
+else to the address bar (with what was half typed in it) or the rest of the
+strip if that had it last, else to the active page. Keys typed in that moment
+reach the other page. The third time a pane takes it, the pair is separated,
+however far apart the three are. A take while Taser is behind another
+program is not counted. The count starts again only when you go to that
+pane: a press in it, the other-side shortcut, or its tab in the strip (a
+"Switch to tab" row of the address bar or the tab search, Ctrl+Tab and Ctrl
+with a number do not). A screen reader that moves the keyboard focus into the
+other pane counts the same way.
+
+Shortcuts pressed in a pane that is not the active one are ignored, except "Go
+to the other side of split view". A new tab that the pane beside opens stays
+behind, unless a press made that pane active first (see "Windows a page
+opens").
+
+**The divider** starts in the middle. Drag it, or double-click it to go back to
+half and half. With the keyboard (Tab reaches it): ← and → move it by 2 % of
+the two pages' width, with Shift by 10 %, Home and End as far as it goes. A
+page gets 15 % to 85 % of the width and, while the window has room for two
+such pages, at least 300 px.
+
+**Closing, moving, pinning.** Closing one half leaves the other as an ordinary
+tab, the active one if the closed tab was. Dragging a half, or moving it with
+Ctrl+Shift+PageUp/PageDown, moves the pair; nothing opens or is dropped
+between the two. Adding a half to a group or taking it out does so for both.
+Pinning a half, or moving it to another window, separates them.
+
+- A window with less than 608 px beside the tab column shows the active tab
+  alone; the other comes back when there is room again.
+- Full screen, the window's or a page's, is the active tab's alone.
+- While the "Customize" panel is up, the active tab's page has the window to
+  itself, as the panel would lie over one of the two. The other comes back when
+  the panel closes.
+- A wallpaper behind the tabs and toolbar also shows around the panes. A new
+  tab page in a pane draws it for itself, not as a continuation of the strip's.
+- Without the tab column, a message line moves both pages down while it is up.
+- The page beside the active one is on screen, so it does not sleep, and it is
+  loaded when a saved pair is first shown.
+- A page's own questions (a permission, `alert`) are WebView2's and show in the
+  pane of the page that asks. Taser's own, about opening another program or
+  adding from the Web Store, are taken from the active tab only, as before.
+- A private window has split view too; like its tabs, its pairs are not saved.
+
+Known limits, left as they are: two panes, side by side only; a tab cannot be
+dragged onto a page to split it; a link has no "open in split view", as the
+menu on a right click in a page is WebView2's own. About the keyboard:
+
+- It is handed back after the other pane has it, so what is typed in the
+  instant between the two reaches that page, which can take it for your own
+  input (to play sound, say, to open a tab behind or a file dialog, or to
+  write to the clipboard).
+- While the address bar has it, the typed text and the caret come back, but
+  the suggestions close until the next key; an extension's popup closes.
+- A link opened in the other pane without a press (a screen reader's "click",
+  say) opens its new tab behind.
+- A tap or a pen press has not been tried on a touch screen.
+- A page's own question (`alert`, a sign-in, a permission) in the other pane
+  is WebView2's: whether it can take an Enter meant for the active page has
+  not been checked.
+
 ## Sleeping tabs
 
 A tab left unused is put to sleep: WebView2 suspends its page, which keeps
@@ -305,7 +404,8 @@ wakes it, and so does anything that loads another page in it.
 "Put unused tabs to sleep", under "Tabs" in the settings: never, or after 5
 minutes, 30 minutes (the default) or 2 hours of not being used.
 
-A tab stays awake while it is the active tab of its window, is not a web page
+A tab stays awake while it is the active tab of its window or beside it in
+split view, is not a web page
 (`http` or `https`: the new tab page, the settings, extensions' pages), is
 loading, plays sound (muted or not), has a download under way or waiting to be
 asked where to save it, has asked for
@@ -341,7 +441,8 @@ lists them); such a tab is asked again after the same time.
 F11 and a page's own fullscreen (a video, `requestFullscreen`) hide the strip.
 Every entry shows a notice over the top centre for 3.5 s: the site's host (from
 the tab's URL, not from the page) and the way out (Esc; for window fullscreen
-also the key "Full screen" has, if it has one). Known trade-offs:
+also the key "Full screen" has, if it has one). In split view the active tab
+has the window to itself. Known trade-offs:
 
 - For those 3.5 s the notice band (600x40 at the top centre) takes clicks
   there instead of the page.
@@ -361,10 +462,12 @@ also the key "Full screen" has, if it has one). Known trade-offs:
 
 ## Session, window and single instance
 
-The open tabs (order, active tab, titles, zoom, pinned, tab groups) and the window's size,
+The open tabs (order, active tab, titles, zoom, pinned, tab groups, split view
+pairs and where their divider is) and the window's size,
 position and maximized state come back on the next start. F11 fullscreen does
 not: the window reopens as it was before F11. Tab history (Back/Forward) is
-not kept either. Only the active tab loads at start; the others show their
+not kept either. Only the active tab loads at start (in split view, with
+the tab beside it); the others show their
 saved titles and load when first selected. Closing the last tab of the last window quits and
 keeps that tab for the next start. While "Clear browsing data on exit" clears history, the tabs are not kept at all (see "Clearing at
 quit").
@@ -424,9 +527,11 @@ normal window is never offered a private one, nor the other way round.
 **Windows a page opens.** A page's `window.open` or a link with
 `target="_blank"` opens a tab at the end of the strip, or at the end of the page's
 tab group (Ctrl+click and middle click open it behind), when the user asked for
-it with a click or a key press and the address is `http` or `https` of at most 8 KiB. The tab is the
-window the page asked for, not an unrelated tab: `window.open` returns it, and
-the new page has `window.opener`, so `postMessage`, `closed` and `close()`
+it with a click or a key press and the address is `http` or `https` of at most
+8 KiB. It comes to the front only if the page's own tab is the active one: from
+any other tab, in split view or not, it opens behind. The tab is the window the
+page asked for, not an unrelated tab: `window.open` returns it, and the new
+page has `window.opener`, so `postMessage`, `closed` and `close()`
 work between the two, which a pop-up that reports back to its page needs, a
 sign-in one for example. A window opened with `noopener` (a
 `target="_blank"` link has it by default) has no `window.opener`, as in other
@@ -826,7 +931,8 @@ history left unticked.
 ## Bookmark folders
 
 The bookmark list (Ctrl+Shift+O) is a tree: at each level the folders by
-name, then the bookmarks, newest first. A folder starts closed; a click,
+name, then the bookmarks, newest first (the top level takes the bookmarks
+bar's order once you have arranged it, below). A folder starts closed; a click,
 Enter, or the right and left arrow keys open and close it, and it stays as
 it was left until Taser closes. Its row shows how many bookmarks it holds,
 those of its subfolders included. While the search box has text the list is
@@ -871,9 +977,12 @@ and leave the second file alone, so going back to one loses nothing; they
 show one flat list. Versions before 0.4.0 drop the paths when they next
 save. Removing or moving a bookmark out of a folder lists that folder even
 when it still holds other bookmarks, and each one listed counts toward the
-1,000.
+1,000. The same file keeps the bookmarks bar's order; an older Taser that
+rewrites the file leaves it out, and the bar is back to the default order.
 
-**Not there.** No drag and drop, and no way to move a folder into another one.
+**Not there.** No drag and drop in the list itself. A folder moves into another
+one only by being dragged onto it on the bookmarks bar, so only a folder of the
+top level into another of the top level.
 The editor offers the first 200 folders (and always the bookmark's own). If
 the chosen folder cannot take the bookmark (the 4 MiB of `bookmarks.json`),
 the editor says there is no room and stays open.
@@ -881,8 +990,8 @@ the editor says there is no room and stays open.
 ## Bookmarks bar
 
 A row under the toolbar with the top level of the bookmarks, in the list's
-order: the folders by name, then the bookmarks, newest first. Off unless
-chosen: under "Appearance", "Bookmarks bar" is Never (the default), Always or
+order: at first the folders by name, then the bookmarks, newest first, and
+then as you arrange it (below). Off unless chosen: under "Appearance", "Bookmarks bar" is Never (the default), Always or
 Only on the new tab page. Ctrl+Shift+B hides the bar where it shows and else
 sets Always (so it replaces "Only on the new tab page"); the keys can be
 changed or turned off ("Keyboard shortcuts"). The choice reaches every window
@@ -901,8 +1010,27 @@ which lists it in the order it has; the bar takes at most 100 items.
   list's foot. A second press on the button closes it.
 - A right click (or Shift+F10, the Menu key) opens the item's menu: Open, Open
   in new tab and Delete for a bookmark; Open, New folder, Rename and Delete for
-  a folder. Delete asks as it does in the list; New folder and Rename ask in the
+  a folder; and for both, "Move left" and "Move right" where there is an item on
+  that side. Delete asks as it does in the list; New folder and Rename ask in the
   list itself.
+- **Arrange.** Drag an item along the bar: a line shows where it lands. Esc, or
+  letting go off the bar, changes nothing. Dropped on the middle half of a
+  folder (which is outlined) it moves into that folder; nearer the folder's
+  edges it goes beside it. "Move left" and "Move right" reorder from the
+  keyboard, which stays on the item. Screen readers are told what each move or
+  drop did. One that is refused says why in a line over the top of the page: a
+  folder is not moved into one that already has a folder of its name, a folder
+  path has its limit, an address may not be one that can be kept, and
+  `bookmarks.json` may be full.
+- **Add.** Drag the page's icon at the start of the address bar (the one that
+  opens the site information) onto the bar to bookmark the page there, or drop
+  a link on it. Only `http` and `https` addresses are taken. An address that is
+  bookmarked already moves to where it was dropped and keeps its title.
+- **The order** is of the top level, folders and bookmarks together, and the
+  bookmark list's top level follows it. Once the bar has been arranged, what is
+  added later goes after the arranged items, so on a full bar new bookmarks are
+  under the "»" button. The places of the first 100 are kept. A bookmark or a
+  folder that leaves the top level is taken out of the saved order.
 - **Keyboard and screen readers.** The bar is one Tab stop; Left, Right, Home
   and End move along it. It is a toolbar named "Bookmarks bar", a folder is
   read as "Folder: <name>", and a folder's button and "»" say whether their
@@ -916,10 +1044,14 @@ A private window shows the same bookmarks, as its list does, with icons only
 from what normal browsing has already seen; nothing is fetched or recorded for
 the bar. Web pages cannot reach it.
 
-**Known limits.** No drag and drop: items cannot be reordered, and a page or a
-link cannot be dragged onto the bar (Ctrl+D adds). The overflow list shows what
-did not fit when it was opened. The empty part of the bar does not drag the
-window.
+**Known limits.** A drag reaches only what shows on the bar, not what is
+behind "»" or in a folder's list. No key moves an item into a folder (the
+bookmark editor moves a bookmark). A tab cannot be dragged onto the bar:
+dragging a tab reorders the tabs. A link dragged from a page reaches the bar
+only if WebView2 hands a drag from the page's view to the toolbar's, which has
+not been checked by hand yet. An export and a search do not follow the bar's
+order. The overflow list shows what did not fit when it was opened. The empty
+part of the bar does not drag the window.
 
 ## Bookmark import and export
 
@@ -1116,15 +1248,15 @@ All in `%LOCALAPPDATA%\Taser`, next to the WebView2 profile
 
 | File | Contents | Written |
 | --- | --- | --- |
-| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
+| `session.json` | open tabs (URL, title, zoom (a whole percent from 25 to 500; missing or anything else gives the tab the default zoom), `"pinned": true` only on pinned ones; missing or not a boolean reads as unpinned, and pinned tabs are kept first; `"container"` (the id from `containers.json`) only on tabs in a container, and a tab whose id names no container is not restored; on a grouped tab `"group"`, an index into the window's `groups`; on the left tab of a split view pair `"split"`, its share of the two pages' width in thousandths, brought into 150 to 850: the tab after it is the right one, and anything but a whole number from 0, or a mark with no tab after it, on or before a pinned tab, on a tab that is already a right half, or across two groups, is no pair) and the active one, at most 500 tabs in all, with that window's `window` rect; `others`: the other windows, each `{"tabs","active","window"}` (at most 20; a malformed one is dropped, the file stays `"v": 1`); a window with tab groups also has `groups`, a list of `{"name","color","collapsed"}` (the name cut to 64 characters without control or bidirectional control characters, empty when nothing of it would be seen; an unknown colour read as grey); a tab keeps its group only if it is not pinned and the group's tabs stand together; older versions ignore both fields and load every tab | ~1.5 s after a change and at exit |
 | `containers.json` | `{"v":1,"next","containers":[{"id","name","color","used"}],"delete":[...]}`: the containers, in order (`name` absent on a starting one not renamed; `color` one of blue, turquoise, green, yellow, orange, red, pink, purple; `used`: it may hold data), and the ids of deleted ones whose data is still to be deleted; at most 12 containers, names of at most 32 characters, 8 ids to delete, file at most 16 KiB. A container's profile is named `xbc-<id>` | on each change |
 | `running.json` | the running Taser's process id (`pid`) and program path (`exe`), by which another copy of Taser finds it; file at most 128 KiB | at start; left behind at exit |
 | `window.json` | normal rect (physical px), maximized, of the window used last (older versions read only this) | same |
 | `history.jsonl` | one `{"u","t","ts"}` line per visit; past 50,000 visits compacted to 40,000; at most the last 16 MiB read | appended at most every 2 s and at exit |
 | `site-icons.json` | `{"v":1,"icons":[{"site","png"}]}`, oldest first: the icon of a site (host with its port, `www.` dropped) as base64 PNG, for the new tab page's tiles. At most 300 sites, each icon at most 16 KiB of PNG (checked by its signature and header when read), file at most 4 MiB: when they do not all fit the most recently seen sites stay. An entry that is not fit is dropped and the rest is read. Never written for a private window | 2 s after a new site's icon, and at exit (a known icon seen again only moves in the order, written with the next change and at exit; a known site whose icon changes again, as a page with a badge does, is kept in memory and written at most once a minute, with the next write or at exit); on a background thread; emptied by "Delete all history", "Clear browsing data" and clearing history at quit, which also delete its `.bak` and `.corrupt` copies |
 | `bookmarks.json` | `{"v":1,"items":[{"url","title","added","folder"}]}`; `folder` (a list of names, outermost first, at most 16 of up to 128 characters, 512 in all) only for a bookmark in a folder; at most 10,000 items, file at most 4 MiB | on each change |
-| `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]]}`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths, file at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
-| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom, background; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour, picture or wallpaper, `colour` as `#rrggbb`, `wallpaper` (aurora, dunes, peaks, waves, night, sunset, forest, ocean, blossom, neon, mono, paper; default and anything else aurora; see "Wallpapers"), `behind_tabs` (on/off, default on: the wallpaper or picture behind the tabs and toolbar too), `picture_colour` (`#rrggbb`: the colour the kept picture has most of, written when it is set or found different on reading, removed with it; anything else reads as none), `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
+| `bookmark-folders.json` | `{"v":1,"folders":[["name","name inside it"]],"order":[{"f":"name"},{"u":"address"}]}`. `folders`: folder paths, outermost name first, kept so a folder outlives its last bookmark; the same limits as a bookmark's `folder`; at most 1,000 paths. `order`: the bookmarks bar as arranged, top-level folders (`f`) and bookmarks (`u`), at most 100, left out until the bar is arranged; it places items and never adds or removes one. File at most 4 MiB. An entry that is not fit is dropped and the rest is read | on each change |
+| `settings.json` | `engine` (duckduckgo, google, bing, custom), `custom_engine` (your own search engine's `name` and `url`; see "Search keywords"; absent or unusable: none, and `custom` reads as duckduckgo), `startup` (last session, one blank tab or the home page), `home` (an http/https address of at most 2,048 characters; empty: the new tab page), `autofill` (on/off), `save_passwords` (on/off, default off; see ["Saved passwords"](privacy-and-security.md#saved-passwords)), `download_dir` (empty: the system Downloads folder), `tracking` (off, basic, balanced, strict; default balanced), `https_only`, `strip_params`, `gpc` (each on/off, default on; see ["Privacy"](privacy-and-security.md#privacy)), `webrtc` (standard, hide-local, proxy-only; default standard, also for anything else; read at start; see ["Network address in calls"](privacy-and-security.md#network-address-in-calls-webrtc)), `exit_clear` (on/off, default off) with `exit_clear_history`, `exit_clear_cookies`, `exit_clear_cache` (each on/off, default on; see "Clearing at quit"), `default_zoom` (a zoom level as a whole percent, default 100; anything else reads as 100), `confirm_close` (on/off, default on), `ask_download` (on/off, default off), `appearance` (system, light, dark; default system), `theme` (default, blue, green, teal, purple, pink, red, orange, yellow, custom, background; default `default`), `theme_color` (`#rrggbb`: your own theme color, used when `theme` is custom), `corners` (square, normal, round; default normal; see "Theme color and corners"), `density` (normal, compact; default normal; see "Density"), `toolbar` (`order`: home, address, extensions, downloads; `hidden`: any of home, extensions, downloads; an unknown or repeated name is dropped, one that `order` lacks follows in the default order; see "Toolbar buttons"), `bookmarks_bar` (never, always, newtab; default never; see "Bookmarks bar"), `language` (system, en, tr; default system; see "Menu, downloads and settings"), `updates` (on/off, default on; see "Updates" below), `sleep_tabs` (off, 5m, 30m, 2h; default 30m; see "Sleeping tabs"), `ctrl_tab_recent` (on/off, default off; see "Keyboard shortcuts"), `first_run_ublock` (on/off, default on: whether the first start installs uBlock Origin Lite; Setup's answer, no switch in the settings; see [extensions.md](extensions.md)), `vertical_tabs` (on/off, default off: see "The tab column"), `side_width` (the column's width, 160 to 400, default 220), `side_collapsed` (on/off, default off), `import` (what is still to be brought from another browser: `from` chrome, edge or brave, `bookmarks`, `history`, `extensions` each on/off, `tries` the starts that have worked on it; anything else asks for nothing; see "Importing from another browser"), `newtab` (the new tab page's look: `background` theme, colour, picture or wallpaper, `colour` as `#rrggbb`, `wallpaper` (aurora, dunes, peaks, waves, night, sunset, forest, ocean, blossom, neon, mono, paper; default and anything else aurora; see "Wallpapers"), `behind_tabs` (on/off, default on: the wallpaper or picture behind the tabs and toolbar too), `picture_colour` (`#rrggbb`: the colour the kept picture has most of, written when it is set or found different on reading, removed with it; anything else reads as none), `name`, `clock`, `search`, `sites`, `bookmarks` each on/off, `rows` 1 to 3, `shortcuts` at most 20 of `{"title","url"}`, an address at most 1,024 bytes; a bad field reads as its default and a shortcut that is not fit is dropped; see "The new tab page's look"); `shortcuts` (the keys you changed: an object from an action's name, such as `new-tab`, to `off` or to keys written as `ctrl+shift+84`, the modifiers then the Windows virtual-key code; an entry that does not read, is refused or repeats another's keys leaves that action with its default keys, an unknown name is ignored, and `menu` cannot be `off`; see "Keyboard shortcuts"); file at most 128 KiB | on each change; Setup writes `engine`, `startup`, `appearance`, `tracking`, `first_run_ublock` and `import` (removed for "Don't import") and keeps the rest |
 | `newtab-background.jpg` | the copy of your new tab page picture: a JPEG of at most 2,560 pixels a side and 3 MiB (a longer file is not read); written as a temporary file, flushed, then renamed, with no `.bak`; the original's path is not stored | when a picture is chosen; deleted by "Remove picture" |
 | `import-tmp\` | a copy of another browser's history while it is read (see "Importing from another browser") | during an import; deleted after it, and emptied at each start |
 | `update\` | a newer `taser-setup.exe` being installed (as `taser-setup-<version>-<pid>.exe`): written only after its SHA-256 matched the release's `SHA256SUMS.txt`, held open (read-only sharing) until it starts, also while it waits for "Update" because the page was closed; deleted if it does not start, when "Check for new versions" is turned off, when a check finds another release, or when Taser closes; a link or junction in its place is refused, never followed; emptied at each start | when an update is downloaded |
@@ -1395,7 +1527,8 @@ download that is dead, or whose server stays silent, does not keep the button
 showing "downloading". Settings (search engine, startup,
 home page, autofill, saving passwords, download folder, tracker blocking, the three privacy
 switches, clearing at quit, appearance, theme color, corners, density, the bookmarks bar, language, the update check) are saved on each
-change and take effect at once.
+change and take effect at once. The network address in calls (WebRTC) is saved
+at once too, but takes effect when Taser is started again.
 
 **Density** (under "Appearance"): normal (the default) or compact. Compact
 lowers the tab bar from 36 to 30 px and the toolbar from 40 to 34; the toolbar

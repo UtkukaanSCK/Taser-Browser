@@ -212,12 +212,13 @@ impl Tabs {
         }
         let used = |color| self.groups.iter().filter(|g| g.color == color).count();
         let color = GroupColor::ALL.into_iter().min_by_key(|&c| used(c)).unwrap_or_default();
-        let mut tab = self.tabs.remove(from);
-        // Removed first: the old group's end is where it now is.
-        let at = tab.group.and_then(|old| self.group_run(old)).map_or(from, |run| run.end);
-        tab.group = Some(group);
-        tab.opener = None;
-        self.tabs.insert(at, tab);
+        let unit = self.unit(from);
+        let start = unit.start;
+        let old = self.tabs[from].group;
+        let moved = self.lift(unit);
+        // Taken out first: the old group's end is where it now is.
+        let at = old.and_then(|old| self.group_run(old)).map_or(start, |run| run.end);
+        self.put(at, joined(moved, Some(group)));
         self.groups.push(TabGroup { id: group, name: GroupName::default(), color, collapsed: false });
         self.settle_groups();
         true
@@ -231,18 +232,18 @@ impl Tabs {
         if self.tab_group(group).is_none() || self.tabs[from].group == Some(group) {
             return false;
         }
-        let mut tab = self.tabs.remove(from);
+        let unit = self.unit(from);
+        let start = unit.start;
+        let moved = self.lift(unit);
         let Some(run) = self.group_run(group) else {
-            // Not reached: a group has a tab, and this one is not in it.
-            self.tabs.insert(from, tab);
+            // Not reached: a group has a tab, and these are not in it.
+            self.put(start, moved);
             return false;
         };
-        // `run` is as it is with the tab out: one that stood before it has
-        // `from` at most at its start.
-        let at = if from <= run.start { run.start } else { run.end };
-        tab.group = Some(group);
-        tab.opener = None;
-        self.tabs.insert(at, tab);
+        // `run` is as it is with the tabs out: one that stood before them has
+        // `start` at most at its start.
+        let at = if start <= run.start { run.start } else { run.end };
+        self.put(at, joined(moved, Some(group)));
         self.settle_groups();
         true
     }
@@ -252,11 +253,11 @@ impl Tabs {
     pub fn remove_from_group(&mut self, id: TabId) -> bool {
         let Some(from) = self.index_of(id) else { return false };
         let Some(run) = self.tabs[from].group.and_then(|g| self.group_run(g)) else { return false };
-        let mut tab = self.tabs.remove(from);
-        tab.group = None;
-        tab.opener = None;
-        let at = if from == run.start { from } else { run.end - 1 };
-        self.tabs.insert(at, tab);
+        let unit = self.unit(from);
+        let (start, len) = (unit.start, unit.len());
+        let moved = self.lift(unit);
+        let at = if start == run.start { start } else { run.end - len };
+        self.put(at, joined(moved, None));
         self.settle_groups();
         true
     }
@@ -338,7 +339,8 @@ impl Tabs {
             self.tabs.insert(from, tab);
             return false;
         };
-        self.tabs.insert(at.clamp(run.start, run.end), Tab { group: Some(group), ..tab });
+        let at = self.past_splits(at.clamp(run.start, run.end));
+        self.tabs.insert(at, Tab { group: Some(group), ..tab });
         self.settle_groups();
         true
     }
@@ -348,40 +350,40 @@ impl Tabs {
     /// it is collapsed. False when nothing changes.
     pub fn step(&mut self, id: TabId, forward: bool) -> bool {
         let Some(from) = self.index_of(id) else { return false };
-        let next = if forward { from.checked_add(1) } else { from.checked_sub(1) };
+        // A pair steps as one.
+        let unit = self.unit(from);
+        let next = if forward { Some(unit.end) } else { unit.start.checked_sub(1) };
         let next = next.filter(|n| self.group(from).contains(n));
         let own = self.tabs[from].group;
         let other = next.and_then(|n| self.tabs[n].group);
+        // Where the unit starts once it is past `n` tabs.
+        let past = |n: usize| if forward { unit.start + n } else { unit.start - n };
         let (to, group) = match (own, next, other) {
-            (Some(own), Some(n), Some(other)) if own == other => (n, Some(own)),
-            (Some(_), _, _) => (from, None),
+            (Some(own), Some(n), Some(other)) if own == other => (past(self.unit(n).len()), Some(own)),
+            (Some(_), _, _) => (unit.start, None),
             (None, _, Some(other)) => match self.group_run(other) {
-                Some(run) if self.tab_group(other).is_some_and(|g| g.collapsed) => {
-                    (if forward { run.end - 1 } else { run.start }, None)
-                }
-                _ => (from, Some(other)),
+                Some(run) if self.tab_group(other).is_some_and(|g| g.collapsed) => (past(run.len()), None),
+                _ => (unit.start, Some(other)),
             },
-            (None, Some(n), None) => (n, None),
+            (None, Some(n), None) => (past(self.unit(n).len()), None),
             (None, None, None) => return false,
         };
-        let mut tab = self.tabs.remove(from);
-        tab.group = group;
-        tab.opener = None;
-        self.tabs.insert(to, tab);
+        let moved = self.lift(unit);
+        self.put(to, joined(moved, group));
         self.settle_groups();
         true
     }
 
-    /// The group of a tab dropped at strip position `at` (it is there now):
-    /// `wanted`, what the strip drew around it, when the tab touches that
+    /// The group of a tab or pair dropped at strip positions `at` (it is there
+    /// now): `wanted`, what the strip drew around it, when it touches that
     /// group or did not move; the group it landed inside; else none.
-    pub(super) fn dropped_into(&self, at: usize, wanted: Option<GroupId>, stayed: bool) -> Option<GroupId> {
-        let tab = self.tabs.get(at)?;
+    pub(super) fn dropped_into(&self, at: Range<usize>, wanted: Option<GroupId>, stayed: bool) -> Option<GroupId> {
+        let tab = self.tabs.get(at.start)?;
         if tab.pinned {
             return None;
         }
-        let before = at.checked_sub(1).and_then(|i| self.tabs.get(i)?.group);
-        let after = self.tabs.get(at + 1).and_then(|t| t.group);
+        let before = at.start.checked_sub(1).and_then(|i| self.tabs.get(i)?.group);
+        let after = self.tabs.get(at.end).and_then(|t| t.group);
         if let Some(w) = wanted
             && (before == wanted || after == wanted || (stayed && tab.group == wanted))
         {
@@ -401,8 +403,10 @@ impl Tabs {
         }
     }
 
-    /// Drops the groups with no tab left, and shows the active tab's.
+    /// Drops the groups with no tab left, and shows the active tab's. Every
+    /// change ends here, so the pairs are looked over too.
     pub(super) fn settle_groups(&mut self) {
+        self.settle_splits();
         let tabs = &self.tabs;
         self.groups.retain(|g| tabs.iter().any(|t| t.group == Some(g.id)));
         let Some(group) = self.active.and_then(|id| self.get(id)).and_then(|t| t.group) else { return };
@@ -412,9 +416,19 @@ impl Tabs {
     }
 }
 
+/// What `Tabs::lift` took out, as it goes back in: in `group`, and placed by
+/// the user, so no longer the opener's.
+fn joined(mut tabs: Vec<Tab>, group: Option<GroupId>) -> Vec<Tab> {
+    for tab in &mut tabs {
+        tab.group = group;
+        tab.opener = None;
+    }
+    tabs
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::{Beside, Placement};
+    use super::super::{Beside, Placement, Split};
     use super::*;
 
     /// What must hold after every change.
@@ -433,6 +447,15 @@ mod tests {
             assert!(!t.is_hidden(t.get(active).expect("the active tab is in the list")), "the active tab is shown");
         }
         assert_eq!(t.recent.len(), t.len());
+        let mut paired = std::collections::BTreeSet::new();
+        for split in &t.splits {
+            let left = t.index_of(split.left).expect("a pair's tab is in the list");
+            assert_eq!(t.index_of(split.right), Some(left + 1), "a pair's tabs are neighbours");
+            let (a, b) = (&t.tabs[left], &t.tabs[left + 1]);
+            assert!(!a.pinned() && !b.pinned(), "a pinned tab is in no pair");
+            assert_eq!(a.group(), b.group(), "a pair is in one group or in none");
+            assert!(paired.insert(split.left) && paired.insert(split.right), "a tab is in one pair");
+        }
     }
 
     fn tabs(n: usize) -> (Tabs, Vec<TabId>) {
@@ -779,7 +802,11 @@ mod tests {
             let other = t.nth(next(t.len())).unwrap_or(0);
             let g = t.groups.get(next(t.groups.len())).map_or(GroupId(1), |g| g.id);
             let to = next(t.len() + 1);
-            match next(18) {
+            // Moving tabs about never takes a pair apart: only closing,
+            // pinning, taking out, joining and separating do.
+            let pairs = t.splits.clone();
+            let mut keeps_pairs = true;
+            match next(22) {
                 0 => drop(t.new_group(ids.next_group(), tab)),
                 1 => drop(t.add_to_group(tab, g)),
                 2 => drop(t.remove_from_group(tab)),
@@ -788,10 +815,16 @@ mod tests {
                 5 => drop(t.activate(tab)),
                 6 => drop(t.walk(next(2) == 0)),
                 7 => t.commit_walk(),
-                8 => drop(t.set_pinned(tab, next(3) == 0)),
+                8 => {
+                    keeps_pairs = false;
+                    t.set_pinned(tab, next(3) == 0);
+                }
                 9 => drop(t.move_to(tab, to, (next(2) == 0).then_some(g))),
                 10 => drop(t.step(tab, next(2) == 0)),
-                11 if t.len() > 1 => drop(t.close(tab)),
+                11 if t.len() > 1 => {
+                    keeps_pairs = false;
+                    t.close(tab);
+                }
                 12 if t.len() < 12 => drop(t.add("about:blank", Placement::OpenedBy(other))),
                 13 if t.len() < 12 => drop(t.add("about:blank", Placement::At(to))),
                 14 if t.len() < 12 => {
@@ -799,14 +832,33 @@ mod tests {
                     t.rejoin_group(back, g, to);
                 }
                 15 if t.len() > 1 => {
+                    keeps_pairs = false;
                     if let Some(taken) = t.take(tab) {
                         assert!(t.adopt(taken));
                     }
                 }
                 16 => drop(t.cycle(1).map(|id| t.activate(id))),
+                17 => {
+                    keeps_pairs = false;
+                    t.join(tab, other);
+                }
+                18 => {
+                    keeps_pairs = false;
+                    t.separate(tab);
+                }
+                19 => drop(t.swap_sides(tab)),
+                20 if t.len() < 12 => {
+                    let copy = t.add("about:blank", Placement::End);
+                    t.place_after(copy, tab);
+                }
                 _ => drop(t.add_to_group(tab, g)),
             }
             check(&t);
+            if keeps_pairs {
+                let halves = |s: &Split| (s.left.min(s.right), s.left.max(s.right));
+                let now: Vec<_> = t.splits.iter().map(halves).collect();
+                assert!(pairs.iter().all(|p| now.contains(&halves(p))), "a move took a pair apart");
+            }
         }
     }
 }

@@ -114,7 +114,8 @@ impl UiCommand {
             ("focus-content", None) => Self::FocusContent,
             (
                 "move" | "mute" | "pin" | "tab-menu" | "tab-close" | "tab-close-others" | "tab-close-right"
-                | "tab-duplicate" | "tab-reload" | "tab-window" | "tab-to-window",
+                | "tab-duplicate" | "tab-reload" | "tab-window" | "tab-to-window" | "split-open" | "split-separate"
+                | "split-swap" | "split-ratio",
                 Some(a),
             ) => Self::Strip(StripCmd::parse(name, a)?),
             ("side-width", Some(a)) => Self::Side(SideCmd::Width(a.parse().ok()?)),
@@ -216,6 +217,11 @@ pub enum Shortcut {
     Forward,
     /// Reopen, Ctrl+1..9 and keyboard reorder (see `strip`).
     Tab(TabKey),
+    /// A new tab beside this one, or the pair apart (see `split_view`). No
+    /// keys of its own.
+    SplitView,
+    /// The keyboard to the other half of the pair. No keys of its own.
+    OtherPane,
     /// Zoom, F11 and Esc out of fullscreen (see `page_tools`).
     Page(PageKey),
     /// Ctrl+H: the history list (see `overlay`).
@@ -409,6 +415,10 @@ mod tests {
         assert_eq!(SettingsCmd::parse_message("st-autofill:0"), Some(SettingsCmd::Autofill(false)));
         assert_eq!(SettingsCmd::parse_message("st-https:0"), Some(SettingsCmd::HttpsOnly(false)));
         assert_eq!(SettingsCmd::parse_message("st-gpc:1"), Some(SettingsCmd::Gpc(true)));
+        assert_eq!(
+            SettingsCmd::parse_message("st-webrtc:hide-local"),
+            Some(SettingsCmd::WebRtc(crate::settings::WebRtc::HideLocal))
+        );
         assert_eq!(SettingsCmd::parse_message("st-exitclear:1"), Some(SettingsCmd::ExitClear(true)));
         assert_eq!(SettingsCmd::parse_message("st-exitcache:0"), Some(SettingsCmd::ExitCache(false)));
         assert_eq!(
@@ -506,6 +516,8 @@ mod tests {
             "st-delpasswords:1",
             "st-strip:2",
             "st-gpc",
+            "st-webrtc",
+            "st-webrtc:hide-local --x",
             "st-folder",
             "st-theme:dark",
             "st-exitclear",

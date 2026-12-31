@@ -39,6 +39,8 @@ fn can_sleep(tab: &Tab) -> bool {
 /// Whether `tab` of `win` is in use, so that its time has not begun.
 fn in_use(app: &App, win: &Win, tab: &Tab) -> bool {
     win.tabs.active() == Some(tab.id)
+        // The pane beside the active one is on screen too.
+        || win.panes.is_some_and(|p| p.holds(tab.id))
         || !can_sleep(tab)
         || tab.loading
         || tab.audible

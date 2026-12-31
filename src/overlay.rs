@@ -17,6 +17,7 @@ use crate::history::Entry;
 use crate::native;
 use crate::search::{CustomEngine, Search};
 use crate::settings::Engine;
+use crate::split_view::KeyboardIn;
 use crate::store::Answer;
 use crate::strip::{Closed, ClosedKey, ClosedTabs};
 use crate::tabs::TabId;
@@ -572,6 +573,9 @@ fn ensure_view(app: &mut App) -> bool {
     // Its renderer is the UI's kind: a failure reloads the UI (and drops it).
     let _ = native::attach_accelerators(&view, Origin::Win(id), &proxy);
     let _ = native::attach_overlay_process_failed(&view, id, &proxy);
+    if let Err(e) = native::attach_focus(&view, move || UserEvent::OverlayFocused(id), &proxy) {
+        log!("cannot watch the overlay's focus: {e:?}");
+    }
     let o = &mut app.win_mut().overlay;
     o.view = Some(view);
     o.ready = false;
@@ -660,7 +664,9 @@ pub(crate) fn show(app: &mut App, mode: Mode, js: String, bounds: Rect) {
         return;
     }
     let scale = app.win().window.scale_factor();
-    present(&mut app.win_mut().overlay, was, &js, bounds, scale);
+    if present(&mut app.win_mut().overlay, was, &js, bounds, scale) {
+        app.win().keyboard.set(KeyboardIn::Overlay);
+    }
     presented(app);
 }
 
@@ -693,8 +699,9 @@ pub fn raise(app: &App) {
     }
 }
 
-fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
-    let Some(view) = &o.view else { return };
+/// Draws the page. True when the keyboard has become the overlay's.
+fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) -> bool {
+    let Some(view) = &o.view else { return false };
     let _ = view.evaluate_script(js);
     let _ = view.set_bounds(bounds);
     native::round(view, clip_radius(o.mode, scale));
@@ -709,9 +716,8 @@ fn present(o: &mut Overlay, was: Mode, js: &str, bounds: Rect, scale: f64) {
     // (A handed-over webview has the focus already; moving it there again
     // would blur the page, and the blur would close it.)
     let handed = std::mem::take(&mut o.handed);
-    if o.mode.owns_keyboard() && was != o.mode && !handed {
-        let _ = view.focus();
-    }
+    let takes = o.mode.owns_keyboard() && was != o.mode;
+    takes && (handed || view.focus().is_ok())
 }
 
 /// Runs `js` in the overlay while it shows `mode` (a menu redrawing a number).
@@ -784,8 +790,10 @@ pub fn show_close_ask(app: &mut App, js: String) {
     let bounds = question_rect(win_size(app), (0.5, 0.0), (LAUNCH_W, CLOSE_ASK_H), app.top_rows());
     show(app, Mode::CloseAsk, js, bounds);
     let o = &app.win().overlay;
-    if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view) {
-        let _ = view.focus();
+    if let (Mode::CloseAsk, true, Some(view)) = (o.mode, o.ready, &o.view)
+        && view.focus().is_ok()
+    {
+        app.win().keyboard.set(KeyboardIn::Overlay);
     }
 }
 
@@ -871,7 +879,7 @@ fn focus_opener(app: &App, opener: Option<Opener>) -> bool {
     if app.win().fullscreen.on() {
         return false;
     }
-    let _ = app.win().ui.focus();
+    app.focus_strip();
     app.win().ui.evaluate_script(&format!("xb.focusButton('{}')", opener.name())).is_ok()
 }
 
@@ -1332,7 +1340,9 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             let o = &mut app.win_mut().overlay;
             o.ready = true;
             if let Some((js, bounds)) = o.pending.take() {
-                present(o, Mode::Hidden, &js, bounds, scale);
+                if present(o, Mode::Hidden, &js, bounds, scale) {
+                    app.win().keyboard.set(KeyboardIn::Overlay);
+                }
                 presented(app);
                 // A setting may have changed while the page loaded.
                 crate::customize::redraw(app);
@@ -1353,6 +1363,11 @@ pub fn on_command(app: &mut App, cmd: OverlayCmd) {
             }
         }
         OverlayCmd::Close => {
+            // Sent on blur. A page that took the keyboard without a press
+            // closes nothing: it is handed back (`App::on_view_focused`).
+            if app.blur_from_a_grab() {
+                return;
+            }
             // (The launch question answers its own blur: "launch-cancel",
             // after a moment to see whether the keyboard comes back. The
             // close question stays up.)
