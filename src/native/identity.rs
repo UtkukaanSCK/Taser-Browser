@@ -27,7 +27,10 @@
 //! `identity-seen-by-pages`, `identity-seen-by-a-cross-site-frame`,
 //! `identity-seen-by-a-worker`, `identity-headers-of-a-cross-site-frame`,
 //! `identity-headers-of-what-a-cross-site-frame-names`,
-//! `identity-seen-in-a-private-tab`.
+//! `identity-headers-of-a-window-a-page-opens`,
+//! `identity-seen-by-a-window-a-page-opens`,
+//! `identity-seen-by-a-frame-in-that-window`,
+//! `identity-seen-by-a-blank-window`, `identity-seen-in-a-private-tab`.
 
 use crate::identity::{BRANDS_HEADER, Identity, PROBE_JS, attached_session, names_edge};
 use crate::native::DevTools;
@@ -42,7 +45,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler,
-    NavigationCompletedEventHandler, WebResourceRequestedEventHandler, take_pwstr,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler, WebResourceRequestedEventHandler, take_pwstr,
 };
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
@@ -95,6 +98,18 @@ impl BrowserIdentity {
             && let Err(e) = set(&view.webview(), identity)
         {
             log!("the browser identity was not set, the page may see Microsoft Edge: {e}");
+        }
+    }
+
+    /// Sets the override again on a view just handed to a page as the window
+    /// it opened. WebView2 then replaces what is in the view, and the new
+    /// contents have neither the override nor, after their first request, the
+    /// user agent setting. The hooks `apply` made stay.
+    pub fn apply_again(&mut self, view: &WebView) {
+        if let Some(identity) = self.known()
+            && let Err(e) = set_in_window(&view.webview(), identity)
+        {
+            log!("a window a page opened may see Microsoft Edge: {e}");
         }
     }
 
@@ -240,6 +255,30 @@ fn set(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result
     }
     tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
     Ok(())
+}
+
+/// The override now, for a window that stays blank, and as its first
+/// navigation starts: by then the new contents are there for certain.
+fn set_in_window(webview: &ICoreWebView2, identity: Rc<Identity>) -> windows::core::Result<()> {
+    let tools = DevTools::of(webview.clone());
+    let set = move || {
+        let name = "Emulation.setUserAgentOverride";
+        tools.call(name, identity.params(), report(name));
+        tools.call("Target.setAutoAttach", AUTO_ATTACH, report("Target.setAutoAttach"));
+    };
+    set();
+    let started = Cell::new(false);
+    let handler = NavigationStartingEventHandler::create(Box::new(move |_, _| {
+        if !started.replace(true) {
+            set();
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: UI thread, owned interfaces and handlers (module docs of
+    // `native`); `token` is a local out parameter. The handler goes with the
+    // webview.
+    unsafe { webview.add_NavigationStarting(&handler, &mut token) }
 }
 
 /// Hooks the view's requests, those of its frames and workers too, and puts

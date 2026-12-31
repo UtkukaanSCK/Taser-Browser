@@ -47,7 +47,7 @@ static PASSES: AtomicU32 = AtomicU32::new(0);
 /// was skipped (e.g. a script callback that never came). Update it, and the
 /// `checks` of the suite the new check is in, with the checks. A unit test
 /// keeps it the sum of the suites'.
-const EXPECTED_CHECKS: u32 = 1668;
+const EXPECTED_CHECKS: u32 = 1670;
 
 /// The last step: it closes the last tab and ends a full run.
 const FINAL_STEP: u32 = 1172;
@@ -126,7 +126,7 @@ const SUITES: &[Suite] = &[
     Suite { name: "toolbar-buttons", first: 1092, last: 1110, needs_overlay: true, checks: 16 },
     Suite { name: "wallpapers", first: 1111, last: 1127, needs_overlay: false, checks: 18 },
     Suite { name: "customize", first: 1128, last: 1164, needs_overlay: true, checks: 29 },
-    Suite { name: "identity", first: 1165, last: 1172, needs_overlay: false, checks: 11 },
+    Suite { name: "identity", first: 1165, last: 1172, needs_overlay: false, checks: 13 },
 ];
 
 /// Not a step: puts the app in the state a suite starts from, before a suite
@@ -13167,10 +13167,13 @@ const IDENTITY_FRAME: &str = "<!doctype html><script src=\"/id-frame-script\"></
 const IDENTITY_WORKER: &str = "setTimeout(() => postMessage(navigator.userAgentData.brands.map((b) => b.brand)), 300)";
 
 /// The page of a window another site opens. Its first script keeps what it
-/// reads, as a sign-in page's would.
+/// reads, as a sign-in page's would; a frame of the opener's site says what it
+/// was told.
 const IDENTITY_WINDOW: &str = "<!doctype html><title>Window</title><script>window.xbid = \
   [navigator.userAgent, ...navigator.userAgentData.brands.map((b) => b.brand)].join('|')</script>\
-  <img src=\"/id-window-image\">";
+  <img src=\"/id-window-image\"><script>addEventListener('message', (e) => { window.xbframe = e.data.join('|'); }); \
+  const f = document.createElement('iframe'); f.src = `http://127.0.0.1:${location.port}/id-frame`; \
+  document.body.append(f)</script>";
 
 /// A loopback page with an image, recording each request's headers; also the
 /// frame, the window and the worker script the identity checks start.
@@ -28205,7 +28208,8 @@ fn identity_gate(n: u32) -> Option<Gate> {
         // The window's page has loaded and its image has been asked for.
         1168 => Gate::app(|app| {
             loaded(app, "http://localhost:") && identity_sent().iter().any(|h| h.starts_with("/id-window-image "))
-        }),
+        })
+        .and(in_page(|| "String(window.xbframe)".to_string(), |r| r != "undefined")),
         // The new tab page has been written into the private window's tab.
         1169 => Gate::app(|app| private_ready(app) && answered()).and(Script {
             view: private_page_view,
@@ -28262,6 +28266,9 @@ fn identity_step(app: &mut App, n: u32) {
             );
             // A window at another site, as a "Sign in with" button opens one:
             // WebView2 replaces what is in the webview it is given for it.
+            // The blank one is the opener's to write in, and never navigates.
+            remember("identity-opener", app.win().tabs.active().map_or(0, i64::from));
+            page_js(app, "window.xbblank = window.open('', 'xbblank', 'width=500,height=600')");
             page_js(app, "window.open(`http://localhost:${location.port}/id-window`, 'xbid', 'width=500,height=600')");
         }
         1168 => {
@@ -28274,6 +28281,15 @@ fn identity_step(app: &mut App, n: u32) {
             page_eval(app, "identity-seen-by-a-window-a-page-opens", "window.xbid", |r| {
                 let ok = r.contains("|Taser") && r.contains("|Chromium") && !r.contains("Edg");
                 check("identity-seen-by-a-window-a-page-opens", ok, &r);
+            });
+            page_eval(app, "identity-seen-by-a-frame-in-that-window", "window.xbframe", |r| {
+                let ok = r.contains("Taser") && r.contains("Chromium") && !r.contains("Edge");
+                check("identity-seen-by-a-frame-in-that-window", ok, &r);
+            });
+            let blank = "((n) => [n.userAgent, ...n.userAgentData.brands.map((b) => b.brand)].join('|'))(window.xbblank.navigator)";
+            eval(app.view(recall("identity-opener") as TabId), "identity-seen-by-a-blank-window", blank, |r| {
+                let ok = r.contains("|Taser") && r.contains("|Chromium") && !r.contains("Edg");
+                check("identity-seen-by-a-blank-window", ok, &r);
             });
             app.handle(UserEvent::Shortcut(here(app), Shortcut::PrivateWindow));
         }
